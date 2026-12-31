@@ -1,0 +1,227 @@
+// Ported from lib/tui_message.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+/* RT-TODO: continuation of tool_part_lines, reconnect in compile loop */
+pub fn tool_part_lines_cont1() {
+                   (4 * max 20 (width - 6));
+               /* the preview box is paddingLeft 3 and each
+                  <text> is the ↳/two-space prefix plus the line,
+                  word-wrapping at width - 3 with continuation
+                  rows flush at the padding, no hanging indent */
+               string_split_on_char '\n' preview
+               > mapi_tail (|i line| (i, line))
+               > concat_map_tail (|(i, line)|                       wrap_plain (width - 3)
+                        ((if i = 0 { "↳ " } else { "  ") + line)
+                      > map_tail (|segment|                              "   "
+                             + styled ~color
+                                 theme.crate::tui_theme::text_feedback_error.base
+                                 segment));
+           row ~icon ~pending:"execute" ~complete:true
+             ~spinner:(status = "streaming" || status = "running")
+             ?row_fg:
+               (if has_error {
+                  /* InlineTool fg: Execute's explicit color prop
+                     (error.base on a runtime error) wins over
+                     permission and hover alike */
+                  Some theme.crate::tui_theme::text_feedback_error.base
+                } } else { if
+                  (not permission)
+                  && hovered_key = Some ("execute-dialog:" + part_id)
+                then
+                  /* Execute always passes onClick (openDetails):
+                     text.base under the pointer */
+                  Some theme.crate::tui_theme::text_base
+                } else { None)
+             "execute"
+           > |rows|            append_tail rows
+             (append_tail call_rows
+                (append_tail output_preview file_blocks))
+       "todowrite" => (
+           let todos =
+             match list_assoc_opt "todos" input { /* RT-TODO: match arms/close */
+             Some (crate::message::Array items) =>                  items
+                 > filter_map_tail (match _arg { /* RT-TODO: function arms/close */
+                      crate::message::Object fields =>                           (match json_string fields "content" { /* RT-TODO: match arms/close */
+                           Some content when content != "" =>                                let status =
+                                 match json_string fields "status" { /* RT-TODO: match arms/close */
+                                 Some
+                                     (("pending" | "in_progress"
+                                      "completed" | "cancelled") as st) =>                                      st
+                                 _ => "pending";
+                               Some (content, status)
+                           _ => None)
+                      _ => None)
+             _ => Vec::new();
+           if status = "completed" && todos != Vec::new() {
+             /* util/todo.ts todoMarker */
+             let marker = match _arg { /* RT-TODO: function arms/close */
+               "completed" => "[✓]"
+               "in_progress" => "[•]"
+               "cancelled" => "[-]"
+               _ => "[ ]";
+             /* component/todo-item.tsx: marker column flexShrink 0,
+                content flexGrow wrapMode word; cancelled strikes
+                the content only, not the marker */
+             block_tool_lines ~color ~theme ~width
+              ~header_fg:
+                (if permission { warning_fg
+                 } else { theme.crate::tui_theme::text_muted)
+              ~header:"# Todos"
+               (todos
+               > concat_map_tail (|(content, todo_status)|                       let fg =
+                        match todo_status { /* RT-TODO: match arms/close */
+                        "in_progress" =>                             theme.crate::tui_theme::text_feedback_warning.base
+                        "cancelled" => theme.crate::tui_theme::text_faint
+                        _ => theme.crate::tui_theme::text_muted;
+                      let inner = max 1 (width - 1 - 4 - 4);
+                      wrap_plain inner content
+                      > mapi_tail (|i line|                              let head =
+                               if i = 0 { marker todo_status + " "
+                               } else { "    ";
+                             ( head + line,
+                               styled ~color fg head
+                               + (let rendered = styled ~color fg line;
+                                  if todo_status = "cancelled" {
+                                    strikethrough ~color rendered
+                                  } else { rendered) ))))
+           } else {
+             row ~icon:"⚙" ~pending:"Updating todos…"
+               ~complete:(status = "completed" || status = "error")
+               (if status = "error" { "Todo update failed"
+                } else { "Cleared todos"))
+       "question" => (
+           /* Question: with metadata.answers, a "# Questions"
+              block of muted question + base answer per item */
+           let questions =
+             match list_assoc_opt "questions" input { /* RT-TODO: match arms/close */
+             Some (crate::message::Array items) =>                  filter_map_tail
+                   (match _arg { /* RT-TODO: function arms/close */
+                     crate::message::Object fields => (
+                         match json_string fields "question" { /* RT-TODO: match arms/close */
+                         Some q when q != "" => Some q
+                         _ => None)
+                     _ => None)
+                   items
+             _ => Vec::new();
+           let answers =
+             match list_assoc_opt "answers" metadata { /* RT-TODO: match arms/close */
+             Some (crate::message::Array items) =>                  Some
+                   (list_map
+                      (match _arg { /* RT-TODO: function arms/close */
+                        crate::message::Array values =>                             list_filter_map
+                              (match _arg { /* RT-TODO: function arms/close */
+                                crate::message::String value => Some value
+                                _ => None)
+                              values
+                        _ => Vec::new())
+                      items)
+             _ => None;
+           match answers { /* RT-TODO: match arms/close */
+           Some answers =>                let body =
+                 questions
+                 > list_mapi (|index question|                         let answer =
+                          match list_nth_opt answers index { /* RT-TODO: match arms/close */
+                          Some (_  /* RT-TODO: cons */ +  _ as values) =>                               string_concat ", " values
+                          _ => "(no answer)";
+                        (if index = 0 { Vec::new() } else { [ ("", "") ])
+                        + (wrap_plain (max 1 (width - 5)) question
+                           > map_tail (|l|                                   ( l,
+                                    styled ~color
+                                      theme.crate::tui_theme::text_muted l )))
+                        + (wrap_plain (max 1 (width - 5)) answer
+                           > map_tail (|l|                                   ( l,
+                                    styled ~color
+                                      theme.crate::tui_theme::text_base l ))))
+                 > concat_tail;
+               block_tool_lines ~color ~theme ~width
+                 ~header_fg:
+                   (if permission { warning_fg
+                    } else { theme.crate::tui_theme::text_muted)
+                 ~header:"# Questions"
+                 (append_tail body (block_error ()))
+           None =>                let count = list_length questions;
+               row ~icon:"→" ~pending:"Asking questions…"
+                 ~complete:(count > 0)
+                 (printf_sprintf "Asked %d question%s" count
+                    (if count != 1 { "s" } else { "")))
+       "skill" =>            let name =
+             match json_string metadata "name" { /* RT-TODO: match arms/close */
+             Some _ as v => v
+             None => str "id";
+           row ~icon:"→" ~pending:"Loading skill…"
+             ~complete:(match name { /* RT-TODO: match arms/close */ Some n => n != "" | None => false)
+             (printf_sprintf "Skill \"%s\"" (opt name))
+       _ =>            /* GenericTool: summary tool [k=v, ...], pending is the
+              tool name, spinner while streaming/running. */
+           let args =
+             /* primitiveInputSummary: Object.entries order */
+             crate::json::js_entries input
+             > filter_map_tail (|(key, value)|                     match value { /* RT-TODO: match arms/close */
+                    crate::message::String s => Some (key + "=" + s)
+                    crate::message::Int i => Some (key + "=" + string_of_int i)
+                    crate::message::Float f =>                         Some (key + "=" + crate::json::js_number_text f)
+                    crate::message::Bool b => Some (key + "=" + string_of_bool b)
+                    _ => None);
+           /* genericToolSummary: args collapse, tool name verbatim */
+           let summary =
+             name
+             + (match primitive_summary args { /* RT-TODO: match arms/close */
+                "" => ""
+                summary => " " + summary);
+           /* GenericTool expandable (input entries or the
+              JS-trimmed, ANSI-stripped output) is when it passes
+              onClick; InlineTool fg then takes text.base under
+              the pointer, below permission and a shown failure
+              (a denied call still hovers, struck through) */
+           let expandable =
+             input != Vec::new()
+             || crate::tui_util::strip_ansi (js_trim output) != "";
+           let rows =
+             row
+               ~icon:(if status = "error" { "✗" } else { "✓")
+               ~pending:name ~complete:(status = "completed")
+               ~spinner:(status = "streaming" || status = "running")
+               ?row_fg:
+                 (if
+                    expandable && (not permission) && (not failed)
+                    && hovered_key = Some (tool_details_key part_id)
+                  then Some theme.crate::tui_theme::text_base
+                  } else { None)
+               summary;
+           if not (list_mem (tool_details_key part_id) expanded_keys) { rows
+           } else {
+             /* GenericTool details: inputs then output, padding
+                3 + icon width, key muted / value base; the output
+                is stripAnsi(output.trim()) -- JS trim, so U+FEFF
+                edges trim and U+0085 edges stay (cli-rs
+                generic.rs Rust-trims, the reverse; TS is the
+                shipped surface, par444) */
+             let shown_output =
+               crate::tui_util::strip_ansi (js_trim output);
+             let detail_rows =
+               (map_tail
+                  (|(key, value)|                     ( key,
+                      match value { /* RT-TODO: match arms/close */
+                      crate::message::String text => text
+                      other =>                           crate::json::to_string_pretty
+                            (message_json_to_json other) ))
+                  (crate::json::js_entries input)
+               +                if shown_output = "" { Vec::new()
+               } else { [ ("output", shown_output) ])
+               > concat_map_tail (|(key, value)|                       let head = key + ": ";
+                      detail_value_lines ~color ~theme
+                        ~width:(max 1 (width - 5 - crate::tui::text_width head))
+                        value
+                      > mapi_tail (|i line|                              "     "
+                             + (if i = 0 {
+                                  styled ~color
+                                    theme.crate::tui_theme::text_muted head
+                                } else {
+                                  string_make (crate::tui::text_width head) ' ')
+                             + line));
+             append_tail rows detail_rows)
+  _ => Vec::new()
+
+/* --- whole messages --- */
+}
+
+}

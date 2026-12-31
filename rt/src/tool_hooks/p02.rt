@@ -1,0 +1,626 @@
+// Ported from lib/tool_hooks.ml (ococ 0.1.249)
+// ---------- cancel ----------
+
+use super::p01::{trim, PermissionRequest};
+use crate::json::Json;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+pub mod cancel {
+    pub fn name() -> &'static str { "cancel" }
+    pub fn id() -> &'static str { "opencode.tool.cancel" }
+    pub fn codemode() -> bool { false }
+
+    pub fn description() -> &'static str {
+        "Cancel background work by the id from its <background-result> tag or the call that started it. A cancelled job sends no <background-result>; this call's result is the last word on it."
+    }
+
+    pub fn input_description() -> &'static str {
+        "Ids of the background work to cancel."
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub enum Outcome {
+        Cancelled,
+        Finished,
+        Missing,
+    }
+
+    pub fn line(outcome: Outcome, id: &str) -> String {
+        match outcome {
+            Outcome::Cancelled => format!("Cancelled {}.", id),
+            Outcome::Finished => format!("{} had already finished.", id),
+            Outcome::Missing => {
+                format!("No running background work with id {}.", id)
+            }
+        }
+    }
+
+    // Dedupes ids, reads each outcome in order.
+    // OCaml: execute ~outcome ids
+    pub fn execute<F>(outcome: F, ids: &[String]) -> String
+    where
+        F: Fn(&str) -> Outcome,
+    {
+        let mut seen: Vec<String> = Vec::new();
+        ids.iter()
+            .filter(|id| {
+                if seen.contains(id) {
+                    false
+                } else {
+                    seen.insert(0, (*id).clone());
+                    true
+                }
+            })
+            .map(|id| line(outcome(id), id))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+// ---------- env-secret (request_secret) ----------
+
+pub mod env_secret {
+    use super::{trim, PermissionRequest};
+    use crate::json::Json;
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+
+    pub fn name() -> &'static str { "request_secret" }
+    pub fn id() -> &'static str { "opencode.tool.env-secret" }
+    pub fn codemode() -> bool { false }
+
+    pub fn description() -> &'static str {
+        "Request a named environment secret (such as an API key) from the user via a masked, write-only UI prompt.\nUse this tool when a command or task requires an environment variable secret (e.g. ELEVENLABS_API_KEY) that is not currently configured.\nThe user enters the secret directly into OpenCode's local secret store; this tool returns only confirmation that it is set and injected into shell commands (outputs are best-effort scrubbed)."
+    }
+
+    pub fn name_description() -> &'static str {
+        "Environment variable name to request (uppercase POSIX identifier, e.g. ELEVENLABS_API_KEY)"
+    }
+
+    pub fn reason_description() -> &'static str {
+        "Short explanation shown to the user describing why this secret is needed"
+    }
+
+    pub fn scope_description() -> &'static str {
+        "Suggested scope for storing the secret: project (default) or global"
+    }
+
+    // EnvSecret.Name: ^[A-Z_][A-Z0-9_]*$, 1..128 chars.
+    pub fn valid_name(value: &str) -> bool {
+        let length = value.len();
+        length >= 1
+            && length <= 128
+            && {
+                let first = value.as_bytes()[0];
+                (first == b'_' || (first >= b'A' && first <= b'Z'))
+                    && value.bytes().all(|c| {
+                        c == b'_'
+                            || (c >= b'A' && c <= b'Z')
+                            || (c >= b'0' && c <= b'9')
+                    })
+            }
+    }
+
+    // env-secret.ts RESERVED_NAMES: never injected/settable.
+    pub fn reserved_names() -> Vec<&'static str> {
+        vec![
+            "PATH",
+            "HOME",
+            "USER",
+            "SHELL",
+            "IFS",
+            "LD_PRELOAD",
+            "LD_LIBRARY_PATH",
+            "DYLD_INSERT_LIBRARIES",
+            "DYLD_LIBRARY_PATH",
+            "NODE_OPTIONS",
+            "BUN_OPTIONS",
+            "OPENCODE_SESSION_ID",
+            "OPENCODE_PASSWORD",
+            "OPENCODE_FLAGS",
+            "OPENCODE_CONFIG",
+        ]
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub enum Scope {
+        Project,
+        Global,
+    }
+
+    pub fn scope_to_string(scope: Scope) -> &'static str {
+        match scope {
+            Scope::Project => "project",
+            Scope::Global => "global",
+        }
+    }
+
+    pub fn scope_of_string(s: &str) -> Option<Scope> {
+        match s {
+            "project" => Some(Scope::Project),
+            "global" => Some(Scope::Global),
+            _ => None,
+        }
+    }
+
+    #[derive(Clone, Debug)]
+    pub struct Summary {
+        pub name: String,
+        pub scope: Scope,
+    }
+
+    #[derive(Clone, Debug)]
+    pub struct Input {
+        pub name: String,
+        pub reason: Option<String>,
+        pub scope: Option<Scope>,
+    }
+
+    #[derive(Clone, Debug)]
+    pub struct Output {
+        pub name: String,
+        pub status: String,
+        pub scope: Scope,
+    }
+
+    #[derive(Clone, Debug)]
+    pub struct EnvSecretResult {
+        pub output: Output,
+        pub content: String,
+        pub metadata: Json,
+    }
+
+    pub fn permission_request(input: &Input) -> PermissionRequest {
+        PermissionRequest {
+            action: name().to_string(),
+            resources: vec![input.name.clone()],
+            save: Some(vec!["*".to_string()]),
+        }
+    }
+
+    pub fn find_effective(
+        items: &[Summary],
+        target: &str,
+    ) -> Option<Summary> {
+        match items
+            .iter()
+            .find(|item| item.name == target && item.scope == Scope::Project)
+        {
+            Some(found) => Some(found.clone()),
+            None => items
+                .iter()
+                .find(|item| {
+                    item.name == target && item.scope == Scope::Global
+                })
+                .cloned(),
+        }
+    }
+
+    pub fn fallback_message(name: &str, reason: Option<&str>) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(reason) = reason {
+            parts.push(reason.to_string());
+        }
+        parts.push(format!(
+            "Add {} in OpenCode Secrets: in the desktop app, open Settings \u{203a} Secrets or type /secret {} in the composer. Don't paste the value here.",
+            name, name
+        ));
+        parts.join("\n\n")
+    }
+
+    // The generic form clients without the inline secret card show:
+    // status (saved/skipped) + scope; secret values never travel
+    // through a form answer.
+    #[derive(Clone, Debug)]
+    pub struct FormRequest {
+        pub title: String,
+        pub message: String,
+        pub name: String,
+        pub reason: Option<String>,
+        pub default_scope: Scope,
+    }
+
+    #[derive(Clone, Debug)]
+    pub enum FormState {
+        Answered { status: String, scope: Option<Scope> },
+        Cancelled(Option<String>),
+    }
+
+    pub fn settled(summary: &Summary, status: &str) -> EnvSecretResult {
+        let output = Output {
+            name: summary.name.clone(),
+            status: status.to_string(),
+            scope: summary.scope,
+        };
+        let content = if status == "already_set" {
+            format!(
+                "{} is already set ({} scope) and available in shell commands.",
+                summary.name,
+                scope_to_string(summary.scope)
+            )
+        } else {
+            format!(
+                "{} is now set ({} scope) and available in shell commands.",
+                summary.name,
+                scope_to_string(summary.scope)
+            )
+        };
+        EnvSecretResult {
+            output,
+            content,
+            metadata: Json::Object(vec![
+                ("name".to_string(), Json::String(summary.name.clone())),
+                (
+                    "scope".to_string(),
+                    Json::String(scope_to_string(summary.scope).to_string()),
+                ),
+                ("status".to_string(), Json::String(status.to_string())),
+            ]),
+        }
+    }
+
+    // The invoking tool call for the form metadata
+    // (tool: {messageID, id}), installed by the tool loop.
+    pub fn form_tool() -> &'static Mutex<Option<(String, String)>> {
+        static FORM_TOOL: OnceLock<Mutex<Option<(String, String)>>> =
+            OnceLock::new();
+        FORM_TOOL.get_or_init(|| Mutex::new(None))
+    }
+
+    // ToolFailure metadata of the last failed execute
+    // ({name, cancelled:true} / {name, skipped:true}), consumed
+    // by the tool loop's error settlement.
+    pub fn last_error_metadata() -> &'static Mutex<Option<Json>> {
+        static LAST: OnceLock<Mutex<Option<Json>>> = OnceLock::new();
+        LAST.get_or_init(|| Mutex::new(None))
+    }
+
+    // [list] is EnvSecret.list for this project (summaries only),
+    // [ask] the form. Permission refusal settles Permission denied:
+    // request_secret, as the leaf maps it.
+    // OCaml: execute_with_metadata ~authorize ~list ~ask input
+    pub fn execute_with_metadata<A, L, Ask>(
+        authorize: A,
+        list: L,
+        ask: Ask,
+        input: &Input,
+    ) -> Result<EnvSecretResult, (String, Option<Json>)>
+    where
+        A: Fn(&PermissionRequest) -> bool,
+        L: Fn() -> Vec<Summary>,
+        Ask: Fn(&FormRequest) -> FormState,
+    {
+        *last_error_metadata().lock().unwrap() = None;
+        if !valid_name(&input.name) {
+            Err((format!("Invalid secret name: {}", input.name), None))
+        } else if !authorize(&permission_request(input)) {
+            Err((format!("Permission denied: {}", name()), None))
+        } else {
+            match find_effective(&list(), &input.name) {
+                Some(existing) => Ok(settled(&existing, "already_set")),
+                None => {
+                    let default_scope =
+                        input.scope.unwrap_or(Scope::Project);
+                    let request = FormRequest {
+                        title: format!("Provide {}", input.name),
+                        message: fallback_message(
+                            &input.name,
+                            input.reason.as_deref(),
+                        ),
+                        name: input.name.clone(),
+                        reason: input.reason.clone(),
+                        default_scope,
+                    };
+                    match ask(&request) {
+                        FormState::Cancelled(message) => {
+                            let metadata = Json::Object(vec![
+                                (
+                                    "name".to_string(),
+                                    Json::String(input.name.clone()),
+                                ),
+                                ("cancelled".to_string(), Json::Bool(true)),
+                            ]);
+                            *last_error_metadata().lock().unwrap() =
+                                Some(metadata.clone());
+                            Err((
+                                message.unwrap_or_else(|| {
+                                    format!(
+                                        "The secret request for {} was cancelled before a value was provided.",
+                                        input.name
+                                    )
+                                }),
+                                Some(metadata),
+                            ))
+                        }
+                        FormState::Answered { status, .. }
+                            if status == "skipped" =>
+                        {
+                            let metadata = Json::Object(vec![
+                                (
+                                    "name".to_string(),
+                                    Json::String(input.name.clone()),
+                                ),
+                                ("skipped".to_string(), Json::Bool(true)),
+                            ]);
+                            *last_error_metadata().lock().unwrap() =
+                                Some(metadata.clone());
+                            Err((
+                                format!(
+                                    "The user chose not to provide {} now.",
+                                    input.name
+                                ),
+                                Some(metadata),
+                            ))
+                        }
+                        FormState::Answered { .. } => {
+                            // Re-read the store: the value must have been
+                            // persisted via the write-only API.
+                            match find_effective(&list(), &input.name) {
+                                None => Err((
+                                    format!(
+                                        "{} is still not set. The user has to add it in OpenCode Secrets (the desktop app's Settings \u{203a} Secrets, or /secret {} in its composer) before shell commands can use it.",
+                                        input.name, input.name
+                                    ),
+                                    None,
+                                )),
+                                Some(saved) => Ok(settled(&saved, "set")),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // OCaml: execute ~authorize ~list ~ask input
+    pub fn execute<A, L, Ask>(
+        authorize: A,
+        list: L,
+        ask: Ask,
+        input: &Input,
+    ) -> Result<EnvSecretResult, String>
+    where
+        A: Fn(&PermissionRequest) -> bool,
+        L: Fn() -> Vec<Summary>,
+        Ask: Fn(&FormRequest) -> FormState,
+    {
+        match execute_with_metadata(authorize, list, ask, input) {
+            Ok(ok) => Ok(ok),
+            Err((message, _)) => Err(message),
+        }
+    }
+
+    // ---------- redactor (env-secret/redact.ts) ----------
+
+    pub fn min_secret_length() -> i64 { 6 }
+
+    // OCaml: base64 ?(url = false) text
+    pub fn base64(url: bool, text: &str) -> String {
+        let alphabet: &[u8; 64] = if url {
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+        } else {
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        };
+        let bytes = text.as_bytes();
+        let length = bytes.len() as i64;
+        let mut buffer =
+            String::with_capacity(((length + 2) / 3 * 4) as usize);
+        let mut i: i64 = 0;
+        while i < length {
+            let a = bytes[i as usize] as i64;
+            let has_b = i + 1 < length;
+            let has_c = i + 2 < length;
+            let b = if has_b { bytes[(i + 1) as usize] as i64 } else { 0 };
+            let c = if has_c { bytes[(i + 2) as usize] as i64 } else { 0 };
+            buffer.push(alphabet[(a >> 2) as usize] as char);
+            buffer.push(alphabet[(((a & 3) << 4) | (b >> 4)) as usize] as char);
+            if has_b {
+                buffer.push(
+                    alphabet[(((b & 15) << 2) | (c >> 6)) as usize] as char,
+                );
+            } else if !url {
+                buffer.push('=');
+            }
+            if has_c {
+                buffer.push(alphabet[(c & 63) as usize] as char);
+            } else if !url {
+                buffer.push('=');
+            }
+            i += 3;
+        }
+        buffer
+    }
+
+    pub fn json_escaped(raw: &str) -> String {
+        let quoted = crate::json::to_string(&Json::String(raw.to_string()));
+        quoted[1..quoted.len() - 1].to_string()
+    }
+
+    pub fn uri_encoded(raw: &str) -> String {
+        let mut buffer = String::with_capacity(raw.len());
+        for c in raw.bytes() {
+            let unreserved = (c >= b'A' && c <= b'Z')
+                || (c >= b'a' && c <= b'z')
+                || (c >= b'0' && c <= b'9')
+                || c == b'-' || c == b'_' || c == b'.' || c == b'~'
+                || c == b'!' || c == b'\'' || c == b'(' || c == b')'
+                || c == b'*';
+            if unreserved {
+                buffer.push(c as char);
+            } else {
+                buffer.push_str(&format!("%{:02X}", c));
+            }
+        }
+        buffer
+    }
+
+    pub fn variants(raw: &str) -> Vec<String> {
+        let mut result: Vec<String> = Vec::new();
+        let mut add = |result: &mut Vec<String>, candidate: String| {
+            if candidate.len() as i64 >= min_secret_length()
+                && !result.contains(&candidate)
+            {
+                result.insert(0, candidate);
+            }
+        };
+        add(&mut result, raw.to_string());
+        let trimmed = trim(raw);
+        if trimmed != raw {
+            add(&mut result, trimmed.to_string());
+        }
+        add(&mut result, base64(false, raw));
+        add(&mut result, base64(true, raw));
+        add(&mut result, base64(false, &format!("{}\n", raw)));
+        let escaped = json_escaped(raw);
+        if escaped != raw {
+            add(&mut result, escaped);
+        }
+        let encoded = uri_encoded(raw);
+        if encoded != raw {
+            add(&mut result, encoded.clone());
+            let lower = {
+                let bytes = encoded.as_bytes();
+                let mut buffer = String::with_capacity(encoded.len());
+                let mut i = 0usize;
+                while i < bytes.len() {
+                    if bytes[i] == b'%' && i + 2 < bytes.len() {
+                        buffer.push('%');
+                        buffer.push(
+                            bytes[i + 1].to_ascii_lowercase() as char,
+                        );
+                        buffer.push(
+                            bytes[i + 2].to_ascii_lowercase() as char,
+                        );
+                        i += 3;
+                    } else {
+                        buffer.push(bytes[i] as char);
+                        i += 1;
+                    }
+                }
+                buffer
+            };
+            if lower != encoded {
+                add(&mut result, lower);
+            }
+        }
+        result.reverse();
+        result
+    }
+
+    pub struct Redactor {
+        pub active: bool,
+        pub max_needle_length: i64,
+        pub text: Box<dyn Fn(&str) -> String>,
+        pub value: Box<dyn Fn(&Json) -> Json>,
+    }
+
+    pub fn create_redactor(
+        secrets: &[(String, String)],
+        retired: &[(String, String)],
+    ) -> Redactor {
+        let mut needles: HashMap<String, String> = HashMap::new();
+        let mut register = |needles: &mut HashMap<String, String>,
+                            name: &str,
+                            raw: &str| {
+            let replacement = format!("[REDACTED:{}]", name);
+            for candidate in variants(raw) {
+                if !needles.contains_key(&candidate) {
+                    needles.insert(candidate, replacement.clone());
+                }
+            }
+        };
+        for (name, raw) in secrets {
+            register(&mut needles, name, raw);
+        }
+        for (name, raw) in retired {
+            register(&mut needles, name, raw);
+        }
+        if needles.is_empty() {
+            Redactor {
+                active: false,
+                max_needle_length: 0,
+                text: Box::new(|input| input.to_string()),
+                value: Box::new(|input| input.clone()),
+            }
+        } else {
+            let mut ordered: Vec<String> =
+                needles.keys().cloned().collect();
+            // OCaml sort by length descending; equal-length order
+            // is Hashtbl fold order (unspecified) there.
+            ordered.sort_by(|a, b| b.len().cmp(&a.len()));
+            let max_needle_length = match ordered.first() {
+                None => 0,
+                Some(first) => first.len() as i64,
+            };
+            let needles = std::rc::Rc::new(needles);
+            let ordered = std::rc::Rc::new(ordered);
+            let text_needles = needles.clone();
+            let text_ordered = ordered.clone();
+            let text = move |input: &str| -> String {
+                if (input.len() as i64) < min_secret_length() {
+                    input.to_string()
+                } else {
+                    let mut buffer = String::with_capacity(input.len());
+                    let mut i = 0usize;
+                    while i < input.len() {
+                        let matched = text_ordered.iter().find(|needle| {
+                            i + needle.len() <= input.len()
+                                && &input[i..i + needle.len()]
+                                    == needle.as_str()
+                        });
+                        match matched {
+                            Some(needle) => {
+                                buffer.push_str(
+                                    text_needles
+                                        .get(needle)
+                                        .map(|s| s.as_str())
+                                        .unwrap_or("[REDACTED]"),
+                                );
+                                i += needle.len();
+                            }
+                            None => {
+                                buffer.push(input.as_bytes()[i] as char);
+                                i += 1;
+                            }
+                        }
+                    }
+                    buffer
+                }
+            };
+            let text_rc = std::rc::Rc::new(text);
+            let value_text = text_rc.clone();
+            fn redact_value(
+                text: &dyn Fn(&str) -> String,
+                value: &Json,
+            ) -> Json {
+                match value {
+                    Json::String(s) => Json::String(text(s)),
+                    Json::Array(items) => Json::Array(
+                        items
+                            .iter()
+                            .map(|item| redact_value(text, item))
+                            .collect(),
+                    ),
+                    Json::Object(fields) => Json::Object(
+                        fields
+                            .iter()
+                            .map(|(key, item)| {
+                                (text(key), redact_value(text, item))
+                            })
+                            .collect(),
+                    ),
+                    other => other.clone(),
+                }
+            }
+            Redactor {
+                active: true,
+                max_needle_length,
+                text: Box::new(move |input| text_rc(input)),
+                value: Box::new(move |input| {
+                    redact_value(&*value_text, input)
+                }),
+            }
+        }
+    }
+}

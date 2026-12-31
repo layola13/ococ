@@ -1,0 +1,578 @@
+// Ported from lib/cli.ml (ococ 0.1.249), part 33.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+/* --- session --- */
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn session_list_command(args: RtAny) -> RtAny {
+      if has_help args then {
+        print_string session_list_help;
+        0
+      }
+      else if has_version args then print_version ()
+      else
+        match
+          parse_spec command: "opencode session list"
+            value_flags: 
+              [ ("--max-count", "--max-count"); ("-n", "--max-count");
+                ("--format", "--format") ]
+            bool_flags: [] args
+        with
+        | Error message -> error_exit session_list_help message
+        | Ok parsed -> (
+            let format =
+              match value_of parsed "--format" with
+              | None | Some "table" -> Ok Session_cmd.Table
+              | Some "json" -> Ok Session_cmd.Json
+              | Some other ->
+                  Error
+                    (format!
+                       "Invalid value for flag --format: \"%s\". Expected: \"table\" | \"json\""
+                       other)
+            ;
+            let max_count =
+              match value_of parsed "--max-count" with
+              | None -> Ok None
+              | Some text ->
+                  crate::result::map rt_option_some (parse_int_flag "--max-count" text)
+            ;
+            match (format, max_count) with
+            | Error message, _ | _, Error message ->
+                error_exit session_list_help message
+            | Ok format, Ok max_count ->
+                require_positionals help: session_list_help max: 0 parsed;
+                (match explicit_server_endpoint parsed with
+                 | Error message -> prerr_endline message; 1
+                 | Ok (Some endpoint) -> (
+                     let limit = rt_option_value max_count default: 100 ;
+                     match
+                       remote_data endpoint method_: "GET"
+                         (format! "/api/session?limit=%d&order=desc&%s" limit
+                           (remote_location_query ()))
+                         None
+                     with
+                     | Error message -> prerr_endline message; 1
+                     | Ok (Json.Array rows) ->
+                         let directory = rt_sys_getcwd () ;
+                         let entries =
+                           rt_list_filter_map
+                             (fun row ->
+                               match remote_string row "id" with
+                               | None -> None
+                               | Some id ->
+                                   let time name =
+                                     match crate::json::find "time" row with
+                                     | Some t -> (
+                                         match crate::json::find name t with
+                                         | Some (Json.Number raw) ->
+                                             crate::int64::of_string_opt raw
+                                         | _ -> None)
+                                     | None -> None
+                                   ;
+                                   let session =
+                                     crate::session::create
+                                       projectID: 
+                                         (rt_option_value
+                                            (remote_string row "projectID")
+                                            default: "global")
+                                       title: (remote_string row "title")
+                                       time_created: (time "created")
+                                       time_updated: (time "updated") id
+                                   ;
+                                   Some
+                                     {
+                                       crate::session_cmd::session;
+                                       project_id =
+                                         rt_option_value
+                                           (remote_string row "projectID")
+                                           default: "global";
+                                       directory =
+                                         (match crate::json::find "location" row with
+                                          | Some loc ->
+                                              rt_option_value
+                                                (remote_string loc "directory")
+                                                default: directory
+                                          | None -> directory);
+                                     })
+                             rows
+                         ;
+                         print_string (crate::session_cmd::list_output format entries);
+                         0
+                     | Ok _ -> prerr_endline "Invalid response from server"; 1)
+                 | Ok None ->
+                let ctx = load_context () ;
+                let directory = rt_sys_getcwd () ;
+                print_string
+                  (crate::session_cmd::list ctx.store
+                     project_id: (project_id_of directory) ~directory ?max_count
+                     ~format ());
+                close_context ctx;
+                0))
+}
+
+// RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
+pub fn session_delete_command(args: RtAny) -> RtAny {
+      if has_help args then {
+        print_string session_delete_help;
+        0
+      }
+      else if has_version args then print_version ()
+      else
+        match
+          parse_spec command: "opencode session delete" value_flags: []
+            bool_flags: [] args
+        with
+        | Error message -> error_exit session_delete_help message
+        | Ok parsed -> (
+            require_positionals help: session_delete_help max: 1 parsed;
+            match parsed.positionals with
+            | [] ->
+                error_exit session_delete_help
+                  "Missing required argument: sessionID"
+            | session_id :: _ ->
+                /* The sessionID schema (string starting with "ses")
+                   is validated by the server route before any lookup;
+                   an empty id never reaches it (empty path segment).
+                   Both error immediately, before context load. */
+                if session_id = "" then {
+                  prerr_endline "UnsupportedContentType";
+                  1
+                }
+                else if
+                  rt_string_length session_id < 3
+                  || rt_string_sub session_id 0 3 != "ses"
+                then {
+                  prerr_endline "Expected a string starting with \"ses\"";
+                  prerr_endline "  at [\"sessionID\"]";
+                  1
+                }
+                else
+                match explicit_server_endpoint parsed with
+                | Error message -> prerr_endline message; 1
+                | Ok (Some endpoint) -> (
+                    match
+                      remote_request endpoint method_: "DELETE"
+                        ("/api/session/" + session_id) None
+                    with
+                    | Some (code, _) when code >= 200 && code < 300 ->
+                        print! "Session %s deleted\n" session_id;
+                        0
+                    | Some (404, _) ->
+                        prerr_endline ("Session not found: " + session_id);
+                        1
+                    | Some (code, _) ->
+                        prerr_endline (format! "HTTP %d" code);
+                        1
+                    | None -> prerr_endline "Could not reach server"; 1)
+                | Ok None ->
+                let ctx = load_context () ;
+                let result = crate::session_cmd::delete ctx.store session_id ;
+                (match result with
+                 | Ok output ->
+                     crate::console_watch::on_session_deleted session_id;
+                     crate::browser_tools::on_session_deleted session_id;
+                     (match ctx.wired with
+                      | Some wired ->
+                          ignore (crate::store_wiring::remove_session wired session_id)
+                      | None -> ());
+                     print_string output
+                 | Error message -> prerr_endline message);
+                close_context ctx;
+                (match result with Ok _ -> 0 | Error _ -> 1))
+}
+
+/* Export picker (handlers/session/export.ts clack select on
+   stderr): typing filters, arrows move, Enter exports the
+   focused session, Escape cancels with exit 130. */
+// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
+pub fn export_picker(sessions: RtAny) -> RtAny {
+      let render filter index =
+        let filtered =
+          rt_list_filter
+            (fun (id, title, _updated) ->
+              filter = ""
+              || rt_string_lowercase_ascii (title + " " + id)
+                 |> fun haystack ->
+                 let needle = rt_string_lowercase_ascii filter ;
+                 let go i =
+                   i + rt_string_length needle <= rt_string_length haystack
+                   && (rt_string_sub haystack i (rt_string_length needle) = needle
+                       || go (i + 1))
+                 ;
+                 go 0)
+            sessions
+        ;
+        let lines =
+          [ "┌  Export session"; "│"; "◆  Select session to export"; "";
+            "│  Search: " + filter ]
+          @ rt_list_mapi
+              (fun i (id, title, updated) ->
+                if i = index then
+                  let short =
+                    if rt_string_length id > 8 then
+                      rt_string_sub id (rt_string_length id - 8) 8
+                    else id
+                  ;
+                  format! "│  ● %s (%s - %s)" title
+                    (crate::session_cmd::format_updated updated) short
+                else "│  ○ " + title)
+              filtered
+          @ [ "│  ↑/↓ to select • Enter: confirm • Type: to search"; "└" ]
+        ;
+        (filtered, lines)
+      ;
+      let term_mode =
+        crate::platform::terminal::create rt_unix_stdin windows: Platform.Terminal.Raw_isig
+          (fun original ->
+            { original with rt_unix_c_icanon = false; c_echo = false; c_vmin = 1;
+              c_vtime = 0 })
+      ;
+      crate::platform::terminal::apply term_mode;
+      let restore () = crate::platform::terminal::restore term_mode ;
+      let drawn = ref 0 ;
+      let draw lines =
+        if *drawn > 0 then
+          eprint! "\027[%dA" *drawn;
+        rt_list_iter
+          (fun line -> eprint! "\r\027[2K%s\n" line)
+          lines;
+        flush stderr;
+        drawn = rt_list_length lines
+      ;
+      let finish lines =
+        let extra = max 0 (*drawn - rt_list_length lines) ;
+        draw (lines @ rt_list_init extra (fun _ -> ""));
+        restore ()
+      ;
+      let loop filter index =
+        let filtered, _lines = render filter index ;
+        let index =
+          if filtered = [] then 0 else min index (rt_list_length filtered - 1)
+        ;
+        let filtered, lines = render filter index ;
+        draw lines;
+        let buf = crate::bytes::create 1 ;
+        match rt_unix_read rt_unix_stdin buf 0 1 with
+        | 0 ->
+            finish
+              [ "┌  Export session"; "│"; "■  Select session to export";
+                "│"; "└  Cancelled" ];
+            None
+        | _ -> (
+            match crate::bytes::get buf 0 with
+            | '\027' -> (
+                /* arrow keys arrive as ESC [ A/B; a bare Escape cancels */
+                let ready, _, _ = crate::platform::process::select [ rt_unix_stdin ] [] [] 0.05 ;
+                if ready = [] then {
+                  finish
+                    [ "┌  Export session"; "│";
+                      "■  Select session to export"; "│"; "└  Cancelled" ];
+                  None
+                }
+                else
+                  let seq = crate::bytes::create 2 ;
+                  let n = rt_unix_read rt_unix_stdin seq 0 2 ;
+                  if n = 2 && crate::bytes::get seq 0 = '[' && crate::bytes::get seq 1 = 'B'
+                  then
+                    loop filter
+                      (min (index + 1) (max 0 (rt_list_length filtered - 1)))
+                  else if
+                    n = 2 && crate::bytes::get seq 0 = '[' && crate::bytes::get seq 1 = 'A'
+                  then loop filter (max 0 (index - 1))
+                  else loop filter index)
+            | '\003' ->
+                finish
+                  [ "┌  Export session"; "│";
+                    "■  Select session to export"; "│"; "└  Cancelled" ];
+                None
+            | '\r' | '\n' -> (
+                match rt_list_nth_opt filtered index with
+                | Some (id, _, _) ->
+                    finish
+                      [ "┌  Export session"; "│";
+                        "■  Select session to export"; "│";
+                        "└  Exporting session..." ];
+                    Some id
+                | None -> loop filter index)
+            | '\127' | '\008' ->
+                let filter =
+                  if filter = "" then filter
+                  else rt_string_sub filter 0 (rt_string_length filter - 1)
+                ;
+                loop filter 0
+            | c when c >= ' ' && c <= '~' -> loop (filter + rt_string_make 1 c) 0
+            | _ -> loop filter index)
+      ;
+      match sessions with
+      | [] ->
+          eprint!
+            "┌  Export session\n│\n■  No sessions found\n│\n└  Done\n";
+          flush stderr;
+          restore ();
+          Poly::Empty
+      | _ -> (
+          match loop "" 0 with Some id -> Poly::Selected id | None -> Poly::Cancelled)
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
+pub fn session_export_command(args: RtAny) -> RtAny {
+      if has_help args then {
+        print_string session_export_help;
+        0
+      }
+      else if has_version args then print_version ()
+      else
+        match
+          parse_spec command: "opencode session export" value_flags: []
+            bool_flags: [ "--sanitize" ] args
+        with
+        | Error message -> error_exit session_export_help message
+        | Ok parsed -> (
+            require_positionals help: session_export_help max: 1 parsed;
+            let sanitize = has_bool parsed "--sanitize" ;
+            let export_remote endpoint session_id =
+              let path =
+                "/api/experimental/session/" + session_id + "/export"
+                + if sanitize then "?sanitize=true" else ""
+              ;
+              match remote_data endpoint method_: "GET" path None with
+              | Ok data ->
+                  print_string (crate::json::to_string_pretty data + "\n");
+                  0
+              | Error message ->
+                  prerr_endline message;
+                  1
+            ;
+            let export_local session_id =
+              let ctx = load_context () ;
+              let directory = rt_sys_getcwd () ;
+              let result =
+                crate::session_cmd::export_by_id ctx.store
+                  project_id: (project_id_of directory) ~directory ~sanitize
+                  session_id
+              ;
+              (match result with
+               | Ok output -> print_string output
+               | Error message -> prerr_endline message);
+              close_context ctx;
+              match result with Ok _ -> 0 | Error _ -> 1
+            ;
+            match parsed.positionals with
+            | session_id :: _ ->
+                if
+                  rt_string_length session_id < 3
+                  || rt_string_sub session_id 0 3 != "ses"
+                then {
+                  prerr_endline "Expected a string starting with \"ses\"";
+                  prerr_endline "  at [\"sessionID\"]";
+                  1
+                }
+                else (
+                  match explicit_server_endpoint parsed with
+                  | Error message ->
+                      prerr_endline message;
+                      1
+                  | Ok (Some endpoint) -> export_remote endpoint session_id
+                  | Ok None -> export_local session_id)
+            | [] ->
+                if not (rt_unix_isatty rt_unix_stdin && rt_unix_isatty rt_unix_stderr) then {
+                  /* an explicit --server still resolves first, like
+                     the original handler */
+                  match explicit_server_endpoint parsed with
+                  | Error message ->
+                      prerr_endline message;
+                      1
+                  | Ok _ ->
+                      prerr_endline crate::session_cmd::export_no_id_error;
+                      1
+                }
+                else (
+                  match explicit_server_endpoint parsed with
+                  | Error message ->
+                      prerr_endline message;
+                      1
+                  | Ok endpoint ->
+                      let sessions =
+                        match endpoint with
+                        | Some endpoint -> (
+                            match
+                              remote_data endpoint method_: "GET"
+                                (format!
+                                   "/api/session?limit=%d&order=desc&parentID=null&%s"
+                                   crate::session_cmd::export_picker_limit
+                                   (remote_location_query ()))
+                                None
+                            with
+                            | Ok (Json.Array rows) ->
+                                rt_list_filter_map
+                                  (fun row ->
+                                    match remote_string row "id" with
+                                    | None -> None
+                                    | Some id ->
+                                        let updated =
+                                          match crate::json::find "time" row with
+                                          | Some t -> (
+                                              match crate::json::find "updated" t with
+                                              | Some (Json.Number raw) ->
+                                                  rt_option_value
+                                                    (crate::int64::of_string_opt raw)
+                                                    default: 0L
+                                              | _ -> 0L)
+                                          | None -> 0L
+                                        ;
+                                        Some
+                                          ( id,
+                                            crate::session_cmd::export_picker_label ~id
+                                              (remote_string row "title"),
+                                            updated ))
+                                  rows
+                            | _ -> [])
+                        | None ->
+                            let ctx = load_context () ;
+                            let listed =
+                              crate::session_store::list ctx.store
+                                parent: Session_store.Root
+                                directory: (rt_sys_getcwd ())
+                                limit: crate::session_cmd::export_picker_limit ()
+                            ;
+                            let sessions =
+                              rt_list_map
+                                (fun session ->
+                                  ( session.crate::session::id,
+                                    crate::session_cmd::export_picker_label
+                                      id: session.crate::session::id
+                                      session.crate::session::title,
+                                    session.crate::session::time_updated ))
+                                listed
+                            ;
+                            close_context ctx;
+                            sessions
+                      ;
+                      match export_picker sessions with
+                      | Poly::Empty -> 0
+                      | Poly::Cancelled -> 130
+                      | Poly::Selected session_id -> (
+                          match endpoint with
+                          | Some endpoint -> export_remote endpoint session_id
+                          | None -> export_local session_id)))
+}
+
+// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments
+pub fn read_file(path: RtAny) -> RtAny {
+      let channel = open_in_bin path ;
+      let text =
+        crate::fun::protect
+          finally: (fun () -> close_in channel)
+          (fun () ->
+            let buf = rt_buffer_create 4096 ;
+            (try
+               while true do
+                 rt_buffer_add_channel buf channel 4096
+               done
+             with End_of_file -> ());
+            rt_buffer_contents buf)
+      ;
+      text
+}
+
+// RT-TODO: compile-loop fix: cons/list pattern, exception handling, labelled arguments, match arms/application
+pub fn session_import_command(args: RtAny) -> RtAny {
+      if has_help args then {
+        print_string session_import_help;
+        0
+      }
+      else if has_version args then print_version ()
+      else
+        match
+          parse_spec command: "opencode session import"
+            value_flags: [ ("--directory", "--directory") ] bool_flags: [] args
+        with
+        | Error message -> error_exit session_import_help message
+        | Ok parsed -> (
+            require_positionals help: session_import_help max: 1 parsed;
+            match parsed.positionals with
+            | [] ->
+                error_exit session_import_help "Missing required argument: file"
+            | file :: _ -> (
+                let text =
+                  if
+                    rt_string_length file > 7
+                    && (rt_string_sub file 0 7 = "http://"
+                       || rt_string_sub file 0 8 = "https://")
+                  then
+                    match crate::credential_chain::http meth: "GET" file with
+                    | Ok (status, body) when status >= 200 && status < 300 ->
+                        Ok body
+                    | Ok (status, _) ->
+                        Error
+                          (format!
+                             "Failed to read session data: Failed to fetch \
+                              session data: %s"
+                             (Http_server.reason status))
+                    | Error message ->
+                        Error ("Failed to read session data: " ^ message)
+                  else if is_directory file then
+                    Error
+                      "Failed to read session data: Directories cannot be \
+                       read like files"
+                  else
+                    try Ok (read_file file)
+                    with Sys_error _ ->
+                      Error
+                        (Printf.sprintf
+                           "Failed to read session data: ENOENT: no such \
+                            file or directory, open '%s'"
+                           file)
+                in
+                match text with
+                | Error message ->
+                    raise
+                      (handler_fail message
+                           [ "at cli.session.import \
+                              (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
+                             "at cli.session.import (definition) \
+                              (/$bunfs/root/chunk-zmzz6gph.js:2:1538)" ])
+                | Ok text ->
+                    let ctx = load_context () in
+                    let directory =
+                      match value_of parsed "--directory" with
+                      | Some dir when dir <> "" ->
+                          if rt_filename_is_relative dir then
+                            rt_filename_concat (rt_sys_getcwd ()) dir
+                          else dir
+                      | _ -> rt_sys_getcwd ()
+                    ;
+                    let result =
+                      crate::session_cmd::import_into ~directory
+                        project_id: (project_id_of directory) ctx.store text
+                    ;
+                    (match result with
+                     | Ok (Session_cmd.Imported session_id) ->
+                         (match crate::session_store::get ctx.store session_id with
+                          | Some session -> persist_session ctx session
+                          | None -> ());
+                         print_string
+                           (crate::session_cmd::import_output
+                              (Session_cmd.Imported session_id))
+                     | Ok Session_cmd.Already_exists ->
+                         prerr_string
+                           (crate::session_cmd::import_output Session_cmd.Already_exists)
+                     | Error message -> prerr_endline message);
+                    close_context ctx;
+                    (match result with Ok _ -> 0 | Error _ -> 1)))
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn session_command(args: RtAny) -> RtAny {
+      parent_dispatch help: session_help command: "opencode session"
+        subs: 
+          [
+            ("list", session_list_help, session_list_command);
+            ("delete", session_delete_help, session_delete_command);
+            ("export", session_export_help, session_export_command);
+            ("import", session_import_help, session_import_command);
+          ]
+        args
+}

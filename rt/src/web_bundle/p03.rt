@@ -1,0 +1,649 @@
+// Ported from lib/web_bundle.ml (ococ 0.1.249).
+// Embedded web UI bundle, generated from web/ by
+// release/embed_web.ml — do not edit by hand. Regenerate with:
+//   ocaml release/embed_web.ml
+// Dependency-free HTML/CSS/JS (see web/README.md): the whole
+// bundle is tens of kilobytes, served same-origin by
+// Http_server.web_ui_response; nothing is downloaded at
+// runtime. An explicit OPENCODE_WEB_DIR bundle wins over
+// these bytes.
+
+use super::p01::{APP_CSS, APP_JS_1};
+use super::p02::APP_JS_2;
+
+// assets/app.js, chunk 3 of 3 (line-boundary split).
+pub const APP_JS_3: &str = r##"      else if (e.key === "ArrowLeft") data = "\x1b[D";
+      else if (e.ctrlKey && e.key.length === 1)
+        data = String.fromCharCode(e.key.toUpperCase().charCodeAt(0) - 64);
+      else if (e.key.length === 1 && !e.metaKey) data = e.key;
+      if (data !== null) { e.preventDefault(); ws.send(data); }
+    });
+    $("#term-close").onclick = () => { closeTerminal(); closePanel(); };
+    output.focus();
+  } catch (e) { body.innerHTML = ""; errorBanner(e.message); }
+}
+
+function themeChoice() {
+  return localStorage.getItem("opencode-web-theme") || "system";
+}
+function applyTheme(choice) {
+  if (choice === "light" || choice === "dark")
+    document.documentElement.dataset.theme = choice;
+  else delete document.documentElement.dataset.theme;
+}
+async function loadSettingsPanel() {
+  openPanel("settings", "Settings");
+  const body = $("#panel-body");
+  body.innerHTML = `<div class="hint">Loading settings…</div>`;
+  let info = {};
+  try {
+    const entries = await api("/api/config");
+    for (const entry of Array.isArray(entries) ? entries : [])
+      if (entry?.info) info = { ...info, ...entry.info };
+  } catch (e) { errorBanner(e.message); }
+  const permission = typeof info.permission === "object" && info.permission
+    ? info.permission : {};
+  const permSelect = (key) => `
+    <label>Permission: ${key}
+      <select id="set-perm-${key}">
+        ${["", "allow", "ask", "deny"].map((v) =>
+          `<option value="${v}"${(permission[key] || "") === v ? " selected" : ""}>${v || "(default)"}</option>`).join("")}
+      </select></label>`;
+  body.innerHTML = `
+    <form class="settings-form" id="settings-form">
+      <label>Theme
+        <select id="set-theme">
+          ${["system", "light", "dark"].map((v) =>
+            `<option value="${v}"${themeChoice() === v ? " selected" : ""}>${v}</option>`).join("")}
+        </select></label>
+      <label>Default model (provider/model)
+        <input type="text" id="set-model" value="${esc(
+          typeof info.model === "string" ? info.model
+          : info.model ? `${info.model.providerID}/${info.model.id}` : "")}"/></label>
+      <label>Default agent
+        <select id="set-agent"><option value="">(default)</option>
+          ${state.agents.map((a) => `<option value="${esc(a.id || a.name)}"${
+            info.default_agent === (a.id || a.name) ? " selected" : ""}>${esc(a.name || a.id)}</option>`).join("")}
+        </select></label>
+      <label>Share
+        <select id="set-share">
+          ${["", "manual", "auto", "disabled"].map((v) =>
+            `<option value="${v}"${(info.share || "") === v ? " selected" : ""}>${v || "(default)"}</option>`).join("")}
+        </select></label>
+      ${["bash", "edit", "webfetch", "external_directory"].map(permSelect).join("")}
+      <div><button class="primary" type="submit">Save settings</button></div>
+      <div class="hint">Saved to the server config
+        (PATCH /api/experimental/config); theme is local to this browser.</div>
+    </form>`;
+  $("#set-theme").onchange = (e) => {
+    localStorage.setItem("opencode-web-theme", e.target.value);
+    applyTheme(e.target.value);
+  };
+  $("#settings-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const patch = {};
+    const model = $("#set-model").value.trim();
+    patch.model = model || null;
+    patch.default_agent = $("#set-agent").value || null;
+    patch.share = $("#set-share").value || null;
+    const perms = {};
+    for (const key of ["bash", "edit", "webfetch", "external_directory"]) {
+      const value = $(`#set-perm-${key}`).value;
+      if (value) perms[key] = value;
+    }
+    if (Object.keys(perms).length) patch.permission = perms;
+    try {
+      await api("/api/experimental/config", { method: "PATCH", body: patch });
+      banner(`<div>Settings saved.</div>
+        <div class="actions"><button data-dismiss>Dismiss</button></div>`)
+        .querySelector("[data-dismiss]").onclick = (ev) =>
+          ev.target.closest(".banner").remove();
+    } catch (err) { errorBanner(err.message); }
+  };
+}
+
+// --- session actions: rename / fork / export / archive / revert ----
+async function renameSession() {
+  if (!state.sessionId) return;
+  const current = state.sessions.find((s) => s.id === state.sessionId);
+  const title = window.prompt("Session title:", current?.title || "");
+  if (!title?.trim()) return;
+  try {
+    await api(`/api/session/${encodeURIComponent(state.sessionId)}`,
+      { method: "PATCH", body: { title: title.trim() } });
+    await loadSessions();
+  } catch (e) { errorBanner(e.message); }
+}
+async function forkSession(before) {
+  if (!state.sessionId) return;
+  try {
+    const forked = await api(
+      `/api/session/${encodeURIComponent(state.sessionId)}/fork`,
+      { method: "POST", body: before ? { before } : {} });
+    await loadSessions();
+    if (forked?.id) await selectSession(forked.id);
+  } catch (e) { errorBanner(e.message); }
+}
+async function exportSession() {
+  if (!state.sessionId) return;
+  try {
+    const data = await api(
+      `/api/experimental/session/${encodeURIComponent(state.sessionId)}/export`);
+    const blob = new Blob([JSON.stringify(data, null, 2)],
+      { type: "application/json" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `${state.sessionId}.json`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  } catch (e) { errorBanner(e.message); }
+}
+async function archiveSession() {
+  if (!state.sessionId) return;
+  try {
+    await api(`/api/session/${encodeURIComponent(state.sessionId)}`,
+      { method: "PATCH", body: { archived: true } });
+    state.sessionId = null;
+    syncSessionUrl(null);
+    await loadSessions();
+    renderMessages([]);
+  } catch (e) { errorBanner(e.message); }
+}
+function revertBanner(revert) {
+  if (!revert || document.querySelector("[data-revert-banner]")) return;
+  const el = banner(`<div><strong>Revert staged</strong> to before
+    <code>${esc(revert.messageID || "")}</code>
+    ${revert.files?.length ? `(${revert.files.length} file(s))` : ""}</div>
+    <div class="actions">
+      <button class="primary" data-revert-restore>Restore (clear)</button>
+      <button data-revert-commit>Commit revert</button>
+    </div>`);
+  el.dataset.revertBanner = "1";
+  const act = async (path, method) => {
+    el.remove();
+    try {
+      await api(path, { method, body: method === "POST" ? {} : undefined });
+      await loadSessions();
+      await loadMessages();
+    } catch (e) { errorBanner(e.message); }
+  };
+  el.querySelector("[data-revert-restore]").onclick = () =>
+    act(`/api/session/${encodeURIComponent(state.sessionId)}/revert`, "DELETE");
+  el.querySelector("[data-revert-commit]").onclick = () =>
+    act(`/api/session/${encodeURIComponent(state.sessionId)}/revert/commit`, "POST");
+}
+async function stageRevert(messageId) {
+  if (!state.sessionId) return;
+  try {
+    const revert = await api(
+      `/api/session/${encodeURIComponent(state.sessionId)}/revert/stage`,
+      { method: "POST", body: { messageID: messageId } });
+    await loadSessions();
+    revertBanner(revert);
+  } catch (e) { errorBanner(e.message); }
+}
+
+// --- live events -----------------------------------------------------
+function onEvent(event) {
+  const type = event.type || "";
+  const data = event.data || event.properties || {};
+  const sessionId = data.sessionID || data.sessionId || data.form?.sessionID;
+  if (type === "server.connected") return;
+  if (type === "session.created" || type === "session.updated" || type === "session.deleted") {
+    loadSessions().catch(() => {});
+    return;
+  }
+  if (type === "permission.asked") return permissionBanner(data);
+  if (type === "form.created") return formBanner(data.form || data);
+  if (!state.sessionId || (sessionId && sessionId !== state.sessionId)) return;
+  switch (type) {
+    case "session.execution.started":
+      if (!state.running) setRunning(true);
+      break;
+    case "session.text.delta":
+      state.liveText += data.delta || "";
+      renderLive();
+      break;
+    case "session.reasoning.delta":
+      state.liveReasoning += data.delta || "";
+      renderLive();
+      break;
+    case "session.message.content.updated": {
+      const text = (data.content || [])
+        .filter((p) => p.type === "text").map((p) => p.text || "").join("");
+      if (text.length > state.liveText.length) state.liveText = text;
+      renderLive();
+      break;
+    }
+    case "session.tool.input.started":
+      state.liveTools.set(data.id, { name: data.name || "tool", status: "running", input: "" });
+      renderLive();
+      break;
+    case "session.tool.called": {
+      const tool = state.liveTools.get(data.id) || { name: "tool" };
+      tool.status = "running";
+      tool.input = typeof data.input === "string" ? data.input : JSON.stringify(data.input ?? {}, null, 2);
+      state.liveTools.set(data.id, tool);
+      renderLive();
+      break;
+    }
+    case "session.tool.success":
+    case "session.tool.failed": {
+      const tool = state.liveTools.get(data.id);
+      if (tool) tool.status = type.endsWith("success") ? "completed" : "failed";
+      renderLive();
+      break;
+    }
+    case "session.execution.succeeded":
+    case "session.execution.interrupted":
+      finishTurn();
+      break;
+    case "session.execution.failed":
+      finishTurn(data.error?.message || "The turn failed.");
+      break;
+  }
+}
+
+async function finishTurn(error) {
+  setRunning(false);
+  if (error) errorBanner(error);
+  // Authoritative reconcile: streamed deltas are a preview, the
+  // stored message list is the truth.
+  try { await loadMessages(); } catch (e) { errorBanner(e.message); }
+  loadSessions().catch(() => {});
+  if (state.panelMode === "diff") loadDiffPanel();
+}
+
+// metadata.files (FileDiff.Info[]) rides along on edit-like
+// permission asks: show each file's patch so the approval is
+// informed. Absent/empty metadata renders nothing extra.
+function permissionDiffHtml(data) {
+  const files = data.metadata?.files;
+  if (!Array.isArray(files) || files.length === 0) return "";
+  return diffFilesHtml(files);
+}
+
+function permissionBanner(data) {
+  const requestId = data.id;
+  const sessionId = data.sessionID || state.sessionId;
+  if (!requestId || !sessionId) return;
+  if (document.querySelector(`[data-permission="${CSS.escape(requestId)}"]`)) return;
+  const what = data.action || data.permission || "tool call";
+  const resources = (data.resources || []).join(", ");
+  const el = banner(`<div><strong>Permission requested:</strong> ${esc(what)}
+    ${resources ? `<br/><code>${esc(resources)}</code>` : ""}</div>
+    ${permissionDiffHtml(data)}
+    <div class="actions">
+      <button class="primary" data-decision="once">Allow once</button>
+      <button data-decision="always">Always allow</button>
+      <button data-decision="reject">Reject</button>
+    </div>`);
+  el.dataset.permission = requestId;
+  el.querySelectorAll("[data-decision]").forEach((button) => {
+    button.onclick = async () => {
+      el.remove();
+      try {
+        await api(`/api/session/${encodeURIComponent(sessionId)}/permission/${encodeURIComponent(requestId)}/reply`,
+          { method: "POST", body: { decision: button.dataset.decision } });
+      } catch (e) { errorBanner(e.message); }
+    };
+  });
+}
+
+// Form fields (schema/form.ts): string with options is a select,
+// multiselect is checkboxes, boolean/number/integer keep their
+// types in the answer; a custom select also takes a typed value
+// under <key>_custom. Hidden fields are not rendered.
+function formFieldHtml(f) {
+  if (f.hidden) return "";
+  const label = esc(f.title || f.label || f.key);
+  const desc = f.description ? `<div class="hint">${esc(f.description)}</div>` : "";
+  const options = Array.isArray(f.options) ? f.options : [];
+  if (f.type === "multiselect" || (f.type === "string" && options.length)) {
+    const kind = f.type === "multiselect" ? "checkbox" : "radio";
+    const picked = new Set(
+      Array.isArray(f.default) ? f.default : f.default ? [f.default] : []);
+    const choices = options.map((o) => `<label class="choice">
+      <input type="${kind}" name="form-${esc(f.key)}" data-choice="${esc(f.key)}"
+        value="${esc(o.value)}"${picked.has(o.value) ? " checked" : ""}/>
+      ${esc(o.label || o.value)}${o.description ? ` <span class="hint">${esc(o.description)}</span>` : ""}
+    </label>`).join("");
+    const custom = f.custom
+      ? `<input type="text" data-field="${esc(f.key)}_custom" placeholder="Other…" style="width:100%"/>`
+      : "";
+    return `<fieldset><legend>${label}</legend>${desc}${choices}${custom}</fieldset>`;
+  }
+  if (f.type === "boolean")
+    return `<label class="choice"><input type="checkbox" data-field="${esc(f.key)}"
+      data-type="boolean"${f.default ? " checked" : ""}/> ${label}</label>${desc}`;
+  const inputType = f.type === "number" || f.type === "integer" ? "number" : "text";
+  return `<label>${label}${desc}
+    <input type="${inputType}" data-field="${esc(f.key)}" data-type="${esc(f.type || "string")}"
+      value="${esc(f.default ?? "")}" style="width:100%"/></label>`;
+}
+function formBanner(form) {
+  const formId = form.id;
+  const sessionId = form.sessionID || state.sessionId;
+  const fields = Array.isArray(form.fields) ? form.fields : [];
+  if (!formId || !sessionId || fields.length === 0) return;
+  if (document.querySelector(`[data-form="${CSS.escape(formId)}"]`)) return;
+  const el = banner(`<div><strong>${esc(form.title || "Question")}</strong></div>
+    ${fields.map(formFieldHtml).join("")}
+    <div class="actions"><button class="primary" data-submit>Answer</button>
+    <button data-cancel>Cancel</button></div>`);
+  el.dataset.form = formId;
+  el.querySelector("[data-submit]").onclick = async () => {
+    const answer = {};
+    for (const f of fields) {
+      if (f.hidden) continue;
+      const choices = [...el.querySelectorAll(`[data-choice="${CSS.escape(f.key)}"]:checked`)]
+        .map((input) => input.value);
+      if (f.type === "multiselect") { answer[f.key] = choices; continue; }
+      if (choices.length) { answer[f.key] = choices[0]; continue; }
+    }
+    el.querySelectorAll("[data-field]").forEach((input) => {
+      const key = input.dataset.field;
+      if (input.dataset.type === "boolean") answer[key] = input.checked;
+      else if (input.dataset.type === "number" || input.dataset.type === "integer")
+        answer[key] = input.value === "" ? null : Number(input.value);
+      else if (input.value !== "" || !(key.replace(/_custom$/, "") in answer))
+        answer[key] = input.value;
+    });
+    el.remove();
+    try {
+      await api(`/api/session/${encodeURIComponent(sessionId)}/form/${encodeURIComponent(formId)}/reply`,
+        { method: "POST", body: { answer } });
+    } catch (e) { errorBanner(e.message); }
+  };
+  el.querySelector("[data-cancel]").onclick = async () => {
+    el.remove();
+    try {
+      await api(`/api/session/${encodeURIComponent(sessionId)}/form/${encodeURIComponent(formId)}`,
+        { method: "DELETE" });
+    } catch (e) { errorBanner(e.message); }
+  };
+}
+
+// Pending permission/form asks survive a reload: the SSE banner
+// is only the live path, the list endpoints are the truth.
+async function restorePending(sessionId) {
+  if (!sessionId) return;
+  const [permissions, forms] = await Promise.allSettled([
+    api(`/api/session/${encodeURIComponent(sessionId)}/permission`),
+    api(`/api/session/${encodeURIComponent(sessionId)}/form`),
+  ]);
+  if (state.sessionId !== sessionId) return;
+  if (permissions.status === "fulfilled" && Array.isArray(permissions.value))
+    permissions.value.forEach((p) => permissionBanner({ ...p, sessionID: sessionId }));
+  if (forms.status === "fulfilled" && Array.isArray(forms.value))
+    forms.value.forEach((f) => formBanner({ ...f, sessionID: sessionId }));
+}
+
+function subscribeEvents() {
+  const token = authToken();
+  const url = "/api/event" + (token ? `?auth_token=${encodeURIComponent(token)}` : "");
+  const source = new EventSource(url);
+  source.onopen = () => {
+    state.connected = true;
+    $("#conn-dot").classList.add("on");
+    $("#conn-text").textContent = "connected";
+  };
+  source.onerror = () => {
+    state.connected = false;
+    $("#conn-dot").classList.remove("on");
+    $("#conn-text").textContent = "reconnecting…";
+    // EventSource retries on its own; if auth appeared meanwhile,
+    // rebuild the subscription with the token attached.
+    if (authToken() && !url.includes("auth_token")) {
+      source.close();
+      subscribeEvents();
+    }
+  };
+  source.onmessage = (message) => {
+    try { onEvent(JSON.parse(message.data)); } catch { /* keep-alive */ }
+  };
+}
+
+// --- boot ------------------------------------------------------------
+async function boot() {
+  applyTheme(themeChoice());
+  if ("serviceWorker" in navigator && window.isSecureContext)
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  $("#root").innerHTML = shellHtml();
+  $("#new-session").onclick = () => selectSession(null);
+  $("#messages").addEventListener("scroll", () => {
+    if ($("#messages").scrollTop < 240) loadOlderMessages();
+  });
+  $("#session-search").oninput = renderSessions;
+  $("#menu").onclick = () => $("#sidebar").classList.toggle("open");
+  $("#send").onclick = () => sendPrompt();
+  $("#steer").onclick = () => sendPrompt("steer");
+  $("#prompt").addEventListener("keydown", (e) => {
+    if (!$("#mention-list").hidden && state.mentionItems.length) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const delta = e.key === "ArrowDown" ? 1 : -1;
+        state.mentionIndex = (state.mentionIndex + delta +
+          state.mentionItems.length) % state.mentionItems.length;
+        [...$("#mention-list").children].forEach((el, i) =>
+          el.classList.toggle("active", i === state.mentionIndex));
+        return;
+      }
+      if ((e.key === "Enter" || e.key === "Tab") && !e.isComposing) {
+        e.preventDefault();
+        pickMention(state.mentionItems[state.mentionIndex].path);
+        return;
+      }
+      if (e.key === "Escape") { hideMentions(); return; }
+    }
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      sendPrompt();
+    }
+  });
+  window.addEventListener("popstate", () => {
+    const id = deepLinkSessionId();
+    if (id !== state.sessionId) selectSession(id, { push: false });
+  });
+  $("#interrupt").onclick = async () => {
+    if (!state.sessionId) return;
+    try {
+      await api(`/api/session/${encodeURIComponent(state.sessionId)}/interrupt`,
+        { method: "POST", body: {} });
+    } catch (e) { errorBanner(e.message); }
+  };
+  $("#compact").onclick = async () => {
+    if (!state.sessionId) return;
+    try {
+      await api(`/api/session/${encodeURIComponent(state.sessionId)}/compact`,
+        { method: "POST", body: {} });
+      await loadMessages();
+    } catch (e) { errorBanner(e.message); }
+  };
+  $("#panel-files").onclick = () => loadFilesPanel();
+  $("#panel-diff").onclick = loadDiffPanel;
+  $("#panel-terminal").onclick = loadTerminalPanel;
+  $("#panel-settings").onclick = loadSettingsPanel;
+  $("#panel-close").onclick = closePanel;
+  $("#panel-body").addEventListener("click", (e) => {
+    const row = e.target.closest("[data-file]");
+    if (!row) return;
+    if (row.dataset.kind === "directory") loadFilesPanel(row.dataset.file);
+    else viewFile(row.dataset.file);
+  });
+  $("#rename").onclick = renameSession;
+  $("#fork").onclick = () => forkSession();
+  $("#export").onclick = exportSession;
+  $("#archive").onclick = archiveSession;
+  $("#model").onchange = () => renderVariants();
+  $("#attach").onclick = () => $("#attach-input").click();
+  $("#attach-input").onchange = (e) => {
+    addAttachmentFiles(e.target.files);
+    e.target.value = "";
+  };
+  $("#chips").addEventListener("click", (e) => {
+    const remove = e.target.closest("[data-unattach]");
+    if (!remove) return;
+    state.attachments.splice(Number(remove.dataset.unattach), 1);
+    renderChips();
+  });
+  document.addEventListener("paste", (e) => {
+    if (e.clipboardData?.files?.length) addAttachmentFiles(e.clipboardData.files);
+  });
+  document.addEventListener("dragover", (e) => e.preventDefault());
+  document.addEventListener("drop", (e) => {
+    e.preventDefault();
+    if (e.dataTransfer?.files?.length) addAttachmentFiles(e.dataTransfer.files);
+  });
+  $("#prompt").addEventListener("input", updateMentions);
+  $("#mention-list").addEventListener("mousedown", (e) => {
+    const item = e.target.closest("[data-mention]");
+    if (item) { e.preventDefault(); pickMention(item.dataset.mention); }
+  });
+  $("#session-list").addEventListener("click", async (e) => {
+    const del = e.target.closest("[data-delete]");
+    if (del) {
+      e.stopPropagation();
+      try {
+        await api(`/api/session/${encodeURIComponent(del.dataset.delete)}`, { method: "DELETE" });
+        if (state.sessionId === del.dataset.delete) state.sessionId = null;
+        await loadSessions();
+        renderMessages([]);
+      } catch (err) { errorBanner(err.message); }
+      return;
+    }
+    const item = e.target.closest("[data-session]");
+    if (item) selectSession(item.dataset.session);
+  });
+  $("#messages-inner").addEventListener("click", async (e) => {
+    const fork = e.target.closest("[data-fork]");
+    if (fork) return forkSession(fork.dataset.fork);
+    const revert = e.target.closest("[data-revert]");
+    if (revert) return stageRevert(revert.dataset.revert);
+    const copy = e.target.closest("[data-copy]");
+    if (!copy) return;
+    try {
+      await navigator.clipboard.writeText(copy.dataset.copy);
+      copy.textContent = "✓";
+      setTimeout(() => { copy.textContent = "copy"; }, 1200);
+    } catch { /* clipboard unavailable */ }
+  });
+
+  await redeemUrlAuth();
+  subscribeEvents();
+  try {
+    await loadCatalog();
+    await loadSessions();
+    const linked = deepLinkSessionId();
+    if (linked) await selectSession(linked, { push: false });
+    else if (state.sessions.length)
+      await selectSession(state.sessions[0].id, { push: false });
+    else renderMessages([]);
+  } catch (e) {
+    errorBanner("Could not reach the OpenCode API: " + e.message);
+    renderMessages([]);
+  }
+  $("#prompt").focus();
+}
+
+boot();
+"##;
+
+pub const ICON_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#11141a"/><path d="M22 18v28h20V18H22zm6 6h8v16h-8V24z" fill="#f59e0b"/></svg>
+"##;
+
+pub const INDEX_HTML: &str = r##"<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-visual" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#080808" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="OpenCode" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>OpenCode</title>
+    <link rel="stylesheet" href="/assets/app.css" />
+  </head>
+  <body>
+    <div id="root">
+      <div class="preload" role="status" aria-live="polite" aria-label="Loading OpenCode">
+        <div class="preload-panel">
+          <img class="preload-icon" src="/icons/icon.svg" alt="" />
+          <p class="preload-title">OpenCode</p>
+          <p class="preload-status">Connecting to the local server…</p>
+          <div class="preload-bar"><span></span></div>
+        </div>
+      </div>
+    </div>
+    <noscript>You need to enable JavaScript to run this app.</noscript>
+    <script type="module" src="/assets/app.js"></script>
+  </body>
+</html>
+"##;
+
+pub const MANIFEST_WEBMANIFEST: &str = r##"{"background_color":"#fafafa","display":"standalone","display_override":["standalone","minimal-ui"],"icons":[{"purpose":"any","sizes":"any","src":"icons/icon.svg","type":"image/svg+xml"}],"id":"./","name":"OpenCode","orientation":"any","scope":"./","short_name":"OpenCode","shortcuts":[{"name":"New session","short_name":"New","url":"./"}],"start_url":"./","theme_color":"#fafafa","user_preferences":{"color_scheme_dark":{"background_color":"#080808","theme_color":"#080808"}}}"##;
+
+pub const SW_JS: &str = r##"// Lite service worker: cache the app shell only. API and event
+// traffic is always network; navigations are network-first so a
+// new server bundle wins, with the cached shell as offline fallback.
+const CACHE = "opencode-web-v1";
+const SHELL = ["/", "/index.html", "/assets/app.js", "/assets/app.css",
+  "/manifest.webmanifest", "/icons/icon.svg"];
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(
+    caches.open(CACHE).then((cache) => cache.addAll(SHELL))
+      .then(() => self.skipWaiting()));
+});
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(
+        keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then(() => self.clients.claim()));
+});
+self.addEventListener("fetch", (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== "GET" || url.origin !== self.location.origin)
+    return;
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/auth/"))
+    return; // live data: network only
+  if (event.request.mode === "navigate") {
+    event.respondWith(
+      fetch(event.request).catch(() => caches.match("/index.html")));
+    return;
+  }
+  if (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/icons/")) {
+    event.respondWith(
+      caches.match(event.request).then((hit) => hit || fetch(event.request)
+        .then((res) => {
+          const copy = res.clone();
+          caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+          return res;
+        })));
+  }
+});
+"##;
+
+pub fn files() -> Vec<(String, String)> {
+    vec![
+        ("assets/app.css".to_string(), APP_CSS.to_string()),
+        (
+            "assets/app.js".to_string(),
+            format!("{}{}{}", APP_JS_1, APP_JS_2, APP_JS_3),
+        ),
+        ("icons/icon.svg".to_string(), ICON_SVG.to_string()),
+        ("index.html".to_string(), INDEX_HTML.to_string()),
+        (
+            "manifest.webmanifest".to_string(),
+            MANIFEST_WEBMANIFEST.to_string(),
+        ),
+        ("sw.js".to_string(), SW_JS.to_string()),
+    ]
+}

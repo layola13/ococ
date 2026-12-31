@@ -1,0 +1,939 @@
+// Ported from lib/sqrequest.ml (ococ 0.1.249)
+// part 01 of sqrequest
+
+// sqrequest: the standalone OCaml/SA request program that
+// replaces the Bun fetch host (0.1.13 goal: no Bun/Node needed
+// on the system; see AGENTS.md and docs/SQREQUEST.md).
+//
+// This module is the integration seam only. It resolves which
+// transport engine a provider request runs on and defines the
+// wire contract sqrequest must speak; the TLS/HTTP
+// implementation lives in the sqrequest program itself
+// (bear's ocaml-sci SA work), not here.
+//
+// Engine selection, [OPENCODE_TRANSPORT]:
+// - [auto] (default): sqrequest when found, else curl. A
+// sqrequest failure is final; there is no fallback retry.
+// - [sqrequest]: sqrequest only; missing binary is an error
+// surfaced through the curl-shaped failure path, never a
+// silent curl request (acceptance testing relies on this).
+// - [curl]: system curl only.
+// Unknown values (including the removed [bun]) behave as
+// [auto]. A custom [curl_path] in the request still pins the
+// curl engine, as before.
+//
+// sqrequest discovery, in order: [$OPENCODE_SQREQUEST],
+// a [sqrequest] binary next to the running executable
+// (release layout; the GitHub release asset name
+// [sqrequest-linux-x64] and other [sqrequest-*] names in
+// that directory are accepted too, so downloading both
+// assets side by side works without renaming), then PATH.
+// "Next to" covers /proc/self/exe, Sys.executable_name and
+// argv0 directories, so a renamed binary ([occ]) invoked
+// relatively or through PATH still finds its sibling; a
+// candidate that lost its executable bit in download is
+// chmodded and used, and the missing error lists every
+// path searched. On win32 the candidates are the [.exe]
+// names ([sqrequest.exe], [sqrequest-windows-x64.exe], ...):
+// an extensionless or other-OS sibling never wins over them,
+// PATH splits on [;], backslash argv0/env paths resolve
+// lexically, a bare [OPENCODE_SQREQUEST=sqrequest] also
+// tries [sqrequest.exe], and the fallback directories read
+// USERPROFILE/APPDATA/LOCALAPPDATA (see docs/WINDOWS.md).
+//
+// Wire contract: sqrequest runs in two modes.
+// - Host mode (no arguments): resident, multiplexed.
+// OCaml -> sqrequest: one JSON meta line
+// [{"id":N,"url":...,"method":...,"headers":{...},
+// "body_len":M}] followed by M raw body bytes; a cancel
+// frame is [{"id":N,"cancel":true}].
+// sqrequest -> OCaml: JSON lines
+// [{"id":N,"type":"head","status":S,"statusText":...,
+// "headers":{...}}], [{"id":N,"type":"chunk","len":M}]
+// followed by M raw bytes, [{"id":N,"type":"end"}], or
+// [{"id":N,"type":"error","message":...,"code":...}].
+// Demux by id, with per-request bounded queues.
+// - One-shot mode ([--curl-compat]): reads one meta line
+// (url/method/headers, the shape [fetch_meta] emits) plus
+// the raw body on stdin and
+// streams a [curl -i]-shaped response (status line,
+// headers, blank line, body) on stdout; fetch-level
+// failure writes the message to stderr and exits 1.
+// [Provider_transport] runs the resident host mode by
+// default (OPENCODE_SQREQUEST_HOST=0 disables it) and falls
+// back to this one-shot mode pre-head / when the pool is
+// full, so the response state machine, timeouts and error
+// classification are shared across engines unchanged.
+// Secrets never appear in argv in either mode.
+
+
+pub enum Mode {
+    Auto,
+    Sqrequest_only,
+    Curl_only,
+}
+
+
+pub enum Engine {
+    Sqrequest(String),
+    Curl,
+}
+
+
+pub fn mode_of_string() {
+ match /*RT-TODO function*/
+  Some value => (
+      match crate::string::lowercase_ascii (crate::string::trim value) /*RT-TODO with*/
+      "sqrequest" => Sqrequest_only
+      "curl" => Curl_only
+      _: > Auto)
+  None => Auto
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn mode() {
+ mode_of_string (crate::sys::getenv_opt "OPENCODE_TRANSPORT")
+}
+
+
+pub fn is_regular_file<T0>(path: T0) {
+  /*RT-TODO try*/ (crate::unix::stat path).crate::unix::st_kind = crate::unix::s__r_e_g
+  /*RT-TODO with*/ crate::unix::unix_error _ -> false
+}
+
+
+pub fn is_win32<T0>(os_type: T0) {
+ os_type = "Win32"
+}
+
+
+pub fn has_exe_suffix<T0>(path: T0) {
+  let lower = crate::string::lowercase_ascii path ;
+  crate::string::length lower >= 4
+  && crate::string::sub lower (crate::string::length lower - 4) 4 = ".exe"
+
+// Windows only launches executables with their extension
+// (private_executable.ml), and [Unix.access X_OK] there only
+// proves existence, so an extensionless sibling (e.g. a
+// downloaded Linux binary named [sqrequest]) must not shadow
+// [sqrequest.exe] in discovery.
+}
+
+
+pub fn executable<T0>(path: T0) {
+  is_regular_file path
+  && (!(crate::platform::is_windows) || has_exe_suffix path)
+  &&
+  /*RT-TODO try*/
+    crate::unix::access path [ crate::unix::x__o_k ];
+    true
+  /*RT-TODO with*/ crate::unix::unix_error _ -> false
+
+// Release assets downloaded from GitHub lose the executable
+// bit (cloudshell report: [occ] chmodded and running, the
+// [sqrequest-linux-x64] next to it still 0644, so discovery
+// silently skipped it and reported "not found"). A regular
+// candidate file in a trusted discovery location is clearly
+// meant to be run, so add the execute bits and retry before
+// giving up; the error message names the file and the chmod
+// command when even that fails (read-only filesystem, foreign
+// owner).
+}
+
+
+pub fn try_make_executable<T0>(path: T0) {
+  if executable path { /*RT-TODO if-then*/ true
+  } else { /*RT-TODO else*/ if !(is_regular_file path) { /*RT-TODO if-then*/ false
+  } else { /*RT-TODO else*/
+    /*RT-TODO try*/
+      let perm = (crate::unix::stat path).crate::unix::st_perm ;
+      crate::unix::chmod path (perm | 0o111);
+      executable path
+    /*RT-TODO with*/ crate::unix::unix_error _ -> false
+
+// PATH splits on [;] on win32 (a [:] split would shred every
+// drive letter) and on [:] elsewhere.
+}
+
+
+pub fn path_dirs_for<T0>(os_type: T0) {
+ match /*RT-TODO function*/
+  None => Vec::new()
+  Some path =>
+      crate::string::split_on_char (if is_win32 os_type { /*RT-TODO if-then*/ ';' } else { /*RT-TODO else*/ ':') path
+      |> crate::list::map (|dir| if dir = "" { /*RT-TODO if-then*/ "." } else { /*RT-TODO else*/ dir)
+}
+
+
+pub fn path_dirs_of<T0>(path: T0) {
+ path_dirs_for /*RT-TODO label*/ os_type: crate::platform::os_type_string path
+
+// Release asset names users download side by side without
+// renaming (WSL report: sqrequest-linux-x64 next to
+// opencode-fast-linux-x64 was missed and free models silently
+// fell back to curl).
+// Host OS first: a download directory may hold several
+// platform assets side by side, and picking another OS's
+// binary only fails later at spawn. Arch variants of the
+// host OS still precede other OSes; the generic
+// [sqrequest-*] scan below covers any remaining suffix.
+// Host arch first within each OS: an arm64 machine must not
+// pick the x64 sibling asset that happens to sit beside it.
+}
+
+
+pub fn candidate_names_for_arch<T0, T1>(arch: T0, os_type: T1) {
+  let pair stem suffix =
+    if arch = "arm64" { /*RT-TODO if-then*/
+      [ stem  /*RT-TODO concat*/ +  "-arm64"  /*RT-TODO concat*/ +  suffix; stem  /*RT-TODO concat*/ +  "-x64"  /*RT-TODO concat*/ +  suffix ]
+    } else { /*RT-TODO else*/ [ stem  /*RT-TODO concat*/ +  "-x64"  /*RT-TODO concat*/ +  suffix; stem  /*RT-TODO concat*/ +  "-arm64"  /*RT-TODO concat*/ +  suffix ]
+  ;
+  let linux = pair "sqrequest-linux" "" ;
+  let darwin = pair "sqrequest-darwin" "" ;
+  let windows =
+    pair "sqrequest-windows" ".exe"
+    /*RT-TODO append*/ + pair "sqrequest-win32" ".exe"
+    /*RT-TODO append*/ + [ "sqrequest.exe" ]
+  ;
+  let ordered =
+    match crate::string::lowercase_ascii os_type /*RT-TODO with*/
+    "win32" | "cygwin" => windows /*RT-TODO append*/ + linux /*RT-TODO append*/ + darwin
+    "darwin" => darwin /*RT-TODO append*/ + linux /*RT-TODO append*/ + windows
+    _: > linux /*RT-TODO append*/ + darwin /*RT-TODO append*/ + windows
+  ;
+  "sqrequest" /*RT-TODO cons*/ :: ordered
+
+// Sys.os_type is "Unix" on macOS, so host ordering must key off
+// Platform.os, not the raw os_type string.
+}
+
+
+pub fn candidate_names_for<T0>(os_type: T0) {
+  candidate_names_for_arch /*RT-TODO label*/ arch: crate::platform::arch os_type
+}
+
+
+pub fn candidate_names() {
+  candidate_names_for
+    /*RT-TODO label*/ os_type: 
+      (match crate::platform::os /*RT-TODO with*/
+       crate::platform::windows => "Win32"
+       crate::platform::cygwin => "Cygwin"
+       crate::platform::darwin => "Darwin"
+       crate::platform::linux | crate::platform::other_unix => "Unix")
+
+// Generic [sqrequest-*] fallback accepts platform-suffixed
+// binaries only, never sidecar files a release download may
+// leave next to them (checksums, notes, archives).
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn generic_candidate_name_for<T0, T1>(os_type: T0, name: T1) {
+  let lower = crate::string::lowercase_ascii name ;
+  let ends suffix =
+    crate::string::length lower >= crate::string::length suffix
+    && crate::string::sub lower
+         (crate::string::length lower - crate::string::length suffix)
+         (crate::string::length suffix)
+       = suffix
+  ;
+  // Win32 filesystems are case-insensitive and only [.exe]
+// names launch, so the generic scan there matches the
+// prefix case-insensitively and requires the extension;
+// POSIX matching is unchanged.
+  let prefix = if is_win32 os_type { /*RT-TODO if-then*/ lower } else { /*RT-TODO else*/ name ;
+  crate::string::length name > crate::string::length "sqrequest-"
+  && crate::string::sub prefix 0 (crate::string::length "sqrequest-") = "sqrequest-"
+  && (!(is_win32 os_type) || has_exe_suffix name)
+  && !(crate::list::exists ends
+          [ ".sha256"; ".txt"; ".md"; ".json"; ".tgz"; ".tar.gz"; ".zip" ])
+}
+
+
+pub fn generic_candidate_name<T0>(name: T0) {
+  generic_candidate_name_for /*RT-TODO label*/ os_type: crate::platform::os_type_string name
+}
+
+
+pub fn find_in_dir<T0>(dir: T0) {
+  match
+    crate::list::find_map
+      (|name|
+        let candidate = crate::filename::concat dir name ;
+        if executable candidate { /*RT-TODO if-then*/ Some candidate } else { /*RT-TODO else*/ None)
+      candidate_names
+  /*RT-TODO with*/
+  Some _ as found => found
+  None => (
+      // Any other sqrequest-* executable in the directory.
+      match crate::sys::readdir dir /*RT-TODO with*/
+      exception Sys_error _ => None
+      entries: >
+          crate::array::to_list entries |> crate::list::sort crate::string::compare
+          |> crate::list::find_map (|name|
+                 if generic_candidate_name name { /*RT-TODO if-then*/
+                   let candidate = crate::filename::concat dir name ;
+                   if executable candidate { /*RT-TODO if-then*/ Some candidate } else { /*RT-TODO else*/ None
+                 } else { /*RT-TODO else*/ None))
+}
+
+
+pub fn find_nonexec_in_dir<T0>(dir: T0) {
+  let nonexec name =
+    let candidate = crate::filename::concat dir name ;
+    if
+      is_regular_file candidate && !(executable candidate)
+      // On win32 a non-[.exe] candidate is not a chmod away
+// from running; do not report it as found-but-stuck.
+      && (!(crate::platform::is_windows) || has_exe_suffix name)
+    { /*RT-TODO if-then*/ Some candidate
+    } else { /*RT-TODO else*/ None
+  ;
+  match crate::list::find_map nonexec candidate_names /*RT-TODO with*/
+  Some _ as found => found
+  None => (
+      match crate::sys::readdir dir /*RT-TODO with*/
+      exception Sys_error _ => None
+      entries: >
+          crate::array::to_list entries |> crate::list::sort crate::string::compare
+          |> crate::list::find_map (|name|
+                 if generic_candidate_name name { /*RT-TODO if-then*/ nonexec name
+                 } else { /*RT-TODO else*/ None))
+}
+
+
+pub fn find_in_path() {
+  path_dirs_of (crate::sys::getenv_opt "PATH")
+  |> crate::list::find_map (|dir| find_in_dir dir)
+
+// --- executable directory resolution ---
+}
+
+
+pub fn collapse_segments<T0>(parts: T0) {
+  let /*RT-TODO rec*/ go acc = match /*RT-TODO function*/
+    Vec::new() => crate::list::rev acc
+    "" /*RT-TODO cons*/ :: rest | "." /*RT-TODO cons*/ :: rest => go acc rest
+    ".." /*RT-TODO cons*/ :: rest => (
+        match acc /*RT-TODO with*/ _ /*RT-TODO cons*/ :: acc' -> go acc' rest | Vec::new() -> go Vec::new() rest)
+    part /*RT-TODO cons*/ :: rest => go (part /*RT-TODO cons*/ :: acc) rest
+  ;
+  go Vec::new() parts
+}
+
+
+pub fn normalize_absolute<T0>(path: T0) {
+  "/"  /*RT-TODO concat*/ +  crate::string::concat "/" (collapse_segments (crate::string::split_on_char '/' path))
+
+// Win32 lexical path handling, independent of the host
+// [Filename] (which only speaks the host separators): drive
+// and UNC roots are preserved, both separators split, and
+// the result is backslash-joined.
+}
+
+
+pub fn win32_segments<T0>(path: T0) {
+  crate::string::split_on_char '\\' path
+  |> crate::list::concat_map (crate::string::split_on_char '/')
+}
+
+
+pub fn win32_join<T0, T1>(dir: T0, name: T1) {
+  if dir = "" { /*RT-TODO if-then*/ name
+  } else { /*RT-TODO else*/
+    let last = dir.[crate::string::length dir - 1] ;
+    if last = '\\' || last = '/' { /*RT-TODO if-then*/ dir  /*RT-TODO concat*/ +  name } else { /*RT-TODO else*/ dir  /*RT-TODO concat*/ +  "\\"  /*RT-TODO concat*/ +  name
+}
+
+
+pub fn normalize_absolute_win32<T0>(path: T0) {
+  let is_sep c = c = '\\' || c = '/' ;
+  let len = crate::string::length path ;
+  let prefix, segments =
+    if len >= 2 && is_sep path.[0] && is_sep path.[1] { /*RT-TODO if-then*/
+      match crate::list::filter (|part| part != "") (win32_segments path) /*RT-TODO with*/
+      server /*RT-TODO cons*/ :: share /*RT-TODO cons*/ :: rest =>
+          ("\\\\"  /*RT-TODO concat*/ +  server  /*RT-TODO concat*/ +  "\\"  /*RT-TODO concat*/ +  share  /*RT-TODO concat*/ +  "\\", rest)
+      _: > ("\\\\", Vec::new())
+    } else { /*RT-TODO else*/ if
+      len >= 3
+      && ((path.[0] >= 'a' && path.[0] <= 'z')
+         || (path.[0] >= 'A' && path.[0] <= 'Z'))
+      && path.[1] = ':' && is_sep path.[2]
+    { /*RT-TODO if-then*/
+      (crate::string::make 1 path.[0]  /*RT-TODO concat*/ +  ":\\", win32_segments (crate::string::sub path 3 (len - 3)))
+    } else { /*RT-TODO else*/ if len >= 1 && is_sep path.[0] { /*RT-TODO if-then*/ ("\\", win32_segments path)
+    } else { /*RT-TODO else*/ ("", win32_segments path)
+  ;
+  prefix  /*RT-TODO concat*/ +  crate::string::concat "\\" (collapse_segments segments)
+}
+
+
+pub fn normalize_absolute_for<T0, T1>(os_type: T0, path: T1) {
+  if is_win32 os_type { /*RT-TODO if-then*/ normalize_absolute_win32 path
+  } else { /*RT-TODO else*/ normalize_absolute path
+
+// Lexical dirname for a backslash path: [C:\\occ.exe] ->
+// [C:\\], [.\\occ.exe] -> [.], [bin\\occ.exe] -> [bin].
+}
+
+
+pub fn win32_dirname<T0>(path: T0) {
+  let is_sep c = c = '\\' || c = '/' ;
+  let /*RT-TODO rec*/ trim_end i =
+    if i > 0 && is_sep path.[i - 1] { /*RT-TODO if-then*/ trim_end (i - 1) } else { /*RT-TODO else*/ i
+  ;
+  let stop = trim_end (crate::string::length path) ;
+  let /*RT-TODO rec*/ find_sep i =
+    if i < 0 { /*RT-TODO if-then*/ None
+    } else { /*RT-TODO else*/ if is_sep path.[i] { /*RT-TODO if-then*/ Some i
+    } else { /*RT-TODO else*/ find_sep (i - 1)
+  ;
+  match find_sep (stop - 1) /*RT-TODO with*/
+  None => "."
+  Some 0 => "\\"
+  | Some i
+    if /*RT-TODO guard*/ i = 2 && path.[1] = ':' ->
+      crate::string::sub path 0 3
+  Some i => crate::string::sub path 0 i
+}
+
+
+pub fn strip_deleted_suffix<T0>(path: T0) {
+  let suffix = " (deleted)" ;
+  if
+    crate::string::length path > crate::string::length suffix
+    && crate::string::sub path
+         (crate::string::length path - crate::string::length suffix)
+         (crate::string::length suffix)
+       = suffix
+  { /*RT-TODO if-then*/
+    crate::string::sub path 0 (crate::string::length path - crate::string::length suffix)
+  } else { /*RT-TODO else*/ path
+
+// Directory a possibly-relative, possibly bare [name] (argv0
+// or Sys.executable_name) resolves to: absolute and slashful
+// relative names resolve against [cwd]; a bare name resolves
+// through PATH (renamed binary invoked as [occ] from PATH).
+// [None] when a bare name is not on PATH.
+}
+
+
+pub fn exe_dir_of<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(os_type = Platform.os_type_string)*/, cwd: T1, path: T2, name: T3) {
+  if name = "" { /*RT-TODO if-then*/ None
+  } else { /*RT-TODO else*/ if is_win32 os_type { /*RT-TODO if-then*/ {
+    let has_sep = crate::string::contains name '\\' || crate::string::contains name '/' ;
+    let len = crate::string::length name ;
+    let drive_absolute =
+      len >= 3 && name.[1] = ':'
+      && (name.[2] = '\\' || name.[2] = '/')
+    ;
+    let unc = len >= 2 && name.[0] = '\\' && name.[1] = '\\' ;
+    if drive_absolute || unc { /*RT-TODO if-then*/
+      Some (normalize_absolute_win32 (win32_dirname name))
+    } else { /*RT-TODO else*/ if has_sep { /*RT-TODO if-then*/
+      Some
+        (normalize_absolute_win32
+           (win32_join cwd (win32_dirname name)))
+    } else { /*RT-TODO else*/
+      // Bare name: PATH directories split on [;]; the file
+// may be present with or without its [.exe].
+      path_dirs_for os_type path
+      |> crate::list::find_map (|dir|
+             let present candidate =
+               is_regular_file (win32_join dir candidate)
+             ;
+             if present name || present (name  /*RT-TODO concat*/ +  ".exe") { /*RT-TODO if-then*/
+               Some
+                 (normalize_absolute_win32
+                    (if
+                       crate::string::length dir >= 3 && dir.[1] = ':'
+                       || (crate::string::length dir >= 1 && dir.[0] = '\\')
+                     { /*RT-TODO if-then*/ dir
+                     } else { /*RT-TODO else*/ win32_join cwd dir))
+             } else { /*RT-TODO else*/ None)
+  }
+  } else { /*RT-TODO else*/ if !(crate::filename::is_relative name) { /*RT-TODO if-then*/
+    Some (normalize_absolute (crate::filename::dirname name))
+  } else { /*RT-TODO else*/ if crate::string::contains name '/' { /*RT-TODO if-then*/
+    Some
+      (normalize_absolute
+         (crate::filename::dirname (crate::filename::concat cwd name)))
+  } else { /*RT-TODO else*/
+    path_dirs_of path
+    |> crate::list::find_map (|dir|
+           let candidate = crate::filename::concat dir name ;
+           if is_regular_file candidate { /*RT-TODO if-then*/
+             Some
+               (normalize_absolute
+                  (if crate::filename::is_relative dir { /*RT-TODO if-then*/
+                     crate::filename::concat cwd dir
+                   } else { /*RT-TODO else*/ dir))
+           } else { /*RT-TODO else*/ None)
+
+// Every directory that counts as "next to the executable":
+// /proc/self/exe (symlink-resolved real binary),
+// Sys.executable_name, and argv0 (covers a wrapper/symlink
+// named e.g. [occ] with sqrequest next to the link, and
+// platforms where executable_name is just argv0).
+}
+
+
+pub fn exe_dirs_of_for<T0, T1, T2, T3, T4, T5>(os_type: T0, proc_exe: T1, executable_name: T2, argv0: T3, cwd: T4, path: T5) {
+  [
+    crate::option::map strip_deleted_suffix proc_exe;
+    Some executable_name;
+    Some argv0;
+  ]
+  |> crate::list::filter_map (match /*RT-TODO function*/
+       Some name => exe_dir_of os_type cwd path name
+       None => None)
+  |> crate::list::fold_left
+       (|acc, dir| if crate::list::mem dir acc { /*RT-TODO if-then*/ acc } else { /*RT-TODO else*/ acc /*RT-TODO append*/ + [ dir ])
+       Vec::new()
+}
+
+
+pub fn exe_dirs_of<T0, T1, T2, T3, T4>(proc_exe: T0, executable_name: T1, argv0: T2, cwd: T3, path: T4) {
+  exe_dirs_of_for /*RT-TODO label*/ os_type: crate::platform::os_type_string proc_exe executable_name argv0
+    cwd path
+}
+
+
+pub fn search_dirs() {
+  let proc_exe =
+    /*RT-TODO try*/ Some (crate::unix::readlink "/proc/self/exe")
+    /*RT-TODO with*/ crate::unix::unix_error _ -> None
+  ;
+  exe_dirs_of proc_exe /*RT-TODO label*/ executable_name: crate::sys::executable_name
+    /*RT-TODO label*/ argv0: (if crate::array::length crate::sys::argv > 0 { /*RT-TODO if-then*/ crate::sys::argv.(0) } else { /*RT-TODO else*/ "")
+    /*RT-TODO label*/ cwd: (crate::sys::getcwd ()) /*RT-TODO label*/ path: (crate::sys::getenv_opt "PATH")
+
+// Fallback directories after exe dir and PATH (0.1.148 report:
+// free models dead for users who downloaded the release assets
+// and ran occ from PATH/a different directory, with
+// sqrequest-linux-x64 sitting in the directory they run from
+// or a home bin dir that is not on PATH). The downloaded asset
+// name is expected to just hit, no renaming, no PATH edit.
+// PATH still wins over cwd so a stray binary in a project
+// directory never shadows an installed one.
+}
+
+
+pub fn extra_search_dirs_of_for<T0, T1, T2, T3, T4, T5, T6>(os_type: T0, appdata: T1, localappdata: T2, cwd: T3, home: T4, xdg_config: T5, xdg_cache: T6) {
+  let win32 = is_win32 os_type ;
+  let concat = if win32 { /*RT-TODO if-then*/ win32_join } else { /*RT-TODO else*/ crate::filename::concat ;
+  let under base parts = crate::list::fold_left concat base parts ;
+  let home_dirs =
+    match home /*RT-TODO with*/
+    None | Some "" => Vec::new()
+    Some home =>
+        [
+          under home [ ".opencode"; "bin" ];
+          under home [ ".local"; "bin" ];
+          under home [ "bin" ];
+          under home [ ".cache"; "opencode"; "bin" ];
+          under home [ ".config"; "opencode" ];
+          home;
+        ]
+  ;
+  let xdg_dirs =
+    (match xdg_config /*RT-TODO with*/
+     Some dir if /*RT-TODO guard*/ dir != "" => [ concat dir "opencode" ]
+     _: > Vec::new())
+    /*RT-TODO append*/ +     match xdg_cache /*RT-TODO with*/
+    Some dir if /*RT-TODO guard*/ dir != "" =>
+        [ under dir [ "opencode"; "bin" ] ]
+    _: > Vec::new()
+  ;
+  // Win32 global roots (global_paths.ml): the config dir
+// under %APPDATA% and the cache bin under %LOCALAPPDATA%
+// are where an installed sqrequest.exe would sit.
+  let appdata_dirs =
+    (match appdata /*RT-TODO with*/
+     Some dir if /*RT-TODO guard*/ dir != "" => [ concat dir "opencode" ]
+     _: > Vec::new())
+    /*RT-TODO append*/ +     match localappdata /*RT-TODO with*/
+    Some dir if /*RT-TODO guard*/ dir != "" =>
+        [
+          under dir [ "opencode"; "cache"; "bin" ];
+          under dir [ "opencode"; "bin" ];
+          concat dir "opencode";
+        ]
+    _: > Vec::new()
+  ;
+  (cwd /*RT-TODO cons*/ :: home_dirs /*RT-TODO append*/ + xdg_dirs /*RT-TODO append*/ + appdata_dirs)
+  |> crate::list::map (normalize_absolute_for os_type)
+  |> crate::list::fold_left
+       (|acc, dir| if crate::list::mem dir acc { /*RT-TODO if-then*/ acc } else { /*RT-TODO else*/ acc /*RT-TODO append*/ + [ dir ])
+       Vec::new()
+}
+
+
+pub fn extra_search_dirs_of<T0, T1, T2, T3>(cwd: T0, home: T1, xdg_config: T2, xdg_cache: T3) {
+  extra_search_dirs_of_for /*RT-TODO label*/ os_type: crate::platform::os_type_string /*RT-TODO label*/ appdata: None
+    /*RT-TODO label*/ localappdata: None cwd home xdg_config xdg_cache
+}
+
+
+pub fn extra_search_dirs() {
+  let win32 = crate::platform::is_windows ;
+  let home =
+    if win32 { /*RT-TODO if-then*/
+      match crate::sys::getenv_opt "USERPROFILE" /*RT-TODO with*/
+      Some value if /*RT-TODO guard*/ value != "" => Some value
+      _: > crate::sys::getenv_opt "HOME"
+    } else { /*RT-TODO else*/ crate::sys::getenv_opt "HOME"
+  ;
+  extra_search_dirs_of_for /*RT-TODO label*/ os_type: crate::platform::os_type_string /*RT-TODO label*/ cwd: (crate::sys::getcwd ()) home
+    /*RT-TODO label*/ xdg_config: (crate::sys::getenv_opt "XDG_CONFIG_HOME")
+    /*RT-TODO label*/ xdg_cache: (crate::sys::getenv_opt "XDG_CACHE_HOME")
+    /*RT-TODO label*/ appdata: (if win32 { /*RT-TODO if-then*/ crate::sys::getenv_opt "APPDATA" } else { /*RT-TODO else*/ None)
+    /*RT-TODO label*/ localappdata: (if win32 { /*RT-TODO if-then*/ crate::sys::getenv_opt "LOCALAPPDATA" } else { /*RT-TODO else*/ None)
+}
+
+
+pub fn candidates_of<T0>(dirs: T0) {
+  crate::list::concat_map
+    (|dir| crate::list::map (crate::filename::concat dir) candidate_names)
+    dirs
+
+// Diagnostics from the last [find], for the missing error.
+}
+
+
+pub fn last_searched<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, string: T1, list: T2, ref: T3) {
+ Vec::new()
+}
+
+
+pub fn last_path_dirs<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, string: T1, list: T2, ref: T3) {
+ Vec::new()
+}
+
+
+pub fn last_nonexecutable<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, string: T1, list: T2, ref: T3) {
+ Vec::new()
+}
+
+
+pub fn missing_message_of_for<T0, T1, T2, T3>(os_type: T0, searched: T1, path_dirs: T2, nonexecutable: T3) {
+  let win32 = is_win32 os_type ;
+  let base =
+    "sqrequest not found: free models need the bundled sqrequest \
+     program (the free gateway rejects curl with a free usage \
+     limit)."
+  ;
+  let searched_part =
+    match searched /*RT-TODO with*/
+    Vec::new() => ""
+    _: > " Searched: "  /*RT-TODO concat*/ +  crate::string::concat ", " searched  /*RT-TODO concat*/ +  "."
+  ;
+  let path_part =
+    match path_dirs /*RT-TODO with*/
+    Vec::new() => ""
+    _: >
+        " Also searched PATH directories for sqrequest candidates: "
+         /*RT-TODO concat*/ +  crate::string::concat (if win32 { /*RT-TODO if-then*/ ";" } else { /*RT-TODO else*/ ":") path_dirs
+         /*RT-TODO concat*/ +  "."
+  ;
+  let nonexec_part =
+    match nonexecutable /*RT-TODO with*/
+    Vec::new() => ""
+    paths: >
+        " Found but not executable: "
+         /*RT-TODO concat*/ +  crate::string::concat ", " paths
+         /*RT-TODO concat*/ +  (if win32 { /*RT-TODO if-then*/ " (check it is a real .exe for this machine)."
+           } else { /*RT-TODO else*/ " (run chmod +x on it).")
+  ;
+  base  /*RT-TODO concat*/ +  searched_part  /*RT-TODO concat*/ +  path_part  /*RT-TODO concat*/ +  nonexec_part
+   /*RT-TODO concat*/ +  (if win32 { /*RT-TODO if-then*/
+       " Download sqrequest-windows-x64.exe from the same GitHub \
+        release and put it next to the opencode executable or \
+        in the current directory (keeping that name is fine, \
+        no rename needed; sqrequest.exe also works), or set \
+        OPENCODE_SQREQUEST=C:\\path\\to\\sqrequest.exe. \
+        Set OPENCODE_TRANSPORT=curl to force curl anyway."
+     } else { /*RT-TODO else*/
+       " Download sqrequest-linux-x64 from the same GitHub release \
+        and put it next to the opencode executable or in the \
+        current directory (keeping that name is fine, no rename \
+        or chmod needed), or set \
+        OPENCODE_SQREQUEST=/path/to/sqrequest. \
+        Set OPENCODE_TRANSPORT=curl to force curl anyway.")
+}
+
+
+pub fn missing_message_of<T0, T1, T2>(searched: T0, path_dirs: T1, nonexecutable: T2) {
+  missing_message_of_for /*RT-TODO label*/ os_type: crate::platform::os_type_string searched path_dirs
+    nonexecutable
+}
+
+
+pub fn missing_message() {
+  let searched =
+    if last_searched != Vec::new() { /*RT-TODO if-then*/ last_searched
+    } else { /*RT-TODO else*/ candidates_of (search_dirs ())
+  ;
+  missing_message_of searched /*RT-TODO label*/ path_dirs: last_path_dirs
+    /*RT-TODO label*/ nonexecutable: last_nonexecutable
+
+// Discovery memo: resolve() runs on every transport selection
+// (5x during TUI startup, then per request path), each time
+// stat-ing every candidate in every search dir + PATH. The
+// result only changes with OPENCODE_SQREQUEST/PATH/argv0, so
+// cache keyed by those; a cached hit is revalidated with one
+// executable check, a cached miss is retried (the binary may
+// be installed mid-session).
+}
+
+
+pub fn find_cache<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (string * string option)*/, option: T2, ref: T3) {
+ None
+}
+
+
+pub fn find_cache_mutex() {
+ crate::mutex::create ()
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn find_uncached() {
+  let debug = crate::debug_log::enabled () ;
+  let dirs = search_dirs () ;
+  let extra_dirs =
+    crate::list::filter
+      (|dir| !(crate::list::mem dir dirs))
+      (extra_search_dirs ())
+  ;
+  let path_dirs = path_dirs_of (crate::sys::getenv_opt "PATH") ;
+  last_searched:  candidates_of (dirs /*RT-TODO append*/ + extra_dirs);
+  last_path_dirs:  path_dirs;
+  last_nonexecutable:  Vec::new();
+  let note_nonexec path =
+    if !(crate::list::mem path last_nonexecutable) { /*RT-TODO if-then*/
+      last_nonexecutable:  last_nonexecutable /*RT-TODO append*/ + [ path ]
+  ;
+  let env_path = crate::sys::getenv_opt "OPENCODE_SQREQUEST" ;
+  (if debug { /*RT-TODO if-then*/
+     match env_path /*RT-TODO with*/
+     Some path if /*RT-TODO guard*/ path != "" =>
+         crate::debug_log::logf "sqrequest discovery: OPENCODE_SQREQUEST={} executable={}"
+           path (executable path)
+     _: > crate::debug_log::log "sqrequest discovery: OPENCODE_SQREQUEST unset");
+  let from_env =
+    match env_path /*RT-TODO with*/
+    Some path if /*RT-TODO guard*/ path != "" =>
+        // A bare name (OPENCODE_SQREQUEST=sqrequest-linux-x64)
+// resolves through PATH like any command name, not
+// only against the current directory.
+        let win32 = crate::platform::is_windows ;
+        let resolved =
+          if
+            crate::string::contains path '/'
+            || (win32 && crate::string::contains path '\\')
+          { /*RT-TODO if-then*/ Some path
+          } else { /*RT-TODO else*/
+            // A bare win32 name also tries its [.exe] form:
+// OPENCODE_SQREQUEST=sqrequest finds sqrequest.exe
+// on PATH.
+            let names =
+              if win32 && !(has_exe_suffix path) { /*RT-TODO if-then*/
+                [ path; path  /*RT-TODO concat*/ +  ".exe" ]
+              } else { /*RT-TODO else*/ [ path ]
+            ;
+            match
+              crate::list::find_map
+                (|dir|
+                  crate::list::find_map
+                    (|name|
+                      let candidate =
+                        if win32 { /*RT-TODO if-then*/ win32_join dir name
+                        } else { /*RT-TODO else*/ crate::filename::concat dir name
+                      ;
+                      if is_regular_file candidate { /*RT-TODO if-then*/ Some candidate
+                      } else { /*RT-TODO else*/ None)
+                    names)
+                path_dirs
+            /*RT-TODO with*/
+            Some _ as found => found
+            None =>
+                Some
+                  (if win32 && !(has_exe_suffix path) { /*RT-TODO if-then*/
+                     path  /*RT-TODO concat*/ +  ".exe"
+                   } else { /*RT-TODO else*/ path)
+        ;
+        (match resolved /*RT-TODO with*/
+         | Some path
+           if /*RT-TODO guard*/ executable path || try_make_executable path ->
+             Some path
+         Some path =>
+             if is_regular_file path { /*RT-TODO if-then*/ note_nonexec path;
+             None
+         None => None)
+    _: > None
+  ;
+  match from_env /*RT-TODO with*/
+  Some path as found =>
+      if debug { /*RT-TODO if-then*/
+        crate::debug_log::logf "sqrequest discovery: selected {} (env)" path;
+      found
+  None => (
+      (if debug { /*RT-TODO if-then*/
+         crate::list::iter
+           (|candidate|
+             crate::debug_log::logf "sqrequest candidate {} exists={} executable={}"
+               candidate (crate::sys::file_exists candidate)
+               (executable candidate))
+           last_searched);
+      let found =
+        match crate::list::find_map find_in_dir dirs /*RT-TODO with*/
+        Some _ as found => found
+        None => (
+            match find_in_path () /*RT-TODO with*/
+            Some _ as found => found
+            None => crate::list::find_map find_in_dir extra_dirs)
+      ;
+      match found /*RT-TODO with*/
+      Some path as found =>
+          if debug { /*RT-TODO if-then*/
+            crate::debug_log::logf "sqrequest discovery: selected {}" path;
+          found
+      None => (
+          // Second pass: a candidate that exists but lost its
+// executable bit (downloaded release asset).
+          let nonexec_candidates =
+            crate::list::filter_map find_nonexec_in_dir
+              (dirs /*RT-TODO append*/ + path_dirs /*RT-TODO append*/ + extra_dirs)
+          ;
+          crate::list::iter note_nonexec nonexec_candidates;
+          match
+            crate::list::find_opt try_make_executable nonexec_candidates
+          /*RT-TODO with*/
+          Some path as found =>
+              if debug { /*RT-TODO if-then*/
+                crate::debug_log::logf
+                  "sqrequest discovery: selected {} (chmod +x)" path;
+              found
+          None =>
+              if debug { /*RT-TODO if-then*/
+                crate::debug_log::log
+                  "sqrequest discovery: not found (env, exe dir \
+                   candidates, PATH all missed)";
+              None))
+}
+
+
+pub fn find() {
+  let key =
+    crate::string::concat "\000"
+      [
+        crate::option::value (crate::sys::getenv_opt "OPENCODE_SQREQUEST") /*RT-TODO label*/ default: "";
+        crate::option::value (crate::sys::getenv_opt "PATH") /*RT-TODO label*/ default: "";
+        crate::sys::argv.(0);
+        crate::sys::getcwd ();
+        crate::option::value (crate::sys::getenv_opt "HOME") /*RT-TODO label*/ default: "";
+        crate::option::value (crate::sys::getenv_opt "USERPROFILE") /*RT-TODO label*/ default: "";
+        crate::option::value (crate::sys::getenv_opt "APPDATA") /*RT-TODO label*/ default: "";
+        crate::option::value (crate::sys::getenv_opt "LOCALAPPDATA") /*RT-TODO label*/ default: "";
+      ]
+  ;
+  crate::mutex::lock find_cache_mutex;
+  let cached =
+    match find_cache /*RT-TODO with*/
+    Some (cached_key, Some path) if /*RT-TODO guard*/ cached_key = key && executable path =>
+        Some (Some path)
+    _: > None
+  ;
+  crate::mutex::unlock find_cache_mutex;
+  match cached /*RT-TODO with*/
+  Some found => found
+  None =>
+      let found = find_uncached () ;
+      crate::mutex::lock find_cache_mutex;
+      find_cache:  Some (key, found);
+      crate::mutex::unlock find_cache_mutex;
+      found
+}
+
+
+pub fn last_engine<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, engine: T1, option: T2, ref: T3) {
+ None
+}
+
+
+pub fn engine_name() {
+ match /*RT-TODO function*/
+  Sqrequest _ => "sqrequest"
+  Curl => "curl"
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn resolve<T0>(curl_path: T0) {
+  let engine =
+    if curl_path != "curl" { /*RT-TODO if-then*/ Curl
+    } else { /*RT-TODO else*/
+      match mode () /*RT-TODO with*/
+      Curl_only => Curl
+      Sqrequest_only => (
+          match find () /*RT-TODO with*/
+          Some path => Sqrequest path
+          None =>
+              // Named but absent: still select sqrequest so the
+// spawn failure is loud, never a silent curl
+// request.
+              Sqrequest
+                (if crate::platform::is_windows { /*RT-TODO if-then*/ "sqrequest.exe"
+                 } else { /*RT-TODO else*/ "sqrequest"))
+      Auto => (
+          match find () /*RT-TODO with*/ Some path -> Sqrequest path | None -> Curl)
+  ;
+  last_engine:  Some engine;
+  (if crate::debug_log::enabled () { /*RT-TODO if-then*/
+     crate::debug_log::logf "transport selected={} mode={} curl_path={}{}"
+       (engine_name engine)
+       (match mode () /*RT-TODO with*/
+        Auto => "auto"
+        Sqrequest_only => "sqrequest"
+        Curl_only => "curl")
+       curl_path
+       (match engine /*RT-TODO with*/
+        Sqrequest path => " sqrequest="  /*RT-TODO concat*/ +  path
+        Curl =>
+            if curl_path != "curl" { /*RT-TODO if-then*/ " reason=custom curl_path pins curl"
+            } else { /*RT-TODO else*/ if mode () = Curl_only { /*RT-TODO if-then*/
+              " reason=OPENCODE_TRANSPORT=curl"
+            } else { /*RT-TODO else*/ " reason=sqrequest not found, curl fallback"));
+  engine
+
+// --- host-mode frame codec (pure) ---
+}
+
+
+pub fn json_escape<T0>(value: T0) {
+  let buf = crate::buffer::create (crate::string::length value + 8) ;
+  crate::string::iter
+    (|c|
+      match c /*RT-TODO with*/
+      '"' => crate::buffer::add_string buf "\\\""
+      '\\' => crate::buffer::add_string buf "\\\\"
+      '\n' => crate::buffer::add_string buf "\\n"
+      '\r' => crate::buffer::add_string buf "\\r"
+      '\t' => crate::buffer::add_string buf "\\t"
+      c if /*RT-TODO guard*/ crate::char::code c < 0x20 =>
+          crate::buffer::add_string buf (crate::printf::sprintf "\\u{}" (crate::char::code c))
+      c: > crate::buffer::add_char buf c)
+    value;
+  crate::buffer::contents buf
+}
+
+
+pub fn headers_json<T0>(headers: T0) {
+  headers
+  |> crate::list::filter (|_,, value| value != "")
+  |> crate::list::map (|name,, value|
+         crate::printf::sprintf "\"{}\":\"{}\"" (json_escape name)
+           (json_escape value))
+  |> crate::string::concat ","
+}
+

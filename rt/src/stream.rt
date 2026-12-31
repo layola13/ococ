@@ -1,0 +1,671 @@
+// Ported from lib/stream.ml (ococ 0.1.249)
+
+// SSE framing aligned with opencode packages/ai/src/route/framing.ts
+// (Framing.sse / sseWithDone / sseEvents over Effect's
+// effect/encoding/Sse makeParser, i.e. the WHATWG event-stream
+// parsing algorithm) plus the route/client.ts takeUntil terminal
+// stop. UTF-8 text in, [data:] payload of each non-empty event out.
+// Empty events, [data: null] proxy flushes and [data: : keepalive]
+// are dropped. [[DONE]] is dropped by default, retained with
+// [include_done], and retained for named events other than
+// [message] when an event filter is set. Retry control events are
+// ignored.
+//
+// Line splitting recognizes CR, LF and CRLF; a CR at the very end
+// of a chunk is held back because the next chunk may start with
+// the LF half of a CRLF. At EOF an incomplete event (no final
+// blank line) is discarded, never flushed: the original framing
+// only feeds the decoder and never ends it, so a trailing event
+// without its blank line is not dispatched.
+//
+// Terminal stop: after an emitted payload satisfies the parser's
+// terminal predicate, the parser is [stopped] and emits nothing
+// further, including frames later in the same chunk. Callers that
+// know their protocol pass [~terminal] (the original predicates
+// live in the protocol modules; route/client.ts applies them with
+// Stream.takeUntil). Without one, [default_terminal] sniffs the
+// payload for the terminal shapes of the protocols that define
+// one, so the whole-body [parse_sse] helpers built on [parse_all]
+// truncate after the terminal frame exactly like the live
+// takeUntil pipeline. That sniffing is a layering deviation from
+// the original (framing there is protocol-blind); the predicates
+// themselves are copied 1:1.
+//
+// Deviation for RSS (the original has no cap): a single line, and
+// the accumulated [data:] bytes of one event, are capped at
+// [max_line_bytes]; exceeding either raises [Framing_error]
+// instead of buffering without bound.
+// Minimal JSON decoder producing Message.json, for decoding one SSE
+// data payload into a stream event. Numbers keep int when integral.
+
+pub mod json {
+    pub struct Error(pub String); // RT-TODO: exception type
+
+    pub fn parse<T0>(input: T0) {
+      let pos = 0 ;
+      let len = crate::string::length input ;
+      let peek () = if pos < len { /*RT-TODO if-then*/ Some input.[pos] } else { /*RT-TODO else*/ None ;
+      let bump () = pos += 1 ;
+      let skip_ws () =
+        while
+          pos < len
+          && (input.[pos] = ' ' || input.[pos] = '\t'
+              || input.[pos] = '\n' || input.[pos] = '\r')
+        { /*RT-TODO do*/
+          bump ()
+        }
+      ;
+      let expect c =
+        skip_ws ();
+        match peek () /*RT-TODO with*/
+        Some x if /*RT-TODO guard*/ x = c => bump ()
+        _: > panic! /*RT-TODO raise*/ (Err (crate::printf::sprintf "expected {}" c))
+      ;
+      let /*RT-TODO rec*/ value () : crate::message::json =
+        skip_ws ();
+        match peek () /*RT-TODO with*/
+        Some '{' =>
+            bump ();
+            skip_ws ();
+            if peek () = Some '}' { /*RT-TODO if-then*/ {
+              bump ();
+              crate::message::object Vec::new()
+            }
+            } else { /*RT-TODO else*/ {
+              let /*RT-TODO rec*/ members acc =
+                let key =
+                  match value () /*RT-TODO with*/
+                  crate::message::string s => s
+                  _: > panic! /*RT-TODO raise*/ (Err "object key must be a string")
+                ;
+                expect ':';
+                let v = value () ;
+                skip_ws ();
+                match peek () /*RT-TODO with*/
+                Some ',' =>
+                    bump ();
+                    members ((key, v) /*RT-TODO cons*/ :: acc)
+                Some '}' =>
+                    bump ();
+                    crate::message::object (crate::list::rev ((key, v) /*RT-TODO cons*/ :: acc))
+                _: > panic! /*RT-TODO raise*/ (Err "expected , or } in object")
+              ;
+              members Vec::new()
+            }
+        Some '[' =>
+            bump ();
+            skip_ws ();
+            if peek () = Some ']' { /*RT-TODO if-then*/ {
+              bump ();
+              crate::message::array Vec::new()
+            }
+            } else { /*RT-TODO else*/ {
+              let /*RT-TODO rec*/ items acc =
+                let v = value () ;
+                skip_ws ();
+                match peek () /*RT-TODO with*/
+                Some ',' =>
+                    bump ();
+                    items (v /*RT-TODO cons*/ :: acc)
+                Some ']' =>
+                    bump ();
+                    crate::message::array (crate::list::rev (v /*RT-TODO cons*/ :: acc))
+                _: > panic! /*RT-TODO raise*/ (Err "expected , or ] in array")
+              ;
+              items Vec::new()
+            }
+        Some '"' => crate::message::string (string ())
+        Some 't' => literal "true" (crate::message::bool true)
+        Some 'f' => literal "false" (crate::message::bool false)
+        Some 'n' => literal "null" crate::message::null
+        Some ('-' | '0' .. '9') => number ()
+        _: > panic! /*RT-TODO raise*/ (Err "unexpected character")
+      and literal word result =
+        let n = crate::string::length word ;
+        if pos + n <= len && crate::string::sub input pos n = word { /*RT-TODO if-then*/ {
+          pos:  pos + n;
+          result
+        }
+        } else { /*RT-TODO else*/ panic! /*RT-TODO raise*/ (Err ("expected "  /*RT-TODO concat*/ +  word))
+      and string () =
+        bump ();
+        let buf = crate::buffer::create 32 ;
+        let /*RT-TODO rec*/ go () =
+          match peek () /*RT-TODO with*/
+          None => panic! /*RT-TODO raise*/ (Err "unterminated string")
+          Some '"' =>
+              bump ();
+              crate::buffer::contents buf
+          Some '\\' =>
+              bump ();
+              (match peek () /*RT-TODO with*/
+               Some '"' => crate::buffer::add_char buf '"'
+               Some '\\' => crate::buffer::add_char buf '\\'
+               Some '/' => crate::buffer::add_char buf '/'
+               Some 'b' => crate::buffer::add_char buf '\b'
+               Some 'f' => crate::buffer::add_char buf '\012'
+               Some 'n' => crate::buffer::add_char buf '\n'
+               Some 'r' => crate::buffer::add_char buf '\r'
+               Some 't' => crate::buffer::add_char buf '\t'
+               Some 'u' =>
+                   if pos + 4 < len { /*RT-TODO if-then*/ {
+                     let hex = crate::string::sub input (pos + 1) 4 ;
+                     let code = int_of_string ("0x"  /*RT-TODO concat*/ +  hex) ;
+                     pos:  pos + 4;
+                     // Surrogate pairs combine into one code point;
+// a lone surrogate is U+FFFD. Encoding each
+// half as 3-byte CESU is malformed UTF-8 and
+// crashed the TUI renderer.
+                     let code =
+                       if code >= 0xd800 && code <= 0xdbff { /*RT-TODO if-then*/
+                         if
+                           pos + 6 < len
+                           && input.[pos + 1] = '\\'
+                           && input.[pos + 2] = 'u'
+                         { /*RT-TODO if-then*/ {
+                           let low =
+                             int_of_string
+                               ("0x"  /*RT-TODO concat*/ +  crate::string::sub input (pos + 3) 4)
+                           ;
+                           if low >= 0xdc00 && low <= 0xdfff { /*RT-TODO if-then*/ {
+                             pos:  pos + 6;
+                             0x10000 + ((code - 0xd800) << 10)
+                             + (low - 0xdc00)
+                           }
+                           } else { /*RT-TODO else*/ 0xfffd
+                         }
+                         } else { /*RT-TODO else*/ 0xfffd
+                       } else { /*RT-TODO else*/ if code >= 0xdc00 && code <= 0xdfff { /*RT-TODO if-then*/ 0xfffd
+                       } else { /*RT-TODO else*/ code
+                     ;
+                     if code < 0x80 { /*RT-TODO if-then*/ crate::buffer::add_char buf (crate::char::chr code)
+                     } else { /*RT-TODO else*/ if code < 0x800 { /*RT-TODO if-then*/ {
+                       crate::buffer::add_char buf
+                         (crate::char::chr (0xc0 | (code >> 6)));
+                       crate::buffer::add_char buf
+                         (crate::char::chr (0x80 | (code & 0x3f)))
+                     }
+                     } else { /*RT-TODO else*/ if code < 0x10000 { /*RT-TODO if-then*/ {
+                       crate::buffer::add_char buf
+                         (crate::char::chr (0xe0 | (code >> 12)));
+                       crate::buffer::add_char buf
+                         (crate::char::chr (0x80 | ((code >> 6) & 0x3f)));
+                       crate::buffer::add_char buf
+                         (crate::char::chr (0x80 | (code & 0x3f)))
+                     }
+                     } else { /*RT-TODO else*/ {
+                       crate::buffer::add_char buf
+                         (crate::char::chr (0xf0 | (code >> 18)));
+                       crate::buffer::add_char buf
+                         (crate::char::chr (0x80 | ((code >> 12) & 0x3f)));
+                       crate::buffer::add_char buf
+                         (crate::char::chr (0x80 | ((code >> 6) & 0x3f)));
+                       crate::buffer::add_char buf
+                         (crate::char::chr (0x80 | (code & 0x3f)))
+                     }
+                   }
+                   } else { /*RT-TODO else*/ panic! /*RT-TODO raise*/ (Err "bad unicode escape")
+               _: > panic! /*RT-TODO raise*/ (Err "bad escape"));
+              bump ();
+              go ()
+          Some c =>
+              crate::buffer::add_char buf c;
+              bump ();
+              go ()
+        ;
+        go ()
+      and number () =
+        let start = pos ;
+        while
+          pos < len
+          &&
+          (match input.[pos] /*RT-TODO with*/
+           '0' .. '9' | '-' | '+' | '.' | 'e' | 'E' => true
+           _: > false)
+        { /*RT-TODO do*/
+          bump ()
+        };
+        let text = crate::string::sub input start (pos - start) ;
+        match int_of_string_opt text /*RT-TODO with*/
+        Some i => crate::message::int i
+        None => (
+            match float_of_string_opt text /*RT-TODO with*/
+            Some f => crate::message::float f
+            None => panic! /*RT-TODO raise*/ (Err ("bad number "  /*RT-TODO concat*/ +  text)))
+      ;
+      let result = value () ;
+      skip_ws ();
+      if pos != len { /*RT-TODO if-then*/ panic! /*RT-TODO raise*/ (Err "trailing characters");
+      result
+
+    // int_of_string on a bad \u escape raises Failure, Char.chr /
+// String.sub bounds raise Invalid_argument: a malformed payload
+// is a parse failure, never an escaping exception (terminal
+// predicates and error-body sniffing call this on raw frames).
+    }
+
+    pub fn parse_opt<T0>(input: T0) {
+      /*RT-TODO try*/ Some (parse input)
+      /*RT-TODO with*/ Err _ | Failure _ | Invalid_argument _ -> None
+    }
+
+    // --- terminal predicates (protocol stream.terminal in the
+// original; payloads here are still raw [data:] strings, so the
+// JSON ones decode the payload the way route/client.ts decodes
+// the frame before takeUntil tests it) ---
+    }
+}
+
+pub fn done_terminal<T0>(payload: T0) {
+ payload = "[DONE]"
+
+// Cheap pre-filter so the JSON decode only runs on payloads that
+// mention a terminal literal at all; most delta frames do not.
+// One scan: every candidate literal starts with a quote.
+}
+
+pub fn mentions_quoted<T0, T1>(payload: T0, literals: T1) {
+  let n = crate::string::length payload ;
+  let matches_at i literal =
+    let m = crate::string::length literal ;
+    i + m <= n
+    &&
+    let /*RT-TODO rec*/ go j = j = m || (payload.[i + j] = literal.[j] && go (j + 1)) ;
+    go 0
+  ;
+  let /*RT-TODO rec*/ scan i =
+    match crate::string::index_from_opt payload i '"' /*RT-TODO with*/
+    None => false
+    Some i => crate::list::exists (matches_at i) literals || scan (i + 1)
+  ;
+  scan 0
+}
+
+pub fn json_string_field<T0, T1>(name: T0, json: T1) {
+  match json /*RT-TODO with*/
+  crate::message::object fields => (
+      match crate::list::assoc_opt name fields /*RT-TODO with*/
+      Some (crate::message::string value) => Some value
+      _: > None)
+  _: > None
+
+// open-responses.ts TERMINAL_TYPES; meta-responses and the
+// responses checkpoint/hosted-tools routes reuse it.
+}
+
+pub fn responses_terminal_types() {
+  [ "error"; "response.completed"; "response.incomplete"; "response.failed" ]
+} // RT-TODO: value binding, call-site shape
+
+pub fn responses_terminal<T0>(payload: T0) {
+  mentions_quoted payload
+    [
+      "\"error\"";
+      "\"response.completed\"";
+      "\"response.incomplete\"";
+      "\"response.failed\"";
+    ]
+  &&
+  match crate::json::parse_opt payload /*RT-TODO with*/
+  Some json => (
+      match json_string_field "type" json /*RT-TODO with*/
+      Some type_ => crate::list::mem type_ responses_terminal_types
+      None => false)
+  None => false
+
+// cohere-chat.ts: terminal is the message-end event.
+}
+
+pub fn cohere_terminal<T0>(payload: T0) {
+  mentions_quoted payload [ "\"message-end\"" ]
+  &&
+  match crate::json::parse_opt payload /*RT-TODO with*/
+  Some json => json_string_field "type" json = Some "message-end"
+  None => false
+
+// google-interactions.ts: interaction.completed is terminal
+// unless the interaction asks for a continuation hop, in which
+// case the transport resends and later frames still count.
+}
+
+pub fn google_interactions_terminal<T0>(payload: T0) {
+  mentions_quoted payload [ "\"interaction.completed\"" ]
+  &&
+  match crate::json::parse_opt payload /*RT-TODO with*/
+  Some json =>
+      json_string_field "event_type" json = Some "interaction.completed"
+      &&
+      let status =
+        match json /*RT-TODO with*/
+        crate::message::object fields => (
+            match crate::list::assoc_opt "interaction" fields /*RT-TODO with*/
+            Some interaction => json_string_field "status" interaction
+            None => None)
+        _: > None
+      ;
+      status != Some "requires_continuation"
+  None => false
+
+// openai-chat.ts / venice-chat.ts / mistral-chat.ts terminate on
+// the [DONE] sentinel (retained by sseWithDone framing). The
+// union below is what an unconfigured parser applies; see the
+// layering note at the top of the file.
+}
+
+pub fn default_terminal<T0>(payload: T0) {
+  done_terminal payload
+  || (mentions_quoted payload
+        [
+          "\"error\"";
+          "\"response.completed\"";
+          "\"response.incomplete\"";
+          "\"response.failed\"";
+          "\"message-end\"";
+          "\"interaction.completed\"";
+        ]
+      &&
+      match crate::json::parse_opt payload /*RT-TODO with*/
+      Some json =>
+          (match json_string_field "type" json /*RT-TODO with*/
+           Some type_ =>
+               crate::list::mem type_ responses_terminal_types
+               || type_ = "message-end"
+           None => false)
+          || (json_string_field "event_type" json
+              = Some "interaction.completed"
+              &&
+              let status =
+                match json /*RT-TODO with*/
+                crate::message::object fields => (
+                    match crate::list::assoc_opt "interaction" fields /*RT-TODO with*/
+                    Some interaction =>
+                        json_string_field "status" interaction
+                    None => None)
+                _: > None
+              ;
+              status != Some "requires_continuation")
+      None => false)
+
+// Protocols with no terminal predicate in the original
+// (anthropic-messages, gemini): pass this to disable the default
+// sniffing and consume until EOF like the original.
+}
+
+pub fn never_terminal<T0>(_payload: T0) {
+ false
+
+// --- SSE parser ---
+}
+
+pub struct Framing_error(pub String); // RT-TODO: exception type
+
+pub fn max_line_bytes() {
+ 64 * 1024 * 1024
+} // RT-TODO: value binding, call-site shape
+
+pub struct Parser {
+    pub include_done: bool,
+    pub events: Vec<String> option,
+    pub terminal: Option<String -> bool>,
+    pub buf: crate::buffer::Buffer,
+    pub offset: i64,
+    pub scan: i64,
+    pub data_lines: Vec<String>,
+    pub data_bytes: i64,
+    pub event_name: String,
+    pub stopped: bool,
+    pub bom_checked: bool,
+    pub held: String,
+}
+
+pub fn create<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(include_done = false)*/, events: T1, terminal: T2) {
+  {
+    include_done;
+    events;
+    terminal;
+    buf:  crate::buffer::create 4096;
+    offset:  0;
+    scan:  0;
+    data_lines:  Vec::new();
+    data_bytes:  0;
+    event_name:  "message";
+    stopped:  false;
+    bom_checked:  false;
+    held:  "";
+  }
+
+// True once a terminal payload has been emitted; the caller
+// should stop pulling the upstream (takeUntil).
+}
+
+pub fn stopped<T0>(parser: T0) {
+ parser.stopped
+}
+
+pub fn dispatch<T0, T1>(parser: T0, out: T1) {
+  let lines = parser.data_lines ;
+  let name = parser.event_name ;
+  parser.data_lines = Vec::new();
+  parser.data_bytes = 0;
+  parser.event_name = "message";
+  // WHATWG dispatch: an empty data buffer dispatches nothing
+// (but still resets the event type buffer, above).
+  if lines != Vec::new() { /*RT-TODO if-then*/ {
+    let data = crate::string::concat "\n" (crate::list::rev lines) ;
+    let name_ok =
+      match parser.events /*RT-TODO with*/
+      None => true
+      Some names => crate::list::mem name names
+    ;
+    if
+      name_ok && data != "" && data != "null" && data != ": keepalive"
+      && (data != "[DONE]" || parser.include_done
+          || (parser.events != None && name != "message"))
+    { /*RT-TODO if-then*/ {
+      out:  data /*RT-TODO cons*/ :: out;
+      let terminal =
+        match parser.terminal /*RT-TODO with*/
+        Some predicate => predicate data
+        None => default_terminal data
+      ;
+      if terminal { /*RT-TODO if-then*/ parser.stopped = true
+    }
+  }
+}
+
+pub fn add_data<T0, T1>(parser: T0, value: T1) {
+  parser.data_bytes = parser.data_bytes + crate::string::length value + 1;
+  if parser.data_bytes > max_line_bytes { /*RT-TODO if-then*/
+    panic! /*RT-TODO raise*/
+      (Framing_error
+         (crate::printf::sprintf "SSE event exceeds {} bytes" max_line_bytes));
+  parser.data_lines = value /*RT-TODO cons*/ :: parser.data_lines
+}
+
+pub fn handle_line<T0, T1, T2>(parser: T0, out: T1, line: T2) {
+  if line = "" { /*RT-TODO if-then*/ dispatch parser out
+  } else { /*RT-TODO else*/ if line.[0] = ':' { /*RT-TODO if-then*/ () // comment / keepalive
+  } else { /*RT-TODO else*/
+    match crate::string::index_opt line ':' /*RT-TODO with*/
+    None =>
+        // Field name only, empty value (WHATWG).
+        if line = "data" { /*RT-TODO if-then*/ add_data parser ""
+        } else { /*RT-TODO else*/ if line = "event" { /*RT-TODO if-then*/ parser.event_name = ""
+    Some i =>
+        let field = crate::string::sub line 0 i ;
+        let value =
+          let rest = crate::string::sub line (i + 1) (crate::string::length line - i - 1) ;
+          if crate::string::length rest > 0 && rest.[0] = ' ' { /*RT-TODO if-then*/
+            crate::string::sub rest 1 (crate::string::length rest - 1)
+          } else { /*RT-TODO else*/ rest
+        ;
+        (match field /*RT-TODO with*/
+         "data" => add_data parser value
+         "event" => parser.event_name = value
+         _: > ())
+}
+
+pub fn bom() {
+ "\xef\xbb\xbf"
+} // RT-TODO: value binding, call-site shape
+
+pub fn strip_bom<T0, T1>(parser: T0, chunk: T1) {
+  if parser.bom_checked { /*RT-TODO if-then*/ chunk
+  } else { /*RT-TODO else*/ {
+    let text = parser.held  /*RT-TODO concat*/ +  chunk ;
+    parser.held = "";
+    let n = crate::string::length text ;
+    if n < 3 && crate::string::sub bom 0 n = text { /*RT-TODO if-then*/ {
+      // Possible BOM prefix; wait for the rest before deciding.
+      parser.held = text;
+      ""
+    }
+    } else { /*RT-TODO else*/ {
+      parser.bom_checked = true;
+      if n >= 3 && crate::string::sub text 0 3 = bom { /*RT-TODO if-then*/
+        crate::string::sub text 3 (n - 3)
+      } else { /*RT-TODO else*/ text
+    }
+  }
+
+// Feed one chunk of the response body; returns completed [data:]
+// payloads in order. Chunks may split anywhere, including inside
+// a line, between CR and LF, or between the two newlines that
+// end an event. Once [stopped], later chunks are discarded
+// without buffering. Raises [Framing_error] past the size cap.
+}
+
+pub fn feed<T0, T1>(parser: T0, chunk: T1) {
+  if parser.stopped { /*RT-TODO if-then*/ Vec::new()
+  } else { /*RT-TODO else*/
+    let chunk = strip_bom parser chunk ;
+    if chunk = "" { /*RT-TODO if-then*/ Vec::new()
+    } else { /*RT-TODO else*/ {
+      crate::buffer::add_string parser.buf chunk;
+      let out = Vec::new() ;
+      let length = crate::buffer::length parser.buf ;
+      let check_line line_length =
+        if line_length > max_line_bytes { /*RT-TODO if-then*/
+          panic! /*RT-TODO raise*/
+            (Framing_error
+               (crate::printf::sprintf "SSE line exceeds {} bytes" max_line_bytes))
+      ;
+      // Terminator search runs over a copy of the unscanned tail
+// (the new chunk, plus a held CR) so it can use the C-speed
+// String.index_from_opt instead of per-byte Buffer.nth;
+// positions in [tail] are buffer positions minus [base].
+// The partial line before [base] was already scanned by
+// earlier feeds and is never rescanned.
+      let base = parser.scan ;
+      let tail = crate::buffer::sub parser.buf base (length - base) ;
+      let tail_length = crate::string::length tail ;
+      // Cached next CR/LF positions, refreshed only once [pos]
+// passes them, so each search scans the tail once overall
+// instead of once per line.
+      let next_cr = (crate::string::index_from_opt tail 0 '\r') ;
+      let next_lf = (crate::string::index_from_opt tail 0 '\n') ;
+      let /*RT-TODO rec*/ loop pos =
+        if parser.stopped { /*RT-TODO if-then*/ {
+          // Terminal frame reached: ignore the rest of this chunk
+// and drop the buffered remainder.
+          crate::buffer::clear parser.buf;
+          parser.offset = 0;
+          parser.scan = 0
+        }
+        } else { /*RT-TODO else*/ {
+          (match next_cr /*RT-TODO with*/
+           Some i if /*RT-TODO guard*/ i < pos =>
+               next_cr:  crate::string::index_from_opt tail pos '\r'
+           _: > ());
+          (match next_lf /*RT-TODO with*/
+           Some i if /*RT-TODO guard*/ i < pos =>
+               next_lf:  crate::string::index_from_opt tail pos '\n'
+           _: > ());
+          let terminator =
+            match (next_cr, next_lf) /*RT-TODO with*/
+            None, None => None
+            Some i, None => Some i
+            None, Some i => Some i
+            Some i, Some j => Some (min i j)
+          ;
+          match terminator /*RT-TODO with*/
+          Some i if /*RT-TODO guard*/ tail.[i] = '\r' && i + 1 = tail_length =>
+              // Held trailing CR: the next chunk may start with
+// the LF half of a CRLF. Resume at the CR.
+              parser.scan = base + i;
+              check_line (base + i - parser.offset)
+          Some i =>
+              let terminator_length =
+                if tail.[i] = '\r' && tail.[i + 1] = '\n' { /*RT-TODO if-then*/ 2 } else { /*RT-TODO else*/ 1
+              ;
+              let line_end = base + i ;
+              check_line (line_end - parser.offset);
+              let line =
+                crate::buffer::sub parser.buf parser.offset
+                  (line_end - parser.offset)
+              ;
+              parser.offset = line_end + terminator_length;
+              parser.scan = parser.offset;
+              handle_line parser out line;
+              loop (i + terminator_length)
+          None =>
+              // Partial line: resume the search at the next chunk.
+              parser.scan = length;
+              check_line (length - parser.offset)
+        }
+      ;
+      loop 0;
+      // Compaction: drop the consumed prefix once it is at least
+// half the buffer, so total copying stays linear.
+      let remaining = crate::buffer::length parser.buf - parser.offset ;
+      if remaining = 0 { /*RT-TODO if-then*/ {
+        crate::buffer::clear parser.buf;
+        parser.offset = 0;
+        parser.scan = 0
+      }
+      } else { /*RT-TODO else*/ if parser.offset >= 65536 && parser.offset >= remaining { /*RT-TODO if-then*/ {
+        let rest = crate::buffer::sub parser.buf parser.offset remaining ;
+        crate::buffer::clear parser.buf;
+        crate::buffer::add_string parser.buf rest;
+        parser.scan = parser.scan - parser.offset;
+        parser.offset = 0
+      };
+      crate::list::rev out
+    }
+
+// End of body: WHATWG discards any pending data. An event whose
+// final blank line never arrived (or whose last line ends in a
+// held CR) is not dispatched, matching the original framing,
+// which feeds the decoder and never flushes it. Always returns
+// []; the parser is left clean rather than poisoned, so the
+// [feed parser body @ finish parser] idiom stays correct under
+// either evaluation order.
+}
+
+pub fn finish<T0>(parser: T0) {
+  parser.held = "";
+  parser.bom_checked = false;
+  crate::buffer::clear parser.buf;
+  parser.offset = 0;
+  parser.scan = 0;
+  parser.data_lines = Vec::new();
+  parser.data_bytes = 0;
+  parser.event_name = "message";
+  Vec::new()
+}
+
+pub fn parse_all<T0, T1, T2, T3>(include_done: T0, events: T1, terminal: T2, body: T3) {
+  let parser = create ?include_done ?events ?terminal () ;
+  let payloads = feed parser body ;
+  let _ = (finish parser);
+  payloads
+
+// Whole-body callers settle a framing failure as their
+// invalid-output error instead of letting Framing_error escape
+// the result channel (the streaming send_sse path already does).
+}
+
+pub fn parse_all_result<T0, T1, T2, T3>(include_done: T0, events: T1, terminal: T2, body: T3) {
+  /*RT-TODO try*/ Ok (parse_all ?include_done ?events ?terminal body)
+  /*RT-TODO with*/ Framing_error message -> Err message
+}

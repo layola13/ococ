@@ -1,0 +1,682 @@
+// Ported from lib/tui_dialog.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+pub fn empty_message(state: _) {
+if state.render_filter && state.filter != "" {
+    option_value state.no_match_view ~default:"No results found"
+  } else { option_value state.empty_view ~default:"No items available"
+
+/* --- constructors mirroring each dialog --- */
+}
+pub struct Command {
+    pub id: String,
+    pub title: String,
+    pub group: String,
+    pub description: Option<String>,
+    pub shortcut: String,
+    pub suggested: bool,
+    pub palette: bool,
+    /* RT-TODO: field /* plugin keymap layer fields; builtins are base/priority 0 */
+  enabled : bool */
+    pub bind_disabled: bool,
+    pub layer_mode: String,
+    pub layer_priority: i64,
+    pub layer_enabled: bool,
+    pub layer_target_active: bool,
+    pub key_only: bool,
+    /* RT-TODO: field /* layer bindings entry: keys, no palette row */ */
+}
+pub fn make_command(description: _, shortcut: _, suggested: _, false: _, palette: _, true: _, enabled: _, bind_disabled: _, layer_mode: _, layer_priority: _, layer_enabled: _, layer_target_active: _, key_only: _, id: _, title: _, group: _) /* RT-TODO: labelled/optional params */ {
+{
+    id;
+    title;
+    group;
+    description;
+    shortcut;
+    suggested;
+    palette;
+    enabled;
+    bind_disabled;
+    layer_mode;
+    layer_priority;
+    layer_enabled;
+    layer_target_active;
+    key_only;
+  }
+
+/* app.tsx appCommands palette-visible entries and keybind.ts shortcuts.
+   command.palette.show itself is excluded from the palette. */
+}
+pub fn default_commands() {
+let cmd ?description ?(shortcut = "") ?(suggested = false)
+      ?(palette = true) id title group =
+    make_command ?description ~shortcut ~suggested ~palette ~id ~title
+      ~group ();
+  [
+    /* order observed in the original palette (home): category
+       first-seen order VCS, System, Help, Session, Prompt, Agent,
+       Integration; Suggested duplicates model/connect/settings */
+    cmd "diff.open" (crate::i18n::tr "Open diff viewer") "VCS";
+    cmd "stats.open" (crate::i18n::tr "Usage statistics") (crate::i18n::tr "System");
+    cmd "plugins.list" (crate::i18n::tr "Plugins") (crate::i18n::tr "System");
+    cmd "opencode.highlights" "Show release highlights" (crate::i18n::tr "System");
+    cmd ~suggested:true "opencode.settings" (crate::i18n::tr "Open settings") (crate::i18n::tr "System");
+    cmd ~shortcut:"ctrl+x s" "opencode.status" (crate::i18n::tr "View status") (crate::i18n::tr "System");
+    cmd "opencode.update" (crate::i18n::tr "Update OpenCode") (crate::i18n::tr "System");
+    cmd "server.pair" "Pair device" (crate::i18n::tr "System");
+    cmd "service.restart" (crate::i18n::tr "Restart service") (crate::i18n::tr "System");
+    cmd "location.reload" (crate::i18n::tr "Reload configuration") (crate::i18n::tr "System");
+    cmd "opencode.debug" (crate::i18n::tr "View debug info") (crate::i18n::tr "System");
+    /* cli-rs app.rs: automations.list, palette + /automations */
+    cmd "automations.list" (crate::i18n::tr "Automations") (crate::i18n::tr "System");
+    cmd "theme.switch" (crate::i18n::tr "Switch theme") (crate::i18n::tr "System");
+    cmd "docs.open" (crate::i18n::tr "Open docs") (crate::i18n::tr "System");
+    cmd ~shortcut:"ctrl+c,ctrl+d,ctrl+x q" "app.exit" (crate::i18n::tr "Exit the app")
+      (crate::i18n::tr "System");
+    cmd "app.console" (crate::i18n::tr "Toggle console") (crate::i18n::tr "System");
+    cmd
+      ~description:
+        "One-shot answer from the session's context without adding to \
+         the conversation"
+      "session.aside" (crate::i18n::tr "Ask a side question") (crate::i18n::tr "Session");
+    cmd ~shortcut:"ctrl+x e" "prompt.editor" "Open editor" (crate::i18n::tr "Session");
+    /* cli-rs dialogs/working_directory.rs: palette-only, opens
+       the working-directory path menu */
+    cmd "workspace.directory" "Working directory" (crate::i18n::tr "Session");
+    cmd "session.move" (crate::i18n::tr "Manage workspaces") (crate::i18n::tr "Session");
+    cmd ~shortcut:"ctrl+x l" "session.list" "Switch session" (crate::i18n::tr "Session");
+    cmd ~shortcut:"ctrl+x n" "session.new" (crate::i18n::tr "New session") (crate::i18n::tr "Session");
+    cmd "session.clear" (crate::i18n::tr "Clear session") (crate::i18n::tr "Session");
+    cmd ~shortcut:"ctrl+o" "open.menu" "Open session or project" (crate::i18n::tr "Session");
+    cmd ~shortcut:"ctrl+x w" "session.tab.close" (crate::i18n::tr "Close tab") (crate::i18n::tr "Session");
+    cmd ~shortcut:"ctrl+shift+t" "session.tab.reopen" "Reopen closed tab"
+      (crate::i18n::tr "Session");
+    cmd ~shortcut:"ctrl+x enter" "prompt.queue" "Queue prompt" "Prompt";
+    /* prompt/index.tsx: enabled only while editor context is
+       attached (gated in command_palette) */
+    cmd "prompt.editor_context.clear" "Remove editor context" "Prompt";
+    /* prompt/index.tsx: enabled only with image/media attachments;
+       title follows the rich-media experiment */
+    cmd ~shortcut:"ctrl+x i" "prompt.images.view" "View image attachments"
+      "Prompt";
+    cmd "prompt.skills" (crate::i18n::tr "Skills") "Prompt";
+    cmd "prompt.stash" "Stash prompt" "Prompt";
+    cmd "prompt.stash.pop" "Stash pop" "Prompt";
+    cmd "prompt.stash.list" "Stash list" "Prompt";
+    cmd ~shortcut:"ctrl+x m" ~suggested:true "model.list" (crate::i18n::tr "Switch model")
+      "Agent";
+    cmd ~shortcut:"ctrl+x a" "agent.list" (crate::i18n::tr "Switch agent") "Agent";
+    cmd "usage.show" (crate::i18n::tr "View usage") "Agent";
+    cmd "mcp.list" (crate::i18n::tr "MCP servers") "Agent";
+    cmd ~shortcut:"ctrl+t" "variant.cycle" "Variant cycle" "Agent";
+    cmd ~suggested:true "provider.connect" (crate::i18n::tr "Connect an integration")
+      "Integration";
+    cmd "help.show" (crate::i18n::tr "Help") (crate::i18n::tr "System");
+    cmd "variant.list" "Switch model variant" "Agent";
+    /* routes/session palette commands (session route only,
+       filtered out of the home palette) */
+    cmd "session.rename" (crate::i18n::tr "Rename session") (crate::i18n::tr "Session");
+    cmd ~shortcut:"ctrl+x g" "session.timeline" (crate::i18n::tr "Jump to message")
+      (crate::i18n::tr "Session");
+    cmd "session.fork" (crate::i18n::tr "Fork session") (crate::i18n::tr "Session");
+    cmd "session.compact" (crate::i18n::tr "Compact session") (crate::i18n::tr "Session");
+    cmd "session.undo" (crate::i18n::tr "Undo previous message") (crate::i18n::tr "Session");
+    cmd "session.redo" (crate::i18n::tr "Redo") (crate::i18n::tr "Session");
+    cmd ~shortcut:"ctrl+x y" "messages.copy"
+      (crate::i18n::tr "Copy last assistant message") (crate::i18n::tr "Session");
+    cmd "session.copy.id" (crate::i18n::tr "Copy session ID") (crate::i18n::tr "Session");
+    cmd "session.copy" "Copy session transcript" (crate::i18n::tr "Session");
+    cmd "session.export" (crate::i18n::tr "Export session transcript") (crate::i18n::tr "Session");
+    cmd "session.child.first" "Toggle subagent picker" (crate::i18n::tr "Session");
+    /* routes/session baseCommands palette: undefined */
+    cmd ~palette:false "session.background" "Background blocking tools"
+      (crate::i18n::tr "Session");
+    cmd ~palette:false "session.parent" "Go to parent session"
+      (crate::i18n::tr "Session");
+    cmd "session.media.view" "View media" (crate::i18n::tr "Session");
+    cmd "session.queued_prompts" "View queued prompts" "Prompt";
+    cmd "session.find" (crate::i18n::tr "Find in session") (crate::i18n::tr "Session");
+    /* component/session-frame.tsx palette commands; sidebar and
+       terminal titles follow the open pane, terminal rows only
+       register while session terminals are available, and
+       terminal.close only while the terminal pane is open */
+    cmd ~shortcut:"ctrl+x b" "session.sidebar.toggle" "Show sidebar"
+      (crate::i18n::tr "Session");
+    /* frame/mod.rs install_rail_command: titled for where the
+       rail is, listed only while it can toggle */
+    cmd ~shortcut:"ctrl+x v" "session.tabs.toggle" "Hide tabs"
+      (crate::i18n::tr "Session");
+    cmd ~shortcut:"ctrl+x t" "terminal.toggle" "Show terminal pane"
+      (crate::i18n::tr "Session");
+    cmd ~shortcut:"ctrl+x down" "terminal.select" "Select terminal"
+      (crate::i18n::tr "Session");
+    cmd ~shortcut:"ctrl+x up" "terminal.close" "Close terminal pane"
+      (crate::i18n::tr "Session");
+    cmd "session.terminal" "New terminal" (crate::i18n::tr "Session");
+    /* routes/session globalCommands: session route only, filtered
+       out of the home palette by command_palette ~home */
+    cmd ~palette:false ~shortcut:"pageup" "session.page.up" (crate::i18n::tr "Page up") (crate::i18n::tr "Session");
+    cmd ~palette:false ~shortcut:"pagedown" "session.page.down" (crate::i18n::tr "Page down") (crate::i18n::tr "Session");
+    cmd ~palette:false ~shortcut:"ctrl+alt+y" "session.line.up" "Line up" (crate::i18n::tr "Session");
+    cmd ~palette:false ~shortcut:"ctrl+alt+e" "session.line.down" "Line down" (crate::i18n::tr "Session");
+    cmd ~palette:false ~shortcut:"ctrl+alt+u" "session.half.page.up" "Half page up"
+      (crate::i18n::tr "Session");
+    cmd ~palette:false ~shortcut:"ctrl+alt+d" "session.half.page.down" "Half page down"
+      (crate::i18n::tr "Session");
+    cmd ~palette:false ~shortcut:"ctrl+g" "session.first" "First message" (crate::i18n::tr "Session");
+    cmd ~palette:false ~shortcut:"ctrl+alt+g" "session.last" "Last message" (crate::i18n::tr "Session");
+    cmd ~palette:false "session.toggle.scrollbar" "Toggle session scrollbar" (crate::i18n::tr "Session");
+    cmd ~palette:false "session.toggle.thinking" "Toggle thinking" (crate::i18n::tr "Session");
+    /* palette: undefined in the original: keybind-only */
+    cmd ~palette:false "session.toggle.exploration_grouping"
+      "Show tool calls individually" (crate::i18n::tr "Session");
+    cmd "session.verbosity.cycle" "Verbosity: Low" (crate::i18n::tr "Session");
+    cmd "session.compaction.toggle" "Toggle compaction summary" (crate::i18n::tr "Session");
+    /* scroll.rs session.group.collapse (sticky group header):
+       palette only, listed while the first line shows an open
+       group's header */
+    cmd "session.group.collapse" "Collapse group" (crate::i18n::tr "Session");
+    /* media/pip.rs commands(): registered only while the
+       picture-in-picture is open, gated in command_palette
+       by ~has_pip */
+    cmd "media.pip.toggle" "Picture-in-picture: play or pause" "Media";
+    cmd "media.pip.expand" "Picture-in-picture: open in viewer" "Media";
+    cmd "media.pip.close" "Picture-in-picture: close" "Media";
+  ]
+}
+pub fn session_only_commands() {
+[
+    "session.rename"; "session.timeline"; "session.fork";
+    "session.compact"; "session.undo"; "session.redo";
+    "messages.copy"; "session.copy"; "session.copy.id";
+    "session.export"; "session.child.first"; "session.background";
+    "session.parent"; "session.media.view";
+    "session.queued_prompts"; "session.find";
+    "session.sidebar.toggle"; "terminal.toggle"; "terminal.select";
+    "terminal.close"; "session.terminal";
+    "session.page.up"; "session.page.down"; "session.line.up";
+    "session.line.down"; "session.half.page.up"; "session.half.page.down";
+    "session.first"; "session.last"; "session.toggle.scrollbar";
+    "session.toggle.thinking";
+    "session.toggle.exploration_grouping"; "session.verbosity.cycle";
+    "session.compaction.toggle"; "session.group.collapse";
+  ]
+
+/* command-palette.tsx settingOptions: every DialogConfig setting
+   joins the palette search (value setting:<path>), shown only
+   while filtering; selecting opens DialogConfig at that setting. */
+}
+pub struct PaletteSetting {
+    pub setting_id: String,
+    pub setting_title: String,
+    pub setting_category: String,
+    pub setting_keywords: Vec<String>,
+}
+pub struct SessionEntry {
+    pub id: String,
+    pub title: String,
+    pub directory: String,
+    pub project_id: String,
+    pub subpath: Option<String>,
+    pub parent_id: Option<String>,
+    pub archived: bool,
+    pub created_ms: i64,
+    pub updated_ms: i64,
+    pub footer: Option<String>,
+    pub gutter: Option<String>,
+    pub cost: f64,
+    /* RT-TODO: field /* session info cost (family-cost data layer) */
+  /* session-tabs.tsx status.unread inputs (time.idle/viewed +
+     outcome): the tab badge reads the root session only */
+  idle_ms : int64 option */
+    pub viewed_ms: Option<i64>,
+    pub outcome: Option<String>,
+    /* RT-TODO: field /* SessionInfo.agent: subagents-tab row label */
+  agent : string option */
+}
+pub fn make_session_entry(directory: _, project_id: _, subpath: _, parent_id: _, archived: _, false: _, created_ms: _, updated_ms: _, footer: _, gutter: _, cost: _, idle_ms: _, viewed_ms: _, outcome: _, agent: _, id: _, title: _) /* RT-TODO: labelled/optional params */ {
+{
+    id;
+    title;
+    directory;
+    project_id;
+    subpath;
+    parent_id;
+    archived;
+    created_ms;
+    updated_ms;
+    footer;
+    gutter;
+    cost;
+    idle_ms;
+    viewed_ms;
+    outcome;
+    agent;
+  }
+
+/* features/session_links.rs parse_id: a complete
+   @session:ses_<26 alnum> mention, or a raw ses_ id longer
+   than 20 chars without whitespace. */
+}
+pub fn parse_session_id(text: _) {
+/* text.trim() / char::is_whitespace are Rust whitespace
+     (U+0085 yes, U+FEFF no), and the length counts UTF-16
+     units, not bytes */
+  let trimmed = crate::fuzzy::trim_rust text;
+  let utf16_length =
+    list_fold_left
+      (|acc cp| acc + if cp >= 0x10000 { 2 } else { 1)
+      0 (crate::fuzzy::codepoints trimmed);
+  let mention_prefix = "@session:";
+  let is_alnum c =
+    (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+    || (c >= '0' && c <= '9');
+  if
+    string_length trimmed = string_length mention_prefix + 30
+    && string_sub trimmed 0 (string_length mention_prefix) = mention_prefix
+    && string_sub trimmed (string_length mention_prefix) 4 = "ses_"
+    && string_for_all is_alnum
+         (string_sub trimmed (string_length mention_prefix + 4) 26)
+  then
+    Some
+      (string_sub trimmed (string_length mention_prefix)
+         (string_length trimmed - string_length mention_prefix))
+  } } else { if
+    utf16_length > 20
+    && string_length trimmed >= 4
+    && string_sub trimmed 0 4 = "ses_"
+    && not
+         (list_exists crate::fuzzy::is_rust_whitespace (crate::fuzzy::codepoints trimmed))
+  then Some trimmed
+  } else { None
+
+/* dialogs/palette.rs session_id, for the caller's remote
+   lookup decision: parse_id, else an exact local id. */
+}
+pub fn palette_session_id(sessions: _, filter: _) /* RT-TODO: labelled/optional params */ {
+match parse_session_id filter { /* RT-TODO: match arms/close */
+  Some _ as id => id
+  None =>       let trimmed = crate::fuzzy::trim_rust filter;
+      if
+        trimmed != ""
+        && list_exists
+             (|(session : session_entry)| session.id = trimmed)
+             sessions
+      then Some trimmed
+      } else { None
+
+/* ui/select.rs truncate: character (code point) count, not
+   display width -- a 20-char CJK label fits the palette's 30
+   limit untruncated, and an astral character counts once. */
+}
+pub fn truncate_chars(limit: _, text: _) {
+/* scan only limit+1 code points: shown_title runs over every
+     row of a several-thousand-option list */
+  let /* RT-TODO: local rec fn */ go index count cut =
+    if count > limit { Some cut
+    } } else { if index >= string_length text { None
+    } else {
+      let decode = string_get_utf_8_uchar text index;
+      let step = max 1 (uchar::utf_decode_length decode);
+      go (index + step) (count + 1)
+        (if count = limit - 2 { index + step } else { cut);
+  match go 0 0 0 { /* RT-TODO: match arms/close */
+  None => text
+  Some cut => string_sub text 0 cut + "\u{2026}"
+
+/* ui/select.rs truncate_left, counting characters: the tail
+   stays, an ellipsis marks the cut head. */
+}
+pub fn truncate_left_chars(limit: _, text: _) {
+let cps = array_of_list (crate::fuzzy::codepoints text);
+  let count = array_length cps;
+  if count <= limit { text
+  } else {
+    let keep = max 0 (limit - 1);
+    let buf = buffer_create (string_length text);
+    buffer_add_string buf "\u{2026}";
+    for i in count - keep..=count - 1 {
+      crate::fuzzy::encode_cp buf cps.(i)
+    };
+    buffer_contents buf
+
+/* ui/select.rs truncate_middle, counting characters: details
+   under a row are cut in the middle to the content width. */
+}
+pub fn truncate_middle_chars(max: _, text: _) {
+if max <= 0 { ""
+  } else {
+    let cps = array_of_list (crate::fuzzy::codepoints text);
+    let count = array_length cps;
+    if count <= max { text
+    } else {
+      let keep_start = (max - 1 + 1) / 2;
+      let keep_end = (max - 1) / 2;
+      let buf = buffer_create (string_length text);
+      for i in 0..=keep_start - 1 {
+        crate::fuzzy::encode_cp buf cps.(i)
+      };
+      buffer_add_string buf "\u{2026}";
+      for i in count - keep_end..=count - 1 {
+        crate::fuzzy::encode_cp buf cps.(i)
+      };
+      buffer_contents buf
+
+/* dialog-select.tsx detailsWidth / ui/select.rs content_width:
+   min(dialogWidth, terminal width) - 12. The panel itself caps
+   at width - 2, but the details cut does not, so on a terminal
+   narrower than the dialog the details keep two more cells. */
+}
+pub fn details_width(width: _, state: _) /* RT-TODO: labelled/optional params */ {
+max 1 (min (dialog_width state.size) width - 12)
+}
+pub fn command_palette(theme: _, color_enabled: _, commands: _, default_commands: _, home: _, false: _, has_sessions: _, connected: _, has_variants: _, has_compaction_fold: _, has_stuck_group: _, has_session_find: _, sidebar_open: _, terminal_open: _, terminal_available: _, true: _, has_image_attachments: _, has_editor_context: _, rich_media: _, has_session_media: _, has_pip: _, prompt_shown: _, has_prompt_text: _, has_stash: _, has_revert: _, has_highlights: _, has_queued_prompts: _, tabs_enabled: _, tabs_toggle_available: _, tabs_hidden: _, settings: _, sessions: _, projects: _, filter: _, remote_session: _, searching: _) /* RT-TODO: labelled/optional params */ {
+let command_options =
+    commands
+    > list_filter (|item|            /* command-palette.tsx: no id, no row; the reachable
+              command list already drops disabled commands and
+              disabled/unfocused layers (keymap useCommands) */
+           item.palette && item.id != ""
+           && item.enabled && item.layer_enabled
+           && item.layer_target_active
+           && item.id != "command.palette.show"
+           /* app.tsx variant.list: palette only when the current
+              model has variants */
+           && (item.id != "variant.list" || has_variants)
+           /* app.tsx: highlights registers only with release
+              highlights */
+           && (item.id != "opencode.highlights" || has_highlights)
+           /* routes/session: enabled only with a foldable
+              compaction shown (fold experiment on) */
+           && (item.id != "session.compaction.toggle"
+               || has_compaction_fold)
+           /* scroll.rs: session.group.collapse enabled only
+              while a sticky group header shows */
+           && (item.id != "session.group.collapse" || has_stuck_group)
+           /* routes/session: session.find enabled only with the
+              session-find experiment */
+           && (item.id != "session.find" || has_session_find)
+           /* prompt/index.tsx: enabled only with attachments */
+           && (item.id != "prompt.images.view" || has_image_attachments)
+           /* prompt/index.tsx: enabled only with editor context */
+           && (item.id != "prompt.editor_context.clear"
+               || has_editor_context)
+           /* prompt/editor.rs + stash.rs: editor/skills and the
+              stash commands are enabled only while the prompt
+              is shown (a permission/form or a read-only child
+              hides it); stash also needs prompt text, pop/list
+              a non-empty stash. Disabled commands are not
+              reachable, so no palette row */
+           && (not
+                 (list_mem item.id
+                    [
+                      "prompt.editor"; "prompt.skills"; "prompt.stash";
+                      "prompt.stash.pop"; "prompt.stash.list";
+                    ])
+               || prompt_shown)
+           && (item.id != "prompt.stash" || has_prompt_text)
+           && (not
+                 (list_mem item.id
+                    [ "prompt.stash.pop"; "prompt.stash.list" ])
+               || has_stash)
+           /* routes/session: redo enabled only with a staged
+              revert, queued prompts only while some are queued;
+              session.media.view enabled only while the session
+              gallery is non-empty (media::has_media, which the
+              rich-media flag alone does not imply) */
+           && (item.id != "session.redo" || has_revert)
+           && (item.id != "session.queued_prompts" || has_queued_prompts)
+           && (item.id != "session.media.view"
+               || option_value has_session_media ~default:rich_media)
+           /* media/pip.rs: the pip commands register only while
+              the picture-in-picture is open */
+           && (not
+                 (list_mem item.id
+                    [
+                      "media.pip.toggle"; "media.pip.expand";
+                      "media.pip.close";
+                    ])
+               || has_pip)
+           /* app.tsx: tab close/reopen enabled only with session
+              tabs on */
+           && (not
+                 (list_mem item.id
+                    [ "session.tab.close"; "session.tab.reopen" ])
+               || tabs_enabled)
+           /* frame/mod.rs install_rail_command palette_when */
+           && (item.id != "session.tabs.toggle" || tabs_toggle_available)
+           /* session-frame.tsx: terminal rows register only while
+              session terminals are available; close only while
+              the terminal pane is open */
+           && (not
+                 (list_mem item.id
+                    [ "terminal.toggle"; "terminal.select";
+                      "terminal.close"; "session.terminal" ])
+               || terminal_available)
+           && (item.id != "terminal.close" || terminal_open)
+           && not (home && list_mem item.id session_only_commands))
+    > list_map (|(item : command)|            let title =
+             match item.id { /* RT-TODO: match arms/close */
+             "session.sidebar.toggle" =>                  if sidebar_open { "Hide sidebar" } else { "Show sidebar"
+             "session.tabs.toggle" =>                  if tabs_hidden { "Show tabs" } else { "Hide tabs"
+             "terminal.toggle" =>                  if terminal_open { "Hide terminal pane"
+                 } else { "Show terminal pane"
+             "prompt.images.view" =>                  if rich_media { "View media attachments"
+                 } else { "View image attachments"
+             _ => item.title;
+           make_item ~value:item.id ~title
+             ?description:item.description ~category:item.group
+             ~search_text:
+               (item.id
+               + option_fold ~none:""
+                   ~some:(|d| if d = "" { "" } else { " " + d)
+                   item.description)
+            ~search_footer:
+              (string_concat " \u{00b7} "
+                 (list_filter (|part| part != "")
+                    [ item.group; item.shortcut ]))
+             ?footer:
+               (if item.shortcut = "" { None } else { Some item.shortcut)
+             ~suggested:
+               (match item.id { /* RT-TODO: match arms/close */
+                "session.list" => has_sessions
+                "session.new" => not home
+                "provider.connect" => not connected
+                _ => item.suggested)
+             ());
+  let setting_options =
+    list_map
+      (|setting|         make_item
+          ~value:("setting:" + setting.setting_id)
+          ~title:setting.setting_title ~category:setting.setting_category
+          ~search_text:(string_concat " " setting.setting_keywords)
+          ~search_footer:("Settings \u{00b7} " + setting.setting_category)
+          ())
+      settings;
+  /* command-palette.tsx: an exact session id in the filter
+     prepends that session. sessionID = parseSessionID(trimmed)
+     ?? (data.session.get(trimmed) ? trimmed); a local miss runs
+     the remote session.get resource, and Searching session…
+     shows only while that lookup is loading. */
+  /* dialogs/palette.rs filter.trim() is Rust whitespace */
+  let trimmed = crate::fuzzy::trim_rust filter;
+  let session_id =
+    match parse_session_id filter { /* RT-TODO: match arms/close */
+    Some _ as id => id
+    None =>         if
+          trimmed != ""
+          && list_exists
+               (|(session : session_entry)| session.id = trimmed)
+               sessions
+        then Some trimmed
+        } else { None;
+  let matched =
+    match session_id { /* RT-TODO: match arms/close */
+    Some id => (
+        match
+          list_find_opt
+            (|(session : session_entry)| session.id = id)
+            sessions
+        with
+        Some _ as local => local
+        None => (
+            match remote_session { /* RT-TODO: match arms/close */
+            Some (session : session_entry) when session.id = id =>                 Some session
+            _ => None))
+    None => None;
+  let session_options =
+    match matched { /* RT-TODO: match arms/close */
+    None => Vec::new()
+    Some session =>         let raw_name, canonical =
+          match
+            list_find_opt
+              (|(id, _, _)| id = session.project_id)
+              projects
+          with
+          Some (_, name, canonical) => (name, canonical)
+          None => (None, None);
+        /* dialogs/session_list.rs project_name/session_label:
+           canonical "/" has no name; a missing/empty name falls
+           back to the canonical basename (basename("") and
+           basename("/") are ""); an empty name labels the row
+           with the directory basename alone. */
+        let path_basename =
+          basename_of_path ~windows:crate::platform::is_windows;
+        let project_name =
+          match canonical { /* RT-TODO: match arms/close */
+          Some "/" => None
+          _ => (
+              match raw_name { /* RT-TODO: match arms/close */
+              Some name when name != "" => Some name
+              _ =>                   Some
+                    (path_basename
+                       (option_value canonical ~default:"")));
+        let basename = path_basename session.directory;
+        let name = option_value project_name ~default:"";
+        let label =
+          if
+            name != ""
+            && Some session.directory != canonical
+            && crate::fuzzy::lowercase_string name
+               != crate::fuzzy::lowercase_string basename
+          then name + " \u{00b7} " + basename
+          } } else { if name = "" { basename
+          } else { name;
+        let search_footer =
+          (if session.archived { "Archived session" } else { (crate::i18n::tr "Session"))
+          + if label = "" { ""
+            } else { " \u{00b7} " + truncate_chars 30 label;
+        [
+          make_item ~value:("session:" + session.id) ~title:session.title
+            ~category:(crate::i18n::tr "Session") ~search_text:trimmed
+            ~search_footer ();
+        ];
+  let dialog =
+    create ?theme ?color_enabled ~kind:Commands ~title:(crate::i18n::tr "Commands")
+      ~title_placeholder:(crate::i18n::tr "Search commands") ~flat:true
+      ~filter_threshold:0.7 ~search_in_title:true
+      ?no_match_view:
+        (if session_id != None && searching {
+           Some "Searching session\u{2026}"
+         } else { None)
+      (session_options + command_options + setting_options);
+  { dialog with filter }
+}
+pub type ModelEntry = {
+  provider_id : String;
+  provider_name : String;
+  model_id : String;
+  name : String;
+  favorite : bool;
+  free : bool;
+  detail_text : Option<String>; /* model-options.tsx ModelDetail facts */
+  recent_rank : Option<i64>; /* model-preference recent order */
+  favorite_rank : Option<i64>; /* model-preference favorite order */
+  family : Option<String>;
+      /* dialogs/model.rs Row.version: models.dev family; with the
+         unversioned title it groups a model's versions */
+  variants : Vec<String>; /* dialogs/model.rs Row.variants */
+  facts_text : String;
+      /* dialogs/model.rs facts: context, price or Free, release
+         month, beta/alpha, shown under the list */
+  deprecated : bool;
+      /* dialogs/model.rs: deprecated models leave the catalog and
+         the free list, but a deprecated favorite/recent keeps its
+         Favorites/Recent row */
+}
+
+/* dialogs/model.rs unversioned: the title without its version
+   numbers, so GPT-6.2 Sol and GPT-6.1 Sol read the same while
+   gpt-oss-20b and gpt-oss-120b do not: a number goes unless a
+   letter or digit follows it. Words are the alphanumeric runs. */;
+pub fn model_unversioned(title: _) {
+let chars = array_of_list (crate::fuzzy::codepoints (crate::fuzzy::lowercase_string title));
+  let is_digit cp = cp >= 0x30 && cp <= 0x39;
+  let is_alnum = is_unicode_alphanumeric;
+  let kept = buffer_create (string_length title);
+  let mut at = 0;
+  while at < array_length chars {
+    if not (is_digit chars.(at)) { {
+      crate::fuzzy::encode_cp kept chars.(at);
+      at += 1
+    }
+    } else { {
+      let start = at;
+      while
+        at < array_length chars
+        && (is_digit chars.(at)
+           || (chars.(at) = 0x2E
+              && at + 1 < array_length chars
+              && is_digit chars.(at + 1)))
+      do
+        at += 1
+      };
+      if at < array_length chars && is_alnum chars.(at) {
+        for i in start..=at - 1 {
+          crate::fuzzy::encode_cp kept chars.(i)
+        }
+    }
+  };
+  buffer_contents kept  /* RT-TODO: pipe */  crate::fuzzy::codepoints
+  > list_fold_left
+       (|(words, word) cp|          if is_alnum cp { (words, cp  /* RT-TODO: cons */ +  word)
+         } } else { if word = Vec::new() { (words, Vec::new())
+         } else { (list_rev word  /* RT-TODO: cons */ +  words, Vec::new()))
+       (Vec::new(), Vec::new())
+  > (|(words, word)|        list_rev (if word = Vec::new() { words } else { list_rev word  /* RT-TODO: cons */ +  words))
+  > list_map (|word|          let buf = buffer_create 16;
+         list_iter (crate::fuzzy::encode_cp buf) word;
+         buffer_contents buf)
+  > string_concat " "
+
+/* dialog-model.tsx: title Select model, placeholder Search models,
+   category provider name (Free group last for opencode free models),
+   favorite marker * in the trailing slot, footer actions
+   connect integration ctrl+a / favorite ctrl+f. */
+/* dialogs/model.rs + dialogs/free_models.rs favorite action
+   title: it reads the selected row (favorite_now), not the
+   current model. On open the select focuses the current row
+   when it is listed, else its first row. */
+}
+pub fn model_favorite_title(options: _, current: _, current_identity: _) {
+let visible =
+    group_order
+      (model_collapsed_visible Vec::new()
+         (list_filter (|(item : item)| not item.disabled) options));
+  let selected =
+    let found =
+      match current_identity { /* RT-TODO: match arms/close */
+      Some identity =>           list_find_opt
+            (|(item : item)| item.model_identity = Some identity)
+            visible
+      None => (
+          match current { /* RT-TODO: match arms/close */
+          Some value =>               list_find_opt (|(item : item)| item.value = value)
+                visible
+          None => None);
+    match found { /* RT-TODO: match arms/close */
+    Some _ as found => found
+    None => list_nth_opt visible 0;
+  match selected { /* RT-TODO: match arms/close */
+  Some item when item.footer = Some "*" => "unfavorite"
+  _ => "favorite"
+}

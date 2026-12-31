@@ -1,0 +1,324 @@
+// Ported from lib/bus.ml (ococ 0.1.249)
+
+// bus.ts (core decisions): durable definitions carry an
+// aggregate field and version; publishing assigns per-aggregate
+// sequence numbers starting at 0. Without persistence (the
+// default) payloads are not encoded for storage; with it, the
+// encoder runs once per durable event. Ephemeral events carry no
+// durable envelope.
+
+pub struct Definition {
+    pub type_: String,
+    pub durable_spec: Option<i64 ,  String>,
+    pub encode: crate::json::Json -> crate::json::Json,
+}
+
+pub fn durable<T0, T1, T2, T3>(type_: T0, version: T1, aggregate: T2, arg3: T3 /*RT-TODO pattern ?(encode = Fun.id)*/) {
+  { type_; durable_spec:  Some (version, aggregate); encode }
+}
+
+pub fn ephemeral<T0, T1>(type_: T0, arg1: T1 /*RT-TODO pattern ?(encode = Fun.id)*/) {
+  { type_; durable_spec:  None; encode }
+}
+
+pub struct Envelope {
+    pub aggregate_id: String,
+    pub seq: i64,
+    pub version: i64,
+}
+
+pub struct Payload {
+    pub type_: String,
+    pub data: crate::json::Json,
+    pub durable: Option<envelope>,
+}
+
+pub struct Bus {
+    pub persist: bool,
+    pub sequences: std::collections::HashMap<String, i64>,
+    pub stored: Vec<String ,  crate::json::Json>,
+    pub listeners: Vec<payload -> ()>,
+}
+
+pub fn create<T0>(arg0: T0 /*RT-TODO pattern ?(persist = false)*/) {
+  {
+    persist;
+    sequences:  crate::hashtbl::create 16;
+    stored:  Vec::new();
+    listeners:  Vec::new();
+  }
+}
+
+pub fn listen<T0, T1>(t: T0, listener: T1) {
+  t.listeners = t.listeners /*RT-TODO append*/ + [ listener ];
+  || t.listeners = crate::list::filter (|l| l != listener) t.listeners
+}
+
+pub fn publish<T0, T1, T2>(t: T0, definition: T1, data: T2) {
+  let envelope =
+    match definition.durable_spec /*RT-TODO with*/
+    None => None
+    Some (version, aggregate_field) =>
+        let aggregate_id =
+          match crate::option::bind (crate::json::find aggregate_field data) crate::json::as_string /*RT-TODO with*/
+          Some id => id
+          None =>
+              panic!
+                (crate::printf::sprintf "Missing aggregate {} for {}" aggregate_field
+                   definition.type_)
+        ;
+        let seq =
+          match crate::hashtbl::find_opt t.sequences aggregate_id /*RT-TODO with*/
+          Some last => last + 1
+          None => 0
+        ;
+        crate::hashtbl::replace t.sequences aggregate_id seq;
+        if t.persist { /*RT-TODO if-then*/
+          t.stored = (definition.type_, definition.encode data) /*RT-TODO cons*/ :: t.stored;
+        Some { aggregate_id; seq; version }
+  ;
+  let payload = { type_:  definition.type_; data; durable:  envelope } ;
+  crate::list::iter (|listener| listener payload) t.listeners;
+  payload
+}
+
+pub fn publish_all<T0, T1>(t: T0, inputs: T1) {
+  crate::list::map (|definition,, data| publish t definition data) inputs
+}
+
+pub fn stored<T0>(t: T0) {
+ crate::list::rev t.stored
+
+// ---------- session routing (bus.ts subscribe/publish) ----------
+// A location-scoped subscription receives session events only for
+// sessions owned by that location (directory + workspace), plus
+// broadcasts. Ownership is snapshotted at publish time: created
+// claims, moved delivers to both owners then transfers, deleted
+// delivers to the owner then releases, forked routes through the
+// parent before the child exists. Explicit publish location
+// overrides ownership; global (unscoped) subscribers and listen
+// callbacks receive everything. Public payloads carry no
+// location except an explicit one.
+}
+
+pub mod routing {
+    pub struct Location {
+        pub directory: String,
+        pub workspace_id: Option<String>,
+    }
+
+    pub struct Event {
+        pub id: String,
+        pub type_: String,
+        pub data: crate::json::Json,
+        pub location: Option<location>,
+    }
+
+    pub struct Subscriber {
+        pub scope: Option<location>,
+        pub types: Vec<String> option,
+        pub queue: Vec<event> ref,
+    }
+
+    pub struct Bus {
+        pub owners: std::collections::HashMap<String, location>,
+        pub subscribers: Vec<subscriber>,
+        pub listeners: Vec<event -> ()>,
+        pub next_id: i64,
+    }
+
+    pub fn create() {
+      {
+        owners:  crate::hashtbl::create 16;
+        subscribers:  Vec::new();
+        listeners:  Vec::new();
+        next_id:  0;
+      }
+    }
+
+    pub fn seed<T0, T1, T2>(t: T0, session_id: T1, location: T2) {
+      crate::hashtbl::replace t.owners session_id location
+    }
+
+    pub fn subscribe<T0, T1, T2>(scope: T0, types: T1, t: T2) {
+      let subscriber = { scope; types; queue:  Vec::new() } ;
+      t.subscribers = t.subscribers /*RT-TODO append*/ + [ subscriber ];
+      subscriber
+    }
+
+    pub fn listen<T0, T1>(t: T0, listener: T1) {
+     t.listeners = t.listeners /*RT-TODO append*/ + [ listener ]
+    }
+
+    pub fn received<T0>(subscriber: T0) {
+     crate::list::rev subscriber.queue
+    }
+
+    pub fn string_field<T0, T1>(name: T0, data: T1) {
+      crate::option::bind (crate::json::find name data) crate::json::as_string
+    }
+
+    pub fn location_of_json<T0>(json: T0) {
+      match crate::option::bind (crate::json::find "directory" json) crate::json::as_string /*RT-TODO with*/
+      None => None
+      Some directory =>
+          Some
+            {
+              directory;
+              workspace_id: 
+                crate::option::bind (crate::json::find "workspaceID" json) crate::json::as_string;
+            }
+    }
+
+    pub fn is_session_event<T0>(type_: T0) {
+      crate::string::length type_ >= 8 && crate::string::sub type_ 0 8 = "session."
+
+    // Delivery scopes for one publish: [None] in the list means
+// broadcast to every scoped subscriber. Snapshot taken before
+// the ownership transition, so a slow subscriber still drains
+// events queued before a move or deletion (bus.ts routes).
+    }
+
+    pub fn scopes_of<T0, T1, T2, T3, T4, T5, T6, T7>(location: T0, t: T1, type_: T2, data: T3, arg4: T4 /*RT-TODO pattern :*/, location: T5, option: T6, list: T7) {
+      let session_id = string_field "sessionID" data ;
+      let owner =
+        crate::option::bind session_id (crate::hashtbl::find_opt t.owners)
+      ;
+        match location /*RT-TODO with*/
+        Some explicit =>
+            // A moved event also reaches the destination owner.
+            if type_ = "session.moved" { /*RT-TODO if-then*/
+              match crate::option::bind (crate::json::find "location" data) location_of_json /*RT-TODO with*/
+              Some destination if /*RT-TODO guard*/ destination != explicit =>
+                  [ Some explicit; Some destination ]
+              _: > [ Some explicit ]
+            } else { /*RT-TODO else*/ [ Some explicit ]
+        None =>
+            if !(is_session_event type_) { /*RT-TODO if-then*/ [ None ]
+            } else { /*RT-TODO else*/ if type_ = "session.created" { /*RT-TODO if-then*/
+              match crate::option::bind (crate::json::find "location" data) location_of_json /*RT-TODO with*/
+              Some created => [ Some created ]
+              None => [ None ]
+            } else { /*RT-TODO else*/ if type_ = "session.moved" { /*RT-TODO if-then*/
+              match
+                ( owner,
+                  crate::option::bind (crate::json::find "location" data) location_of_json )
+              /*RT-TODO with*/
+              Some old, Some destination if /*RT-TODO guard*/ old != destination =>
+                  [ Some old; Some destination ]
+              _, Some destination => [ Some destination ]
+              Some old, None => [ Some old ]
+              None, None => [ None ]
+            } else { /*RT-TODO else*/ if type_ = "session.forked" { /*RT-TODO if-then*/
+              match
+                crate::option::bind (string_field "parentID" data)
+                  (crate::hashtbl::find_opt t.owners)
+              /*RT-TODO with*/
+              Some parent => [ Some parent ]
+              None => [ None ]
+            } else { /*RT-TODO else*/
+              match owner /*RT-TODO with*/
+              Some owner => [ Some owner ]
+              None => [ None ]
+    }
+
+    pub fn apply_transition<T0, T1, T2>(t: T0, type_: T1, data: T2) {
+      let session_id = string_field "sessionID" data ;
+      match (type_, session_id) /*RT-TODO with*/
+      "session.created", Some session_id => (
+          match crate::option::bind (crate::json::find "location" data) location_of_json /*RT-TODO with*/
+          Some created => crate::hashtbl::replace t.owners session_id created
+          None => ())
+      "session.moved", Some session_id => (
+          match crate::option::bind (crate::json::find "location" data) location_of_json /*RT-TODO with*/
+          Some destination => crate::hashtbl::replace t.owners session_id destination
+          None => ())
+      "session.forked", Some session_id => (
+          match
+            crate::option::bind (string_field "parentID" data)
+              (crate::hashtbl::find_opt t.owners)
+          /*RT-TODO with*/
+          Some parent => crate::hashtbl::replace t.owners session_id parent
+          None => ())
+      "session.deleted", Some session_id =>
+          crate::hashtbl::remove t.owners session_id
+      _: > ()
+
+    // Route one event for an external feed (server SSE): snapshot
+// scopes, apply the ownership transition, return the scopes
+// for per-subscriber filtering.
+    }
+
+    pub fn route<T0, T1, T2, T3>(location: T0, t: T1, type_: T2, data: T3) {
+      let scopes = scopes_of ?location t type_ data ;
+      apply_transition t type_ data;
+      scopes
+    }
+
+    pub fn scope_matches<T0>(scopes: T0) {
+     match /*RT-TODO function*/
+      None => true
+      Some scope =>
+          crate::list::exists
+            (match /*RT-TODO function*/ None -> true | Some target -> target = scope)
+            scopes
+    }
+
+    pub fn publish<T0, T1, T2, T3, T4>(id: T0, location: T1, t: T2, type_: T3, data: T4) {
+      t.next_id = t.next_id + 1;
+      let event =
+        {
+          id:  crate::option::value id /*RT-TODO label*/ default: (crate::printf::sprintf "evt_{}" t.next_id);
+          type_;
+          data;
+          location;
+        }
+      ;
+      let scopes = scopes_of ?location t type_ data ;
+      crate::list::iter
+        (|subscriber|
+          let type_ok =
+            match subscriber.types /*RT-TODO with*/
+            None => true
+            Some types => crate::list::mem type_ types
+          ;
+          let scope_ok =
+            match subscriber.scope /*RT-TODO with*/
+            None => true
+            Some scope =>
+                crate::list::exists
+                  (match /*RT-TODO function*/ None -> true | Some target -> target = scope)
+                  scopes
+          ;
+          if type_ok && scope_ok { /*RT-TODO if-then*/
+            subscriber.queue = event /*RT-TODO cons*/ :: subscriber.queue)
+        t.subscribers;
+      crate::list::iter (|listener| listener event) t.listeners;
+      // Ownership transitions apply after delivery snapshot.
+      apply_transition t type_ data;
+      event
+    }
+
+    pub fn publish_all<T0, T1>(t: T0, inputs: T1) {
+      crate::list::map (|type_,, data| publish t type_ data) inputs
+
+    // Replay updates cached ownership; published replay is routed
+// like a publish, silent replay delivers nothing.
+    }
+
+    pub fn replay<T0, T1, T2, T3, T4>(arg0: T0 /*RT-TODO pattern ?(publish_event = false)*/, t: T1, id: T2, type_: T3, data: T4) {
+      if publish_event { /*RT-TODO if-then*/ publish id t type_ data
+      } else { /*RT-TODO else*/ {
+        let session_id = string_field "sessionID" data ;
+        (match (type_, session_id) /*RT-TODO with*/
+         ("session.created" | "session.moved"), Some session_id => (
+             match crate::option::bind (crate::json::find "location" data) location_of_json /*RT-TODO with*/
+             Some location => crate::hashtbl::replace t.owners session_id location
+             None => ())
+         "session.deleted", Some session_id =>
+             crate::hashtbl::remove t.owners session_id
+         _: > ());
+        { id; type_; data; location:  None }
+      }
+    }
+}

@@ -1,0 +1,395 @@
+// Ported from lib/i18n.ml (ococ 0.1.249)
+// Global UI internationalisation for opencode-fast.
+//
+// Locale semantics follow cxu (codex-react-ui freehand,
+// apps/web/src/i18n.ts): options en / zh / zh-TW / ja / ko /
+// vi / de / fr / es / pt with native labels, storage key
+// "codex-ultra.locale", aliases tc/zh-Hant/zh-HK -> zh-TW
+// and cn/zh-Hans -> zh, unsupported or unset -> en, and
+// per-key fallback pack -> en -> key with {name}
+// interpolation. The choice is shared with the cxu-lang
+// plugin through ~/.config/opencode/cxu-lang.json (a
+// generic locale.json with the same shape is also read).
+//
+// [tr] translates an English UI source string through the
+// embedded catalog (I18n_catalog); English is the identity,
+// so the default UI is byte-identical to the original.
+// UI copy only: the system prompt, tool names/descriptions
+// and model content are never translated. See
+// docs/I18N.md for the plugin standard.
+
+use crate::json::Json;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub const STORAGE_KEY: &str = "codex-ultra.locale";
+// OCaml name kept as a value for callers ported name-for-name.
+pub fn storage_key() -> &'static str {
+    STORAGE_KEY
+}
+
+pub fn locale_options() -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("en", "English"),
+        ("zh", "简体中文"),
+        ("zh-TW", "繁體中文"),
+        ("ja", "日本語"),
+        ("ko", "한국어"),
+        ("vi", "Tiếng Việt"),
+        ("de", "Deutsch"),
+        ("fr", "Français"),
+        ("es", "Español"),
+        ("pt", "Português"),
+    ]
+}
+
+pub fn html_lang(code: &str) -> String {
+    match code {
+        "zh" => "zh-CN".to_string(),
+        code => code.to_string(),
+    }
+}
+
+pub fn label_of(code: &str) -> String {
+    locale_options()
+        .iter()
+        .find(|(c, _)| *c == code)
+        .map(|(_, label)| label.to_string())
+        .unwrap_or_else(|| code.to_string())
+}
+
+pub fn supported(code: &str) -> bool {
+    locale_options().iter().any(|(c, _)| *c == code)
+}
+
+pub fn normalize(raw: &str) -> Option<String> {
+    let text = raw.trim();
+    let lower = text.to_ascii_lowercase();
+    match lower.as_str() {
+        "tc" | "zh-hant" | "zh-hk" | "zh-tw" => Some("zh-TW".to_string()),
+        "cn" | "zh-hans" | "zh-cn" | "zh" => Some("zh".to_string()),
+        _ => {
+            if supported(text) {
+                Some(text.to_string())
+            } else {
+                match locale_options().iter().find(|(code, label)| {
+                    code.to_ascii_lowercase() == lower || *label == text
+                }) {
+                    Some((code, _)) => Some(code.to_string()),
+                    None => match lower.find('-') {
+                        Some(i) => {
+                            let base = &lower[..i];
+                            if supported(base) {
+                                Some(base.to_string())
+                            } else {
+                                None
+                            }
+                        }
+                        None => None,
+                    },
+                }
+            }
+        }
+    }
+}
+
+fn filename_concat(dir: &str, name: &str) -> String {
+    // Filename.concat on the running (Unix) platform.
+    if dir.is_empty() {
+        name.to_string()
+    } else if dir.ends_with('/') {
+        format!("{}{}", dir, name)
+    } else {
+        format!("{}/{}", dir, name)
+    }
+}
+
+// Unified host/plugin config resolution (lib/platform.ml
+// Paths.config, mirrored by the cxu plugin commons):
+// OPENCODE_CONFIG_DIR, then $XDG_CONFIG_HOME/opencode, then
+// on Win32 %APPDATA%\opencode (USERPROFILE\AppData\Roaming
+// when APPDATA is unset), then $HOME/.config/opencode.
+pub fn config_dir_of<F: Fn(&str) -> Option<String>>(os_type: &str, env: F) -> String {
+    let get = |name: &str| match env(name) {
+        Some(value) if !value.is_empty() => Some(value),
+        _ => None,
+    };
+    match get("OPENCODE_CONFIG_DIR") {
+        Some(dir) => dir,
+        None => match get("XDG_CONFIG_HOME") {
+            Some(dir) => filename_concat(&dir, "opencode"),
+            None => {
+                if os_type == "Win32" {
+                    match get("APPDATA") {
+                        Some(dir) => filename_concat(&dir, "opencode"),
+                        None => match get("USERPROFILE") {
+                            Some(home) => filename_concat(
+                                &filename_concat(
+                                    &filename_concat(&home, "AppData"),
+                                    "Roaming",
+                                ),
+                                "opencode",
+                            ),
+                            None => match get("HOME") {
+                                Some(home) => filename_concat(
+                                    &filename_concat(&home, ".config"),
+                                    "opencode",
+                                ),
+                                None => ".config/opencode".to_string(),
+                            },
+                        },
+                    }
+                } else {
+                    match get("HOME") {
+                        Some(home) => {
+                            filename_concat(&filename_concat(&home, ".config"), "opencode")
+                        }
+                        None => ".config/opencode".to_string(),
+                    }
+                }
+            }
+        },
+    }
+}
+
+pub fn config_dir() -> String {
+    // Sys.os_type
+    let os_type = if cfg!(windows) { "Win32" } else { "Unix" };
+    config_dir_of(os_type, |name| std::env::var(name).ok())
+}
+
+pub fn store_paths() -> Vec<String> {
+    let mut paths = match std::env::var("CXU_LANG_STORE") {
+        Ok(path) if !path.is_empty() => vec![path],
+        _ => Vec::new(),
+    };
+    paths.push(filename_concat(&config_dir(), "cxu-lang.json"));
+    paths.push(filename_concat(&config_dir(), "locale.json"));
+    paths
+}
+
+pub fn read_file(path: &str) -> Result<String, String> {
+    // OCaml raises Sys_error on failure; callers catch it.
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+// The first existing store wins outright: a present but
+// invalid cxu-lang.json (or an unsupported locale in it)
+// falls back to English, exactly like the cxu-lang plugin,
+// instead of silently reading a stale locale.json behind
+// it. Only a missing store falls through to the next.
+pub fn stored_locale() -> Option<String> {
+    for path in store_paths() {
+        if !std::path::Path::new(&path).exists() {
+            continue;
+        }
+        // try ... with _ -> None
+        let result = (|| -> Option<String> {
+            let text = read_file(&path).ok()?;
+            match crate::json::parse(&text) {
+                Ok(json) => match crate::json::find("locale", json) {
+                    Some(Json::String(raw)) => normalize(&raw),
+                    _ => None,
+                },
+                Err(_) => None,
+            }
+        })();
+        return result;
+    }
+    None
+}
+
+// OPENCODE_LOCALE pins the locale for this process: a
+// /cxu-lang switch still persists, but the running UI keeps
+// the pinned language. Callers that report a switch must
+// warn instead of claiming success.
+pub fn env_locale() -> Option<String> {
+    match std::env::var("OPENCODE_LOCALE") {
+        Ok(raw) if !raw.is_empty() => {
+            Some(normalize(&raw).unwrap_or_else(|| "en".to_string()))
+        }
+        _ => None,
+    }
+}
+
+// Cached, but hot-reloaded: /cxu-lang is a GLOBAL UI
+// language switch (all opencode interfaces, not just cxu),
+// so a store write must take effect in the running TUI
+// without restart. Stat the stores at most once a second;
+// on (mtime, size) change re-read -- mtime alone misses a
+// same-tick rewrite whose size differs. Env override stays
+// pinned.
+pub static CURRENT: Mutex<Option<String>> = Mutex::new(None);
+pub static LAST_CHECK: Mutex<f64> = Mutex::new(0.0);
+pub static LAST_STAMP: Mutex<Vec<(f64, i64)>> = Mutex::new(Vec::new());
+
+pub fn store_stamp() -> Vec<(f64, i64)> {
+    store_paths()
+        .iter()
+        .map(|path| match std::fs::metadata(path) {
+            Ok(stat) => {
+                let mtime = stat
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs_f64())
+                    .unwrap_or(0.0);
+                (mtime, stat.len() as i64)
+            }
+            Err(_) => (0.0, -1),
+        })
+        .collect()
+}
+
+pub fn fresh_locale() -> String {
+    match env_locale() {
+        Some(code) => code,
+        None => stored_locale().unwrap_or_else(|| "en".to_string()),
+    }
+}
+
+fn now_seconds() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+pub fn locale() -> String {
+    let now = now_seconds();
+    {
+        let mut last_check = LAST_CHECK.lock().unwrap();
+        if now - *last_check >= 1.0 {
+            *last_check = now;
+            let stamp = store_stamp();
+            let mut last_stamp = LAST_STAMP.lock().unwrap();
+            if stamp != *last_stamp {
+                *last_stamp = stamp;
+                *CURRENT.lock().unwrap() = None;
+            }
+        }
+    }
+    let cached = CURRENT.lock().unwrap().clone();
+    match cached {
+        Some(code) => code,
+        None => {
+            let code = fresh_locale();
+            *CURRENT.lock().unwrap() = Some(code.clone());
+            code
+        }
+    }
+}
+
+pub fn reload() -> String {
+    *CURRENT.lock().unwrap() = None;
+    *LAST_STAMP.lock().unwrap() = store_stamp();
+    locale()
+}
+
+pub fn set_locale(code: &str) -> bool {
+    match normalize(code) {
+        None => false,
+        Some(code) => {
+            *CURRENT.lock().unwrap() = Some(code);
+            true
+        }
+    }
+}
+
+// Lazy, current-locale only: building the all-locale table at
+// module init kept every translation resident even for the
+// default English UI (identity). Build on first non-en [tr],
+// for that locale only; a locale switch rebuilds.
+pub static CATALOG_TABLE: Mutex<Option<(String, HashMap<String, String>)>> =
+    Mutex::new(None);
+
+pub fn table_for(code: &str) -> HashMap<String, String> {
+    {
+        let guard = CATALOG_TABLE.lock().unwrap();
+        if let Some((cached, table)) = guard.as_ref() {
+            if cached == code {
+                return table.clone();
+            }
+        }
+    }
+    let mut table: HashMap<String, String> = HashMap::new();
+    for (source, translations) in crate::i18n_catalog::entries() {
+        if let Some((_, text)) = translations.iter().find(|(c, _)| c == code) {
+            table.insert(source.clone(), text.clone());
+        }
+    }
+    *CATALOG_TABLE.lock().unwrap() = Some((code.to_string(), table.clone()));
+    table
+}
+
+// Translate an English UI source string. Identity for en
+// and for strings with no catalog entry (fallback chain:
+// locale -> en source), matching cxu t() fallback.
+pub fn tr(source: &str) -> String {
+    let code = locale();
+    if code == "en" {
+        source.to_string()
+    } else {
+        table_for(&code)
+            .get(source)
+            .cloned()
+            .unwrap_or_else(|| source.to_string())
+    }
+}
+
+pub fn replace_all(text: &str, needle: &str, replacement: &str) -> String {
+    // Byte-wise like the OCaml String.sub loop.
+    let text_b = text.as_bytes();
+    let needle_b = needle.as_bytes();
+    let n = needle_b.len();
+    let len = text_b.len();
+    if n == 0 {
+        return text.to_string();
+    }
+    let mut buf: Vec<u8> = Vec::with_capacity(len);
+    let mut i = 0usize;
+    while i < len {
+        if i + n <= len && &text_b[i..i + n] == needle_b {
+            buf.extend_from_slice(replacement.as_bytes());
+            i += n;
+        } else {
+            buf.push(text_b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+// cxu-style keyed lookup with {name} interpolation, for
+// plugin/front-end copy that uses keys instead of source
+// strings. [packs] maps locale -> (key, text) list.
+pub fn t_of_packs(
+    packs: &[(String, Vec<(String, String)>)],
+    values: &[(String, String)],
+    key: &str,
+) -> String {
+    let code = locale();
+    let lookup = |locale: &str| -> Option<String> {
+        match packs.iter().find(|(l, _)| l == locale) {
+            Some((_, pack)) => pack
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone()),
+            None => None,
+        }
+    };
+    let template = match lookup(&code) {
+        Some(text) => text,
+        None => match lookup("en") {
+            Some(text) => text,
+            None => key.to_string(),
+        },
+    };
+    let mut current = template;
+    for (name, value) in values {
+        current = replace_all(&current, &format!("{{{}}}", name), value);
+    }
+    current
+}

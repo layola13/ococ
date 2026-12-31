@@ -1,0 +1,710 @@
+// Ported from lib/ai_core.ml (ococ 0.1.249)
+// Pure core decisions from opencode packages/ai (read as text only):
+// src/cost.ts, src/protocols/utils/partial-json.ts,
+// src/utils/sanitize.ts, src/tool-history.ts, src/route/endpoint.ts,
+// src/schema/{events,tools}.ts and ResponseFold in src/schema.
+// Provider protocol lowering lives in provider_*.ml; this module is
+// the provider-neutral layer those adapters share.
+
+use crate::json::Json;
+
+// --- Usage token helpers (schema/events.ts, protocols/shared.ts) ---
+
+pub fn subtract_tokens(total: Option<f64>, part: Option<f64>) -> Option<f64> {
+    match total {
+        None => None,
+        Some(total) => Some(f64::max(0.0, total - part.unwrap_or(0.0))),
+    }
+}
+
+pub fn sum_tokens(values: Vec<Option<f64>>) -> Option<f64> {
+    let present: Vec<f64> = values.into_iter().filter_map(|v| v).collect();
+    if present.is_empty() {
+        None
+    } else {
+        Some(present.into_iter().fold(0.0, |a, b| a + b))
+    }
+}
+
+pub fn visible_output_tokens(usage: &crate::turn::Usage) -> f64 {
+    f64::max(
+        0.0,
+        usage.outputTokens.unwrap_or(0.0)
+            - usage.reasoningTokens.unwrap_or(0.0),
+    )
+}
+
+// --- ToolResultValue (schema/tools.ts, utils/tool-result.ts) ---
+
+// OCaml: tool_result_value ?result_type value
+pub fn tool_result_value(result_type: Option<&str>, value: Json) -> Json {
+    let kind = match result_type {
+        Some(kind) => kind.to_string(),
+        None => match &value {
+            Json::String(_) => "text".to_string(),
+            _ => "json".to_string(),
+        },
+    };
+    Json::Object(vec![
+        ("type".to_string(), Json::String(kind)),
+        ("value".to_string(), value),
+    ])
+}
+
+fn assoc<'a>(key: &str, fields: &'a [(String, Json)]) -> Option<&'a Json> {
+    fields.iter().find(|(k, _)| k == key).map(|(_, v)| v)
+}
+
+pub fn is_tool_result_value(value: &Json) -> bool {
+    match value {
+        Json::Object(fields) => {
+            match (assoc("type", fields), assoc("value", fields)) {
+                (Some(Json::String(kind)), Some(_)) if kind == "json" => true,
+                (Some(Json::String(kind)), Some(Json::String(_)))
+                    if kind == "text" || kind == "error" =>
+                {
+                    true
+                }
+                (Some(Json::String(kind)), Some(Json::Array(items)))
+                    if kind == "content" =>
+                {
+                    items.iter().all(|item| match item {
+                        Json::Object(part) => match assoc("type", part) {
+                            Some(Json::String(kind)) if kind == "text" => {
+                                matches!(assoc("text", part), Some(Json::String(_)))
+                            }
+                            Some(Json::String(kind)) if kind == "file" => {
+                                matches!(
+                                    (assoc("uri", part), assoc("mime", part)),
+                                    (Some(Json::String(_)), Some(Json::String(_)))
+                                )
+                            }
+                            _ => false,
+                        },
+                        _ => false,
+                    })
+                }
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+// --- sanitizeSurrogates (utils/sanitize.ts) ---
+// JS strings are UTF-16; OCaml strings here are UTF-8 bytes, with a
+// lone surrogate arriving as its CESU-8 encoding (ED A0..ED BF ..).
+// A valid surrogate pair collapses to the astral character, a lone
+// surrogate becomes U+FFFD, everything else is byte-identical.
+// RT-TODO: byte-level work on String; a CESU-8 lone surrogate is
+// not valid UTF-8, so callers must hand over the same bytes OCaml
+// saw (compile phase decides the byte-string representation).
+
+pub fn add_utf8(buf: &mut Vec<u8>, cp: i64) {
+    if cp < 0x80 {
+        buf.push(cp as u8);
+    } else if cp < 0x800 {
+        buf.push((0xc0 | (cp >> 6)) as u8);
+        buf.push((0x80 | (cp & 0x3f)) as u8);
+    } else if cp < 0x10000 {
+        buf.push((0xe0 | (cp >> 12)) as u8);
+        buf.push((0x80 | ((cp >> 6) & 0x3f)) as u8);
+        buf.push((0x80 | (cp & 0x3f)) as u8);
+    } else {
+        buf.push((0xf0 | (cp >> 18)) as u8);
+        buf.push((0x80 | ((cp >> 12) & 0x3f)) as u8);
+        buf.push((0x80 | ((cp >> 6) & 0x3f)) as u8);
+        buf.push((0x80 | (cp & 0x3f)) as u8);
+    }
+}
+
+pub fn sanitize_surrogates(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let len = bytes.len() as i64;
+    let mut buf: Vec<u8> = Vec::with_capacity(bytes.len());
+    let decode = |i: i64| -> Option<(i64, i64)> {
+        let b0 = bytes[i as usize] as i64;
+        if b0 < 0x80 {
+            Some((b0, 1))
+        } else if b0 & 0xe0 == 0xc0 && i + 1 < len {
+            Some((
+                ((b0 & 0x1f) << 6) | (bytes[(i + 1) as usize] as i64 & 0x3f),
+                2,
+            ))
+        } else if b0 & 0xf0 == 0xe0 && i + 2 < len {
+            Some((
+                ((b0 & 0x0f) << 12)
+                    | ((bytes[(i + 1) as usize] as i64 & 0x3f) << 6)
+                    | (bytes[(i + 2) as usize] as i64 & 0x3f),
+                3,
+            ))
+        } else if b0 & 0xf8 == 0xf0 && i + 3 < len {
+            Some((
+                ((b0 & 0x07) << 18)
+                    | ((bytes[(i + 1) as usize] as i64 & 0x3f) << 12)
+                    | ((bytes[(i + 2) as usize] as i64 & 0x3f) << 6)
+                    | (bytes[(i + 3) as usize] as i64 & 0x3f),
+                4,
+            ))
+        } else {
+            None
+        }
+    };
+    let mut i: i64 = 0;
+    while i < len {
+        match decode(i) {
+            None => {
+                buf.push(bytes[i as usize]);
+                i += 1;
+            }
+            Some((cp, width)) => {
+                if cp >= 0xd800 && cp <= 0xdbff {
+                    match if i + width < len { decode(i + width) } else { None } {
+                        Some((lo, width2)) if lo >= 0xdc00 && lo <= 0xdfff => {
+                            add_utf8(
+                                &mut buf,
+                                0x10000 + ((cp - 0xd800) << 10) + (lo - 0xdc00),
+                            );
+                            i += width + width2;
+                        }
+                        _ => {
+                            add_utf8(&mut buf, 0xfffd);
+                            i += width;
+                        }
+                    }
+                } else if cp >= 0xdc00 && cp <= 0xdfff {
+                    add_utf8(&mut buf, 0xfffd);
+                    i += width;
+                } else {
+                    buf.extend_from_slice(
+                        &bytes[i as usize..(i + width) as usize],
+                    );
+                    i += width;
+                }
+            }
+        }
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+// Unchanged nested values are shared, as in sanitize.ts: a clean
+// subtree comes back physically identical.
+// RT-TODO: physical identity (==) has no owned-Json equivalent;
+// value equality is preserved, sharing is not observable here.
+pub fn sanitize_json(json: &Json) -> Json {
+    match json {
+        Json::String(s) => {
+            let sanitized = sanitize_surrogates(s);
+            if sanitized == *s {
+                json.clone()
+            } else {
+                Json::String(sanitized)
+            }
+        }
+        Json::Array(items) => {
+            let sanitized: Vec<Json> =
+                items.iter().map(sanitize_json).collect();
+            if sanitized == *items {
+                json.clone()
+            } else {
+                Json::Array(sanitized)
+            }
+        }
+        Json::Object(fields) => {
+            let sanitized: Vec<(String, Json)> = fields
+                .iter()
+                .map(|(key, value)| {
+                    (sanitize_surrogates(key), sanitize_json(value))
+                })
+                .collect();
+            if sanitized == *fields {
+                json.clone()
+            } else {
+                Json::Object(sanitized)
+            }
+        }
+        scalar => scalar.clone(),
+    }
+}
+
+// --- partial JSON (protocols/utils/partial-json.ts) ---
+
+pub mod allow {
+    pub const STR: i64 = 0b000000001;
+    pub const NUM: i64 = 0b000000010;
+    pub const ARR: i64 = 0b000000100;
+    pub const OBJ: i64 = 0b000001000;
+    pub const NULL: i64 = 0b000010000;
+    pub const BOOL: i64 = 0b000100000;
+    pub const NAN: i64 = 0b001000000;
+    pub const INFINITY: i64 = 0b010000000;
+    pub const NEG_INFINITY: i64 = 0b100000000;
+    pub const INF: i64 = INFINITY | NEG_INFINITY;
+    pub const SPECIAL: i64 = NULL | BOOL | INF | NAN;
+    pub const ATOM: i64 = STR | NUM | SPECIAL;
+    pub const COLLECTION: i64 = ARR | OBJ;
+    pub const ALL: i64 = ATOM | COLLECTION;
+}
+
+// OCaml exceptions Partial_json of string / Malformed_json of
+// string; messages preserved verbatim. Failure (empty input) is
+// the third arm.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PartialJsonError {
+    Partial(String),
+    Malformed(String),
+    Failure(String),
+}
+
+pub fn repair_json(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let len = bytes.len() as i64;
+    let mut buf: Vec<u8> = Vec::with_capacity(bytes.len() + 8);
+    let mut quoted = false;
+    let mut i: i64 = 0;
+    while i < len {
+        let c = bytes[i as usize];
+        if !quoted {
+            buf.push(c);
+            if c == b'"' {
+                quoted = true;
+            }
+            i += 1;
+        } else if c == b'"' {
+            buf.push(c);
+            quoted = false;
+            i += 1;
+        } else if c == b'\\' {
+            let next = if i + 1 < len {
+                Some(bytes[(i + 1) as usize])
+            } else {
+                None
+            };
+            match next {
+                Some(b'u')
+                    if i + 5 < len
+                        && input[(i + 2) as usize..(i + 6) as usize]
+                            .bytes()
+                            .all(|h| {
+                                (h >= b'0' && h <= b'9')
+                                    || (h >= b'a' && h <= b'f')
+                                    || (h >= b'A' && h <= b'F')
+                            }) =>
+                {
+                    buf.extend_from_slice(&bytes[i as usize..(i + 6) as usize]);
+                    i += 6;
+                }
+                Some(n) if b"\"\\/bfnrtu".contains(&n) => {
+                    buf.push(b'\\');
+                    buf.push(n);
+                    i += 2;
+                }
+                _ => {
+                    buf.extend_from_slice(b"\\\\");
+                    i += 1;
+                }
+            }
+        } else {
+            let code = c as i64;
+            if code <= 0x1f {
+                buf.extend_from_slice(format!("\\u{:04x}", code).as_bytes());
+            } else {
+                buf.push(c);
+            }
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+fn try_complete(s: &str) -> Option<Json> {
+    crate::json::parse(s).ok()
+}
+
+// OCaml: parse_partial ?(allow = Allow.all) json_string
+// raises Failure / Partial_json / Malformed_json.
+pub fn parse_partial(
+    allow_flags: Option<i64>,
+    json_string: &str,
+) -> Result<Json, PartialJsonError> {
+    let allow_flags = allow_flags.unwrap_or(allow::ALL);
+    let input = {
+        let s = json_string;
+        let bytes = s.as_bytes();
+        let mut a: i64 = 0;
+        let mut b: i64 = bytes.len() as i64;
+        while a < b && b" \t\n\r".contains(&bytes[a as usize]) {
+            a += 1;
+        }
+        while b > a && b" \t\n\r".contains(&bytes[(b - 1) as usize]) {
+            b -= 1;
+        }
+        s[a as usize..b as usize].to_string()
+    };
+    if input == "" {
+        return Err(PartialJsonError::Failure(format!(
+            "{} is empty",
+            json_string
+        )));
+    }
+    if let Some(value) = try_complete(&input) {
+        return Ok(value);
+    }
+    let repaired = repair_json(&input);
+    let repaired_value = if repaired != input {
+        try_complete(&repaired)
+    } else {
+        None
+    };
+    if let Some(value) = repaired_value {
+        return Ok(value);
+    }
+    match parse_fallback(allow_flags, &input) {
+        Ok(value) => Ok(value),
+        Err(e) => {
+            if repaired != input {
+                parse_fallback(allow_flags, &repaired)
+            } else {
+                Err(e)
+            }
+        }
+    }
+}
+
+struct PartialParser<'a> {
+    s: &'a str,
+    bytes: &'a [u8],
+    length: i64,
+    index: i64,
+    allow: i64,
+}
+
+impl<'a> PartialParser<'a> {
+    fn partial(&self, msg: &str) -> PartialJsonError {
+        PartialJsonError::Partial(format!("{} at position {}", msg, self.index))
+    }
+    fn malformed(&self, msg: &str) -> PartialJsonError {
+        PartialJsonError::Malformed(format!(
+            "{} at position {}",
+            msg, self.index
+        ))
+    }
+    fn skip_blank(&mut self) {
+        while self.index < self.length
+            && b" \n\r\t".contains(&self.bytes[self.index as usize])
+        {
+            self.index += 1;
+        }
+    }
+    fn starts_with_at(&self, prefix: &str) -> bool {
+        let plen = prefix.len() as i64;
+        self.index + plen <= self.length
+            && &self.s[self.index as usize..(self.index + plen) as usize]
+                == prefix
+    }
+    fn rest_is_prefix_of(&self, word: &str) -> bool {
+        let rest = &self.s[self.index as usize..];
+        rest.len() < word.len() && &word[..rest.len()] == rest
+    }
+
+    fn parse_any(&mut self) -> Result<Json, PartialJsonError> {
+        self.skip_blank();
+        if self.index >= self.length {
+            return Err(self.partial("Unexpected end of input"));
+        }
+        match self.bytes[self.index as usize] {
+            b'"' => Ok(Json::String(self.parse_str()?)),
+            b'{' => self.parse_obj(),
+            b'[' => self.parse_arr(),
+            _ => {
+                if self.starts_with_at("null")
+                    || (self.allow & allow::NULL != 0
+                        && self.rest_is_prefix_of("null"))
+                {
+                    self.index += 4;
+                    Ok(Json::Null)
+                } else if self.starts_with_at("true")
+                    || (self.allow & allow::BOOL != 0
+                        && self.rest_is_prefix_of("true"))
+                {
+                    self.index += 4;
+                    Ok(Json::Bool(true))
+                } else if self.starts_with_at("false")
+                    || (self.allow & allow::BOOL != 0
+                        && self.rest_is_prefix_of("false"))
+                {
+                    self.index += 5;
+                    Ok(Json::Bool(false))
+                } else if self.starts_with_at("Infinity")
+                    || (self.allow & allow::INFINITY != 0
+                        && self.rest_is_prefix_of("Infinity"))
+                {
+                    self.index += 8;
+                    Ok(Json::Number("Infinity".to_string()))
+                } else if self.starts_with_at("-Infinity")
+                    || (self.allow & allow::NEG_INFINITY != 0
+                        && self.length - self.index > 1
+                        && self.rest_is_prefix_of("-Infinity"))
+                {
+                    self.index += 9;
+                    Ok(Json::Number("-Infinity".to_string()))
+                } else if self.starts_with_at("NaN")
+                    || (self.allow & allow::NAN != 0
+                        && self.rest_is_prefix_of("NaN"))
+                {
+                    self.index += 3;
+                    Ok(Json::Number("NaN".to_string()))
+                } else {
+                    self.parse_num()
+                }
+            }
+        }
+    }
+
+    fn parse_str(&mut self) -> Result<String, PartialJsonError> {
+        let start = self.index;
+        let mut escape = false;
+        self.index += 1;
+        while self.index < self.length
+            && (self.bytes[self.index as usize] != b'"'
+                || (escape
+                    && self.bytes[(self.index - 1) as usize] == b'\\'))
+        {
+            escape = if self.bytes[self.index as usize] == b'\\' {
+                !escape
+            } else {
+                false
+            };
+            self.index += 1;
+        }
+        let decode = |parser: &Self, text: &str| -> Result<String, PartialJsonError> {
+            match try_complete(text) {
+                Some(Json::String(value)) => Ok(value),
+                _ => Err(parser.malformed("invalid string")),
+            }
+        };
+        if self.index < self.length
+            && self.bytes[self.index as usize] == b'"'
+        {
+            let text = self.s[start as usize
+                ..(self.index + 1 - if escape { 1 } else { 0 }) as usize]
+                .to_string();
+            self.index += 1;
+            decode(self, &text)
+        } else if self.allow & allow::STR != 0 {
+            let upto = self.index - if escape { 1 } else { 0 };
+            let candidate =
+                format!("{}\"", &self.s[start as usize..upto as usize]);
+            match decode(self, &candidate) {
+                Ok(value) => Ok(value),
+                Err(PartialJsonError::Malformed(_)) => {
+                    let last = self
+                        .s
+                        .rfind('\\')
+                        .map(|i| i as i64)
+                        .unwrap_or(start);
+                    let candidate = format!(
+                        "{}\"",
+                        &self.s[start as usize..last as usize]
+                    );
+                    decode(self, &candidate)
+                }
+                Err(e) => Err(e),
+            }
+        } else {
+            Err(self.partial("Unterminated string literal"))
+        }
+    }
+
+    fn parse_obj(&mut self) -> Result<Json, PartialJsonError> {
+        self.index += 1;
+        self.skip_blank();
+        let mut fields: Vec<(String, Json)> = Vec::new();
+        // OCaml loop raises; the outer try converts to the partial
+        // object when Allow.obj, else re-raises (Partial becomes
+        // "Expected '}' at end of object" at the then-index).
+        let result = self.parse_obj_loop(&mut fields);
+        match result {
+            Ok(value) => Ok(value),
+            Err(e) => {
+                if self.allow & allow::OBJ != 0 {
+                    Ok(Json::Object(fields))
+                } else {
+                    match e {
+                        PartialJsonError::Partial(_) => {
+                            Err(self.partial("Expected '}' at end of object"))
+                        }
+                        e => Err(e),
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_obj_loop(
+        &mut self,
+        fields: &mut Vec<(String, Json)>,
+    ) -> Result<Json, PartialJsonError> {
+        loop {
+            if self.index < self.length
+                && self.bytes[self.index as usize] == b'}'
+            {
+                self.index += 1;
+                return Ok(Json::Object(fields.clone()));
+            }
+            self.skip_blank();
+            if self.index >= self.length && self.allow & allow::OBJ != 0 {
+                return Ok(Json::Object(fields.clone()));
+            }
+            let key = self.parse_str()?;
+            self.skip_blank();
+            self.index += 1;
+            let value = match self.parse_any() {
+                Ok(value) => value,
+                Err(e) => {
+                    if self.allow & allow::OBJ != 0 {
+                        return Err(PartialJsonError::Partial(
+                            "object-tail".to_string(),
+                        ));
+                    } else {
+                        return Err(e);
+                    }
+                }
+            };
+            // (key, value) :: List.remove_assoc key !fields, with
+            // fields reversed at the end: net effect is replace
+            // in place keeping first-insertion order... OCaml
+            // rev of newest-first with older duplicates removed
+            // gives last-value at first-key position from the
+            // end; replicate by removing then pushing, then the
+            // final Object(fields) is in insertion order of last
+            // occurrence.
+            fields.retain(|(k, _)| *k != key);
+            fields.push((key, value));
+            self.skip_blank();
+            if self.index < self.length
+                && self.bytes[self.index as usize] == b','
+            {
+                self.index += 1;
+            }
+        }
+    }
+
+    fn parse_arr(&mut self) -> Result<Json, PartialJsonError> {
+        self.index += 1;
+        let mut items: Vec<Json> = Vec::new();
+        let result = self.parse_arr_loop(&mut items);
+        match result {
+            Ok(value) => Ok(value),
+            Err(e) => {
+                if self.allow & allow::ARR != 0 {
+                    Ok(Json::Array(items))
+                } else {
+                    match e {
+                        PartialJsonError::Partial(_) => {
+                            Err(self.partial("Expected ']' at end of array"))
+                        }
+                        e => Err(e),
+                    }
+                }
+            }
+        }
+    }
+
+    fn parse_arr_loop(
+        &mut self,
+        items: &mut Vec<Json>,
+    ) -> Result<Json, PartialJsonError> {
+        loop {
+            if self.index < self.length
+                && self.bytes[self.index as usize] == b']'
+            {
+                self.index += 1;
+                return Ok(Json::Array(items.clone()));
+            }
+            let value = self.parse_any()?;
+            items.push(value);
+            self.skip_blank();
+            if self.index < self.length
+                && self.bytes[self.index as usize] == b','
+            {
+                self.index += 1;
+            }
+        }
+    }
+
+    fn parse_num(&mut self) -> Result<Json, PartialJsonError> {
+        if self.index == 0 {
+            if self.s == "-" {
+                return Err(self.malformed("Not sure what '-' is"));
+            }
+            match try_complete(self.s) {
+                Some(value) => Ok(value),
+                None => {
+                    if self.allow & allow::NUM != 0 {
+                        match self.s.rfind('e') {
+                            Some(e) => {
+                                match try_complete(&self.s[..e]) {
+                                    Some(value) => Ok(value),
+                                    None => {
+                                        Err(self.malformed("invalid number"))
+                                    }
+                                }
+                            }
+                            None => Err(self.malformed("invalid number")),
+                        }
+                    } else {
+                        Err(self.malformed("invalid number"))
+                    }
+                }
+            }
+        } else {
+            let start = self.index;
+            if self.bytes[self.index as usize] == b'-' {
+                self.index += 1;
+            }
+            while self.index < self.length
+                && !b",]}".contains(&self.bytes[self.index as usize])
+            {
+                self.index += 1;
+            }
+            if self.index == self.length && self.allow & allow::NUM == 0 {
+                return Err(self.partial("Unterminated number literal"));
+            }
+            let text = self.s[start as usize..self.index as usize].to_string();
+            match try_complete(&text) {
+                Some(value) => Ok(value),
+                None => {
+                    if text == "-" {
+                        return Err(self.partial("Not sure what '-' is"));
+                    }
+                    match self.s.rfind('e').map(|e| e as i64) {
+                        Some(e) if e > start => {
+                            match try_complete(
+                                &self.s[start as usize..e as usize],
+                            ) {
+                                Some(value) => Ok(value),
+                                None => Err(self.malformed("invalid number")),
+                            }
+                        }
+                        _ => Err(self.malformed("invalid number")),
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn parse_fallback(
+    allow_flags: i64,
+    s: &str,
+) -> Result<Json, PartialJsonError> {
+    let mut parser = PartialParser {
+        s,
+        bytes: s.as_bytes(),
+        length: s.len() as i64,
+        index: 0,
+        allow: allow_flags,
+    };
+    parser.parse_any()
+}

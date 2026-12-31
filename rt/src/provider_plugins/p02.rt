@@ -1,0 +1,368 @@
+// Ported from lib/provider_plugins.ml (ococ 0.1.249), part 02.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+/* ---------- claude-agent ---------- */
+
+// RT-TODO: nested module/functor
+module Claude_agent = struct
+  let provider_id = "claude-agent"
+  let integration_name = "Claude Agent"
+  let setup_url = "https://code.claude.com/docs/en/setup"
+
+  /* tools/names.ts: offered tools are exposed to Claude Code as
+     MCP tools under this prefix; the short name keeps the full
+     name within 64 chars. A name that is already short and made
+     of [a-zA-Z0-9_-] passes through; anything else is sanitized
+     and suffixed with the first 10 hex chars of its sha256 so
+     distinct names stay distinct. */
+  let tool_prefix = "mcp__opencode__"
+
+  let short_tool_name name =
+    let limit = 64 - rt_string_length tool_prefix in
+    let valid_char = function
+      | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '-' -> true
+      | _ -> false
+    in
+    let rec all_valid i =
+      i >= rt_string_length name || (valid_char name[i] && all_valid (i + 1))
+    in
+    if
+      rt_string_length name > 0
+      && rt_string_length name <= limit
+      && all_valid 0
+    then name
+    else
+      let sanitized =
+        rt_string_map (fun c -> if valid_char c then c else '_') name
+      in
+      let keep = min (rt_string_length sanitized) (limit - 11) in
+      rt_string_sub sanitized 0 keep
+      + "_"
+      + rt_string_sub (crate::provider_bedrock::sha256_hex name) 0 10
+
+  /* Undefined for a tool we did not offer: Claude Code answers
+     those calls itself, without our hooks or server. */
+  let original_tool_name name tools =
+    rt_list_find_opt (fun tool -> tool_prefix + short_tool_name tool = name) tools
+
+  /* query-options.ts toolAliases: Claude Code also accepts the
+     bare short name and resolves it to the MCP name for hooks
+     and the tool server. No tools, no aliases; a short name
+     already carrying the prefix gets no self-alias; a repeated
+     short name keeps the later tool's mapping. */
+  let tool_aliases tools =
+    match tools with
+    | [] -> None
+    | _ ->
+        let add aliases tool =
+          let name = short_tool_name tool in
+          if rt_string_starts_with prefix: tool_prefix name then aliases
+          else if rt_list_mem_assoc name aliases then
+            rt_list_map
+              (fun (key, value) ->
+                if key = name then (key, tool_prefix + name) else (key, value))
+              aliases
+          else aliases @ [ (name, tool_prefix + name) ]
+        in
+        Some (rt_list_fold_left add [] tools)
+
+  /* session.ts: Claude Code resolves aliases for hooks and MCP,
+     but the assistant message keeps the model's spelling, so a
+     bare tool_use name is rewritten to its MCP name here. */
+  let rewrite_bare_tool_name aliases name =
+    match aliases with
+    | None -> name
+    | Some aliases -> rt_option_value (rt_list_assoc_opt name aliases) default: name
+
+  /* claude-agent-error.ts: the rejected usage window rides on
+     quota errors as JSON so plugins can read the window and its
+     reset without parsing the message; only a limited error
+     with a reported window carries a body. */
+  let quota_body ~limited ~rejected =
+    if limited then rt_option_map crate::json::to_string rejected else None
+}
+
+
+/* ---------- attribution.ts ---------- */
+
+// RT-TODO: nested module/functor
+module Attribution = struct
+  type user_wins = All | Keys of string list
+
+  type rule = {
+    id : string;
+    package : string;
+    base_url : string option;
+    headers : (string * string) list;
+    user_wins : user_wins;
+    configured_only : bool;
+    active_only : bool;
+    provider_id : string option;
+  }
+
+  let referer =
+    [ ("HTTP-Referer", "https://opencode.ai/"); ("X-Title", "opencode") ]
+
+  let openai_compatible = "@opencode/ai/providers/openai-compatible"
+
+  let kilo =
+    {
+      id = "opencode.provider.kilo";
+      package = openai_compatible;
+      base_url = Some "https://api.kilo.ai/api/gateway";
+      headers = referer;
+      user_wins = Keys [];
+      configured_only = false;
+      active_only = false;
+      provider_id = None;
+    }
+
+  let zenmux =
+    {
+      id = "opencode.provider.zenmux";
+      package = openai_compatible;
+      base_url = Some "https://zenmux.ai/api/v1";
+      headers = referer;
+      user_wins = All;
+      configured_only = false;
+      active_only = false;
+      provider_id = None;
+    }
+
+  let nvidia =
+    {
+      id = "opencode.provider.nvidia";
+      package = openai_compatible;
+      base_url = Some "https://integrate.api.nvidia.com/v1";
+      headers = referer @ [ ("X-BILLING-INVOKE-ORIGIN", "OpenCode") ];
+      user_wins = Keys [ "X-BILLING-INVOKE-ORIGIN" ];
+      configured_only = false;
+      active_only = false;
+      provider_id = None;
+    }
+
+  let cerebras =
+    {
+      id = "opencode.provider.cerebras";
+      package = "@opencode/ai/providers/cerebras";
+      base_url = None;
+      headers = [ ("X-Cerebras-3rd-Party-Integration", "opencode") ];
+      user_wins = Keys [];
+      configured_only = false;
+      active_only = false;
+      /* Only the catalog cerebras provider, not a custom
+         provider that merely uses the cerebras package. */
+      provider_id = Some "cerebras";
+    }
+
+  let llmgateway =
+    {
+      id = "opencode.provider.llmgateway";
+      package = openai_compatible;
+      base_url = Some "https://api.llmgateway.io/v1";
+      headers = referer @ [ ("X-Source", "opencode") ];
+      user_wins = Keys [];
+      configured_only = true;
+      active_only = true;
+      provider_id = None;
+    }
+
+  let rules = [ kilo; zenmux; nvidia; cerebras; llmgateway ]
+
+  let base_url_of (provider : crate::models_catalog::provider_info) =
+    match provider.settings with
+    | Some settings -> (
+        match crate::json::find "baseURL" settings with
+        | Some (Json.String url) -> Some url
+        | _ -> None)
+    | None -> None
+
+  let matches ?configured rule (provider : crate::models_catalog::provider_info) =
+    (not (rule.active_only && provider.activation = Models_catalog.Disabled))
+    && provider.package = rule.package
+    && (match rule.provider_id with
+        | None -> true
+        | Some id -> provider.id = id)
+    && (match rule.base_url with
+        | None -> true
+        | Some url -> base_url_of provider = Some url)
+    && (match configured with
+        | None -> true
+        | Some ids -> rt_list_mem provider.id ids)
+
+  /* stamp: user-configured values stay for userWins headers (all of
+     them when userWins is true); the rest are overwritten. */
+  let stamp rule current =
+    let kept =
+      match rule.user_wins with
+      | All -> rt_list_map fst rule.headers
+      | Keys keys -> keys
+    in
+    let current = rt_option_value current default: [] in
+    rt_list_fold_left
+      (fun headers (key, value) ->
+        if rt_list_mem key kept && rt_list_mem_assoc key current then headers
+        else
+          rt_list_map
+            (fun (k, v) -> if k = key then (k, value) else (k, v))
+            headers
+          |> fun headers ->
+          if rt_list_mem_assoc key headers then headers
+          else headers @ [ (key, value) ])
+      current rule.headers
+
+  let apply ?configured rule providers =
+    rt_list_map
+      (fun (provider : crate::models_catalog::provider_info) ->
+        if matches ?configured rule provider then
+          { provider with headers = Some (stamp rule provider.headers) }
+        else provider)
+      providers
+}
+
+
+/* ---------- registry ---------- */
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn all() -> RtAny {
+      [
+        plugin "opencode.provider.github.copilot" "github-copilot"
+          [
+            oauth_method method_id: "device" "Login with GitHub Copilot";
+            env_method [ "COPILOT_GITHUB_TOKEN" ];
+          ];
+        plugin "opencode.provider.azure" "azure"
+          [
+            env_method [ "AZURE_API_KEY"; "AZURE_COGNITIVE_SERVICES_API_KEY" ];
+            key_method "API key";
+            external_method "azure-cli" "Microsoft Entra ID (Azure CLI)";
+          ];
+        {
+          (plugin "opencode.provider.cloudflare.ai.gateway"
+             "cloudflare-ai-gateway"
+             [ key_method form: [ crate::cloudflare::account_field; crate::cloudflare::gateway_field ]
+                 "Gateway API token" ])
+          with
+          integration_id = "cloudflare-ai-gateway";
+        };
+        plugin "opencode.provider.cloudflare.workers.ai" "cloudflare-workers-ai"
+          [
+            env_method
+              [ "CLOUDFLARE_API_KEY"; "CLOUDFLARE_WORKERS_AI_TOKEN";
+                "CLOUDFLARE_API_TOKEN" ];
+            key_method form: [ crate::cloudflare::account_field ] "API key";
+          ];
+        {
+          (plugin "opencode.provider.openrouter" "openrouter"
+             [ env_method [ "OPENROUTER_API_KEY" ]; key_method "API key" ])
+          with
+          discovery_path = Some "/models/user?output_modalities=all";
+          default_base_url = Some crate::openrouter::default_base_url;
+        };
+        plugin "opencode.provider.xai" "xai"
+          [
+            oauth_method method_id: "device" "SuperGrok Subscription";
+            key_method "Manually enter API Key";
+          ];
+        {
+          (plugin "opencode.provider.chatgpt" "openai"
+             [
+               oauth_method method_id: "chatgpt-token-sharing"
+                 "Sign in with ChatGPT";
+               oauth_method method_id: "chatgpt-browser"
+                 "Codex browser (legacy)";
+               oauth_method method_id: "chatgpt-headless"
+                 "Codex device code (legacy)";
+             ])
+          with
+          integration_id = "openai";
+        };
+        plugin "opencode.provider.digitalocean" "digitalocean"
+          [ oauth_method "Login with DigitalOcean" ];
+        plugin "opencode.provider.claude-agent" crate::claude_agent::provider_id
+          [ external_method "claude-login" "Claude Agent" ];
+        plugin "opencode.provider.gitlab" "gitlab"
+          [
+            oauth_method method_id: "pkce" "Login with GitLab (OAuth)";
+            env_method [ "GITLAB_TOKEN" ];
+          ];
+        {
+          (plugin "opencode.provider.ollama" "ollama" [ key_method "API key" ]) with
+          discovery_path = Some "/api/tags";
+          default_base_url = Some crate::ollama::origin;
+        };
+        {
+          (plugin "opencode.provider.lmstudio" "lmstudio" [ key_method "API key" ])
+          with
+          discovery_path = Some "/api/v1/models";
+          default_base_url = Some crate::lmstudio::origin;
+        };
+        {
+          (plugin "opencode.provider.vllm" "vllm" [ key_method "API key" ]) with
+          discovery_path = Some "/v1/models";
+          default_base_url = Some crate::vllm::origin;
+        };
+        {
+          (plugin "opencode.provider.litellm" "litellm"
+             [
+               oauth_method "Sign in with LiteLLM";
+               key_method "LiteLLM API key";
+               env_method crate::gateway_plugin::litellm.key_env;
+             ])
+          with
+          discovery_path = Some "/v1/models";
+        };
+        {
+          (plugin "opencode.provider.portkey" "portkey"
+             [ key_method "Portkey API key"; env_method [ "PORTKEY_API_KEY" ] ])
+          with
+          default_base_url = Some "https://api.portkey.ai";
+          key_header = Some "x-portkey-api-key";
+        };
+        {
+          (plugin "opencode.provider.kong" "kong"
+             [ key_method "Kong API key"; env_method [ "KONG_API_KEY" ] ])
+          with
+          key_header = Some "apikey";
+        };
+        {
+          (plugin "opencode.provider.bifrost" "bifrost"
+             [ key_method "Bifrost virtual key"; env_method [ "BIFROST_API_KEY" ] ])
+          with
+          key_header = Some "x-bf-vk";
+        };
+        plugin "opencode.provider.databricks" "databricks"
+          [ env_method [ "DATABRICKS_TOKEN" ] ];
+        plugin "opencode.provider.neon" "neon"
+          [ env_method [ "NEON_AI_GATEWAY_TOKEN" ] ];
+        plugin "opencode.provider.modal" "modal"
+          [ env_method [ crate::modal::env_name ]; key_method "API key" ];
+        plugin "opencode.provider.poe" "poe"
+          [ oauth_method "Login with Poe (browser)" ];
+        plugin "opencode.provider.sap.ai.core" "sap-ai-core"
+          [ env_method [ "AICORE_SERVICE_KEY" ] ];
+        plugin "opencode.provider.snowflake.cortex" "snowflake-cortex"
+          [
+            key_method "Paste PAT or bearer token";
+            env_method [ "SNOWFLAKE_CORTEX_TOKEN"; "SNOWFLAKE_CORTEX_PAT" ];
+            oauth_method "Login with Snowflake (External Browser)";
+          ];
+      ]
+}
+
+// RT-TODO: compile-loop fix: closure
+pub fn find(provider_id: RtAny) -> RtAny {
+     rt_list_find_opt (fun p -> p.provider_id = provider_id) all
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn env_names(provider_id: RtAny) -> RtAny {
+      match find provider_id with
+      | None -> []
+      | Some plugin ->
+          rt_list_concat_map
+            (fun m -> if m.kind = Env then m.env_names else [])
+            plugin.methods
+}

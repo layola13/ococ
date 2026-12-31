@@ -1,0 +1,527 @@
+// Ported from lib/provider_transport.ml (ococ 0.1.249)
+// Resident sqrequest host (multiplexed), continued from p01 at a
+// declaration boundary.
+
+use super::p01::*;
+use std::collections::{HashMap, VecDeque};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::{Arc, Condvar, Mutex};
+
+// --- resident sqrequest host (multiplexed) ---
+//
+// One long-lived sqrequest host process serves every provider
+// request instead of spawning sqrequest per request (process
+// churn + a fresh RSS each time, title/main/compaction alike).
+// The request itself is byte-identical to the one-shot engine,
+// so the free-model Bun-shaped fingerprint path is unchanged;
+// only the framing around it differs (contract in
+// lib/sqrequest.ml, aligned with the old Bun fetch host):
+//
+//   OCaml -> host : {"id":N,"url":..,"method":..,"headers":{..},
+//                    "body_len":M}\n <M raw body bytes>
+//                   {"id":N,"cancel":true}\n
+//
+//   host -> OCaml : {"id":N,"type":"head","status":S,
+//                    "headers":[[k,v],..]}\n
+//
+//                   {"id":N,"type":"chunk","len":M}\n <M raw bytes>
+//                   {"id":N,"type":"end"}\n
+//
+//                   {"id":N,"type":"error","message":..}\n
+//
+// A reader thread demultiplexes frames into per-request queues;
+// the requesting thread consumes its queue through the same
+// response state machine as the spawn engine. Memory is bounded
+// for low-spec machines: one host process, at most
+// [pool_max_active] concurrent requests (overflow falls back to
+// a one-off spawn), and at most [pool_queue_cap] queued response
+// bytes per request before the reader applies backpressure.
+// OPENCODE_SQREQUEST_HOST=0 disables pooling (one-off spawn per
+// request, the previous behaviour).
+//
+// The OCaml wake pipe per entry is a Condvar here: pool_pop waits
+// on it with the poll timeout instead of select()ing the pipe.
+
+pub fn pool_enabled() -> bool {
+    match std::env::var("OPENCODE_SQREQUEST_HOST") {
+        Ok(value) => value != "0" && value != "false",
+        Err(_) => true,
+    }
+}
+
+pub const POOL_MAX_ACTIVE: i64 = 8;
+pub const POOL_QUEUE_CAP: i64 = 4 * 1024 * 1024;
+pub fn pool_max_active() -> i64 { POOL_MAX_ACTIVE }
+pub fn pool_queue_cap() -> i64 { POOL_QUEUE_CAP }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PoolItem {
+    PoolChunk(String),
+    PoolEnd,
+    PoolFailed(String, Option<String>),
+}
+
+pub struct PoolEntry {
+    pub id: i64,
+    pub queue: Mutex<VecDeque<PoolItem>>,
+    pub queue_bytes: Mutex<i64>,
+    pub wake: Condvar,
+    pub cancelled: Mutex<bool>,
+    pub closed: Mutex<bool>,
+    pub head_seen: Mutex<bool>,
+    pub fetch_error: Mutex<bool>,
+    pub host_died: Mutex<bool>,
+}
+
+pub struct PoolHost {
+    pub path: String,
+    pub pid: i64,
+    pub child: Mutex<Option<Child>>,
+    pub stdin_w: Mutex<Option<ChildStdin>>,
+    pub err_path: String,
+    pub write_mutex: Mutex<()>,
+    pub entries: Mutex<HashMap<i64, Arc<PoolEntry>>>,
+    pub queue_cond: Condvar,
+    pub next_id: Mutex<i64>,
+    pub dead: Mutex<bool>,
+}
+
+pub static POOL_STATE: Mutex<Option<Arc<PoolHost>>> = Mutex::new(None);
+
+// Enqueue one demultiplexed item and wake its consumer. Chunk
+// items apply backpressure at [pool_queue_cap] queued bytes so a
+// slow consumer cannot grow memory without bound; the wait is
+// released by the consumer draining, cancelling, or the host
+// dying.
+pub fn pool_enqueue(host: &Arc<PoolHost>, entry: &Arc<PoolEntry>, item: PoolItem) {
+    if let PoolItem::PoolChunk(text) = &item {
+        let mut bytes = entry.queue_bytes.lock().unwrap();
+        while *bytes > POOL_QUEUE_CAP
+            && !*entry.cancelled.lock().unwrap()
+            && !*entry.closed.lock().unwrap()
+            && !*host.dead.lock().unwrap()
+        {
+            bytes = host.queue_cond.wait(bytes).unwrap();
+        }
+        *bytes += text.len() as i64;
+    }
+    if !*entry.cancelled.lock().unwrap() && !*entry.closed.lock().unwrap() {
+        entry.queue.lock().unwrap().push_back(item);
+        entry.wake.notify_all();
+    }
+}
+
+pub fn pool_lookup(host: &Arc<PoolHost>, id: i64) -> Option<Arc<PoolEntry>> {
+    host.entries.lock().unwrap().get(&id).cloned()
+}
+
+pub fn pool_remove(host: &Arc<PoolHost>, entry: &Arc<PoolEntry>) {
+    host.entries.lock().unwrap().remove(&entry.id);
+    host.queue_cond.notify_all();
+}
+
+pub fn pool_err_tail(host: &Arc<PoolHost>) -> String {
+    // The OCaml keeps the err fd open and lseeks it; the file is
+    // unlinked at start on Unix, so read it through a kept handle
+    // would be needed there. Here the path is read before unlink
+    // in pool_host_died; a missing file reads as empty.
+    match std::fs::read(&host.err_path) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).trim().to_string(),
+        Err(_) => String::new(),
+    }
+}
+
+// Host stdout EOF or a protocol break: fail every pending
+// request, reap the process, and clear the pool so the next
+// request starts a fresh host. Requests that never saw a head
+// frame are retried by the caller through a one-off spawn.
+pub fn pool_host_died(host: &Arc<PoolHost>) {
+    {
+        let mut state = POOL_STATE.lock().unwrap();
+        if let Some(current) = state.as_ref() {
+            if Arc::ptr_eq(current, host) {
+                *state = None;
+            }
+        }
+    }
+    let (already, pending) = {
+        let mut dead = host.dead.lock().unwrap();
+        let already = *dead;
+        *dead = true;
+        let mut entries = host.entries.lock().unwrap();
+        let pending: Vec<Arc<PoolEntry>> =
+            entries.values().cloned().collect();
+        entries.clear();
+        host.queue_cond.notify_all();
+        (already, pending)
+    };
+    if !already {
+        {
+            let _write_guard = host.write_mutex.lock().unwrap();
+            *host.stdin_w.lock().unwrap() = None;
+        }
+        if let Some(mut child) = host.child.lock().unwrap().take() {
+            let _ = child.wait();
+        }
+        let tail = pool_err_tail(host);
+        let _ = std::fs::remove_file(&host.err_path);
+        let message = if tail.is_empty() {
+            "sqrequest host exited".to_string()
+        } else {
+            format!("sqrequest host exited: {}", tail)
+        };
+        crate::debug_log::log(&format!(
+            "pool host died pid={} tail={:?}",
+            host.pid, tail
+        ));
+        for entry in pending {
+            *entry.host_died.lock().unwrap() = true;
+            pool_enqueue(
+                host,
+                &entry,
+                PoolItem::PoolFailed(message.clone(), None),
+            );
+        }
+    }
+}
+
+pub fn pool_reader(host: Arc<PoolHost>, stdout: std::process::ChildStdout) {
+    let mut reader = BufReader::with_capacity(65536, stdout);
+    let mut line = String::new();
+    'outer: loop {
+        line.clear();
+        match reader.read_line(&mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        let frame = crate::sqrequest::parse_response_frame(line.trim_end_matches('\n'));
+        match frame {
+            Some(crate::sqrequest::ResponseFrame::Head { id, status, headers }) => {
+                // Synthesize the curl -i head block run_source parses.
+                // sqrequest follows redirects itself, so no interim
+                // blocks ever appear here.
+                let head = format!(
+                    "HTTP/1.1 {} \r\n{}\r\n",
+                    status,
+                    headers
+                        .iter()
+                        .map(|(k, v)| format!("{}: {}\r\n", k, v))
+                        .collect::<String>()
+                );
+                if let Some(entry) = pool_lookup(&host, id) {
+                    *entry.head_seen.lock().unwrap() = true;
+                    pool_enqueue(&host, &entry, PoolItem::PoolChunk(head));
+                }
+            }
+            Some(crate::sqrequest::ResponseFrame::Chunk { id, len }) => {
+                if len < 0 {
+                    break 'outer;
+                }
+                let mut payload = vec![0u8; len as usize];
+                if reader.read_exact(&mut payload).is_err() {
+                    break 'outer;
+                }
+                if let Some(entry) = pool_lookup(&host, id) {
+                    pool_enqueue(
+                        &host,
+                        &entry,
+                        PoolItem::PoolChunk(
+                            String::from_utf8_lossy(&payload).into_owned(),
+                        ),
+                    );
+                }
+            }
+            Some(crate::sqrequest::ResponseFrame::End { id }) => {
+                if let Some(entry) = pool_lookup(&host, id) {
+                    pool_remove(&host, &entry);
+                    pool_enqueue(&host, &entry, PoolItem::PoolEnd);
+                }
+            }
+            Some(crate::sqrequest::ResponseFrame::ErrorFrame {
+                id,
+                message,
+                code,
+            }) => {
+                let code = match code {
+                    Some(code) if !code.is_empty() => Some(code),
+                    _ => None,
+                };
+                if let Some(entry) = pool_lookup(&host, id) {
+                    *entry.fetch_error.lock().unwrap() = true;
+                    pool_remove(&host, &entry);
+                    pool_enqueue(
+                        &host,
+                        &entry,
+                        PoolItem::PoolFailed(message, code),
+                    );
+                }
+            }
+            None => break 'outer,
+        }
+    }
+    pool_host_died(&host);
+}
+
+fn temp_err_path(prefix: &str) -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!(
+        "{}/{}-{}-{}.err",
+        std::env::temp_dir().display(),
+        prefix,
+        std::process::id(),
+        nanos
+    )
+}
+
+pub fn pool_start(path: &str) -> Result<Arc<PoolHost>, String> {
+    let err_path = temp_err_path("opencode-sqhost");
+    let err_file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&err_path)
+        .map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(
+            &err_path,
+            std::fs::Permissions::from_mode(0o600),
+        );
+    }
+    // Windows cannot unlink an open file; delete on close. On Unix
+    // the OCaml unlinks at once and reads through the fd; here the
+    // path is kept until pool_host_died reads and removes it.
+    let mut child = Command::new(path)
+        .arg(path)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::from(err_file))
+        .spawn()
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&err_path);
+            e.to_string()
+        })?;
+    let pid = child.id() as i64;
+    let stdin_w = child.stdin.take();
+    let stdout_r = child.stdout.take();
+    let host = Arc::new(PoolHost {
+        path: path.to_string(),
+        pid,
+        child: Mutex::new(Some(child)),
+        stdin_w: Mutex::new(stdin_w),
+        err_path,
+        write_mutex: Mutex::new(()),
+        entries: Mutex::new(HashMap::new()),
+        queue_cond: Condvar::new(),
+        next_id: Mutex::new(1),
+        dead: Mutex::new(false),
+    });
+    if let Some(stdout) = stdout_r {
+        let reader_host = host.clone();
+        std::thread::spawn(move || pool_reader(reader_host, stdout));
+    }
+    Ok(host)
+}
+
+pub fn pool_acquire(path: &str) -> Option<Arc<PoolHost>> {
+    let mut state = POOL_STATE.lock().unwrap();
+    match state.as_ref() {
+        Some(host) if !*host.dead.lock().unwrap() && host.path == path => {
+            Some(host.clone())
+        }
+        Some(host) => {
+            // Engine path changed (or host dead): retire the old
+            // host; its reader reaps it and fails pending entries,
+            // whose pre-head requests replay one-shot.
+            let old = host.clone();
+            *state = None;
+            if !*old.dead.lock().unwrap() {
+                if let Some(child) = old.child.lock().unwrap().as_mut() {
+                    let _ = child.kill();
+                }
+            }
+            match pool_start(path) {
+                Ok(host) => {
+                    *state = Some(host.clone());
+                    Some(host)
+                }
+                Err(_) => None,
+            }
+        }
+        None => match pool_start(path) {
+            Ok(host) => {
+                *state = Some(host.clone());
+                Some(host)
+            }
+            Err(_) => None,
+        },
+    }
+}
+
+fn pool_write_frame(host: &Arc<PoolHost>, frame: String, timeout_s: f64) -> bool {
+    // Take stdin out for the bounded write; put it back on success.
+    // On timeout the writer thread still owns it and the host is
+    // killed by the caller, as in the OCaml.
+    let stdin = host.stdin_w.lock().unwrap().take();
+    match stdin {
+        None => false,
+        Some(stdin) => {
+            let (ok, returned) = write_all_bounded(stdin, frame, timeout_s);
+            if let Some(stdin) = returned {
+                *host.stdin_w.lock().unwrap() = Some(stdin);
+            }
+            ok
+        }
+    }
+}
+
+// Register and dispatch one request. [None] means the caller
+// should fall back to a one-off spawn: pool full, host dead, or
+// the frame could not be written.
+pub fn pool_submit(
+    host: &Arc<PoolHost>,
+    request: &Request,
+    headers: &[(String, String)],
+) -> Option<Arc<PoolEntry>> {
+    let entry = {
+        let mut entries = host.entries.lock().unwrap();
+        if *host.dead.lock().unwrap()
+            || entries.len() as i64 >= POOL_MAX_ACTIVE
+        {
+            return None;
+        }
+        let id = {
+            let mut next = host.next_id.lock().unwrap();
+            let id = *next;
+            *next = id + 1;
+            id
+        };
+        let entry = Arc::new(PoolEntry {
+            id,
+            queue: Mutex::new(VecDeque::new()),
+            queue_bytes: Mutex::new(0),
+            wake: Condvar::new(),
+            cancelled: Mutex::new(false),
+            closed: Mutex::new(false),
+            head_seen: Mutex::new(false),
+            fetch_error: Mutex::new(false),
+            host_died: Mutex::new(false),
+        });
+        entries.insert(id, entry.clone());
+        entry
+    };
+    let headers: Vec<(String, String)> = headers
+        .iter()
+        .filter(|(name, value)| {
+            !value.is_empty()
+                && !["content-length", "expect", "host"]
+                    .contains(&name.to_ascii_lowercase().as_str())
+        })
+        .cloned()
+        .collect();
+    let frame = crate::sqrequest::request_frame_gen(
+        if request.follow_redirects { 20 } else { 0 },
+        entry.id,
+        &request.url,
+        &request.method,
+        &headers,
+        &request.body,
+    );
+    let written = {
+        let _write_guard = host.write_mutex.lock().unwrap();
+        !*host.dead.lock().unwrap() && pool_write_frame(host, frame, 10.0)
+    };
+    // A frame that cannot be written means the host is wedged;
+    // kill it so the reader fails pending entries (pre-head
+    // requests replay one-shot) instead of every later request
+    // queueing behind the same blocked stdin.
+    if !written {
+        if let Some(child) = host.child.lock().unwrap().as_mut() {
+            let _ = child.kill();
+        }
+    }
+    if written {
+        Some(entry)
+    } else {
+        pool_remove(host, &entry);
+        *entry.closed.lock().unwrap() = true;
+        None
+    }
+}
+
+pub fn pool_cancel(host: &Arc<PoolHost>, entry: &Arc<PoolEntry>) {
+    *entry.cancelled.lock().unwrap() = true;
+    host.entries.lock().unwrap().remove(&entry.id);
+    host.queue_cond.notify_all();
+    let written = {
+        let _write_guard = host.write_mutex.lock().unwrap();
+        *host.dead.lock().unwrap()
+            || pool_write_frame(
+                host,
+                crate::sqrequest::cancel_frame(entry.id),
+                2.0,
+            )
+    };
+    if !written {
+        if let Some(child) = host.child.lock().unwrap().as_mut() {
+            let _ = child.kill();
+        }
+    }
+}
+
+pub fn pool_finish_entry(host: &Arc<PoolHost>, entry: &Arc<PoolEntry>) {
+    pool_remove(host, entry);
+    *entry.closed.lock().unwrap() = true;
+    host.queue_cond.notify_all();
+    entry.wake.notify_all();
+}
+
+pub fn pool_pop(host: &Arc<PoolHost>, entry: &Arc<PoolEntry>) -> Option<PoolItem> {
+    let item = entry.queue.lock().unwrap().pop_front();
+    if let Some(PoolItem::PoolChunk(text)) = &item {
+        *entry.queue_bytes.lock().unwrap() -= text.len() as i64;
+        host.queue_cond.notify_all();
+    }
+    item
+}
+
+// Wait up to [wait] seconds for an item (the OCaml select on the
+// wake pipe), then pop.
+pub fn pool_pop_wait(
+    host: &Arc<PoolHost>,
+    entry: &Arc<PoolEntry>,
+    wait: f64,
+) -> Option<PoolItem> {
+    if let Some(item) = pool_pop(host, entry) {
+        return Some(item);
+    }
+    let queue = entry.queue.lock().unwrap();
+    let (queue, _) = entry
+        .wake
+        .wait_timeout(queue, std::time::Duration::from_secs_f64(wait.max(0.0)))
+        .unwrap();
+    drop(queue);
+    pool_pop(host, entry)
+}
+
+// Test hooks: observe/kill the resident host to exercise crash
+// recovery and spawn fallback.
+pub fn pool_pid_for_test() -> Option<i64> {
+    match POOL_STATE.lock().unwrap().as_ref() {
+        Some(host) if !*host.dead.lock().unwrap() => Some(host.pid),
+        _ => None,
+    }
+}
+
+pub fn pool_kill_for_test() {
+    if let Some(host) = POOL_STATE.lock().unwrap().as_ref() {
+        if let Some(child) = host.child.lock().unwrap().as_mut() {
+            let _ = child.kill();
+        }
+    }
+}

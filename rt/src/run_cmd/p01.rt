@@ -1,0 +1,802 @@
+// Ported from lib/run_cmd.ml (ococ 0.1.249)
+// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
+// translation, samples inspected. RT-TODO marks unannotated param/return
+// types, labelled/optional-arg order, global-value accessors, local-rec
+// captures, cons/record-update shapes and exception->Result sites for the
+// compile/fix loop. RT-STUB helpers panic loud. Strings/comments preserved.
+use crate::json::Json;
+use super::p02::*;
+use super::p03::*;
+// ---- copy-phase helpers (OCaml stdlib shapes; compile loop refines types) ----
+#[derive(Clone, Debug)]
+pub struct UnixTm { pub tm_sec: i64, pub tm_min: i64, pub tm_hour: i64, pub tm_mday: i64, pub tm_mon: i64, pub tm_year: i64, pub tm_wday: i64, pub tm_yday: i64, pub tm_isdst: bool }
+#[derive(Clone, Debug)]
+pub struct UnixStats { pub st_dev: i64, pub st_ino: i64, pub st_kind: String, pub st_perm: i64, pub st_nlink: i64, pub st_uid: i64, pub st_gid: i64, pub st_rdev: i64, pub st_size: i64, pub st_atime: f64, pub st_mtime: f64, pub st_ctime: f64 }
+#[derive(Clone, Debug)]
+pub struct UnixStats { pub st_dev: i64, pub st_ino: i64, pub st_kind: String, pub st_perm: i64, pub st_nlink: i64, pub st_uid: i64, pub st_gid: i64, pub st_rdev: i64, pub st_size: i64, pub st_atime: f64, pub st_mtime: f64, pub st_ctime: f64 }
+pub fn abs_f64(x: f64) -> f64 { x.abs() }
+pub fn array_blit<T: Clone>(src: Vec<T>, sstart: i64, dst: &mut Vec<T>, dstart: i64, len: i64) { for k in 0..len.max(0) { let si = (sstart + k) as usize; let di = (dstart + k) as usize; if si < src.len() && di < dst.len() { dst[di] = src[si].clone(); } } }
+pub fn array_init<T, F: Fn(i64) -> T>(n: i64, f: F) -> Vec<T> { (0..n).map(f).collect() }
+pub fn array_make<T: Clone>(n: i64, v: T) -> Vec<T> { vec![v; n.max(0) as usize] }
+pub fn bool_of_string_opt(s: impl AsRef<str>) -> Option<bool> { s.as_ref().parse().ok() }
+pub fn buffer_add_char(buf: &mut String, c: u8) { buf.push(c as char); }
+pub fn buffer_contents(buf: String) -> String { buf }
+pub fn buffer_create(_n: i64) -> String { String::new() }
+pub fn char_code(c: u8) -> i64 { c as i64 }
+// RT-STUB: close_in
+pub fn close_in_stub<A0, T>(_a0: A0) -> T { panic!("RT-STUB: close_in") }
+pub fn cons<T: Clone>(head: T, tail: Vec<T>) -> Vec<T> { let mut v = vec![head]; v.extend(tail); v }
+pub fn filename_basename(p: impl AsRef<str>) -> String { std::path::Path::new(p.as_ref()).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| p.as_ref().to_string()) }
+pub fn filename_concat(a: impl AsRef<str>, b: impl AsRef<str>) -> String { let a = a.as_ref(); let b = b.as_ref(); if b.starts_with('/') { b.to_string() } else if a.ends_with('/') { format!("{}{}", a, b) } else { format!("{}/{}", a, b) } }
+pub fn filename_is_relative(p: impl AsRef<str>) -> bool { !p.as_ref().starts_with('/') }
+pub fn float_is_integer(x: f64) -> bool { x.fract() == 0.0 }
+pub fn float_of_int(n: i64) -> f64 { n as f64 }
+pub fn hashtbl_create<K, V>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
+pub fn hashtbl_find_opt<K: Eq + std::hash::Hash, V: Clone>(tbl: std::collections::HashMap<K, V>, k: K) -> Option<V> { tbl.get(&k).cloned() }
+pub fn hashtbl_mem<K: Eq + std::hash::Hash, V>(tbl: std::collections::HashMap<K, V>, k: K) -> bool { tbl.contains_key(&k) }
+pub fn hashtbl_replace<K: Eq + std::hash::Hash, V>(tbl: &mut std::collections::HashMap<K, V>, k: K, v: V) { tbl.insert(k, v); }
+pub fn incr_ref(n: &mut i64) { *n += 1; }
+pub fn int64_to_string(n: i64) -> String { n.to_string() }
+pub fn int_of_float(x: f64) -> i64 { x as i64 }
+pub fn list_append<T: Clone>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
+pub fn list_assoc_opt<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
+pub fn list_filter<T: Clone, F: Fn(T) -> bool>(f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x.clone())).collect() }
+pub fn list_filter_map<T, U, F: Fn(T) -> Option<U>>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(f).collect() }
+pub fn list_fold_left<A, T, F: Fn(A, T) -> A>(f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, f) }
+pub fn list_init<T, F: Fn(i64) -> T>(n: i64, f: F) -> Vec<T> { (0..n).map(f).collect() }
+pub fn list_iter2<A, B, F: Fn(A, B)>(f: F, a: Vec<A>, b: Vec<B>) { for (x, y) in a.into_iter().zip(b) { f(x, y); } }
+pub fn list_length<T>(xs: Vec<T>) -> i64 { xs.len() as i64 }
+pub fn list_map<T, U, F: Fn(T) -> U>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(f).collect() }
+pub fn list_mapi<T, U, F: Fn(i64, T) -> U>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
+pub fn list_mem<T: PartialEq>(x: T, xs: Vec<T>) -> bool { xs.contains(&x) }
+pub fn list_remove_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> Vec<(K, V)> { xs.into_iter().filter(|(a, _)| *a != k).collect() }
+pub fn list_rev<T>(mut xs: Vec<T>) -> Vec<T> { xs.reverse(); xs }
+pub fn min_generic<T: PartialOrd>(a: T, b: T) -> T { if a <= b { a } else { b } }
+// RT-STUB: open_in_bin
+pub fn open_in_bin_stub<A0, T>(_a0: A0) -> T { panic!("RT-STUB: open_in_bin") }
+pub fn option_bind<T, U, F: Fn(T) -> Option<U>>(opt: Option<T>, f: F) -> Option<U> { opt.and_then(f) }
+pub fn option_fold<T, A, F: Fn(A, T) -> A>(f: F, init: A, opt: Option<T>) -> A { match opt { Some(v) => f(init, v), None => init } }
+pub fn option_get<T>(opt: Option<T>) -> T { opt.expect("Option.get") }
+pub fn option_value<T>(opt: Option<T>, default: T) -> T { opt.unwrap_or(default) }
+// RT-STUB: really_input_string
+pub fn really_input_string_stub<A0, A1, T>(_a0: A0, _a1: A1) -> T { panic!("RT-STUB: really_input_string") }
+pub fn ref_new<T>(v: T) -> T { v }
+pub fn string_cat(a: impl AsRef<str>, b: impl AsRef<str>) -> String { format!("{}{}", a.as_ref(), b.as_ref()) }
+pub fn string_concat(sep: impl AsRef<str>, parts: Vec<String>) -> String { parts.join(sep.as_ref()) }
+pub fn string_contains(s: impl AsRef<str>, c: u8) -> bool { s.as_ref().as_bytes().contains(&c) }
+pub fn string_exists<F: Fn(u8) -> bool>(f: F, s: impl AsRef<str>) -> bool { s.as_ref().bytes().any(f) }
+pub fn string_for_all<F: Fn(u8) -> bool>(f: F, s: impl AsRef<str>) -> bool { s.as_ref().bytes().all(f) }
+pub fn string_get(s: impl AsRef<str>, i: i64) -> u8 { s.as_ref().as_bytes().get(i as usize).copied().unwrap_or(0) }
+pub fn string_index_opt(s: impl AsRef<str>, c: u8) -> Option<i64> { s.as_ref().as_bytes().iter().position(|b| *b == c).map(|i| i as i64) }
+pub fn string_iter<F: Fn(u8)>(f: F, s: impl AsRef<str>) { for b in s.as_ref().bytes() { f(b); } }
+pub fn string_length(s: impl AsRef<str>) -> i64 { s.as_ref().len() as i64 }
+pub fn string_make(n: i64, c: u8) -> String { std::iter::repeat(c as char).take(n.max(0) as usize).collect() }
+pub fn string_of_int(n: i64) -> String { n.to_string() }
+pub fn string_rindex_opt(s: impl AsRef<str>, c: u8) -> Option<i64> { s.as_ref().as_bytes().iter().rposition(|b| *b == c).map(|i| i as i64) }
+pub fn string_split_on_char(c: u8, s: impl AsRef<str>) -> Vec<String> { s.as_ref().split(c as char).map(|p| p.to_string()).collect() }
+pub fn string_sub(s: impl AsRef<str>, start: i64, len: i64) -> String { let s = s.as_ref(); let a = start.max(0) as usize; let b = (start + len).max(0) as usize; s.get(a..b).unwrap_or("").to_string() /* RT-TODO: byte indices */ }
+pub fn string_trim(s: impl AsRef<str>) -> String { s.as_ref().trim().to_string() }
+pub fn sys_getcwd() -> String { std::env::current_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default() }
+pub fn unix_stat(p: impl AsRef<str>) -> UnixStats { unix_stat_impl(p.as_ref()) }
+pub fn unix_stat_impl(p: &str) -> UnixStats { let md = std::fs::metadata(p).expect("Unix.stat"); UnixStats { st_dev: 0, st_ino: 0, st_kind: if md.is_dir() { "S_DIR".to_string() } else if md.is_file() { "S_REG".to_string() } else { "S_LNK".to_string() }, st_perm: 0, st_nlink: 1, st_uid: 0, st_gid: 0, st_rdev: 0, st_size: md.len() as i64, st_atime: 0.0, st_mtime: md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs_f64()).unwrap_or(0.0), st_ctime: 0.0 } }
+#[derive(Clone, Debug)]
+pub struct RtRecord { /* RT-TODO: record type unknown; fields at construction sites */ }
+
+// [opencode run] wiring logic, aligned with the original
+// packages/cli/src/run/run.ts, run/noninteractive.ts, run/ui.ts,
+// session-target.ts and the [run] spec in commands/commands.ts.
+//
+// This module is the transport-independent core: argument parsing
+// semantics, input merging, file attachment preparation, session
+// target resolution (continue/session/fork/title/archived), and
+// rendering one streaming turn in [default] or [json] format.
+// The caller injects a [transport] that emits provider-neutral
+// [Turn.event]s (mock in tests; the server/provider client joins
+// when cli.ml is wired). It does not invent flags or output shapes:
+// JSON event lines are {type,timestamp,sessionID,part|error|jobs}
+// exactly as noninteractive.ts emits them, default text goes to
+// stdout when piped and to a stderr block on a TTY, and UI lines
+// (step header, tool lines, errors) go to stderr with the original
+// ANSI styles.
+#[derive(Clone, Debug)]
+pub enum Format { Default, Json, }
+
+#[derive(Clone, Debug)]
+pub enum Worktree { Unnamed, Named(String), }
+
+#[derive(Clone, Debug)]
+pub struct Options {
+    pub message: Vec<String>,
+    pub continue_: bool,
+    pub session: Option<String>,
+    pub fork: bool,
+    pub worktree: Option<Worktree>,
+    pub model: Option<String>,
+    pub agent: Option<String>,
+    pub format: Format,
+    pub files: Vec<String>,
+    pub title: Option<String>,
+    pub archived: bool,
+    pub thinking: bool,
+    pub auto: bool,
+    pub standalone: bool,
+    pub server: Option<String>,
+}
+
+pub const default_options: Options = Options {
+        message: Vec::new(), continue_: false, session: None, fork: false, worktree: None, model: None,
+        agent: None, format: Default, files: Vec::new(), title: None, archived: false, thinking: false, auto: false,
+        standalone: false, server: None
+};
+
+// --- argument parsing (commands.ts [run] spec) ---
+pub fn starts_with(mut prefix: String, mut s: String /* RT-TODO: param type */) {
+    let mut n = string_length(prefix);
+    ((string_length(s) >= n) && (string_sub(s, 0, n) == prefix))
+}
+
+pub fn split_eq(mut arg: String) {
+    match string_index_opt(arg, '=') {
+        Some(i) if (i > 0) => { (string_sub(arg, 0, i), Some((string_sub(arg, ((i + 1)), (((string_length(arg) - i) - 1)))))) },
+        _ => { (arg, None) }
+    }
+}
+
+pub const bool_expected: &str = "\"true\" | \"yes\" | \"on\" | \"1\" | \"y\" | \"false\" | \"no\" | \"off\" | \"0\" | \"n\"";
+
+pub fn bool_of_string_opt(__arg: String /* RT-TODO: param type */) {
+    match __arg {
+        "true" | "yes" | "on" | "1" | "y" => { Some(true) },
+        "false" | "no" | "off" | "0" | "n" => { Some(false) },
+        _ => { None }
+    }
+}
+
+pub fn flag_like(mut token: String) {
+    (((string_length(token) > 1) && (string_get(token, 0) == '-')) && ((((string_get(token, 1) == '-') || (((string_get(token, 1) >= 'a') && (string_get(token, 1) <= 'z')))) || (((string_get(token, 1) >= 'A') && (string_get(token, 1) <= 'Z'))))))
+}
+
+// Negative numeric tokens are message positionals, never flag
+// clusters (verified against the original binary).
+pub fn negative_numeric(mut token: String) {
+    let mut n = string_length(token);
+    let mut digit = |mut i: i64| { (((i < n) && (string_get(token, i) >= '0')) && (string_get(token, i) <= '9')) };
+    fn digits(mut i: i64) { if digit(i) { digits(((i + 1))) } else { i } }
+    /* RT-TODO: local rec captures */;
+    if ((n < 2) || (string_get(token, 0) != '-')) { false }
+    else {
+        let mut int_end = digits(1);
+        let mut (mantissa_end, ok) = if (int_end > 1) {
+            if ((int_end < n) && (string_get(token, int_end) == '.')) { (digits(((int_end + 1))), true) }
+            else { (int_end, true) }
+        }
+        else { if (string_get(token, 1) == '.') { let mut frac_end = digits(2); (frac_end, (frac_end > 2)) } else { (1, false) } };
+        if (!ok) { false }
+        else {
+            if (mantissa_end == n) { true }
+            else {
+                if ((string_get(token, mantissa_end) == 'e') || (string_get(token, mantissa_end) == 'E')) {
+                    let mut j = if (((mantissa_end + 1) < n) && (((string_get(token, (mantissa_end + 1)) == '+') || (string_get(token, (mantissa_end + 1)) == '-')))) {
+                        (mantissa_end + 2)
+                    }
+                    else { (mantissa_end + 1) };
+                    let mut exp_end = digits(j);
+                    ((exp_end > j) && (exp_end == n))
+                }
+                else { false }
+            }
+        }
+    }
+}
+
+// Did-you-mean candidates in run spec order; global flags and
+// help/version excluded (verified against the original binary).
+pub const run_candidates: &[&str] = &["--continue", "-c", "--session", "-s", "--fork", "--worktree", "-w",
+    "--model", "-m", "--agent", "--format", "--file", "-f", "--title", "--archived", "--thinking", "--auto"];
+/* RT-TODO: was string list */
+
+pub fn levenshtein(mut a: String /* RT-TODO: param type */, mut b: String /* RT-TODO: param type */) {
+    let mut la = string_length(a);
+    let mut lb = string_length(b);
+    let mut prev = array_init(((lb + 1)), ((|mut j: i64| { j })));
+    {
+        for i in (1)..=(la) {
+            {
+                let mut cur = array_make(((lb + 1)), i);
+                {
+                    for j in (1)..=(lb) {
+                        {
+                            let mut cost = if (string_get(a, (i - 1)) == string_get(b, (j - 1))) { 0 }
+                            else { 1 };
+                                                        cur[(j) as usize].clone() = min_generic((min_generic(((prev[(j) as usize].clone() + 1)),
+                                ((cur[((j - 1)) as usize].clone() + 1)))), ((prev[((j - 1)) as usize].clone() + cost)))
+                        };
+                    }
+                };
+                array_blit(cur, 0, prev, 0, ((lb + 1)))
+            };
+        }
+    };
+    prev[(lb) as usize].clone()
+}
+
+pub fn strip_dashes(mut name: String) {
+    fn go(mut i: i64) { if ((i < string_length(name)) && (string_get(name, i) == '-')) { go(((i + 1))) } else { i } }
+    /* RT-TODO: local rec captures */;
+    let mut i = go(0);
+    string_sub(name, i, ((string_length(name) - i)))
+}
+
+pub fn unrecognized(mut name: String) {
+    let mut target = strip_dashes(name);
+    let mut scored = list_map(((|mut candidate: String| {
+        (candidate, levenshtein(target, (strip_dashes(candidate))))
+    })), run_candidates);
+    let mut best = list_fold_left(((|mut acc: String /* RT-TODO: param type */, (_, d): String /* RT-TODO: param type */| {
+        min_generic(acc, d)
+    })), max_int, scored);
+    let mut found = if (best > 2) { Vec::new() }
+    else {
+        list_filter_map(((|(candidate, d): String /* RT-TODO: param type */| {
+            if (d == best) { Some(candidate) }
+            else { None }
+        })), scored)
+    };
+    format!("Unrecognized flag: {} in command opencode run{}", name, (match found {
+        [] => { "" },
+        _ => {
+            string_cat("\n\n  Did you mean this?\n", string_concat("\n", (list_map(((|mut c: String /* RT-TODO: param type */| {
+                string_cat("    ", c)
+            })), found))))
+        }
+    }))
+}
+
+pub fn format_errors(__arg: String /* RT-TODO: param type */) {
+    match __arg { [error] => { string_cat("\n  ", error) }, errors => { string_cat("S\n  ", string_concat("\n  ", errors)) } }
+}
+
+pub fn parse(mut args: Vec<String>) {
+    let mut opts = default_options;
+    let mut message = Vec::new();
+    let mut errors = Vec::new();
+    let mut validation = Vec::new();
+    let mut counts = Vec::new();
+    let mut set = |mut f: String /* RT-TODO: param type */| { opts = f((opts).clone() /* deref */) };
+    let mut count = |mut canonical: String| {
+        let mut n = match list_assoc_opt(canonical, (counts).clone() /* deref */) { Some(n) => { (n + 1) }, None => { 1 } };
+        counts = cons((canonical, n), list_remove_assoc(canonical, (counts).clone() /* deref */));
+        if ((n == 2) && (canonical != "--file")) {
+            validation = list_append((validation).clone() /* deref */, vec![format!("Invalid value for flag {}: \"2 occurrences\". Expected: at most 1 value", canonical)]);
+        }
+    };
+    let mut expected_of = (|__arg: String /* RT-TODO: param type */| match __arg {
+        "--format" => { "default | json" },
+        "--log-level" => { "all | trace | debug | info | warn | warning | error | fatal | none" },
+        "--completions" => { "bash | zsh | fish | powershell | sh | pwsh" },
+        _ => { "string" }
+    });
+    let mut missing = |mut canonical: String| {
+        errors = list_append((errors).clone() /* deref */, vec![format!("Missing value for flag {}. Expected: {}", canonical, (expected_of(canonical)))])
+    };
+    let mut apply_bool = |mut canonical: String, mut value: String /* RT-TODO: param type */| {
+        match canonical {
+            "--continue" => {
+                set(((|mut o: String /* RT-TODO: param type */| {
+                    Options { continue_: value, ..(o).clone() }
+                    /* RT-TODO: record update */
+                })))
+            },
+            "--fork" => {
+                set(((|mut o: String /* RT-TODO: param type */| {
+                    Options { fork: value, ..(o).clone() }
+                    /* RT-TODO: record update */
+                })))
+            },
+            "--archived" => {
+                set(((|mut o: String /* RT-TODO: param type */| {
+                    Outcome { archived: value, ..(o).clone() }
+                    /* RT-TODO: record update */
+                })))
+            },
+            "--thinking" => {
+                set(((|mut o: String /* RT-TODO: param type */| {
+                    Request { thinking: value, ..(o).clone() }
+                    /* RT-TODO: record update */
+                })))
+            },
+            "--auto" | "--yolo" | "--dangerously-skip-permissions" => {
+                set(((|mut o: String /* RT-TODO: param type */| {
+                    Request { auto: (o.auto || value), ..(o).clone() }
+                    /* RT-TODO: record update */
+                })))
+            },
+            "--standalone" => {
+                set(((|mut o: String /* RT-TODO: param type */| {
+                    Options { standalone: value, ..(o).clone() }
+                    /* RT-TODO: record update */
+                })))
+            },
+            _ => { () }
+        }
+    };
+    let mut bool_flag = |mut canonical: String, mut negated: String /* RT-TODO: param type */, mut inline: String /* RT-TODO: param type */, mut rest: String /* RT-TODO: param type */, mut loop_: String /* RT-TODO: param type */| {
+        count(canonical);
+        {
+            let mut (inline, rest, space_form) = match (inline, rest) {
+                (None, /* RT-TODO: cons pattern */ [next, rest' @ ..]) if (bool_of_string_opt(next) != None) => {
+                    (Some(next), rest', true)
+                },
+                _ => { (inline, rest, false) }
+            };
+            (match inline {
+                None => { apply_bool(canonical, ((!negated))) },
+                Some(value) if negated => {
+                    errors = list_append((errors).clone() /* deref */, vec![format!("Invalid value for flag {}: {}. Expected: omit the value and use --no-{}{} by itself to set {} to false", canonical, value, (string_sub(canonical, 2, ((string_length(canonical) - 2)))), (if space_form {
+                        ""
+                    }
+                    else { string_cat("=", value) }),
+                    canonical)])
+                },
+                Some("") => {
+                    errors = list_append((errors).clone() /* deref */, vec![format!("Missing value for flag {}. Expected {}", canonical, bool_expected)])
+                },
+                Some(value) => {
+                    (match bool_of_string_opt(value) {
+                        Some(parsed) => { apply_bool(canonical, parsed) },
+                        None => {
+                            validation = list_append((validation).clone() /* deref */, vec![format!("Invalid value for flag {}: {}. Expected {}", canonical, value, bool_expected)])
+                        }
+                    })
+                }
+            });
+            loop_(rest)
+        }
+    };
+    let mut apply_value = |mut canonical: String, mut value: String /* RT-TODO: param type */| {
+        match canonical {
+            "--session" => {
+                set(((|mut o: String /* RT-TODO: param type */| {
+                    Target { session: Some(value), ..(o).clone() }
+                    /* RT-TODO: record update */
+                })))
+            },
+            "--model" => {
+                set(((|mut o: String /* RT-TODO: param type */| {
+                    Target { model: Some(value), ..(o).clone() }
+                    /* RT-TODO: record update */
+                })))
+            },
+            "--agent" => {
+                set(((|mut o: String /* RT-TODO: param type */| {
+                    Target { agent: Some(value), ..(o).clone() }
+                    /* RT-TODO: record update */
+                })))
+            },
+            "--title" => {
+                set(((|mut o: String /* RT-TODO: param type */| {
+                    Outcome { title: Some(value), ..(o).clone() }
+                    /* RT-TODO: record update */
+                })))
+            },
+            "--server" => {
+                let mut valid = {
+                    let mut authority = match string_index_opt(value, ':') {
+                        Some(i) if (((i + 2) < string_length(value)) && (string_sub(value, ((i + 1)), 2) == "//")) => {
+                            if (!(list_mem((string_sub(value, 0, i)), vec!["http", "https"]))) { None }
+                            else {
+                                let mut rest = string_sub(value, ((i + 3)), (((string_length(value) - i) - 3)));
+                                Some((match string_index_opt(rest, '/') {
+                                    Some(j) => { string_sub(rest, 0, j) },
+                                    None => { rest }
+                                }))
+                            }
+                        },
+                        _ => {
+                            Some((match string_index_opt(value, '/') { Some(j) => { string_sub(value, 0, j) }, None => { value } }))
+                        }
+                    };
+                    (((!(string_exists(((|mut c: String /* RT-TODO: param type */| {
+                        ((((c == ' ') || (c == '\t')) || (c == '\n')) || (c == '@'))
+                    })), value)))) && match authority { None => { false },
+                        Some(host) => {
+                            let mut (hostname, port) = if ((string_length(host) > 0) && (string_get(host, 0) == '[')) {
+                                match string_index_opt(host, ']') {
+                                    Some(i) => {
+                                                                                (string_sub(host, 0, ((i + 1))),
+                                            if (((i + 1) < string_length(host)) && (string_get(host, (i + 1)) == ':')) {
+                                            Some((string_sub(host, ((i + 2)), (((string_length(host) - i) - 2)))))
+                                        }
+                                        else { if ((i + 1) == string_length(host)) { None } else { Some("") } })
+                                    },
+                                    None => { (host, Some("")) }
+                                }
+                            }
+                            else {
+                                match string_rindex_opt(host, ':') {
+                                    Some(i) => {
+                                        (string_sub(host, 0, i), Some((string_sub(host, ((i + 1)), (((string_length(host) - i) - 1))))))
+                                    },
+                                    None => { (host, None) }
+                                }
+                            };
+                            (((hostname != "") && string_for_all(((|mut c: String /* RT-TODO: param type */| {
+                                                                ((((((c >= 'a') && (c <= 'z'))) || (((c >= 'A') && (c <= 'Z')))) || (((c >= '0') && (c <= '9')))) || string_contains("._-[]:",
+                                    c))
+                            })), hostname)) && match port { None => { true },
+                                Some(port) => {
+                                    ((port != "") && string_for_all(((|mut c: String /* RT-TODO: param type */| {
+                                        ((c >= '0') && (c <= '9'))
+                                    })), port))
+                                }
+                            })
+                        }
+                    })
+                };
+                if valid {
+                    set(((|mut o: String /* RT-TODO: param type */| {
+                        Options { server: Some(value), ..(o).clone() }
+                        /* RT-TODO: record update */
+                    })))
+                }
+                else {
+                    validation = list_append((validation).clone() /* deref */, vec![format!("Invalid value for flag --server: {}. Expected an http(s) server URL or a host such as example.com", value)])
+                }
+            },
+            "--format" => {
+                (match value {
+                    "default" => {
+                        set(((|mut o: String /* RT-TODO: param type */| {
+                            Request { format: Default, ..(o).clone() }
+                            /* RT-TODO: record update */
+                        })))
+                    },
+                    "json" => {
+                        set(((|mut o: String /* RT-TODO: param type */| {
+                            Request { format: Json, ..(o).clone() }
+                            /* RT-TODO: record update */
+                        })))
+                    },
+                    _ => {
+                        validation = list_append((validation).clone() /* deref */, vec![format!("Invalid value for flag --format: {}. Expected: \"default\" | \"json\"", value)])
+                    }
+                })
+            },
+            "--log-level" => {
+                if (!(list_mem(value, vec!["all", "trace", "debug", "info", "warn", "warning", "error", "fatal", "none"]))) {
+                    validation = list_append((validation).clone() /* deref */, vec![format!("Invalid value for flag --log-level: {}. Expected: \"all\" | \"trace\" | \"debug\" | \"info\" | \"warn\" | \"warning\" | \"error\" | \"fatal\" | \"none\"", value)]);
+                }
+            },
+            "--completions" => {
+                if (!(list_mem(value, vec!["bash", "zsh", "fish", "powershell", "sh", "pwsh"]))) {
+                    validation = list_append((validation).clone() /* deref */, vec![format!("Invalid value for flag --completions: {}. Expected: \"bash\" | \"zsh\" | \"fish\" | \"powershell\" | \"sh\" | \"pwsh\"", value)]);
+                }
+            },
+            "--file" => {
+                if (list_length((opts.files).clone() /* deref */) >= 100) {
+                    validation = list_append((validation).clone() /* deref */, vec!["--file can be specified at most 100 times"])
+                }
+                else {
+                    set(((|mut o: String /* RT-TODO: param type */| {
+                        Request { files: list_append(o.files, vec![value]), ..(o).clone() }
+                        /* RT-TODO: record update */
+                    })))
+                }
+            },
+            _ => { () }
+        }
+    };
+    let mut value_flag = |mut canonical: String, mut inline: String /* RT-TODO: param type */, mut rest: String /* RT-TODO: param type */, mut loop_: String /* RT-TODO: param type */| {
+        count(canonical);
+        match inline {
+            Some("") if (((canonical == "--format") || (canonical == "--log-level")) || (canonical == "--completions")) => {
+                errors = list_append((errors).clone() /* deref */, vec![format!("Missing value for flag {}. Expected: {}", canonical, (string_concat(" | ", (list_map(((|mut choice: String /* RT-TODO: param type */| {
+                    format!("{}", (string_trim(choice)))
+                })), (string_split_on_char('|', (expected_of(canonical)))))))))]);
+                loop_(rest)
+            },
+            Some("") if (canonical == "--server") => {
+                errors = list_append((errors).clone() /* deref */, vec!["Missing value for flag --server. Expected an http(s) server URL or a host such as example.com"]);
+                loop_(rest)
+            },
+            Some(value) => { apply_value(canonical, value); loop_(rest) },
+            None => {
+                (match rest {
+                    /* RT-TODO: cons pattern */ [value, rest' @ ..] if (!(flag_like(value))) => {
+                        apply_value(canonical, value);
+                        loop_(rest')
+                    },
+                    _ => { missing(canonical); loop_(rest) }
+                })
+            }
+        }
+    };
+    let mut worktree_flag = |mut inline: String /* RT-TODO: param type */, mut rest: String /* RT-TODO: param type */, mut loop_: String /* RT-TODO: param type */| {
+        count("--worktree");
+        set(((|mut o: String /* RT-TODO: param type */| {
+            Outcome {
+                worktree: Some((match inline { Some(name) if (name != "") => { Named(name) }, _ => { Unnamed } })), ..(o).clone()
+            }
+            /* RT-TODO: record update */
+        })));
+        loop_(rest)
+    };
+    let mut bool_canonical = (|__arg: String /* RT-TODO: param type */| match __arg {
+        "--continue" | "-c" | "--c" => { Some("--continue") },
+        "--fork" => { Some("--fork") },
+        "--archived" => { Some("--archived") },
+        "--thinking" => { Some("--thinking") },
+        "--auto" => { Some("--auto") },
+        "--yolo" => { Some("--yolo") },
+        "--dangerously-skip-permissions" => { Some("--dangerously-skip-permissions") },
+        "--standalone" => { Some("--standalone") },
+        "--print-logs" => { Some("--print-logs") },
+        "--wizard" => { Some("--wizard") },
+        _ => { None }
+    });
+    let mut value_canonical = (|__arg: String /* RT-TODO: param type */| match __arg {
+        "--session" | "-s" | "--s" => { Some("--session") },
+        "--model" | "-m" | "--m" => { Some("--model") },
+        "--agent" => { Some("--agent") },
+        "--title" => { Some("--title") },
+        "--server" => { Some("--server") },
+        "--log-level" => { Some("--log-level") },
+        "--completions" => { Some("--completions") },
+        "--format" => { Some("--format") },
+        "--file" | "-f" | "--f" => { Some("--file") },
+        _ => { None }
+    });
+    let mut loop_ = (|__arg: String /* RT-TODO: param type */| match __arg {
+        [] => { () },
+        /* RT-TODO: cons pattern */ ["--", rest @ ..] => { message = list_append((message).clone() /* deref */, rest) },
+        /* RT-TODO: cons pattern */ [arg, rest @ ..] => {
+            ( {
+                let mut (name, inline) = split_eq(arg);
+                if (((string_length(name) >= 2) && (string_get(name, 0) == '-')) && (string_get(name, 1) == '-')) {
+                    match (bool_canonical(name), value_canonical(name)) {
+                        (Some(canonical), _) => { bool_flag(canonical, false, inline, rest, loop_) },
+                        (_, Some(canonical)) => { value_flag(canonical, inline, rest, loop_) },
+                        (None, None) => {
+                            if ((name == "--worktree") || (name == "--w")) { worktree_flag(inline, rest, loop_) }
+                            else {
+                                if (((string_length(name) > 5) && (string_sub(name, 0, 5) == "--no-")) && (bool_canonical((string_cat("--", string_sub(name, 5, ((string_length(name) - 5)))))) != None)) {
+                                    let mut canonical = option_get((bool_canonical((string_cat("--", string_sub(name, 5, ((string_length(name) - 5))))))));
+                                    bool_flag(canonical, true, inline, rest, loop_)
+                                }
+                                else { errors = list_append((errors).clone() /* deref */, vec![unrecognized(name)]); loop_(rest) }
+                            }
+                        }
+                    }
+                }
+                else {
+                    if negative_numeric(arg) { message = list_append((message).clone() /* deref */, vec![arg]); loop_(rest) }
+                    else {
+                        if ((string_length(name) > 1) && (string_get(name, 0) == '-')) {
+                            let mut chars = list_init(((string_length(name) - 1)), ((|mut i: i64| { string_get(name, (i + 1)) })));
+                            let mut cluster = (|__arg: String /* RT-TODO: param type */| match __arg {
+                                [] => { loop_(rest) },
+                                [last] => {
+                                    ( {
+                                        let mut short = string_cat("-", string_make(1, last));
+                                        match (bool_canonical(short), value_canonical(short)) {
+                                            (Some(canonical), _) => { bool_flag(canonical, false, inline, rest, loop_) },
+                                            (_, Some(canonical)) => { value_flag(canonical, inline, rest, loop_) },
+                                            (None, None) => {
+                                                if (last == 'w') { worktree_flag(inline, rest, loop_) }
+                                                else {
+                                                    if ((last == 'h') || (last == 'v')) { loop_(rest) }
+                                                    else {
+                                                        errors = list_append((errors).clone() /* deref */, vec![unrecognized(short)]);
+                                                        loop_(rest)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    })
+                                },
+                                /* RT-TODO: cons pattern */ [char, more @ ..] => {
+                                    ( {
+                                        let mut short = string_cat("-", string_make(1, char));
+                                        match (bool_canonical(short), value_canonical(short)) {
+                                            (Some(canonical), _) => {
+                                                count(canonical);
+                                                apply_bool(canonical, true);
+                                                cluster(more)
+                                            },
+                                            (_, Some(canonical)) => { count(canonical); missing(canonical); cluster(more) },
+                                            (None, None) => {
+                                                if (char == 'w') {
+                                                    count("--worktree");
+                                                    set(((|mut o: String /* RT-TODO: param type */| {
+                                                        Outcome { worktree: Some(Unnamed), ..(o).clone() }
+                                                        /* RT-TODO: record update */
+                                                    })));
+                                                    cluster(more)
+                                                }
+                                                else {
+                                                    if ((char == 'h') || (char == 'v')) { cluster(more) }
+                                                    else {
+                                                        errors = list_append((errors).clone() /* deref */, vec![unrecognized(short)]);
+                                                        cluster(more)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    })
+                                }
+                            });
+                            cluster(chars)
+                        }
+                        else { message = list_append((message).clone() /* deref */, vec![arg]); loop_(rest) }
+                    }
+                }
+            })
+        }
+    });
+    loop_(args);
+    match ((errors).clone() /* deref */, (validation).clone() /* deref */) {
+        ([], []) => {
+            Ok(Request { message: (message).clone() /* deref */, ..((opts).clone() /* deref */).clone() }
+            /* RT-TODO: record update */)
+        },
+        ([], /* RT-TODO: cons pattern */ [validation, _ @ ..]) => { Error((format_errors(vec![validation]))) },
+        (errors, _) => { Error((format_errors(errors))) }
+    }
+}
+
+// A boolean flag consumes a following boolean literal token
+// as its value (run --thinking true = no message).
+// Parse-level shape validation, same rule as the generic
+// flag parser: http(s) URL or host[:port], no credentials
+// or whitespace.
+// run.ts validation order: fork, then worktree combination, then
+// the merged message must be non-blank.
+pub fn validate(mut options: Options) {
+    if ((options.server != None) && options.standalone) { Error("--server and --standalone cannot be combined") }
+    else {
+        if ((options.fork && (!options.continue_)) && (((options.session == None) || (options.session == Some(""))))) {
+            Error("--fork requires --continue or --session")
+        }
+        else {
+            if ((options.worktree != None) && ((options.continue_ || (((options.session != None) && (options.session != Some(""))))))) {
+                Error("--worktree starts a new session and cannot be combined with --continue or --session")
+            }
+            else { Ok(()) }
+        }
+    }
+}
+
+// run.ts mergeInput: argument first, piped stdin appended.
+pub fn merge_input(mut message: String, mut piped: String /* RT-TODO: param type */) {
+    match (message, piped) {
+        (None, piped) => { (match piped { Some("") => { None }, other => { other } }) },
+        (Some(message), None) => { Some(message) },
+        (Some(message), Some(piped)) => { Some((string_cat(message, string_cat("\n", piped)))) }
+    }
+}
+
+pub fn prepare_message(mut options: Options, mut piped: String /* RT-TODO: param type */) {
+    let mut argument = match string_concat(" ", options.message) { "" => { None }, text => { Some(text) } };
+    match merge_input(argument, piped) {
+        Some(message) if (string_trim(message) != "") => { Ok(message) },
+        _ => { Error("You must provide a message") }
+    }
+}
+
+// --- file attachments (run.ts prepareFile) ---
+#[derive(Clone, Debug)]
+pub enum FilePart { Text_file(String), Attachment { uri: String, name: String }, }
+
+// already wrapped in <file name=...>
+// RT-TODO: global value as accessor fn (call sites add ())
+pub fn attach_file_max_bytes() { ((10 * 1024) * 1024) }
+
+pub fn base64_encode(mut bytes: i64) {
+    let mut alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut len = string_length(bytes);
+    let mut buf = buffer_create((((((len + 2)) / 3) * 4)));
+    fn go(mut i: i64) {
+        if (i < len) {
+            let mut b0 = char_code(string_get(bytes, i));
+            let mut b1 = if ((i + 1) < len) { char_code(string_get(bytes, (i + 1))) }
+            else { 0 };
+            let mut b2 = if ((i + 2) < len) { char_code(string_get(bytes, (i + 2))) }
+            else { 0 };
+            buffer_add_char(buf, string_get(alphabet, (b0 >> 2)));
+            buffer_add_char(buf, string_get(alphabet, (((((b0 & 3)) << 4)) | ((b1 >> 4)))));
+            buffer_add_char(buf, (if ((i + 1) < len) { string_get(alphabet, (((((b1 & 15)) << 2)) | ((b2 >> 6)))) }
+            else { '=' }));
+            buffer_add_char(buf, (if ((i + 2) < len) { string_get(alphabet, (b2 & 63)) }
+            else { '=' }));
+            go(((i + 3)));
+        }
+    }
+    /* RT-TODO: local rec captures */;
+    go(0);
+    buffer_contents(buf)
+}
+
+// run.ts prepareFile: FSUtil.mimeType(file) is an extension
+// lookup with an octet-stream fallback.
+pub fn mime_of_name(mut name: String) { option_value((crate::mime::extension_media_type(name)), "application/octet-stream") }
+
+pub fn is_binary_content(mut bytes: i64) {
+    let mut len = string_length(bytes);
+    if (len == 0) { false }
+    else {
+        if string_contains(bytes, '\x00') { true }
+        else {
+            let mut controls = 0;
+            string_iter(((|mut c: String /* RT-TODO: param type */| {
+                let mut code = char_code(c);
+                if ((code < 9) || (((code > 13) && (code < 32)))) { incr_ref(controls); }
+            })), bytes);
+            ((float_of_int((controls).clone() /* deref */) / float_of_int(len)) > 0.3)
+        }
+    }
+}
+
+pub fn valid_utf8(mut s: String /* RT-TODO: param type */) {
+    let mut len = string_length(s);
+    fn go(mut i: i64) {
+        if (i >= len) { true }
+        else {
+            let mut c = char_code(string_get(s, i));
+            let mut extra = if (c < 0x80) { 0 }
+            else {
+                if ((c >= 0xc2) && (c <= 0xdf)) { 1 }
+                else { if ((c >= 0xe0) && (c <= 0xef)) { 2 } else { if ((c >= 0xf0) && (c <= 0xf4)) { 3 } else { (-1) } } }
+            };
+            if ((extra < 0) || (((i + extra) >= len) && (extra > 0))) { false }
+            else {
+                fn cont(mut j: i64) { ((j > extra) || ((((char_code(string_get(s, (i + j))) & 0xc0) == 0x80) && cont(((j + 1)))))) }
+                /* RT-TODO: local rec captures */;
+                (cont(1) && go((((i + extra) + 1))))
+            }
+        }
+    }
+    /* RT-TODO: local rec captures */;
+    go(0)
+}
+
+pub fn prepare_file(mut directory: String, mut input: String /* RT-TODO: param type */) {
+    let mut path = if filename_is_relative(input) { filename_concat(directory, input) }
+    else { input };
+    match (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        Some((unix_stat(path)))
+    })) { Ok(__v) => __v, Err(_) => { None }
+    }
+    /* RT-TODO: try/with arms: _ /* RT-TODO: Unix.Unix_error(_) pattern * / -> None */) {
+        None => { Error((string_cat("File not found: ", input))) },
+        Some(stat) => {
+            if ((stat.st_kind != "S_REG".to_string() /* Unix.S_REG */) || (stat.st_size > attach_file_max_bytes)) {
+                Error((string_cat("Cannot attach a directory, special file, or file larger than 10 MiB: ", input)))
+            }
+            else {
+                let mut bytes = match (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    {
+                        let mut channel = open_in_bin_stub(path);
+                        let mut content = really_input_string_stub(channel, stat.st_size);
+                        close_in_stub(channel);
+                        Some(content)
+                    }
+                })) { Ok(__v) => __v, Err(_) => { None }
+                }
+                /* RT-TODO: try/with arms: Sys_error(_) -> None */) {
+                    Some(content) => { content },
+                    None => { raise_notrace(Exit) }
+                };
+                let mut name = filename_basename(path);
+                let mut detected = mime_of_name(name);
+                let mut mime = if (starts_with("image/", detected) || (detected == "application/pdf")) { detected }
+                else { if (((!(is_binary_content(bytes)))) && valid_utf8(bytes)) { "text/plain" } else { detected } };
+                if (mime == "text/plain") { Ok((Text_file((format!("<file name=\"{}\">\n{}\n</file>", name, bytes))))) }
+                else {
+                    Ok((Attachment(/* RT-TODO: record type */ RtRecord {
+                        uri: string_cat("data:", string_cat(mime, string_cat(";base64,", base64_encode(bytes)))), name: name
+                    })))
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,732 @@
+// Ported from lib/tui_input.ml (ococ 0.1.249)
+/* TUI prompt input editing mirroring opencode's prompt textarea.
+   Evidence (original source read as plain text only):
+   - packages/tui/src/component/prompt/index.tsx: shell mode entry/exit,
+     history previous/next cursor rules, submit/exit words, paste folding
+     ([Pasted ~N lines] at >= 3 lines or > 150 chars), clear-prompt draft
+     retention (>= 20 trimmed chars), external editor flow.
+   - packages/tui/src/component/prompt/autocomplete.tsx: @ reference and
+     / command completion, option ordering, select/complete/hide keys,
+     empty messages.
+   - packages/tui/src/prompt/history.tsx: MAX_HISTORY_ENTRIES = 50,
+     consecutive-duplicate suppression, draft save/restore on move.
+   - packages/tui/src/prompt/display.ts: mention/slash trigger rules.
+   - packages/tui/src/prompt/content.ts: normalizePromptContent.
+   - packages/tui/src/editor.ts: $VISUAL/$EDITOR, temp .md file, error
+     wording.
+   - packages/tui/src/config/keybind.ts: input and prompt bindings bindings.
+   Pure state/step like Tui; terminal wiring is the caller's job. Cursor
+   and ranges are byte offsets into the UTF-8 text; cursor movement
+   and deletion are by grapheme cluster (the original measures editor
+   cells/graphemes via OpenTUI), so combining marks, ZWJ emoji and
+   flags move/delete as one unit. */
+
+pub type Mode = Normal | Shell;
+
+pub struct Pasted {
+     text : String; label : String; start : i64; stop : i64 }
+    
+}
+pub type MentionKind = File | Agent | Skill | Reference;
+
+pub struct Mention {
+    pub kind: mention_kind,
+    pub name: String,
+    pub start: i64,
+    pub stop: i64,
+    pub text: String; /* "@name" as shown */,
+    /* Server path for a reference mention (reference-completion.ts
+     resolveReferenceFile): the alias display name resolves under
+     the reference root, so the submitted file uri points there,
+     not at a same-named path in the project. None for project
+     files/agents/skills. */
+    pub path: Option<String>,
+}
+
+/* Inline attachment chip (prompt/attachment.ts): [Image N]/[PDF N]
+   virtual text in the composer, uri carried to submit files. */
+/* prompt/history.tsx PromptFile: uri/name/description/mention
+   plus the TUI-only path (local file a paste was read from) and
+   server (origin of the server whose machine a file: uri without
+   a path or an @ mention names). label is mention.text; an empty
+   label is a mentionless attachment (codec.ts projected prompt:
+   mention may be absent, attachment.ts
+   preserveMentionlessPromptAttachments keeps it). */
+pub struct FileChip {
+    pub uri: String,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub path: Option<String>,
+    pub server: Option<String>,
+    pub label: String,
+    pub start: i64,
+    pub stop: i64,
+}
+
+pub struct HistoryEntry {
+    pub text: String,
+    pub mode: mode,
+    pub pasted: pasted list,
+    pub mentions: mention list,
+    pub files: file_chip list,
+    /* The prompt-history/stash JSON this entry was read from, when
+     it was. parsePromptInfo spreads the parsed object, so a
+     history rewrite (load self-heal, trim) writes unknown
+     top-level and nested fields back verbatim; the typed fields
+     above alone dropped them. Entry_to_json returns this
+     verbatim while the entry is unchanged and merges its
+     unknown fields under the regenerated shape once edited. */
+    pub raw: crate::json::t option,
+}
+
+pub fn max_history_entries() {
+    50
+}
+pub fn draft_retention_min_chars() {
+    20
+
+/* --- autocomplete types (autocomplete.tsx AutocompleteOption) --- */
+
+}
+pub type OptionKind = OFile | OAgent | OSkill | OReference | OCommand;
+
+pub struct CompletionOption {
+    pub display: String,
+    pub value: String; /* inserted name/path, without @ or / */,
+    pub description: Option<String>,
+    pub kind: option_kind,
+    pub is_directory: bool,
+    pub aliases: Vec<String>,
+    pub queueable: bool; /* server commands */,
+    pub takes_arguments: bool; /* slash commands with arguments */,
+    pub command_id: Option<String>; /* keymap command id (plugin slash) */,
+    pub plugin_owner: Option<String>; /* owning TUI plugin (toggle gate) */,
+    pub server_path: Option<String>; /* reference root / nested entry */,
+}
+
+pub fn completion_option(description: Option<_>, (is_directory: Option<_>) {
+    false) ?(aliases = [])
+    ?(queueable = false) ?(takes_arguments = false) ?command_id
+    ?plugin_owner ?server_path kind display value =
+  {
+    display;
+    value;
+    description;
+    kind;
+    is_directory;
+    aliases;
+    queueable;
+    takes_arguments;
+    command_id;
+    plugin_owner;
+    server_path;
+  }
+
+}
+pub type AutocompleteMode = Reference | Command | Directory;
+
+pub struct Autocomplete {
+    pub mode: autocomplete_mode,
+    pub index: i64; /* byte offset of the @ or / trigger */,
+    pub query: String,
+    pub options: completion_option list,
+    pub selected: i64,
+    pub failed: bool; /* directory search failed (file.list error) */,
+    /* autocomplete.tsx confirming: destructive id (a recent
+     directory's absolute path) armed by the first ctrl+d */
+    pub confirming: Option<String>,
+}
+
+pub struct Candidates {
+    pub files: completion_option list; /* already fuzzy-ranked by file search */,
+    pub agents: completion_option list,
+    pub skills: completion_option list,
+    pub references: completion_option list,
+    pub commands: completion_option list,
+    /* location directory for /cd argument completion
+     (directory-completion.ts); "" = process cwd */
+    pub directory_root: String,
+    /* prompt/directory-recents.ts list(projectID): absolute
+     directories, most recently used first; shown as the
+     supplemental /cd options while the query is empty */
+    pub directory_recents: Vec<String>,
+    /* prompt/frecency.tsx store: (absolute path, frequency,
+     lastOpen ms), loaded and bumped on a pick like the original.
+     It never moves the ranking: the fuzzysort scoreFn scales by
+     1 + frecency only for an option carrying a path, and no
+     non-file option does (a reference alias's path lives on the
+     part insertPart records, not on the option); file options
+     are pre-ranked and untouched (par462). */
+    pub frecency: (String * f64 * f64) list,
+}
+
+pub fn no_candidates() {
+  {
+    files = [];
+    agents = [];
+    skills = [];
+    references = [];
+    commands = [];
+    directory_root = "";
+    directory_recents = [];
+    frecency = [];
+  }
+
+/* Undo/redo snapshot: OpenTUI restores the deleted chip's extmark
+   with its data (prompt/index.tsx syncExtmarksWithPromptParts), so
+   a snapshot carries pasted/mention chips, not just text+cursor. */
+}
+pub struct Snapshot {
+    pub snap_text: String,
+    pub snap_cursor: i64,
+    pub snap_pasted: pasted list,
+    pub snap_mentions: mention list,
+    pub snap_files: file_chip list,
+}
+
+pub struct State {
+    pub text: String,
+    pub cursor: i64,
+    pub anchor: Option<i64>; /* selection anchor; cursor is the moving end */,
+    pub mode: mode,
+    pub width: i64; /* textarea inner width, for visual-line movement */,
+    pub paste_full: bool; /* config prompt.paste = "full" */,
+    pub pasted: pasted list,
+    pub mentions: mention list,
+    pub files: file_chip list,
+    pub history: history_entry list; /* chronological */,
+    pub history_index: i64; /* 0 = draft, negative = into history */,
+    pub draft: history_entry option,
+    pub undo: snapshot list,
+    pub redo: snapshot list,
+    pub autocomplete: autocomplete option,
+    pub dismissed: Option<String>; /* value at which autocomplete was dismissed */,
+    pub goal_col: Option<i64>; /* remembered column for up/down */,
+    /* draft-stash.ts restored: prompts an undo/revert appended,
+     oldest first, as (text, byte offset append_entry put it at),
+     so redo takes back exactly those segments */
+    pub restored: (String * i64) list,
+    /* /cxu-tips (user 2026-12-26, T3 Code prompt prediction):
+     ghost-text prompt suggestion from history + common phrases,
+     Tab accepts. Off unless cli.json "tips": true (cxu plugin
+     writes it; core syncs the flag, first frame never waits). */
+    pub tips: bool,
+    pub hint_state: Vec<String>; /* slash ghost context: goal:paused etc */,
+}
+
+pub fn create((width: Option<_>) {
+    80) ?(paste_full = false) ?(history = []) () =
+  {
+    text = "";
+    cursor = 0;
+    anchor = None;
+    mode = Normal;
+    width = max 1 width;
+    paste_full;
+    pasted = [];
+    mentions = [];
+    files = [];
+    history;
+    history_index = 0;
+    draft = None;
+    undo = [];
+    redo = [];
+    autocomplete = None;
+    dismissed = None;
+    goal_col = None;
+    restored = [];
+    tips = false;
+    hint_state = [];
+  }
+
+}
+pub fn of_text(width: Option<_>, paste_full: Option<_>, history: Option<_>, text: _) {
+  let mut s = create ?width ?paste_full ?history ();
+  { s { // RT-TODO: with text; cursor = String::length text }
+
+/* A fresh composer in place of [state] (ref.set/reset, stash
+   restore, fork/undo restore): the prompt history provider and
+   the prompt.paste config live outside the composer in the
+   original, so replacing the draft keeps both. */
+}
+pub fn fresh(state: _) {
+  {
+    (create /*~*/width: state.width /*~*/paste_full: state.paste_full
+       /*~*/history: state.history ())
+    { // RT-TODO: with
+    tips = state.tips;
+    hint_state = state.hint_state;
+  }
+
+/* --- UTF-8 helpers --- */
+
+}
+pub fn cp_len(s: _, i: _) {
+  let mut c = u8::code s[i];
+  if c < 0x80 { 1 } else { if c < 0xE0 { 2 } else { if c < 0xF0 { 3 } else { 4
+
+}
+pub fn cp_at(s: _, i: _) {
+  let mut c = u8::code s[i];
+  if c < 0x80 { c
+  } else { if c < 0xE0 { ((c & 0x1F) << 6) | (u8::code s[i + 1] & 0x3F)
+  } else { if c < 0xF0 {
+    ((c & 0x0F) << 12)
+    ((u8::code s[i + 1] & 0x3F) << 6)
+    (u8::code s[i + 2] & 0x3F)
+  } else {
+    ((c & 0x07) << 18)
+    ((u8::code s[i + 1] & 0x3F) << 12)
+    ((u8::code s[i + 2] & 0x3F) << 6)
+    (u8::code s[i + 3] & 0x3F)
+
+}
+pub fn next_cp(s: _, i: _) {
+    min (String::length s) (i + cp_len s i)
+
+}
+pub fn prev_cp(s: _, i: _) {
+  let go = |j| { if j <= 0 || u8::code s[j] & 0xC0 != 0x80 { j } else { go (j - 1) in };
+  go (i - 1)
+
+/* Grapheme-cluster boundaries for cursor movement/deletion.
+   Code-point steps landed inside combining sequences, ZWJ emoji
+   and regional-indicator flags, so left/backspace split clusters
+   (the 2.6.1 non-ASCII input crash class). */
+}
+pub fn prev_grapheme(s: _, i: _) {
+  let mut i = max 0 (min i (String::length s));
+  if i = 0 { 0
+  } else {
+    let mut prefix = String::sub s 0 i;
+    match list::rev (crate::tui_util::graphemes prefix) {
+    [] => 0
+    | last /*RT-TODO: cons ::*/ , _ => i - String::length last
+
+}
+pub fn next_grapheme(s: _, i: _) {
+  let mut i = max 0 (min i (String::length s));
+  if i >= String::length s { String::length s
+  } else {
+    match crate::tui_util::graphemes (String::sub s i (String::length s - i)) {
+    [] => String::length s
+    | first /*RT-TODO: cons ::*/ , _ => i + String::length first
+
+}
+pub fn cp_count(s: _) {
+  let go = |i, acc| { if i >= String::length s { acc } else { go (next_cp s i) (acc + 1) in };
+  go 0 0
+
+/* JS String.length: UTF-16 code units. The original's paste-fold
+   (> 150) and draft-retention (>= 20) thresholds measure this,
+   so an astral character counts 2, not 1 code point. */
+}
+pub fn utf16_length(s: _) {
+  let go = |i, acc| {  };
+    if i >= String::length s { acc
+    } else { go (next_cp s i) (acc + if cp_at s i >= 0x10000 { 2 } else { 1)
+  go 0 0
+
+/* JS /\s/ and String.trim (prompt/display.ts triggers,
+   submitInner trim, description collapse): NBSP, U+3000 and
+   U+FEFF count; U+0085 (NEL, Rust White_Space) does not. */
+}
+pub fn is_whitespace_cp(cp: _) {
+  (cp >= 0x09 && cp <= 0x0D)
+  || cp = 0x20 || cp = 0xA0 || cp = 0x1680
+  || (cp >= 0x2000 && cp <= 0x200A)
+  || cp = 0x2028 || cp = 0x2029 || cp = 0x202F || cp = 0x205F
+  || cp = 0x3000 || cp = 0xFEFF
+
+}
+pub fn trim_unicode(s: _) {
+  let mut n = String::length s;
+  let first = |i| {  };
+    if i < n && is_whitespace_cp (cp_at s i) { first (next_cp s i) } else { i
+  let last = |i| {  };
+    if i > 0 {
+      let mut j = prev_cp s i;
+      if is_whitespace_cp (cp_at s j) { last j } else { i
+    } else { i
+  let mut a = first 0;
+  let mut b = max a (last n);
+  String::sub s a (b - a)
+
+}
+pub fn trim_end_unicode(s: _) {
+  let last = |i| {  };
+    if i > 0 {
+      let mut j = prev_cp s i;
+      if is_whitespace_cp (cp_at s j) { last j } else { i
+    } else { i
+  String::sub s 0 (last (String::length s))
+
+/* split_whitespace().join(" "): description rows collapse every
+   Unicode whitespace run, edges dropped. */
+}
+pub fn collapse_whitespace(s: _) {
+  let mut buf = buffer::create (String::length s);
+  let mut pending = ref false;
+  let go = |i| {  };
+    if i < String::length s {
+      let mut j = next_cp s i;
+      if is_whitespace_cp (cp_at s i) { {
+        if buffer::length buf > 0 { pending = true;
+        go j
+}
+      } else { {
+        if *pending { buffer::add_char buf b' ';
+        pending = false;
+        buffer::add_substring buf s i (j - i);
+        go j
+      }
+  go 0;
+  buffer::contents buf
+
+/* JS String.prototype.toLowerCase is full Unicode
+   (directory-completion.ts directoryAutocompleteMatches,
+   reference-completion.ts listReferenceEntries): Armenian,
+   Cherokee, Georgian, Greek Extended, Deseret and every other
+   cased script lower too, not just the Latin/Greek/Cyrillic
+   ranges directory names usually meet. Fuzzy.lowercase_string
+   already carries the full table (U+0130 multi-codepoint and
+   the Final_Sigma condition included), so delegate. */
+pub fn lowercase_unicode(s: _) {
+    crate::fuzzy::lowercase_string s
+
+/* Display width of a byte range, measured as the renderer does
+   (Tui_util grapheme widths): combining marks and ZWJ sequences
+   count once, so up/down goal columns agree with the painted
+   cursor. */
+}
+pub fn text_width_range(s: _, a: _, b: _) {
+  crate::tui_util::string_width (String::sub s a (b - a))
+
+}
+pub fn is_space_cp(cp: _) {
+    cp = 0x20 || cp = 0x09 || cp = 0x0A || cp = 0x0D
+
+}
+pub fn is_word_cp(cp: _) {
+  (cp >= 0x30 && cp <= 0x39)
+  || (cp >= 0x41 && cp <= 0x5A)
+  || (cp >= 0x61 && cp <= 0x7A)
+  || cp = 0x5F || cp >= 0x80
+
+/* --- line geometry --- */
+
+}
+pub fn line_start(s: _, i: _) {
+  let go = |j| { if j <= 0 || s[j - 1] = b'\n' { j } else { go (j - 1) in };
+  go i
+
+}
+pub fn line_end(s: _, i: _) {
+  let go = |j| { if j >= String::length s || s[j] = b'\n' { j } else { go (j + 1) in };
+  go i
+
+/* Visual rows: the same soft wrap the renderer uses
+   (Tui_util.wrap_rows: word wrap, hard-break long words), so
+   up/down movement, rendering and cursor position agree. */
+}
+pub fn visual_rows(state: _) {
+    crate::tui_util::wrap_rows state.width state.text
+
+}
+pub fn visual_row_index(state: _, cursor: _) {
+  let row = |__arg0, _| { crate::tui_util::wrap_cursor state.width state.text cursor in };
+  row
+
+}
+pub fn visual_row(state: _, cursor: _) {
+  let mut rows = visual_rows state;
+  let mut index = visual_row_index state cursor;
+  match list::nth_opt rows index {
+  Some row => row
+  None => (String::length state.text, String::length state.text)
+
+}
+pub fn visual_col(state: _, cursor: _) {
+  let _ = |__arg0, col| { crate::tui_util::wrap_cursor state.width state.text cursor in };
+  col
+
+}
+pub fn offset_at_visual_col(state: _, row_start: _, row_end: _, col: _) {
+  let mut s = state.text;
+  let go = |i, acc| {  };
+    if i >= row_end || acc >= col { i
+    } else {
+      let mut j = min row_end (next_grapheme s i);
+      let mut w = text_width_range s i j;
+      if acc + w > col { i } else { go j (acc + w)
+  go row_start 0
+
+/* --- range bookkeeping for pasted/mention chips --- */
+
+/* An edit replacing [a,b) { // RT-TODO: with [len] bytes: chips fully before stay, chips
+   after shift, overlapping chips are dropped (their extmark text changed). */
+}
+pub fn adjust_range(a: _, b: _, len: _, __arg3: _ /*RT-TODO: pattern (start, stop)*/) {
+  if stop <= a { Some (start, stop)
+  } else { if start >= b {
+    let mut shift = len - (b - a);
+    Some (start + shift, stop + shift)
+  } else { None
+
+/* syncExtmarksWithPromptParts (onContentChange) rebuilds the
+   agents/skills/pasted lists from extmarks alone, and
+   restoreExtmarksFromPrompt only marks a part whose mention
+   text is non-empty -- so a mentionless (or empty-text)
+   agent/skill and an empty-label pasted part, restored from
+   history/the stash/a projected prompt, survive a submit made
+   without editing but drop on the first content edit, wherever
+   it lands. Files are the exception:
+   preserveMentionlessPromptAttachments keeps a mentionless
+   attachment in place through any edit. */
+}
+pub fn sync_keeps_mention(m: mention) {
+  !(m.text = "" && (m.kind = Agent || m.kind = Skill))
+
+}
+pub fn adjust_chips(state: _, a: _, b: _, len: _) {
+  let mut pasted = 
+    list::filter_map
+      (fun (p : pasted) ->
+        if p.label = "" { None
+        } else {
+          match adjust_range a b len (p.start, p.stop) {
+          Some (start, stop) => Some { p { // RT-TODO: with start; stop }
+          None => None)
+      state.pasted
+  let mut mentions = 
+    list::filter_map
+      (fun (m : mention) ->
+        if !(sync_keeps_mention m) { None
+        } else { if m.text = "" { Some m
+        } else {
+          match adjust_range a b len (m.start, m.stop) {
+          Some (start, stop) => Some { m { // RT-TODO: with start; stop }
+          None => None)
+      state.mentions
+  let mut files = 
+    list::filter_map
+      (fun (f : file_chip) ->
+        if f.label = "" { Some f
+        } else {
+          match adjust_range a b len (f.start, f.stop) {
+          Some (start, stop) => Some { f { // RT-TODO: with start; stop }
+          None => None)
+      state.files
+  (pasted, mentions, files)
+
+/* --- core edit --- */
+
+}
+pub fn selection_range(state: _) {
+  match state.anchor {
+  None => None
+  Some anchor => 
+      if anchor = state.cursor { None
+      } else { Some (min anchor state.cursor, max anchor state.cursor)
+
+}
+pub fn selected_text(state: _) {
+  match selection_range state {
+  None => ""
+  Some (a, b) => String::sub state.text a (b - a)
+
+/* prompt/part.ts expandTrackedPastedText: ranges expand right
+   to left (descending start, stable for equal starts) over the
+   result, but each slice index is promptOffsetIndex(text,
+   offset) -- the last grapheme boundary at most the offset in
+   the ORIGINAL text, so a stale range a history entry carried
+   past the text clamps to its end (the part appends), a
+   negative one to 0, an inverted one duplicates the span
+   between its ends, and an offset inside a grapheme snaps to
+   the boundary before it.  JS slice then clamps an index past
+   the (possibly shrunk) result to its length. */
+}
+pub fn expand_tracked(text: _, ranges: _) {
+  let mut boundaries = 
+    let _ = |__arg0, acc| {  };
+      list::fold_left
+        (fun (at, acc) grapheme ->
+          let mut next = at + String::length grapheme;
+          (next, next /*RT-TODO: cons ::*/ , acc))
+        (0, [ 0 ]) (crate::tui_util::graphemes text)
+    list::rev acc
+  let offset_index = |offset| {  };
+    list::fold_left
+      (fun best boundary -> if boundary <= offset { boundary } else { best)
+      0 boundaries
+  ranges
+  /*RT-TODO: pipe |>*/ list::stable_sort (fun (a, _, _) (b, _, _) -> compare b a)
+  /*RT-TODO: pipe |>*/ list::fold_left
+       (fun result (start, stop, part) ->
+         let mut a = offset_index start and b = offset_index stop;
+         let mut len = String::length result;
+         String::sub result 0 (min a len)
+         + part
+         + String::sub result (min b len) (len - min b len))
+       text
+
+/* component/prompt/index.tsx getClipboardText: a selection inside
+   the composer expands only the pasted chips fully inside its
+   range, at their tracked offsets (prompt/part.ts
+   expandTrackedPastedText) -- a label typed by hand, or a chip
+   the selection only partly covers, copies as written. The
+   placeholder search is only for a selection spanning other
+   renderables, whose text is not the textarea's own. */
+}
+pub fn selected_text_expanded(state: _) {
+  match selection_range state {
+  None => ""
+  Some (a, b) => 
+      let mut parts = 
+        list::filter_map
+          (fun (p : pasted) ->
+            if p.start >= a && p.stop <= b {
+              Some (p.start - a, p.stop - a, p.text)
+            } else { None)
+          state.pasted
+      expand_tracked (String::sub state.text a (b - a)) parts
+
+}
+pub fn snapshot_of(state: _) {
+  {
+    snap_text = state.text;
+    snap_cursor = state.cursor;
+    snap_pasted = state.pasted;
+    snap_mentions = state.mentions;
+    snap_files = state.files;
+  }
+
+}
+pub fn replace(state: _, a: _, b: _, insert: _) {
+  if a = b && insert = "" { state
+  } else {
+  let mut text = 
+    String::sub state.text 0 a + insert
+    + String::sub state.text b (String::length state.text - b)
+  let pasted = |__arg0, __arg1, files| { adjust_chips state a b (String::length insert) in };
+  {
+    state { // RT-TODO: with
+    text;
+    cursor = a + String::length insert;
+    anchor = None;
+    pasted;
+    mentions;
+    files;
+    undo = snapshot_of state /*RT-TODO: cons ::*/ , state.undo;
+    redo = [];
+    goal_col = None;
+  }
+
+}
+pub fn insert_text(state: _, insert: _) {
+  match selection_range state {
+  Some (a, b) => replace state a b insert
+  None => replace state state.cursor state.cursor insert
+
+}
+pub fn delete_range(state: _, a: _, b: _) {
+    if a = b { state } else { replace state a b ""
+
+/* --- word movement (input.word.forward/backward) --- */
+
+}
+pub fn word_forward(s: _, i: _) {
+  let mut n = String::length s;
+  let skip_space = |j| {  };
+    if j < n && is_space_cp (cp_at s j) { skip_space (next_cp s j) } else { j
+  let skip_word = |j| {  };
+    if j < n && is_word_cp (cp_at s j) { skip_word (next_cp s j) } else { j
+  let skip_punct = |j| {  };
+    if j < n && (!(is_space_cp (cp_at s j))) && !(is_word_cp (cp_at s j))
+    { skip_punct (next_cp s j)
+    } else { j
+  let mut j = skip_space i;
+  if j >= n { n } else { if is_word_cp (cp_at s j) { skip_word j } else { skip_punct j
+
+}
+pub fn word_backward(s: _, i: _) {
+  let skip_space = |j| {  };
+    if j > 0 && is_space_cp (cp_at s (prev_cp s j)) { skip_space (prev_cp s j)
+    } else { j
+  let skip_word = |j| {  };
+    if j > 0 && is_word_cp (cp_at s (prev_cp s j)) { skip_word (prev_cp s j)
+    } else { j
+  let skip_punct = |j| {  };
+    if
+      j > 0
+      && (let cp = cp_at s (prev_cp s j) in
+          (!(is_space_cp cp)) && !(is_word_cp cp))
+    { skip_punct (prev_cp s j)
+    } else { j
+  let mut j = skip_space i;
+  if j <= 0 { 0
+  } else { if is_word_cp (cp_at s (prev_cp s j)) { skip_word j
+  } else { skip_punct j
+
+/* --- history (prompt/history.tsx) --- */
+
+}
+pub fn append_history(state: _, entry: history_entry) {
+  let mut duplicate = 
+    match list::rev state.history {
+    | last /*RT-TODO: cons ::*/ , _ ->
+        /* isDuplicateEntry: JSON.stringify of the whole entry */
+        last.text = entry.text && last.mode = entry.mode
+        && last.pasted = entry.pasted && last.mentions = entry.mentions
+        && last.files = entry.files
+    [] => false
+  if duplicate { { state { // RT-TODO: with history_index = 0; draft = None }
+  } else {
+    let mut history = state.history /*RT-TODO: list append @*/ + [ entry ];
+    let mut history = 
+      let mut excess = list::length history - max_history_entries;
+      if excess > 0 { list::filteri (fun i _ -> i >= excess) history } else { history
+    { state { // RT-TODO: with history; history_index = 0; draft = None }
+
+/* usePromptHistory.move: index 0 is the live draft, -1 the newest entry.
+   Moving while the shown entry was edited is refused. Only [next]
+   is bounds-checked: a stale index past the oldest entry (the
+   history shrank under it) reads entries.at(index) as undefined,
+   so a non-empty prompt is refused but an empty one steps back
+   into range instead of sticking forever. */
+}
+pub fn history_move(state: _, direction: _) {
+  let mut next = state.history_index + direction;
+  if next < -list::length state.history || next > 0 { None
+  } else { if
+    state.history_index < 0
+    && state.text != ""
+    && (let at = list::length state.history + state.history_index in
+        match if at < 0 { None } else { list::nth_opt state.history at {
+        Some entry => entry.text
+        None => "")
+       != state.text
+  { None
+  } else {
+    let mut draft = 
+      if state.history_index = 0 {
+        Some
+          {
+            text = state.text;
+            mode = state.mode;
+            pasted = state.pasted;
+            mentions = state.mentions;
+            files = state.files;
+            raw = None;
+          }
+      } else { state.draft
+    if next != 0 {
+      let mut entry = 
+        list::nth state.history (list::length state.history + next)
+      Some (entry, { state { // RT-TODO: with history_index = next; draft })
+    } else {
+      match draft {
+      Some entry => Some (entry, { state { // RT-TODO: with history_index = 0; draft = None })
+      None => None
+
+}

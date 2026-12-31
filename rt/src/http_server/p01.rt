@@ -1,0 +1,925 @@
+// Ported from lib/http_server.ml (ococ 0.1.249)
+// part 01 of http_server
+
+// HTTP server skeleton, 1:1 semantic replica of opencode server.
+// Routing uses Protocol.routes (packages/protocol groups). Error bodies
+// use the original TaggedError envelope {_tag, message} from
+// packages/protocol/src/errors.ts. Authorization mirrors
+// packages/server/src/middleware/authorization.ts and auth.ts:
+// Basic credentials with username "opencode", or the auth_token query
+// parameter carrying the same base64 credential. The event endpoint
+// mirrors packages/server/src/handlers/event.ts and event-feed.ts:
+// SSE frames are "data: <json>\n\n", the first frame is
+// server.connected with data.stream, heartbeat is ": heartbeat\n\n"
+// every 15 seconds in the original long-lived stream.
+
+
+pub struct Request {
+    pub method_: String,
+    pub path: String,
+    pub query: Vec<String ,  String>,
+    pub headers: Vec<String ,  String>,
+    pub body: String,
+}
+
+
+pub struct Response {
+    pub status: i64,
+    pub headers: Vec<String ,  String>,
+    pub body: String,
+}
+
+
+pub type Handler = request -> crate::protocol::Route -> Vec<String ,  String> -Option<> response>;
+
+
+pub fn header<T1>(request: request, name: T1) {
+  crate::list::assoc_opt (crate::string::lowercase_ascii name) request.headers
+}
+
+
+pub fn query_param<T1>(request: request, name: T1) {
+ crate::list::assoc_opt name request.query
+}
+
+
+pub fn percent_decode<T0>(s: T0) {
+  let buf = crate::buffer::create (crate::string::length s) ;
+  let hex c =
+    match c /*RT-TODO with*/
+    '0' .. '9' => crate::char::code c - crate::char::code '0'
+    'a' .. 'f' => crate::char::code c - crate::char::code 'a' + 10
+    'A' .. 'F' => crate::char::code c - crate::char::code 'A' + 10
+    _: > -1
+  ;
+  let /*RT-TODO rec*/ go i =
+    if i < crate::string::length s { /*RT-TODO if-then*/
+      if s.[i] = '%' && i + 2 < crate::string::length s { /*RT-TODO if-then*/ {
+        let hi = hex s.[i + 1] and lo = hex s.[i + 2] ;
+        if hi >= 0 && lo >= 0 { /*RT-TODO if-then*/ {
+          crate::buffer::add_char buf (crate::char::chr ((hi * 16) + lo));
+          go (i + 3)
+        }
+        } else { /*RT-TODO else*/ {
+          crate::buffer::add_char buf s.[i];
+          go (i + 1)
+        }
+      }
+      } else { /*RT-TODO else*/ if s.[i] = '+' { /*RT-TODO if-then*/ {
+        crate::buffer::add_char buf ' ';
+        go (i + 1)
+      }
+      } else { /*RT-TODO else*/ {
+        crate::buffer::add_char buf s.[i];
+        go (i + 1)
+      }
+  ;
+  go 0;
+  crate::buffer::contents buf
+}
+
+
+pub fn parse_query<T0>(qs: T0) {
+  if qs = "" { /*RT-TODO if-then*/ Vec::new()
+  } else { /*RT-TODO else*/
+    crate::string::split_on_char '&' qs
+    |> crate::list::filter (|part| part != "")
+    |> crate::list::map (|part|
+           match crate::string::index_opt part '=' /*RT-TODO with*/
+           Some i =>
+               ( percent_decode (crate::string::sub part 0 i),
+                 percent_decode
+                   (crate::string::sub part (i + 1) (crate::string::length part - i - 1)) )
+           None => (percent_decode part, ""))
+}
+
+
+pub fn split_target<T0>(target: T0) {
+  // WHATWG URL: a fragment in the request target is dropped
+// before routing (/api/info#frag routes as /api/info).
+  let target =
+    match crate::string::index_opt target '#' /*RT-TODO with*/
+    Some i => crate::string::sub target 0 i
+    None => target
+  ;
+  match crate::string::index_opt target '?' /*RT-TODO with*/
+  Some i =>
+      ( crate::string::sub target 0 i,
+        parse_query (crate::string::sub target (i + 1) (crate::string::length target - i - 1))
+      )
+  None => (target, Vec::new())
+}
+
+
+pub fn percent_decode_path<T0>(s: T0) {
+  // URL pathname decoding: %XX only, '+' stays literal. Encoded
+// separators (%2F/%5C), delimiters (%3F/%23) and the percent
+// sign itself (%25) stay encoded so segment boundaries survive
+// and the router's single param decode yields a%2f for
+// a%252f, not a/ (par162 dual-serve; new URL().pathname keeps
+// them, fs/read decodes verbatim). The first segment is
+// matched raw
+// against the api/auth prefixes by the original router, so a
+// percent-encoded spelling (/%61pi/info) is not an API path
+// and falls through to the web shell.
+  let buf = crate::buffer::create (crate::string::length s) ;
+  let hex c =
+    match c /*RT-TODO with*/
+    '0' .. '9' => crate::char::code c - crate::char::code '0'
+    'a' .. 'f' => crate::char::code c - crate::char::code 'a' + 10
+    'A' .. 'F' => crate::char::code c - crate::char::code 'A' + 10
+    _: > -1
+  ;
+  let /*RT-TODO rec*/ go i =
+    if i < crate::string::length s { /*RT-TODO if-then*/
+      if s.[i] = '%' && i + 2 < crate::string::length s { /*RT-TODO if-then*/
+        let hi = hex s.[i + 1] and lo = hex s.[i + 2] ;
+        if hi >= 0 && lo >= 0 && (hi * 16) + lo != 0x2f
+           && (hi * 16) + lo != 0x5c && (hi * 16) + lo != 0x3f
+           && (hi * 16) + lo != 0x23 && (hi * 16) + lo != 0x25 { /*RT-TODO if-then*/ {
+          crate::buffer::add_char buf (crate::char::chr ((hi * 16) + lo));
+          go (i + 3)
+        }
+        } else { /*RT-TODO else*/ if hi >= 0 && lo >= 0 { /*RT-TODO if-then*/ {
+          crate::buffer::add_substring buf s i 3;
+          go (i + 3)
+        }
+        } else { /*RT-TODO else*/ {
+          crate::buffer::add_char buf s.[i];
+          go (i + 1)
+        }
+      } else { /*RT-TODO else*/ {
+        crate::buffer::add_char buf s.[i];
+        go (i + 1)
+      }
+  ;
+  go 0;
+  let decoded = crate::buffer::contents buf ;
+  if
+    crate::string::length s > 1 && s.[0] = '/' && s.[1] != '/'
+    && (let first_raw =
+          match crate::string::index_from_opt s 1 '/' /*RT-TODO with*/
+          Some i => crate::string::sub s 1 (i - 1)
+          None => crate::string::sub s 1 (crate::string::length s - 1)
+        ;
+        let first_decoded =
+          match crate::string::index_from_opt decoded 1 '/' /*RT-TODO with*/
+          Some i => crate::string::sub decoded 1 (i - 1)
+          None => crate::string::sub decoded 1 (crate::string::length decoded - 1)
+        ;
+        (first_decoded = "api" || first_decoded = "auth")
+        && first_raw != first_decoded)
+  { /*RT-TODO if-then*/ s
+  } else { /*RT-TODO else*/ decoded
+
+// Router strict-decodes every path segment
+// (decodeURIComponent): an undecodable segment (%zz, %c3%28,
+// a%2) never reaches a handler or the location middleware and
+// is a bare 404, even when location[directory] is itself
+// missing/file/NUL (par173 dual-serve).
+}
+
+
+pub fn bad_path_segment(request: request) {
+  let path =
+    crate::option::value (header request "x-raw-path") /*RT-TODO label*/ default: request.path
+  ;
+  crate::string::split_on_char '/' path
+  |> crate::list::exists (|segment|
+         segment != ""
+         &&
+         let hex c =
+           match c /*RT-TODO with*/
+           '0' .. '9' => crate::char::code c - crate::char::code '0'
+           'a' .. 'f' => crate::char::code c - crate::char::code 'a' + 10
+           'A' .. 'F' => crate::char::code c - crate::char::code 'A' + 10
+           _: > -1
+         ;
+         let buf = crate::buffer::create (crate::string::length segment) ;
+         let /*RT-TODO rec*/ go i =
+           if i >= crate::string::length segment { /*RT-TODO if-then*/
+             crate::string::is_valid_utf_8 (crate::buffer::contents buf)
+           } else { /*RT-TODO else*/ if segment.[i] = '%' { /*RT-TODO if-then*/
+             if i + 2 >= crate::string::length segment { /*RT-TODO if-then*/ false
+             } else { /*RT-TODO else*/
+               let hi = hex segment.[i + 1] and lo = hex segment.[i + 2] ;
+               if hi < 0 || lo < 0 { /*RT-TODO if-then*/ false
+               } else { /*RT-TODO else*/ {
+                 crate::buffer::add_char buf (crate::char::chr ((hi * 16) + lo));
+                 go (i + 3)
+               }
+           } else { /*RT-TODO else*/ {
+             crate::buffer::add_char buf segment.[i];
+             go (i + 1)
+           }
+         ;
+         !(go 0))
+}
+
+
+pub fn trim<T0>(s: T0) {
+  let len = crate::string::length s ;
+  let /*RT-TODO rec*/ start i = if i < len && (s.[i] = ' ' || s.[i] = '\t') { /*RT-TODO if-then*/ start (i + 1) } else { /*RT-TODO else*/ i ;
+  let /*RT-TODO rec*/ stop i =
+    if i > 0 && (s.[i - 1] = ' ' || s.[i - 1] = '\t' || s.[i - 1] = '\r')
+    { /*RT-TODO if-then*/ stop (i - 1)
+    } else { /*RT-TODO else*/ i
+  ;
+  let a = start 0 and b = stop len ;
+  if b <= a { /*RT-TODO if-then*/ "" } else { /*RT-TODO else*/ crate::string::sub s a (b - a)
+
+// Node llhttp request parsing: version must be HTTP/1.0 or 1.1,
+// HTTP/1.1 requires Host, header lines need a colon and a token
+// name, duplicate Content-Length must agree, duplicate headers
+// merge with ", " (cookie with "; "), chunked bodies dechunk,
+// Content-Length bodies truncate exactly. The version rides in
+// a pseudo header for keep-alive decisions.
+}
+
+
+pub fn decode_chunked<T0>(body: T0) {
+  let n = crate::string::length body ;
+  let buf = crate::buffer::create 256 ;
+  let /*RT-TODO rec*/ line_end i =
+    if i >= n { /*RT-TODO if-then*/ None
+    } else { /*RT-TODO else*/ if body.[i] = '\n' { /*RT-TODO if-then*/ Some i
+    } else { /*RT-TODO else*/ line_end (i + 1)
+  ;
+  let /*RT-TODO rec*/ go pos =
+    match line_end pos /*RT-TODO with*/
+    None => Err "incomplete chunked body"
+    Some eol =>
+        let line = trim (crate::string::sub body pos (eol - pos)) ;
+        let size_text =
+          match crate::string::index_opt line ';' /*RT-TODO with*/
+          Some i => trim (crate::string::sub line 0 i)
+          None => line
+        ;
+        (match int_of_string_opt ("0x"  /*RT-TODO concat*/ +  size_text) /*RT-TODO with*/
+         None => Err "invalid chunk size"
+         Some 0 => Ok (crate::buffer::contents buf)
+         Some size =>
+             let start = eol + 1 ;
+             if start + size > n { /*RT-TODO if-then*/ Err "incomplete chunked body"
+             } else { /*RT-TODO else*/ {
+               crate::buffer::add_substring buf body start size;
+               let after = start + size ;
+               let after =
+                 if after + 1 < n && body.[after] = '\r'
+                    && body.[after + 1] = '\n'
+                 { /*RT-TODO if-then*/ after + 2
+                 } else { /*RT-TODO else*/ if after < n && body.[after] = '\n' { /*RT-TODO if-then*/ after + 1
+                 } else { /*RT-TODO else*/ after
+               ;
+               go after
+             })
+  ;
+  go 0
+
+// Request-target forms (par162 dual-serve): origin-form must
+// start with '/', absolute-form (scheme://authority/path) routes
+// on its path; anything else (api/info, *, \api\info) is Node's
+// bare 400.
+}
+
+
+pub fn normalize_target<T0>(target: T0) {
+  let n = crate::string::length target ;
+  if n > 0 && target.[0] = '/' { /*RT-TODO if-then*/ Some target
+  } else { /*RT-TODO else*/
+    let /*RT-TODO rec*/ find_scheme_end i =
+      if i + 2 < n && target.[i] = ':' && target.[i + 1] = '/'
+         && target.[i + 2] = '/'
+      { /*RT-TODO if-then*/ Some i
+      } else { /*RT-TODO else*/ if i < n && target.[i] != '/' && target.[i] != '?'
+              && target.[i] != '#'
+      { /*RT-TODO if-then*/ find_scheme_end (i + 1)
+      } else { /*RT-TODO else*/ None
+    ;
+    match find_scheme_end 0 /*RT-TODO with*/
+    Some i if /*RT-TODO guard*/ i > 0 =>
+        let authority_start = i + 3 ;
+        let /*RT-TODO rec*/ find_path j =
+          if j >= n { /*RT-TODO if-then*/ Some "/"
+          } else { /*RT-TODO else*/ if target.[j] = '/' { /*RT-TODO if-then*/
+            Some (crate::string::sub target j (n - j))
+          } else { /*RT-TODO else*/ if target.[j] = '?' || target.[j] = '#' { /*RT-TODO if-then*/
+            Some ("/"  /*RT-TODO concat*/ +  crate::string::sub target j (n - j))
+          } else { /*RT-TODO else*/ find_path (j + 1)
+        ;
+        if authority_start >= n { /*RT-TODO if-then*/ None } else { /*RT-TODO else*/ find_path authority_start
+    _: > None
+}
+
+
+pub fn parse_request<T0>(raw: T0) {
+  let header_end =
+    let n = crate::string::length raw ;
+    let /*RT-TODO rec*/ find i =
+      if i >= n { /*RT-TODO if-then*/ None
+      } else { /*RT-TODO else*/ if
+        raw.[i] = '\r' && i + 3 < n && raw.[i + 1] = '\n'
+        && raw.[i + 2] = '\r' && raw.[i + 3] = '\n'
+      { /*RT-TODO if-then*/ Some (i, i + 4)
+      } else { /*RT-TODO else*/ if raw.[i] = '\n' && i + 1 < n && raw.[i + 1] = '\n' { /*RT-TODO if-then*/
+        Some (i, i + 2)
+      } else { /*RT-TODO else*/ find (i + 1)
+    ;
+    find 0
+  ;
+  match header_end /*RT-TODO with*/
+  None => Err "incomplete request headers"
+  Some (head_len, body_start) => (
+      let head = crate::string::sub raw 0 head_len ;
+      let raw_body =
+        crate::string::sub raw body_start (crate::string::length raw - body_start)
+      ;
+      let lines =
+        crate::string::split_on_char '\n' head
+        |> crate::list::map (|line|
+               if
+                 crate::string::length line > 0
+                 && line.[crate::string::length line - 1] = '\r'
+               { /*RT-TODO if-then*/ crate::string::sub line 0 (crate::string::length line - 1)
+               } else { /*RT-TODO else*/ line)
+      ;
+      match lines /*RT-TODO with*/
+      Vec::new() => Err "empty request"
+      request_line /*RT-TODO cons*/ :: header_lines => (
+          match crate::string::split_on_char ' ' (trim request_line) /*RT-TODO with*/
+          | [ method_; target; version ]
+            if /*RT-TODO guard*/ (version = "HTTP/1.1" || version = "HTTP/1.0")
+                 // Node's llhttp only knows its method table: an
+// unknown or lowercase method is a bare 400
+// before routing (dual-serve v2.5.1, par164).
+                 && crate::list::mem method_
+                      [
+                        "ACL"; "BIND"; "CHECKOUT"; "CONNECT"; "COPY";
+                        "DELETE"; "GET"; "HEAD"; "LINK"; "LOCK";
+                        "M-SEARCH"; "MERGE"; "MKACTIVITY"; "MKCALENDAR";
+                        "MKCOL"; "MOVE"; "NOTIFY"; "OPTIONS"; "PATCH";
+                        "POST"; "PROPFIND"; "PROPPATCH"; "PURGE"; "PUT";
+                        "QUERY"; "REBIND"; "REPORT"; "SEARCH"; "SOURCE";
+                        "SUBSCRIBE"; "TRACE"; "UNBIND"; "UNLINK"; "UNLOCK";
+                        "UNSUBSCRIBE";
+                      ] -> (
+              let token_char c =
+                match c /*RT-TODO with*/
+                'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' => true
+                | '!' | '#' | '$' | '%' | '&' | '\'' | '*' | '+' | '-'
+                '.' | '^' | '_' | '`' | '|' | '~' => true
+                _: > false
+              ;
+              let /*RT-TODO rec*/ parse_headers acc = match /*RT-TODO function*/
+                Vec::new() => Ok (crate::list::rev acc)
+                "" /*RT-TODO cons*/ :: rest => parse_headers acc rest
+                line /*RT-TODO cons*/ :: rest => (
+                    match crate::string::index_opt line ':' /*RT-TODO with*/
+                    None => Err "malformed header line"
+                    Some i =>
+                        let name =
+                          crate::string::lowercase_ascii
+                            (trim (crate::string::sub line 0 i))
+                        ;
+                        if
+                          name:  ""
+                          || !(crate::string::for_all token_char name)
+                        { /*RT-TODO if-then*/ Err "malformed header name"
+                        } else { /*RT-TODO else*/
+                          let value =
+                            trim
+                              (crate::string::sub line (i + 1)
+                                 (crate::string::length line - i - 1))
+                          ;
+                          // llhttp header values: HTAB, SP, VCHAR
+// and obs-text only; other control bytes
+// are a bare 400 (par165 dual-serve).
+                          if
+                            !(crate::string::for_all
+                                 (|c|
+                                   c:  '\t'
+                                   || (c >= ' ' && c != '\x7f'))
+                                 value)
+                          { /*RT-TODO if-then*/ Err "malformed header value"
+                          } else { /*RT-TODO else*/
+                            parse_headers ((name, value) /*RT-TODO cons*/ :: acc) rest)
+              ;
+              match parse_headers Vec::new() header_lines /*RT-TODO with*/
+              Err _ as error => error
+              Ok parsed =>
+                  let lengths =
+                    crate::list::filter_map
+                      (|name,, value|
+                        if name = "content-length" { /*RT-TODO if-then*/ Some value
+                        } else { /*RT-TODO else*/ None)
+                      parsed
+                  ;
+                  let length_ok =
+                    match lengths /*RT-TODO with*/
+                    Vec::new() => true
+                    first /*RT-TODO cons*/ :: rest =>
+                        crate::list::for_all (|value| value = first) rest
+                        && (match int_of_string_opt (trim first) /*RT-TODO with*/
+                            Some n => n >= 0
+                            None => false)
+                  ;
+                  if !length_ok { /*RT-TODO if-then*/
+                    Err "invalid content-length"
+                  } else { /*RT-TODO else*/ if
+                    version:  "HTTP/1.1"
+                    && !(crate::list::mem_assoc "host" parsed)
+                  { /*RT-TODO if-then*/ Err "missing host header"
+                  } else { /*RT-TODO else*/
+                    let headers =
+                      crate::list::fold_left
+                        (|acc, name,, value|
+                          match crate::list::assoc_opt name acc /*RT-TODO with*/
+                          None => acc /*RT-TODO append*/ + [ (name, value) ]
+                          Some existing =>
+                              // Node drops duplicates of these
+// headers (first wins); the rest join
+// with ", " (cookie "; ") (par165).
+                              if
+                                crate::list::mem name
+                                  [
+                                    "age"; "authorization";
+                                    "content-length"; "content-type";
+                                    "etag"; "expires"; "from"; "host";
+                                    "if-modified-since";
+                                    "if-unmodified-since";
+                                    "last-modified"; "location";
+                                    "max-forwards";
+                                    "proxy-authorization"; "referer";
+                                    "retry-after"; "server";
+                                    "user-agent";
+                                  ]
+                              { /*RT-TODO if-then*/ acc
+                              } else { /*RT-TODO else*/
+                              let separator =
+                                if name = "cookie" { /*RT-TODO if-then*/ "; " } else { /*RT-TODO else*/ ", "
+                              ;
+                              crate::list::map
+                                (|n,, v|
+                                  if n = name { /*RT-TODO if-then*/
+                                    (n, existing  /*RT-TODO concat*/ +  separator  /*RT-TODO concat*/ +  value)
+                                  } else { /*RT-TODO else*/ (n, v))
+                                acc)
+                        Vec::new()
+                        (crate::list::filter
+                           (|name,, _|
+                             name != "x-ococ-remote-loopback")
+                           parsed)
+                    ;
+                    let chunked =
+                      match crate::list::assoc_opt "transfer-encoding" headers /*RT-TODO with*/
+                      Some value =>
+                          crate::string::lowercase_ascii value = "chunked"
+                          || crate::string::lowercase_ascii
+                               (trim
+                                  (match
+                                     crate::string::rindex_opt value ','
+                                   /*RT-TODO with*/
+                                   Some i =>
+                                       crate::string::sub value (i + 1)
+                                         (crate::string::length value - i - 1)
+                                   None => value))
+                             = "chunked"
+                      None => false
+                    ;
+                    let body_result =
+                      // Expect: 100-continue on a route that does
+// not read the body: read_request returned
+// the head alone (par179).
+                      if crate::list::mem_assoc "x-expect-unread" headers { /*RT-TODO if-then*/
+                        Ok ""
+                      } else { /*RT-TODO else*/ if chunked { /*RT-TODO if-then*/ decode_chunked raw_body
+                      } else { /*RT-TODO else*/
+                        match lengths /*RT-TODO with*/
+                        first /*RT-TODO cons*/ :: _ =>
+                            let n =
+                              crate::option::value
+                                (int_of_string_opt (trim first))
+                                /*RT-TODO label*/ default: 0
+                            ;
+                            if crate::string::length raw_body < n { /*RT-TODO if-then*/
+                              Err
+                                "The upload ended before its body was \
+                                 complete"
+                            } else { /*RT-TODO else*/ Ok (crate::string::sub raw_body 0 n)
+                        Vec::new() => Ok raw_body
+                    ;
+                    (match body_result /*RT-TODO with*/
+                     Err _ as error => error
+                     Ok body => (
+                         match
+                           // CONNECT authority-form targets parse;
+// the accept loops close the socket with
+// no response, as Node does with no
+// connect handler (par164).
+                           if
+                             // llhttp rejects control bytes and
+// HTAB in the request target (par165).
+                             !(crate::string::for_all
+                                  (|c| c > ' ' && c != '\x7f')
+                                  target)
+                           { /*RT-TODO if-then*/ None
+                           } else { /*RT-TODO else*/ if method_ = "CONNECT" { /*RT-TODO if-then*/ Some target
+                           } else { /*RT-TODO else*/ normalize_target target
+                         /*RT-TODO with*/
+                         None => Err "invalid request target"
+                         Some target =>
+                         let raw_path, query = split_target target ;
+                         let path = percent_decode_path raw_path ;
+                         Ok
+                           {
+                             method_;
+                             path;
+                             query;
+                             headers: 
+                               // The web fallback classifies on the
+// raw target (web-ui.ts reads
+// request.url / URL pathname, where
+// percent encoding survives); routing
+// keeps the decoded path. The pseudo
+// header is ours: a client-supplied
+// one is dropped.
+                               ("x-http-version", version)
+                               /*RT-TODO cons*/ :: ("x-raw-path", raw_path)
+                               /*RT-TODO cons*/ :: crate::list::filter
+                                    (|name,, _| name != "x-raw-path")
+                                    headers;
+                             body;
+                           })))
+          [ _; _; _ ] => Err "unsupported HTTP version"
+          _: > Err "malformed request line"))
+
+// JS Number(string) lexing (Effect NumberFromString): trims,
+// empty is 0, 0x/0b/0o literals, decimal exponent; underscores
+// and bare words are NaN.
+}
+
+
+pub fn js_number_of_string<T0>(raw: T0) {
+  let text = crate::string::trim raw ;
+  if text = "" { /*RT-TODO if-then*/ Some 0.0
+  } else { /*RT-TODO else*/ if text = "Infinity" || text = "+Infinity" { /*RT-TODO if-then*/ Some infinity
+  } else { /*RT-TODO else*/ if text = "-Infinity" { /*RT-TODO if-then*/ Some neg_infinity
+  } else { /*RT-TODO else*/
+    let lower = crate::string::lowercase_ascii text ;
+    let radix prefix base digits =
+      if
+        crate::string::length lower > 2
+        && crate::string::sub lower 0 2 = prefix
+        && crate::string::for_all
+             (|c| crate::string::contains digits c)
+             (crate::string::sub lower 2 (crate::string::length lower - 2))
+      { /*RT-TODO if-then*/
+        let digits_text =
+          crate::string::sub lower 2 (crate::string::length lower - 2)
+        ;
+        Some
+          (crate::string::fold_left
+             (|acc, c|
+               let digit =
+                 match c /*RT-TODO with*/
+                 '0' .. '9' => crate::char::code c - crate::char::code '0'
+                 'a' .. 'f' => crate::char::code c - crate::char::code 'a' + 10
+                 _: > 0
+               ;
+               (acc * float_of_int base) + float_of_int digit)
+             0.0 digits_text)
+      } else { /*RT-TODO else*/ if crate::string::length lower > 2 && crate::string::sub lower 0 2 = prefix
+      { /*RT-TODO if-then*/ None
+      } else { /*RT-TODO else*/ (let _ = base; None)
+    ;
+    match radix "0x" 16 "0123456789abcdef" /*RT-TODO with*/
+    Some _ as value => value
+    None => (
+        match radix "0b" 2 "01" /*RT-TODO with*/
+        Some _ as value => value
+        None => (
+            match radix "0o" 8 "01234567" /*RT-TODO with*/
+            Some _ as value => value
+            None =>
+                if
+                  crate::string::contains text '_'
+                  || crate::string::contains text 'x'
+                  || crate::string::contains text 'X'
+                { /*RT-TODO if-then*/ None
+                } else { /*RT-TODO else*/
+                  match float_of_string_opt text /*RT-TODO with*/
+                  Some value if /*RT-TODO guard*/ value = value => Some value
+                  _: > None))
+}
+
+
+pub fn json_response<T0, T1>(arg0: T0 /*RT-TODO pattern ?(status = 200)*/, value: T1) {
+  {
+    status;
+    headers:  [ ("content-type", "application/json") ];
+    body:  crate::json::to_string value;
+  }
+}
+
+
+pub fn error_response<T0, T1>(tag: T0, message: T1) {
+  let status = crate::option::value (crate::protocol::error_status tag) /*RT-TODO label*/ default: 500 ;
+  json_response status
+    (crate::json::object [ ("_tag", crate::json::string tag); ("message", crate::json::string message) ])
+
+// middleware/defect-response.ts + schema-error.ts: an unhandled
+// handler defect answers 500 UnknownError {message, ref} where ref
+// is err_<first 8 of a uuid>; the stack trace goes to the server
+// log annotated with ref and route, never to the client. A storage
+// failure (core/database/storage-failure.ts) is the one reason a
+// person can act on, so its message replaces the generic one.
+}
+
+
+pub fn defect_ref() {
+  let bytes = crate::bytes::create 4 ;
+  (/*RT-TODO try*/ crate::bytes::blit (crate::platform::process::random_bytes 4) 0 bytes 0 4
+   /*RT-TODO with*/ _ ->
+     let seed =
+       int_of_float (crate::unix::gettimeofday () * 1_000_000.)  /*RT-TODO concat*/ +  crate::unix::getpid ()
+     ;
+     for i = 0 to 3 { /*RT-TODO do*/
+       crate::bytes::set bytes i (crate::char::chr ((seed >> (i * 8)) & 0xff))
+     });
+  let buf = crate::buffer::create 12 ;
+  crate::buffer::add_string buf "err_";
+  crate::bytes::iter
+    (|c| crate::printf::bprintf buf "{}" (crate::char::code c))
+    bytes;
+  crate::buffer::contents buf
+
+// StorageFailure.messages keyed by SQLite primary result code; the
+// replica's sqlite failures surface as text, so match the engine
+// wording and any embedded result code.
+}
+
+
+pub fn storage_failure_message<T0>(text: T0) {
+  let lower = crate::string::lowercase_ascii text ;
+  let contains needle =
+    let n = crate::string::length needle and m = crate::string::length lower ;
+    let /*RT-TODO rec*/ go i =
+      i + n <= m && (crate::string::sub lower i n = needle || go (i + 1))
+    ;
+    n:  0 || go 0
+  ;
+  if contains "database is locked" || contains "database table is locked"
+     || contains "sqlite_busy" || contains "sqlite_locked"
+  { /*RT-TODO if-then*/ Some "Storage is in use by another process"
+  } else { /*RT-TODO else*/ if contains "readonly" || contains "read-only"
+          || contains "sqlite_readonly"
+  { /*RT-TODO if-then*/ Some "Storage is read-only"
+  } else { /*RT-TODO else*/ if contains "disk i/o" || contains "sqlite_ioerr" { /*RT-TODO if-then*/
+    Some "Storage couldn't be read or written"
+  } else { /*RT-TODO else*/ if contains "malformed" || contains "not a database"
+          || contains "sqlite_corrupt" || contains "sqlite_notadb"
+  { /*RT-TODO if-then*/ Some "Storage is damaged"
+  } else { /*RT-TODO else*/ if contains "database or disk is full" || contains "sqlite_full" { /*RT-TODO if-then*/
+    Some "Storage is full"
+  } else { /*RT-TODO else*/ if contains "unable to open database" || contains "sqlite_cantopen"
+  { /*RT-TODO if-then*/ Some "Storage couldn't be opened"
+  } else { /*RT-TODO else*/ None
+
+// Log sink for defect stack traces; serve wiring may redirect it.
+// Default mirrors Effect.logError("request failed", cause) with
+// ref/route annotations: one line per defect on stderr.
+}
+
+
+pub fn defect_log<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (string -> unit)*/, ref: T2) {
+  (|line| output_string stderr (line  /*RT-TODO concat*/ +  "\n"); flush stderr)
+}
+
+
+pub fn defect_response<T0, T1>(request: T0, exn: T1) {
+  let ref_ = defect_ref () ;
+  let stack = crate::printexc::get_backtrace () ;
+  let cause = crate::printexc::to_string exn ;
+  crate::debug_log::logf "defect ref={} route={} {} cause={} stack={}" ref_
+    request.method_ request.path cause stack;
+  defect_log
+    (crate::printf::sprintf "request failed ref={} route={} {} cause={}{}" ref_
+       request.method_ request.path cause
+       (if stack = "" { /*RT-TODO if-then*/ "" } else { /*RT-TODO else*/ "\n"  /*RT-TODO concat*/ +  stack));
+  let message =
+    crate::option::value (storage_failure_message cause)
+      /*RT-TODO label*/ default: "Server failed to handle the request. Check server logs for details."
+  ;
+  json_response /*RT-TODO label*/ status: 500
+    (crate::json::object
+       [
+         ("_tag", crate::json::string "UnknownError");
+         ("message", crate::json::string message);
+         ("ref", crate::json::string ref_);
+       ])
+
+// schema-error.ts response-encoding failure shape.
+}
+
+
+pub fn encode_failure_response<T0, T1, T2, T3>(kind: T0, endpoint: T1, route: T2, reason: T3) {
+  let ref_ = defect_ref () ;
+  let reason =
+    if crate::string::length reason <= 1024 { /*RT-TODO if-then*/ reason
+    } else { /*RT-TODO else*/
+      crate::string::sub reason 0 1024
+       /*RT-TODO concat*/ +  crate::printf::sprintf "... ({} more chars)" (crate::string::length reason - 1024)
+  ;
+  defect_log
+    (crate::printf::sprintf
+       "failed to encode response ref={} kind={} endpoint={} route={} reason={}"
+       ref_ kind endpoint route reason);
+  json_response /*RT-TODO label*/ status: 500
+    (crate::json::object
+       [
+         ("_tag", crate::json::string "UnknownError");
+         ( "message",
+           crate::json::string
+             "Server failed to encode its response. Check server logs for details." );
+         ("ref", crate::json::string ref_);
+       ])
+}
+
+
+pub fn base64_decode<T0>(s: T0) {
+  let table =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  ;
+  let value c =
+    match crate::string::index_opt table c /*RT-TODO with*/ Some i -> i | None -> -1
+  ;
+  let clean =
+    crate::string::to_seq s
+    |> crate::seq::filter (|c| c != '=' && c != '\n' && c != '\r' && c != ' ')
+    |> crate::string::of_seq
+  ;
+  let buf = crate::buffer::create (crate::string::length clean * 3 / 4 + 3) ;
+  let /*RT-TODO rec*/ go i acc bits =
+    if i >= crate::string::length clean { /*RT-TODO if-then*/ Some (crate::buffer::contents buf)
+    } else { /*RT-TODO else*/
+      let v = value clean.[i] ;
+      if v < 0 { /*RT-TODO if-then*/ None
+      } else { /*RT-TODO else*/ {
+        let acc = (acc << 6) | v and bits = bits + 6 ;
+        if bits >= 8 { /*RT-TODO if-then*/ {
+          let bits = bits - 8 ;
+          crate::buffer::add_char buf (crate::char::chr ((acc >> bits) & 0xff));
+          go (i + 1) (acc & ((1 << bits) - 1)) bits
+        }
+        } else { /*RT-TODO else*/ go (i + 1) acc bits
+      }
+  ;
+  go 0 0 0
+}
+
+
+pub fn server_port<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, int: T1, option: T2, ref: T3) {
+ None
+}
+
+
+pub fn set_server_port<T0>(port: T0) {
+ server_port = Some port
+}
+
+
+pub fn credential_of_request<T0>(request: T0) {
+  let decode encoded =
+    match base64_decode encoded /*RT-TODO with*/
+    Some decoded => (
+        match crate::string::index_opt decoded ':' /*RT-TODO with*/
+        Some i =>
+            ( crate::string::sub decoded 0 i,
+              crate::string::sub decoded (i + 1) (crate::string::length decoded - i - 1) )
+        None => ("", ""))
+    None => ("", "")
+  ;
+  match query_param request "auth_token" /*RT-TODO with*/
+  Some token if /*RT-TODO guard*/ token != "" => decode token
+  _: > (
+      match header request "authorization" /*RT-TODO with*/
+      Some value =>
+          let len = crate::string::length value ;
+          if
+            len > 6
+            && crate::string::lowercase_ascii (crate::string::sub value 0 5) = "basic"
+            && (value.[5] = ' ' || value.[5] = '\t')
+          { /*RT-TODO if-then*/ decode (trim (crate::string::sub value 6 (len - 6)))
+          } else { /*RT-TODO else*/ ("", "")
+      None => ("", ""))
+}
+
+
+pub fn unauthorized<T0>(request: T0) {
+  let challenge =
+    match header request "sec-fetch-mode" /*RT-TODO with*/
+    None | Some "navigate" => true
+    Some _ => false
+  ;
+  let base = error_response "UnauthorizedError" "Authentication required" ;
+  if challenge { /*RT-TODO if-then*/
+    {
+      base /*RT-TODO with*/
+      headers: 
+        ("www-authenticate", "Basic realm=\"Secure Area\"") /*RT-TODO cons*/ :: base.headers;
+    }
+  } else { /*RT-TODO else*/ base
+}
+
+
+pub fn cookie_authorized<T0, T1>(request: T0, expected: T1) {
+  let port =
+    match server_port /*RT-TODO with*/
+    Some port => Some port
+    None => (
+        match header request "host" /*RT-TODO with*/
+        Some host => (
+            match crate::string::rindex_opt host ':' /*RT-TODO with*/
+            Some i =>
+                int_of_string_opt
+                  (crate::string::sub host (i + 1) (crate::string::length host - i - 1))
+            None => None)
+        None => None)
+  ;
+  match (port, header request "cookie") /*RT-TODO with*/
+  Some port, Some cookie =>
+      let name = "opencode_session_"  /*RT-TODO concat*/ +  string_of_int port ;
+      crate::string::split_on_char ';' cookie
+      |> crate::list::exists (|part|
+             match crate::string::index_opt (trim part) '=' /*RT-TODO with*/
+             Some i =>
+                 let part = trim part ;
+                 crate::string::sub part 0 i = name
+                 && crate::server_auth::verify_session
+                      (crate::string::sub part (i + 1)
+                         (crate::string::length part - i - 1))
+                      { crate::server_auth::password = Some expected;
+                        username:  "opencode" }
+             None => false)
+  _: > false
+
+// Peer loopback marker: handle_client injects this header
+// from getpeername; parse_request strips any client-sent
+// copy, so it cannot be spoofed over the wire. Gates the
+// cxu-web no-password local entry.
+}
+
+
+pub fn remote_loopback(request: request) {
+  crate::list::assoc_opt "x-ococ-remote-loopback" request.headers
+  = Some "1"
+}
+
+
+pub fn authorized<T0, T1>(password: T0, request: T1) {
+  match password /*RT-TODO with*/
+  None | Some "" => true
+  Some expected =>
+      let username, password = credential_of_request request ;
+      crate::server_auth::authorized username password
+        { crate::server_auth::password = Some expected; username:  "opencode" }
+      || cookie_authorized request expected
+}
+
+
+pub fn event_frame<T0>(event: T0) {
+ "data: "  /*RT-TODO concat*/ +  crate::json::to_string event  /*RT-TODO concat*/ +  "\n\n"
+}
+
+
+pub fn heartbeat_frame() {
+ ": heartbeat\n\n"
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn sse_headers() {
+  [
+    ("cache-control", "no-cache, no-transform");
+    ("x-accel-buffering", "no");
+    ("x-content-type-options", "nosniff");
+    ("content-type", "text/event-stream");
+  ]
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn stream_counter() {
+ 0
+
+// event.subscribe types query decode (protocol/groups/event.ts
+// EventSubscribeQuery): types is optional ArrayEnsure(Union
+// [Literals, rpc. template]), so a repeated plain key is the
+// array form and the bracket forms ParsedSearchParams nests
+// decode the same way as the model.list types / session asset
+// type family -- types[]=v and types[0]=v are array elements
+// in request order, types[foo]=v decodes types as an object
+// and fails query decode. Query keys arrive percent-decoded,
+// so encoded brackets land here too. Returns (element values
+// in request order, object-bracket key count, array form
+// present -- repeated plain or any bracket-array key).
+} // RT-TODO: value binding, call-site shape
+

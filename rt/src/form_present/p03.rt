@@ -1,0 +1,75 @@
+pub fn clamp_review_scroll(app_width: _, width: _, height: _, view: _) {
+  if view.review_scroll <= 0 { { view { // RT-TODO: with review_scroll = 0 }
+  } else {
+  let mut box = 
+    min (review_lines app_width view) (review_max_height height)
+  let mut max_scroll = max 0 (review_row_count width view - box);
+  { view { // RT-TODO: with review_scroll = max 0 (min view.review_scroll max_scroll) }
+
+/* form.tsx mouse layer: option onMouseMove/onMouseDown selects,
+   onMouseUp selectOption (the Enter semantics); tab onMouseUp
+   selectTabFromMouse commits a textual/custom edit first and
+   only moves backwards when that commit fails validation. */
+}
+pub fn select_option(view: _, index: _) {
+    { view with selected = index }
+
+}
+pub fn select_tab(view: _, tab: _) {
+  let mut is_textual = 
+    match current_field view {
+    Some field => textual field
+    None => false
+  if (*is_textual) && *view.editing { focus_tab view tab
+  } else {
+    let view = |__arg0, ok| { commit_input view in };
+    if ok || tab < view.tab { focus_tab view tab } else { view
+
+}
+pub fn confirm_option(view: _) {
+    step_view view Enter_key
+
+/* form.rs paste (bracketed paste and prompt.paste alike): a
+   textual field or an open custom edit takes the text into its
+   textarea (newlines kept); otherwise the paste jumps to the
+   custom row, appends to the custom answer and opens the edit.
+   A confirm tab, or a choice field without custom, takes
+   nothing -- a pasted "1" or "j" must never pick/move. */
+}
+pub fn paste_view(view: _, text: _) {
+  /* form.rs on_paste / paste_clipboard: strip ANSI sequences
+     and fold CRLF/CR to LF before the text lands anywhere */
+  let mut text = 
+    let mut text = crate::tui_util::strip_ansi text;
+    let mut buf = buffer::create (String::length text);
+    let go = |i| {  };
+      if i < String::length text {
+        if text[i] = b'\r' { (
+          buffer::add_char buf b'\n';
+          go
+            (if i + 1 < String::length text && text[i + 1] = b'\n'
+             { i + 2
+             } else { i + 1))
+        } else { (
+          buffer::add_char buf text[i];
+          go (i + 1))
+    go 0;
+    buffer::contents buf
+  match current_field view {
+  None => (view, None)
+  Some field => 
+      if textual field { ({ view { // RT-TODO: with text = view.text + text }, None)
+      } else { if view.editing {
+        (update_custom view field (view.text + text), None)
+      } else { if has_custom field {
+        let mut view = 
+          {
+            view { // RT-TODO: with
+            selected = list::length (rows_of view field);
+            editing = true;
+            text = custom_input view field;
+          }
+        (update_custom view field (view.text + text), None)
+      } else { (view, None)
+
+}

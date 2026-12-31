@@ -1,0 +1,147 @@
+// Ported from lib/verbosity.ml (ococ 0.1.249)
+/* plugin/verbosity.ts (opencode.prompt.verbosity): known OpenAI
+   Responses models default textVerbosity to "low" on the session
+   context/compaction/generate/title hooks, unless the request
+   options, the model settings, or the selected variant settings
+   already carry textVerbosity (including an explicit null). */
+
+use crate::json::Json;
+
+pub const direct_packages: [&str; 4] = [
+    "@opencode/ai/providers/openai",
+    "@opencode/ai/providers/openai/responses",
+    "@opencode/ai/providers/azure",
+    "@opencode/ai/providers/azure/responses",
+];
+
+pub const gateway_packages: [&str; 3] = [
+    "@opencode/ai/providers/cloudflare-ai-gateway",
+    "@opencode/ai/providers/vercel-ai-gateway",
+    // Provider.aisdk("@ai-sdk/gateway")
+    "aisdk:@ai-sdk/gateway",
+];
+
+pub fn starts_with(prefix: &str, text: &str) -> bool {
+    text.len() >= prefix.len() && &text.as_bytes()[..prefix.len()] == prefix.as_bytes()
+}
+
+pub fn contains(needle: &str, text: &str) -> bool {
+    let nlen = needle.len();
+    let len = text.len();
+    fn go(needle: &str, text: &str, nlen: usize, len: usize, i: usize) -> bool {
+        i + nlen <= len
+            && (&text.as_bytes()[i..i + nlen] == needle.as_bytes()
+                || go(needle, text, nlen, len, i + 1))
+    }
+    go(needle, text, nlen, len, 0)
+}
+
+/* openAIModelID: only direct Responses packages, Bedrock Mantle
+   openai.* ids, and gateway openai/* ids name an OpenAI model. */
+pub fn openai_model_id(package: &str, model_id: &str) -> Option<String> {
+    let id = model_id.to_ascii_lowercase();
+    if direct_packages.contains(&package) {
+        Some(id)
+    } else if package == "@opencode/ai/providers/amazon-bedrock/mantle/responses"
+        && starts_with("openai.", &id)
+    {
+        Some(id[7..].to_string())
+    } else if gateway_packages.contains(&package) && starts_with("openai/", &id) {
+        Some(id[7..].to_string())
+    } else {
+        None
+    }
+}
+
+pub fn is_digit(c: u8) -> bool {
+    c >= b'0' && c <= b'9'
+}
+
+/* supportsVerbosity: gpt-6 always; -chat/-image never; gpt-5.1-5.6
+   minors and bare/mini/nano gpt-5, at a [/ .] boundary or the
+   start, followed by [.:-] or the end. Newer minors stay unset. */
+pub fn supports_verbosity(id: &str) -> bool {
+    if contains("gpt-6", id) {
+        true
+    } else if contains("-chat", id) || contains("-image", id) {
+        false
+    } else {
+        let len = id.len();
+        let bytes = id.as_bytes();
+        let boundary_before = |i: usize| i == 0 || bytes[i - 1] == b'/' || bytes[i - 1] == b'.';
+        let boundary_after = |i: usize| {
+            i >= len || bytes[i] == b'.' || bytes[i] == b':' || bytes[i] == b'-'
+        };
+        fn scan(
+            id: &str,
+            len: usize,
+            boundary_before: &dyn Fn(usize) -> bool,
+            boundary_after: &dyn Fn(usize) -> bool,
+            i: usize,
+        ) -> bool {
+            if i + 5 > len {
+                false
+            } else if &id.as_bytes()[i..i + 5] == b"gpt-5" && boundary_before(i) {
+                let rest = i + 5;
+                if rest + 2 <= len
+                    && id.as_bytes()[rest] == b'.'
+                    && id.as_bytes()[rest + 1] >= b'1'
+                    && id.as_bytes()[rest + 1] <= b'6'
+                    && boundary_after(rest + 2)
+                {
+                    true
+                } else if boundary_after(rest) && rest >= len {
+                    true
+                } else if rest + 5 <= len
+                    && (&id.as_bytes()[rest..rest + 5] == b"-mini"
+                        || &id.as_bytes()[rest..rest + 5] == b"-nano")
+                    && boundary_after(rest + 5)
+                {
+                    true
+                } else {
+                    scan(id, len, boundary_before, boundary_after, i + 1)
+                }
+            } else {
+                scan(id, len, boundary_before, boundary_after, i + 1)
+            }
+        }
+        scan(id, len, &boundary_before, &boundary_after, 0)
+    }
+}
+
+pub fn has_text_verbosity(json: &Option<Json>) -> bool {
+    match json {
+        None => false,
+        Some(json) => crate::json::find("textVerbosity", json).is_some(),
+    }
+}
+
+/* The hook decision: [Some "low"] when the default applies.
+   [options] is the request options (event.options), [settings] the
+   merged model settings, [variant_settings] the selected variant's. */
+pub fn default(
+    package: &str,
+    model_id: &str,
+    options: &Option<Json>,
+    settings: &Option<Json>,
+    variant_settings: &Option<Json>,
+) -> Option<String> {
+    if has_text_verbosity(options) {
+        None
+    } else {
+        match openai_model_id(package, model_id) {
+            None => None,
+            Some(id) => {
+                if !supports_verbosity(&id) {
+                    None
+                } else if has_text_verbosity(settings) {
+                    None
+                } else if has_text_verbosity(variant_settings) {
+                    None
+                } else {
+                    Some("low".to_string())
+                }
+            }
+        }
+    }
+}

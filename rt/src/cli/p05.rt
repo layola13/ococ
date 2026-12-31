@@ -1,0 +1,890 @@
+// Ported from lib/cli.ml (ococ 0.1.249), part 05.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+/* Copilot discovery snapshot for Auto routing (github-copilot.ts
+   discovered.current): root/token/remotes/tiers from the last
+   successful /models + /meta pass. */
+/* Claude Agent login status (claude/status.ts), refreshed by
+   the catalog discovery pass; integration.ts maps it to the
+   connection needs_auth problem. */
+pub fn claude_agent_status(laude_agent: RtAny, status: RtAny, ref: RtAny) -> RtAny {
+      ref Claude_agent.Checking
+}
+
+// RT-TODO: compile-loop fix: function pattern match, match arms/application
+pub fn claude_agent_connection_status(id: RtAny, connections: RtAny) -> RtAny {
+      if id != crate::claude_agent::provider_id then connections
+      else
+        match crate::claude_agent::status_problem *claude_agent_status with
+        | None -> connections
+        | Some (message, url) ->
+            rt_list_map
+              (function
+                | Auth_models.Credential_connection connection ->
+                    Auth_models.Credential_connection
+                      {
+                        connection with
+                        status = Some { crate::auth_models::message; url };
+                      }
+                | other -> other)
+              connections
+}
+
+pub fn copilot_discovered(arg0: RtAny /* pattern: string * string * Subscription_models.Copilot.remote list
+   */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, function pattern match, labelled arguments, list append, match arms/application, nested module/functor
+pub fn load_context(arg0: RtAny /* pattern: defer_plugins = false */, arg1: RtAny /* pattern: defer_catalog = false */, arg2: RtAny /* pattern: tolerate_config_defect = false */, _unit: ()) -> RtAny {
+      let paths = crate::platform::paths::current () ;
+      let start = rt_sys_getcwd () ;
+      let config, config_entries =
+        try
+          let sources = discover_sources paths start ;
+          let loaded = crate::config_load::load content: (rt_sys_getenv_opt "OPENCODE_CONFIG_CONTENT") ~paths ~sources ~start () ;
+          (loaded.crate::config_load::config, loaded.crate::config_load::entries)
+        with
+        | Sys_error message when tolerate_config_defect ->
+            serve_config_defect = Some message;
+            (crate::config::empty, [])
+        | Sys_error _ as exn -> raise exn
+        | _ -> (crate::config::empty, [])
+      ;
+      /* The context under construction, for catalog closures that
+         run after it exists (deferred catalog load, background
+         catalog refresh, discovery overlay): they must read the
+         live config/entries, not the startup snapshot, or a config
+         hot reload (cxu sync) is overwritten by the stale overlay
+         the next time one of them lands. */
+      let ctx_ref = ref None ;
+      let live_config () =
+        match *ctx_ref with Some ctx -> ctx.config | None -> config
+      ;
+      let live_entries () =
+        match *ctx_ref with
+        | Some ctx -> ctx.config_entries
+        | None -> config_entries
+      ;
+      /* Store_wiring owns the sqlite load/persist path (migration
+         checks, session/credential caches). A database that cannot be
+         opened (sqlite3 child failed, migrations pending, corrupt
+         file) is a hard error: silently falling back to empty
+         in-memory stores would lose every session/credential write
+         while reporting success. */
+      let wired =
+        match
+          crate::store_wiring::open_default
+            location: (crate::store_wiring::default_location ~version start)
+            ()
+        with
+        | Ok wired -> Some wired
+        | Error error ->
+            raise
+              (handler_die
+                 (format! "cannot open database %s: %s" paths.db
+                    (crate::store_wiring::error_to_string error))
+                 [])
+      ;
+      let store, credentials =
+        match wired with
+        | Some wired -> (crate::store_wiring::sessions wired, crate::store_wiring::credentials wired)
+        | None -> (crate::session_store::create_store (), crate::credential::create_store ())
+      ;
+      /* experimental.media_blob: session writes externalize inline
+         media to <data>/blobs (session/blob.ts). */
+      (match wired with
+       | Some wired ->
+           let enabled =
+             crate::server_seed::resolve_flags channel: app_channel config_entries
+             |> rt_list_assoc_opt "media_blob"
+             |> rt_option_map (fun (state : crate::server_seed::flag_state) -> state.enabled)
+             |> rt_option_value default: false
+           ;
+           crate::store_wiring::set_media_blob wired ~enabled
+             blob_dir: (Some (rt_filename_concat paths.data "blobs"))
+       | None -> ());
+      let deep = crate::session_deep::make_state () ;
+      (match wired with
+       | Some wired -> crate::session_deep::attach_db deep (crate::store_wiring::db wired)
+       | None -> ());
+      /* Built-in config observers registered over the loaded entries
+         (config/plugin/observers.ts); the snapshot service joins
+         revert stage/clear. */
+      let config_wire =
+        crate::config_wire::create ~paths directory: start
+          project_id: (crate::project_id::resolve start) entries: config_entries
+      ;
+      crate::session_deep::attach_snapshot deep config_wire.crate::config_wire::snapshot;
+      let connected_ids_of () =
+        /* Integration connections (core/integration.ts resolveConnections):
+           stored credentials plus env connections from provider plugin
+           descriptors (e.g. COPILOT_GITHUB_TOKEN, GITLAB_TOKEN), which
+           catalog environment lists do not always carry. Without the env
+           half, /model stayed free-only for env-connected providers. */
+        let stored =
+          rt_list_map
+            (fun (entry : crate::credential::entry) -> entry.integration_id)
+            (crate::credential::all credentials)
+        ;
+        let from_env =
+          crate::provider_plugins::all
+          |> rt_list_filter (fun (plugin : crate::provider_plugins::plugin) ->
+                 plugin.methods
+                 |> rt_list_exists (fun (method_ : crate::provider_plugins::auth_method) ->
+                        method_.kind = Provider_plugins.Env
+                        && crate::provider_env::lookup getenv: rt_sys_getenv_opt
+                             method_.env_names
+                           != None))
+          |> rt_list_map (fun (plugin : crate::provider_plugins::plugin) ->
+                 plugin.integration_id)
+        ;
+        rt_list_sort_uniq rt_string_compare (stored @ from_env)
+      ;
+      /* Model discovery wiring (plugin/provider/local.ts +
+         discovery.ts): the pure decoders in Provider_plugins were never
+         called, so ollama/lmstudio/vllm and gateway-discovery providers
+         never contributed models to /model. Runs inside compute_catalog
+         (deferred off the first frame in the TUI); localhost refusals
+         fail fast, each request is deadline-bounded. */
+      let discovery_http ~method_ ~url ~headers ~body =
+        let curl_argv _config =
+          [ "curl"; "-fsSL"; "--max-time"; "15"; "-X"; method_ ]
+          @ rt_list_concat_map
+              (fun (name, value) -> [ "-H"; name + ": " + value ])
+              headers
+          @ (match body with
+             | Some text -> [ "--data-binary"; text ]
+             | None -> [])
+          @ [ url ]
+        ;
+        match
+          crate::http_engine::request ~method_ ~url ~headers ~body redirects: 5
+            ~curl_argv
+            deadline: (rt_unix_gettimeofday () + 15.0)
+            ()
+        with
+        | Error _ -> None
+        | Ok collected -> (
+            let text =
+              match collected.engine with
+              | Sqrequest.Curl -> collected.raw
+              | Sqrequest.Sqrequest _ -> (
+                  match crate::http_engine::split_head collected.raw with
+                  | Some (code, _headers, body) when code >= 200 && code < 300 ->
+                      body
+                  | _ -> "")
+            ;
+            match collected.status with
+            | Unix.WEXITED 0 -> (
+                match crate::json::parse text with Ok json -> Some json | Error _ -> None)
+            | _ -> None)
+      ;
+      let discovery_api_key provider_id snapshot =
+        let stored =
+          crate::credential::all credentials
+          |> rt_list_find_map (fun (entry : crate::credential::entry) ->
+                 if entry.integration_id = provider_id then
+                   match entry.value with
+                   | Credential.Key { key; _ } when key != "" -> Some key
+                   | Credential.OAuth { access; _ } when access != "" ->
+                       Some access
+                   | _ -> None
+                 else None)
+        ;
+        match stored with
+        | Some _ as found -> found
+        | None -> (
+            match crate::models_catalog::configured_api_key snapshot.crate::models_catalog::provider with
+            | Some _ as found -> found
+            | None ->
+                rt_option_map snd
+                  (crate::provider_env::lookup getenv: rt_sys_getenv_opt
+                     (crate::provider_env::credential_env_names provider_id
+                        snapshot.environment)))
+      ;
+      let discovery_model provider_id (item : crate::provider_plugins::local_model) =
+        let base = crate::models_catalog::empty_model provider_id item.id ;
+        {
+          base with
+          crate::models_catalog::name = item.name;
+          family = item.family;
+          type_ = (if item.decision then "decision" else "chat");
+          package =
+            Some
+              (if item.decision then crate::provider_plugins::local::decision_package
+               else crate::provider_plugins::local::package);
+          capabilities =
+            {
+              base.capabilities with
+              tools = item.tools;
+              input = "text" :: (if item.vision then [ "image" ] else []);
+              output = (if item.decision then [ "decision" ] else [ "text" ]);
+            };
+          limit_context =
+            (match item.context with
+             | Some context when context > 0 -> context
+             | _ -> base.limit_context);
+        }
+      ;
+      let discovery_state = discovery_state_of (paths.home + "\000" + start) ;
+      let discover_local catalog =
+        let locals =
+          [
+            ("ollama", "Ollama", crate::provider_plugins::ollama::origin,
+             crate::provider_plugins::ollama::strip_suffixes);
+            ("lmstudio", "LM Studio", crate::provider_plugins::lmstudio::origin,
+             crate::provider_plugins::lmstudio::strip_suffixes);
+            ("vllm", "vLLM", crate::provider_plugins::vllm::origin, [ "/v1" ]);
+          ]
+        ;
+        rt_list_fold_left
+          (fun (catalog, failed) (provider_id, name, origin, suffixes) ->
+            /* Local plugins register their provider even when the
+               catalog has no entry for it (ollama/lmstudio/vllm are
+               absent from the models.dev chat catalog). */
+            let snapshot =
+              match
+                rt_list_find_opt
+                  (fun (snap : crate::models_catalog::snapshot) ->
+                    snap.provider.id = provider_id)
+                  catalog
+              with
+              | Some snapshot -> snapshot
+              | None ->
+                  {
+                    crate::models_catalog::provider =
+                      { (crate::models_catalog::empty_provider provider_id) with name };
+                    models = [];
+                    environment = [];
+                  }
+            ;
+                if snapshot.provider.activation = Models_catalog.Disabled then
+                  (catalog, failed)
+                else
+                  let configured_base =
+                    rt_option_bind snapshot.provider.settings
+                      (crate::models_catalog::field_string "baseURL")
+                  ;
+                  let base_url =
+                    crate::provider_plugins::strip_trailing_slashes
+                      (rt_option_value configured_base default: (origin + "/v1"))
+                  ;
+                  let root =
+                    crate::provider_plugins::local::root_of ~suffixes base_url
+                  ;
+                  let api_key = discovery_api_key provider_id snapshot ;
+                  let headers =
+                    ("accept", "application/json")
+                    :: (match api_key with
+                        | Some key -> [ ("authorization", "Bearer " + key) ]
+                        | None -> [])
+                  ;
+                  let get path =
+                    discovery_http method_: "GET" url: (root + path) ~headers
+                      body: None
+                  ;
+                  /* None is a failed poll (previous overlay kept);
+                     Some [] is a successful empty list (overlay
+                     cleared), as in local.ts. */
+                  let models =
+                    match provider_id with
+                    | "ollama" -> (
+                        match get "/api/tags" with
+                        | None -> None
+                        | Some tags ->
+                            Some
+                              (
+                            crate::provider_plugins::ollama::decode ~tags
+                              show: (fun model ->
+                                discovery_http method_: "POST"
+                                  url: (root + "/api/show")
+                                  headers: 
+                                    (("content-type", "application/json")
+                                    :: headers)
+                                  body: 
+                                    (Some
+                                       (crate::json::to_string
+                                          (Json.Object
+                                             [ ("model", Json.String model) ]))))))
+                    | "lmstudio" -> (
+                        match get "/api/v1/models" with
+                        | None -> None
+                        | Some json ->
+                            Some (crate::provider_plugins::lmstudio::decode json))
+                    | _ -> (
+                        match get "/v1/models" with
+                        | None -> None
+                        | Some json -> Some (crate::provider_plugins::vllm::decode json))
+                  ;
+                  match models with
+                  | None -> (catalog, provider_id :: failed)
+                  | Some [] -> (catalog, failed)
+                  | Some models ->
+                    let settings =
+                      Json.Object
+                        ([ ("baseURL", Json.String base_url);
+                           ("provider", Json.String provider_id) ]
+                        @ (match api_key with
+                           | Some key -> [ ("apiKey", Json.String key) ]
+                           | None -> []))
+                    ;
+                    let updated =
+                      {
+                        snapshot with
+                        crate::models_catalog::provider =
+                          {
+                            snapshot.provider with
+                            name;
+                            activation = Models_catalog.Enabled;
+                            package = crate::provider_plugins::local::package;
+                            settings = Some settings;
+                          };
+                        models = rt_list_map (discovery_model provider_id) models;
+                      }
+                    ;
+                    ( (if
+                         rt_list_exists
+                           (fun (snap : crate::models_catalog::snapshot) ->
+                             snap.provider.id = provider_id)
+                           catalog
+                       then
+                         rt_list_map
+                           (fun (snap : crate::models_catalog::snapshot) ->
+                             if snap.provider.id = provider_id then updated
+                             else snap)
+                           catalog
+                       else catalog @ [ updated ]),
+                      failed ))
+          (catalog, []) locals
+      ;
+      let discover_gateway catalog =
+        let enabled =
+          crate::server_seed::resolve_flags channel: app_channel config_entries
+          |> rt_list_assoc_opt "gateway_discovery"
+          |> rt_option_map (fun (state : crate::server_seed::flag_state) -> state.enabled)
+          |> rt_option_value default: false
+        ;
+        if not enabled then (catalog, [])
+        else
+          let configured = rt_option_value config.providers default: [] ;
+          rt_list_fold_left
+            (fun (catalog, failed) (provider_id, (item : crate::config::provider)) ->
+              match item.discovery with
+              | None -> (catalog, failed)
+              | Some discovery -> (
+                  let format =
+                    rt_option_bind (crate::json::find "format" discovery) crate::json::as_string
+                  ;
+                  let path =
+                    rt_option_bind (crate::json::find "path" discovery) crate::json::as_string
+                  ;
+                  match
+                    ( format,
+                      rt_list_find_opt
+                        (fun (snap : crate::models_catalog::snapshot) ->
+                          snap.provider.id = provider_id)
+                        catalog )
+                  with
+                  | Some format, Some snapshot
+                    when rt_list_mem format [ "openai"; "openrouter"; "litellm" ] -> (
+                      let base_url =
+                        rt_option_bind snapshot.provider.settings
+                          (crate::models_catalog::field_string "baseURL")
+                      ;
+                      match base_url with
+                      | None -> (catalog, failed)
+                      | Some base_url ->
+                          let base_url =
+                            crate::provider_plugins::strip_trailing_slashes
+                              (rt_string_trim base_url)
+                          ;
+                          /* listURL: path on the base host, else base
+                             path + /models (litellm: /v1/model/info). */
+                          let origin, base_path =
+                            let scheme_end =
+                              match rt_string_index_opt base_url ':' with
+                              | Some i -> i + 3
+                              | None -> 0
+                            ;
+                            match
+                              rt_string_index_from_opt base_url scheme_end '/'
+                            with
+                            | Some i ->
+                                ( rt_string_sub base_url 0 i,
+                                  rt_string_sub base_url i
+                                    (rt_string_length base_url - i) )
+                            | None -> (base_url, "")
+                          ;
+                          let list_path =
+                            match path with
+                            | Some path -> path
+                            | None ->
+                                if format = "litellm" then
+                                  let stripped =
+                                    if
+                                      crate::provider_plugins::ends_with suffix: "/v1"
+                                        base_path
+                                    then
+                                      rt_string_sub base_path 0
+                                        (rt_string_length base_path - 3)
+                                    else base_path
+                                  ;
+                                  stripped + "/v1/model/info"
+                                else base_path + "/models"
+                          ;
+                          let api_key = discovery_api_key provider_id snapshot ;
+                          let headers =
+                            ("accept", "application/json")
+                            :: ("user-agent", user_agent ())
+                            :: (match api_key with
+                                | Some key ->
+                                    [ ("authorization", "Bearer " + key) ]
+                                | None -> [])
+                            @ rt_option_value snapshot.provider.headers default: []
+                          ;
+                          let pages url cursor acc count =
+                            if count >= 50 then Some acc
+                            else
+                              let url =
+                                match cursor with
+                                | None -> url
+                                | Some cursor ->
+                                    url
+                                    + (if rt_string_contains url '?' then "&"
+                                       else "?")
+                                    + (if format = "openrouter" then
+                                         "page_token="
+                                       else "after=")
+                                    + cursor
+                              ;
+                              match
+                                discovery_http method_: "GET" ~url ~headers
+                                  body: None
+                              with
+                              | None -> None
+                              | Some json ->
+                                  let items =
+                                    match crate::json::find "data" json with
+                                    | Some (Json.Array items) -> items
+                                    | _ -> []
+                                  ;
+                                  let ids =
+                                    items
+                                    |> rt_list_filter_map (fun item ->
+                                           let id =
+                                             rt_option_bind (crate::json::find "id" item)
+                                               crate::json::as_string
+                                             |> rt_option_fold
+                                                  none: 
+                                                    (rt_option_bind
+                                                       (crate::json::find "model_name"
+                                                          item)
+                                                       crate::json::as_string)
+                                                  some: (fun id -> Some id)
+                                           ;
+                                           match id with
+                                           | Some id when id != "" -> Some id
+                                           | _ -> None)
+                                    |> rt_list_filter (fun id ->
+                                           not (rt_list_mem id acc))
+                                  ;
+                                  let acc = acc @ ids ;
+                                  let next =
+                                    if format = "litellm" then None
+                                    else
+                                      match
+                                        rt_option_bind
+                                          (crate::json::find
+                                             (if format = "openrouter" then
+                                                "next_page_token"
+                                              else "last_id")
+                                             json)
+                                          crate::json::as_string
+                                      with
+                                      | Some next when next != "" && ids != [] ->
+                                          Some next
+                                      | _ -> None
+                                  ;
+                                  (match next with
+                                   | None -> Some acc
+                                   | Some next -> pages url (Some next) acc (count + 1))
+                          ;
+                          /* None: a page failed, keep the previous
+                             overlay. Some []: the gateway listed no
+                             models, clear it. The list fetch itself
+                             rides the discovery state's SharedCache:
+                             fresh for ten minutes after each response
+                             (discovery.ts), a failed refresh keeps the
+                             last good list, and a changed connection
+                             (credential, key, headers, format, list
+                             URL) refetches at once. */
+                          let credential_id =
+                            crate::credential::all credentials
+                            |> rt_list_find_map (fun (entry : crate::credential::entry) ->
+                                   if entry.integration_id = provider_id then
+                                     match entry.value with
+                                     | Credential.Key { key; _ } when key != "" ->
+                                         Some entry.id
+                                     | Credential.OAuth { access; _ }
+                                       when access != "" ->
+                                         Some entry.id
+                                     | _ -> None
+                                   else None)
+                            |> rt_option_value default: ""
+                          ;
+                          let list_url = origin + list_path ;
+                          let key =
+                            crate::provider_plugins::gateway_plugin::discovery_cache_key
+                              ~provider_id ~credential_id ~api_key ~headers
+                              ~format ~list_url
+                          ;
+                          let fetched =
+                            crate::shared_cache::get discovery_state.gateway_cache ~key
+                              interval_ms: crate::shared_cache::interval_ms
+                              keep: (fun _ -> true)
+                              load: (fun () ->
+                                match pages list_url None [] 0 with
+                                | Some ids -> Shared_cache.Success ids
+                                | None -> Shared_cache.Failure ())
+                              ()
+                          ;
+                          match
+                            (match fetched with
+                             | Shared_cache.Success ids -> Some ids
+                             | Shared_cache.Failure _ | Shared_cache.Die _
+                             | Shared_cache.Interrupt ->
+                                 None)
+                          with
+                          | None -> (catalog, provider_id :: failed)
+                          | Some [] -> (catalog, failed)
+                          | Some ids ->
+                            let known id =
+                              rt_list_find_opt
+                                (fun (model : crate::models_catalog::model_info) ->
+                                  model.id = id)
+                                snapshot.models
+                            ;
+                            let models =
+                              rt_list_map
+                                (fun id ->
+                                  match known id with
+                                  | Some model -> model
+                                  | None ->
+                                      discovery_model provider_id
+                                        {
+                                          crate::provider_plugins::id;
+                                          name = id;
+                                          family = None;
+                                          tools = true;
+                                          vision = false;
+                                          context = None;
+                                          decision = false;
+                                        })
+                                ids
+                            ;
+                            let updated =
+                              {
+                                snapshot with
+                                crate::models_catalog::provider =
+                                  {
+                                    snapshot.provider with
+                                    activation = Models_catalog.Enabled;
+                                  };
+                                models;
+                              }
+                            ;
+                            ( rt_list_map
+                                (fun (snap : crate::models_catalog::snapshot) ->
+                                  if snap.provider.id = provider_id then updated
+                                  else snap)
+                                catalog,
+                              failed ))
+                  | _ -> (catalog, failed)))
+            (catalog, []) configured
+      ;
+      /* Subscription discovery (github-copilot/digitalocean/litellm/
+         google-ai-plan/gitlab/console): live model lists replace or
+         extend the static catalog for connected accounts. */
+      let credential_for integration_id =
+        crate::credential::all credentials
+        |> rt_list_find_opt (fun (e : crate::credential::entry) ->
+               e.integration_id = integration_id)
+      ;
+      let metadata_string metadata name =
+        rt_option_bind metadata (rt_list_assoc_opt name)
+        |> rt_option_fold none: None some: crate::json::as_string
+      ;
+      let replace_snapshot catalog (updated : crate::models_catalog::snapshot) =
+        if
+          rt_list_exists
+            (fun (s : crate::models_catalog::snapshot) -> s.provider.id = updated.provider.id)
+            catalog
+        then
+          rt_list_map
+            (fun (s : crate::models_catalog::snapshot) ->
+              if s.provider.id = updated.provider.id then updated else s)
+            catalog
+        else catalog @ [ updated ]
+      ;
+      let find_snapshot catalog id =
+        rt_list_find_opt
+          (fun (s : crate::models_catalog::snapshot) -> s.provider.id = id)
+          catalog
+      ;
+      let discover_copilot catalog =
+        match find_snapshot catalog "github-copilot" with
+        | None -> (catalog, [])
+        | Some snapshot ->
+            let token, metadata =
+              match credential_for "github-copilot" with
+              | Some { value = Credential.OAuth { refresh; metadata; _ }; _ } ->
+                  (Some refresh, metadata)
+              | Some { value = Credential.Key { key; metadata }; _ } ->
+                  (Some key, metadata)
+              | _ ->
+                  ( rt_sys_getenv_opt "COPILOT_GITHUB_TOKEN",
+                    None )
+            ;
+            (match token with
+             | None | Some "" -> (catalog, [])
+             | Some token ->
+                 let enterprise = metadata_string metadata "enterpriseUrl" ;
+                 let user_url =
+                   (match enterprise with
+                    | Some domain -> "https://api." + domain
+                    | None -> "https://api.github.com")
+                   + "/copilot_internal/user"
+                 ;
+                 let endpoint =
+                   discovery_http method_: "GET" url: user_url
+                     headers: 
+                       [
+                         ("accept", "application/json");
+                         ("authorization", "Bearer " + token);
+                         ("user-agent", user_agent ());
+                         ( "x-github-api-version",
+                           crate::subscription_models::copilot::user_api_version );
+                       ]
+                     body: None
+                   |> (fun result ->
+                        match result with
+                        | Some json -> (
+                            match crate::json::find "endpoints" json with
+                            | Some e ->
+                                rt_option_bind (crate::json::find "api" e) crate::json::as_string
+                            | None -> None)
+                        | None -> None)
+                 ;
+                 let root =
+                   match endpoint with
+                   | Some url when url != "" ->
+                       crate::provider_plugins::strip_trailing_slashes url
+                   | _ -> (
+                       match metadata_string metadata "apiEndpoint" with
+                       | Some url when url != "" -> url
+                       | _ -> (
+                           match enterprise with
+                           | Some domain -> "https://copilot-api." + domain
+                           | None -> "https://api.githubcopilot.com"))
+                 ;
+                 let headers =
+                   rt_option_value snapshot.provider.headers default: []
+                   @ [
+                       ("authorization", "Bearer " + token);
+                       ("user-agent", user_agent ());
+                       ( "x-github-api-version",
+                         crate::subscription_models::copilot::api_version );
+                     ]
+                 ;
+                 let models_json =
+                   discovery_http method_: "GET" url: (root + "/models")
+                     ~headers body: None
+                 ;
+                 let known_tiers =
+                   match
+                     discovery_http method_: "GET" url: (root + "/meta")
+                       ~headers body: None
+                   with
+                   | Some json ->
+                       Some (crate::subscription_models::copilot::decode_tiers json)
+                   | None -> None
+                 ;
+                 let tiers =
+                   rt_option_value known_tiers
+                     default: crate::subscription_models::copilot::standard_tiers
+                 ;
+                 /* A failed list keeps the previous overlay (the
+                    routed catalog below is only the no-previous
+                    fallback, github-copilot.ts transform); a
+                    successful empty list clears it. */
+                 match models_json with
+                 | Some json -> (
+                     let remotes =
+                       crate::subscription_models::copilot::decode_models json
+                     ;
+                     if remotes = [] then (catalog, [])
+                     else {
+                       copilot_discovered =
+                         Some (root, token, remotes, known_tiers);
+                       ( replace_snapshot catalog
+                           {
+                             snapshot with
+                             models =
+                               crate::subscription_models::copilot::derive ~root
+                                 remotes snapshot.models tiers;
+                           },
+                         [] )
+                     })
+                 | None ->
+                     ( replace_snapshot catalog
+                         {
+                           snapshot with
+                           models =
+                             rt_list_map
+                               (crate::subscription_models::copilot::route_catalog
+                                  ~root)
+                               snapshot.models;
+                         },
+                       [ "github-copilot" ] ))
+      ;
+      let discover_digitalocean catalog =
+        match (find_snapshot catalog "digitalocean", credential_for "digitalocean") with
+        | Some snapshot, Some { value = Credential.OAuth { access; expires; method_id = "browser"; _ }; _ }
+          when expires = 0 || float_of_int expires > rt_unix_gettimeofday () * 1000. ->
+            (match
+               discovery_http method_: "GET"
+                 url: "https://api.digitalocean.com/v2/gen-ai/models/routers"
+                 headers: 
+                   [
+                     ("accept", "application/json");
+                     ("authorization", "Bearer " + access);
+                     ("user-agent", user_agent ());
+                   ]
+                 body: None
+             with
+             | None -> (catalog, [ "digitalocean" ])
+             | Some json ->
+                 let routers = crate::subscription_models::digitalocean_models json ;
+                 let existing =
+                   rt_list_filter
+                     (fun (m : crate::models_catalog::model_info) ->
+                       not
+                         (rt_list_exists
+                            (fun (r : crate::models_catalog::model_info) -> r.id = m.id)
+                            routers))
+                     snapshot.models
+                 ;
+                 ( replace_snapshot catalog
+                     { snapshot with models = existing @ routers },
+                   [] ))
+        | _ -> (catalog, [])
+      ;
+      let discover_litellm catalog =
+        match find_snapshot catalog "litellm" with
+        | None -> (catalog, [])
+        | Some snapshot ->
+            let credential = credential_for "litellm" ;
+            let metadata =
+              match credential with
+              | Some { value = Credential.OAuth { metadata; _ }; _ } -> metadata
+              | Some { value = Credential.Key { metadata; _ }; _ } -> metadata
+              | _ -> None
+            ;
+            let configured_base =
+              rt_option_bind snapshot.provider.settings
+                (crate::models_catalog::field_string "baseURL")
+            ;
+            let root =
+              [ configured_base; metadata_string metadata "baseURL";
+                rt_sys_getenv_opt "LITELLM_BASE_URL";
+                rt_sys_getenv_opt "LITELLM_PROXY_URL" ]
+              |> rt_list_find_map (fun v ->
+                     rt_option_bind v (fun url ->
+                         let url =
+                           crate::provider_plugins::strip_trailing_slashes (rt_string_trim url)
+                         ;
+                         if url = "" then None
+                         else if crate::provider_plugins::ends_with suffix: "/v1" url then
+                           Some (rt_string_sub url 0 (rt_string_length url - 3))
+                         else Some url))
+            ;
+            (match root with
+             | None -> (catalog, [])
+             | Some root ->
+                 let api_key =
+                   match credential with
+                   | Some { value = Credential.Key { key; _ }; _ } -> Some key
+                   | Some { value = Credential.OAuth { access; _ }; _ } ->
+                       Some access
+                   | _ ->
+                       rt_option_fold
+                         none: (rt_sys_getenv_opt "LITELLM_PROXY_API_KEY")
+                         some: (fun k -> Some k)
+                         (rt_sys_getenv_opt "LITELLM_API_KEY")
+                 ;
+                 let headers =
+                   ("accept", "application/json")
+                   :: ("user-agent", user_agent ())
+                   :: (match api_key with
+                       | Some key -> [ ("authorization", "Bearer " + key) ]
+                       | None -> [])
+                   @ rt_option_value snapshot.provider.headers default: []
+                 ;
+                 /* None: both endpoints failed, keep the previous
+                    overlay. Some []: the proxy listed nothing,
+                    clear it (litellm.ts transform). */
+                 let discovered =
+                   match
+                     discovery_http method_: "GET" url: (root + "/v1/model/info")
+                       ~headers body: None
+                   with
+                   | Some json ->
+                       let items = crate::subscription_models::litellm::decode_info json ;
+                       if items = [] then
+                         match
+                           discovery_http method_: "GET"
+                             url: (root + "/v1/models") ~headers body: None
+                         with
+                         | Some listed ->
+                             Some
+                               (crate::subscription_models::litellm::decode_listed
+                                  listed)
+                         | None -> Some []
+                       else Some items
+                   | None -> (
+                       match
+                         discovery_http method_: "GET" url: (root + "/v1/models")
+                           ~headers body: None
+                       with
+                       | Some listed ->
+                           Some
+                             (crate::subscription_models::litellm::decode_listed listed)
+                       | None -> None)
+                 ;
+                 match discovered with
+                 | None -> (catalog, [ "litellm" ])
+                 | Some [] -> (catalog, [])
+                 | Some discovered ->
+                   let configured =
+                     rt_option_value config.providers default: []
+                     |> rt_list_assoc_opt "litellm"
+                     |> rt_option_fold none: [] some: (fun (p : crate::config::provider) ->
+                            rt_option_value p.models default: [] |> rt_list_map fst)
+                   ;
+                   ( replace_snapshot catalog
+                       {
+                         snapshot with
+                         provider =
+                           {
+                             snapshot.provider with
+                             name = "LiteLLM";
+                           activation = Models_catalog.Enabled;
+                           package = "@opencode/ai/providers/openai-compatible";
+                           settings =
+                             Some
+                               (crate::subscription_models::merge_settings
+                                  snapshot.provider.settings
+} // RT-TODO: giant decl split, see continuation

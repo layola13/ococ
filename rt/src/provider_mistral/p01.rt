@@ -1,0 +1,932 @@
+// Ported from lib/provider_mistral.ml (ococ 0.1.249)
+// part 01 of provider_mistral
+
+// Mistral Chat protocol adapter, aligned with opencode
+// packages/ai/src/protocols/mistral-chat.ts (adapter id
+// "mistral-chat", DEFAULT_BASE_URL, PATH, request lowering, native
+// thinking replay, stream parser state machine, finish/usage
+// mapping, error events), providers/mistral.ts (provider id
+// "mistral", MISTRAL_API_KEY bearer auth), and
+// protocols/utils/mistral-tool-id.ts (9-char alphanumeric tool id
+// projection). Error classification reuses the provider-error.ts
+// core cases in Provider_openai.classify.
+
+
+pub fn adapter() {
+ "mistral-chat"
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn api_name() {
+ "mistral-chat"
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn provider_id() {
+ "mistral"
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn metadata_key() {
+ "mistral"
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn env_var() {
+ "MISTRAL_API_KEY"
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn default_base_url() {
+ "https://api.mistral.ai/v1"
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn path() {
+ "/chat/completions"
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn native_keys() {
+  [
+    "safePrompt";
+    "documentImageLimit";
+    "documentPageLimit";
+    "parallelToolCalls";
+    "reasoningEffort";
+    "promptMode";
+    "promptCacheKey";
+  ]
+} // RT-TODO: value binding, call-site shape
+
+
+pub type Tool = crate::provider_openai::Tool;
+
+
+pub type ToolCall = crate::provider_openai::ToolCall;
+
+
+pub enum MediaSource {
+    Base64(String),
+    Url(String),
+}
+
+
+pub struct Media {
+    pub media_type: String,
+    pub source: media_source,
+}
+
+
+pub enum UserPart {
+    Text(String),
+    Media(media),
+}
+
+
+pub enum AssistantPart {
+    AText(String),
+    AReasoning({ text : String; native_thinking : crate::message::Option<json> }),
+    ATool_call(tool_call),
+    AMedia(media),
+}
+
+
+pub enum ToolContentItem {
+    CText(String),
+    CFile({ mime : String; uri : String;Option<name : String> }),
+}
+
+
+pub struct ToolResult {
+    pub id: String,
+    pub name: String,
+    pub result: [ `Json of crate::message::Json | `Vec<Content of tool_content_item> ],
+}
+
+
+pub enum Message {
+    System(String),
+    User(Vec<user_part>),
+    Assistant(Vec<assistant_part>),
+    Tool_results(Vec<tool_result>),
+}
+
+
+pub type ToolChoice = crate::provider_openai::ToolChoice;
+
+
+pub struct Options {
+    pub safe_prompt: Option<bool>,
+    pub document_image_limit: Option<f64>,
+    pub document_page_limit: Option<f64>,
+    pub parallel_tool_calls: Option<bool>,
+    pub reasoning_effort: Option<String>,
+    pub prompt_mode_reasoning: bool,
+    pub prompt_cache_key: Option<String>,
+}
+
+
+pub fn default_options() {
+  {
+    safe_prompt:  None;
+    document_image_limit:  None;
+    document_page_limit:  None;
+    parallel_tool_calls:  None;
+    reasoning_effort:  None;
+    prompt_mode_reasoning:  false;
+    prompt_cache_key:  None;
+  }
+} // RT-TODO: value binding, call-site shape
+
+
+pub struct Request {
+    pub provider: String,
+    pub model: String,
+    pub system: Vec<String>,
+    pub messages: Vec<message>,
+    pub tools: Vec<tool>,
+    pub tool_choice: Option<tool_choice>,
+    pub disable_parallel_tool_use: bool,
+    pub affinity: Option<String>,
+    pub cache_none: bool,
+    pub cache_affinity: Option<bool>,
+    pub max_tokens: Option<i64>,
+    pub temperature: Option<f64>,
+    pub top_p: Option<f64>,
+    pub frequency_penalty: Option<f64>,
+    pub presence_penalty: Option<f64>,
+    pub seed: Option<i64>,
+    pub stop: Vec<String> option,
+    pub options: options,
+}
+
+
+pub fn default_request<T0, T1, T2>(provider: T0, model: T1, messages: T2) {
+  {
+    provider;
+    model;
+    system:  Vec::new();
+    messages;
+    tools:  Vec::new();
+    tool_choice:  None;
+    disable_parallel_tool_use:  false;
+    affinity:  None;
+    cache_none:  false;
+    cache_affinity:  None;
+    max_tokens:  None;
+    temperature:  None;
+    top_p:  None;
+    frequency_penalty:  None;
+    presence_penalty:  None;
+    seed:  None;
+    stop:  None;
+    options:  default_options;
+  }
+}
+
+
+pub fn obj() {
+ crate::provider_openai::obj
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn str() {
+ crate::provider_openai::str
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn field() {
+ crate::provider_openai::field
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn string_field() {
+ crate::provider_openai::string_field
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn float_field() {
+ crate::provider_openai::float_field
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn opt_field() {
+ crate::provider_openai::opt_field
+} // RT-TODO: value binding, call-site shape
+
+
+pub type Error = crate::provider_openai::Error;
+
+
+pub fn invalid_request<T0, T1, T2>(message: T0, arg1: T1 /*RT-TODO pattern :*/, error: T2) {
+  { crate::provider_openai::message; problem:  "invalid-request"; status:  None; code:  None; retry_after_ms:  None; body:  None; http:  None; cause:  None }
+
+// --- tool id projection (mistral-tool-id.ts) ---
+}
+
+
+pub fn valid_tool_id<T0>(id: T0) {
+  crate::string::length id = 9
+  &&
+  let /*RT-TODO rec*/ go i =
+    i:  9
+    ||
+    let c = id.[i] ;
+    ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+    && go (i + 1)
+  ;
+  go 0
+}
+
+
+pub fn hash_tool_id<T0>(value: T0) {
+  let hash seed =
+    let result = seed ;
+    crate::string::iter
+      (|c|
+        result: 
+          crate::int32::mul (crate::int32::logxor result (crate::int32::of_int (crate::char::code c)))
+            16777619l)
+      value;
+    // (result >>> 0).toString(36).padStart(7, "0")
+    let n = crate::int64::logand (crate::int64::of_int32 result) 0xffffffffL ;
+    let digits = "0123456789abcdefghijklmnopqrstuvwxyz" ;
+    let /*RT-TODO rec*/ go n acc =
+      if n = 0L { /*RT-TODO if-then*/ acc
+      } else { /*RT-TODO else*/
+        go (crate::int64::div n 36L)
+          (crate::string::make 1 digits.[crate::int64::to_int (crate::int64::rem n 36L)]  /*RT-TODO concat*/ +  acc)
+    ;
+    let s = if n = 0L { /*RT-TODO if-then*/ "0" } else { /*RT-TODO else*/ go n "" ;
+    if crate::string::length s >= 7 { /*RT-TODO if-then*/ s
+    } else { /*RT-TODO else*/ crate::string::make (7 - crate::string::length s) '0'  /*RT-TODO concat*/ +  s
+  ;
+  let joined =
+    hash (crate::int64::to_int32 2166136261L)  /*RT-TODO concat*/ +  hash (crate::int64::to_int32 2246822519L)
+  ;
+  crate::string::sub joined (crate::string::length joined - 9) 9
+
+// Reserve valid IDs before projecting any history, including IDs
+// encountered later, so a hashed projection never collides with a
+// real one.
+}
+
+
+pub fn tool_id_normalizer<T0>(ids: T0) {
+  let used = crate::hashtbl::create 8 ;
+  crate::list::iter (|id| if valid_tool_id id { /*RT-TODO if-then*/ crate::hashtbl::replace used id ()) ids;
+  let normalized = crate::hashtbl::create 8 ;
+  |id|
+    if valid_tool_id id { /*RT-TODO if-then*/ id
+    } else { /*RT-TODO else*/
+      match crate::hashtbl::find_opt normalized id /*RT-TODO with*/
+      Some previous => previous
+      None =>
+          let attempt = 0 ;
+          let candidate = (hash_tool_id id) ;
+          while crate::hashtbl::mem used candidate { /*RT-TODO do*/
+            attempt += 1;
+            candidate:  hash_tool_id (crate::printf::sprintf "{}:{}" id attempt)
+          };
+          crate::hashtbl::replace used candidate ();
+          crate::hashtbl::replace normalized id candidate;
+          candidate
+}
+
+
+pub fn history_tool_ids<T0>(messages: T0) {
+  crate::list::concat_map
+    (match /*RT-TODO function*/
+      Assistant parts =>
+          crate::list::filter_map
+            (match /*RT-TODO function*/ ATool_call call -> Some call.id | _ -> None)
+            parts
+      Tool_results results => crate::list::map (|r| r.id) results
+      System _ | User _ => Vec::new())
+    messages
+
+// --- request lowering ---
+}
+
+
+pub fn starts_with<T0, T1>(prefix: T0, s: T1) {
+  crate::string::length s >= crate::string::length prefix
+  && crate::string::sub s 0 (crate::string::length prefix) = prefix
+}
+
+
+pub fn lower_media(media: media) {
+  let mime = crate::string::lowercase_ascii media.media_type ;
+  if starts_with "audio/" mime { /*RT-TODO if-then*/
+    match media.source /*RT-TODO with*/
+    Base64 data => Ok (obj [ ("type", str "input_audio"); ("input_audio", str data) ])
+    Url _ =>
+        Err
+          (invalid_request
+             "Mistral Chat requires inline media (bytes or base64); url \
+              sources must be materialized first")
+  } else { /*RT-TODO else*/
+    let url =
+      match media.source /*RT-TODO with*/
+      Url url => url
+      Base64 data =>
+          crate::printf::sprintf "data:{};base64,{}" media.media_type data
+    ;
+    if starts_with "image/" mime { /*RT-TODO if-then*/
+      Ok (obj [ ("type", str "image_url"); ("image_url", str url) ])
+    } else { /*RT-TODO else*/ if mime = "application/pdf" { /*RT-TODO if-then*/
+      Ok (obj [ ("type", str "document_url"); ("document_url", str url) ])
+    } else { /*RT-TODO else*/
+      Err
+        (invalid_request
+           (crate::printf::sprintf "Mistral Chat does not support media type {}"
+              media.media_type))
+
+// Tool files carry either a data URL, a URI, or raw base64 in uri;
+// the declared mime wins over any data-URL prefix.
+}
+
+
+pub fn media_of_tool_file<T0, T1>(mime: T0, uri: T1) {
+  if starts_with "data:" uri { /*RT-TODO if-then*/
+    match crate::string::index_opt uri ',' /*RT-TODO with*/
+    Some i =>
+        {
+          media_type:  mime;
+          source:  Base64 (crate::string::sub uri (i + 1) (crate::string::length uri - i - 1));
+        }
+    None => { media_type:  mime; source:  Base64 uri }
+  } else { /*RT-TODO else*/ if starts_with "http://" uri || starts_with "https://" uri { /*RT-TODO if-then*/
+    { media_type:  mime; source:  Url uri }
+  } else { /*RT-TODO else*/ { media_type:  mime; source:  Base64 uri }
+
+// Canonical Content_part -> Mistral parts.
+}
+
+
+pub fn media_of_asset(asset: crate::ai_core::media::Asset) {
+  match asset.source /*RT-TODO with*/
+  crate::ai_core::media::url { url; _ } =>
+      { media_type:  asset.media_type; source:  Url url }
+  crate::ai_core::media::_ =>
+      // Unmaterialized: lowering reports the inline requirement.
+      { media_type:  asset.media_type; source:  Url "" }
+  crate::ai_core::media::bytes _ | crate::ai_core::media::base64 _ => (
+      match crate::ai_core::media::inline asset /*RT-TODO with*/
+      Some (_, base64, _) =>
+          { media_type:  asset.media_type; source:  Base64 base64 }
+      None => { media_type:  asset.media_type; source:  Url "" })
+}
+
+
+pub fn user_part_of_canonical() {
+ match /*RT-TODO function*/
+  crate::ai_core::content_part::text text => Text text
+  crate::ai_core::content_part::media { asset; _ } => Media (media_of_asset asset)
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn user_of_canonical<T0>(parts: T0) {
+ User (crate::list::map user_part_of_canonical parts)
+}
+
+
+pub fn assistant_of_canonical<T0>(parts: T0) {
+  Assistant
+    (crate::list::map
+       (match /*RT-TODO function*/
+         crate::ai_core::content_part::text text => AText text
+         crate::ai_core::content_part::media { asset; _ } =>
+             AMedia (media_of_asset asset))
+       parts)
+}
+
+
+pub fn map_result<T0>(f: T0) {
+ match /*RT-TODO function*/
+  Vec::new() => Ok Vec::new()
+  x /*RT-TODO cons*/ :: rest => (
+      match f x /*RT-TODO with*/
+      Err e => Err e
+      Ok y => (
+          match map_result f rest /*RT-TODO with*/
+          Err e => Err e
+          Ok ys => Ok (y /*RT-TODO cons*/ :: ys)))
+}
+
+
+pub fn lower_user<T0>(parts: T0) {
+  match
+    map_result
+      (match /*RT-TODO function*/
+        Text text => Ok (obj [ ("type", str "text"); ("text", str text) ])
+        Media media => lower_media media)
+      parts
+  /*RT-TODO with*/
+  Err e => Err e
+  Ok content =>
+      let all_text =
+        crate::list::for_all (match /*RT-TODO function*/ Text _ -> true | Media _ -> false) parts
+      ;
+      if all_text { /*RT-TODO if-then*/
+        Ok
+          (obj
+             [
+               ("role", str "user");
+               ( "content",
+                 str
+                   (crate::string::concat ""
+                      (crate::list::filter_map
+                         (match /*RT-TODO function*/ Text text -> Some text | Media _ -> None)
+                         parts)) );
+             ])
+      } else { /*RT-TODO else*/ Ok (obj [ ("role", str "user"); ("content", crate::message::array content) ])
+}
+
+
+pub fn is_thinking_content() {
+ match /*RT-TODO function*/
+  Some (crate::message::object fields as json) =>
+      string_field "type" json = Some "thinking"
+      &&
+      (match field "thinking" json /*RT-TODO with*/
+       Some (crate::message::array units) =>
+           crate::list::for_all
+             (match /*RT-TODO function*/
+               crate::message::object _ as unit =>
+                   (match field "type" unit /*RT-TODO with*/
+                    None | Some (crate::message::string _) => true
+                    Some _ => false)
+                   &&
+                   (match field "text" unit /*RT-TODO with*/
+                    None | Some (crate::message::string _) => true
+                    Some _ => false)
+               _: > false)
+             units
+       _: > false)
+      && fields != Vec::new()
+  _: > false
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn lower_tool_call<T0>(normalize: T0, call: tool_call) {
+  obj
+    [
+      ("id", str (normalize call.id));
+      ("type", str "function");
+      ( "function",
+        obj
+          [
+            ("name", str call.name);
+            ("arguments", str (crate::provider_openai::json_to_string call.input));
+          ] );
+    ]
+}
+
+
+pub fn lower_assistant<T0, T1>(normalize: T0, parts: T1) {
+  if crate::list::exists (match /*RT-TODO function*/ AMedia _ -> true | _ -> false) parts { /*RT-TODO if-then*/
+    Err
+      (invalid_request
+         "Mistral Chat assistant messages only support text, reasoning, \
+          and tool-call content for now")
+  } else { /*RT-TODO else*/
+  let structured =
+    crate::list::exists
+      (match /*RT-TODO function*/
+        AReasoning { native_thinking; _ } => is_thinking_content native_thinking
+        _: > false)
+      parts
+  ;
+  let content = Vec::new() ;
+  let text = Vec::new() ;
+  let tool_calls = Vec::new() ;
+  crate::list::iter
+    (match /*RT-TODO function*/
+      AText t =>
+          if structured { /*RT-TODO if-then*/
+            content:  obj [ ("type", str "text"); ("text", str t) ] /*RT-TODO cons*/ :: content
+          } else { /*RT-TODO else*/ text = t /*RT-TODO cons*/ :: text
+      AReasoning { native_thinking; _ } =>
+          if structured && is_thinking_content native_thinking { /*RT-TODO if-then*/
+            content:  crate::option::get native_thinking /*RT-TODO cons*/ :: content
+      ATool_call call => tool_calls = lower_tool_call normalize call /*RT-TODO cons*/ :: tool_calls
+      AMedia _ => ())
+    parts;
+  let fields =
+    [
+      ("role", str "assistant");
+      ( "content",
+        if structured { /*RT-TODO if-then*/ crate::message::array (crate::list::rev content)
+        } else { /*RT-TODO else*/ str (crate::string::concat "" (crate::list::rev text)) );
+    ]
+  ;
+  let fields =
+    if tool_calls = Vec::new() { /*RT-TODO if-then*/ fields
+    } else { /*RT-TODO else*/ fields /*RT-TODO append*/ + [ ("tool_calls", crate::message::array (crate::list::rev tool_calls)) ]
+  ;
+  Ok (obj fields)
+}
+
+
+pub fn lower_tool_results<T0, T1>(normalize: T0, results: T1) {
+  map_result
+    (|result|
+      let base content =
+        obj
+          [
+            ("role", str "tool");
+            ("tool_call_id", str (normalize result.id));
+            ("name", str result.name);
+            ("content", content);
+          ]
+      ;
+      match result.result /*RT-TODO with*/
+      `Json value => Ok (base (str (crate::provider_openai::json_to_string value)))
+      `Content items => (
+          match
+            map_result
+              (match /*RT-TODO function*/
+                CText text =>
+                    Ok (obj [ ("type", str "text"); ("text", str text) ])
+                CFile { mime; uri; _ } =>
+                    lower_media (media_of_tool_file mime uri))
+              items
+          /*RT-TODO with*/
+          Err e => Err e
+          Ok content =>
+              let has_media =
+                crate::list::exists (match /*RT-TODO function*/ CFile _ -> true | CText _ -> false) items
+              ;
+              if has_media { /*RT-TODO if-then*/ Ok (base (crate::message::array content))
+              } else { /*RT-TODO else*/
+                Ok
+                  (base
+                     (str
+                        (crate::string::concat ""
+                           (crate::list::filter_map
+                              (match /*RT-TODO function*/ CText text -> Some text | CFile _ -> None)
+                              items))))))
+    results
+}
+
+
+pub fn wrap_system_update<T0>(text: T0) {
+  let buf = crate::buffer::create (crate::string::length text) ;
+  crate::string::iter
+    (match /*RT-TODO function*/
+      '&' => crate::buffer::add_string buf "&amp;"
+      '<' => crate::buffer::add_string buf "&lt;"
+      '>' => crate::buffer::add_string buf "&gt;"
+      c: > crate::buffer::add_char buf c)
+    text;
+  "<system-update>\n"  /*RT-TODO concat*/ +  crate::buffer::contents buf  /*RT-TODO concat*/ +  "\n</system-update>"
+}
+
+
+pub fn lower_messages<T0>(request: T0) {
+  let normalize = tool_id_normalizer (history_tool_ids request.messages) ;
+  let initial =
+    match request.system /*RT-TODO with*/
+    Vec::new() => Vec::new()
+    [ single ] => [ obj [ ("role", str "system"); ("content", str single) ] ]
+    many: >
+        [
+          obj
+            [
+              ("role", str "system");
+              ( "content",
+                crate::message::array
+                  (crate::list::map
+                     (|text| obj [ ("type", str "text"); ("text", str text) ])
+                     many) );
+            ];
+        ]
+  ;
+  let /*RT-TODO rec*/ go acc = match /*RT-TODO function*/
+    Vec::new() => Ok (crate::list::rev acc)
+    System text /*RT-TODO cons*/ :: rest =>
+        go
+          (obj [ ("role", str "user"); ("content", str (wrap_system_update text)) ]
+          /*RT-TODO cons*/ :: acc)
+          rest
+    User parts /*RT-TODO cons*/ :: rest => (
+        match lower_user parts /*RT-TODO with*/
+        Err e => Err e
+        Ok message => go (message /*RT-TODO cons*/ :: acc) rest)
+    Assistant parts /*RT-TODO cons*/ :: rest =>
+        let has_tool_calls =
+          crate::list::exists (match /*RT-TODO function*/ ATool_call _ -> true | _ -> false) parts
+        ;
+        let has_native_thinking =
+          crate::list::exists
+            (match /*RT-TODO function*/
+              AReasoning { native_thinking; _ } =>
+                  is_thinking_content native_thinking
+              _: > false)
+            parts
+        ;
+        let text =
+          crate::string::concat ""
+            (crate::list::filter_map (match /*RT-TODO function*/ AText t -> Some t | _ -> None) parts)
+        ;
+        if
+          (!has_tool_calls) && (!has_native_thinking)
+          && crate::string::trim text = ""
+          && !(crate::list::exists (match /*RT-TODO function*/ AMedia _ -> true | _ -> false) parts)
+        { /*RT-TODO if-then*/ go acc rest
+        } else { /*RT-TODO else*/
+          (match lower_assistant normalize parts /*RT-TODO with*/
+           Ok message => go (message /*RT-TODO cons*/ :: acc) rest
+           Err e => Err e)
+    Tool_results results /*RT-TODO cons*/ :: rest => (
+        match lower_tool_results normalize results /*RT-TODO with*/
+        Err e => Err e
+        Ok messages => go (crate::list::rev_append messages acc) rest)
+  ;
+  match go (crate::list::rev initial) request.messages /*RT-TODO with*/
+  Err e => Err e
+  Ok messages => (
+      // A trailing assistant message without tool calls is a prefix
+// the model continues.
+      match crate::list::rev messages /*RT-TODO with*/
+      | crate::message::object fields /*RT-TODO cons*/ :: rest
+        if /*RT-TODO guard*/ string_field "role" (crate::message::object fields) = Some "assistant"
+             && field "tool_calls" (crate::message::object fields) = None ->
+          Ok
+            (crate::list::rev
+               (crate::message::object (fields /*RT-TODO append*/ + [ ("prefix", crate::message::bool true) ])
+               /*RT-TODO cons*/ :: rest))
+      _: > Ok messages)
+}
+
+
+pub fn lower_tool(tool: tool) {
+  // mistral-chat.ts lowerTool: parameters is the input schema
+// verbatim, empty object included.
+  let parameters = tool.input_schema ;
+  obj
+    [
+      ("type", str "function");
+      ( "function",
+        obj
+          [
+            ("name", str tool.name);
+            ("description", str tool.description);
+            ("parameters", parameters);
+            ("strict", crate::message::bool false);
+          ] );
+    ]
+}
+
+
+pub fn body<T0>(request: T0) {
+  if
+    request.options.reasoning_effort != None
+    && request.options.prompt_mode_reasoning
+  { /*RT-TODO if-then*/
+    Err
+      (invalid_request
+         "Mistral Chat reasoningEffort and promptMode provider options are \
+          mutually exclusive")
+  } else { /*RT-TODO else*/
+    match lower_messages request /*RT-TODO with*/
+    Err e => Err e
+    Ok messages =>
+        let tool_choice =
+          crate::option::map
+            (match /*RT-TODO function*/
+              crate::provider_openai::auto => str "auto"
+              crate::provider_openai::none_choice => str "none"
+              crate::provider_openai::required => str "any"
+              crate::provider_openai::match /*RT-TODO function*/ name =>
+                  obj
+                    [
+                      ("type", str "function");
+                      ("function", obj [ ("name", str name) ]);
+                    ])
+            request.tool_choice
+        ;
+        let sends_cache_key =
+          (!request.cache_none) && request.cache_affinity != Some false
+        ;
+        let prompt_cache_key =
+          if sends_cache_key { /*RT-TODO if-then*/
+            match request.options.prompt_cache_key /*RT-TODO with*/
+            Some _ as key => key
+            None => request.affinity
+          } else { /*RT-TODO else*/ None
+        ;
+        let parallel_tool_calls =
+          match request.options.parallel_tool_calls /*RT-TODO with*/
+          Some _ as value => value
+          None => if request.disable_parallel_tool_use { /*RT-TODO if-then*/ Some false } else { /*RT-TODO else*/ None
+        ;
+        let fields = [ ("model", str request.model); ("messages", crate::message::array messages) ] ;
+        let fields =
+          if request.tools = Vec::new() { /*RT-TODO if-then*/ fields
+          } else { /*RT-TODO else*/
+            fields
+            /*RT-TODO append*/ + [ ("tools", crate::message::array (crate::list::map lower_tool request.tools)) ]
+        ;
+        let fields =
+          fields
+          |> opt_field "tool_choice" tool_choice
+          |> |fields| fields /*RT-TODO append*/ + [ ("stream", crate::message::bool true) ]
+        ;
+        let fields =
+          fields
+          |> opt_field "max_tokens"
+               (crate::option::map (|v| crate::message::int v) request.max_tokens)
+          |> opt_field "random_seed"
+               (crate::option::map (|v| crate::message::int v) request.seed)
+          |> opt_field "temperature"
+               (crate::option::map (|v| crate::message::float v) request.temperature)
+          |> opt_field "top_p" (crate::option::map (|v| crate::message::float v) request.top_p)
+          |> opt_field "frequency_penalty"
+               (crate::option::map (|v| crate::message::float v) request.frequency_penalty)
+          |> opt_field "presence_penalty"
+               (crate::option::map (|v| crate::message::float v) request.presence_penalty)
+          |> opt_field "stop"
+               (crate::option::map
+                  (|stops| crate::message::array (crate::list::map str stops))
+                  request.stop)
+          |> opt_field "prompt_cache_key" (crate::option::map str prompt_cache_key)
+          |> opt_field "safe_prompt"
+               (crate::option::map (|v| crate::message::bool v) request.options.safe_prompt)
+          |> opt_field "document_image_limit"
+               (crate::option::map
+                  (|v| crate::message::float v)
+                  request.options.document_image_limit)
+          |> opt_field "document_page_limit"
+               (crate::option::map
+                  (|v| crate::message::float v)
+                  request.options.document_page_limit)
+          |> opt_field "parallel_tool_calls"
+               (crate::option::map (|v| crate::message::bool v) parallel_tool_calls)
+          |> opt_field "reasoning_effort"
+               (crate::option::map str request.options.reasoning_effort)
+        ;
+        let fields =
+          if request.options.prompt_mode_reasoning { /*RT-TODO if-then*/
+            fields /*RT-TODO append*/ + [ ("prompt_mode", str "reasoning") ]
+          } else { /*RT-TODO else*/ fields
+        ;
+        Ok (obj fields)
+
+// --- stream parser ---
+}
+
+
+pub fn map_finish_reason() {
+ match /*RT-TODO function*/
+  "stop" => crate::turn::stop
+  "length" | "model_length" => crate::turn::length
+  "tool_calls" => crate::turn::tool_calls
+  "content_filter" => crate::turn::content_filter
+  "error" | "network_error" => crate::turn::error
+  _: > crate::turn::unknown
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn map_usage<T0>(usage_json: T0) {
+  match usage_json /*RT-TODO with*/
+  None | Some crate::message::null => None
+  Some usage =>
+      let input = float_field "prompt_tokens" usage ;
+      let reported =
+        match float_field "num_cached_tokens" usage /*RT-TODO with*/
+        Some _ as value => value
+        None => (
+            match field "prompt_tokens_details" usage /*RT-TODO with*/
+            Some details => (
+                match float_field "cached_tokens" details /*RT-TODO with*/
+                Some _ as value => value
+                None => (
+                    match field "prompt_token_details" usage /*RT-TODO with*/
+                    Some details => float_field "cached_tokens" details
+                    None => None))
+            None => (
+                match field "prompt_token_details" usage /*RT-TODO with*/
+                Some details => float_field "cached_tokens" details
+                None => None))
+      ;
+      let cached =
+        match (input, reported) /*RT-TODO with*/
+        Some input, Some reported =>
+            Some (max 0.0 (min input reported))
+        _: > None
+      ;
+      let output = float_field "completion_tokens" usage ;
+      let total =
+        match float_field "total_tokens" usage /*RT-TODO with*/
+        Some _ as total => total
+        None => (
+            match (input, output) /*RT-TODO with*/
+            None, None => None
+            _: >
+                Some
+                  (crate::option::value input /*RT-TODO label*/ default: 0.0
+                  + crate::option::value output /*RT-TODO label*/ default: 0.0))
+      ;
+      Some
+        {
+          crate::turn::empty_usage /*RT-TODO with*/
+          inputTokens:  input;
+          outputTokens:  output;
+          nonCachedInputTokens: 
+            (match input /*RT-TODO with*/
+             None => None
+             Some input =>
+                 Some (max 0.0 (input - crate::option::value cached /*RT-TODO label*/ default: 0.0)));
+          cacheReadInputTokens:  cached;
+          totalTokens:  total;
+        }
+}
+
+
+pub enum ToolKey {
+    Index(i64),
+    Key(String),
+}
+
+
+pub struct PendingTool {
+    pub id: String,
+    pub name: Option<String>,
+    pub input: String,
+    pub started: bool,
+}
+
+
+pub struct ActiveContent {
+    pub kind: [ `Text | `Reasoning ],
+    pub id: String,
+    pub thinking_fields: Vec<String ,  crate::message::Json>,
+    pub thinking_units: crate::message::Vec<json>,
+}
+
+
+pub struct Parser {
+    pub include_raw: bool,
+    pub tools: Vec<tool_key ,  pending_tool>,
+    pub pending_tools: Vec<tool_key ,  pending_tool>,
+    pub tool_ids: std::collections::HashMap<String, String>,
+    pub used_tool_ids: (String, ()) std::collections::HashMap<String, String>,
+    pub completed_tools: crate::turn::Vec<event>,
+    pub latest_tool_key: Option<tool_key>,
+    pub generated_tools: i64,
+    pub active: Option<active_content>,
+    pub next_content: i64,
+    pub usage: crate::turn::Option<usage>,
+    pub finish: crate::turn::Option<finish_details>,
+    pub finished: bool,
+}
+
+
+pub fn create_parser<T0>(arg0: T0 /*RT-TODO pattern ?(include_raw = false)*/) {
+  {
+    include_raw;
+    tools:  Vec::new();
+    pending_tools:  Vec::new();
+    tool_ids:  crate::hashtbl::create 4;
+    used_tool_ids:  crate::hashtbl::create 4;
+    completed_tools:  Vec::new();
+    latest_tool_key:  None;
+    generated_tools:  0;
+    active:  None;
+    next_content:  0;
+    usage:  None;
+    finish:  None;
+    finished:  false;
+  }
+}
+
+
+pub fn thinking_units<T0>(value: T0) {
+  match value /*RT-TODO with*/
+  Some (crate::message::string text) =>
+      [ obj [ ("type", str "text"); ("text", str text) ] ]
+  Some (crate::message::array units) =>
+      crate::list::filter
+        (match /*RT-TODO function*/
+          crate::message::object _ as unit =>
+              (match field "type" unit /*RT-TODO with*/
+               None | Some (crate::message::string _) => true
+               Some _ => false)
+              &&
+              (match field "text" unit /*RT-TODO with*/
+               None | Some (crate::message::string _) => true
+               Some _ => false)
+          _: > false)
+        units
+  _: > Vec::new()
+}
+
+
+pub fn thinking_text<T0>(units: T0) {
+  crate::string::concat ""
+    (crate::list::filter_map (|unit| string_field "text" unit) units)
+}
+

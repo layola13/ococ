@@ -1,0 +1,859 @@
+// Ported from lib/tui_dialogs.ml (ococ 0.1.249) — part 2:
+// settings/config, rename, usage, info panel rendering.
+use super::p01::*;
+use crate::tui_dialog::{Dialog, Item, Kind, Size};
+use crate::tui_theme::{Color, Tui_theme};
+
+// --- DialogConfig (Settings) ---
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SettingValue {
+    SBool(bool),
+    SString(String),
+    SNumber(f64),
+}
+impl Default for SettingValue {
+    fn default() -> Self { SettingValue::SBool(false) }
+}
+
+pub struct Setting {
+    pub title: String,
+    pub category: String,
+    pub path: Vec<String>,
+    pub description: String,
+    pub default: SettingValue,
+    pub rich_media_default: Option<SettingValue>,
+    pub values: Option<Vec<SettingValue>>,
+    pub labels: Option<Vec<String>>,
+    pub step: Option<f64>,
+    pub min_value: Option<f64>,
+    pub max_value: Option<f64>,
+    pub format: Option<Box<dyn Fn(&SettingValue) -> String>>,
+    pub keywords: Vec<String>,
+    pub opens_picker: bool, // theme.name opens DialogThemeList
+}
+
+#[derive(Default)]
+pub struct SettingArgs {
+    pub title: &'static str,
+    pub category: &'static str,
+    pub path: Vec<&'static str>,
+    pub description: &'static str,
+    pub default: SettingValue,
+    pub rich_media_default: Option<SettingValue>,
+    pub values: Option<Vec<SettingValue>>,
+    pub labels: Option<Vec<String>>,
+    pub step: Option<f64>,
+    pub min_value: Option<f64>,
+    pub max_value: Option<f64>,
+    pub format: Option<Box<dyn Fn(&SettingValue) -> String>>,
+    pub keywords: Vec<String>,
+    pub opens_picker: bool,
+}
+
+pub fn setting(args: SettingArgs) -> Setting {
+    Setting {
+        title: args.title.to_string(),
+        category: args.category.to_string(),
+        path: args.path.iter().map(|s| s.to_string()).collect(),
+        description: args.description.to_string(),
+        default: args.default,
+        rich_media_default: args.rich_media_default,
+        values: args.values,
+        labels: args.labels,
+        step: args.step,
+        min_value: args.min_value,
+        max_value: args.max_value,
+        format: args.format,
+        keywords: args.keywords,
+        opens_picker: args.opens_picker,
+    }
+}
+
+// dialog-config.tsx Copy behavior default: win32 manual, else select
+pub fn copy_behavior_default(windows: bool) -> SettingValue {
+    SettingValue::SString(if windows { "manual" } else { "select" }.to_string())
+}
+
+pub fn bool_values() -> Vec<SettingValue> {
+    vec![SettingValue::SBool(false), SettingValue::SBool(true)]
+}
+pub fn bool_labels() -> Vec<String> {
+    vec!["off".to_string(), "on".to_string()]
+}
+pub fn strings(values: &[&str]) -> Vec<SettingValue> {
+    values.iter().map(|v| SettingValue::SString(v.to_string())).collect()
+}
+
+// JS String(number): NaN/Infinity spelled out, else the shortest
+// round-trip decimal (number_to_string).
+pub fn js_number(value: f64) -> String {
+    if value.is_nan() {
+        "NaN".to_string()
+    } else if value == f64::INFINITY {
+        "Infinity".to_string()
+    } else if value == f64::NEG_INFINITY {
+        "-Infinity".to_string()
+    } else {
+        crate::json::js_number_text(value)
+    }
+}
+
+// dialog-config.tsx settings registry, verbatim order
+pub fn settings() -> Vec<Setting> {
+    vec![
+        setting(SettingArgs{title:"Theme", category:"Appearance", path:vec!["theme", "name"], description:"Color theme used across the interface", default:SettingValue::SString("opencode".to_string()), keywords:vec!["color scheme", "colors"].into_iter().map(|s|s.to_string()).collect(), opens_picker:true, ..Default::default()}),
+        setting(SettingArgs{title:"Color mode", category:"Appearance", path:vec!["theme", "mode"], description:"Dark or light variant, or follow the system", default:SettingValue::SString("system".to_string()), values:Some(strings(&["system", "dark", "light"])), keywords:vec!["dark mode", "light mode", "system theme"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Animations", category:"Appearance", path:vec!["animations"], description:"Whether spinners and transitions animate", default:SettingValue::SBool(false), values:Some(bool_values()), labels:Some(bool_labels()), keywords:vec!["motion", "effects"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Sidebar", category:"Session", path:vec!["session", "sidebar"], description:"Whether the sidebar shows when there is room", default:SettingValue::SString("auto".to_string()), values:Some(strings(&["hide", "auto"])), keywords:vec!["side panel"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Scrollbar", category:"Session", path:vec!["session", "scrollbar"], description:"Whether a scrollbar is shown next to the chat", default:SettingValue::SBool(false), values:Some(bool_values()), labels:Some(bool_labels()), keywords:vec!["scroll bar"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Scroll on send", category:"Session", path:vec!["session", "submit_scroll"], description:"Whether sending a prompt jumps to the latest message", default:SettingValue::SString("bottom".to_string()), values:Some(strings(&["bottom", "keep"])), labels:Some(vec!["jump to latest", "keep position"].into_iter().map(|s|s.to_string()).collect()), keywords:vec!["submit", "scroll position", "jump to latest", "follow"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Thinking", category:"Session", path:vec!["session", "thinking"], description:"Whether model thinking is shown in the chat", default:SettingValue::SString("hide".to_string()), values:Some(strings(&["hide", "show"])), keywords:vec!["reasoning", "chain of thought"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Markdown", category:"Session", path:vec!["session", "markdown"], description:"Whether chat markdown is rendered or shown as source", default:SettingValue::SString("rendered".to_string()), values:Some(strings(&["source", "rendered"])), keywords:vec!["syntax", "concealment", "rendering"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Tool grouping", category:"Session", path:vec!["session", "grouping"], description:"Whether consecutive reads and searches are grouped", default:SettingValue::SString("auto".to_string()), values:Some(strings(&["none", "auto"])), keywords:vec!["transcript", "messages", "reads", "searches"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Verbosity", category:"Session", path:vec!["session", "verbosity"], description:"How much tool activity is shown in the chat", default:SettingValue::SString("low".to_string()), values:Some(strings(&["low", "medium", "high"])), keywords:vec!["detail", "activity", "summary", "transcript"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Transcript images", category:"Session", path:vec!["session", "image_preview"], description:"Whether images are shown in the chat", default:SettingValue::SBool(false), rich_media_default:Some(SettingValue::SBool(true)), values:Some(bool_values()), labels:Some(bool_labels()), keywords:vec!["attachments", "images", "tool output"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"TPS", category:"Session", path:vec!["session", "tps"], description:"Whether tokens per second are shown for responses", default:SettingValue::SBool(true), values:Some(bool_values()), labels:Some(bool_labels()), keywords:vec!["tokens per second", "throughput"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Session cost", category:"Session", path:vec!["session", "footer_cost"], description:"Whether the session's cost is shown in the footer", default:SettingValue::SBool(false), values:Some(bool_values()), labels:Some(bool_labels()), keywords:vec!["spend", "cost", "price", "footer", "money"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"New session location", category:"Session", path:vec!["session", "new_location"], description:"Directory new sessions start in", default:SettingValue::SString("launch".to_string()), values:Some(strings(&["launch", "inherit"])), labels:Some(vec!["launch directory", "active session"].into_iter().map(|s|s.to_string()).collect()), keywords:vec!["directory", "cwd", "inherit"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Permissions", category:"Session", path:vec!["session", "permissions"], description:"Whether permission requests ask you or auto accept", default:SettingValue::SString("prompt".to_string()), values:Some(strings(&["prompt", "autoaccept"])), labels:Some(vec!["prompt", "auto accept"].into_iter().map(|s|s.to_string()).collect()), keywords:vec!["approve", "accept", "permission requests"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Mode", category:"Tabs", path:vec!["tabs", "mode"], description:"Whether sessions open in tabs", default:SettingValue::SString("auto".to_string()), values:Some(strings(&["off", "on", "auto"])), ..Default::default()}),
+        setting(SettingArgs{title:"Scope", category:"Tabs", path:vec!["tabs", "scope"], description:"Whether tabs are per directory or shared everywhere", default:SettingValue::SString("cwd".to_string()), values:Some(strings(&["cwd", "global"])), labels:Some(vec!["current directory", "global"].into_iter().map(|s|s.to_string()).collect()), ..Default::default()}),
+        setting(SettingArgs{title:"Layout", category:"Tabs", path:vec!["tabs", "layout"], description:"Whether tabs run along the top or down the side", default:SettingValue::SString("horizontal".to_string()), values:Some(strings(&["horizontal", "vertical"])), keywords:vec!["sidebar", "orientation", "left"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Indicators", category:"Tabs", path:vec!["tabs", "indicators"], description:"Whether tabs show status icons or always numbers", default:SettingValue::SString("status".to_string()), values:Some(strings(&["status", "numbers"])), labels:Some(vec!["status icons", "always show numbers"].into_iter().map(|s|s.to_string()).collect()), keywords:vec!["tab numbers", "number mode", "status icons"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Layout", category:"Diffs", path:vec!["diffs", "view"], description:"Whether diffs are side by side or in one column", default:SettingValue::SString("auto".to_string()), values:Some(strings(&["auto", "split", "unified"])), keywords:vec!["diff layout", "split diff", "unified diff"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Wrapping", category:"Diffs", path:vec!["diffs", "wrap"], description:"Whether long lines in diffs wrap", default:SettingValue::SString("word".to_string()), values:Some(strings(&["none", "word"])), keywords:vec!["diff wrap", "word wrap", "line wrap"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"File tree", category:"Diffs", path:vec!["diffs", "tree"], description:"Whether a file tree is shown next to diffs", default:SettingValue::SBool(true), values:Some(bool_values()), labels:Some(bool_labels()), keywords:vec!["diff files"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Single patch", category:"Diffs", path:vec!["diffs", "single"], description:"Whether diffs show one file at a time", default:SettingValue::SBool(false), values:Some(bool_values()), labels:Some(bool_labels()), keywords:vec!["one file", "selected file"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Scroll speed", category:"Input", path:vec!["scroll", "speed"], description:"How far each scroll step moves", default:SettingValue::SNumber(3.0), step:Some(0.25), min_value:Some(0.25), max_value:Some(10.0), format:Some(Box::new(|v| match v { SettingValue::SNumber(x) if x.is_nan() => "NaN".to_string(), SettingValue::SNumber(x) => format!("{:.2}",x), _ => "NaN".to_string() })), keywords:vec!["scrolling"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Acceleration", category:"Input", path:vec!["scroll", "acceleration"], description:"Whether scrolling speeds up the faster you scroll", default:SettingValue::SBool(false), values:Some(bool_values()), labels:Some(bool_labels()), keywords:vec!["scroll acceleration"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Mouse", category:"Input", path:vec!["mouse"], description:"Whether the interface responds to the mouse", default:SettingValue::SBool(true), values:Some(bool_values()), labels:Some(bool_labels()), keywords:vec!["mouse capture"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Editor context", category:"Input", path:vec!["prompt", "editor"], description:"Whether your editor's selection is added to prompts", default:SettingValue::SBool(true), values:Some(bool_values()), labels:Some(bool_labels()), keywords:vec!["file context", "prompt context", "editor selection"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Large pastes", category:"Input", path:vec!["prompt", "paste"], description:"Whether large pastes are summarized or shown in full", default:SettingValue::SString("compact".to_string()), values:Some(strings(&["compact", "full"])), keywords:vec!["paste summary", "clipboard", "pasted content"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Image previews", category:"Input", path:vec!["prompt", "image_preview"], description:"Whether attached images are previewed in the prompt", default:SettingValue::SBool(false), rich_media_default:Some(SettingValue::SBool(true)), values:Some(bool_values()), labels:Some(bool_labels()), keywords:vec!["attachments", "clipboard", "images", "prompt"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Shortcut hints", category:"Input", path:vec!["prompt", "hints"], description:"Whether agent and command shortcuts are shown under the prompt", default:SettingValue::SBool(true), values:Some(bool_values()), labels:Some(bool_labels()), keywords:vec!["footer hints", "keybind hints", "tab agents", "ctrl+p commands", "prompt"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Leader timeout", category:"Input", path:vec!["leader", "timeout"], description:"How long the leader key waits for the next key", default:SettingValue::SNumber(2000.0), step:Some(250.0), min_value:Some(250.0), max_value:Some(10000.0), format:Some(Box::new(|v| match v { SettingValue::SNumber(x) => format!("{} ms", js_number(*x)), _ => "NaN ms".to_string() })), keywords:vec!["leader key", "shortcut timeout"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Notifications", category:"Alerts", path:vec!["attention", "notifications"], description:"Whether to notify when a session needs attention", default:SettingValue::SBool(false), values:Some(bool_values()), labels:Some(bool_labels()), keywords:vec!["system notifications", "desktop notifications", "alerts"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Sounds", category:"Alerts", path:vec!["attention", "sound"], description:"Whether a sound plays when a session needs attention", default:SettingValue::SBool(false), values:Some(bool_values()), labels:Some(bool_labels()), keywords:vec!["audio", "sound effects", "alerts"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Volume", category:"Alerts", path:vec!["attention", "volume"], description:"Volume of alert sounds", default:SettingValue::SNumber(0.4), step:Some(0.1), min_value:Some(0.0), max_value:Some(1.0), format:Some(Box::new(|v| match v { SettingValue::SNumber(x) if x.is_nan() => "NaN%".to_string(), SettingValue::SNumber(x) if *x==f64::INFINITY => "inf%".to_string(), SettingValue::SNumber(x) if *x==f64::NEG_INFINITY => "-inf%".to_string(), SettingValue::SNumber(x) => format!("{:.0}%", (x*100.0+0.5).floor()), _ => "NaN%".to_string() })), keywords:vec!["sound volume", "audio volume"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Release highlights", category:"Alerts", path:vec!["highlights"], description:"Whether release highlights are shown after an update", default:SettingValue::SBool(true), values:Some(bool_values()), labels:Some(bool_labels()), keywords:vec!["what's new", "changelog", "release notes"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Window title", category:"Terminal", path:vec!["terminal", "title"], description:"Whether the window title shows the current session", default:SettingValue::SBool(true), values:Some(bool_values()), labels:Some(bool_labels()), keywords:vec!["terminal title", "tab title"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Copy behavior", category:"Terminal", path:vec!["terminal", "copy"], description:"Whether selecting text copies it", default:copy_behavior_default(crate::platform::is_windows), values:Some(strings(&["manual", "select"])), keywords:vec!["selection", "clipboard"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+        setting(SettingArgs{title:"Developer tools", category:"Debug", path:vec!["debug", "devtools"], description:"Whether the developer tools bar is shown", default:SettingValue::SBool(false), values:Some(bool_values()), labels:Some(bool_labels()), keywords:vec!["debug bar", "developer tools"].into_iter().map(|s|s.to_string()).collect(), ..Default::default()}),
+    ]
+}
+
+pub fn setting_id(setting: &Setting) -> String {
+    setting.path.join(".")
+}
+
+pub fn setting_value(
+    rich_media: bool,
+    stored: Option<&SettingValue>,
+    setting: &Setting,
+) -> SettingValue {
+    match stored {
+        Some(value) => value.clone(),
+        None => match (rich_media, &setting.rich_media_default) {
+            (true, Some(value)) => value.clone(),
+            _ => setting.default.clone(),
+        },
+    }
+}
+
+fn display_plain(current: &SettingValue) -> String {
+    match current {
+        SettingValue::SBool(value) => value.to_string(),
+        SettingValue::SString(value) => value.clone(),
+        SettingValue::SNumber(value) => js_number(*value),
+    }
+}
+
+pub fn setting_display(
+    rich_media: bool,
+    stored: Option<&SettingValue>,
+    setting: &Setting,
+) -> String {
+    let current = setting_value(rich_media, stored, setting);
+    if let Some(format) = &setting.format {
+        return format(&current);
+    }
+    match &setting.values {
+        None => display_plain(&current),
+        Some(values) => match values.iter().position(|v| *v == current) {
+            None => display_plain(&current),
+            Some(index) => match &setting.labels {
+                Some(labels) if index < labels.len() => labels[index].clone(),
+                _ => display_plain(&current),
+            },
+        },
+    }
+}
+
+// change(direction): cycle values with wrap, or step clamped;
+// None when unchanged (saving/no-op in the original)
+pub fn setting_change(
+    theme_names: Option<&[String]>,
+    rich_media: bool,
+    stored: Option<&SettingValue>,
+    setting: &Setting,
+    direction: i64,
+) -> Option<SettingValue> {
+    let current = setting_value(rich_media, stored, setting);
+    let choices: Option<Vec<SettingValue>> = if setting_id(setting) == "theme.name" {
+        theme_names.map(|names| {
+            // dialogs/settings.rs values(): sort_by_key(lowercase),
+            // as in the theme list
+            let sorted = crate::fuzzy::sort_lowercase(names);
+            sorted
+                .iter()
+                .map(|name| SettingValue::SString(name.clone()))
+                .collect()
+        })
+    } else {
+        setting.values.clone()
+    };
+    match choices {
+        Some(choices) => {
+            let count = choices.len() as i64;
+            if count == 0 {
+                return None;
+            }
+            let index = choices
+                .iter()
+                .position(|v| *v == current)
+                .map(|i| i as i64)
+                .unwrap_or(-1);
+            let next = choices
+                [(((index + direction) % count + count) % count) as usize]
+                .clone();
+            if next == current { None } else { Some(next) }
+        }
+        None => match (setting.step, setting.min_value, setting.max_value) {
+            (Some(step), Some(min_value), Some(max_value)) => {
+                // dialogs/settings.rs change: a non-number stored value
+                // reads as NaN (as_f64), and Rust f64::max/min drop the
+                // NaN, so the step lands on the range minimum instead
+                // of doing nothing or writing NaN
+                let value = match current {
+                    SettingValue::SNumber(value) => value,
+                    _ => f64::NAN,
+                };
+                let stepped = value + (direction as f64 * step);
+                let next = if stepped.is_nan() {
+                    min_value
+                } else {
+                    max_value.min(min_value.max(stepped))
+                };
+                if next == value {
+                    None
+                } else {
+                    Some(SettingValue::SNumber(next))
+                }
+            }
+            _ => None,
+        },
+    }
+}
+
+pub fn config_dialog(
+    theme: Option<Tui_theme>,
+    color_enabled: Option<bool>,
+    current: Option<&str>,
+    selected_id: Option<&str>,
+    new_designs: bool,
+    rich_media: bool,
+    theme_name: Option<&str>,
+    stored: &dyn Fn(&Setting) -> Option<SettingValue>,
+) -> Dialog {
+    let all_settings = settings();
+    // value(): theme.name names themes.selected (alias-resolved),
+    // not the raw stored config value
+    let stored_value = |setting: &Setting| -> Option<SettingValue> {
+        match (setting_id(setting).as_str(), theme_name) {
+            ("theme.name", Some(name)) => {
+                Some(SettingValue::SString(name.to_string()))
+            }
+            _ => stored(setting),
+        }
+    };
+    // dialog-config.tsx: new designs show the selected setting
+    // description in the detail area and a DialogSelectChoice
+    // footer (selected: ‹ value ›, theme: value ↵;
+    // unselected padded), no current marker, no footer hints.
+    // Legacy: current marker + change ←/→ hint.
+    // dialog-config.tsx current index is
+    // max(0, findIndex(id)) and dialogs/settings.rs show() is
+    // position(...).unwrap_or(0): an absent or unknown current
+    // id opens on the first setting, focused (and marked
+    // current in the legacy design), and clearing the filter
+    // reselects it. The selected signal starts there too, so
+    // its choice footer is active on open, before any move.
+    let current_index = all_settings
+        .iter()
+        .position(|setting| Some(setting_id(setting).as_str()) == current)
+        .unwrap_or(0);
+    let selected_id: Option<String> = match selected_id {
+        Some(value) => Some(value.to_string()),
+        None => Some(setting_id(&all_settings[current_index])),
+    };
+    let options: Vec<Item> = all_settings
+        .iter()
+        .enumerate()
+        .map(|(index, setting)| {
+            let value = crate::i18n::tr(&setting_display(
+                rich_media,
+                stored_value(setting).as_ref(),
+                setting,
+            ));
+            // DialogSelectChoice: active open "  value ↵",
+            // active cycle "‹ value ›", inactive padded;
+            // footerOverhang 2 under new designs
+            let footer = if !new_designs {
+                value.clone()
+            } else if selected_id.as_deref() == Some(setting_id(setting).as_str()) {
+                if setting.opens_picker {
+                    format!("  {} ↵", value)
+                } else {
+                    format!("‹ {} ›", value)
+                }
+            } else {
+                format!("  {}  ", value)
+            };
+            make_item(MakeItem {
+                value: index.to_string(),
+                title: crate::i18n::tr(&setting.title),
+                category: Some(crate::i18n::tr(&setting.category)),
+                search_text: Some(setting.keywords.join(" ")),
+                footer: Some(footer),
+                choice_footer: new_designs,
+                footer_overhang: if new_designs { 2 } else { 0 },
+                detail: if new_designs {
+                    Some(crate::i18n::tr(&setting.description))
+                } else {
+                    None
+                },
+                ..Default::default()
+            })
+        })
+        .collect();
+    // focusTarget=current in both designs, centered on open:
+    // create selects it in grouped order and navigated stays
+    // false, so the layout centers it like scrollAfterLayout
+    create_dialog(CreateDialog {
+        theme,
+        color_enabled,
+        new_designs: Some(new_designs),
+        current: if new_designs {
+            None
+        } else {
+            Some(current_index.to_string())
+        },
+        focus_target: Some(current_index.to_string()),
+        preserve_selection: true,
+        kind: Some(Kind::Commands),
+        title: crate::i18n::tr("Settings"),
+        title_placeholder: Some(crate::i18n::tr("Search settings")),
+        filter_threshold: Some(0.7),
+        search_in_title: true,
+        footer_actions: if new_designs {
+            Vec::new()
+        } else {
+            vec![(crate::i18n::tr("change"), "←/→".to_string())]
+        },
+        options,
+        ..Default::default()
+    })
+}
+
+// --- DialogSessionRename (ui/dialog-prompt) ---
+
+pub const rename_title: &str = "Rename session";
+pub const rename_placeholder: &str = "Session title";
+
+pub fn rename_confirm(value: &str) -> Option<String> {
+    // dialogs/rename.rs: value.trim() is Rust whitespace
+    let title = crate::fuzzy::trim_rust(value);
+    if title.is_empty() { None } else { Some(title) }
+}
+
+pub fn rename_error(message: &str) -> String {
+    format!("Failed to rename session: {}", message)
+}
+
+// --- DialogUsage ---
+
+pub const usage_title: &str = "Usage";
+pub const usage_loading: &str = "Loading…";
+
+pub fn usage_no_limits(model_name: &str) -> String {
+    format!("No limits apply to {}.", model_name)
+}
+
+// Structured DialogUsage rows (component/usage.tsx): Go windows
+// first under "OpenCode Go" (description resets..., footer percent
+// used, error-colored when limited), then model rows under
+// (I18n.tr "Console limits") when Go exists; a model row's "$X left" footer
+// shows only while selected and is error-colored at out/reached.
+// Selecting a model row opens DialogUsageModel.
+// DialogUsageModel: every limit on one model, the binding one
+// marked. [limits] are (spent, budget, scope) preformatted.
+#[derive(Clone, Debug)]
+pub struct UsageModelDetail {
+    pub model_name: String,
+    pub left: Option<String>, // "$X"
+    pub resets: Option<String>,
+    pub short: bool, // out / reached: remaining in error color
+    pub reached: bool,
+    pub limits: Vec<(String, String, String)>,
+}
+
+#[derive(Clone, Debug)]
+pub struct UsageRow {
+    pub usage_value: String, // go:<window> or provider/model
+    pub usage_title: String,
+    pub usage_category: Option<String>,
+    pub usage_description: Option<String>,
+    pub usage_footer: Option<String>,
+    // exact remaining dollars behind the "$X left" footer, so the
+    // sidebar Limit row need not re-parse the formatted text
+    // (formatDollars drops cents/grouping/sub-cent detail)
+    pub usage_left: Option<f64>,
+    pub usage_footer_danger: bool,
+    pub usage_footer_selected_only: bool,
+    // prompt metadata limitLabel (component/usage.tsx): text and
+    // danger, present only once the model runs low; the sidebar
+    // shows [usage_left] whenever a limit applies, the prompt row
+    // only this label
+    pub usage_label: Option<(String, bool)>,
+    // DialogUsageModel payload for a model row
+    pub usage_detail: Option<UsageModelDetail>,
+}
+
+#[derive(Default)]
+pub struct UsageRowArgs {
+    pub category: Option<String>,
+    pub description: Option<String>,
+    pub footer: Option<String>,
+    pub left: Option<f64>,
+    pub footer_danger: bool,
+    pub footer_selected_only: bool,
+    pub label: Option<(String, bool)>,
+    pub detail: Option<UsageModelDetail>,
+    pub value: String,
+    pub title: String,
+}
+
+pub fn usage_row(args: UsageRowArgs) -> UsageRow {
+    UsageRow {
+        usage_value: args.value,
+        usage_title: args.title,
+        usage_category: args.category,
+        usage_description: args.description,
+        usage_footer: args.footer,
+        usage_left: args.left,
+        usage_footer_danger: args.footer_danger,
+        usage_footer_selected_only: args.footer_selected_only,
+        usage_label: args.label,
+        usage_detail: args.detail,
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum UsageView {
+    Usage_loading_view,
+    Usage_signed_out_view,
+    Usage_limits_view { description: String, rows: Vec<UsageRow> },
+    Usage_lines_view(Vec<String>),
+}
+
+pub const usage_signed_out_text: &str =
+    "Sign in to OpenCode Console with /connect to see your workspace's usage limits.";
+
+pub const usage_empty_text: &str =
+    "No limits apply to your models. Paid models stop only if the workspace runs out of credits.";
+
+pub fn usage_dialog(
+    theme: Option<Tui_theme>,
+    color_enabled: Option<bool>,
+    description: &str,
+    rows: &[UsageRow],
+) -> Dialog {
+    let options = rows
+        .iter()
+        .map(|row| {
+            make_item(MakeItem {
+                value: row.usage_value.clone(),
+                title: row.usage_title.clone(),
+                category: row.usage_category.clone(),
+                description: row.usage_description.clone(),
+                footer: row.usage_footer.clone(),
+                footer_danger: row.usage_footer_danger,
+                footer_selected_only: row.usage_footer_selected_only,
+                ..Default::default()
+            })
+        })
+        .collect();
+    create_dialog(CreateDialog {
+        theme,
+        color_enabled,
+        kind: Some(Kind::Commands),
+        title: usage_title.to_string(),
+        title_placeholder: Some("Search models".into()),
+        description: if description.is_empty() {
+            None
+        } else {
+            Some(description.to_string())
+        },
+        empty_view: Some(usage_empty_text.to_string()),
+        options,
+        ..Default::default()
+    })
+}
+
+// --- info panel rendering (ui/dialog.tsx DialogLayout) ---
+
+pub struct Panel {
+    pub title: String,
+    pub title_prefix: Option<String>,
+    // muted title lead-in (automations detail breadcrumb)
+    pub footer_action_colors: Vec<(String, Color)>,
+    // footer action color by key label (armed delete)
+    pub close_label: String,
+    pub lines: Vec<String>,
+    pub rich_lines: Option<Vec<Vec<PanelSegment>>>,
+    pub muted_lines: Vec<i64>, // line indices in muted color
+    pub footer_actions: Vec<(String, String)>,
+    pub footer_secondary: i64, // leading actions on the left
+    pub size: Size,
+    pub new_designs: bool,
+    pub theme: Tui_theme,
+    pub color_enabled: bool,
+}
+
+pub struct MakePanel {
+    pub close_label: String,
+    pub footer_actions: Vec<(String, String)>,
+    pub footer_secondary: i64,
+    pub muted_lines: Vec<i64>,
+    pub rich_lines: Option<Vec<Vec<PanelSegment>>>,
+    pub title_prefix: Option<String>,
+    pub footer_action_colors: Vec<(String, Color)>,
+    pub size: Size,
+    pub new_designs: bool,
+    pub theme: Tui_theme,
+    pub color_enabled: bool,
+    pub title: String,
+    pub lines: Vec<String>,
+}
+impl Default for MakePanel {
+    fn default() -> Self {
+        // OCaml defaults: close_label "esc", footer_actions [],
+        // footer_secondary 0, muted_lines [], footer_action_colors [],
+        // size Medium, new_designs true, theme default, color_enabled true.
+        MakePanel {
+            close_label: "esc".into(),
+            footer_actions: Vec::new(),
+            footer_secondary: 0,
+            muted_lines: Vec::new(),
+            rich_lines: None,
+            title_prefix: None,
+            footer_action_colors: Vec::new(),
+            size: Size::Medium,
+            new_designs: true,
+            theme: crate::tui_theme::default(),
+            color_enabled: true,
+            title: String::new(),
+            lines: Vec::new(),
+        }
+    }
+}
+
+pub fn make_panel(args: MakePanel) -> Panel {
+    Panel {
+        title: args.title,
+        title_prefix: args.title_prefix,
+        footer_action_colors: args.footer_action_colors,
+        close_label: args.close_label,
+        lines: args.lines,
+        rich_lines: args.rich_lines,
+        muted_lines: args.muted_lines,
+        footer_actions: args.footer_actions,
+        footer_secondary: args.footer_secondary,
+        size: args.size,
+        new_designs: args.new_designs,
+        theme: args.theme,
+        color_enabled: args.color_enabled,
+    }
+}
+
+pub fn help_panel(
+    theme: Option<Tui_theme>,
+    color_enabled: Option<bool>,
+    palette_shortcut: &str,
+) -> Panel {
+    make_panel(MakePanel {
+        theme: theme.unwrap_or_else(crate::tui_theme::default),
+        color_enabled: color_enabled.unwrap_or(true),
+        title: help_title.to_string(),
+        close_label: help_close_label.to_string(),
+        footer_actions: vec![("ok".into(), "enter".into())],
+        lines: vec![help_text(palette_shortcut)],
+        ..Default::default()
+    })
+}
+
+pub fn status_panel(
+    theme: Option<Tui_theme>,
+    color_enabled: Option<bool>,
+    new_designs: bool,
+    servers: &[McpServer],
+) -> Panel {
+    let theme_value = theme.clone().unwrap_or_else(crate::tui_theme::default);
+    make_panel(MakePanel {
+        theme: theme.unwrap_or_else(crate::tui_theme::default),
+        color_enabled: color_enabled.unwrap_or(true),
+        new_designs,
+        title: status_title.to_string(),
+        rich_lines: Some(status_segments(&theme_value, servers)),
+        lines: status_lines(servers),
+        ..Default::default()
+    })
+}
+
+pub fn debug_panel(
+    theme: Option<Tui_theme>,
+    color_enabled: Option<bool>,
+    new_designs: bool,
+    copied: bool,
+    entries: &[DebugEntry],
+) -> Panel {
+    make_panel(MakePanel {
+        theme: theme.unwrap_or_else(crate::tui_theme::default),
+        color_enabled: color_enabled.unwrap_or(true),
+        title: debug_title.to_string(),
+        size: Size::Large,
+        footer_actions: vec![debug_footer_action(new_designs, copied)],
+        lines: debug_lines(entries),
+        ..Default::default()
+    })
+}
+
+pub fn usage_panel(
+    theme: Option<Tui_theme>,
+    color_enabled: Option<bool>,
+    lines: Vec<String>,
+) -> Panel {
+    make_panel(MakePanel {
+        theme: theme.unwrap_or_else(crate::tui_theme::default),
+        color_enabled: color_enabled.unwrap_or(true),
+        title: usage_title.to_string(),
+        lines,
+        ..Default::default()
+    })
+}
+
+pub fn render_panel_lines(width: i64, height: i64, panel: &Panel) -> Vec<String> {
+    let theme = &panel.theme;
+    let width = width.max(1);
+    let height = height.max(1);
+    let box_width = crate::tui_dialog::dialog_width(panel.size).min((width - 2).max(1));
+    let left = ((width - box_width) / 2).max(0);
+    let top = (height as f64 / 4.0).ceil() as i64;
+    let bg = theme.dialog_background_base.clone();
+    // Tui_theme.style ~enabled ~fg ~bg ~bold text
+    let styled = |fg: Option<Color>, bg: Color, bold: bool, text: &str| -> String {
+        crate::tui_theme::style(panel.color_enabled, fg, bg, bold, text)
+    };
+    let blank = " ".repeat(width as usize);
+    let dialog_line = |segments: &[(i64, String)]| -> String {
+        let rendered: String = segments.iter().map(|(_, s)| s.as_str()).collect();
+        let visible: i64 = segments.iter().map(|(w, _)| *w).sum();
+        format!(
+            "{}{}{}{}",
+            " ".repeat(left as usize),
+            rendered,
+            styled(None, bg.clone(), false, &" ".repeat((box_width - visible).max(0) as usize)),
+            " ".repeat((width - left - box_width).max(0) as usize)
+        )
+    };
+    let inset = crate::tui_dialog::dialog_inset;
+    let header = {
+        let inner = box_width - inset * 2;
+        let prefix = panel.title_prefix.clone().unwrap_or_default();
+        let shown = crate::tui::truncate(
+            (inner - panel.close_label.len() as i64 - 1 - crate::tui::text_width(&prefix))
+                .max(0),
+            &panel.title,
+        );
+        let gap = (inner
+            - crate::tui::text_width(&prefix)
+            - crate::tui::text_width(&shown)
+            - panel.close_label.len() as i64)
+            .max(1);
+        dialog_line(&[
+            (inset, styled(None, bg.clone(), false, &" ".repeat(inset as usize))),
+            (
+                crate::tui::text_width(&prefix),
+                styled(Some(theme.text_muted.clone()), bg.clone(), false, &prefix),
+            ),
+            (
+                crate::tui::text_width(&shown),
+                styled(
+                    Some(theme.text_base.clone()),
+                    bg.clone(),
+                    !panel.new_designs,
+                    &shown,
+                ),
+            ),
+            (gap, styled(None, bg.clone(), false, &" ".repeat(gap as usize))),
+            (
+                panel.close_label.len() as i64,
+                styled(
+                    Some(theme.text_muted.clone()),
+                    bg.clone(),
+                    false,
+                    &panel.close_label,
+                ),
+            ),
+        ])
+    };
+    let body: Vec<String> = match &panel.rich_lines {
+        Some(rich) => rich
+            .iter()
+            .flat_map(|segments| {
+                wrap_panel_segments((box_width - inset * 2).max(1), segments)
+            })
+            .map(|segments| {
+                let mut parts = vec![(
+                    inset,
+                    styled(None, bg.clone(), false, &" ".repeat(inset as usize)),
+                )];
+                for seg in &segments {
+                    parts.push((
+                        crate::tui::text_width(&seg.seg_text),
+                        styled(
+                            Some(seg.seg_fg.clone().unwrap_or_else(|| theme.text_base.clone())),
+                            bg.clone(),
+                            seg.seg_bold,
+                            &seg.seg_text,
+                        ),
+                    ));
+                }
+                dialog_line(&parts)
+            })
+            .collect(),
+        None => panel
+            .lines
+            .iter()
+            .enumerate()
+            .map(|(index, line)| {
+                let visible = crate::tui::truncate(box_width - inset * 2, line);
+                let fg = if panel.muted_lines.contains(&(index as i64)) {
+                    theme.text_muted.clone()
+                } else {
+                    theme.text_base.clone()
+                };
+                dialog_line(&[
+                    (inset, styled(None, bg.clone(), false, &" ".repeat(inset as usize))),
+                    (
+                        crate::tui::text_width(&visible),
+                        styled(Some(fg), bg.clone(), false, &visible),
+                    ),
+                ])
+            })
+            .collect(),
+    };
+    let footer: Vec<String> = if panel.footer_actions.is_empty() {
+        Vec::new()
+    } else {
+        let actions = &panel.footer_actions;
+        let band_bg = if panel.new_designs {
+            theme.dialog_background_raised_high.clone()
+        } else {
+            bg.clone()
+        };
+        // cells: (index, row, cx, w)
+        let cells = crate::tui_dialog::footer_cells(
+            panel.new_designs,
+            0,
+            box_width,
+            width,
+            panel.footer_secondary,
+            actions,
+        );
+        let rows = cells.iter().map(|(_, row, _, _)| row + 1).max().unwrap_or(1).max(1);
+        let pad = if panel.new_designs { 1 } else { 0 };
+        let render_row = |row: i64| -> String {
+            let mut row_cells: Vec<(i64, i64, i64, i64)> =
+                cells.iter().copied().filter(|(_, r, _, _)| *r == row).collect();
+            row_cells.sort_by_key(|(_, _, cx, _)| *cx);
+            let mut segments: Vec<(i64, String)> = Vec::new();
+            let mut cursor = 0i64;
+            for (index, _, cx, w) in row_cells {
+                let (title, key) = &actions[index as usize];
+                let gap = (cx - cursor).max(0);
+                let action_color = panel
+                    .footer_action_colors
+                    .iter()
+                    .find(|(k, _)| k == key)
+                    .map(|(_, c)| c.clone());
+                let mut label = styled(None, band_bg.clone(), false, &" ".repeat(pad as usize));
+                label.push_str(&styled(
+                    Some(action_color.clone().unwrap_or_else(|| theme.text_base.clone())),
+                    band_bg.clone(),
+                    false,
+                    title,
+                ));
+                if !key.is_empty() {
+                    label.push_str(&styled(
+                        Some(action_color.unwrap_or_else(|| theme.text_muted.clone())),
+                        band_bg.clone(),
+                        false,
+                        &format!(" {}", key),
+                    ));
+                }
+                label.push_str(&styled(
+                    None,
+                    band_bg.clone(),
+                    false,
+                    &" ".repeat(pad as usize),
+                ));
+                segments.push((gap, styled(None, band_bg.clone(), false, &" ".repeat(gap as usize))));
+                segments.push((w, label));
+                cursor = cx + w;
+            }
+            let rendered: String = segments.iter().map(|(_, s)| s.as_str()).collect();
+            let used: i64 = segments.iter().map(|(w, _)| *w).sum();
+            format!(
+                "{}{}{}{}",
+                " ".repeat(left as usize),
+                rendered,
+                styled(
+                    None,
+                    band_bg.clone(),
+                    false,
+                    &" ".repeat((box_width - used).max(0) as usize)
+                ),
+                " ".repeat((width - left - box_width).max(0) as usize)
+            )
+        };
+        let mut out = vec![dialog_line(&[])];
+        out.extend((0..rows).map(render_row));
+        out
+    };
+    let mut dialog = vec![dialog_line(&[]), header, dialog_line(&[])];
+    dialog.extend(body);
+    dialog.extend(footer);
+    dialog.push(dialog_line(&[]));
+    let mut lines: Vec<String> = (0..top).map(|_| blank.clone()).collect();
+    lines.extend(dialog);
+    if lines.len() as i64 > height {
+        lines.truncate(height as usize);
+        lines
+    } else {
+        let missing = height as usize - lines.len();
+        lines.extend((0..missing).map(|_| blank.clone()));
+        lines
+    }
+}

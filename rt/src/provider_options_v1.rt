@@ -1,0 +1,106 @@
+// Ported from lib/provider_options_v1.ml (ococ 0.1.249).
+//  v1/config/provider-options.ts (ConfigProviderOptionsV1): splitting
+// v1 provider/model option overlays into package settings, headers and
+// request body without changing the package settings. Options are
+// JSON objects; entry order is preserved as written.
+pub struct ProviderResult {
+    pub settings: Vec<(String, crate::json::Json)>,
+    pub headers: Option<Vec<(String, String)>>,
+    pub body: Option<Vec<(String, crate::json::Json)>>,
+}
+
+pub fn is_record(__arg: crate::json::Json) -> bool {
+    match __arg {
+        crate::json::Json::Object(_) => true,
+        _ => false
+    }
+}
+
+pub fn provider(options: crate::json::Json) -> ProviderResult {
+    {
+        let entries = match options {
+            crate::json::Json::Object(entries) => entries,
+            _ => Vec::new()
+        };
+        {
+            let headers = entries.iter().find(|__p| __p.0 == "headers").map(|__p| __p.1.clone());
+            {
+                let body = entries.iter().find(|__p| __p.0 == "body").map(|__p| __p.1.clone());
+                {
+                    let settings = entries.iter().cloned().filter(|__x| (|(key, _)| ((key != "headers") && (key != "body")))(__x.clone())).collect::<Vec<_>>();
+                    {
+                        let header_overlay = match headers {
+                            Some(crate::json::Json::Object(entries)) =>
+        Some(entries.iter().cloned().filter_map(|(key, value)| match value {
+                                        crate::json::Json::String(value) => Some((key, value)),
+                                        _ => None
+                                    }).collect::<Vec<_>>()),
+                            _ => None
+                        };
+                        {
+                            let body_overlay = match body {
+                                Some(crate::json::Json::Object(entries)) => Some(entries),
+                                _ => None
+                            };
+                            ProviderResult {
+                                settings: settings,
+                                headers: header_overlay,
+                                body: body_overlay
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn model(options: crate::json::Json) -> crate::json::Json {
+    options
+}
+
+//  Model options read before the request is built; v1's
+// @ai-sdk/openai-compatible sent every other one verbatim in the
+// request body.
+pub const compatible_keys: &'static [&'static str] =
+&["apiKey",
+    "baseURL",
+    "headers",
+    "body",
+    "extraBody",
+    "timeout",
+    "chunkTimeout",
+    "headerTimeout",
+    "disabled",
+    "reasoningEffort",
+    "textVerbosity",
+    "user",
+    "strictJsonSchema"];
+
+pub struct CompatibleResult {
+    pub compatible_settings: Vec<(String, crate::json::Json)>,
+    pub compatible_body: Option<Vec<(String, crate::json::Json)>>,
+}
+
+pub fn compatible_model(options: crate::json::Json) -> CompatibleResult {
+    {
+        let entries = match options {
+            crate::json::Json::Object(entries) => entries,
+            _ => Vec::new()
+        };
+        {
+            let body = entries.iter().cloned().filter(|__x| (|(key, _)|
+        !(compatible_keys.contains(&key)))(__x.clone())).collect::<Vec<_>>();
+            CompatibleResult {
+                compatible_settings: entries.iter().cloned().filter(|__x| (|(key, _)|
+        compatible_keys.contains(&key))(__x.clone())).collect::<Vec<_>>(),
+                compatible_body: if (body == Vec::new()) {
+                    None
+                } else {
+                    Some(body)
+                }
+            }
+        }
+    }
+}
+

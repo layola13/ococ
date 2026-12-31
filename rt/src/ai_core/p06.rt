@@ -1,0 +1,730 @@
+// Ported from lib/ai_core.ml (ococ 0.1.249)
+// --- AIError.partial (schema/finish.ts PartialResponse,
+// schema/errors.ts withPartial; error-partial.test.ts) ---
+
+use super::p03::*;
+use crate::json::Json;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PartialResponse {
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AiError {
+    pub reason_tag: String,
+    pub message: String,
+    pub partial: Option<PartialResponse>,
+}
+
+pub fn with_partial(
+    error: AiError,
+    partial: Option<PartialResponse>,
+) -> AiError {
+    match partial {
+        None => error,
+        Some(partial) => AiError { partial: Some(partial), ..error },
+    }
+}
+
+// What arrived before a mid-stream failure: the folded text, or
+// nothing when no output arrived (error stays identical).
+pub fn partial_of_fold(state: &FoldState) -> Option<PartialResponse> {
+    let text = fold_text(state);
+    if text == "" {
+        None
+    } else {
+        Some(PartialResponse { text })
+    }
+}
+
+pub fn partial_to_json(partial: &PartialResponse) -> Json {
+    Json::Object(vec![(
+        "text".to_string(),
+        Json::String(partial.text.clone()),
+    )])
+}
+
+pub fn partial_of_json(json: &Json) -> Option<PartialResponse> {
+    match json {
+        Json::Object(fields) => match fields
+            .iter()
+            .find(|(k, _)| k == "text")
+            .map(|(_, v)| v)
+        {
+            Some(Json::String(text)) => {
+                Some(PartialResponse { text: text.clone() })
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+// --- Extraction (experimental/extraction.ts +
+// experimental/cloudflare-run-extraction.ts) ---
+// Clairic typed extraction: request body shaping and per-field
+// answer decoding. Transport stays with the caller; errors carry
+// the original AIError reason tags.
+
+pub mod extraction {
+    use super::super::p01::sum_tokens;
+    use crate::json::Json;
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Error {
+        pub tag: String,
+        pub message: String,
+    }
+
+    pub fn invalid_output<T>(message: String) -> Result<T, Error> {
+        Err(Error { tag: "InvalidOutput".to_string(), message })
+    }
+    pub fn invalid_request<T>(message: String) -> Result<T, Error> {
+        Err(Error { tag: "InvalidRequest".to_string(), message })
+    }
+
+    pub fn route_name() -> &'static str {
+        "Cloudflare Run"
+    }
+    pub fn provider() -> &'static str {
+        "cloudflare-workers-ai"
+    }
+
+    pub fn answer_types() -> Vec<&'static str> {
+        vec![
+            "text", "number", "date", "time", "datetime", "duration",
+            "list", "estimate", "forecast",
+        ]
+    }
+
+    pub fn is_answer_type(type_: &str) -> bool {
+        answer_types().contains(&type_)
+    }
+
+    // Empty field map is rejected before the network.
+    pub fn validate_fields(
+        fields: &[(String, Json)],
+    ) -> Result<(), Error> {
+        if fields.is_empty() {
+            invalid_request(
+                "Extraction fields must not be empty".to_string(),
+            )
+        } else {
+            Ok(())
+        }
+    }
+
+    // Body: native/http merge under model/state/fields; each field's
+    // nullThreshold is renamed to null_threshold, rest verbatim.
+    // OCaml: body ~model_id ~input ~fields ?reference_date
+    //        ?(native = []) ?(http_body = []) ()
+    pub fn body(
+        model_id: &str,
+        input: &str,
+        fields: &[(String, Json)],
+        reference_date: Option<&str>,
+        native: &[(String, Json)],
+        http_body: &[(String, Json)],
+    ) -> Json {
+        let mut merged: Vec<(String, Json)> = native.to_vec();
+        for (k, v) in http_body {
+            // (k, v) :: List.remove_assoc k acc, then List.rev:
+            // http wins, position is first-insertion order of the
+            // reversed build. Replicate fold exactly:
+            merged.retain(|(key, _)| key != k);
+            merged.insert(0, (k.clone(), v.clone()));
+        }
+        merged.reverse();
+        let field_json = |field: &Json| -> Json {
+            match field {
+                Json::Object(entries) => {
+                    match entries
+                        .iter()
+                        .find(|(k, _)| k == "nullThreshold")
+                    {
+                        None => field.clone(),
+                        Some((_, threshold)) => {
+                            let mut out: Vec<(String, Json)> = entries
+                                .iter()
+                                .filter(|(k, _)| k != "nullThreshold")
+                                .cloned()
+                                .collect();
+                            out.push((
+                                "null_threshold".to_string(),
+                                threshold.clone(),
+                            ));
+                            Json::Object(out)
+                        }
+                    }
+                }
+                other => other.clone(),
+            }
+        };
+        let mut base: Vec<(String, Json)> = merged
+            .into_iter()
+            .filter(|(k, _)| {
+                !["model", "state", "fields", "reference_date"]
+                    .contains(&k.as_str())
+            })
+            .collect();
+        base.push(("model".to_string(), Json::String(model_id.to_string())));
+        base.push(("state".to_string(), Json::String(input.to_string())));
+        base.push((
+            "fields".to_string(),
+            Json::Object(
+                fields
+                    .iter()
+                    .map(|(name, field)| (name.clone(), field_json(field)))
+                    .collect(),
+            ),
+        ));
+        if let Some(date) = reference_date {
+            base.push((
+                "reference_date".to_string(),
+                Json::String(date.to_string()),
+            ));
+        }
+        Json::Object(base)
+    }
+
+    pub fn endpoint_path(model_id: &str) -> String {
+        format!("/{}", model_id)
+    }
+
+    pub fn is_number(v: &Json) -> bool {
+        matches!(v, Json::Number(_))
+    }
+    pub fn is_string(v: &Json) -> bool {
+        matches!(v, Json::String(_))
+    }
+    pub fn is_span(v: &Json) -> bool {
+        match v {
+            Json::Array(items) => {
+                items.len() == 2
+                    && items.iter().all(|i| matches!(i, Json::Number(_)))
+            }
+            _ => false,
+        }
+    }
+
+    pub fn number_or_date(v: &Json) -> bool {
+        is_number(v) || is_string(v)
+    }
+
+    // Decode one typed answer: keep only schema fields, rename wire
+    // keys (p_null/p_below/p_above), validate value shapes. Extra
+    // wire fields (type, calendar, ...) are dropped, as Schema.Struct
+    // decoding does.
+    // OCaml result error is unit; Err(()) here.
+    pub fn decode_answer(type_: &str, answer: &Json) -> Result<Json, ()> {
+        let fields: Vec<(String, Json)> = match answer {
+            Json::Object(f) => f.clone(),
+            _ => Vec::new(),
+        };
+        let get = |k: &str, fields: &[(String, Json)]| -> Option<Json> {
+            fields
+                .iter()
+                .find(|(key, _)| key == k)
+                .map(|(_, v)| v.clone())
+        };
+        let opt_number = |out_key: &str,
+                          wire_key: &str,
+                          mut acc: Vec<(String, Json)>|
+         -> Result<Vec<(String, Json)>, ()> {
+            match get(wire_key, &fields) {
+                None => Ok(acc),
+                Some(v @ Json::Number(_)) => {
+                    acc.push((out_key.to_string(), v));
+                    Ok(acc)
+                }
+                Some(_) => Err(()),
+            }
+        };
+        let value_answer = |value_ok: &dyn Fn(&Json) -> bool|
+         -> Result<Json, ()> {
+            match get("value", &fields) {
+                None => Err(()),
+                Some(value) => {
+                    if value != Json::Null && !value_ok(&value) {
+                        Err(())
+                    } else {
+                        let mut acc = vec![("value".to_string(), value)];
+                        match get("guess", &fields) {
+                            None => {}
+                            Some(guess) => {
+                                if value_ok(&guess) {
+                                    acc.push(("guess".to_string(), guess));
+                                } else {
+                                    return Err(());
+                                }
+                            }
+                        }
+                        acc = opt_number("nullProbability", "p_null", acc)?;
+                        acc = opt_number("confidence", "confidence", acc)?;
+                        match get("span", &fields) {
+                            None => {}
+                            Some(span) => {
+                                if is_span(&span) {
+                                    acc.push(("span".to_string(), span));
+                                } else {
+                                    return Err(());
+                                }
+                            }
+                        }
+                        Ok(Json::Object(acc))
+                    }
+                }
+            }
+        };
+        fn estimate(
+            fields: &[(String, Json)],
+        ) -> Result<Json, ()> {
+            let get = |k: &str| -> Option<Json> {
+                fields
+                    .iter()
+                    .find(|(key, _)| key == k)
+                    .map(|(_, v)| v.clone())
+            };
+            match (get("value"), get("median"), get("p10"), get("p90")) {
+                (Some(value), Some(median), Some(p10), Some(p90))
+                    if number_or_date(&value)
+                        && number_or_date(&median)
+                        && number_or_date(&p10)
+                        && number_or_date(&p90) =>
+                {
+                    let mut acc = vec![("value".to_string(), value)];
+                    match get("mean") {
+                        Some(mean) if number_or_date(&mean) => {
+                            acc.push(("mean".to_string(), mean));
+                        }
+                        Some(_) => {}
+                        None => {}
+                    }
+                    acc.push(("median".to_string(), median));
+                    acc.push(("p10".to_string(), p10));
+                    acc.push(("p90".to_string(), p90));
+                    match get("p_below") {
+                        None => {}
+                        Some(v @ Json::Number(_)) => {
+                            acc.push(("belowProbability".to_string(), v));
+                        }
+                        Some(_) => return Err(()),
+                    }
+                    match get("p_above") {
+                        None => {}
+                        Some(v @ Json::Number(_)) => {
+                            acc.push(("aboveProbability".to_string(), v));
+                        }
+                        Some(_) => return Err(()),
+                    }
+                    match get("quantiles") {
+                        None => {}
+                        Some(v @ Json::Array(ref items))
+                            if items.iter().all(number_or_date) =>
+                        {
+                            acc.push(("quantiles".to_string(), v.clone()));
+                        }
+                        Some(_) => return Err(()),
+                    }
+                    Ok(Json::Object(acc))
+                }
+                _ => Err(()),
+            }
+        }
+        match type_ {
+            "text" | "date" | "time" | "datetime" => {
+                value_answer(&is_string)
+            }
+            "number" | "duration" => value_answer(&is_number),
+            "list" => match get("value", &fields) {
+                Some(Json::Null) => Ok(Json::Object(vec![(
+                    "value".to_string(),
+                    Json::Null,
+                )])),
+                Some(value @ Json::Array(ref items))
+                    if items
+                        .iter()
+                        .all(|v| is_string(v) || is_number(v)) =>
+                {
+                    let mut acc = vec![("value".to_string(), value.clone())];
+                    match get("spans", &fields) {
+                        None => {}
+                        Some(v @ Json::Array(ref spans))
+                            if spans.iter().all(is_span) =>
+                        {
+                            acc.push(("spans".to_string(), v.clone()));
+                        }
+                        Some(_) => return Err(()),
+                    }
+                    acc = opt_number("confidence", "confidence", acc)?;
+                    Ok(Json::Object(acc))
+                }
+                _ => Err(()),
+            },
+            "estimate" => estimate(&fields),
+            "forecast" => match (get("value", &fields), get("steps", &fields))
+            {
+                (Some(value @ Json::Array(ref values)), Some(Json::Array(steps)))
+                    if values.iter().all(number_or_date) =>
+                {
+                    let mut decoded_steps: Vec<Json> = Vec::new();
+                    for step in &steps {
+                        match step {
+                            Json::Object(step_fields) => {
+                                decoded_steps.push(estimate(step_fields)?);
+                            }
+                            _ => return Err(()),
+                        }
+                    }
+                    Ok(Json::Object(vec![
+                        ("value".to_string(), value.clone()),
+                        ("steps".to_string(), Json::Array(decoded_steps)),
+                    ]))
+                }
+                _ => Err(()),
+            },
+            _ => Err(()),
+        }
+    }
+
+    #[derive(Clone, Debug)]
+    pub struct Response {
+        pub answers: Vec<(String, Json)>,
+        pub usage: Option<crate::turn::Usage>,
+        pub usage_native: Option<Json>,
+        pub native: Json,
+    }
+
+    // Decode the Cloudflare envelope result. Each requested field
+    // decodes as its type; unknown types pass through verbatim and
+    // extra answers are dropped.
+    // OCaml: decode_response ~fields envelope
+    pub fn decode_response(
+        fields: &[(String, Json)],
+        envelope: &Json,
+    ) -> Result<Response, Error> {
+        let result = match crate::json::find("result", envelope) {
+            Some(r @ Json::Object(_)) => r,
+            _ => Json::Object(Vec::new()),
+        };
+        let answers_json: Vec<(String, Json)> =
+            match crate::json::find("answers", &result) {
+                Some(Json::Object(a)) => a,
+                _ => Vec::new(),
+            };
+        let mut answers: Vec<(String, Json)> = Vec::new();
+        for (name, field) in fields {
+            match answers_json.iter().find(|(k, _)| k == name) {
+                None => {
+                    return invalid_output(format!(
+                        "{} returned no answer for {}",
+                        route_name(),
+                        name
+                    ));
+                }
+                Some((_, answer)) => {
+                    let type_ = match crate::json::find("type", field) {
+                        Some(Json::String(t)) => t,
+                        _ => "".to_string(),
+                    };
+                    if !is_answer_type(&type_) {
+                        answers.push((name.clone(), answer.clone()));
+                    } else {
+                        match decode_answer(&type_, answer) {
+                            Ok(decoded) => {
+                                answers.push((name.clone(), decoded))
+                            }
+                            Err(()) => {
+                                return invalid_output(format!(
+                                    "{} returned an invalid answer for {}",
+                                    route_name(),
+                                    name
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let usage_json = crate::json::find("usage", &result);
+        let usage = usage_json.as_ref().map(|usage| {
+            let input = crate::json::find("input_tokens", usage)
+                .and_then(|v| crate::json::as_float(&v));
+            let output = crate::json::find("output_tokens", usage)
+                .and_then(|v| crate::json::as_float(&v));
+            let mut usage_out = crate::turn::empty_usage();
+            usage_out.inputTokens = input;
+            usage_out.outputTokens = output;
+            usage_out.totalTokens = sum_tokens(vec![input, output]);
+            usage_out
+        });
+        let native = {
+            let model = match crate::json::find("model", &result) {
+                Some(Json::String(m)) => m,
+                _ => "".to_string(),
+            };
+            let mut entries =
+                vec![("model".to_string(), Json::String(model))];
+            if let Some(v @ Json::Bool(_)) =
+                crate::json::find("truncated", &result)
+            {
+                entries.push(("truncated".to_string(), v));
+            }
+            if let Some(v @ Json::String(_)) =
+                crate::json::find("state_text", &result)
+            {
+                entries.push(("stateText".to_string(), v));
+            }
+            Json::Object(vec![(
+                provider().to_string(),
+                Json::Object(entries),
+            )])
+        };
+        Ok(Response {
+            answers,
+            usage,
+            usage_native: usage_json,
+            native,
+        })
+    }
+}
+
+// --- Compaction (schema/messages.ts CompactionPart,
+// schema/events.ts CompactionResponse, route/client.ts canCompact) ---
+
+pub mod compaction {
+    use crate::message::Json as MessageJson;
+
+    #[derive(Clone, Debug)]
+    pub struct Part {
+        pub provider: String,
+        pub id: Option<String>,
+        pub representation: crate::turn::CompactionRepresentation,
+    }
+
+    // OCaml: make ~provider ?id representation
+    pub fn make(
+        provider: String,
+        id: Option<String>,
+        representation: crate::turn::CompactionRepresentation,
+    ) -> Part {
+        Part { provider, id, representation }
+    }
+
+    pub fn part_to_json(part: &Part) -> MessageJson {
+        let mut fields = vec![
+            (
+                "type".to_string(),
+                MessageJson::String("compaction".to_string()),
+            ),
+            (
+                "provider".to_string(),
+                MessageJson::String(part.provider.clone()),
+            ),
+        ];
+        if let Some(id) = &part.id {
+            fields.push(("id".to_string(), MessageJson::String(id.clone())));
+        }
+        match &part.representation {
+            crate::turn::CompactionRepresentation::Encrypted(encrypted) => {
+                fields.push((
+                    "encrypted".to_string(),
+                    MessageJson::String(encrypted.clone()),
+                ));
+            }
+            crate::turn::CompactionRepresentation::Summary(text) => {
+                fields.push((
+                    "text".to_string(),
+                    match text {
+                        Some(text) => MessageJson::String(text.clone()),
+                        None => MessageJson::Null,
+                    },
+                ));
+            }
+        }
+        MessageJson::Object(fields)
+    }
+
+    // Exactly one typed representation: encrypted xor text.
+    pub fn part_of_json(json: &MessageJson) -> Option<Part> {
+        match json {
+            MessageJson::Object(fields) => {
+                let field = |name: &str| -> Option<MessageJson> {
+                    fields
+                        .iter()
+                        .find(|(k, _)| k == name)
+                        .map(|(_, v)| v.clone())
+                };
+                match field("provider") {
+                    Some(MessageJson::String(provider)) => {
+                        let id = match field("id") {
+                            Some(MessageJson::String(id)) => Some(id),
+                            _ => None,
+                        };
+                        match (field("encrypted"), field("text")) {
+                            (Some(MessageJson::String(encrypted)), None) => {
+                                Some(Part {
+                                    provider,
+                                    id,
+                                    representation:
+                                        crate::turn::CompactionRepresentation::Encrypted(
+                                            encrypted,
+                                        ),
+                                })
+                            }
+                            (None, Some(MessageJson::String(text))) => {
+                                Some(Part {
+                                    provider,
+                                    id,
+                                    representation:
+                                        crate::turn::CompactionRepresentation::Summary(
+                                            Some(text),
+                                        ),
+                                })
+                            }
+                            (None, Some(MessageJson::Null)) => Some(Part {
+                                provider,
+                                id,
+                                representation:
+                                    crate::turn::CompactionRepresentation::Summary(
+                                        None,
+                                    ),
+                            }),
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    pub fn is_compaction(json: &MessageJson) -> bool {
+        match json {
+            MessageJson::Object(fields) => {
+                fields
+                    .iter()
+                    .find(|(k, _)| k == "type")
+                    .map(|(_, v)| v.clone())
+                    == Some(MessageJson::String("compaction".to_string()))
+                    && part_of_json(json).is_some()
+            }
+            _ => false,
+        }
+    }
+
+    // CompactionResponse: a replacement window, no messages alias.
+    // OCaml: response_to_json ~replacement ?usage ()
+    pub fn response_to_json(
+        replacement: Vec<MessageJson>,
+        usage: Option<MessageJson>,
+    ) -> MessageJson {
+        let mut fields = vec![(
+            "replacement".to_string(),
+            MessageJson::Array(replacement),
+        )];
+        if let Some(usage) = usage {
+            fields.push(("usage".to_string(), usage));
+        }
+        MessageJson::Object(fields)
+    }
+
+    pub fn response_of_json(
+        json: &MessageJson,
+    ) -> Option<(Vec<MessageJson>, Option<MessageJson>)> {
+        match json {
+            MessageJson::Object(fields) => {
+                let get = |name: &str| -> Option<MessageJson> {
+                    fields
+                        .iter()
+                        .find(|(k, _)| k == name)
+                        .map(|(_, v)| v.clone())
+                };
+                match get("replacement") {
+                    Some(MessageJson::Array(replacement)) => {
+                        Some((replacement, get("usage")))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    // canCompact: endpoint mechanism is the default; trigger needs
+    // the in-band trigger. Capability lives on the api object, not
+    // the route name (openai and xai both name theirs "responses").
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct ApiCompact {
+        pub endpoint: bool,
+        pub trigger: bool,
+    }
+
+    pub fn responses_api() -> ApiCompact {
+        ApiCompact { endpoint: true, trigger: true }
+    }
+    pub fn xai_responses_api() -> ApiCompact {
+        ApiCompact { endpoint: true, trigger: false }
+    }
+    pub fn no_compact_api() -> ApiCompact {
+        ApiCompact { endpoint: false, trigger: false }
+    }
+
+    // OCaml: can_compact ?mechanism api
+    pub fn can_compact(mechanism: Option<&str>, api: ApiCompact) -> bool {
+        match mechanism {
+            None | Some("endpoint") => api.endpoint,
+            Some("trigger") => api.trigger,
+            Some(_) => false,
+        }
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Unsupported {
+        pub tag: String,
+        pub operation: String,
+        pub provider: String,
+        pub route: String,
+        pub message: String,
+    }
+
+    // OCaml: unsupported_compaction ~provider ~route ?mechanism ()
+    pub fn unsupported_compaction(
+        provider: &str,
+        route: &str,
+        mechanism: Option<&str>,
+    ) -> Result<Unsupported, String> {
+        match mechanism {
+            Some(mechanism)
+                if mechanism != "endpoint" && mechanism != "trigger" =>
+            {
+                Err(format!(
+                    "Unknown compaction mechanism: {}",
+                    mechanism
+                ))
+            }
+            _ => {
+                let trigger = mechanism == Some("trigger");
+                Ok(Unsupported {
+                    tag: "Unsupported".to_string(),
+                    operation: if trigger {
+                        "compact.trigger".to_string()
+                    } else {
+                        "compact".to_string()
+                    },
+                    provider: provider.to_string(),
+                    route: route.to_string(),
+                    message: format!(
+                        "{}/{} does not support {} compaction",
+                        provider,
+                        route,
+                        if trigger { "trigger" } else { "explicit" }
+                    ),
+                })
+            }
+        }
+    }
+}
+

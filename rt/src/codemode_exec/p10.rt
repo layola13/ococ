@@ -1,0 +1,528 @@
+pub fn register_shell_durable(host: _, phases: _) {
+  set_tool_kind host "shell" (Durable phases)
+
+/* diffs.ts changes/around: inner edit/patch/write changes join
+   the running job's collector (thread-bound, per-job), recorded
+   together with one [changed] report. Edit/patch metadata.files
+   entries decode one by one (a bad entry drops alone); write
+   needs its {path, content} input and the Created/Wrote line. */
+}
+pub fn inner_changes(name: _, input: _, settled: _) {
+  match settled.crate::tool_loop::outcome {
+  crate::tool_loop::Completed { metadata; content; _ } => 
+      if name = "edit" || name = "patch" {
+        match option::bind metadata (list::assoc_opt "files") {
+        Some (crate::message::Array files) => 
+            /* diffs.ts ChangedFile: file required; status,
+               additions, deletions and patch all optional, status
+               defaulting to modified. */
+            let decode = |file| {  };
+              match file {
+              crate::message::Object fields => (
+                  let opt_string = |key| {  };
+                    match list::assoc_opt key fields {
+                    None => Some None
+                    Some (crate::message::String value) => Some (Some value)
+                    Some _ => None
+                  let opt_count = |key| {  };
+                    match list::assoc_opt key fields {
+                    None => Some None
+                    Some (crate::message::Int n) if n >= 0 => Some (Some n)
+                    Some (crate::message::Float value)
+                      when value >= 0. && f64::is_integer value ->
+                        Some (Some (int_of_float value))
+                    Some _ => None
+                  match
+                    ( list::assoc_opt "file" fields,
+                      opt_string "patch",
+                      opt_count "additions",
+                      opt_count "deletions",
+                      opt_string "status" )
+                  { // RT-TODO: with
+                  Some (crate::message::String file), Some patch, Some additions,
+                    Some deletions, Some status -> (
+                      match status {
+                      None => 
+                          Some
+                            {
+                              file;
+                              status = "modified";
+                              additions;
+                              deletions;
+                              patch;
+                            }
+                      Some (("added" | "deleted" | "modified") as status)
+                        ->
+                          Some { file; status; additions; deletions; patch }
+                      Some _ => None)
+                  _ => None)
+              _ => None
+            /* diffs.ts flatMaps decodeFile: an undecodable entry
+               drops alone, the rest still count. */
+            list::filter_map decode files
+        _ => []
+      } else { if name = "write" {
+        let mut args = 
+          match input {
+          crate::message::Object fields => (
+              match
+                ( list::assoc_opt "path" fields,
+                  list::assoc_opt "content" fields )
+              { // RT-TODO: with
+              Some (crate::message::String _), Some (crate::message::String content) => 
+                  Some content
+              _ => None)
+          _ => None
+        let mut text = 
+          match content {
+          [ crate::message::ToolText { text } ] => Some text
+          _ => None
+        (match (args, text) {
+         Some content_text, Some text
+           when !(String::contains text b'\n') ->
+             let mut created = "Created file successfully: ";
+             let mut wrote = "Wrote file successfully: ";
+             let after = |prefix| {  };
+               if
+                 String::length text > String::length prefix
+                 && String::sub text 0 (String::length prefix) = prefix
+               {
+                 Some
+                   (String::sub text (String::length prefix)
+                      (String::length text - String::length prefix))
+               } else { None
+             (match after created {
+              Some file => 
+                  let mut diff = 
+                    crate::tool_edit::file_diff /*~*/status: crate::tool_edit::Added file ""
+                      content_text
+                  [
+                    {
+                      file;
+                      status = "added";
+                      additions = Some diff.additions;
+                      deletions = Some 0;
+                      patch = Some diff.patch;
+                    };
+                  ]
+              None => (
+                  match after wrote {
+                  Some file => 
+                      [
+                        {
+                          file;
+                          status = "modified";
+                          additions = None;
+                          deletions = None;
+                          patch = None;
+                        };
+                      ]
+                  None => []))
+         _ => [])
+      } else { []
+  _ => []
+
+}
+pub fn record_inner_changes(name: _, input: _, settled: _) {
+  match current_collector () {
+  None => ()
+  Some collector => record_diffs collector (inner_changes name input settled)
+
+/* [plugin_execute] claims plugin-registered tool names (incl.
+   shadowing a built-in); the runtime already fired the
+   execute.before/after hooks for the inner call, so it must not
+   fire them again. */
+}
+pub fn registry_handler(agents: Option<_>, plugin_execute: Option<_>, context: Tool_loop.context) {
+  let mut context = { context { // RT-TODO: with crate::tool_loop::codemode = true };
+  {
+    call_tool =
+      (fun path input ->
+        let mut name = 
+          match crate::tool_namespace::find_path path {
+          Some definition => crate::tool_namespace::effective_name definition
+          None => path
+        let mut call = 
+          crate::tool_loop::call /*~*/id: ("codemode:" + path) name input
+        let mut settled = 
+          match plugin_execute {
+          Some execute => (
+              match execute context call {
+              Some settled => settled
+              None => crate::tool_loop::execute_call context call)
+          None => crate::tool_loop::execute_call context call
+        record_inner_changes name input settled;
+        match settled.outcome {
+        crate::tool_loop::Completed { content; output; _ } => (
+            match output {
+            Some value => Ok value
+            None => 
+                let mut text = 
+                  String::concat "\n"
+                    (list::filter_map
+                       (match __arg { // RT-TODO: function
+                         crate::message::ToolText { text } => Some text | _ -> None)
+                       content)
+                Ok (crate::message::String text))
+        crate::tool_loop::Failed error => 
+            Error (diagnostic "ToolFailure" error.message)
+        crate::tool_loop::Declined => 
+            Error (diagnostic "ToolFailure" crate::tool_loop::declined_error.message));
+    agents;
+  }
+
+}
+pub fn format_outcome(outcome: _) {
+  match outcome {
+  Success { value; warnings; logs; tool_calls; _ } => 
+      crate::codemode::format_result /*~*/ok: true /*~*/value: (Some value) /*~*/error_message: ""
+        /*~*/error_kind: "" /*~*/suggestions: [] /*~*/warnings: 
+          (list::map (|w| (w.kind, w.message)) warnings)
+        logs
+        (list::map
+           (fun (c : tool_call_record) ->
+             {
+               crate::codemode::tool = c.name;
+               status = c.status;
+               input = c.input;
+             })
+           tool_calls)
+  Failure { error; logs; tool_calls; _ } => 
+      crate::codemode::format_result /*~*/ok: false /*~*/value: None
+        /*~*/error_message: error.message /*~*/error_kind: error.kind
+        /*~*/suggestions: error.suggestions /*~*/warnings: [] logs
+        (list::map
+           (fun (c : tool_call_record) ->
+             {
+               crate::codemode::tool = c.name;
+               status = c.status;
+               input = c.input;
+             })
+           tool_calls)
+
+/* ExecuteCall row (codemode/tool.ts): tool/status/input?. */
+}
+pub fn tool_call_json(call: tool_call_record) {
+  crate::message::Object
+    ([ ("tool", crate::message::String call.name);
+       ("status", crate::message::String call.status) ]
+    /*RT-TODO: list append @*/ +
+    match call.input {
+    Some (crate::message::Object _ as input) => [ ("input", input) ]
+    _ => [])
+
+/* tool.ts publish: progress metadata {toolCalls, files?} — files
+   only once the program changed something. */
+}
+pub fn progress_metadata(files: _, calls: _) {
+  [ ("toolCalls", crate::message::Array (list::map tool_call_json calls)) ]
+  /*RT-TODO: list append @*/ +
+  if files = [] { []
+  } else { [ ("files", crate::message::Array (list::map diff_entry_json files)) ]
+
+}
+pub struct ExecuteResult {
+    pub text: String,
+    pub job_id: Option<String>,
+    pub files: diff_entry list,
+    pub tool_calls: tool_call_record list,
+    pub error: bool,
+}
+
+/* Execute one execute-tool call; background/timeout inputs only in
+   full mode, mirroring FullInput and job.ts: background starts at
+   once, otherwise the call blocks up to timeout (default 2
+   minutes) before the script moves to the background. While the
+   call runs in the foreground, diff [changed] reports publish
+   progress at most once per 100 ms with a trailing report
+   carrying the latest rows (tool.ts record/publish); a settled
+   call drops a pending report since its result metadata carries
+   the final rows, a failed one flushes it first. Once the script
+   moves to the background the call has settled, so no more
+   progress is published for it. */
+pub fn execute_tool_full(host: host, session_id: _, (mode: Option<_>) {
+    crate::codemode::plain_mode)
+    ?(wait = false) ?progress input =
+  let field = |name| {  };
+    match input with crate::message::Object fields -> list::assoc_opt name fields | _ -> None
+  match field "code" {
+  Some (crate::message::String code) => 
+      /* Progress publisher state (tool.ts lock/publishedAt/trailing). */
+      let mut publish_mutex = mutex::create ();
+      let mut published_at = ref neg_infinity;
+      let mut trailing = ref false;
+      let mut active = ref (progress != None);
+      let mut latest = ref ([], []);
+      let publish_locked = |files, calls| {  };
+        trailing = false;
+        published_at = unix::gettimeofday ();
+        match progress {
+        Some progress => 
+            (/*RT-TODO: try*/ progress (progress_metadata files calls) { // RT-TODO: with _ -> ())
+        None => ()
+      let on_changed = |files, calls| {  };
+        mutex::lock publish_mutex;
+        latest = (files, calls);
+        if *active && !*trailing { {
+          let mut wait_s = *published_at + 0.1 - unix::gettimeofday ();
+          if wait_s <= 0. { publish_locked files calls
+          } else { {
+            trailing = true;
+            ignore
+              (thread::create
+                 (||
+                   thread::delay wait_s;
+                   mutex::lock publish_mutex;
+                   if *active && *trailing {
+                     publish_locked (fst *latest) (snd *latest)
+                   } else { trailing = false;
+                   mutex::unlock publish_mutex)
+                 ())
+}
+        };
+        mutex::unlock publish_mutex
+      let finish = |flush| {  };
+        mutex::lock publish_mutex;
+        if flush && *active && *trailing {
+          publish_locked (fst *latest) (snd *latest);
+        active = false;
+        trailing = false;
+        mutex::unlock publish_mutex
+      let mut collector = make_diff_collector on_changed ();
+      let settled = |outcome| {  };
+        finish /*~*/flush: false;
+        Ok
+          {
+            text = format_outcome outcome;
+            job_id = None;
+            files = diff_files collector;
+            tool_calls =
+              (match outcome {
+               Success { tool_calls; _ } => tool_calls
+               Failure { tool_calls; _ } => tool_calls);
+            error =
+              (match outcome with Failure _ -> true | Success _ -> false);
+          }
+      if mode.full && handoff_active () { {
+        finish /*~*/flush: false;
+        Error crate::handoff_signal::refused
+      }
+      } else { if *mode.full {
+        let mut program = 
+          make_program /*~*/entries: host.entries /*~*/handler: host.handler
+            /*?*/api: host.api mode session_id /*~*/limits: host.limits
+            /*~*/hooks: host.hooks /*?*/fetch_authorize: host.fetch_authorize
+            /*?*/fetch_assert_not_denied: host.fetch_assert_not_denied
+            /*?*/api_authorize: host.api_authorize
+            /*?*/file_authorize: host.file_authorize
+            /*~*/repl_store: host.repl_bindings /*~*/repl_mutex: host.repl_mutex
+                  /*~*/directory: host.directory
+                  /*?*/repl_db: host.repl_db
+            /*~*/snapshot_hooks: 
+              (hashtbl::fold
+                 (fun name hook acc -> (name, hook) /*RT-TODO: cons ::*/ , acc)
+                 host.snapshot_hooks [])
+            /*?*/agent_durable: host.agent_durable /*~*/diffs: collector code
+        (match run_program program {
+         Ok (Completed outcome) => settled outcome
+         Ok (Suspended state) => 
+             let mut _ = (write_snapshot state);
+             finish /*~*/flush: true;
+             Error crate::handoff_signal::refused
+         Ok Interrupted => 
+             finish /*~*/flush: true;
+             Error crate::handoff_signal::refused
+         Error error => 
+             finish /*~*/flush: true;
+             Error error.message)
+      } else { if field "background" = Some (crate::message::Bool true) {
+        let mut job = 
+          start_job host session_id mode /*~*/diffs: collector /*~*/background: true
+            code
+        finish /*~*/flush: false;
+        Ok
+          {
+            text = started_text wait job.id;
+            job_id = Some job.id;
+            files = [];
+            tool_calls = [];
+            error = false;
+          }
+      } else {
+        let mut timeout_ms = 
+          match field "timeout" {
+          Some (crate::message::Int n) => Some n
+          Some (crate::message::Float f) => Some (int_of_float f)
+          _ => None
+        let mut job = start_job host session_id mode /*~*/diffs: collector code;
+        let mut bg_flag = 
+          crate::background_jobs::register_blocking session_id /*~*/id: job.id
+            /*~*/type_: "codemode" /*~*/title: ""
+        let mut wait_result = 
+          wait_job
+            /*~*/timeout_ms: (option::value timeout_ms /*~*/default: block_timeout_ms)
+            /*~*/background_flag: bg_flag job.id
+        crate::background_jobs::unregister_blocking job.id;
+        (match wait_result {
+         Some outcome => 
+             let mut _ = (claim_job job.id);
+             settled outcome
+         None => 
+             /* job.ts background(): moved to background publishes
+                the listed running shape. */
+             mutex::lock jobs_mutex;
+             job.backgrounded <- true;
+             mutex::unlock jobs_mutex;
+             notify_updated job;
+             let mut calls = 
+               match collector.diff_calls {
+               Some provider => (/*RT-TODO: try*/ provider () { // RT-TODO: with _ -> [])
+               None => []
+             finish /*~*/flush: false;
+             Ok
+               {
+                 text = still_running_text wait ?timeout_ms job.id;
+                 job_id = Some job.id;
+                 files = diff_files collector;
+                 tool_calls = calls;
+                 error = false;
+               })
+  _ => Error "execute requires a string code input."
+
+pub fn execute_tool(host: host, session_id: _, (mode: Option<_>) {
+    crate::codemode::plain_mode)
+    ?(wait = false) input =
+  match execute_tool_full host session_id mode wait input {
+  Ok result => Ok (result.text, result.job_id, result.files)
+  Error _ as error => error
+
+/* Hook so Tool_loop.execute_call dispatches "execute" when a host
+   is registered for the session; runner wiring registers once. */
+}
+pub fn registered(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (string, host * Codemode.mode)*/, __arg2: _ /*RT-TODO: pattern Hashtbl.t*/) {
+    hashtbl::create 8
+
+}
+pub fn register(session_id: _, mode: _, host: _) {
+  hashtbl::replace registered session_id (host, mode)
+
+}
+pub fn unregister(session_id: _) {
+    hashtbl::remove registered session_id
+
+}
+pub fn dispatch(context: _, call: Tool_loop.call) {
+  match hashtbl::find_opt registered context.crate::tool_loop::session_id {
+  None => 
+      crate::tool_loop::failed call "tool.execution"
+        "No tool named \"execute\" is currently available. Please use a tool from the available tool list."
+  Some (host, mode) => (
+      let mut progress = 
+        option::map
+          (fun progress metadata -> progress /*~*/id: call.id metadata)
+          context.crate::tool_loop::progress
+      host.repl_message_id <- context.crate::tool_loop::message_id;
+      /* Left set after dispatch: a backgrounded script's inner
+         calls still name this execute call as their parent, and
+         direct calls ignore it (codemode gate in the question
+         leaf). The next execute dispatch overwrites it. */
+      context.crate::tool_loop::parent_call_id = Some call.id;
+      match
+        execute_tool_full host /*~*/session_id: context.session_id mode ?progress
+          call.input
+      { // RT-TODO: with
+      Ok result => 
+          crate::tool_loop::settle call
+            (crate::tool_loop::Completed
+               {
+                 content = [ crate::message::ToolText { text = result.text } ];
+                 /* tool.ts metadata: {toolCalls, error?, files?};
+                    a backgrounded script also carries its jobID
+                    for the wait/cancel tools. */
+                 metadata =
+                   Some
+                     ((match result.job_id {
+                       Some id => [ ("jobID", crate::message::String id) ]
+                       None => [])
+                     /*RT-TODO: list append @*/ + progress_metadata result.files result.tool_calls
+                     /*RT-TODO: list append @*/ + if result.error { [ ("error", crate::message::Bool true) ]
+                       } else { []);
+                 output = Some (crate::message::String result.text);
+               })
+      Error message => crate::tool_loop::failed call "tool.execution" message)
+
+}
+pub fn init() {
+    crate::tool_loop::execute_hook = Some dispatch
+
+/* job.ts resume: a suspended execute call resumes after a restart
+   as the job that was running it, keeping its ID; the snapshot is
+   removed once resumed. [None] when no snapshot is saved for it. */
+}
+pub fn resume_job(host: host, session_id: _, job_id: _) {
+  match read_snapshot job_id {
+  None => None
+  Some state => 
+      remove_snapshot job_id;
+      let mut job = 
+        {
+          id = job_id;
+          session_id;
+          started_at = unix::gettimeofday ();
+          status = "running";
+          outcome = None;
+          claimed = false;
+          completed_at = None;
+          cancelled = false;
+          quiet_cancelled = false;
+          backgrounded = true;
+          diffs = restore_diff_collector state.diffs;
+        }
+      mutex::lock jobs_mutex;
+      hashtbl::replace jobs job_id job;
+      mutex::unlock jobs_mutex;
+      notify_updated job;
+      let mut _thread = 
+        thread::create
+          (||
+            let mut program = 
+              resume_program /*~*/entries: host.entries /*~*/handler: host.handler
+                /*?*/api: host.api /*~*/hooks: host.hooks
+                /*?*/fetch_authorize: host.fetch_authorize
+                /*?*/fetch_assert_not_denied: host.fetch_assert_not_denied
+                /*?*/api_authorize: host.api_authorize
+                /*?*/file_authorize: host.file_authorize
+                /*~*/repl_store: host.repl_bindings /*~*/repl_mutex: host.repl_mutex
+                  /*~*/directory: host.directory
+                  /*?*/repl_db: host.repl_db
+                /*~*/snapshot_hooks: 
+                  (hashtbl::fold
+                     (fun name hook acc -> (name, hook) /*RT-TODO: cons ::*/ , acc)
+                     host.snapshot_hooks [])
+                /*?*/agent_durable: host.agent_durable state
+            let mut program = { program { // RT-TODO: with diffs = job.diffs };
+            hashtbl::iter (set_program_tool_kind program) host.kinds;
+            if state.mode.full { register_running_program job_id program;
+            let mut result = run_program program;
+            unregister_running_program job_id;
+            mutex::lock jobs_mutex;
+            (match result {
+            Ok (Completed outcome) => 
+                job.outcome <- Some outcome;
+                job.status <-
+                  (match outcome {
+                  Success _ => "completed"
+                  Failure _ => "error")
+            Ok (Suspended suspended) => 
+                let mut _ = (write_snapshot suspended);
+                job.status <- "suspended"
+            Ok Interrupted => job.status <- "error"
+            Error _ => job.status <- "error");
+            if job.status != "suspended" {
+              job.completed_at <- Some (unix::gettimeofday ());
+            mutex::unlock jobs_mutex;
+            if job.status != "suspended" { notify_updated job)
+          ()
+      Some job
+
+}

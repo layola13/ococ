@@ -1,0 +1,54 @@
+// Ported from lib/event_logger.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+/* event-logger.ts: only the explicitly listed updated events are
+   logged, as logInfo("event", { event }). */
+pub fn event_types() {
+[
+    "agent.updated";
+    "provider.updated";
+    "model.updated";
+    "command.updated";
+    "config.updated";
+  ]
+}
+pub fn is_logged(event_type: _) {
+list_mem event_type event_types
+}
+pub type Event = { type_ : String; data : crate::json::Json }
+
+/* Returns the structured log entry for a listed event:
+   message ["event"; {event}] like Logger.formatStructured. */;
+pub fn log_entry(event: _) {
+if is_logged event.type_ {
+    Some
+      (crate::json::Array
+         [
+           crate::json::String "event";
+           crate::json::Object
+             [
+               ( "event",
+                 crate::json::Object
+                   [ ("type", crate::json::String event.type_); ("data", event.data) ]
+               );
+             ];
+         ])
+  } else { None
+}
+pub struct EventLogger {
+    pub listeners: (event -> ()) list,
+}
+pub fn create() {
+{ listeners: Vec::new() }
+
+/* bus.listen + finalizer unsubscribe, expressed directly. */
+}
+pub fn listen(t: _, listener: _) {
+t.listeners = t.listeners + [ listener ];
+  |()| t.listeners = list_filter (|l| l != listener) t.listeners
+}
+pub fn publish(t: _, event: _) {
+list_iter (|listener| listener event) t.listeners
+}
+pub fn attach(bus: _, log: _) /* RT-TODO: labelled/optional params */ {
+listen bus (|event|       match log_entry event { /* RT-TODO: match arms/close */ Some entry => log entry | None => ())
+}

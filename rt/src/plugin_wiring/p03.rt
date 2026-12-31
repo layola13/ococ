@@ -1,0 +1,850 @@
+// Ported from lib/plugin_wiring.ml (ococ 0.1.249), part 03.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+/* experimental.artifact providers from OCaml plugins: metadata
+   registered here, callbacks invoked in the plugin process
+   through Plugin_js.artifact_call (bytes base64 on the wire). */
+// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
+pub fn artifact_providers(wiring: RtAny, rtifact_provider: RtAny, provider: RtAny, list: RtAny) -> RtAny {
+      rt_list_concat_map
+        (fun (plugin, (loaded : crate::plugin_js::loaded)) ->
+          match (plugin : loaded_plugin).host with
+          | None -> []
+          | Some host ->
+              rt_list_map
+                (fun (info : crate::plugin_js::artifact_provider_info) ->
+                  let call op input =
+                    crate::plugin_js::artifact_call host plugin_id: loaded.id
+                      provider_id: info.artifact_id ~op ~input
+                  ;
+                  let target_input (target : crate::artifact_provider::target) =
+                    Json.Object
+                      ([
+                         ("id", Json.String target.id);
+                         ("title", Json.String target.title);
+                       ]
+                      @
+                      match target.receipt with
+                      | Some receipt -> [ ("receipt", receipt) ]
+                      | None -> [])
+                  ;
+                  let publish_input (input : crate::artifact_provider::publish_input) =
+                    Json.Object
+                      ([
+                         ("id", Json.String input.id);
+                         ("title", Json.String input.title);
+                         ("entry", Json.String input.entry);
+                         ("visibility", Json.String input.visibility);
+                         ("destination", Json.String input.destination);
+                         ("manifest", input.manifest);
+                         ( "assets",
+                           Json.Object
+                             (rt_list_map
+                                (fun (path, bytes) ->
+                                  ( path,
+                                    Json.Object
+                                      [
+                                        ( "bytesBase64",
+                                          Json.String
+                                            (crate::catalog_fetch::base64_encode bytes)
+                                        );
+                                        ( "contentType",
+                                          Json.String
+                                            (rt_option_value (crate::mime::file_media_type bytes path) default: "application/octet-stream") );
+                                      ] ))
+                                input.assets) );
+                         ( "serverFiles",
+                           Json.Object
+                             (rt_list_map
+                                (fun (path, bytes) ->
+                                  ( path,
+                                    Json.String
+                                      (crate::catalog_fetch::base64_encode bytes) ))
+                                input.server_files) );
+                       ]
+                      @ (match input.receipt with
+                         | Some receipt -> [ ("receipt", receipt) ]
+                         | None -> [])
+                      @
+                      match input.session_id with
+                      | Some session_id ->
+                          [ ("sessionID", Json.String session_id) ]
+                      | None -> [])
+                  ;
+                  let published result =
+                    crate::result::map
+                      (fun json ->
+                        {
+                          crate::artifact_provider::url =
+                            (match crate::json::find "url" json with
+                             | Some (Json.String url) -> Some url
+                             | _ -> None);
+                          receipt = crate::json::find "receipt" json;
+                        })
+                      result
+                  ;
+                  {
+                    crate::artifact_provider::id = info.artifact_id;
+                    name = info.artifact_name;
+                    capabilities = info.capabilities;
+                    audiences = info.audiences;
+                    default_audience = info.default_audience;
+                    prompt = info.prompt;
+                    destination =
+                      (fun target ->
+                        match call "destination" (target_input target) with
+                        | Ok json -> (
+                            match crate::json::find "destination" json with
+                            | Some (Json.String destination) -> Ok destination
+                            | _ ->
+                                Error
+                                  "Artifact provider returned no destination")
+                        | Error _ as error -> error);
+                    create =
+                      (fun input -> published (call "create" (publish_input input)));
+                    update =
+                      (fun _id input ->
+                        published (call "update" (publish_input input)));
+                    read =
+                      (fun id receipt ->
+                        if not info.has_read then
+                          Error
+                            ("Artifact provider does not support read: "
+                            + info.artifact_id)
+                        else
+                          match
+                            call "read"
+                              (Json.Object
+                                 ([ ("id", Json.String id) ]
+                                 @
+                                 match receipt with
+                                 | Some receipt -> [ ("receipt", receipt) ]
+                                 | None -> []))
+                          with
+                          | Error _ as error -> error
+                          | Ok json -> (
+                              match crate::json::find "files" json with
+                              | Some (Json.Object fields) ->
+                                  Ok
+                                    (rt_list_filter_map
+                                       (fun (path, value) ->
+                                         match value with
+                                         | Json.String encoded ->
+                                             rt_option_map
+                                               (fun bytes -> (path, bytes))
+                                               (crate::catalog_fetch::base64_decode
+                                                  encoded)
+                                         | _ -> None)
+                                       fields)
+                              | _ -> Ok []));
+                    delete =
+                      (fun id receipt ->
+                        match
+                          call "delete"
+                            (Json.Object
+                               ([ ("id", Json.String id) ]
+                               @
+                               match receipt with
+                               | Some receipt -> [ ("receipt", receipt) ]
+                               | None -> []))
+                        with
+                        | Ok _ -> Ok ()
+                        | Error _ as error -> error);
+                  })
+                loaded.crate::plugin_js::artifact_providers)
+            (active wiring)
+}
+
+/* The last plugin artifact default.set wins, as transform replay
+   order in the original. */
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn artifact_default(wiring: RtAny) -> RtAny {
+      rt_list_fold_left
+        (fun acc (_, loaded) ->
+          match loaded.crate::plugin_js::artifact_default with
+          | Some _ as default -> default
+          | None -> acc)
+        None (active wiring)
+}
+
+/* tool/runtime.ts normalization: a string result (or {content:
+   string}) is one text part; {content: [...]} parts pass through
+   text/file shapes; anything else is kept as structured output. */
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn normalize_result(result: Json) -> Message.Vec<tool_content> * Message.Option<json> {
+      let text_part text = [ Message.ToolText { text } ] ;
+      match result with
+      | Json.String text -> (text_part text, None)
+      | Json.Object _ -> (
+          let output =
+            match crate::json::find "output" result with
+            | Some value -> Some (message_of_json value)
+            | None -> None
+          ;
+          match crate::json::find "content" result with
+          | Some (Json.String text) -> (text_part text, output)
+          | Some (Json.Array parts) ->
+              let content =
+                rt_list_filter_map
+                  (fun part ->
+                    match crate::json::find "type" part with
+                    | Some (Json.String "text") -> (
+                        match crate::json::find "text" part with
+                        | Some (Json.String text) ->
+                            Some (Message.ToolText { text })
+                        | _ -> None)
+                    | Some (Json.String "file") -> (
+                        match (crate::json::find "uri" part, crate::json::find "mime" part) with
+                        | Some (Json.String uri), Some (Json.String mime) ->
+                            Some
+                              (Message.ToolFile
+                                 {
+                                   uri;
+                                   mime;
+                                   name =
+                                     (match crate::json::find "name" part with
+                                      | Some (Json.String name) -> Some name
+                                      | _ -> None);
+                                 })
+                        | _ -> None)
+                    | _ -> None)
+                  parts
+              ;
+              /* runtime.ts normalizeContent: empty content falls
+                 back to the stringified output */
+              ( (match content with
+                 | [] ->
+                     text_part
+                       (match output with
+                        | Some (Message.String text) -> text
+                        | Some value -> crate::json::to_string (json_of_message value)
+                        | None -> crate::json::to_string result)
+                 | _ -> content),
+                output )
+          | _ ->
+              ( text_part
+                  (match output with
+                   | Some (Message.String text) -> text
+                   | _ -> crate::json::to_string result),
+                Some (message_of_json result) ))
+      | other ->
+          (text_part (crate::json::to_string other), Some (message_of_json other))
+}
+
+/* Permission resources for a plugin tool call: a multiplexed
+   tool (one name, many sub-operations selected by an [action]
+   field, optionally batched under [parallel]) asserts each
+   sub-action as its resource, so a user rule can ask/deny the
+   risky sub-actions without asking on every call; a plain tool
+   asserts the whole-tool resource. Without this assert the
+   whole-tool permission only filtered the model surface on
+   deny, and ask rules (e.g. a permission preset that asks
+   before shell) never applied to plugin tools that subsume
+   shell/write, while a denied name the model called anyway
+   still executed. */
+// RT-TODO: compile-loop fix: closure, function pattern match, list append, match arms/application
+pub fn permission_resources(input: MessageJson) -> RtAny {
+      let action_of = function
+        | Message.Object fields -> (
+            match rt_list_assoc_opt "action" fields with
+            | Some (Message.String action) when action != "" -> Some action
+            | _ -> None)
+        | _ -> None
+      ;
+      let actions =
+        match input with
+        | Message.Object fields -> (
+            match rt_list_assoc_opt "parallel" fields with
+            | Some (Message.Array items) ->
+                rt_list_filter_map action_of items
+            | _ -> (
+                match action_of input with
+                | Some action -> [ action ]
+                | None -> []))
+        | _ -> []
+      ;
+      match actions with
+      | [] -> [ "*" ]
+      | _ ->
+          rt_list_fold_left
+            (fun acc action ->
+              if rt_list_mem action acc then acc else acc @ [ action ])
+            [] actions
+}
+
+/* Run a plugin-registered tool in its host process, without the
+   execute.before/after hooks (the Code Mode runtime fires those
+   itself for inner calls). [None] when no plugin tool claims the
+   name, so the caller falls through to the built-ins. A plugin
+   tool shadowing a built-in name claims it (commit replacement).
+   The whole-tool permission assert runs here, after the
+   execute.before hooks (a hook rejection never asks) and before
+   the host call, settling deny/decline like a built-in leaf. */
+// RT-TODO: compile-loop fix: exception handling, labelled arguments, match arms/application
+pub fn execute_plugin_tool(timeout_ms: RtAny, wiring: RtAny, context: Tool_loopContext, call: Tool_loopCall) -> Tool_loop.Option<settled> {
+      match find_plugin_tool wiring call.name with
+      | None -> None
+      | Some tool ->
+          Some
+            (if call.provider_executed then
+               crate::tool_loop::settle call (Tool_loop.Failed crate::tool_loop::result_missing)
+             else if
+               context.last_step && Some call.name != context.ends_turn_tool
+             then
+               crate::tool_loop::failed call "tool.execution"
+                 "Tools are disabled on the last step."
+             else
+               match tool.host with
+               | None ->
+                   crate::tool_loop::failed call "tool.execution"
+                     "Plugin host is not running"
+               | Some host -> (
+                   match
+                     let resources = permission_resources call.input ;
+                     try
+                       ignore
+                         (crate::tool_loop::authorize context call
+                            action: 
+                              (rt_option_value tool.info.permission
+                                 default: tool.info.name)
+                            ~resources save: (Some resources));
+                       None
+                     with
+                     | Tool_loop.Blocked_call blocked ->
+                         Some
+                           (crate::tool_loop::failed call "permission.rejected"
+                              (crate::permission::blocked_message blocked))
+                     | Tool_loop.Corrected_call feedback ->
+                         Some
+                           (crate::tool_loop::failed call "permission.rejected"
+                              feedback)
+                     | Tool_loop.Declined_call ->
+                         Some (crate::tool_loop::settle call Tool_loop.Declined)
+                     | Tool_loop.Interrupted_call ->
+                         Some
+                           (crate::tool_loop::settle call
+                              (Tool_loop.Failed
+                                 crate::tool_loop::tools_interrupted))
+                   with
+                   | Some settled -> settled
+                   | None ->
+                   let tool_context =
+                     Json.Object
+                       [
+                         ("sessionID", Json.String context.session_id);
+                         ("callID", Json.String call.id);
+                         ("directory", Json.String context.cwd);
+                         ( "agent",
+                           match context.agent_id with
+                           | Some agent -> Json.String agent
+                           | None -> Json.Null );
+                         ( "messageID",
+                           match context.message_id with
+                           | Some id -> Json.String id
+                           | None -> Json.Null );
+                         ("codemode", Json.Bool context.codemode);
+                       ]
+                   ;
+                   match
+                     crate::plugin_js::call_tool ?timeout_ms context: tool_context host
+                       plugin_id: tool.plugin_id name: call.name
+                       input: (json_of_message call.input)
+                   with
+                   | Error message ->
+                       crate::tool_loop::failed call "tool.execution" message
+                   | Ok result ->
+                       let content, output = normalize_result result ;
+                       crate::tool_loop::settle call
+                         (Tool_loop.Completed
+                            { content; metadata = None; output })))
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn content_json(content: RtAny) -> RtAny {
+      Json.Array
+        (rt_list_map
+           (fun part ->
+             match part with
+             | Message.ToolText { text } ->
+                 Json.Object
+                   [ ("type", Json.String "text"); ("text", Json.String text) ]
+             | Message.ToolFile { uri; mime; name } ->
+                 Json.Object
+                   ([
+                      ("type", Json.String "file");
+                      ("uri", Json.String uri);
+                      ("mime", Json.String mime);
+                    ]
+                   @
+                   match name with
+                   | Some name -> [ ("name", Json.String name) ]
+                   | None -> []))
+           content)
+}
+
+// RT-TODO: compile-loop fix: closure, function pattern match, match arms/application
+pub fn content_of_json() -> RtAny {
+     function
+      | Json.Array items ->
+          rt_list_filter_map
+            (fun item ->
+              match (crate::json::find "type" item, crate::json::find "text" item) with
+              | Some (Json.String "text"), Some (Json.String text) ->
+                  Some (Message.ToolText { text })
+              | Some (Json.String "file"), _ -> (
+                  match (crate::json::find "uri" item, crate::json::find "mime" item) with
+                  | Some (Json.String uri), Some (Json.String mime) ->
+                      Some
+                        (Message.ToolFile
+                           {
+                             uri;
+                             mime;
+                             name =
+                               (match crate::json::find "name" item with
+                                | Some (Json.String name) -> Some name
+                                | _ -> None);
+                           })
+                  | _ -> None)
+              | _ -> None)
+            items
+      | Json.String text -> [ Message.ToolText { text } ]
+      | _ -> []
+}
+
+/* Execute one direct call with plugin hooks around it (tool.ts
+   snapshot.execute + run): execute.before may mutate the input,
+   rename the call to another registered tool, or reject it with
+   an error the model sees; plugin tools run in the host,
+   built-ins delegate to Tool_loop.execute_call; execute.after
+   observes status/result (or error) and may rewrite the result,
+   but cannot fail the call. The settled call keeps the name the
+   model used. */
+// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
+pub fn execute_call(timeout_ms: RtAny, wiring: RtAny, context: Tool_loopContext, call: Tool_loopCall) -> Tool_loopSettled {
+      let hook_event name input =
+        Json.Object
+          ([
+             ("tool", Json.String name);
+             ("sessionID", Json.String context.session_id);
+             ("callID", Json.String call.id);
+             ("codemode", Json.Bool context.codemode);
+             ("input", json_of_message input);
+           ]
+          @
+          match context.agent_id with
+          | Some agent -> [ ("agent", Json.String agent) ]
+          | None -> [])
+      ;
+      match
+        trigger ?timeout_ms wiring domain: "tool" name: "execute.before"
+          (hook_event call.name call.input)
+      with
+      | Error message -> crate::tool_loop::failed call "tool.execution" message
+      | Ok mutated ->
+          let input =
+            match crate::json::find "input" mutated with
+            | Some input -> message_of_json input
+            | None -> call.input
+          ;
+          let renamed =
+            match crate::json::find "tool" mutated with
+            | Some (Json.String name) when name != "" -> name
+            | _ -> call.name
+          ;
+          let dispatch = { call with name = renamed; input } ;
+          let settled =
+            match execute_plugin_tool ?timeout_ms wiring context dispatch with
+            | Some settled -> settled
+            | None -> crate::tool_loop::execute_call context dispatch
+          ;
+          /* settle under the model's call name with the mutated input */
+          let settled =
+            if renamed = call.name then settled
+            else
+              crate::tool_loop::settle error_metadata: settled.error_metadata
+                { call with input } settled.outcome
+          ;
+          let after_fields =
+            match settled.outcome with
+            | Tool_loop.Completed { content; metadata; output } ->
+                [
+                  ("status", Json.String "completed");
+                  ( "result",
+                    Json.Object
+                      ((match output with
+                        | Some output -> [ ("output", json_of_message output) ]
+                        | None -> [])
+                      @ [ ("content", content_json content) ]
+                      @
+                      match metadata with
+                      | Some metadata ->
+                          [
+                            ( "metadata",
+                              Json.Object
+                                (rt_list_map
+                                   (fun (key, value) ->
+                                     (key, json_of_message value))
+                                   metadata) );
+                          ]
+                      | None -> []) );
+                  ( "output",
+                    match output with
+                    | Some output -> json_of_message output
+                    | None -> content_json content );
+                ]
+            | Tool_loop.Failed error ->
+                [
+                  ("status", Json.String "error");
+                  ( "error",
+                    Json.Object [ ("message", Json.String error.message) ] );
+                  ("output", Json.String error.message);
+                ]
+            | Tool_loop.Declined ->
+                [
+                  ("status", Json.String "error");
+                  ( "error",
+                    Json.Object
+                      [
+                        ( "message",
+                          Json.String crate::tool_loop::declined_error.message );
+                      ] );
+                  ("output", Json.String crate::tool_loop::declined_error.message);
+                ]
+          ;
+          let after_event =
+            match hook_event renamed input with
+            | Json.Object fields -> Json.Object (fields @ after_fields)
+            | other -> other
+          ;
+          (match
+             trigger ?timeout_ms wiring domain: "tool" name: "execute.after"
+               after_event
+           with
+           | Ok mutated -> (
+               /* complete(): the after hook's result is what settles */
+               match (settled.outcome, crate::json::find "result" mutated) with
+               | Tool_loop.Completed _, Some (Json.Object _ as result) ->
+                   let content =
+                     match crate::json::find "content" result with
+                     | Some content -> content_of_json content
+                     | None -> (
+                         match settled.outcome with
+                         | Tool_loop.Completed { content; _ } -> content
+                         | _ -> [])
+                   ;
+                   let output =
+                     match crate::json::find "output" result with
+                     | Some output -> Some (message_of_json output)
+                     | None -> None
+                   ;
+                   let metadata =
+                     match crate::json::find "metadata" result with
+                     | Some (Json.Object fields) ->
+                         Some
+                           (rt_list_map
+                              (fun (key, value) ->
+                                (key, message_of_json value))
+                              fields)
+                     | _ -> None
+                   ;
+                   crate::tool_loop::settle settled.call
+                     (Tool_loop.Completed { content; metadata; output })
+               | _ -> settled)
+           | Error _ -> settled)
+}
+
+/* Code Mode execute hooks (codemode/tool.ts progressHooks over the
+   registry): inner tool calls fire the plugin tool
+   execute.before/after points once. The hooks type cannot carry a
+   mutated input back, so a before-hook input rewrite is observed
+   but not applied (the direct-call path above applies it); a
+   before failure rejects the inner call. */
+// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
+pub fn codemode_hooks(wiring: RtAny, session_id: RtAny, odemode_exec: RtAny, hooks: RtAny) -> RtAny {
+      {
+        tool_before =
+          Some
+            (fun (invocation : crate::codemode_exec::tool_invocation) ->
+              let event =
+                Json.Object
+                  [
+                    ("tool", Json.String invocation.name);
+                    ("sessionID", Json.String session_id);
+                    ("callID", Json.String invocation.key);
+                    ("codemode", Json.Bool true);
+                    ("input", json_of_message invocation.input);
+                  ]
+              ;
+              match
+                trigger wiring domain: "tool" name: "execute.before" event
+              with
+              | Ok _ -> Ok ()
+              | Error message -> Error message);
+        tool_after =
+          Some
+            (fun (invocation : crate::codemode_exec::tool_invocation) result ->
+              let output =
+                match result with
+                | Codemode_exec.Success_result value -> json_of_message value
+                | Codemode_exec.Failure_result diagnostic ->
+                    Json.String diagnostic.message
+                | Codemode_exec.Interrupted_result ->
+                    Json.String crate::tool_loop::declined_error.message
+              ;
+              let status, extra =
+                match result with
+                | Codemode_exec.Success_result value ->
+                    ( "completed",
+                      [
+                        ( "result",
+                          Json.Object
+                            [ ("output", json_of_message value) ] );
+                      ] )
+                | Codemode_exec.Failure_result diagnostic ->
+                    ( "error",
+                      [
+                        ( "error",
+                          Json.Object
+                            [
+                              ("message", Json.String diagnostic.message);
+                            ] );
+                      ] )
+                | Codemode_exec.Interrupted_result ->
+                    ( "error",
+                      [
+                        ( "error",
+                          Json.Object
+                            [
+                              ( "message",
+                                Json.String
+                                  crate::tool_loop::declined_error.message );
+                            ] );
+                      ] )
+              ;
+              let event =
+                Json.Object
+                  ([
+                     ("tool", Json.String invocation.name);
+                     ("sessionID", Json.String session_id);
+                     ("callID", Json.String invocation.key);
+                     ("codemode", Json.Bool true);
+                     ("input", json_of_message invocation.input);
+                     ("status", Json.String status);
+                     ("output", output);
+                   ]
+                  @ extra)
+              ;
+              ignore
+                (trigger wiring domain: "tool" name: "execute.after" event));
+        extension_before = None;
+        extension_after = None;
+      }
+}
+
+/* A step's calls concurrently, sharing Tool_loop's decline
+   settlement. */
+pub fn execute_calls(timeout_ms: RtAny, wiring: RtAny, context: RtAny, calls: RtAny) -> RtAny {
+      crate::tool_loop::reset_declined context;
+      crate::tool_loop::execute_calls_with
+        (execute_call ?timeout_ms wiring context)
+        calls
+}
+
+/* A whole step through the plugin layer: every direct call in the
+   main and subagent turns settles here when has_tool_surface. */
+pub fn settle_turn(wiring: RtAny, context: RtAny, turn: RtAny) -> RtAny {
+      crate::tool_loop::settle_turn_with (execute_calls wiring) context turn
+}
+
+/* ---------- generation activation (core/src/plugin.ts,
+   core/src/plugin/supervisor.ts) ---------- */
+
+/* Supervisor resolve: operations select already-known generations
+   by id selector ("*", "<prefix>.*", exact, "opencode.*" builtin
+   ids), remove drops non-guarded matches, other targets load.
+   A failed load keeps the running generation in place and records
+   a failure; blocked drops the target; pending waits for install.
+   Duplicate ids keep the first in boot order and fail the rest. */
+pub struct Generation {
+    pub id: String,
+    pub revision: String,
+    pub source: Plugin.Option<source>,
+    pub features: Plugin.Option<features>,
+}
+
+pub enum LoadOutcome {
+    Loaded(generation),
+    Blocked,
+    Pending,
+    Load_failed(String),
+}
+
+pub struct ResolveResult {
+    pub plugins: Vec<generation>,
+    pub packages: (String * generation) list,
+    pub failures: Plugin.Vec<info>,
+    pub pending: Vec<String>,
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn selector_matches(selector: RtAny, target: RtAny) -> RtAny {
+      selector = "*"
+      || (rt_string_ends_with suffix: ".*" selector
+          && rt_string_starts_with
+               prefix: (rt_string_sub selector 0 (rt_string_length selector - 1))
+               target)
+      || selector = target
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
+pub fn resolve(pre: RtAny, post: RtAny, guarded: RtAny, running: RtAny, load: RtAny, operations: RtAny) -> RtAny {
+      let definitions = pre @ post ;
+      let enabled = ref (rt_list_map (fun plugin -> plugin.id) definitions) ;
+      let packages = ref [] ;
+      let pending = ref [] ;
+      let failures = ref [] ;
+      let plugins () = definitions @ rt_list_map snd *packages ;
+      let enable id =
+        if not (rt_list_mem id *enabled) then enabled = *enabled @ [ id ]
+      ;
+      let disable id = enabled = rt_list_filter (fun other -> other != id) *enabled ;
+      rt_list_iter
+        (function
+          | Plugin.Remove target ->
+              if target = "*" then failures = [];
+              plugins ()
+              |> rt_list_filter (fun plugin ->
+                     selector_matches target plugin.id
+                     && not (rt_list_mem plugin.id guarded))
+              |> rt_list_iter (fun plugin -> disable plugin.id)
+          | Plugin.Add { target; _ } ->
+              let matched =
+                rt_list_filter
+                  (fun plugin -> selector_matches target plugin.id)
+                  (plugins ())
+              ;
+              let selects =
+                matched != [] || target = "*"
+                || rt_string_ends_with suffix: ".*" target
+                || rt_string_starts_with prefix: "opencode." target
+              ;
+              if selects then rt_list_iter (fun plugin -> enable plugin.id) matched
+              else (
+                match load target with
+                | Blocked ->
+                    (match rt_list_assoc_opt target *packages with
+                     | Some previous -> disable previous.id
+                     | None -> ());
+                    packages = rt_list_remove_assoc target *packages;
+                    failures = rt_list_remove_assoc target *failures
+                | Pending -> pending = target :: *pending
+                | Load_failed error ->
+                    failures =
+                      ( target,
+                        {
+                          crate::plugin::id = None;
+                          source =
+                            (if is_local_path target then Plugin.Local target
+                             else
+                               Plugin.Package
+                                 {
+                                   target;
+                                   version = None;
+                                   outdated = false;
+                                   updating = false;
+                                 });
+                          features = { crate::plugin::no_features with server = true };
+                          state = crate::plugin::failed_state error;
+                        } )
+                      :: rt_list_remove_assoc target *failures;
+                    /* The new revision never became a generation, so the
+                       one already running keeps its place. */
+                    let retained =
+                      match rt_list_assoc_opt target *packages with
+                      | Some _ as found -> found
+                      | None -> rt_list_assoc_opt target running
+                    ;
+                    (match retained with
+                     | Some kept ->
+                         packages =
+                           (target, kept) :: rt_list_remove_assoc target *packages;
+                         enable kept.id
+                     | None -> ())
+                | Loaded plugin ->
+                    failures = rt_list_remove_assoc target *failures;
+                    (match rt_list_assoc_opt target *packages with
+                     | Some previous -> disable previous.id
+                     | None -> ());
+                    packages =
+                      (target, plugin) :: rt_list_remove_assoc target *packages;
+                    enable plugin.id))
+        operations;
+      let ordered =
+        rt_list_filter (fun plugin -> rt_list_mem plugin.id *enabled) pre
+        @ rt_list_filter
+            (fun plugin -> rt_list_mem plugin.id *enabled)
+            (rt_list_map snd (rt_list_rev *packages))
+        @ rt_list_filter (fun plugin -> rt_list_mem plugin.id *enabled) post
+      ;
+      let seen = ref [] ;
+      let kept, duplicates =
+        rt_list_partition
+          (fun plugin ->
+            if rt_list_mem plugin.id *seen then false
+            else {
+              seen = plugin.id :: *seen;
+              true
+            })
+          ordered
+      ;
+      {
+        plugins = kept;
+        packages =
+          rt_list_filter (fun (_, plugin) -> rt_list_mem plugin.id *enabled) *packages;
+        failures =
+          rt_list_map snd (rt_list_rev *failures)
+          @ rt_list_map
+              (fun plugin ->
+                {
+                  crate::plugin::id = Some plugin.id;
+                  source = rt_option_value plugin.source default: Plugin.Builtin;
+                  features =
+                    rt_option_value plugin.features
+                      default: { crate::plugin::no_features with server = true };
+                  state =
+                    crate::plugin::failed_state ("Duplicate plugin ID: " + plugin.id);
+                })
+              duplicates;
+        pending = rt_list_rev *pending;
+      }
+}
+
+/* Registry activation: only the unchanged prefix (same id and
+   revision, index-aligned) stays alive; the suffix closes in
+   reverse order and reloads in order. A failed new revision
+   restores the previous activation when there is one; a failed
+   revision is not retried until it changes. Duplicate ids are a
+   hard error, as in Plugin.activate. */
+pub struct GenerationDef {
+    pub def_id: String,
+    pub def_revision: String,
+    pub def_load: () -> (a, String) result,
+    pub def_close: a -> (),
+}
+
+pub struct Slot {
+    pub slot_def: a generation_def,
+    pub slot_value: Option<a>,
+    pub slot_error: Option<String>,
+    pub slot_failed_revision: bool,
+}
+
+pub struct Registry {
+    pub slots: a Vec<slot>,
+}
+
+pub fn create_registry(_unit: ()) -> RtAny {
+     { slots = [] }
+}

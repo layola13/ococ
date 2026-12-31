@@ -1,0 +1,244 @@
+// Ported from lib/shell_analysis.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+/* Shell static analysis for permission requests, mirroring opencode's
+   packages/core/src/shell/{scan,parse,permissions}.ts (read as plain
+   text). The scanner extracts every simple command that can run --
+   including nested command/process substitutions, heredoc
+   substitutions, compound bodies and redirect targets -- as a
+   permission resource, plus static [cd]-family directory targets for
+   the external_directory check. Commands the scanner cannot analyze
+   are [Opaque reason]; permissions.ts then asks for the exact command
+   and any directory without saving, or refuses outright when a shell
+   deny rule could be bypassed.
+
+   POSIX/bash/zsh plus PowerShell (scanPowerShell) below.  */
+#[derive(Clone, Debug, PartialEq)]
+pub struct Command {
+    pub resource: String,
+    pub words: Vec<String>,
+    pub raw_words: Vec<String>,
+    pub declaration: bool,
+    pub word_ends: Vec<i64>,
+    pub statement_head: bool,
+    pub redirect_word_count: Option<i64>,
+    pub redirect_prefix_end: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ScanResult {
+    Scanned(Vec<Command>),
+    Opaque(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParsedCommand {
+    pub resource: String,
+    pub save: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Parsed {
+    pub commands: Vec<ParsedCommand>,
+    pub directories: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ParseResult {
+    Parsed(Parsed),
+    Opaque_parse(String),
+}
+
+pub fn max_input_length() {
+    (64 * 1024)
+}
+
+pub const max_depth: i64 = 32;
+
+pub fn declarations() {
+    vec!["declare", "typeset", "export", "readonly", "local", "unset", "unsetenv"]
+}
+
+pub fn cwd_commands() {
+    vec!["cd", "chdir", "popd", "pushd", "push-location", "set-location"]
+}
+
+// ---------- scanner ----------
+/* RT-TODO: exception Opaque_exn of String; raises panic with message */
+
+pub fn opaque(reason: _) {
+    panic!("{}", reason) /* raise Opaque_exn */
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct State {
+    pub input: String,
+    pub n: i64,
+    pub pos: i64,
+    pub commands: Vec<Command>,
+    pub heredocs: Vec<(String, bool)>,
+}
+
+// reversed
+// delimiter, quoted
+pub fn peek(st: _) {
+    if (st.pos < st.n) {
+        Some(st.input[(st.pos) as usize])
+    } else {
+        None
+    }
+}
+
+pub fn peek_at(st: _, k: _) {
+    if ((st.pos + k) < st.n) {
+        Some(st.input[((st.pos + k)) as usize])
+    } else {
+        None
+    }
+}
+
+pub fn starts_with(st: _, s: _) {
+    {
+        let m = (s.len() as i64);
+        (((st.pos + m) <= st.n) && (st.input[(st.pos) as usize..((st.pos) + (m)) as usize].to_string() == s))
+    }
+}
+
+pub fn is_blank(__arg: _) {
+    match __arg {
+        b' ' | b'\t' => true,
+        _ => false,
+    }
+}
+
+pub fn is_name_start(c: _) {
+    ((((c >= b'A') && (c <= b'Z')) || ((c >= b'a') && (c <= b'z'))) || (c == b'_'))
+}
+
+pub fn is_name_char(c: _) {
+    ((is_name_start)(c) || ((c >= b'0') && (c <= b'9')))
+}
+
+pub fn trim(s: _) {
+    {
+        let n = (s.len() as i64);
+        {
+            let mut i = Box::new(0);
+            let mut j = Box::new(n);
+            {
+                while (((*i) < n) && (((s[((*i)) as usize] == b' ') || (s[((*i)) as usize] == b'\t')) || (s[((*i)) as usize] == b'\n'))) {
+                    { *i += 1; };
+                };
+                {
+                    while (((*j) > (*i)) && (((s[(((*j) - 1)) as usize] == b' ') || (s[(((*j) - 1)) as usize] == b'\t')) || (s[(((*j) - 1)) as usize] == b'\n'))) {
+                        { *j -= 1; };
+                    };
+                    s[((*i)) as usize..(((*i)) + (((*j) - (*i)))) as usize].to_string()
+                }
+            }
+        }
+    }
+}
+
+/* Find the matching close paren for a substitution starting just after
+   the opening paren; returns index of the close. Quote/escape aware,
+   nested parens counted.  */
+pub fn find_close_paren(st: _, start: _) {
+    {
+        let mut depth = Box::new(1);
+        {
+            let mut i = Box::new(start);
+            {
+                let mut quote = Box::new(None);
+                {
+                    while (((*i) < st.n) && ((*depth) > 0)) {
+                        {
+                            let c = st.input[((*i)) as usize];
+                            {
+                                match (*quote) {
+                                    Some(b'\'') => if (c == b'\'') {
+                                        { *quote = None; };
+                                    },
+                                    Some(b'"') => if (c == b'\\') {
+                                        { *i += 1; }
+                                    } else {
+                                        if (c == b'"') {
+                                            { *quote = None; };
+                                        }
+                                    },
+                                    _ => match c {
+                                        b'\\' => { *i += 1; },
+                                        b'\'' => { *quote = Some(b'\''); },
+                                        b'"' => { *quote = Some(b'"'); },
+                                        b'(' => { *depth += 1; },
+                                        b')' => { *depth -= 1; },
+                                        _ => (),
+                                    },
+                                };
+                                if ((*depth) > 0) {
+                                    { *i += 1; };
+                                }
+                            }
+                        };
+                    };
+                    {
+                        if ((*depth) > 0) {
+                            (opaque)("command-substitution");
+                        };
+                        (*i)
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn find_close_brace(st: _, start: _) {
+    {
+        let mut depth = Box::new(1);
+        {
+            let mut i = Box::new(start);
+            {
+                let mut quote = Box::new(None);
+                {
+                    while (((*i) < st.n) && ((*depth) > 0)) {
+                        {
+                            let c = st.input[((*i)) as usize];
+                            {
+                                match (*quote) {
+                                    Some(b'\'') => if (c == b'\'') {
+                                        { *quote = None; };
+                                    },
+                                    Some(b'"') => if (c == b'\\') {
+                                        { *i += 1; }
+                                    } else {
+                                        if (c == b'"') {
+                                            { *quote = None; };
+                                        }
+                                    },
+                                    _ => match c {
+                                        b'\\' => { *i += 1; },
+                                        b'\'' => { *quote = Some(b'\''); },
+                                        b'"' => { *quote = Some(b'"'); },
+                                        b'{' => { *depth += 1; },
+                                        b'}' => { *depth -= 1; },
+                                        _ => (),
+                                    },
+                                };
+                                if ((*depth) > 0) {
+                                    { *i += 1; };
+                                }
+                            }
+                        };
+                    };
+                    {
+                        if ((*depth) > 0) {
+                            (opaque)("invalid-structure");
+                        };
+                        (*i)
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,882 @@
+// Ported from lib/cli.ml (ococ 0.1.249), part 19.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+/* Compaction execution (session/compaction.ts): the summary call
+   runs through the same runner routing as a turn. The request is
+   the unchanged conversation window (same system prefix as a
+   normal turn, so the prompt cache is reused) with the summary
+   prompt appended, or the flattened transcript when deliver()
+   shrinks; usage is recorded with SessionUsage.record against
+   the selected model's catalog cost. Events publish on the
+   server bus when serving. One executor per context so wake
+   coalescing sees the active drain. */
+// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, function pattern match, labelled arguments, list append, match arms/application
+pub fn compaction_executor(ctx: RtAny) -> RtAny {
+      match !(ctx.compaction_executor) with
+      | Some executor -> executor
+      | None ->
+          let executor = build_compaction_executor ctx ;
+          ctx.compaction_executor = Some executor;
+          executor
+
+    and build_compaction_executor ctx =
+      /* selectModel: compaction agent's model when configured, else
+         the session model, else the default model. */
+      let compaction_agent_model =
+        match crate::agent::resolve ctx.agents (Some "compaction") with
+        | Some agent ->
+            rt_option_map
+              (fun (model : crate::model_ref::t) ->
+                {
+                  crate::message::id = model.model_id;
+                  providerID = model.provider_id;
+                  variant = model.variant;
+                })
+              agent.crate::agent::model
+        | None -> None
+      ;
+      let override_of session_id =
+        rt_mutex_lock ctx.compaction_model_override_mutex;
+        crate::fun::protect
+          finally: (fun () ->
+            rt_mutex_unlock ctx.compaction_model_override_mutex)
+          (fun () ->
+            rt_hashtbl_find_opt ctx.compaction_model_override session_id)
+      ;
+      /* An override whose model vanished (relay group removed,
+         model delisted everywhere) refuses compaction visibly
+         instead of silently billing the paid model. Available =
+         catalog knows the model, or config still carries the
+         provider entry the route resolves through. */
+      let override_error_of session_id =
+        match override_of session_id with
+        | None -> None
+        | Some model ->
+            let in_catalog =
+              rt_list_exists
+                (fun (snapshot : crate::models_catalog::snapshot) ->
+                  snapshot.provider.id = model.providerID
+                  || rt_list_exists
+                       (fun (info : crate::models_catalog::model_info) ->
+                         info.provider_id = model.providerID)
+                       snapshot.models)
+                ctx.catalog
+            ;
+            let in_config =
+              match ctx.config.crate::config::providers with
+              | Some providers -> rt_list_mem_assoc model.providerID providers
+              | None -> false
+            ;
+            if in_catalog || in_config then None
+            else
+              Some
+                {
+                  crate::message::type_ = "compaction.model-unavailable";
+                  message =
+                    format!
+                      "Save-mode compaction model %s/%s is no longer                    available; compaction refused (not billed to                    the chat model). Pick another with /cxu-save,                    or /cxu-save off."
+                      model.providerID model.id;
+                  status = None;
+                  retryAfterMs = None;
+                  response_body = None;
+                }
+      ;
+      let model_of session_id =
+        match override_of session_id with
+        | Some _ as model -> model
+        | None -> (
+            match compaction_agent_model with
+            | Some _ as model -> model
+            | None -> (
+                match crate::session_store::get ctx.store session_id with
+                | Some session -> session.crate::session::model
+                | None -> None))
+      ;
+      let limit_of (model : crate::message::model_ref) =
+        let lookup provider_id model_id =
+          crate::models_catalog::find_model ctx.catalog provider_id model_id
+        ;
+        let info =
+          if model.providerID != "" && model.id != "" then
+            lookup model.providerID model.id
+          else None
+        ;
+        let info =
+          match info with
+          | Some _ as info -> info
+          | None ->
+              rt_option_bind (default_model_ref ctx) (fun default ->
+                  lookup default.providerID default.id)
+        ;
+        match info with
+        | Some info ->
+            {
+              crate::compaction::context = info.limit_context;
+              input = rt_option_value info.limit_input default: 0;
+              output = info.limit_output;
+            }
+        | None -> { crate::compaction::context = 0; input = 0; output = 0 }
+      ;
+      let output_cap : (string, int) rt_hashtbl_t = rt_hashtbl_create 8 ;
+      let summarize ~on_delta ~session_id ~messages =
+        let session = crate::session_store::get ctx.store session_id ;
+        let agent_id =
+          rt_option_value
+            (rt_option_bind session (fun session -> session.crate::session::agent))
+            default: (default_agent_id ctx)
+        ;
+        let model =
+          match
+            rt_mutex_lock ctx.save_limits_mutex;
+            crate::fun::protect
+              finally: (fun () -> rt_mutex_unlock ctx.save_limits_mutex)
+              (fun () ->
+                rt_hashtbl_find_opt ctx.save_limit_forced_model session_id)
+          with
+          | Some model -> model
+          | None -> (
+              match model_of session_id with
+              | Some model -> model
+              | None -> (
+                  match default_model_ref ctx with
+                  | Some model -> model
+                  | None ->
+                      { crate::message::id = ""; providerID = ""; variant = None }))
+        ;
+        /* cxu save call limit: a summary call counts against
+           the summary model. */
+        save_limit_count_call ctx ~session_id ~model;
+        let text = rt_buffer_create 256 ;
+        let usage = ref None ;
+        let request : crate::session_runner::request =
+          {
+            session_id;
+            agent = agent_info ctx agent_id;
+            model;
+            step = 1;
+            attempt = 1;
+            last_step = false;
+            /* Same system prefix as the session's normal turn:
+               the unchanged window then reuses the prompt cache. */
+            system =
+              system_parts_for
+                directory: (rt_option_map session_directory session)
+                ?session ctx (agent_info ctx agent_id);
+            history = messages;
+          }
+        ;
+        let recorded () =
+          rt_option_map
+            (fun (usage : crate::turn::usage) ->
+              let costs =
+                match
+                  crate::models_catalog::find_model ctx.catalog model.providerID
+                    model.id
+                with
+                | Some info ->
+                    rt_list_map
+                      (fun (cost : crate::models_catalog::cost) ->
+                        {
+                          crate::session_usage::tier_context_size =
+                            rt_option_map float_of_int cost.tier_size;
+                          input = cost.input;
+                          output = cost.output;
+                          cache_read = cost.cache_read;
+                          cache_write = cost.cache_write;
+                        })
+                      info.cost
+                | None -> []
+              ;
+              crate::session_usage::record
+                {
+                  crate::session_usage::non_cached_input_tokens =
+                    usage.nonCachedInputTokens;
+                  cache_read_input_tokens = usage.cacheReadInputTokens;
+                  cache_write_input_tokens = usage.cacheWriteInputTokens;
+                  output_tokens = usage.outputTokens;
+                  reasoning_tokens = usage.reasoningTokens;
+                  context_tokens = usage.contextTokens;
+                  cost_usd = usage.cost_usd;
+                  cost_source = usage.cost_source;
+                  native = [];
+                }
+                costs)
+            *usage
+        ;
+        /* Summary is a one-shot text request: agent-shape tools
+           ride the wire (tool-gated upstreams refuse plain chat;
+           the template prompt tells the model not to call them,
+           and a tool-call reply would fail the template as
+           before), prompt_tool_names:[] keeps the system prompt
+           shape unchanged, compaction kind, and this session's
+           fitOutput cap carried on the config only. */
+        let result =
+          crate::runner_routing::stream
+            on_event: (function
+              | Turn.Text_delta { text = delta; _ } ->
+                  rt_buffer_add_string text delta;
+                  rt_option_iter (fun on_delta -> on_delta delta) on_delta
+              | Turn.Step_finish { usage = reported; _ }
+              | Turn.Finish { usage = reported; _ } ->
+                  rt_option_iter (fun reported -> usage = Some reported) reported
+              | _ -> ())
+            (runner_config ?session
+               tools: (crate::runner_provider::agent_shape_tools ())
+               prompt_tool_names: [] kind: "compaction"
+               output_cap: (rt_hashtbl_find_opt output_cap session_id)
+               ctx)
+            request
+        ;
+        match result with
+        | Ok _ ->
+            Ok
+              {
+                crate::compaction_exec::text = rt_buffer_contents text;
+                usage = recorded ();
+              }
+        | Error error -> Error (error, recorded ())
+      ;
+      /* Resolved model settings (model-resolver prepare): provider
+         settings overlaid with the model's compaction/cache/encoding
+         settings, then the variant's (a variant can't change the
+         prompt cache). */
+      let settings_of (model : crate::message::model_ref) =
+        match
+          rt_list_find_opt
+            (fun (snapshot : crate::models_catalog::snapshot) ->
+              snapshot.provider.id = model.providerID)
+            ctx.catalog
+        with
+        | None -> None
+        | Some snapshot -> (
+            match
+              rt_list_find_opt
+                (fun (info : crate::models_catalog::model_info) -> info.id = model.id)
+                snapshot.models
+            with
+            | None -> snapshot.provider.settings
+            | Some info ->
+                let variant_settings =
+                  rt_option_bind model.variant (fun variant_id ->
+                      rt_list_find_opt
+                        (fun (variant : crate::models_catalog::variant) ->
+                          variant.id = variant_id)
+                        info.variants
+                      |> rt_option_map (fun (variant : crate::models_catalog::variant) ->
+                             crate::models_catalog::omit_settings [ "cache" ]
+                               variant.settings))
+                ;
+                crate::runner_provider::merge_json_options
+                  [ snapshot.provider.settings;
+                    crate::models_catalog::model_settings info.settings;
+                    rt_option_join variant_settings ])
+      ;
+      let native_of model =
+        match crate::runner_provider::json_field "compaction" (settings_of model) with
+        | Some (Json.Object fields) ->
+            rt_list_assoc_opt "type" fields = Some (Json.String "native")
+        | _ -> false
+      ;
+      let cache_ttl_of model =
+        match crate::runner_provider::json_field "cache" (settings_of model) with
+        | Some (Json.Object fields) -> (
+            match rt_list_assoc_opt "ttl" fields with
+            | Some (Json.String ttl) -> Some ttl
+            | _ -> None)
+        | _ -> None
+      ;
+      /* compactNatively: the unchanged window through the session
+         model's route; retained user messages within keep precede a
+         trigger checkpoint (recentUserMessages). */
+      let native_compact ~session_id ~messages ~keep budget: _ =
+        let session = crate::session_store::get ctx.store session_id ;
+        let agent_id =
+          rt_option_value
+            (rt_option_bind session (fun session -> session.crate::session::agent))
+            default: (default_agent_id ctx)
+        ;
+        let model =
+          match rt_option_bind session (fun session -> session.crate::session::model) with
+          | Some model -> model
+          | None -> (
+              match default_model_ref ctx with
+              | Some model -> model
+              | None -> { crate::message::id = ""; providerID = ""; variant = None })
+        ;
+        let request : crate::session_runner::request =
+          { session_id;
+            agent = agent_info ctx agent_id;
+            model;
+            step = 1;
+            attempt = 1;
+            last_step = false;
+            system =
+              system_parts_for
+                directory: (rt_option_map session_directory session)
+                ?session ctx (agent_info ctx agent_id);
+            history = messages }
+        ;
+        /* recentUserMessages over the window: task inputs only,
+           skills stripped, media parts retained, sized shaped. */
+        save_limit_count_call ctx ~session_id ~model;
+        let retained =
+          crate::compaction::retained_window_json
+            (rt_list_map crate::compaction::entry_of_message messages)
+            keep
+        ;
+        match
+          crate::runner_routing::compact_native
+            (runner_config ?session kind: "compaction" ctx) request
+            ~retained
+        with
+        | Ok (native_messages, usage) ->
+            let recorded =
+              rt_option_map
+                (fun (usage : crate::turn::usage) ->
+                  let costs =
+                    match
+                      crate::models_catalog::find_model ctx.catalog model.providerID
+                        model.id
+                    with
+                    | Some info ->
+                        rt_list_map
+                          (fun (cost : crate::models_catalog::cost) ->
+                            { crate::session_usage::tier_context_size =
+                                rt_option_map float_of_int cost.tier_size;
+                              input = cost.input;
+                              output = cost.output;
+                              cache_read = cost.cache_read;
+                              cache_write = cost.cache_write })
+                          info.cost
+                    | None -> []
+                  ;
+                  crate::session_usage::record
+                    { crate::session_usage::non_cached_input_tokens =
+                        usage.nonCachedInputTokens;
+                      cache_read_input_tokens = usage.cacheReadInputTokens;
+                      cache_write_input_tokens = usage.cacheWriteInputTokens;
+                      output_tokens = usage.outputTokens;
+                      reasoning_tokens = usage.reasoningTokens;
+                      context_tokens = usage.contextTokens;
+                      cost_usd = usage.cost_usd;
+                      cost_source = usage.cost_source;
+                      native = [] }
+                    costs)
+                usage
+            ;
+            Ok { crate::compaction_exec::native_messages; usage = recorded }
+        | Error error -> Error (error, None)
+      ;
+      crate::compaction_exec::create deep: ctx.deep store: ctx.store
+        ops: 
+          {
+            (crate::compaction_exec::default_ops summarize: (summarize on_delta: None)) with
+            publish =
+              (fun event ->
+                (match event with
+                | Compaction_exec.Compaction_ended { session_id; _ } -> (
+                    /* InstructionState.advanceEpoch on compaction end. */
+                    match ctx.wired with
+                    | Some wired ->
+                        ignore
+                          (crate::sqlite_store::instruction_advance_epoch_current
+                             (crate::store_wiring::db wired) session_id)
+                    | None -> ())
+                | _ -> ());
+                match *goal_event_producer with
+                | Some producer ->
+                    crate::server_events::publish_compaction_event producer event
+                | None -> ());
+            persist = persist_session ctx;
+            clear_media = crate::media_limit_wire::clear_session;
+            settings = crate::compaction::settings_of_config ctx.config;
+            model_of;
+            override_of;
+            override_error_of;
+            limit_of;
+            jobs = flag_of ctx "compaction_jobs";
+            summarize_stream =
+              Some
+                (fun ~session_id ~messages ~on_delta ->
+                  summarize on_delta: (Some on_delta) ~session_id ~messages);
+            native_of;
+            native_compact;
+            cache_ttl_of;
+            credential_id_of =
+              (fun model ->
+                crate::runner_routing::credential_id_of (runner_config ctx)
+                  {
+                    crate::session_runner::session_id = "";
+                    agent = agent_info ctx (default_agent_id ctx);
+                    model;
+                    step = 1;
+                    attempt = 1;
+                    last_step = false;
+                    system = [];
+                    history = [];
+                  });
+            idle_compaction = flag_of ctx "idle_compaction";
+            system_of =
+              (fun session_id ->
+                let session = crate::session_store::get ctx.store session_id ;
+                let agent_id =
+                  match session with
+                  | Some session ->
+                      rt_option_value session.crate::session::agent
+                        default: (default_agent_id ctx)
+                  | None -> (default_agent_id ctx)
+                ;
+                system_parts_for
+                  directory: (rt_option_map session_directory session)
+                  ?session ctx (agent_info ctx agent_id));
+            tools_of =
+              (fun _session_id ->
+                (runner_config ctx).crate::runner_provider::tools
+                |> rt_list_map (fun (tool : crate::provider_openai::tool) ->
+                       tool.name + tool.description
+                       + crate::provider_openai::json_to_string tool.input_schema));
+            output_cap;
+            retry_hook =
+              (fun ~session_id ~agent ~model ~attempt ~error ~body ~delay_ms ->
+                /* compaction_exec encodes an unproposed decision as a
+                   negative delay (see its retry_decision). */
+                try
+                  retry_hook_decision ctx ~session_id agent_id: agent ~model
+                    ~attempt ~error ?body retry: (delay_ms >= 0)
+                    delay_ms: (abs delay_ms) ()
+                with Retry_refresh_failed _ -> None);
+            /* Job.runningBackground: codemode + shell/image/video +
+               subagent jobs, as OutstandingItem shapes. */
+            running_background =
+              (fun () ->
+                let codemode =
+                  crate::codemode_exec::all_running_jobs ()
+                  |> rt_list_map (fun (job : crate::codemode_exec::job_info) ->
+                         Message.Object
+                           [ ("kind", Message.String "codemode");
+                             ("sessionID", Message.String job.session_id);
+                             ("jobID", Message.String job.id) ])
+                ;
+                let media_shell =
+                  crate::background_jobs::all_running ()
+                  |> rt_list_map (fun (job : crate::background_jobs::job) ->
+                         match job.kind with
+                         | Background_jobs.Shell ->
+                             Message.Object
+                               [
+                                 ("kind", Message.String "shell");
+                                 ("sessionID", Message.String job.session_id);
+                                 ("shellID", Message.String job.id);
+                                 ( "command",
+                                   Message.String
+                                     (rt_option_value job.command default: "") );
+                               ]
+                         | Background_jobs.Image ->
+                             Message.Object
+                               [
+                                 ("kind", Message.String "image");
+                                 ("sessionID", Message.String job.session_id);
+                                 ( "path",
+                                   Message.String
+                                     (rt_option_value job.path default: "") );
+                                 ( "model",
+                                   Message.String
+                                     (rt_option_value job.model default: "") );
+                               ]
+                         | Background_jobs.Video ->
+                             Message.Object
+                               [
+                                 ("kind", Message.String "video");
+                                 ("sessionID", Message.String job.session_id);
+                                 ( "path",
+                                   Message.String
+                                     (rt_option_value job.path default: "") );
+                               ])
+                ;
+                let subagents =
+                  with_subagent_jobs (fun () ->
+                      rt_hashtbl_fold
+                        (fun child_id job acc ->
+                          if job.status = "running" then
+                            Message.Object
+                              [
+                                ("kind", Message.String "subagent");
+                                ("sessionID", Message.String job.parent_id);
+                                ("childSessionID", Message.String child_id);
+                                ("agent", Message.String job.agent);
+                                ("description", Message.String job.description);
+                              ]
+                            :: acc
+                          else acc)
+                        subagent_jobs [])
+                ;
+                codemode @ media_shell @ subagents);
+          }
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn publish_job_updated(info: RtAny) -> RtAny {
+      match *serve_event_producer with
+      | Some producer ->
+          crate::server_events::publish producer type_: "experimental.job.updated"
+            data: (Json.Object [ ("info", info) ])
+      | None -> ()
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, list append, match arms/application
+// RT-TODO: pattern binding
+let () =
+  crate::background_jobs::updated_hook =
+    Some (fun job -> publish_job_updated (crate::server_gap::job_json job));
+  crate::codemode_exec::set_updated_handler (fun (event : crate::codemode_exec::job_event) ->
+      publish_job_updated
+        (crate::server_gap::codemode_job_json id: event.id
+           session_id: event.session_id status: event.status
+           started_at: event.started_at
+           completed_at: event.completed_at));
+  subagent_updated_hook = Some publish_job_updated;
+  crate::server_gap::configured_shell_hook =
+    (fun ~session_id ~request_directory ->
+      let directory =
+        match *shell_notice_ctx with
+        | Some ctx -> (
+            match crate::session_store::get ctx.store session_id with
+            | Some session -> session.crate::session::location.directory
+            | None -> request_directory)
+        | None -> request_directory
+      in
+      configured_shell_for directory);
+  crate::server_gap::extra_job_items =
+    (fun () ->
+      with_subagent_jobs (fun () ->
+          rt_hashtbl_fold
+            (fun child_id job acc ->
+              if job.claimed then acc
+              else subagent_job_json child_id job :: acc)
+            subagent_jobs []));
+  crate::server_gap::extra_job_cancel =
+    (fun id ~quiet ->
+      let cancelled_job =
+        with_subagent_jobs (fun () ->
+            match rt_hashtbl_find_opt subagent_jobs id with
+            | Some job when job.status = "running" ->
+                job.status <- "cancelled";
+                /* quiet: claimed, so no notice and no job.list
+                   entry; non-quiet delivers the cancelled notice
+                   below and stays listed until claimed. */
+                if quiet then job.claimed <- true;
+                job.completed_ms <-
+                  Some (int_of_float (rt_unix_gettimeofday () * 1000.));
+                Some job
+            | _ -> None)
+      in
+      match cancelled_job with
+      | None -> false
+      | Some job ->
+          notify_subagent_updated id job;
+          crate::background_jobs::cancel_session id;
+          ignore (crate::session_execution::interrupt id);
+          if not quiet then
+            rt_option_iter
+              (fun ctx -> deliver_subagent_notice ctx job id)
+              *shell_notice_ctx;
+          true);
+  crate::background_jobs::notify_hook =
+    Some
+      (fun job ->
+        match *shell_notice_ctx with
+        | None -> ()
+        | Some ctx ->
+            let state = crate::background_jobs::status_to_string job.status in
+            let command = rt_option_value job.command default: "" in
+            let text =
+              format!
+                "<background-result kind=\"shell\" id=\"%s\" state=\"%s\" command=\"%s\">\n%s\n</background-result>"
+                job.id state command job.body
+            in
+            ignore
+              (crate::session_deep::admit ctx.deep session_id: job.session_id
+                 id: 
+                   (rt_option_value job.crate::background_jobs::notification_id
+                      default: ("msg_" + crate::message::identifier::ascending ()))
+                 kind: "synthetic"
+                 payload: 
+                   (Json.Object
+                      [
+                        ("text", Json.String text);
+                        ( "description",
+                          Json.String
+                            (rt_option_value job.command default: "") );
+                        ( "metadata",
+                          Json.Object
+                            ([
+                               ("source", Json.String "shell");
+                               ("shellID", Json.String job.id);
+                               ("jobID", Json.String job.id);
+                               ("state", Json.String state);
+                             ]
+                            @ !(job.notice_metadata)) );
+                      ])
+                 delivery: "steer" admitted_after: 0);
+            /* Notice admitted: the durable row is complete
+               (job.ts completeBackground). */
+            (match job.crate::background_jobs::notification_id with
+             | Some notification_id ->
+                 ignore
+                   (crate::job_recovery::delete_shell
+                      (rt_option_map crate::store_wiring::db ctx.wired)
+                      notification_id)
+             | None -> ());
+            wake_for_notice ctx job.session_id);
+  notice_wake_hook =
+    Some (fun ctx session_id -> wake_session ctx session_id);
+  console_watch_wake_hook =
+    Some (fun ctx session_id -> wake_session ctx session_id);
+  home_memory_wake_hook =
+    Some (fun ctx session_id -> wake_session ctx session_id);
+  compaction_wake_ctx_hook =
+    Some
+      (fun ctx session_id ->
+        crate::compaction_exec::wake (compaction_executor ctx) ~session_id ());
+  compaction_boundary_hook =
+    Some
+      (fun ctx session_id ->
+        crate::compaction_exec::wake (compaction_executor ctx) ~session_id ());
+  compaction_auto_hook =
+    Some
+      (fun ctx session_id ->
+        match crate::compaction_exec::auto (compaction_executor ctx) ~session_id with
+        | Compaction_exec.Failed error -> Error error
+        | _ -> Ok ());
+  compaction_precompute_hook =
+    Some
+      (fun ctx session_id idle ->
+        crate::compaction_exec::precompute (compaction_executor ctx) ~session_id
+          ?idle ());
+  compaction_resume_hook =
+    Some
+      (fun ctx session_id ->
+        crate::compaction_exec::resume (compaction_executor ctx) ~session_id);
+  compaction_overflow_hook =
+    Some
+      (fun ctx session_id ->
+        match
+          crate::compaction_exec::overflow (compaction_executor ctx) ~session_id
+        with
+        | Compaction_exec.Completed _ -> true
+        | _ -> false)
+
+
+/* cxu save call limit trigger (user 2026-12-29): at a turn
+   boundary, when the current model's count in this session
+   reaches limit-2, compact in place with the cheap save
+   model (or the current model when no save model is set --
+   never the compaction agent, never native), then continue
+   this same turn in this same UI session. Rotate switch
+   off (default): same upstream session id continues; the
+   provider cap is per model, so if the main model still
+   reports the limit, switching model continues. Rotate on:
+   a fresh upstream session id is minted internally (headers
+   + affinity + prompt_cache_key), UI session/conversation
+   unchanged, every model tally resets. In-place resets
+   only the current model's cycle tally. A failed summary
+   is shown in the transcript, blocks re-triggering until a
+   setting changes, and the turn proceeds with history
+   intact -- nothing is dropped, no new UI session opens,
+   queued/steer input is untouched. */
+// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
+pub fn save_limit_turn_boundary(ctx: RtAny, session: Session, model: MessageModel_ref) -> RtAny {
+      let session_id = session.crate::session::id ;
+      if session.crate::session::parentID = None && model.providerID != ""
+         && model.id != ""
+      then
+        match save_limit_peek ctx session_id with
+        | None -> ()
+        | Some state ->
+            let key = crate::save_limit::model_key model.providerID model.id ;
+            let due, limit, rotate, count =
+              rt_mutex_lock ctx.save_limits_mutex;
+              crate::fun::protect
+                finally: (fun () -> rt_mutex_unlock ctx.save_limits_mutex)
+                (fun () ->
+                  ( crate::save_limit::due state key,
+                    state.crate::save_limit::limit,
+                    state.crate::save_limit::rotate,
+                    crate::save_limit::count_of state key ))
+            ;
+            if due then
+              match limit with
+              | None -> ()
+              | Some limit ->
+                  let override =
+                    rt_mutex_lock ctx.compaction_model_override_mutex;
+                    crate::fun::protect
+                      finally: (fun () ->
+                        rt_mutex_unlock ctx.compaction_model_override_mutex)
+                      (fun () ->
+                        rt_hashtbl_find_opt ctx.compaction_model_override
+                          session_id)
+                  ;
+                  let summary_model, save_label =
+                    match override with
+                    | Some cheap -> (cheap, true)
+                    | None -> (model, false)
+                  ;
+                  let notice text =
+                    ignore
+                      (crate::session::add_message session
+                         (crate::message::synthetic
+                            metadata: 
+                              [ ("notice", Message.String "cxu-save-limit") ]
+                            description: text text));
+                    persist_session ctx session
+                  ;
+                  rt_mutex_lock ctx.save_limits_mutex;
+                  rt_hashtbl_replace ctx.save_limit_forced_model session_id
+                    summary_model;
+                  rt_mutex_unlock ctx.save_limits_mutex;
+                  let outcome =
+                    crate::fun::protect
+                      finally: (fun () ->
+                        rt_mutex_lock ctx.save_limits_mutex;
+                        rt_hashtbl_remove ctx.save_limit_forced_model
+                          session_id;
+                        rt_mutex_unlock ctx.save_limits_mutex)
+                      (fun () ->
+                        try
+                          crate::compaction_exec::compact_for_limit
+                            (compaction_executor ctx) ~session_id
+                            model: summary_model ~save_label
+                        with exn ->
+                          Compaction_exec.Failed
+                            {
+                              crate::message::type_ = "compaction.failed";
+                              message = crate::printexc::to_string exn;
+                              status = None;
+                              retryAfterMs = None;
+                              response_body = None;
+                            })
+                  ;
+                  (match outcome with
+                   | Compaction_exec.Completed _ ->
+                       rt_mutex_lock ctx.save_limits_mutex;
+                       crate::fun::protect
+                         finally: (fun () ->
+                           rt_mutex_unlock ctx.save_limits_mutex)
+                         (fun () ->
+                           if rotate then {
+                             ignore
+                               (crate::upstream_session::rotate
+                                  ctx.upstream_session_ids session_id);
+                             crate::save_limit::reset_all state
+                           }
+                           else crate::save_limit::reset_model state key);
+                       if rotate then
+                         notice
+                           (format!
+                              "[cxu-save] Call limit %d reached for %s                            (%d/%d): context compacted with %s/%s                            and the upstream session id rotated;                            same conversation continues, count                            reset."
+                              limit key count limit
+                              summary_model.providerID summary_model.id)
+                       else
+                         notice
+                           (format!
+                              "[cxu-save] Call limit %d reached for %s                            (%d/%d): context compacted in place                            with %s/%s; same session continues,                            count reset. The provider cap is per                            model -- if %s still reports the                            limit, switch model to continue, or                            enable \"rotate upstream session id\"                            in /cxu-save."
+                              limit key count limit
+                              summary_model.providerID summary_model.id
+                              key)
+                   | Compaction_exec.Failed error
+                     when error.crate::message::type_ = "aborted" ->
+                       /* user interrupted the summary: no block, no
+                          notice; the turn itself settles interrupted */
+                       ()
+                   | Compaction_exec.Failed error ->
+                       rt_mutex_lock ctx.save_limits_mutex;
+                       state.crate::save_limit::blocked <- true;
+                       rt_mutex_unlock ctx.save_limits_mutex;
+                       notice
+                         (format!
+                            "[cxu-save] Call limit %d reached for %s                          (%d/%d) but compaction failed: %s.                          Staying in this session with history                          intact; no rotation, count not reset.                          Fix the save model or the limit in                          /cxu-save, or switch model (the cap is                          per model) to continue."
+                            limit key count limit error.crate::message::message)
+                   | Compaction_exec.Skipped
+                   | Compaction_exec.Nothing_to_compact ->
+                       /* Nothing to summarize (e.g. one exchange):
+                          rotation alone still resets the provider
+                          tally; in-place just restarts the cycle. */
+                       rt_mutex_lock ctx.save_limits_mutex;
+                       crate::fun::protect
+                         finally: (fun () ->
+                           rt_mutex_unlock ctx.save_limits_mutex)
+                         (fun () ->
+                           if rotate then {
+                             ignore
+                               (crate::upstream_session::rotate
+                                  ctx.upstream_session_ids session_id);
+                             crate::save_limit::reset_all state
+                           }
+                           else crate::save_limit::reset_model state key);
+                       notice
+                         (format!
+                            "[cxu-save] Call limit %d reached for %s                          (%d/%d): nothing to compact; %s, count                          reset."
+                            limit key count limit
+                            (if rotate then
+                               "the upstream session id rotated; same                             conversation continues"
+                             else "same session continues")))
+}
+
+// RT-TODO: pattern binding
+let () = save_limit_turn_hook = Some save_limit_turn_boundary
+
+
+/* session.compact admission + wake, shared by the goal plugin,
+   the TUI session.compact command, and mini /compact: one
+   pending compaction inbox item (staged revert commits first),
+   then the drain consumes it and runs the summary now. */
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn compact_session_now(ctx: RtAny, session_id: RtAny) -> RtAny {
+      crate::subscription_models::copilot_auto::mark_reroute session_id;
+      ignore
+        (crate::cli_wire::compact_admission deep: ctx.deep store: ctx.store
+           ~session_id);
+      crate::compaction_exec::wake (compaction_executor ctx) ~session_id ();
+      match crate::session_store::get ctx.store session_id with
+      | Some session -> persist_session ctx session
+      | None -> ()
+}
+
+/* TUI session.compact: optimistic queued divider is already on
+   screen; admit first, busy turns drain at the steer boundary,
+   idle wake runs off the UI thread so queued -> running shows. */
+// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments
+pub fn compact_session_tui(ctx: RtAny, session_id: RtAny) -> RtAny {
+      /* Admission itself (staged-revert commit, inbox insert with
+         its sqlite round-trip) must not run on the UI thread or
+         under the TUI state_lock (mid-turn queued path): in a long
+         session it froze input/animation for its whole duration.
+         The optimistic queued divider is already on screen and
+         admission is idempotent (one pending per session), so the
+         whole admit+wake runs on its own thread. No post-wake
+         persist: the drain already persists the running row, the
+         settled row and the idle marker. */
+      ignore
+        (rt_thread_create
+           (fun () ->
+             try
+               crate::subscription_models::copilot_auto::mark_reroute session_id;
+               ignore
+                 (crate::cli_wire::compact_admission deep: ctx.deep
+                    store: ctx.store ~session_id);
+               if
+                 crate::session_deep::is_active ctx.deep session_id
+                 || crate::session_execution::is_active session_id
+               then ()
+               else
+                 crate::compaction_exec::wake (compaction_executor ctx)
+                   ~session_id ()
+             with exn ->
+               append_log_line
+                 (format! "compact_session_tui failed session=%s error=%s"
+                    session_id (crate::printexc::to_string exn)))
+           ())
+}

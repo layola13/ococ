@@ -1,0 +1,28 @@
+// Ported from lib/session_environment.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+/* session/environment.ts (SessionEnvironment): per-session environment
+   variable snapshots. [set] replaces the whole snapshot for a session
+   (a copy, so later mutation of the caller's record cannot leak in);
+   [clear] drops it. */
+pub type Variables = (String , String) list;
+pub struct SessionEnvironment {
+    pub environments: std::collections::HashMap<String, variables>,
+}
+pub fn create() {
+{ environments: hashtbl_create 16 }
+}
+pub fn get(t: _, session_id: _) {
+hashtbl_find_opt t.environments session_id
+}
+pub fn set(t: _, session_id: _, variables: _) {
+hashtbl_replace t.environments session_id (list_map (|pair| pair) variables)
+}
+pub fn clear(t: _, session_id: _) {
+hashtbl_remove t.environments session_id
+
+/* Process-global instance the server routes and session removal
+   share (the original service is a global node). */
+}
+pub fn global() {
+create ()
+}

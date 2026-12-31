@@ -1,0 +1,733 @@
+// Ported from lib/tool_patch.ml (ococ 0.1.249).
+// RT-TODO (copy phase, compile phase fixes): inferred parameter types
+// (`_` placeholders), missing return types, record struct names marked
+// at site, recursive local fn captures, slice patterns for OCaml list
+// cons, RefCell for OCaml ref, try/with exception mapping at site,
+// labelled/optional args of external modules (own-module calls are
+// reconstructed to positional with None/Some), String/Vec ownership.
+// Part p02 of tool_patch (split at top-level declaration boundaries).
+use super::*;
+
+pub fn decode_lossy(mut bytes: _) {
+    if crate::tool_edit::is_valid_utf8(bytes) {
+        bytes
+    }
+    else {
+        {
+            let mut buf = String::with_capacity((((bytes.len() as i64))) as usize);
+            {
+                let mut n = (bytes.len() as i64);
+                {
+                    let cont = |i| ((i < n) && ((((bytes.as_bytes()[(i) as usize]) as i64) & 0xC0) == 0x80));
+                    {
+                        fn go(mut i: i64) {
+                            if (i >= n) {
+                                ()
+                            }
+                            else {
+                                {
+                                    let mut c = ((bytes.as_bytes()[(i) as usize]) as i64);
+                                    {
+                                        let mut len = if (c < 0x80) {
+                                            1
+                                        }
+                                        else {
+                                            if (((c >= 0xC2) && (c <= 0xDF)) && cont(((i + 1)))) {
+                                                2
+                                            }
+                                            else {
+                                                if ((((c >= 0xE0) && (c <= 0xEF)) && cont(((i + 1)))) && cont(((i + 2)))) {
+                                                    3
+                                                }
+                                                else {
+                                                    if (((((c >= 0xF0) && (c <= 0xF4)) && cont(((i + 1)))) && cont(((i + 2)))) && cont(((i + 3)))) {
+                                                        4
+                                                    }
+                                                    else {
+                                                        0
+                                                    }}}};
+                                        if (len == 0) {
+                                            ( {
+                                                {
+                                                    buf.push_str(&"�".to_string());
+                                                };
+                                                go(((i + 1)))
+                                            })}
+                                        else {
+                                            ( {
+                                                {
+                                                    buf.push_str(&bytes[(i) as usize..((i) + (len)) as usize]);
+                                                };
+                                                go(((i + len)))
+                                            })}}}}}
+                        /* RT-TODO: recursive local fn captures */;
+                        {
+                            go(0);
+                            buf.clone()
+                        }}}}}}}
+
+// Environment.Failed cause message, node:fs shaped:
+// "EACCES: permission denied, open '<path>'".
+
+pub fn cause_message(mut error: _, mut syscall: String, mut path: String) {
+    {
+        let mut code = match error {
+            unix_errno::EACCES => { "EACCES".to_string() },
+            unix_errno::EPERM => { "EPERM".to_string() },
+            unix_errno::ENOTDIR => { "ENOTDIR".to_string() },
+            unix_errno::EISDIR => { "EISDIR".to_string() },
+            unix_errno::ENOENT => { "ENOENT".to_string() },
+            unix_errno::EEXIST => { "EEXIST".to_string() },
+            unix_errno::ENOSPC => { "ENOSPC".to_string() },
+            unix_errno::EROFS => { "EROFS".to_string() },
+            unix_errno::ELOOP => { "ELOOP".to_string() },
+            unix_errno::ENAMETOOLONG => { "ENAMETOOLONG".to_string() },
+            _ => {
+                "EIO".to_string()
+            },};
+        format!("{}: {}, {} '{}'", code, ((error.to_string()).to_ascii_lowercase()), syscall, path)
+    }}
+
+pub fn read_bytes(mut path: String) {
+    match std::fs::metadata(&path) {
+        Err(UnixError((unix_errno::ENOENT | unix_errno::ENOTDIR, _, _))) => { Error("file does not exist".to_string()) },
+        Err(UnixError((error, _, _))) => { Error((cause_message(error, "stat".to_string(), path))) },
+        stat => {
+            (match stat.st_kind {
+                unix_errno::S_DIR => { Error("path is a directory".to_string()) },
+                unix_errno::S_REG | unix_errno::S_LNK => {
+                    (match (|| -> Result<_, String> {
+                        Ok( {
+                            Ok((crate::tool_edit::read_whole(path)))
+                        })})
+                    () {
+                        Ok(__v) => __v, UnixError((unix_errno::ENOENT | unix_errno::ENOTDIR, _, _)) => {
+                            Error("file does not exist".to_string())
+                        },
+                        UnixError((unix_errno::EISDIR, _, _)) => { Error("path is a directory".to_string()) },
+                        UnixError((error, _, _)) => { Error((cause_message(error, "open".to_string(), path))) },
+                        Sys_error(message) => {
+                            Error(message)
+                        },}
+                    /* RT-TODO: try/with exception mapping */)
+                },
+                _ => {
+                    Error("path is other".to_string())
+                },})},}}
+
+pub fn read_text(mut path: String) {
+    match read_bytes(path) {
+        Error(message) => { Error(message) },
+        Ok(bytes) => {
+            Ok((split_bom((decode_lossy(bytes)))))
+        },}}
+
+pub const invalid_utf8_message: &str = "file is not valid UTF-8. It was left unchanged because rewriting it as text would replace every byte that is not UTF-8 with U+FFFD; change it with a tool that preserves its bytes, or convert it to UTF-8 first";
+
+pub fn read_editable(mut path: String) {
+    match read_bytes(path) {
+        Error(message) => { Error(message) },
+        Ok(bytes) => {
+            if (!(crate::tool_edit::is_valid_utf8(bytes))) {
+                Error(invalid_utf8_message)
+            }
+            else {
+                Ok((split_bom(bytes)))
+            }},}}
+
+#[derive(Clone)]
+pub enum Prepared {
+    PAdd {
+        target: crate::tool_edit::Target, content: String, before: String, after: String
+    },
+    PDelete {
+        target: crate::tool_edit::Target, before: String
+    },
+    PUpdate {
+        target: crate::tool_edit::Target, content: String, before: String, after: String, move_target: Option<crate::tool_edit::Target>
+    },}
+
+pub fn prepared_target(mut __arg: _) {
+    match __arg {
+        Prepared::PAdd {
+            target, ..
+        }
+        => { target },
+        Prepared::PDelete {
+            target, ..
+        }
+        => { target },
+        Prepared::PUpdate {
+            target, ..
+        }
+        => {
+            target
+        },}}
+
+pub fn trim_diff(mut diff: _) {
+    {
+        let mut lines = diff.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>();
+        {
+            let is_content = |line| (((((starts_with(line, "+".to_string()) || starts_with(line, "-".to_string())) || starts_with(line, " ".to_string()))) && (!(starts_with(line, "---".to_string())))) && (!(starts_with(line, "+++".to_string()))));
+            {
+                let mut content = lines.into_iter().filter(|__x| (is_content)(__x.clone())).collect::<Vec<_>>();
+                if (content == vec![]) {
+                    diff
+                }
+                else {
+                    {
+                        let mut indent = content.into_iter().fold(i64::MAX, (|result, line| {
+                            let mut value = line[(1) as usize..((1) + ((((line.len() as i64) - 1)))) as usize].to_string();
+                            if (trim(value) == "".to_string()) {
+                                result
+                            }
+                            else {
+                                {
+                                    fn count(mut i: i64) {
+                                        if ((i < (value.len() as i64)) && (((value.as_bytes()[(i) as usize] == b' ') || (value.as_bytes()[(i) as usize] == b'\t')))) {
+                                            count(((i + 1)))
+                                        }
+                                        else {
+                                            i
+                                        }}
+                                    /* RT-TODO: recursive local fn captures */;
+                                    std::cmp::min(result, (count(0)))
+                                }}}));
+                        if ((indent == i64::MAX) || (indent == 0)) {
+                            diff
+                        }
+                        else {
+                            (|__x| __x.join(&"\n".to_string()), (|__x| __x.into_iter().map((|line| if is_content(line) {
+                                format!("{}{}", std::iter::repeat(line.as_bytes()[(0) as usize] as char).take((1) as usize).collect::<String>(), line[(((1 + indent))) as usize..((((1 + indent))) + (((((line.len() as i64) - 1) - indent)))) as usize].to_string())
+                            }
+                            else {
+                                line
+                            }))
+                            .collect::<Vec<_>>(), lines))
+                        }}}}}}}
+
+pub fn patch_file(mut change: _, mut after_override: _) {
+    {
+        let mut (target, before, after, status) = match change {
+            Prepared::PAdd {
+                target, before, after, ..
+            }
+            => { (target, before, after_override.unwrap_or(after), crate::tool_edit::Added) },
+            Prepared::PDelete {
+                target, before
+            }
+            => { (target, before, "".to_string(), crate::tool_edit::Deleted) },
+            Prepared::PUpdate {
+                target, before, after, move_target, ..
+            }
+            => {
+                (move_target.unwrap_or(target), before, after_override.unwrap_or(after), crate::tool_edit::Modified)
+            },};
+        {
+            let mut source = prepared_target()(change);
+            {
+                let mut diff = crate::tool_edit::file_diff(status, source.absolute, before, after);
+                {
+                    let mut __r = diff.clone();
+                    __r.file = target.resource;
+                    __r.patch = trim_diff(diff.patch);
+                    __r
+                }}}}}
+
+pub fn dedup(mut list: _) {
+    list.into_iter().fold(vec![], (|acc, item| if acc.contains(&item) {
+        acc
+    }
+    else {
+        concat_vec(acc, vec![item])
+    }))}
+
+// [authorize] receives permission requests in the original's order:
+// external_directory per external target while preparing (before
+// reading it), then one edit request for all targets with the diff
+// preview. It returns whether the request is allowed; callers that
+// settle permission outcomes (tool_loop) raise instead.
+// [format_file] mirrors Formatter.file: it may rewrite the file and
+// returns whether it formatted it.
+
+pub fn execute_locked(mut cwd: String, mut authorize: _, mut format_file: Option<_>, mut input: Input) {
+    let format_file = format_file.unwrap_or_else(|| |_| false);
+    if (input.patch_text == "".to_string()) {
+        Error("patchText is required".to_string())
+    }
+    else {
+        match parse(input.patch_text) {
+            Error(message) => { Error((format!("{}{}", "patch verification failed: ".to_string(), message))) },
+            Ok([]) => { Error("patch rejected: empty patch".to_string()) },
+            Ok(hunks) => {
+                ( {
+                    let resolve_target = |value| {
+                        let mut target = crate::tool_edit::resolve_target(cwd, value);
+                        {
+                            let mut metadata = target.external_directory.map((|external_| vec![("filepath".to_string(), target.absolute), ("parentDir".to_string(), external_.directory)]));
+                            match crate::tool_edit::external_request(metadata, target) {
+                                None => { Ok(target) },
+                                Some(request) => {
+                                    if authorize(request) {
+                                        Ok(target)
+                                    }
+                                    else {
+                                        Error((format!("{}{}", "Permission denied: ".to_string(), request.action)))
+                                    }},}}};
+                    {
+                        let mut updates = std::cell::RefCell::new(/* updates: absolute path -> (target, content option), in insertion order like the original's Map */ vec![]);
+                        {
+                            let updates_get = |key| (*updates.borrow()).into_iter().find(|(__k, _)| *__k == key).map(|(_, __v)| __v);
+                            {
+                                let updates_set = |key, value| if (*updates.borrow()).iter().any(|(__k, _)| *__k == key) {
+                                    {
+                                        *updates.borrow_mut() = (*updates.borrow()).into_iter().map((|(k, v)| if (k == key) {
+                                            (k, value)
+                                        }
+                                        else {
+                                            (k, v)
+                                        }))
+                                        .collect::<Vec<_>>();
+                                    }}
+                                else {
+                                    {
+                                        *updates.borrow_mut() = concat_vec((*updates.borrow()), vec![(key, value)]);
+                                    }};
+                                {
+                                    let prepare = |hunk| match resolve_target((hunk_path()(hunk))) {
+                                        Error(message) => { Error(message) },
+                                        Ok(target) => {
+                                            ( {
+                                                let mut key = target.absolute;
+                                                match hunk {
+                                                    Hunk::Add {
+                                                        contents, ..
+                                                    }
+                                                    => {
+                                                        {
+                                                            updates_set(key, (target, Some(contents)));
+                                                            Ok((Prepared::PAdd {
+                                                                target, content: contents, before: "".to_string(), after: snd((split_bom(contents)))
+                                                            }))}},
+                                                    Hunk::Delete(_) => {
+                                                        (match updates_get(key) {
+                                                            Some((_, None)) => {
+                                                                Error((format!("patch verification failed: Failed to delete {}: file does not exist", target.resource)))
+                                                            },
+                                                            Some((_, Some(previous))) => {
+                                                                {
+                                                                    updates_set(key, (target, None));
+                                                                    Ok((Prepared::PDelete {
+                                                                        target, before: snd((split_bom(previous)))
+                                                                    }))}},
+                                                            None => {
+                                                                (match read_text(target.absolute) {
+                                                                    Error(message) => {
+                                                                        Error((format!("patch verification failed: Failed to delete {}: {}", target.resource, message)))
+                                                                    },
+                                                                    Ok((_bom, before)) => {
+                                                                        {
+                                                                            updates_set(key, (target, None));
+                                                                            Ok((Prepared::PDelete {
+                                                                                target, before
+                                                                            }))}},})},})},
+                                                    Hunk::Update {
+                                                        path, move_path, chunks
+                                                    }
+                                                    => {
+                                                        (match updates_get(key) {
+                                                            Some((_, None)) => {
+                                                                Error((format!("patch verification failed: Failed to read file to update {}: file does not exist", target.absolute)))
+                                                            },
+                                                            previous => {
+                                                                ( {
+                                                                    let mut original_result = match previous {
+                                                                        Some((_, Some(previous))) => {
+                                                                            Ok(previous)
+                                                                        },
+                                                                        _ => {
+                                                                            (match read_editable(target.absolute) {
+                                                                                Error(message) => {
+                                                                                    Error((format!("patch verification failed: Failed to read file to update {}: {}", target.absolute, message)))
+                                                                                },
+                                                                                Ok((bom, text)) => {
+                                                                                    Ok((join_bom(text, bom)))
+                                                                                },})},};
+                                                                    match original_result {
+                                                                        Error(message) => {
+                                                                            Error(message)
+                                                                        },
+                                                                        Ok(original) => {
+                                                                            ( {
+                                                                                let mut before = snd((split_bom(original)));
+                                                                                match derive(path, chunks, original) {
+                                                                                    Error(message) => {
+                                                                                        Error((format!("{}{}", "patch verification failed: ".to_string(), message)))
+                                                                                    },
+                                                                                    Ok((content, bom)) => {
+                                                                                        ( {
+                                                                                            let mut move_result = match move_path {
+                                                                                                None => {
+                                                                                                    Ok(None)
+                                                                                                },
+                                                                                                Some(move_path) => {
+                                                                                                    (match resolve_target(move_path) {
+                                                                                                        Error(message) => {
+                                                                                                            Error(message)
+                                                                                                        },
+                                                                                                        Ok(move_) => {
+                                                                                                            Ok((if (move_.absolute == key) {
+                                                                                                                None
+                                                                                                            }
+                                                                                                            else {
+                                                                                                                Some(move_)
+                                                                                                            }))},})},};
+                                                                                            match move_result {
+                                                                                                Error(message) => {
+                                                                                                    Error(message)
+                                                                                                },
+                                                                                                Ok(move_target) => {
+                                                                                                    {
+                                                                                                        let mut next = join_bom(content, bom);
+                                                                                                        {
+                                                                                                            (match move_target {
+                                                                                                                Some(move_) => {
+                                                                                                                    {
+                                                                                                                        updates_set(key, (target, None));
+                                                                                                                        updates_set(move_.absolute, (move_, Some(next)))
+                                                                                                                    }},
+                                                                                                                None => {
+                                                                                                                    updates_set(key, (target, Some(next)))
+                                                                                                                },});
+                                                                                                            Ok((Prepared::PUpdate {
+                                                                                                                target, content: next, before, after: content, move_target
+                                                                                                            }))}}},}})},}})},}})},})},}})},};
+                                    {
+                                        fn prepare_all(mut acc: Vec<_>, mut __arg: _) {
+                                            match __arg {
+                                                [] => {
+                                                    Ok(( {
+                                                        let mut __v = acc;
+                                                        __v.reverse();
+                                                        __v
+                                                    }))},
+                                                [hunk, rest @ ..] => {
+                                                    (match prepare(hunk) {
+                                                        Error(message) => { Error(message) },
+                                                        Ok(change) => {
+                                                            prepare_all((cons(change, acc)), rest)
+                                                        },})},}}
+                                        /* RT-TODO: recursive local fn captures */;
+                                        match prepare_all(vec![], hunks) {
+                                            Error(message) => { Error(message) },
+                                            Ok(prepared) => {
+                                                ( {
+                                                    let mut patch_files = prepared.into_iter().map((|change| patch_file(change, None))).collect::<Vec<_>>();
+                                                    {
+                                                        let mut targets = prepared.into_iter().flat_map((|change| cons(prepared_target()(change), (match change {
+                                                            Prepared::PUpdate {
+                                                                move_target: Some(move_), ..
+                                                            }
+                                                            => { vec![move_] },
+                                                            _ => {
+                                                                vec![]
+                                                            },}))))
+                                                        .collect::<Vec<_>>();
+                                                        {
+                                                            let mut request = crate::tool_edit::PermissionRequest {
+                                                                action: "edit".to_string(), resources: dedup((targets.into_iter().map((|t| t.resource)).collect::<Vec<_>>())), save: vec!["*".to_string()], files: Some(patch_files),
+                                                                metadata: None
+                                                            };
+                                                            if (!(authorize(request))) {
+                                                                Error((format!("{}{}", "Permission denied: ".to_string(), request.action)))
+                                                            }
+                                                            else {
+                                                                {
+                                                                    let mut completed = std::cell::RefCell::new(vec![]);
+                                                                    {
+                                                                        let fail = |operation, message| format!("{}{}", operation, format!("{}{}", ": ".to_string(), format!("{}{}", message, if ((*completed.borrow()) == vec![]) {
+                                                                            "".to_string()
+                                                                        }
+                                                                        else {
+                                                                            format!("{}{}", ". Completed before failure: ".to_string(), ( {
+                                                                                let mut __v = (*completed.borrow());
+                                                                                __v.reverse();
+                                                                                __v
+                                                                            })
+                                                                            .join(&", ".to_string()))
+                                                                        })));
+                                                                        {
+                                                                            let write_file = |path, content| match (|| -> Result<_, String> {
+                                                                                Ok( {
+                                                                                    {
+                                                                                        crate::tool_edit::write_whole(path, content);
+                                                                                        Ok(())
+                                                                                    }})})
+                                                                            () {
+                                                                                Ok(__v) => __v, UnixError((error, _, _)) => {
+                                                                                    Error((cause_message(error, "open".to_string(), path)))
+                                                                                },
+                                                                                Sys_error(message) => {
+                                                                                    Error(message)
+                                                                                },}
+                                                                            /* RT-TODO: try/with exception mapping */;
+                                                                            {
+                                                                                let remove_file = |path| match (|| -> Result<_, String> {
+                                                                                    Ok( {
+                                                                                        {
+                                                                                            /* fs.rm force: a file that already vanished is a successful delete. */ std::fs::remove_file(&path);
+                                                                                            Ok(())
+                                                                                        }})})
+                                                                                () {
+                                                                                    Ok(__v) => __v, UnixError((unix_errno::ENOENT | unix_errno::ENOTDIR, _, _)) => {
+                                                                                        Ok(())
+                                                                                    },
+                                                                                    UnixError((error, _, _)) => {
+                                                                                        Error((cause_message(error, "unlink".to_string(), path)))
+                                                                                    },
+                                                                                    Sys_error(message) => {
+                                                                                        Error(message)
+                                                                                    },}
+                                                                                /* RT-TODO: try/with exception mapping */;
+                                                                                {
+                                                                                    let is_regular_file = |path| match std::fs::symlink_metadata(&path) {
+                                                                                        Err(UnixError(_)) => {
+                                                                                            false
+                                                                                        },
+                                                                                        stat => {
+                                                                                            (stat.st_kind == UnixFileKind::S_REG)
+                                                                                        },};
+                                                                                    {
+                                                                                        let exists = |path| match std::fs::symlink_metadata(&path) {
+                                                                                            Err(UnixError(_)) => {
+                                                                                                false
+                                                                                            },
+                                                                                            _ => {
+                                                                                                true
+                                                                                            },};
+                                                                                        {
+                                                                                            let apply = |change| {
+                                                                                                let mut move_target = match change {
+                                                                                                    Prepared::PUpdate {
+                                                                                                        move_target, ..
+                                                                                                    }
+                                                                                                    => {
+                                                                                                        move_target
+                                                                                                    },
+                                                                                                    _ => {
+                                                                                                        None
+                                                                                                    },};
+                                                                                                {
+                                                                                                    let mut source = prepared_target()(change);
+                                                                                                    {
+                                                                                                        let mut target = move_target.unwrap_or(source);
+                                                                                                        {
+                                                                                                            let mut recased = match /* A move that only changes case targets the same file on case-insensitive filesystems; write in place and rename. Symlinks keep write-and-remove. */ move_target {
+                                                                                                                None => {
+                                                                                                                    false
+                                                                                                                },
+                                                                                                                Some(move_) => {
+                                                                                                                    (((move_.absolute.to_ascii_lowercase() == source.absolute.to_ascii_lowercase()) && is_regular_file(source.absolute)) && exists(move_.absolute))
+                                                                                                                },};
+                                                                                                            {
+                                                                                                                let mut step = match change {
+                                                                                                                    Prepared::PDelete(_) => {
+                                                                                                                        (match remove_file(source.absolute) {
+                                                                                                                            Ok(()) => {
+                                                                                                                                Ok(())
+                                                                                                                            },
+                                                                                                                            Error(message) => {
+                                                                                                                                Error((fail((format!("{}{}", "Failed to delete ".to_string(), source.resource)), message)))
+                                                                                                                            },})},
+                                                                                                                    Prepared::PAdd {
+                                                                                                                        content, ..
+                                                                                                                    }
+                                                                                                                    | Prepared::PUpdate {
+                                                                                                                        content, ..
+                                                                                                                    }
+                                                                                                                    => {
+                                                                                                                        ( {
+                                                                                                                            let mut written = if recased {
+                                                                                                                                source
+                                                                                                                            }
+                                                                                                                            else {
+                                                                                                                                target
+                                                                                                                            };
+                                                                                                                            match write_file(written.absolute, content) {
+                                                                                                                                Ok(()) => {
+                                                                                                                                    Ok(())
+                                                                                                                                },
+                                                                                                                                Error(message) => {
+                                                                                                                                    Error((fail((format!("{}{}", "Failed to write ".to_string(), target.resource)), message)))
+                                                                                                                                },}})},};
+                                                                                                                match step {
+                                                                                                                    Error(message) => {
+                                                                                                                        Error(message)
+                                                                                                                    },
+                                                                                                                    Ok(()) => {
+                                                                                                                        ( {
+                                                                                                                            let mut move_step = match move_target {
+                                                                                                                                None => {
+                                                                                                                                    Ok(())
+                                                                                                                                },
+                                                                                                                                Some(move_) if recased => {
+                                                                                                                                    (match (|| -> Result<_, String> {
+                                                                                                                                        Ok( {
+                                                                                                                                            {
+                                                                                                                                                crate::tool_edit::mkdir_p((crate::tool_read::dirname(move_.absolute)));
+                                                                                                                                                std::fs::rename(&source.absolute, &move_.absolute);
+                                                                                                                                                Ok(())
+                                                                                                                                            }})})
+                                                                                                                                    () {
+                                                                                                                                        Ok(__v) => __v, UnixError((error, _, _)) => {
+                                                                                                                                            Error((fail((format!("{}{}", "Failed to rename ".to_string(), source.resource)), (cause_message(error, "rename".to_string(), source.absolute)))))
+                                                                                                                                        },
+                                                                                                                                        Sys_error(message) => {
+                                                                                                                                            Error((fail((format!("{}{}", "Failed to rename ".to_string(), source.resource)), message)))
+                                                                                                                                        },}
+                                                                                                                                    /* RT-TODO: try/with exception mapping */)
+                                                                                                                                },
+                                                                                                                                Some(move_) => {
+                                                                                                                                    (match remove_file(source.absolute) {
+                                                                                                                                        Ok(()) => {
+                                                                                                                                            Ok(())
+                                                                                                                                        },
+                                                                                                                                        Error(message) => {
+                                                                                                                                            Error((fail((format!("Wrote {} but failed to remove {}", move_.resource, source.resource)), message)))
+                                                                                                                                        },})},};
+                                                                                                                            match move_step {
+                                                                                                                                Error(message) => {
+                                                                                                                                    Error(message)
+                                                                                                                                },
+                                                                                                                                Ok(()) => {
+                                                                                                                                    {
+                                                                                                                                        {
+                                                                                                                                            *completed.borrow_mut() = cons(target.resource, (*completed.borrow()));
+                                                                                                                                        };
+                                                                                                                                        Ok(())
+                                                                                                                                    }},}})},}}}}}};
+                                                                                            {
+                                                                                                let mut apply_all = |__arg| match __arg {
+                                                                                                    [] => {
+                                                                                                        Ok(())
+                                                                                                    },
+                                                                                                    [change, rest @ ..] => {
+                                                                                                        (match apply(change) {
+                                                                                                            Error(message) => {
+                                                                                                                Error(message)
+                                                                                                            },
+                                                                                                            Ok(()) => {
+                                                                                                                apply_all(rest)
+                                                                                                            },})},};
+                                                                                                match apply_all(prepared) {
+                                                                                                    Error(message) => {
+                                                                                                        Error(message)
+                                                                                                    },
+                                                                                                    Ok(()) => {
+                                                                                                        ( {
+                                                                                                            let mut formatted = std::cell::RefCell::new(vec![]);
+                                                                                                            {
+                                                                                                                let mut format_targets = (*updates.borrow()).into_iter().filter_map((|(_key, (target, content))| match content {
+                                                                                                                    None => {
+                                                                                                                        None
+                                                                                                                    },
+                                                                                                                    Some(_) => {
+                                                                                                                        Some(target)
+                                                                                                                    },}))
+                                                                                                                .collect::<Vec<_>>();
+                                                                                                                {
+                                                                                                                    let mut format_all = |__arg| match __arg {
+                                                                                                                        [] => {
+                                                                                                                            Ok(())
+                                                                                                                        },
+                                                                                                                        [target, rest @ ..] => {
+                                                                                                                            (match read_text(target.absolute) {
+                                                                                                                                Error(message) => {
+                                                                                                                                    Error((fail((format!("{}{}", "Failed to read ".to_string(), target.absolute)), message)))
+                                                                                                                                },
+                                                                                                                                Ok((bom, text)) => {
+                                                                                                                                    if format_file(target.absolute) {
+                                                                                                                                        match read_text(target.absolute) {
+                                                                                                                                            Error(message) => {
+                                                                                                                                                Error((fail((format!("{}{}", "Failed to sync ".to_string(), target.absolute)), message)))
+                                                                                                                                            },
+                                                                                                                                            Ok((_bom, formatted_text)) => {
+                                                                                                                                                (match write_file(target.absolute, (join_bom(formatted_text, bom))) {
+                                                                                                                                                    Error(message) => {
+                                                                                                                                                        Error((fail((format!("{}{}", "Failed to sync ".to_string(), target.absolute)), message)))
+                                                                                                                                                    },
+                                                                                                                                                    Ok(()) => {
+                                                                                                                                                        {
+                                                                                                                                                            {
+                                                                                                                                                                *formatted.borrow_mut() = cons((target.absolute, formatted_text), (*formatted.borrow()));
+                                                                                                                                                            };
+                                                                                                                                                            format_all(rest)
+                                                                                                                                                        }},})},}}
+                                                                                                                                    else {
+                                                                                                                                        ( {
+                                                                                                                                            {
+                                                                                                                                                *formatted.borrow_mut() = cons((target.absolute, text), (*formatted.borrow()));
+                                                                                                                                            };
+                                                                                                                                            format_all(rest)
+                                                                                                                                        })}},})},};
+                                                                                                                    match format_all(format_targets) {
+                                                                                                                        Error(message) => {
+                                                                                                                            Error(message)
+                                                                                                                        },
+                                                                                                                        Ok(()) => {
+                                                                                                                            {
+                                                                                                                                let mut files = prepared.into_iter().map((|change| match change {
+                                                                                                                                    Prepared::PDelete(_) => {
+                                                                                                                                        patch_file(change, None)
+                                                                                                                                    },
+                                                                                                                                    _ => {
+                                                                                                                                        {
+                                                                                                                                            let mut target = match change {
+                                                                                                                                                Prepared::PUpdate {
+                                                                                                                                                    move_target: Some(move_), ..
+                                                                                                                                                }
+                                                                                                                                                => {
+                                                                                                                                                    move_
+                                                                                                                                                },
+                                                                                                                                                _ => {
+                                                                                                                                                    prepared_target()(change)
+                                                                                                                                                },};
+                                                                                                                                            patch_file(change, ((*formatted.borrow()).into_iter().find(|(__k, _)| *__k == target.absolute).map(|(_, __v)| __v)))
+                                                                                                                                        }},}))
+                                                                                                                                .collect::<Vec<_>>();
+                                                                                                                                Ok(ToolPatchResult {
+                                                                                                                                    output: (cons("Success. Updated the following files:".to_string(), files.into_iter().map((|file| format!("{}{}", (match file.status {
+                                                                                                                                        crate::tool_edit::Added => {
+                                                                                                                                            "A ".to_string()
+                                                                                                                                        },
+                                                                                                                                        crate::tool_edit::Deleted => {
+                                                                                                                                            "D ".to_string()
+                                                                                                                                        },
+                                                                                                                                        crate::tool_edit::Modified => {
+                                                                                                                                            "M ".to_string()
+                                                                                                                                        },}),
+                                                                                                                                    file.file))).collect::<Vec<_>>())).join(&"\n".to_string()), files
+                                                                                                                                })}},}}}})},}}}}}}}}}}}}})},}}}}}}})},}}}
+
+// file-mutation.ts withLock over every target (and move
+// destination), sorted inside File_mutation so concurrent
+// multi-file patches cannot deadlock.
+
+pub fn execute(mut cwd: String, mut authorize: _, mut format_file: Option<_>, mut input: Input) {
+    match parse(input.patch_text) {
+        Error(_) => { execute_locked(cwd, authorize, format_file, input) },
+        Ok(hunks) => {
+            {
+                let mut paths = hunks.into_iter().flat_map((|hunk| {
+                    let mut target = crate::tool_edit::resolve_target(cwd, (hunk_path()(hunk)));
+                    cons(target.absolute, (match hunk {
+                        Hunk::Update {
+                            move_path: Some(move_), ..
+                        }
+                        => { vec![(crate::tool_edit::resolve_target(cwd, move_)).absolute] },
+                        _ => {
+                            vec![]
+                        },}))}))
+                .collect::<Vec<_>>();
+                crate::file_mutation::with_lock(paths, (|| execute_locked(cwd, authorize, format_file, input)))
+            }},}}

@@ -1,0 +1,872 @@
+// Ported from lib/console_watch.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+pub fn shell_target(command: _, exit_code: _, output: _) /* RT-TODO: labelled/optional params */ {
+if exit_code != Some 0 { None
+  } else {
+    let artifact =
+      let starts =
+        command_matches ~boundaries:" \t\n\r;&|(/" command "opencode-console"
+        + command_matches ~boundaries:" \t\n\r;&|(/" command
+            "@opencode/console";
+      list_exists
+        (|offset|           /* [@opencode/console@<version>] may carry a version. */
+          let offset =
+            if offset < string_length command && command.[offset] = '@' {
+              let mut i = (offset + 1);
+              while
+                i < string_length command
+                && not (is_space command.[i])
+              do
+                i += 1
+              };
+              i
+            } else { offset;
+          after_words command offset [ "artifact"; "share" ] != None)
+        starts;
+    if artifact { {
+      /* The share's first line ([Shared <slug>: <url>], or
+         [Updated <slug> ...]), or its [--json] output. */
+      let slug_ok slug =
+        slug != ""
+        && string_for_all
+             (|c|                (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c = '-')
+             slug
+        && slug.[0] != '-'
+        && (let parts = string_split_on_char '-' slug;
+            list_for_all (|part| part != "") parts);
+      let mut slugs = Vec::new();
+      list_iter
+        (|line|           list_iter
+            (|prefix|               if string_starts_with ~prefix line {
+                let rest =
+                  string_sub line (string_length prefix)
+                    (string_length line - string_length prefix);
+                let stop =
+                  let mut i = 0;
+                  while
+                    i < string_length rest
+                    && rest.[i] != ':' && rest.[i] != ' '
+                  do
+                    i += 1
+                  };
+                  i;
+                if stop < string_length rest {
+                  let slug = string_sub rest 0 stop;
+                  if slug_ok slug { slugs: slug  /* RT-TODO: cons */ +  slugs)
+            [ "Shared "; "Updated " ])
+        (string_split_on_char '\n' output);
+      let needle = "\"slug\":\"";
+      let /* RT-TODO: local rec fn */ scan i =
+        if i + string_length needle <= string_length output {
+          if string_sub output i (string_length needle) = needle { {
+            let start = i + string_length needle;
+            let mut stop = start;
+            while stop < string_length output && output.[stop] != '"' {
+              stop += 1
+            };
+            let slug = string_sub output start (stop - start);
+            if slug_ok slug { slugs: slug  /* RT-TODO: cons */ +  slugs;
+            scan (stop + 1)
+          }
+          } else { scan (i + 1);
+      scan 0;
+      match unique slugs { /* RT-TODO: match arms/close */
+      [ slug ] => Some (Artifact_comments slug)
+      _ => None
+    }
+    } } else { if
+      list_exists
+        (|offset| after_words command offset [ "pr"; "create" ] != None)
+        (command_matches ~boundaries:" \t\n\r;&|(" command "gh")
+    then {
+      let prefix = "https://github.com/";
+      let mut urls = Vec::new();
+      let /* RT-TODO: local rec fn */ scan i =
+        if i + string_length prefix <= string_length output {
+          if string_sub output i (string_length prefix) = prefix { {
+            let rest =
+              string_sub output (i + string_length prefix)
+                (string_length output - i - string_length prefix);
+            let segment stop_chars =
+              let mut stop = 0;
+              while
+                stop < string_length rest
+                && (is_word rest.[stop]
+                   || string_contains stop_chars rest.[stop])
+              do
+                stop += 1
+              };
+              (string_sub rest 0 stop, stop);
+            let owner, n1 = segment ".-";
+            if owner != "" && n1 < string_length rest && rest.[n1] = '/' {
+              let rest2 =
+                string_sub rest (n1 + 1) (string_length rest - n1 - 1);
+              let segment2 =
+                let mut stop = 0;
+                while
+                  stop < string_length rest2
+                  && (is_word rest2.[stop]
+                     || rest2.[stop] = '.' || rest2.[stop] = '-')
+                do
+                  stop += 1
+                };
+                (string_sub rest2 0 stop, stop);
+              let repo, n2 = segment2;
+              let tail =
+                string_sub rest2 n2 (string_length rest2 - n2);
+              if repo != "" && string_starts_with ~prefix:"/pull/" tail {
+                let digits =
+                  string_sub tail 6 (string_length tail - 6);
+                let mut stop = 0;
+                while
+                  stop < string_length digits
+                  && digits.[stop] >= '0' && digits.[stop] <= '9'
+                do
+                  stop += 1
+                };
+                if stop > 0 {
+                  urls =
+                    (prefix + owner + "/" + repo + "/pull/"
+                    + string_sub digits 0 stop)
+                     /* RT-TODO: cons */ +  urls;
+            scan (i + 1)
+          }
+          } else { scan (i + 1);
+      scan 0;
+      match unique urls { /* RT-TODO: match arms/close */ [ url ] => Some (Target url) | _ => None
+    }
+    } } else { if
+      not
+        (list_exists
+           (|offset|              /* [git push] or [git -C <dir> push]. */
+             after_words command offset [ "push" ] != None
+             ||
+             let len = string_length command;
+             let mut i = offset;
+             while i < len && is_space command.[i] {
+               i += 1
+             };
+             i > offset && i + 2 <= len
+             && string_sub command i 2 = "-C"
+             &&
+             let mut j = (i + 2);
+             while j < len && is_space command.[j] {
+               j += 1
+             };
+             j > i + 2
+             &&
+             let mut k = j;
+             while k < len && not (is_space command.[k]) {
+               k += 1
+             };
+             k > j && after_words command k [ "push" ] != None)
+           (command_matches ~boundaries:" \t\n\r;&|(" command "git"))
+    then None
+    } else { {
+      /* Git doesn't print the full SHA a commit watch needs, so
+         the push watches its branch. */
+      let mut remotes = Vec::new();
+      let mut branches = Vec::new();
+      list_iter
+        (|line|           let trimmed = string_trim line;
+          if string_starts_with ~prefix:"To " trimmed { {
+            let rest = string_sub trimmed 3 (string_length trimmed - 3);
+            let repo_of rest =
+              let strip_suffix repo =
+                let repo =
+                  if string_ends_with ~suffix:"/" repo {
+                    string_sub repo 0 (string_length repo - 1)
+                  } else { repo;
+                if string_ends_with ~suffix:".git" repo {
+                  string_sub repo 0 (string_length repo - 4)
+                } else { repo;
+              let repo = strip_suffix rest;
+              match string_split_on_char '/' repo { /* RT-TODO: match arms/close */
+              [ owner; name ]
+                when owner != "" && name != ""
+                     && string_for_all
+                          (|c| is_word c || c = '.' || c = '-')
+                          (owner + name) =>                   Some repo
+              _ => None;
+            let prefixes =
+              [
+                "https://github.com/";
+                "ssh://git@github.com/";
+                "ssh://git@github.com:";
+                "ssh://github.com/";
+                "ssh://github.com:";
+                "git@github.com:";
+                "git@github.com/";
+                "github.com:";
+                "github.com/";
+              ];
+            list_iter
+              (|prefix|                 if string_starts_with ~prefix rest {
+                  match
+                    repo_of
+                      (string_sub rest (string_length prefix)
+                         (string_length rest - string_length prefix))
+                  with
+                  Some repo => remotes = repo  /* RT-TODO: cons */ +  remotes
+                  None => ())
+              prefixes
+          };
+          /* [^\s*[+*]?\s*(?:[0-9a-f]+\.\.\.?[0-9a-f]+|\[new
+             branch\])\s+\S+\s+->\s+(\S+)] */
+          let fields =
+            string_split_on_char ' ' trimmed
+            > list_filter (|field| field != "");
+          let fields =
+            match fields { /* RT-TODO: match arms/close */
+            ("+" | "*")  /* RT-TODO: cons */ +  rest => rest
+            _ => fields;
+          let is_hex text =
+            text != ""
+            && string_for_all
+                 (|c|                    (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))
+                 text;
+          let range_ok field =
+            match string_split_on_char '.' field { /* RT-TODO: match arms/close */
+            [ a; ""; b ] | [ a; ""; ""; b ] => is_hex a && is_hex b
+            _ => false;
+          match fields { /* RT-TODO: match arms/close */
+          range  /* RT-TODO: cons */ +  _src  /* RT-TODO: cons */ +  "->"  /* RT-TODO: cons */ +  branch  /* RT-TODO: cons */ +  _
+            when range_ok range =>               branches = branch  /* RT-TODO: cons */ +  branches
+          "[new"  /* RT-TODO: cons */ +  "branch]"  /* RT-TODO: cons */ +  _src  /* RT-TODO: cons */ +  "->"  /* RT-TODO: cons */ +  branch  /* RT-TODO: cons */ +  _ =>               branches = branch  /* RT-TODO: cons */ +  branches
+          _ => ())
+        (string_split_on_char '\n' output);
+      match (remotes, branches) { /* RT-TODO: match arms/close */
+      [ repo ], [ branch ] =>           Some (Branch { repo: string_lowercase_ascii repo; branch })
+      _ => None
+    }
+}
+pub fn shell_target_json() {
+match _arg { /* RT-TODO: function arms/close */
+  Target url => crate::json::String url
+  Artifact_comments slug =>       crate::json::Object
+        [ ("_tag", crate::json::String "ArtifactComments"); ("artifact", crate::json::String slug) ]
+  Branch { repo; branch } =>       crate::json::Object
+        [
+          ("_tag", crate::json::String "GitHubBranch");
+          ("repo", crate::json::String repo);
+          ("branch", crate::json::String branch);
+        ]
+
+/* ---------- tool input / output shaping ---------- */
+
+/* A link or shorthand, or one event type of a server with its
+   arguments; never both. */
+}
+pub fn watch_body(input: _) {
+let field name = crate::json::find name input;
+  let string name =
+    match field name { /* RT-TODO: match arms/close */ Some (crate::json::String value) => Some value | _ => None;
+  match (string "target", string "server", string "event") { /* RT-TODO: match arms/close */
+  Some target, None, None => Some [ ("target", crate::json::String target) ]
+  None, Some server, Some event =>       Some
+        [
+          ("server", crate::json::String server);
+          ("event", crate::json::String event);
+          ( "arguments",
+            match field "arguments" { /* RT-TODO: match arms/close */
+            Some value => value
+            None => crate::json::Object Vec::new() );
+        ]
+  _ => None
+}
+pub fn watch_body_error() {
+"watch takes a target, or a server and event with the event's \
+   arguments, not both"
+
+/* Each on one line, with what [watch] needs; a server's
+   description is cut short. */
+}
+pub fn shape_event_types(types: _) {
+list_map
+    (|(type_ : event_type)|       let description =
+        option_bind type_.description (|text|             let collapsed =
+              let buf = buffer_create (string_length text);
+              let mut pending_space = false;
+              string_iter
+                (|c|                   if is_space c { pending_space: true
+                  } else { {
+                    if pending_space && buffer_length buf > 0 {
+                      buffer_add_char buf ' ';
+                    pending_space = false;
+                    buffer_add_char buf c
+                  })
+                text;
+              buffer_contents buf;
+            /* slice(0, MAX_DESCRIPTION) counts UTF-16 units; cut
+               on a codepoint boundary at or before it. */
+            let cut =
+              if string_length collapsed <= max_description { collapsed
+              } else {
+                let mut stop = max_description;
+                while
+                  stop > 0
+                  && char_code collapsed.[stop] & 0xc0 = 0x80
+                do
+                  stop -= 1
+                };
+                string_sub collapsed 0 stop;
+            if cut = "" { None } else { Some cut);
+      { type_ with description })
+    types
+}
+pub fn event_types_content(types: _) {
+if types = Vec::new() {
+    "No event types to watch: connect a server that offers them in \
+     Extensions."
+  } else {
+    string_concat "\n"
+      (list_map
+         (|(type_ : event_type)|            printf_sprintf "%s %s%s Arguments: %s" type_.server type_.name
+             (match type_.description { /* RT-TODO: match arms/close */
+             Some description => ": " + description
+             None => "")
+             (crate::json::to_string type_.input_schema))
+         types)
+}
+pub fn event_type_json(type_: _) {
+crate::json::Object
+    ([
+       ("server", crate::json::String type_.server);
+       ("name", crate::json::String type_.name);
+     ]
+    + (match type_.description { /* RT-TODO: match arms/close */
+      Some description => [ ("description", crate::json::String description) ]
+      None => Vec::new())
+    + [ ("inputSchema", type_.input_schema) ])
+
+/* The response when Console accepted the request, otherwise a
+   tool failure saying why. [body] is the decoded problem, when
+   Console sent a readable one. */
+}
+pub fn problem_message(status: _, body: _) /* RT-TODO: labelled/optional params */ {
+let limit =
+    match body { /* RT-TODO: match arms/close */
+    Some json => (
+        match crate::json::find "limit" json { /* RT-TODO: match arms/close */
+        Some (crate::json::Number text) => float_of_string_opt text
+        _ => None)
+    None => None;
+  match limit { /* RT-TODO: match arms/close */
+  Some limit =>       printf_sprintf
+        "This member already keeps the most watches Console allows \
+         (%s). Stop one with unwatch first."
+        (if float_is_integer limit { printf_sprintf "%.0f" limit
+         } else { printf_sprintf "%g" limit)
+  None =>       if status = 404 {
+        "Event watches are off for this OpenCode Console workspace."
+      } else {
+        match option_bind body (|json| string_field json "message") { /* RT-TODO: match arms/close */
+        Some message => message
+        None => printf_sprintf "OpenCode Console answered %d" status
+}
+pub fn url_encode(text: _) {
+let buf = buffer_create (string_length text);
+  string_iter
+    (|c|       if
+        (c >= 'a' && c <= 'z')
+        || (c >= 'A' && c <= 'Z')
+        || (c >= '0' && c <= '9')
+        || c = '-' || c = '_' || c = '.' || c = '~'
+        || c = '!' || c = '*' || c = '\'' || c = '(' || c = ')'
+      then buffer_add_char buf c
+      } else { buffer_add_string buf (printf_sprintf "%%%02X" (char_code c)))
+    text;
+  buffer_contents buf
+
+/* ---------- host services (plugin context) ---------- */
+}
+pub struct Host {
+    pub storage_get: String -> crate::json::Option<t>,
+    pub storage_set: String -> crate::json::Json -> (),
+    pub storage_remove: String -> (),
+    pub storage_scan: prefix:String -> limit:i64 -> (String , crate::json::Json) list,
+    /* RT-TODO: field /* [None] when the session never lived here; otherwise whether
+     it is mid-run and its parent, for the root walk. */
+  session : string -> (bool * string option) option */
+    /* RT-TODO: field /* Admit a synthetic steer; [false] when the id already made a
+     message (SyntheticConflictError). [resume] wakes an idle
+     session; held updates are admitted without it. */
+  synthetic :
+    session_id:string ->
+    id:string - */
+    /* RT-TODO: field /* One Console request: status + headers + body, or a
+     transport error. */
+  http :
+    method_:string ->
+    url:string ->
+    h */
+}
+pub fn host_ref() {
+ref None
+}
+pub fn install_host(host: _) {
+host_ref = Some host
+
+/** One Console workspace's sign-in, as the plugin resolved it.
+    [key] names the workspace. [headers] is resolved on every
+    use, so a refreshed token is the one sent; [None] when the
+    sign-in is gone. */
+}
+pub struct Console {
+    pub key: String,
+    pub server: String,
+    pub headers: () -> (String , String) Option<list>,
+}
+pub struct Member {
+    pub console: console,
+    pub generation: i64,
+}
+pub fn current() {
+ref None
+}
+pub fn generation_counter() {
+ref 0
+}
+pub fn state_mutex() {
+mutex_create ()
+}
+pub fn is_active() {
+current != None
+}
+pub fn streak_key(session_id: _) {
+"watch-streak:" + session_id
+}
+pub fn deleted_key(session_id: _) {
+"watch-deleted:" + session_id
+}
+pub fn unattended_key(watch_id: _) {
+"watch-unattended:" + watch_id
+}
+pub fn now_ms() {
+unix_gettimeofday () * 1000.
+
+/* ---------- Console calls ---------- */
+}
+pub struct Failure {
+    pub message: String,
+    pub status: Option<i64>,
+}
+pub fn no_answer(cause: _) {
+{ message: "OpenCode Console didn't answer"; status: None }
+  > |failure|   crate::logging::debug ("console watch call failed: " + cause);
+  failure
+}
+pub fn call(member: _, method_: _, path: _, body: _, timeout: _) /* RT-TODO: labelled/optional params */ {
+match host_ref { /* RT-TODO: match arms/close */
+  None => Err (no_answer "no host")
+  Some host => (
+      match member.console.headers () { /* RT-TODO: match arms/close */
+      None => Err (no_answer "OpenCode Console is not connected")
+      Some headers => (
+          match
+            host.http ~method_ ~url:(member.console.server + path) ~headers
+              ~body:(option_map crate::json::to_string body) ~timeout
+          with
+          Err cause => Err (no_answer cause)
+          Ok (status, _headers, text) => Ok (status, text)))
+
+/* expectOk + schemaBodyJson, as one step. */
+}
+pub fn call_json(member: _, method_: _, path: _, body: _, timeout: _, decode: _) /* RT-TODO: labelled/optional params */ {
+match call member ~method_ ~path ?body ?timeout () { /* RT-TODO: match arms/close */
+  Err failure => Err failure
+  Ok (status, text) =>       if status >= 200 && status < 300 {
+        match crate::json::parse text { /* RT-TODO: match arms/close */
+        Ok json => (
+            match decode json { /* RT-TODO: match arms/close */
+            Some value => Ok value
+            None => Err (no_answer "unreadable Console answer"))
+        Err _ => Err (no_answer "unreadable Console answer")
+      } else {
+        let problem =
+          match crate::json::parse text { /* RT-TODO: match arms/close */ Ok json => Some json | Err _ => None;
+        Err
+          { message: problem_message ~status problem; status: Some status }
+
+/* filterStatusOk: any non-2xx is a plain failure. */
+}
+pub fn call_ok(member: _, method_: _, path: _, body: _, timeout: _) /* RT-TODO: labelled/optional params */ {
+match call member ~method_ ~path ?body ?timeout () { /* RT-TODO: match arms/close */
+  Err failure => Err failure
+  Ok (status, _) =>       if status >= 200 && status < 300 { Ok ()
+      } else {
+        Err
+          {
+            message = printf_sprintf "OpenCode Console answered %d" status;
+            status = Some status;
+          }
+
+/* Watches a link, shorthand or target ([{ target }]), or one
+   event type of a server ([{ server, event, arguments }]). */
+}
+pub fn create(member: _, session_id: _, watched: _) /* RT-TODO: labelled/optional params */ {
+call_json member ~method_:"POST" ~path:"/api/event-watches"
+    ~body:
+      (crate::json::Object (("sessionID", crate::json::String session_id)  /* RT-TODO: cons */ +  watched))
+    decode_watch
+}
+pub fn list(member: _) {
+call_json member ~method_:"GET" ~path:"/api/event-watches" decode_watch_list
+}
+pub fn cancel_session(member: _, session_id: _) {
+call_ok member ~method_:"DELETE"
+    ~path:("/api/event-watches?sessionID=" + url_encode session_id)
+    ()
+
+/* ---------- wake / deliver / forget ---------- */
+}
+pub fn wake(member: _, session_id: _, events: _) /* RT-TODO: labelled/optional params */ {
+let ids = list_map (|event| event.id) events;
+  match host_ref { /* RT-TODO: match arms/close */
+  None => Vec::new()
+  Some host => (
+      match host.session session_id { /* RT-TODO: match arms/close */
+      None =>           /* A session that never lived here belongs to the
+             member's other machine, which acknowledges its
+             events. */
+          if host.storage_get (deleted_key session_id) = None { Vec::new()
+          } else { {
+            let _ = (cancel_session member session_id);
+            ids
+          }
+      Some (running, _parent) =>           let now = now_ms ();
+          let own =
+            list_exists
+              (|event| event.actor_self = Some true && not event.actor_bot)
+              events;
+          let stored =
+            decode_streak (host.storage_get (streak_key session_id));
+          let watch_ids =
+            unique (list_map (|event| event.watch_id) events);
+          let unattended =
+            list_for_all
+              (|id|                 host.storage_get (unattended_key id) = Some (crate::json::Bool true))
+              watch_ids;
+          let decision =
+            decide_wake ~now_ms:now ~stored ~own ~unattended ~running events;
+          /* The same events delivered again, after a lost
+             acknowledgement, conflict with the message they
+             already made: they were delivered, so they're
+             acknowledged without another wake. */
+          let delivered =
+            host.synthetic ~session_id ~id:(synthetic_id ids)
+              ~text:
+                (if decision.paused { wake_text events + "\n\n" + paused_text
+                 } else { wake_text events)
+              ~description:
+                (Some (wake_description ~paused:decision.paused events))
+              ~metadata:
+                (crate::json::Object
+                   [
+                     ("source", crate::json::String "console.watch");
+                     ( "events",
+                       crate::json::Array (list_map (|id| crate::json::String id) ids) );
+                   ])
+              ~delivery:"steer" ~resume:decision.resume;
+          /* A held update counts toward the 30 minutes too; a
+             replay conflicts above and counts toward nothing. */
+          if delivered && not running {
+            host.storage_set (streak_key session_id)
+              (encode_streak decision.next_streak);
+          ids)
+}
+pub fn deliver(member: _, events: _) {
+list_concat_map
+    (|(session_id, batch)|       /* Left unacknowledged, so Console delivers it again. */
+      /* RT-TODO: try/exception => Result match */ { wake member ~session_id batch { /* RT-TODO: match arms/close */ exn =>         crate::logging::warn
+          (printf_sprintf
+             "failed to wake a session for watched events (%s): %s"
+             session_id (printexc_to_string exn));
+        Vec::new())
+    (group_by_session events)
+}
+pub fn forget(member: _, session_id: _) {
+match host_ref { /* RT-TODO: match arms/close */
+  None => ()
+  Some host =>       let now = now_ms ();
+      /* Later events for it are acknowledged, not left for
+         another machine; marks outlive Console's inbox, then
+         go. */
+      let marks = host.storage_scan ~prefix:"watch-deleted:" ~limit:200;
+      list_iter
+        (|(key, value)|           match value { /* RT-TODO: match arms/close */
+          crate::json::Number text => (
+              match float_of_string_opt text { /* RT-TODO: match arms/close */
+              Some marked
+                when now - marked > deleted_retention_seconds * 1000. =>                   host.storage_remove key
+              _ => ())
+          _ => ())
+        marks;
+      host.storage_set (deleted_key session_id)
+        (crate::json::Number (printf_sprintf "%.0f" now));
+      host.storage_remove (streak_key session_id);
+      (match cancel_session member session_id { /* RT-TODO: match arms/close */
+      Ok () => ()
+      Err failure => return Err(/* RT-TODO: return Err(/* RT-TODO: raise */ Failure */ failure.message))
+
+/* The session a person talks to: a subagent's root. Readers'
+   comments on an artifact are for that person, so the watch a
+   share makes wakes it, not a subagent that has finished. */
+}
+pub fn root_session(session_id: _) {
+match host_ref { /* RT-TODO: match arms/close */
+  None => session_id
+  Some host => (
+      match host.session session_id { /* RT-TODO: match arms/close */
+      Some (_running, Some parent) => root_session parent
+      _ => session_id)
+
+/* ---------- tidy hooks ---------- */
+
+/* session.hook("prompt"): the user's prompt resets the streak. */
+}
+pub fn on_prompt(session_id: _) {
+if is_active () {
+    match host_ref { /* RT-TODO: match arms/close */
+    Some host => host.storage_remove (streak_key session_id)
+    None => ()
+
+/* session.deleted: every Location hears every deletion; the
+   connection's first member alone cleans up (here, the one
+   member). */
+}
+pub fn on_session_deleted(session_id: _) {
+match current { /* RT-TODO: match arms/close */
+  None => ()
+  Some member =>       let _ =
+        (thread_create
+           (|()|              /* RT-TODO: try/exception => Result match */ { forget member session_id { /* RT-TODO: match arms/close */ exn =>                crate::logging::warn
+                 (printf_sprintf
+                    "failed to cancel a deleted session's watches \
+                     (%s): %s"
+                    session_id (printexc_to_string exn)))
+           ())
+
+/* tool.hook("execute.after") for shell: watch what the command
+   started, off the tool call's path. A refusal, such as a
+   GitHub sign-in the member hasn't made, is told once per
+   reason: the ID repeats with it. */
+}
+pub fn on_shell(session_id: _, command: _, exit_code: _, output: _) /* RT-TODO: labelled/optional params */ {
+match current { /* RT-TODO: match arms/close */
+  None => ()
+  Some member => (
+      match shell_target command ~exit_code ~output { /* RT-TODO: match arms/close */
+      None => ()
+      Some target =>           let _ =
+            (thread_create
+               (|()|                  /* RT-TODO: try/exception => Result match */ {
+                   let watch_session =
+                     match target { /* RT-TODO: match arms/close */
+                     Artifact_comments _ => root_session session_id
+                     _ => session_id;
+                   match
+                     create member ~session_id:watch_session
+                       [ ("target", shell_target_json target) ]
+                   with
+                   Ok _watch => ()
+                   Err failure when failure.status = Some 403 => (
+                       match host_ref { /* RT-TODO: match arms/close */
+                       None => ()
+                       Some host =>                            let _ =
+                             (host.synthetic ~session_id
+                                ~id:
+                                  (refusal_synthetic_id ~session_id
+                                     ~message:failure.message)
+                                ~text:
+                                  ("OpenCode Console didn't watch a \
+                                    pull request or push from this \
+                                    session, so its updates won't \
+                                    wake the session: "
+                                  + failure.message)
+                                ~description:None
+                                ~metadata:
+                                  (crate::json::Object
+                                     [
+                                       ( "source",
+                                         crate::json::String "console.watch" );
+                                     ])
+                                ~delivery:"steer" ~resume:false))
+                   Err failure =>                        crate::logging::debug
+                         ("skipped watching a shell command's work: "
+                        + failure.message)
+                 with exn =>                    crate::logging::debug
+                     ("skipped watching a shell command's work: "
+                     + printexc_to_string exn))
+               ()))
+
+/* ---------- the event connection ---------- */
+}
+pub type Outcome = Lease | Closed | Refused | Failed | Polled | Websocket;
+pub fn alive(member: _) {
+match current { /* RT-TODO: match arms/close */
+  Some current => current.generation = member.generation
+  None => false
+}
+pub fn ack_chunks(send: _, ids: _) {
+list_iter
+    (|chunk|       send
+        (crate::json::Object
+           [
+             ("type", crate::json::String "ack");
+             ("ids", crate::json::Array (list_map (|id| crate::json::String id) chunk));
+           ]))
+    (chunks ids)
+
+/* WebSocket first, through sqrequest --ws (NDJSON: init, ready,
+   message out, frame/closed/error in). No sqrequest is the
+   refused upgrade: the caller long-polls. */
+}
+pub fn stream(member: _) {
+match member.console.headers () { /* RT-TODO: match arms/close */
+  None => Failed
+  Some headers => (
+      match crate::sqrequest::find () { /* RT-TODO: match arms/close */
+      None => Refused
+      Some sqrequest =>           let url =
+            let server = member.console.server;
+            let ws =
+              if string_starts_with ~prefix:"https://" server {
+                "wss://" + string_sub server 8 (string_length server - 8)
+              } } else { if string_starts_with ~prefix:"http://" server {
+                "ws://" + string_sub server 7 (string_length server - 7)
+              } else { server;
+            ws + "/api/event-watches/stream";
+          let to_r, to_w = unix_pipe ~cloexec:true ();
+          let from_r, from_w = unix_pipe ~cloexec:true ();
+          let pid =
+            crate::platform::Process.create_process sqrequest vec![sqrequest; "--ws"] to_r from_w
+              unix_stderr;
+          unix_close to_r;
+          unix_close from_w;
+          let mut buffer = "";
+          let write_line text =
+            let bytes = bytes_of_string (text + "\n");
+            let /* RT-TODO: local rec fn */ go offset =
+              if offset < bytes_length bytes {
+                go
+                  (offset
+                  + unix_write to_w bytes offset
+                      (bytes_length bytes - offset));
+            go 0;
+          let read_line ~timeout =
+            let deadline = unix_gettimeofday () + timeout;
+            let /* RT-TODO: local rec fn */ go () =
+              match string_index_opt buffer '\n' { /* RT-TODO: match arms/close */
+              Some index =>                   let line = string_sub buffer 0 index;
+                  buffer =
+                    string_sub buffer (index + 1)
+                      (string_length buffer - index - 1);
+                  Some line
+              None =>                   let remaining = deadline - unix_gettimeofday ();
+                  if remaining <= 0. || not (alive member) { None
+                  } else {
+                    match crate::platform::Process.select [ from_r ] Vec::new() Vec::new() (min remaining 0.25) { /* RT-TODO: match arms/close */
+                    [ _ ], _, _ => (
+                        let chunk = bytes_create 65536;
+                        match unix_read from_r chunk 0 (bytes_length chunk) { /* RT-TODO: match arms/close */
+                        0 => None
+                        n =>                             buffer = buffer + bytes_sub_string chunk 0 n;
+                            go ()
+                        exception unix_Unix_error _ => None)
+                    _ => go ()
+                    exception unix_Unix_error (unix_EINTR, _, _) => go ()
+                    exception unix_Unix_error _ => None;
+            go ();
+          let close () =
+            (/* RT-TODO: try/exception => Result match */ { write_line "{\"close\":true}" { /* RT-TODO: match arms/close */ _ => ());
+            (/* RT-TODO: try/exception => Result match */ { unix_close to_w { /* RT-TODO: match arms/close */ _ => ());
+            (/* RT-TODO: try/exception => Result match */ { unix_close from_r { /* RT-TODO: match arms/close */ _ => ());
+            (/* RT-TODO: try/exception => Result match */ { let _ = (unix_waitpid [ unix_WNOHANG ] pid) { /* RT-TODO: match arms/close */ _ => ());
+          let init =
+            crate::json::Object
+              [
+                ("init", crate::json::Bool true);
+                ("url", crate::json::String url);
+                ( "headers",
+                  crate::json::Object
+                    (list_map (|(k, v)| (k, crate::json::String v)) headers) );
+              ];
+          (/* RT-TODO: try/exception => Result match */ { write_line (crate::json::to_string init) { /* RT-TODO: match arms/close */ _ => ());
+          let /* RT-TODO: local rec fn */ wait_ready () =
+            match read_line ~timeout:15. { /* RT-TODO: match arms/close */
+            None => false
+            Some line => (
+                match crate::json::parse line { /* RT-TODO: match arms/close */
+                Ok json when crate::json::find "ready" json != None => true
+                Ok json when crate::json::find "error" json != None => false
+                Ok json when crate::json::find "closed" json != None => false
+                _ => wait_ready ());
+          if not (wait_ready ()) { {
+            close ();
+            if alive member { Closed } else { Failed
+          }
+          } else { {
+            let settler =
+              make_settler
+                ~send:(|events|                   let acked = deliver member events;
+                  ack_chunks
+                    (|json|                       write_line
+                        (crate::json::to_string
+                           (crate::json::Object
+                              [
+                                ( "message",
+                                  crate::json::String (crate::json::to_string json) );
+                              ])))
+                    acked)
+                ~alive:(|()| alive member)
+                ~now:unix_gettimeofday ();
+            let /* RT-TODO: local rec fn */ loop last_frame =
+              if not (alive member) { Failed
+              } else {
+                let silence_left =
+                  silence_seconds - (unix_gettimeofday () - last_frame);
+                if silence_left <= 0. { {
+                  crate::logging::warn "the event stream went silent";
+                  Closed
+                }
+                } else {
+                  match read_line ~timeout:(min silence_left 1.) { /* RT-TODO: match arms/close */
+                  None =>                       if alive member { loop last_frame } else { Failed
+                  Some line => (
+                      match crate::json::parse line { /* RT-TODO: match arms/close */
+                      Ok json when crate::json::find "frame" json != None => (
+                          let frame =
+                            option_value (string_field json "frame")
+                              ~default:"";
+                          match decode_server_message frame { /* RT-TODO: match arms/close */
+                          None =>                               crate::logging::warn
+                                "ignored an event stream message this \
+                                 version can't read";
+                              loop (unix_gettimeofday ())
+                          Some events =>                               (/* RT-TODO: try/exception => Result match */ { settle_handle settler events { /* RT-TODO: match arms/close */ exn =>                                  crate::logging::warn
+                                   ("failed to deliver watch events: "
+                                   + printexc_to_string exn));
+                              loop (unix_gettimeofday ()))
+                      Ok json when crate::json::find "closed" json != None =>                           let code =
+                            match crate::json::find "closed" json { /* RT-TODO: match arms/close */
+                            Some (crate::json::Number text) => int_of_string_opt text
+                            _ => None;
+                          if code = Some lease_close_code { Lease
+                          } else { {
+                            if code = Some oversized_close_code {
+                              crate::logging::warn
+                                "Console closed the event stream: a \
+                                 message this client sent was too long";
+                            Closed
+                          }
+                      Ok json when crate::json::find "error" json != None => Closed
+                      _ => loop last_frame);
+            let outcome = loop (unix_gettimeofday ());
+            close ();
+            outcome
+          })
+
+/* Long polls until a request fails, or until it's time to try
+   the WebSocket again. */
+}

@@ -1,0 +1,677 @@
+// Ported from lib/artifact_provider.ml (ococ 0.1.249)
+/* Artifact providers, mirroring opencode's artifact.ts provider
+   registry and plugin/provider/opencode-artifacts.ts (the Console
+   provider): providers register with capabilities/audiences and a
+   prompt, one is the default, and artifact_create's description is
+   rendered from the active set. The local provider serves from
+   this server; the console provider publishes to OpenCode Console
+   (prepare -> missing blobs -> publish, slug from the title). */
+
+use crate::credential::Value as CredentialValue;
+use crate::json::Json;
+use std::sync::{Mutex, OnceLock};
+
+// plugin/effect/artifact.ts ArtifactPublishInput
+#[derive(Clone, Debug)]
+pub struct PublishInput {
+    pub id: String,
+    pub title: String,
+    pub entry: String,
+    pub visibility: String,
+    pub destination: String,
+    pub manifest: Json,
+    // Asset path -> bytes.
+    pub assets: Vec<(String, String)>,
+    // Server bundle/migration files, never served.
+    pub server_files: Vec<(String, String)>,
+    // What the last create/update returned.
+    pub receipt: Option<Json>,
+    pub session_id: Option<String>,
+}
+
+// plugin/effect/artifact.ts ArtifactTarget: where publishing
+// would go for this artifact right now.
+#[derive(Clone, Debug)]
+pub struct Target {
+    pub id: String,
+    pub title: String,
+    pub receipt: Option<Json>,
+}
+
+// ArtifactPublished: the url, and the receipt saved with the
+// artifact and passed back to every later call.
+#[derive(Clone, Debug)]
+pub struct Published {
+    pub url: Option<String>,
+    pub receipt: Option<Json>,
+}
+
+pub struct Provider {
+    pub id: String,
+    pub name: String,
+    pub capabilities: Vec<String>,
+    pub audiences: Vec<String>,
+    pub default_audience: String,
+    pub prompt: String,
+    /* Where publishing goes, for the artifact_publish permission
+       resource [<destination>:<visibility>]. */
+    pub destination: Box<dyn Fn(&Target) -> Result<String, String> + Send + Sync>,
+    pub create: Box<dyn Fn(&PublishInput) -> Result<Published, String> + Send + Sync>,
+    pub update: Box<dyn Fn(&str, &PublishInput) -> Result<Published, String> + Send + Sync>,
+    pub read:
+        Box<dyn Fn(&str, Option<&Json>) -> Result<Vec<(String, String)>, String> + Send + Sync>,
+    pub delete: Box<dyn Fn(&str, Option<&Json>) -> Result<(), String> + Send + Sync>,
+}
+
+pub struct Registry {
+    pub providers: Vec<Provider>,
+    pub default_id: Option<String>,
+}
+
+pub fn create_registry() -> Registry {
+    Registry {
+        providers: Vec::new(),
+        default_id: None,
+    }
+}
+
+/* The active registry (artifact.ts State): the CLI fills it with
+   the local provider plus plugin providers; the tool namespace
+   and the server artifact routes read the same set. */
+// RT-TODO: OCaml `active : registry ref`; here a process-global
+// Mutex behind OnceLock, callers lock instead of dereferencing.
+pub fn active() -> &'static Mutex<Registry> {
+    static ACTIVE: OnceLock<Mutex<Registry>> = OnceLock::new();
+    ACTIVE.get_or_init(|| Mutex::new(create_registry()))
+}
+
+pub fn add(registry: &mut Registry, provider: Provider) {
+    registry.providers.retain(|existing| existing.id != provider.id);
+    registry.providers.push(provider);
+}
+
+pub fn remove(registry: &mut Registry, id: &str) {
+    registry.providers.retain(|existing| existing.id != id);
+    if registry.default_id.as_deref() == Some(id) {
+        registry.default_id = None;
+    }
+}
+
+pub fn set_default(registry: &mut Registry, id: &str) {
+    registry.default_id = Some(id.to_string());
+}
+
+pub fn get<'a>(registry: &'a Registry, id: &str) -> Option<&'a Provider> {
+    registry.providers.iter().find(|provider| provider.id == id)
+}
+
+pub fn default_provider(registry: &Registry) -> Option<&Provider> {
+    match &registry.default_id {
+        Some(id) => match get(registry, id) {
+            Some(provider) => Some(provider),
+            None => registry.providers.first(),
+        },
+        None => registry.providers.first(),
+    }
+}
+
+// artifact.ts prompts(): the default provider and the others.
+pub fn prompts(registry: &Registry) -> Option<(&Provider, Vec<&Provider>)> {
+    match default_provider(registry) {
+        None => None,
+        Some(default) => Some((
+            default,
+            registry
+                .providers
+                .iter()
+                .filter(|provider| provider.id != default.id)
+                .collect(),
+        )),
+    }
+}
+
+// tool/plugin/artifact.ts renderCreateDescription.
+pub fn render_create_description(registry: &Registry) -> Option<String> {
+    match prompts(registry) {
+        None => None,
+        Some((default, others)) => {
+            let describe = |provider: &Provider| {
+                format!(
+                    "{} [{}; {}]",
+                    provider.id,
+                    provider.capabilities.join(", "),
+                    provider.audiences.join(", ")
+                )
+            };
+            let mut lines = vec![
+                "Publish a new artifact to the default artifact provider or a named override."
+                    .to_string(),
+                format!("Default provider ({}): {}", describe(default), default.prompt),
+            ];
+            if !others.is_empty() {
+                lines.push(format!(
+                    "Other active providers (pass provider to override): {}.",
+                    others
+                        .iter()
+                        .map(|provider| describe(provider))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+            lines.push("Without artifact.json, every file is served as is. With it, only the assets folder is public: {\"assets\": \"dist\", \"spa\": true, \"server\": \"server.js\", \"bindings\": [{\"name\": \"DB\", \"kind\": \"sqlite\" | \"kv\" | \"blob\", \"migrations\": [\"migrations\"]}], \"crons\": [{\"schedule\": \"0 * * * *\", \"path\": \"/tasks/hourly\"}]}. Every key is optional, but name assets, server, or both, and keep them, migrations and artifact.json apart. A provider refuses what its capabilities lack.".to_string());
+            Some(lines.join("\n"))
+        }
+    }
+}
+
+// The local provider descriptor (artifact.ts local provider).
+pub const local_prompt: &str = "Artifacts are served as HTML by this OpenCode server under a path of its own, so link assets relatively (./app.js, Vite's base: './'). Only people who can reach this server can open them.";
+
+// --- Console provider (opencode-artifacts.ts) ---
+
+pub const console_header: &str = "x-opencode-artifacts";
+pub const console_provider_id: &str = "console";
+
+/* Console's slug rules: lowercase letters, digits and single
+   dashes, at most 54 characters. */
+pub fn slugify(name: &str) -> Option<String> {
+    let mut buffer: Vec<u8> = Vec::with_capacity(name.len());
+    let mut pending_dash = false;
+    for byte in name.bytes() {
+        let c = byte.to_ascii_lowercase();
+        if (c >= b'a' && c <= b'z') || (c >= b'0' && c <= b'9') || c == b'-' {
+            if c == b'-' {
+                pending_dash = !buffer.is_empty();
+            } else {
+                if pending_dash {
+                    buffer.push(b'-');
+                }
+                pending_dash = false;
+                buffer.push(c);
+            }
+        } else {
+            pending_dash = !buffer.is_empty();
+        }
+    }
+    let slug = String::from_utf8_lossy(&buffer).into_owned();
+    let slug = if slug.len() > 54 {
+        slug[..54].to_string()
+    } else {
+        slug
+    };
+    fn strip(value: String) -> String {
+        if value != "" && value.as_bytes()[value.len() - 1] == b'-' {
+            strip(value[..value.len() - 1].to_string())
+        } else {
+            value
+        }
+    }
+    match strip(slug).as_str() {
+        "" => None,
+        slug => Some(slug.to_string()),
+    }
+}
+
+/* The Console workspace a credential publishes to: the one its
+   sign-in chose, or for an API key a fingerprint of the key.
+   Another Console server is named too. */
+pub fn workspace_of(credential: &Option<CredentialValue>) -> Result<String, String> {
+    match credential {
+        None | Some(CredentialValue::External { .. }) => {
+            Err("OpenCode Console is not connected".to_string())
+        }
+        Some(value) => {
+            let metadata: Vec<(String, Json)> = match value {
+                CredentialValue::Key { metadata, .. } => metadata.clone().unwrap_or_default(),
+                CredentialValue::OAuth { metadata, .. } => metadata.clone().unwrap_or_default(),
+                CredentialValue::External { metadata, .. } => {
+                    metadata.clone().unwrap_or_default()
+                }
+            };
+            let assoc = |key: &str| {
+                metadata
+                    .iter()
+                    .find(|(name, _)| name == key)
+                    .map(|(_, value)| value)
+            };
+            let workspace = match assoc("orgID") {
+                Some(Json::String(org_id)) => Some(org_id.clone()),
+                _ => match value {
+                    CredentialValue::Key { key, .. } => Some(format!(
+                        "key-{}",
+                        &crate::provider_bedrock::sha256_hex(key)[..12]
+                    )),
+                    _ => match assoc("accountID") {
+                        Some(Json::String(account_id)) => {
+                            Some(format!("account-{}", account_id))
+                        }
+                        _ => None,
+                    },
+                },
+            };
+            match workspace {
+                None => Err("OpenCode Console's sign-in names no workspace".to_string()),
+                Some(workspace) => {
+                    let server = crate::connect::console_server(&metadata);
+                    if server == crate::connect::console_default_server {
+                        Ok(format!("console:{}", workspace))
+                    } else {
+                        let host = {
+                            let without_scheme =
+                                match server.bytes().position(|c| c == b'/') {
+                                    Some(index)
+                                        if index + 2 < server.len()
+                                            && &server.as_bytes()[index..index + 3] == b"://" =>
+                                    {
+                                        server[index + 3..].to_string()
+                                    }
+                                    _ => server.clone(),
+                                };
+                            match without_scheme.bytes().position(|c| c == b'/') {
+                                Some(index) => without_scheme[..index].to_string(),
+                                None => without_scheme,
+                            }
+                        };
+                        Ok(format!("console:{}:{}", host, workspace))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* Transport: method, path, body (JSON text or raw bytes) ->
+   (status, body). Headers/credential are the host's concern. */
+// OCaml labelled args ~method_ ~path ~body become positional here.
+pub type ConsoleTransport =
+    Box<dyn Fn(&str, &str, Option<&str>) -> Result<(i64, String), String> + Send + Sync>;
+
+pub fn problem_of(body: &str) -> (Option<String>, Option<String>) {
+    match crate::json::parse(body) {
+        Ok(json) => (
+            match crate::json::find("message", &json) {
+                Some(Json::String(message)) => Some(message.clone()),
+                _ => None,
+            },
+            match crate::json::find("owner", &json) {
+                Some(Json::String(owner)) => Some(owner.clone()),
+                _ => None,
+            },
+        ),
+        Err(_) => (None, None),
+    }
+}
+
+/* Sends Console requests; a refusal fails in plain words about the
+   artifact slug. Deleting one Console no longer has succeeds. */
+pub fn console_send(
+    transport: &ConsoleTransport,
+    slug: &str,
+    method_: &str,
+    path: &str,
+    body: Option<&str>,
+) -> Result<String, String> {
+    match transport(method_, path, body) {
+        Err(error) => Err(error),
+        Ok((status, response_body)) => {
+            if status < 300 || (method_ == "DELETE" && status == 404) {
+                Ok(response_body)
+            } else {
+                let (message, owner) = problem_of(&response_body);
+                Err(match owner {
+                    Some(owner) => format!(
+                        "{} already shared an OpenCode Console artifact named {}; give this one another title",
+                        owner, slug
+                    ),
+                    None => {
+                        if status == 404 {
+                            if method_ == "GET" {
+                                format!("OpenCode Console has no artifact named {}", slug)
+                            } else {
+                                "Artifacts are off for this OpenCode Console workspace"
+                                    .to_string()
+                            }
+                        } else {
+                            message.unwrap_or_else(|| {
+                                format!("OpenCode Console answered {}", status)
+                            })
+                        }
+                    }
+                })
+            }
+        }
+    }
+}
+
+pub fn console_publish(
+    transport: &ConsoleTransport,
+    slug: &str,
+    replace: bool,
+    wakes_session: Option<&str>,
+    input: &PublishInput,
+) -> Result<String, String> {
+    // Console opens an artifact at its root index.html or index.md.
+    if input.entry != "index.html" && input.entry != "index.md" {
+        return Err(format!(
+            "OpenCode Console opens artifacts at index.html or index.md, not {}",
+            input.entry
+        ));
+    }
+    let files: Vec<(String, String, String)> = input
+        .assets
+        .iter()
+        .map(|(path, bytes)| {
+            (
+                path.clone(),
+                bytes.clone(),
+                crate::provider_bedrock::sha256_hex(bytes),
+            )
+        })
+        .collect();
+    let mut prepare_fields = vec![
+        ("slug".to_string(), Json::String(slug.to_string())),
+        (
+            "files".to_string(),
+            Json::Array(
+                files
+                    .iter()
+                    .map(|(path, bytes, sha256)| {
+                        Json::Object(vec![
+                            ("path".to_string(), Json::String(path.clone())),
+                            ("sha256".to_string(), Json::String(sha256.clone())),
+                            (
+                                "bytes".to_string(),
+                                Json::Number(bytes.len().to_string()),
+                            ),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+    ];
+    if replace {
+        prepare_fields.push(("replace".to_string(), Json::Bool(true)));
+    }
+    let prepare_body = Json::Object(prepare_fields);
+    let prepared = console_send(
+        transport,
+        slug,
+        "POST",
+        "/api/artifacts/prepare",
+        Some(&crate::json::to_string(&prepare_body)),
+    )?;
+    let missing: Vec<String> = match crate::json::parse(&prepared) {
+        Ok(json) => match crate::json::find("missing", &json) {
+            Some(Json::Array(items)) => items
+                .iter()
+                .filter_map(|item| match item {
+                    Json::String(sha) => Some(sha.clone()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        },
+        Err(_) => Vec::new(),
+    };
+    // Files with the same bytes upload once.
+    let mut uploads: Vec<(String, String)> = Vec::new();
+    for (_, bytes, sha256) in files.iter().filter(|(_, _, sha256)| missing.contains(sha256)) {
+        if !uploads.iter().any(|(seen, _)| seen == sha256) {
+            uploads.push((sha256.clone(), bytes.clone()));
+        }
+    }
+    // OCaml folds then reverses; the set and first-seen order of
+    // uploads match, upload order is the OCaml order after rev.
+    for (sha256, bytes) in &uploads {
+        console_send(
+            transport,
+            slug,
+            "PUT",
+            &format!("/api/artifacts/blobs/{}", sha256),
+            Some(bytes),
+        )?;
+    }
+    let title = {
+        let title = if input.title.len() > 200 {
+            // RT-TODO: byte cut at 200 as in OCaml; may split UTF-8.
+            String::from_utf8_lossy(&input.title.as_bytes()[..200]).into_owned()
+        } else {
+            input.title.clone()
+        };
+        title.trim().to_string()
+    };
+    let mut publish_fields = vec![
+        ("title".to_string(), Json::String(title)),
+        (
+            "files".to_string(),
+            Json::Array(
+                files
+                    .iter()
+                    .map(|(path, _, sha256)| {
+                        Json::Object(vec![
+                            ("path".to_string(), Json::String(path.clone())),
+                            ("sha256".to_string(), Json::String(sha256.clone())),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
+    ];
+    if replace {
+        publish_fields.push(("replace".to_string(), Json::Bool(true)));
+    }
+    if let Some(session_id) = wakes_session {
+        publish_fields.push((
+            "sessionID".to_string(),
+            Json::String(session_id.to_string()),
+        ));
+    }
+    let publish_body = Json::Object(publish_fields);
+    let published = console_send(
+        transport,
+        slug,
+        "PUT",
+        &format!("/api/artifacts/{}", slug),
+        Some(&crate::json::to_string(&publish_body)),
+    )?;
+    match crate::json::parse(&published) {
+        Ok(json) => match crate::json::find("url", &json) {
+            Some(Json::String(url)) => Ok(url.clone()),
+            _ => Err("OpenCode Console returned no artifact URL".to_string()),
+        },
+        Err(_) => Err("OpenCode Console returned an invalid response".to_string()),
+    }
+}
+
+/* The console provider. [storage] keeps artifact-slug:<id>;
+   [wakes] makes comments wake the session (root session resolved by
+   the host into [wakes_session]). */
+pub fn console_provider(
+    transport: std::sync::Arc<ConsoleTransport>,
+    credential: Box<dyn Fn() -> Option<CredentialValue> + Send + Sync>,
+    storage_get: std::sync::Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
+    storage_set: std::sync::Arc<dyn Fn(&str, &str) + Send + Sync>,
+    storage_remove: Box<dyn Fn(&str) + Send + Sync>,
+    wakes: bool,
+) -> Provider {
+    fn slug_key(id: &str) -> String {
+        format!("artifact-slug:{}", id)
+    }
+    let slug_of = {
+        let storage_get = storage_get.clone();
+        move |id: &str| -> Result<String, String> {
+            match storage_get(&slug_key(id)) {
+                Some(slug) => Ok(slug),
+                None => Err(format!("No OpenCode Console artifact for {}", id)),
+            }
+        }
+    };
+    let slug_of = std::sync::Arc::new(slug_of);
+    Provider {
+        id: console_provider_id.to_string(),
+        name: "OpenCode Console".to_string(),
+        capabilities: vec!["static".to_string()],
+        audiences: vec!["private".to_string()],
+        default_audience: "private".to_string(),
+        prompt: format!(
+            "Artifacts are private pages the workspace's members open and comment on inside OpenCode Console. Each needs an index.html or index.md at its root.{}",
+            if wakes {
+                " Comments wake this session."
+            } else {
+                ""
+            }
+        ),
+        destination: Box::new(move |_target| workspace_of(&credential())),
+        create: {
+            let transport = transport.clone();
+            let storage_set = storage_set.clone();
+            Box::new(move |input: &PublishInput| {
+                /* A suffix from the ID, so two artifacts with one title
+                   never publish over each other. */
+                let base = match slugify(&input.title) {
+                    Some(slug) => {
+                        let slug = if slug.len() > 47 {
+                            slug[..47].to_string()
+                        } else {
+                            slug
+                        };
+                        fn strip(value: String) -> String {
+                            if value != "" && value.as_bytes()[value.len() - 1] == b'-' {
+                                strip(value[..value.len() - 1].to_string())
+                            } else {
+                                value
+                            }
+                        }
+                        strip(slug)
+                    }
+                    None => "artifact".to_string(),
+                };
+                let suffix = {
+                    let id = &input.id;
+                    let tail = if id.len() > 6 {
+                        &id[id.len() - 6..]
+                    } else {
+                        id.as_str()
+                    };
+                    tail.to_ascii_lowercase()
+                };
+                let slug = format!("{}-{}", base, suffix);
+                let url = console_publish(
+                    &transport,
+                    &slug,
+                    false,
+                    if wakes {
+                        input.session_id.as_deref()
+                    } else {
+                        None
+                    },
+                    input,
+                )?;
+                storage_set(&slug_key(&input.id), &slug);
+                Ok(Published {
+                    url: Some(url),
+                    receipt: None,
+                })
+            })
+        },
+        update: {
+            let transport = transport.clone();
+            let slug_of = slug_of.clone();
+            Box::new(move |id: &str, input: &PublishInput| {
+                let slug = slug_of(id)?;
+                let url = console_publish(
+                    &transport,
+                    &slug,
+                    true,
+                    if wakes {
+                        input.session_id.as_deref()
+                    } else {
+                        None
+                    },
+                    input,
+                )?;
+                Ok(Published {
+                    url: Some(url),
+                    receipt: None,
+                })
+            })
+        },
+        read: {
+            let transport = transport.clone();
+            let slug_of = slug_of.clone();
+            Box::new(move |id: &str, _receipt: Option<&Json>| {
+                let slug = slug_of(id)?;
+                let listing = console_send(
+                    &transport,
+                    &slug,
+                    "GET",
+                    &format!("/api/artifacts/{}/files", slug),
+                    None,
+                )?;
+                let json = match crate::json::parse(&listing) {
+                    Ok(json) => json,
+                    Err(_) => {
+                        return Err(
+                            "OpenCode Console returned an invalid response".to_string()
+                        )
+                    }
+                };
+                let revision = match crate::json::find("revision", &json) {
+                    Some(Json::Number(text)) => text.clone(),
+                    _ => "0".to_string(),
+                };
+                let files = match crate::json::find("files", &json) {
+                    Some(Json::Array(items)) => items.clone(),
+                    _ => Vec::new(),
+                };
+                let mut acc: Vec<(String, String)> = Vec::new();
+                for item in &files {
+                    if let Json::Object(fields) = item {
+                        let assoc = |key: &str| {
+                            fields
+                                .iter()
+                                .find(|(name, _)| name == key)
+                                .map(|(_, value)| value)
+                        };
+                        match (assoc("path"), assoc("sha256"), assoc("text")) {
+                            (Some(Json::String(path)), _, Some(Json::String(text))) => {
+                                acc.push((path.clone(), text.clone()))
+                            }
+                            (Some(Json::String(path)), Some(Json::String(sha256)), _) => {
+                                let bytes = console_send(
+                                    &transport,
+                                    &slug,
+                                    "GET",
+                                    &format!(
+                                        "/api/artifacts/{}/blobs/{}?revision={}",
+                                        slug, sha256, revision
+                                    ),
+                                    None,
+                                )?;
+                                acc.push((path.clone(), bytes));
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                Ok(acc)
+            })
+        },
+        delete: {
+            let transport = transport.clone();
+            let slug_of = slug_of.clone();
+            Box::new(move |id: &str, _receipt: Option<&Json>| {
+                let slug = slug_of(id)?;
+                console_send(
+                    &transport,
+                    &slug,
+                    "DELETE",
+                    &format!("/api/artifacts/{}", slug),
+                    None,
+                )?;
+                storage_remove(&slug_key(id));
+                Ok(())
+            })
+        },
+    }
+}

@@ -1,0 +1,506 @@
+// Ported from lib/ai_media_jobs.ml (ococ 0.1.249), part 02.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+/* Ark content[] shared by Seedance and MiniMax H3. */
+// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
+pub fn ark_content(arg0: RtAny /* pattern: always_text = false */, provider: RtAny, o: video_options) -> RtAny {
+      let url_of (frame : frame_ref) =
+        match (frame.file_id, frame.url) with
+        | Some id, _ when provider = "minimax" -> "mm_file://" + id
+        | Some id, _ -> "asset://" + id
+        | None, Some url -> url
+        | None, None -> ""
+      ;
+      let item role (frame : frame_ref) =
+        let kind = frame_kind frame ;
+        Json.Object
+          [
+            ("type", Json.String (kind + "_url"));
+            (kind + "_url", Json.Object [ ("url", Json.String (url_of frame)) ]);
+            ("role", Json.String role);
+          ]
+      ;
+      (if o.prompt = "" && not always_text then []
+       else
+         [
+           Json.Object
+             [ ("type", Json.String "text"); ("text", Json.String o.prompt) ];
+         ])
+      @ (match o.start_frame with
+         | Some frame -> [ item "first_frame" frame ]
+         | None -> [])
+      @ (match o.end_frame with
+         | Some frame -> [ item "last_frame" frame ]
+         | None -> [])
+      @ rt_list_map
+          (fun frame -> item ("reference_" + frame_kind frame) frame)
+          o.references
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
+pub fn seedance_video_body(o: video_options) -> (Json, ai_error) result {
+      let foreign =
+        rt_list_find_opt
+          (fun (frame : frame_ref) ->
+            match frame.provider with
+            | Some owner -> owner != o.provider
+            | None -> false)
+          (rt_list_filter_map (fun f -> f) [ o.start_frame; o.end_frame ]
+          @ o.references)
+      ;
+      match foreign with
+      | Some frame ->
+          invalid
+            (format!
+               "Seedance Video only takes %s references; got a %s reference"
+               o.provider
+               (rt_option_value frame.provider default: "foreign"))
+      | None ->
+          let native = native_fields o.native ;
+          let draft =
+            match rt_list_assoc_opt "draft_task" native with
+            | Some draft ->
+                [
+                  Json.Object
+                    [ ("type", Json.String "draft_task"); ("draft_task", draft) ];
+                ]
+            | None -> []
+          ;
+          let content = ark_content provider: o.provider o @ draft ;
+          let fields =
+            [
+              ("model", Json.String o.model);
+              ("content", Json.Array content);
+            ]
+            @ (match o.duration with
+               | Some duration -> [ ("duration", num_json duration) ]
+               | None -> [])
+            @ (match o.aspect with
+               | Some "auto" -> [ ("ratio", Json.String "adaptive") ]
+               | Some aspect -> [ ("ratio", Json.String aspect) ]
+               | None -> [])
+            @ (match o.resolution with
+               | Some resolution -> [ ("resolution", Json.String resolution) ]
+               | None -> [])
+            @ (match o.sound with
+               | Some sound -> [ ("generate_audio", Json.Bool sound) ]
+               | None -> [])
+          ;
+          let rest =
+            rt_list_filter (fun (k, _) -> k != "draft_task") native
+          ;
+          Ok
+            (Json.Object
+               (merge_native_fields fields (Some (Json.Object rest))))
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, list append, match arms/application
+pub fn minimax_video_body(o: video_options) -> (Json, ai_error) result {
+      let text_only =
+        o.start_frame = None && o.end_frame = None && o.references = []
+      ;
+      let ratio =
+        match o.aspect with
+        | Some "auto" when text_only -> Some "16:9"
+        | Some "auto" -> Some "adaptive"
+        | Some aspect -> Some aspect
+        | None when text_only -> Some "16:9"
+        | None -> None
+      ;
+      let fields =
+        [
+          ("model", Json.String o.model);
+          ("content", Json.Array (ark_content always_text: true provider: "minimax" o));
+        ]
+        @ (match o.duration with
+           | Some duration -> [ ("duration", num_json duration) ]
+           | None -> [])
+        @ (match ratio with
+           | Some ratio -> [ ("ratio", Json.String ratio) ]
+           | None -> [])
+        @ (match o.resolution with
+           | Some resolution ->
+               [ ("resolution", Json.String (rt_string_uppercase_ascii resolution)) ]
+           | None -> [])
+      ;
+      Ok (Json.Object (merge_native_fields fields o.native))
+}
+
+/* A baseURL shared with the other MiniMax APIs carries /v1; the
+   video API is /v2 on the host root. */
+pub fn minimax_video_base(base: RtAny) -> RtAny {
+      let trimmed =
+        let strip s =
+          if s != "" && s[rt_string_length s - 1] = '/' then
+            strip (rt_string_sub s 0 (rt_string_length s - 1))
+          else s
+        ;
+        strip base
+      ;
+      if
+        rt_string_length trimmed >= 3
+        && rt_string_sub trimmed (rt_string_length trimmed - 3) 3 = "/v1"
+      then rt_string_sub trimmed 0 (rt_string_length trimmed - 3)
+      else trimmed
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
+pub fn openrouter_video_body(o: video_options) -> (Json, ai_error) result {
+      let bad_reference =
+        rt_list_find_opt
+          (fun (frame : frame_ref) ->
+            let kind = frame_kind frame ;
+            (kind = "video" || kind = "audio")
+            &&
+            match frame.url with
+            | Some url -> not (is_http_url url)
+            | None -> true)
+          o.references
+      ;
+      match bad_reference with
+      | Some frame ->
+          unsupported "video.references"
+            (format!
+               "OpenRouter Video only takes reference %s as http(s) URLs"
+               (frame_kind frame))
+      | None ->
+          let item ?frame_type (frame : frame_ref) =
+            let kind = frame_kind frame ;
+            Json.Object
+              ([
+                 ("type", Json.String (kind + "_url"));
+                 ( kind + "_url",
+                   Json.Object
+                     [
+                       ( "url",
+                         Json.String (rt_option_value frame.url default: "") );
+                     ] );
+               ]
+              @ (match frame_type with
+                 | Some frame_type -> [ ("frame_type", Json.String frame_type) ]
+                 | None -> []))
+          ;
+          let frame_images =
+            (match o.start_frame with
+             | Some frame -> [ item frame_type: "first_frame" frame ]
+             | None -> [])
+            @ (match o.end_frame with
+               | Some frame -> [ item frame_type: "last_frame" frame ]
+               | None -> [])
+          ;
+          let fields =
+            [
+              ("model", Json.String o.model);
+              ("prompt", Json.String o.prompt);
+            ]
+            @ (if frame_images = [] then []
+               else [ ("frame_images", Json.Array frame_images) ])
+            @ (if o.references = [] then []
+               else
+                 [
+                   ( "input_references",
+                     Json.Array (rt_list_map (fun f -> item f) o.references) );
+                 ])
+            @ (match o.duration with
+               | Some duration -> [ ("duration", num_json duration) ]
+               | None -> [])
+            @ (match o.aspect with
+               | Some "auto" | None -> []
+               | Some aspect -> [ ("aspect_ratio", Json.String aspect) ])
+            @ (match o.resolution with
+               | Some resolution ->
+                   let resolution =
+                     if
+                       rt_string_length resolution = 2
+                       && resolution[0] >= '0' && resolution[0] <= '9'
+                       && resolution[1] = 'k'
+                     then rt_string_uppercase_ascii resolution
+                     else resolution
+                   ;
+                   [ ("resolution", Json.String resolution) ]
+               | None -> [])
+            @ (match o.sound with
+               | Some sound -> [ ("generate_audio", Json.Bool sound) ]
+               | None -> [])
+          ;
+          Ok (Json.Object (merge_native_fields fields o.native))
+}
+
+/* Meta Muse Video (meta-video.ts): no first-frame field, so the
+   start image leads reference_images; each kind in its own list.
+   Inline/data/http(s) ride as {<kind>_url}; a Meta ref is a
+   Files API {file_id}, except a finished job (video_...) which is
+   a {video_id}. Foreign refs fail InvalidRequest
+   (shared.ts mediaReference). */
+// RT-TODO: compile-loop fix: closure, list append, match arms/application
+pub fn meta_video_body(o: video_options) -> (Json, ai_error) result {
+      if o.end_frame != None then
+        unsupported "video.end"
+          "Meta Video has no last-frame input; describe the ending instead"
+      else if o.sound = Some false then
+        unsupported "video.sound" "Meta Video always generates a soundtrack"
+      else
+        let kind_of (frame : frame_ref) =
+          /* A bare video_ ref carries no media_type in this layer;
+             the finished-job id itself names the kind. */
+          match (frame.media_type, frame.file_id) with
+          | None, Some id
+            when rt_string_length id >= 6 && rt_string_sub id 0 6 = "video_" ->
+              "video"
+          | _ -> frame_kind frame
+        ;
+        let input (frame : frame_ref) : (crate::json::t, ai_error) result =
+          let kind = kind_of frame ;
+          let is_http url =
+            let lower = rt_string_lowercase_ascii url ;
+            (rt_string_length lower > 7 && rt_string_sub lower 0 7 = "http://")
+            || (rt_string_length lower > 8 && rt_string_sub lower 0 8 = "https://")
+          ;
+          match frame.url with
+          | Some url when is_data_url url || is_http url ->
+              Ok (Json.Object [ (kind + "_url", Json.String url) ])
+          | _ -> (
+              match frame.file_id with
+              | Some id -> (
+                  match frame.provider with
+                  | Some provider when provider != "meta" ->
+                      invalid
+                        (format!
+                           "Meta Video accepts inline bytes, data URLs, \
+                            http(s) URLs, and meta references; got %s:%s"
+                           provider id)
+                  | _ ->
+                      if
+                        kind = "video"
+                        && String.length id >= 6
+                        && String.sub id 0 6 = "video_"
+                      then Ok (Json.Object [ ("video_id", Json.String id) ])
+                      else Ok (Json.Object [ ("file_id", Json.String id) ]))
+              | None ->
+                  invalid
+                    "Meta Video accepts inline bytes, data URLs, http(s) \
+                     URLs, and meta references")
+        in
+        let collect frames =
+          List.fold_left
+            (fun acc frame ->
+              match (acc, input frame) with
+              | Ok items, Ok item -> Ok (items @ [ item ])
+              | Error _ as error, _ -> error
+              | _, (Error _ as error) -> error)
+            (Ok []) frames
+        in
+        let images =
+          (match o.start_frame with Some frame -> [ frame ] | None -> [])
+          @ List.filter
+              (fun frame ->
+                let kind = kind_of frame in
+                kind <> "video" && kind <> "audio")
+              o.references
+        in
+        let videos =
+          List.filter (fun frame -> kind_of frame = "video") o.references
+        in
+        let audios =
+          List.filter (fun frame -> kind_of frame = "audio") o.references
+        in
+        match (collect images, collect videos, collect audios) with
+        | Ok images, Ok videos, Ok audios ->
+            let fields =
+              [
+                ("model", Json.String o.model);
+                ("prompt", Json.String o.prompt);
+              ]
+              @ (if images = [] then []
+                 else [ ("reference_images", Json.Array images) ])
+              @ (if videos = [] then []
+                 else [ ("reference_videos", Json.Array videos) ])
+              @ (if audios = [] then []
+                 else [ ("reference_audios", Json.Array audios) ])
+              @ (match o.duration with
+                 | Some duration -> [ ("duration", num_json duration) ]
+                 | None -> [])
+              @ (match o.aspect with
+                 | Some aspect -> [ ("ratio", Json.String aspect) ]
+                 | None -> [])
+              @ (match o.resolution with
+                 | Some resolution ->
+                     [ ("resolution", Json.String resolution) ]
+                 | None -> [])
+            ;
+            Ok (Json.Object (merge_native_fields fields o.native))
+        | Error _ as error, _, _ -> error
+        | _, (Error _ as error), _ -> error
+        | _, _, (Error _ as error) -> error
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn video_body(o: video_options) -> (Json, ai_error) result {
+      match o.provider with
+      | "google" -> google_video_body o
+      | "byteplus" | "volcengine" -> seedance_video_body o
+      | "minimax" -> minimax_video_body o
+      | "openrouter" -> openrouter_video_body o
+      | "meta" -> meta_video_body o
+      | "xai" -> xai_video_body o
+      | _ -> xai_video_body o
+}
+
+/* Status tables: raw provider status -> running/completed/failed/
+   cancelled/expired. Unknown start statuses keep the job. */
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn video_status_of(provider: RtAny, raw: RtAny) -> RtAny {
+      /* Meta's STATUS table is exact: an unknown (or differently
+         cased) job status is InvalidOutput, and an unknown start
+         status reads as running (meta-video.ts decodeStart). */
+      if provider = "meta" then
+        rt_list_assoc_opt raw
+          [
+            ("queued", "running");
+            ("in_progress", "running");
+            ("completed", "completed");
+            ("failed", "failed");
+          ]
+      else
+      let table =
+        match provider with
+        | "google" ->
+            [
+              ("in_progress", "running");
+              ("queued", "running");
+              ("requires_continuation", "running");
+              ("completed", "completed");
+              ("incomplete", "completed");
+              ("requires_action", "completed");
+              ("idle", "completed");
+              ("budget_exceeded", "completed");
+              ("failed", "failed");
+              ("cancelled", "cancelled");
+            ]
+        | "byteplus" | "volcengine" | "minimax" ->
+            [
+              ("queued", "running");
+              ("running", "running");
+              ("succeeded", "completed");
+              ("failed", "failed");
+              ("cancelled", "cancelled");
+              ("expired", "expired");
+            ]
+        | "openrouter" ->
+            [
+              ("pending", "running");
+              ("in_progress", "running");
+              ("completed", "completed");
+              ("failed", "failed");
+              ("cancelled", "cancelled");
+              ("expired", "expired");
+            ]
+        | _ ->
+            [
+              ("pending", "running");
+              ("queued", "running");
+              ("running", "running");
+              ("processing", "running");
+              ("in_progress", "running");
+              ("done", "completed");
+              ("completed", "completed");
+              ("failed", "failed");
+              ("cancelled", "cancelled");
+              ("canceled", "cancelled");
+              ("expired", "expired");
+            ]
+      ;
+      rt_list_assoc_opt (rt_string_lowercase_ascii raw) table
+}
+
+pub struct VideoResult {
+    pub url: Option<String>,
+    pub data: Option<String>,
+    pub mime: String,
+    pub expires_at_ms: Option<f64>,
+    pub duration_seconds: Option<f64>,
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+    pub usage: Json.Option<t>,
+    pub native: Json.Option<t>,
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn video_name(provider: RtAny) -> RtAny {
+      match provider with
+      | "google" -> "Google Interactions Video"
+      | "byteplus" | "volcengine" -> "Seedance Video"
+      | "minimax" -> "MiniMax Video"
+      | "openrouter" -> "OpenRouter Video"
+      | "meta" -> "Meta Video"
+      | "xai" -> "xAI Video"
+      | other -> other + " Video"
+}
+
+pub fn job_error(tag: RtAny, message: RtAny) -> RtAny {
+     Error { tag; operation = None; message }
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn normalize_code(code: RtAny) -> RtAny {
+      let code =
+        match rt_string_rindex_opt code '/' with
+        | Some i -> rt_string_sub code (i + 1) (rt_string_length code - i - 1)
+        | None -> code
+      ;
+      rt_string_uppercase_ascii
+        (rt_string_map (fun c -> if c = '-' then '_' else c) code)
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn google_failure_tag(code: RtAny) -> RtAny {
+      match normalize_code code with
+      | "INVALID_ARGUMENT" -> "InvalidRequest"
+      | "RESOURCE_EXHAUSTED" -> "RateLimit"
+      | "SAFETY" | "PROHIBITED_CONTENT" -> "ContentFilter"
+      | "PERMISSION_DENIED" | "UNAUTHENTICATED" -> "Authentication"
+      | _ -> "Provider"
+}
+
+pub fn seedance_failure_tag(code: RtAny) -> RtAny {
+      if contains code "SensitiveContentDetected" then "ContentFilter"
+      else if contains code "Authentication" then "Authentication"
+      else if contains code "Quota" then "RateLimit"
+      else if contains code "InvalidParameter" then "InvalidRequest"
+      else "Provider"
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn minimax_failure_tag(code: RtAny) -> RtAny {
+      match code with
+      | "1026" | "1027" -> "ContentFilter"
+      | "2013" -> "InvalidRequest"
+      | "1008" -> "QuotaExceeded"
+      | "1002" | "1039" -> "RateLimit"
+      | "1004" | "2049" -> "Authentication"
+      | _ -> "Provider"
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn meta_failure_tag(code: RtAny) -> RtAny {
+      match code with
+      | Some "content_policy_violation" -> "ContentFilter"
+      | Some "invalid_request" -> "InvalidRequest"
+      | _ -> "Provider"
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn opt_field(name: RtAny, value: RtAny) -> RtAny {
+      match value with Some v -> [ (name, v) ] | None -> []
+}
+
+// RT-TODO: compile-loop fix: closure
+pub fn str_field(name: RtAny, value: RtAny) -> RtAny {
+      opt_field name (rt_option_map (fun s -> Json.String s) value)
+}
+
+pub fn num_field(name: RtAny, value: RtAny) -> RtAny {
+      opt_field name (rt_option_map num_json value)
+}

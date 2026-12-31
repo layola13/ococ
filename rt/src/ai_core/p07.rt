@@ -1,0 +1,390 @@
+// Ported from lib/ai_core.ml (ococ 0.1.249)
+
+// --- RequestEncoding (schema/options.ts, protocols/shared.ts
+// compressBodyAsync/buildJsonPost) ---
+
+pub mod request_encoding {
+    use std::io::{Read, Write};
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub enum RequestEncoding {
+        Zstd,
+        Gzip,
+        NoneEncoding,
+    }
+
+    pub fn of_string(s: &str) -> Option<RequestEncoding> {
+        match s {
+            "zstd" => Some(RequestEncoding::Zstd),
+            "gzip" => Some(RequestEncoding::Gzip),
+            "none" => Some(RequestEncoding::NoneEncoding),
+            _ => None,
+        }
+    }
+
+    pub fn to_string(encoding: RequestEncoding) -> &'static str {
+        match encoding {
+            RequestEncoding::Zstd => "zstd",
+            RequestEncoding::Gzip => "gzip",
+            RequestEncoding::NoneEncoding => "none",
+        }
+    }
+
+    pub fn fast_gzip_threshold() -> i64 {
+        2 * 1024 * 1024
+    }
+
+    // Resolve like the original resolves tools (PATH with the
+    // global bin appended); a missing compressor is a plain
+    // fallback, never a spawn. Child stderr goes to /dev/null:
+    // the original compresses in-process, so a gzip/zstd error
+    // line must not leak into the TUI frame.
+    // OCaml: Unix.pipe ~cloexec:true x2, set_close_on_exec on the
+    // parent ends (a leaked stdin write end keeps the compressor
+    // from ever seeing EOF), devnull stderr, create_process,
+    // writer Thread feeding input (Unix_error swallowed, close
+    // swallowed), read loop to EOF, join writer, waitpid
+    // WEXITED 0 -> Some, else None; Unix_error -> None.
+    pub fn run_capture(
+        program: &str,
+        args: &[&str],
+        input: &str,
+    ) -> Option<String> {
+        let program = crate::platform::which::which(
+            Some(&crate::platform::paths::current().bin),
+            program,
+        )?;
+        let mut child = std::process::Command::new(&program)
+            .args(args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .ok()?;
+        let mut stdin = child.stdin.take()?;
+        let mut stdout = child.stdout.take()?;
+        let input_owned = input.to_string();
+        let writer = std::thread::spawn(move || {
+            let _ = stdin.write_all(input_owned.as_bytes());
+            let _ = stdin.flush();
+        });
+        let mut buf: Vec<u8> = Vec::with_capacity(4096);
+        let mut chunk = [0u8; 8192];
+        loop {
+            match stdout.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                Err(_) => return None,
+            }
+        }
+        let _ = writer.join();
+        match child.wait() {
+            Ok(status) if status.success() => {
+                Some(String::from_utf8_lossy(&buf).into_owned())
+            }
+            _ => None,
+        }
+    }
+
+    // compressBodyAsync: unset/none sends plain JSON; a missing
+    // compressor or a compression failure also falls back to plain
+    // JSON instead of failing the request.
+    pub fn compress(
+        text: &str,
+        encoding: Option<RequestEncoding>,
+    ) -> Option<(RequestEncoding, String)> {
+        match encoding {
+            None | Some(RequestEncoding::NoneEncoding) => None,
+            Some(RequestEncoding::Gzip) => {
+                let level: Vec<&str> =
+                    if text.len() as i64 > fast_gzip_threshold() {
+                        vec!["-1"]
+                    } else {
+                        Vec::new()
+                    };
+                let mut args = level;
+                args.push("-cn");
+                run_capture("gzip", &args, text)
+                    .map(|body| (RequestEncoding::Gzip, body))
+            }
+            Some(RequestEncoding::Zstd) => {
+                run_capture("zstd", &["-q", "-c"], text)
+                    .map(|body| (RequestEncoding::Zstd, body))
+            }
+        }
+    }
+
+    pub fn decompress(
+        encoding: RequestEncoding,
+        body: &str,
+    ) -> Option<String> {
+        match encoding {
+            RequestEncoding::Gzip => run_capture("gzip", &["-dc"], body),
+            RequestEncoding::Zstd => {
+                run_capture("zstd", &["-q", "-dc"], body)
+            }
+            RequestEncoding::NoneEncoding => Some(body.to_string()),
+        }
+    }
+
+    // buildJsonPost header decision: content-type always JSON;
+    // content-encoding only when compression happened.
+    // OCaml: headers ?encoding body
+    pub fn headers(
+        encoding: Option<RequestEncoding>,
+        body: &str,
+    ) -> (Vec<(String, String)>, String) {
+        match compress(body, encoding) {
+            None => (
+                vec![(
+                    "content-type".to_string(),
+                    "application/json".to_string(),
+                )],
+                body.to_string(),
+            ),
+            Some((encoding, compressed)) => (
+                vec![
+                    (
+                        "content-type".to_string(),
+                        "application/json".to_string(),
+                    ),
+                    (
+                        "content-encoding".to_string(),
+                        to_string(encoding).to_string(),
+                    ),
+                ],
+                compressed,
+            ),
+        }
+    }
+}
+
+// --- route adapter pipeline (route/client.ts compileRequest +
+// requireTerminalEvent, api.ts Api.http, route/protocol.ts
+// Protocol.make): a model carries its API value, so routes are
+// selected by that value, never by a global registry keyed on the
+// API name; a duplicate name compiles with its own protocol. ---
+
+pub mod route_adapter {
+    use crate::json::Json;
+    use std::rc::Rc;
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Error {
+        pub tag: String,
+        pub message: String,
+        pub problem: Option<String>,
+        pub route: Option<String>,
+    }
+
+    pub fn incomplete_stream_error() -> Error {
+        Error {
+            tag: "Provider".to_string(),
+            message: "The provider response ended unexpectedly.".to_string(),
+            problem: Some("incomplete-stream".to_string()),
+            route: None,
+        }
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Tool {
+        pub name: String,
+        pub description: String,
+    }
+
+    // Request messages as content parts; only text parts are named
+    // here, other parts pass through untouched for the protocol.
+    #[derive(Clone, Debug)]
+    pub enum Part {
+        Text(String),
+        Other(Json),
+    }
+
+    #[derive(Clone, Debug)]
+    pub struct Message {
+        pub role: String,
+        pub content: Vec<Part>,
+    }
+
+    // type ('body, 'frame, 'state) protocol
+    pub struct Protocol<Body, Frame, State> {
+        pub id: String,
+        pub body_from: Rc<dyn Fn(&[Message], &[Tool]) -> Body>,
+        pub body_json: Rc<dyn Fn(&Body) -> Json>,
+        pub frame: Rc<dyn Fn(&str) -> Vec<Frame>>,
+        pub initial: Rc<dyn Fn() -> State>,
+        pub step:
+            Rc<dyn Fn(State, Frame) -> (State, Vec<crate::turn::Event>)>,
+    }
+
+    pub struct Api<Body, Frame, State> {
+        pub name: String,
+        pub kind: String,
+        pub protocol: Protocol<Body, Frame, State>,
+        pub path: String,
+        pub base_url: Option<String>,
+    }
+
+    // OCaml: http ~name ~kind ~protocol ~path
+    pub fn http<Body, Frame, State>(
+        name: String,
+        kind: String,
+        protocol: Protocol<Body, Frame, State>,
+        path: String,
+    ) -> Api<Body, Frame, State> {
+        Api { name, kind, protocol, path, base_url: None }
+    }
+
+    // api.with: a copy naming its host; the original is unchanged.
+    pub fn with_base_url<Body, Frame, State>(
+        api: Api<Body, Frame, State>,
+        base_url: String,
+    ) -> Api<Body, Frame, State> {
+        Api { base_url: Some(base_url), ..api }
+    }
+
+    pub struct Model<Body, Frame, State> {
+        pub id: String,
+        pub provider: String,
+        pub api: Api<Body, Frame, State>,
+    }
+
+    pub struct Request<Body, Frame, State> {
+        pub model: Model<Body, Frame, State>,
+        pub messages: Vec<Message>,
+        pub tools: Vec<Tool>,
+    }
+
+    // OCaml: request ~model ~prompt
+    pub fn request<Body, Frame, State>(
+        model: Model<Body, Frame, State>,
+        prompt: &str,
+    ) -> Request<Body, Frame, State> {
+        Request {
+            model,
+            messages: vec![Message {
+                role: "user".to_string(),
+                content: vec![Part::Text(prompt.to_string())],
+            }],
+            tools: Vec::new(),
+        }
+    }
+
+    pub struct Prepared<Body> {
+        pub api: String,
+        pub body: Body,
+        pub url: String,
+    }
+
+    // compileRequest: the model's own API builds the body; a model
+    // with no base URL fails before any I/O.
+    pub fn compile<Body, Frame, State>(
+        request: &Request<Body, Frame, State>,
+    ) -> Result<Prepared<Body>, Error> {
+        match &request.model.api.base_url {
+            None => Err(Error {
+                tag: "InvalidRequest".to_string(),
+                message: format!(
+                    "{}/{} needs a baseURL",
+                    request.model.provider, request.model.api.name
+                ),
+                problem: None,
+                route: None,
+            }),
+            Some(base_url) => Ok(Prepared {
+                api: request.model.api.name.clone(),
+                body: (request.model.api.protocol.body_from)(
+                    &request.messages,
+                    &request.tools,
+                ),
+                url: format!("{}{}", base_url, request.model.api.path),
+            }),
+        }
+    }
+
+    // requireTerminalEvent: only a finish event is terminal; raw
+    // events may trail it, any other event after it is an error, and
+    // ending without one is the incomplete-stream error.
+    // OCaml: require_terminal ~route events
+    pub fn require_terminal(
+        route: &str,
+        events: Vec<crate::turn::Event>,
+    ) -> Result<Vec<crate::turn::Event>, Error> {
+        let mut terminal = false;
+        for event in &events {
+            let type_ = crate::turn::event_type(event);
+            if terminal && type_ != "raw" {
+                return Err(Error {
+                    tag: "InvalidOutput".to_string(),
+                    message: format!(
+                        "Provider emitted {} after the terminal event",
+                        type_
+                    ),
+                    problem: None,
+                    route: Some(route.to_string()),
+                });
+            }
+            terminal = terminal || type_ == "finish";
+        }
+        if terminal {
+            Ok(events)
+        } else {
+            Err(incomplete_stream_error())
+        }
+    }
+
+    // The route pipeline: compile, send the JSON body, frame the
+    // response bytes, step the protocol state into normalized
+    // events, require the terminal event.
+    // OCaml: stream ~send request
+    // (send : url:string -> body:string -> string)
+    pub fn stream<Body, Frame, State, F>(
+        send: F,
+        request: &Request<Body, Frame, State>,
+    ) -> Result<Vec<crate::turn::Event>, Error>
+    where
+        F: Fn(&str, &str) -> String,
+    {
+        let prepared = compile(request)?;
+        let response = send(
+            &prepared.url,
+            &crate::json::to_string(
+                &(request.model.api.protocol.body_json)(&prepared.body),
+            ),
+        );
+        let mut state = (request.model.api.protocol.initial)();
+        let mut events: Vec<crate::turn::Event> = Vec::new();
+        for frame in (request.model.api.protocol.frame)(&response) {
+            let (next_state, raised) =
+                (request.model.api.protocol.step)(state, frame);
+            state = next_state;
+            events.extend(raised);
+        }
+        require_terminal(&prepared.api, events)
+    }
+
+    // generate is the same pipeline folded into a response.
+    // OCaml: generate ~send request
+    pub fn generate<Body, Frame, State, F>(
+        send: F,
+        request: &Request<Body, Frame, State>,
+    ) -> Result<crate::turn::Response, Error>
+    where
+        F: Fn(&str, &str) -> String,
+    {
+        match stream(send, request) {
+            Err(error) => Err(error),
+            Ok(events) => {
+                match crate::turn::complete(crate::turn::fold(events)) {
+                    Ok(response) => Ok(response),
+                    Err(message) => Err(Error {
+                        tag: "Provider".to_string(),
+                        message,
+                        problem: Some("incomplete-stream".to_string()),
+                        route: None,
+                    }),
+                }
+            }
+        }
+    }
+}

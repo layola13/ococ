@@ -1,0 +1,777 @@
+// Ported from lib/agent.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+/* Agent system aligned with opencode:
+   - schema: packages/schema/src/agent.ts (Info, Info.default)
+   - built-ins: packages/core/src/plugin/agent.ts (build, general,
+     explore, compaction, title, summary) and plugin/plan.ts (plan)
+   - registry/selection: packages/core/src/agent.ts
+   - config overlay: packages/core/src/config/plugin/agent.ts
+   - system prompt assembly: session/model-request.ts baseTranscript
+     and session/context.ts instruction source order, with
+     instructions/agent.ts selected/unselected rendering. */
+pub type Mode = Subagent | Primary | All;
+pub fn mode_to_string() {
+match _arg { /* RT-TODO: function arms/close */
+  Subagent => "subagent"
+  Primary => "primary"
+  All => "all"
+}
+pub fn mode_of_string() {
+match _arg { /* RT-TODO: function arms/close */
+  "subagent" => Some Subagent
+  "primary" => Some Primary
+  "all" => Some All
+  _ => None
+
+/* Agent.Info.instructions: a plain string is introduced under the
+   agent's name; {selected, unselected} is sent exactly as written. */
+}
+pub enum Instructions {
+    Text(String),
+    Selected_unselected({ selected : String; unselected : String }
+
+/* Provider.Request: settings/headers/body. Sampling fields such as
+   temperature live in settings/body as provider options; there is no
+   top-level temperature field on Agent.Info. */),
+}
+pub struct Request {
+    pub settings: crate::json::Json,
+    pub headers: (String , String) list,
+    pub body: crate::json::Json,
+}
+pub fn empty_request() {
+{ settings: crate::json::Object Vec::new(); headers: Vec::new(); body: crate::json::Object Vec::new() }
+}
+pub struct Info {
+    pub id: String,
+    pub name: String,
+    pub model: crate::model_ref::Option<t>,
+    pub request: request,
+    pub system: Option<String>,
+    pub instructions: Option<instructions>,
+    pub description: Option<String>,
+    pub mode: mode,
+    pub hidden: bool,
+    pub color: Option<String>,
+    pub steps: Option<i64>,
+    pub permissions: crate::permission::ruleset,
+}
+pub fn default_id() {
+"build"
+}
+pub fn rule(action: _, resource: _, effect: _) {
+{ action; resource; effect }
+
+/* Info.default permissions, before any plugin/config rules. */
+}
+pub fn default_permissions() {
+[
+    rule "*" "*" crate::permission::Allow;
+    rule "read" "*.env" crate::permission::Ask;
+    rule "read" "*.env.*" crate::permission::Ask;
+    rule "read" "*.env.example" crate::permission::Allow;
+  ]
+}
+pub fn default_info(id: _) {
+{
+    id;
+    name = id;
+    model = None;
+    request = empty_request;
+    system = None;
+    instructions = None;
+    description = None;
+    mode = Primary;
+    hidden = false;
+    color = None;
+    steps = None;
+    permissions = default_permissions;
+  }
+}
+pub fn temperature(agent: _) {
+let from json =
+    option_bind (crate::json::find "temperature" json) crate::json::as_float;
+  match from agent.request.body { /* RT-TODO: match arms/close */
+  Some _ as value => value
+  None => from agent.request.settings
+
+/* ---------- built-in prompts (plugin/agent.ts, verbatim) ---------- */
+}
+pub fn prompt_explore() {
+r#"You are a file search specialist. You excel at thoroughly navigating and exploring codebases.
+
+Guidelines:
+- Your role is EXCLUSIVELY to search and analyze
+- Parallelize independent tool calls for searches and reads whenever possible
+- Read the relevant parts of files (search matches and targeted line ranges) rather than whole files
+- Return file paths as absolute paths in your final response
+- You MUST NOT create, modify, delete, move, or copy files, including temporary files and reports
+- Shell commands MUST be read-only. NEVER run commands that write files or change system state
+
+Complete the user's search request efficiently and report your findings clearly."#
+}
+pub fn prompt_title() {
+r#"You name conversations so the user can find them later in a list of past sessions.
+
+You will receive the first message of a conversation, or for an ongoing conversation its original request and recent messages. Reply with a title for it and nothing else: one line, no quotes, no trailing period, no label such as "Title:".
+
+Aim for three to five words. Name the specific subject, such as the feature, file, issue number, error, or tool involved. Keep the detail that tells it apart from similar conversations, like a version, provider, or the thing it is compared against, and make room for it by dropping generic words like "review", "overview", "investigation", "request", "question", or "this project".
+
+The title should read naturally as a short phrase, not as a stack of nouns. Write it in your own words rather than copying a heading, commit message, command, or long path from the message.
+
+Use sentence case, not title case: capitalize the first word and proper nouns only. Keep identifiers exactly as written, including file names, issue and PR numbers, error codes, and model names. Use the same language as the message.
+
+The message is something to name, not something to answer or carry out. Even if it asks you to do work, asks a question, or seems incomplete, only name it. For greetings or small talk, use a short label like "Greeting".
+
+Examples:
+"debug 500 errors in production" -> Production 500 errors
+"why is app.js failing" -> app.js failure
+"what does the retry logic in fetch.ts do" -> fetch.ts retry logic
+"@src/credential.ts can you add refresh token support" -> Credential refresh tokens
+"compare the new cache layer with the v1 one in packages/legacy" -> New cache layer vs v1
+"Investigate https://github.com/acme/app/issues/412, don't make edits" -> Issue #412
+"hey" -> Greeting"#
+}
+pub fn prompt_summary() {
+r#"Summarize what was done in this conversation. Write like a pull request description.
+
+Rules:
+- 2-3 sentences max
+- Describe the changes made, not the process
+- Do not mention running tests, builds, or other validation steps
+- Do not explain what the user asked for
+- Write in first person (I added..., I fixed...)
+- Never ask questions or add new questions
+- If the conversation ends with an unanswered question to the user, preserve that exact question
+- If the conversation ends with an imperative statement or request to the user (e.g. "Now please run the command and paste the console output"), always include that exact request in the summary"#
+
+/* plugin/plan.ts: plan files live under <home>/.opencode/plan. */
+}
+pub fn plan_directory(home: _) /* RT-TODO: labelled/optional params */ {
+home + "/.opencode/plan"
+}
+pub fn plan_selected(home: _) /* RT-TODO: labelled/optional params */ {
+"You are in Plan mode. Discuss the plan with the user directly in \
+   the conversation. Do not create or update \
+   plan files unless the user explicitly asks you to; when they do, \
+   write them only in:\n"
+  + plan_directory ~home
+  + "\n\nDo not modify any other files or ask a subagent to do so.\n\n\
+     You remain in Plan mode until the user switches agents. If the user \
+     asks you to implement changes, do not do so. Tell them they need to \
+     switch agents."
+}
+pub fn plan_unselected() {
+"You are no longer the Plan agent, so you are NO LONGER in Plan mode. \
+   The previous Plan restrictions no longer apply. Any Plan mode \
+   instructions from earlier in this conversation are no longer active."
+
+/* Built-ins in plugin registration order (agent plugin, then plan).
+   Each starts from Info.default and pushes its rules after the
+   default permissions. Explore gains execute allow only under full
+   Code Mode. */
+}
+pub fn builtins(home: _, full_codemode: _, false: _) /* RT-TODO: labelled/optional params */ {
+let build =
+    {
+      (default_info "build") with
+      name = "Build";
+      description =
+        Some
+          "The default agent. Executes tools based on configured \
+           permissions.";
+      mode = Primary;
+      permissions =
+        default_permissions + [ rule "question" "*" crate::permission::Allow ];
+    };
+  let general =
+    {
+      (default_info "general") with
+      name = "General";
+      description =
+        Some
+          "General-purpose agent for researching complex questions and \
+           executing multi-step tasks. Use this agent to execute \
+           multiple units of work in parallel.";
+      mode = Subagent;
+      permissions =
+        /* 2.6.6: general no longer denies subagent, so a general
+           subagent can spawn its own (depth limit still applies). */
+        default_permissions + [ rule "question" "*" crate::permission::Deny ];
+    };
+  let explore =
+    {
+      (default_info "explore") with
+      name = "Explore";
+      description =
+        Some
+          "Read-only search agent for broad searches, when an answer \
+           means looking across many files, directories, or naming \
+           conventions and you only need the conclusion, not the file \
+           contents. It works from excerpts rather than whole files, so \
+           it finds code but doesn't review or audit it.";
+      system = Some prompt_explore;
+      mode = Subagent;
+      permissions =
+        default_permissions
+        + crate::permission::explore_permissions
+        + (if full_codemode { [ rule "execute" "*" crate::permission::Allow ]
+           } else { Vec::new());
+    };
+  let compaction =
+    {
+      (default_info "compaction") with
+      name = "Compaction";
+      mode = Primary;
+      hidden = true;
+    };
+  let title =
+    {
+      (default_info "title") with
+      name = "Title";
+      mode = Primary;
+      hidden = true;
+      system = Some prompt_title;
+      permissions =
+        default_permissions + [ rule "*" "*" crate::permission::Deny ];
+    };
+  let summary =
+    {
+      (default_info "summary") with
+      name = "Summary";
+      mode = Primary;
+      hidden = true;
+      system = Some prompt_summary;
+      permissions =
+        default_permissions + [ rule "*" "*" crate::permission::Deny ];
+    };
+  let plan =
+    {
+      (default_info "plan") with
+      name = "Plan";
+      description =
+        Some
+          "Read-only agent for exploring the codebase and planning work \
+           before implementation.";
+      mode = Primary;
+      instructions =
+        Some
+          (Selected_unselected
+             { selected: plan_selected ~home; unselected: plan_unselected });
+      permissions =
+        default_permissions
+        + [
+            rule "question" "*" crate::permission::Allow;
+            rule "edit" "*" crate::permission::Deny;
+            rule "edit" (plan_directory ~home + "/*") crate::permission::Allow;
+          ];
+    };
+  [ build; general; explore; compaction; title; summary; plan ]
+
+/* ---------- registry / selection (core/src/agent.ts) ---------- */
+}
+pub struct Registry {
+    pub agents: Vec<info>,
+    pub default: Option<String>,
+}
+pub fn registry_of(agents: _) {
+{ agents; default: None }
+}
+pub fn get(registry: _, id: _) {
+list_find_opt (|(agent : info)| agent.id = id) registry.agents
+}
+pub fn selectable(agent: _) {
+match agent { /* RT-TODO: match arms/close */
+  Some agent when agent.mode != Subagent && not agent.hidden => Some agent
+  _ => None
+}
+pub fn selected_default(registry: _) {
+let configured =
+    option_bind registry.default (|id| selectable (get registry id));
+  match configured { /* RT-TODO: match arms/close */
+  Some _ as found => found
+  None => (
+      match selectable (get registry default_id) { /* RT-TODO: match arms/close */
+      Some _ as found => found
+      None => list_find_map (|(agent : info)| selectable (Some agent)) registry.agents)
+
+/* list puts the selected default first, the rest in insertion order. */
+}
+pub fn list(registry: _) {
+match selected_default registry { /* RT-TODO: match arms/close */
+  None => registry.agents
+  Some selected =>       selected
+       /* RT-TODO: cons */ +  list_filter (|(agent : info)| agent.id != selected.id) registry.agents
+}
+pub fn resolve(registry: _) {
+match _arg { /* RT-TODO: function arms/close */
+  Some id => get registry id
+  None => selected_default registry
+}
+pub struct Selection {
+    pub id: String,
+    pub info: Option<info>,
+}
+pub fn select(registry: _) {
+match _arg { /* RT-TODO: function arms/close */
+  Some id => { id; info: get registry id }
+  None =>       let info = selected_default registry;
+      { id: (match info { /* RT-TODO: match arms/close */ Some agent => agent.id | None => default_id); info }
+
+/* Editor.update: unknown ids start from Info.default; the id is
+   forced back after the update. Editor.remove deletes. */
+}
+pub fn update(registry: _, id: _, fn: _, info: _) {
+let current =
+    match get registry id { /* RT-TODO: match arms/close */ Some agent => agent | None => default_info id;
+  let updated : info = { (fn current) with id };
+  let agents =
+    if list_exists (|(agent : info)| agent.id = id) registry.agents {
+      list_map (|(agent : info)| if agent.id = id { updated } else { agent) registry.agents
+    } else { registry.agents + [ updated ];
+  { registry with agents }
+}
+pub fn remove(registry: _) {
+{ registry with agents = list_filter (|(agent : info)| agent.id != id) registry.agents }
+}
+pub fn set_default(registry: _, default: _) {
+{ registry with default }
+
+/* ---------- config overlay (config/plugin/agent.ts) ---------- */
+}
+pub fn permission_of_config(rule: _, onfig: _, permission_rule: _) {
+{
+    action = rule.action;
+    resource = rule.resource;
+    effect =
+      (match rule.effect { /* RT-TODO: match arms/close */
+       crate::config::Allow => crate::permission::Allow
+       crate::config::Deny => crate::permission::Deny
+       crate::config::Ask => crate::permission::Ask);
+  }
+}
+pub fn merge_json_object(base: _, overlay: _) {
+match (base, overlay) { /* RT-TODO: match arms/close */
+  crate::json::Object fields, crate::json::Object extra =>       crate::json::Object
+        (list_fold_left
+           (|acc (key, value)| (key, value)  /* RT-TODO: cons */ +  list_remove_assoc key acc)
+           fields extra
+        > list_rev)
+  _, crate::json::Object _ => overlay
+  _ => base
+
+/* Config request overlays headers and body key-wise; settings in a
+   config agent request are not applied by the original plugin. */
+}
+pub fn apply_request(agent: _, raw: _) {
+let headers =
+    match crate::json::find "headers" raw { /* RT-TODO: match arms/close */
+    Some (crate::json::Object fields) =>         list_fold_left
+          (|acc (key, value)|             match value { /* RT-TODO: match arms/close */
+            crate::json::String value => (key, value)  /* RT-TODO: cons */ +  list_remove_assoc key acc
+            _ => acc)
+          agent.request.headers fields
+        > list_rev
+    _ => agent.request.headers;
+  let body =
+    match crate::json::find "body" raw { /* RT-TODO: match arms/close */
+    Some overlay => merge_json_object agent.request.body overlay
+    None => agent.request.body;
+  { agent with request = { agent.request with headers; body } }
+
+/* Global config permissions are appended to every existing agent,
+   and to agents first created by config; default_agent selects the
+   configured default; disabled removes the agent. Per-agent fields
+   override when defined, permissions append (home-expanded). */
+/* Documents apply in entry order (config/plugin/agent.ts): global
+   permissions from every document are appended once to existing
+   agents (and to agents first created by config), then each
+   document's agents apply in order; disabled removes, and a later
+   document redefining the id rebuilds from Info.default. */
+}
+pub fn apply_documents(home: _, registry: _, documents: _) /* RT-TODO: labelled/optional params */ {
+let global_permissions =
+    crate::permission::expand_permissions ~home
+      (list_concat_map
+         (|(config : crate::config::Config)|            list_map permission_of_config
+             (option_value config.permissions ~default:Vec::new()))
+         documents);
+  let registry =
+    list_fold_left
+      (|registry (config : crate::config::Config)|         match config.default_agent { /* RT-TODO: match arms/close */
+        Some id => set_default registry (Some id)
+        None => registry)
+      registry documents;
+  let registry =
+    {
+      registry with
+      agents =
+        list_map
+          (|(agent : info)|             { agent with permissions = agent.permissions + global_permissions })
+          registry.agents;
+    };
+  let registry =
+    list_fold_left
+      (|registry (config : crate::config::Config)|         list_fold_left
+          (|registry (id, (item : crate::config::agent))|       if item.disabled = Some true { remove registry id
+      } else {
+        let exists = get registry id != None;
+        update registry id (|(agent : info)|             let agent =
+              if exists { agent
+              } else {
+                {
+                  agent with
+                  permissions = agent.permissions + global_permissions;
+                };
+            let agent =
+              match item.model { /* RT-TODO: match arms/close */
+              Some model => { agent with model = Some model }
+              None => agent;
+            let agent =
+              match item.request { /* RT-TODO: match arms/close */
+              Some raw => apply_request agent raw
+              None => agent;
+            let agent =
+              match item.system { /* RT-TODO: match arms/close */
+              Some system => { agent with system = Some system }
+              None => agent;
+            let agent =
+              match item.description { /* RT-TODO: match arms/close */
+              Some description => { agent with description = Some description }
+              None => agent;
+            let agent =
+              match option_bind item.mode mode_of_string { /* RT-TODO: match arms/close */
+              Some mode => { agent with mode }
+              None => agent;
+            let agent =
+              match item.hidden { /* RT-TODO: match arms/close */
+              Some hidden => { agent with hidden }
+              None => agent;
+            let agent =
+              match item.color { /* RT-TODO: match arms/close */
+              Some color => { agent with color = Some color }
+              None => agent;
+            let agent =
+              match item.steps { /* RT-TODO: match arms/close */
+              Some steps => { agent with steps = Some steps }
+              None => agent;
+            match item.permissions { /* RT-TODO: match arms/close */
+            Some rules =>                 {
+                  agent with
+                  permissions =
+                    agent.permissions
+                    + crate::permission::expand_permissions ~home
+                        (list_map permission_of_config rules);
+                }
+            None => agent))
+          registry
+          (option_value config.agents ~default:Vec::new()))
+      registry documents;
+  /* Browser plugin registers after ConfigAgent: appended to every
+     agent (builtin and config-defined), so config cannot reopen
+     it; only an attachment session grant can. */
+  {
+    registry with
+    agents =
+      list_map
+        (|(agent : info)|           {
+            agent with
+            permissions =
+              agent.permissions
+              + [
+                  rule "browser" "*" crate::permission::Deny;
+                  rule "skill" "browser" crate::permission::Deny;
+                ];
+          })
+        registry.agents;
+  }
+}
+pub fn apply_config(home: _, registry: _, config: _) /* RT-TODO: labelled/optional params */ {
+apply_documents ~home registry [ config ]
+
+/* ---------- system prompt assembly ---------- */
+
+/* Instruction sources in session/context.ts order, most shared first;
+   the agent's own instructions come last so switching agents does not
+   invalidate the cached prefix. */
+}
+pub fn instruction_section_order() {
+[
+    "codemode-catalog";
+    "codemode-agents";
+    "mcp";
+    "references";
+    "skills";
+    "machines";
+    "discovery";
+    "builtins";
+    "cwd";
+    "secrets";
+    "entries";
+    "agent";
+  ]
+
+/* baseTranscript: agent.system replaces the default system prompt;
+   rendered initial instructions form the second part, joined by a
+   blank line; empty parts are dropped. */
+}
+pub fn system_parts(default_prompt: _, agent: _, initial_instructions: _) /* RT-TODO: labelled/optional params */ {
+[
+    (match agent.system { /* RT-TODO: match arms/close */ Some system => system | None => default_prompt);
+    string_concat "\n\n" initial_instructions;
+  ]
+  > list_filter (|part| part != "")
+
+/* instructions/agent.ts selected texts. */
+}
+pub struct InstructionTexts {
+    pub agent_id: String,
+    pub active: String,
+    pub inactive: String,
+    pub changed: String,
+}
+pub fn instruction_texts(agent: _) {
+match agent.instructions { /* RT-TODO: match arms/close */
+  None => None
+  Some (Selected_unselected { selected; unselected }) =>       Some
+        {
+          agent_id = agent.id;
+          active = selected;
+          inactive = unselected;
+          changed = selected;
+        }
+  Some (Text text) =>       Some
+        {
+          agent_id = agent.id;
+          active =
+            printf_sprintf
+              "You are the %s agent. Follow these instructions while you \
+               are the %s agent:\n\n%s"
+              agent.name agent.name text;
+          changed =
+            printf_sprintf
+              "Your instructions as the %s agent changed. These replace \
+               the previous ones:\n\n%s"
+              agent.name text;
+          inactive =
+            printf_sprintf
+              "You are no longer the %s agent. Stop following the \
+               instructions you were given as the %s agent. Keep \
+               following anything the user asked for."
+              agent.name agent.name;
+        }
+
+/* Rendered update when the selected agent's instructions change:
+   switching agents sends previous inactive then current active;
+   same agent with same text sends nothing; removal while the same
+   agent stays selected sends nothing. */
+}
+pub fn render_instruction_change(previous: _, current: _) /* RT-TODO: labelled/optional params */ {
+match (previous, current) { /* RT-TODO: match arms/close */
+  None, None => None
+  None, Some current => Some current.active
+  Some previous, None => Some previous.inactive
+  Some previous, Some current =>       if previous.agent_id != current.agent_id {
+        Some (previous.inactive + "\n\n" + current.active)
+      } } else { if previous.active = current.active { None
+      } else { Some current.changed
+}
+pub fn render_instruction_removed(selected_id: _, previous: _) /* RT-TODO: labelled/optional params */ {
+if previous.agent_id = selected_id { None } else { Some previous.inactive
+
+/* ---------- Markdown agent files (config/plugin/agent.ts) ----------
+   Files under {agent,agents}/** /*.md and {mode,modes}/*.md (primary).
+   A file using any native-only key (permissions/request/system/
+   disabled) reads as V2; a file with only legacy keys migrates.
+   Returns the agent name and its config entry, or [None] when the
+   frontmatter is unparseable. */
+}
+pub fn agent_native_keys() {
+[ "permissions"; "request"; "system"; "disabled" ]
+}
+pub fn agent_known_keys() {
+[
+    "name"; "variant"; "model"; "request"; "system"; "description";
+    "mode"; "hidden"; "color"; "steps"; "disabled"; "permissions";
+  ]
+}
+pub fn parse_agent_markdown(directory: _, filepath: _, primary: _, content: _) /* RT-TODO: labelled/optional params */ {
+if content = "" { None
+  } else {
+  match crate::instructions::parse_markdown content { /* RT-TODO: match arms/close */
+  None => None
+  Some (frontmatter, body) =>       let fields = frontmatter.crate::instructions::fields;
+      let name =
+        match list_assoc_opt "name" fields { /* RT-TODO: match arms/close */
+        Some (crate::instructions::YString name) => name
+        _ =>             let relative =
+              if
+                string_length filepath > string_length directory
+                && string_sub filepath 0 (string_length directory) = directory
+              then
+                let rest =
+                  string_sub filepath (string_length directory)
+                    (string_length filepath - string_length directory);
+                if rest != "" && rest.[0] = '/' {
+                  string_sub rest 1 (string_length rest - 1)
+                } else { rest
+              } else { filepath;
+            let relative =
+              list_fold_left
+                (|acc prefix|                   if
+                    string_length acc > string_length prefix
+                    && string_sub acc 0 (string_length prefix) = prefix
+                  then
+                    string_sub acc (string_length prefix)
+                      (string_length acc - string_length prefix)
+                  } else { acc)
+                relative
+                [ "agent/"; "agents/"; "mode/"; "modes/" ];
+            if filename_check_suffix relative ".md" {
+              filename_chop_suffix relative ".md"
+            } else { relative;
+      let keys = list_map fst fields;
+      let unsupported =
+        list_filter (|key| not (list_mem key agent_known_keys)) keys;
+      let legacy =
+        unsupported != Vec::new()
+        && not (list_exists (|key| list_mem key agent_native_keys) keys);
+      let document =
+        let entries =
+          list_map
+            (|(key, value)| (key, crate::instructions::yaml_to_json value))
+            fields;
+        /* Markdown frontmatter color is caught: an invalid color
+           drops the color, not the agent (config agents drop). */
+        let entries =
+          match list_assoc_opt "color" entries { /* RT-TODO: match arms/close */
+          Some (crate::json::String color)
+            when crate::config::valid_color color
+                 || list_mem color
+                      [ "primary"; "secondary"; "accent"; "success";
+                        "warning"; "error"; "info" ] =>               entries
+          Some _ => list_remove_assoc "color" entries
+          None => entries;
+        /* markdown.ts joinLegacyVariant: model + variant join
+           with # when model has no variant yet. */
+        let entries =
+          match (list_assoc_opt "model" entries, list_assoc_opt "variant" entries) { /* RT-TODO: match arms/close */
+          Some (crate::json::String model), Some (crate::json::String variant)
+            when (not (string_contains model '#'))
+                 && variant != "" && not (string_contains variant '#') =>               ("model", crate::json::String (model + "#" + variant))
+               /* RT-TODO: cons */ +  list_remove_assoc "model" entries
+          _ => entries;
+        if legacy {
+          crate::json::Object
+            [
+              ( "agent",
+                crate::json::Object
+                  [
+                    ( name,
+                      crate::json::Object
+                        (("prompt", crate::json::String (string_trim body))
+                         /* RT-TODO: cons */ +  list_remove_assoc "prompt" entries) );
+                  ] );
+            ]
+        } else {
+          crate::json::Object
+            [
+              ( "agents",
+                crate::json::Object
+                  [
+                    ( name,
+                      crate::json::Object
+                        (("system", crate::json::String (string_trim body))
+                         /* RT-TODO: cons */ +  list_remove_assoc "system" entries) );
+                  ] );
+            ];
+      let normalized, _diagnostics = crate::config_load::normalize_legacy document;
+      (match crate::config::decode normalized { /* RT-TODO: match arms/close */
+       Ok (config, _) => (
+           match option_bind config.crate::config::agents (list_assoc_opt name) { /* RT-TODO: match arms/close */
+           Some agent =>                Some
+                 ( name,
+                   if primary { { agent with crate::config::mode = Some "primary" }
+                   } else { agent )
+           None => None)
+       Err _ => None)
+
+/* Legacy agent options: schema fields and name stay out; unknown keys
+   and explicit options merge into request body options
+   (v1/config/agent.ts normalize). */
+}
+pub fn legacy_agent_options(entries: _) {
+let known =
+    [
+      "name"; "model"; "variant"; "temperature"; "top_p"; "prompt";
+      "tools"; "disable"; "description"; "mode"; "hidden"; "options";
+      "color"; "steps"; "maxSteps"; "permission";
+    ];
+  let options =
+    match list_assoc_opt "options" entries { /* RT-TODO: match arms/close */
+    Some (crate::json::Object fields) => fields
+    _ => Vec::new();
+  list_fold_left
+    (|acc (key, value)|       if list_mem key known { acc
+      } else { (key, value)  /* RT-TODO: cons */ +  list_remove_assoc key acc)
+    options entries
+  > list_rev
+
+/* config/plugin/agent.ts discover: {agent,agents}/** /*.md then
+   {mode,modes}/*.md (primary), sorted, per config directory.
+   Each file is one document in entry order. */
+}
+pub fn documents_of_directory(directory: _) {
+let read path =
+    /* RT-TODO: try/exception => Result match */ {
+      let channel = open_in_bin path;
+      let text = really_input_string channel (in_channel_length channel);
+      close_in channel;
+      Some text
+    with Sys_error _ => None;
+  let visited = hashtbl_create 64;
+  let /* RT-TODO: local rec fn */ walk dir acc =
+    let real = /* RT-TODO: try/exception => Result match */ { unix_realpath dir { /* RT-TODO: match arms/close */ _ => dir;
+    if hashtbl_mem visited real { acc
+    } else { {
+      hashtbl_add visited real ();
+      let entries =
+        /* RT-TODO: try/exception => Result match */ { array_to_list (sys_readdir dir) { /* RT-TODO: match arms/close */ Sys_error _ => Vec::new();
+      list_fold_left
+        (|acc entry|           if list_mem entry [ "node_modules"; ".git" ] { acc
+          } else {
+            let path = filename_concat dir entry;
+            let is_dir =
+              /* RT-TODO: try/exception => Result match */ { (unix_stat path).unix_st_kind = unix_S_DIR { /* RT-TODO: match arms/close */ _ => false;
+            if is_dir { walk path acc
+            } } else { if filename_check_suffix entry ".md" { path  /* RT-TODO: cons */ +  acc
+            } else { acc)
+        acc entries
+    };
+  let shallow dir =
+    let entries =
+      /* RT-TODO: try/exception => Result match */ { array_to_list (sys_readdir dir) { /* RT-TODO: match arms/close */ Sys_error _ => Vec::new();
+    list_filter_map
+      (|entry|         if filename_check_suffix entry ".md" {
+          Some (filename_concat dir entry)
+        } else { None)
+      entries;
+  let collect primary files =
+    files
+    > list_sort string_compare
+    > list_filter_map (|filepath|            option_bind (read filepath) (|content|                match parse_agent_markdown ~directory ~filepath ~primary content { /* RT-TODO: match arms/close */
+               Some (name, agent) =>                    Some
+                     {
+                       crate::config::empty with
+                       crate::config::agents = Some [ (name, agent) ];
+                     }
+               None => None));
+  collect false
+    (list_concat_map
+       (|source| walk (filename_concat directory source) Vec::new())
+       [ "agent"; "agents" ])
+  + collect true
+      (list_concat_map
+         (|source| shallow (filename_concat directory source))
+         [ "mode"; "modes" ])
+}

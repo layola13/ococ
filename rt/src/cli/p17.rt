@@ -1,0 +1,558 @@
+// Ported from lib/cli.ml (ococ 0.1.249), part 17.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+// RT-TODO: continuation of stream_turn (scope fixed in compile loop)
+pub fn stream_turn_cont2() -> RtAny {
+                         session_id: session.crate::session::id ~agent_id
+                         message_id: ""
+                         progress: (fun metadata ->
+                           emit
+                             (Turn.Tool_progress
+                                { id = "simulated"; metadata })))
+                    extra_tools: 
+                      (match frontend_context with
+                       | Some context ->
+                           rt_list_map
+                             (fun (tool : crate::provider_openai::tool) -> tool.name)
+                             context.definitions
+                       | None -> [])
+                    extra_handler: 
+                      (rt_option_map
+                         (fun context -> context.handler)
+                         frontend_context)
+                    ends_turn_tool: 
+                      (rt_option_map (fun _ -> "structured_output") structured)
+                    structured_output: 
+                      (rt_option_map
+                         (fun _ ->
+                           crate::codemode_agents_wire::structured_output_handler
+                             session)
+                         structured)
+                    ()
+                in
+                active_tool_message_id = Some message_id;
+                let result =
+                  crate::fun::protect
+                    finally: (fun () -> active_tool_message_id = None)
+                    (fun () ->
+                      /* tool.ts snapshot.execute: plugin tools and
+                         execute.before/after hooks wrap every direct
+                         call in main and subagent turns alike; with
+                         no plugin tool surface the plain path keeps
+                         settlement byte-identical. */
+                      match ctx.plugin_wiring with
+                      | Some wiring
+                        when crate::plugin_wiring::has_tool_surface wiring ->
+                          crate::plugin_wiring::settle_turn wiring context turn
+                      | _ -> crate::tool_loop::settle_turn context turn)
+                in
+                rt_list_iter
+                  (fun (settled : crate::tool_loop::settled) ->
+                    emit
+                      (Turn.Tool_result
+                         {
+                           id = settled.call.id;
+                           name = settled.call.name;
+                           namespace = None;
+                           result =
+                             (match
+                                crate::tool_loop::tool_result_json settled
+                              with
+                              | Message.Object fields -> (
+                                  match rt_list_assoc_opt "result" fields with
+                                  | Some result -> result
+                                  | None -> Message.Null)
+                              | _ -> Message.Null);
+                           providerExecuted = None;
+                           native = None;
+                           metadata =
+                             (let own =
+                                match settled.outcome with
+                                | Tool_loop.Completed { metadata; _ } ->
+                                    metadata
+                                | Tool_loop.Failed _ | Tool_loop.Declined ->
+                                    None
+                              in
+                              match
+                                (rt_hashtbl_find_opt progress_by_id settled.call.id, own)
+                              with
+                              | None, own -> own
+                              | Some progress, None -> Some progress
+                              | Some progress, Some own ->
+                                  Some
+                                    (rt_list_filter
+                                       (fun (key, _) ->
+                                         not (rt_list_mem_assoc key own))
+                                       progress
+                                    @ own));
+                         }))
+                  result.settled;
+                if result.declined then
+                  /* step.ts: a declined tool fails the step with
+                     STEP_INTERRUPTED; the footer renders
+                     "· interrupted" and suppresses the Error row. */
+                  Error
+                    (crate::session_runner::provider_error
+                       {
+                         crate::message::type_ = "aborted";
+                         message = "Step interrupted";
+                         status = None;
+                         retryAfterMs = None; response_body = None;
+                       })
+                else if result.needs_continuation then
+                  /* Consume settled results in order: duplicate call
+                     ids in one step must not all take the first
+                     result. */
+                  let remaining_settled = ref result.settled in
+                  let settled_content =
+                    rt_list_map
+                      (function
+                        | Message.Tool tool as content -> (
+                            let rec take acc = function
+                              | [] -> None
+                              | (s : crate::tool_loop::settled) :: rest
+                                when s.call.id = tool.id ->
+                                  remaining_settled = rt_list_rev acc @ rest;
+                                  Some s
+                              | s :: rest -> take (s :: acc) rest
+                            in
+                            match take [] *remaining_settled with
+                            | Some s -> s.content
+                            | None -> content)
+                        | content -> content)
+                      turn.content
+                  in
+                  let assistant =
+                    crate::message::assistant id: message_id agent: agent.id ~model
+                      time_first_token: turn.time_first_token
+                      time_streamed: turn.time_streamed
+                      time_completed: (crate::message::now_ms ())
+                      finish: 
+                        (crate::turn::finish_reason_to_string turn.finish.reason)
+                      tokens: turn.tokens settled_content
+                  in
+                  /* Intermediate step settles into the session (and
+                     the store) now, as the original runner persists
+                     each step message; the surface fold holds only
+                     the final step, which the caller settles. */
+                  ignore (crate::session::add_message session assistant);
+                  persist_session ctx session;
+                  step_loop boundary: true (step + 1)
+                else if turn.finish.reason = Turn.Length then
+                  /* runner/llm.ts OutputLimit: length without tool
+                     continuation injects the synthetic continue prompt
+                     and reruns the same step; three length finishes in
+                     a row fail output-limit. */
+                  let recent =
+                    crate::session::history session
+                    |> rt_list_filter_map (function
+                         | Message.User _ -> Some Poly::User
+                         | Message.Assistant { finish; _ } ->
+                             Some (Poly::Assistant finish)
+                         | _ -> None)
+                    |> rt_list_rev
+                  in
+                  let streak =
+                    match recent with
+                    | Poly::Assistant (Some "length")
+                      :: Poly::Assistant (Some "length") :: _ -> 2
+                    | Poly::Assistant (Some "length") :: _ -> 1
+                    | _ -> 0
+                  in
+                  if streak >= 2 then
+                    Error
+                      (crate::session_runner::provider_error
+                         {
+                           crate::message::type_ = "output-limit";
+                           message =
+                             "Response still truncated after two output \
+                              token limit continuations";
+                           status = None;
+                           retryAfterMs = None; response_body = None;
+                         })
+                  else begin
+                    ignore
+                      (Session.add_message session
+                         (Message.assistant ~agent:agent.id ~model
+                            ?time_first_token:turn.time_first_token
+                            ?time_streamed:turn.time_streamed
+                            ~time_completed:(Message.now_ms ())
+                            ~finish:"length" ~tokens:turn.tokens
+                            turn.content));
+                    ignore
+                      (Session.add_message session
+                         (Message.synthetic
+                            "Your last response hit the output token limit \
+                             (stop reason: length). Do not apologize, \
+                             recap, or repeat yourself. Break the \
+                             remaining work into smaller pieces."));
+                    persist_session ctx session;
+                    step_loop boundary: true step
+                  }
+                else if
+                  turn.finish.reason = Turn.Stop
+                  && not (crate::session_runner::has_visible_output turn.content)
+                then
+                  /* runner/llm.ts empty stop: no visible output
+                     injects the synthetic continue prompt and reruns
+                     the same step; the third empty stop in a row
+                     (two already in history) fails empty-response. */
+                  if crate::session_runner::empty_stop_streak (crate::session::history session) >= 2
+                  then
+                    Error
+                      (crate::session_runner::provider_error
+                         crate::session_runner::empty_response_error)
+                  else {
+                    ignore
+                      (crate::session::add_message session
+                         (crate::message::assistant agent: agent.id ~model
+                            time_first_token: turn.time_first_token
+                            time_streamed: turn.time_streamed
+                            time_completed: (crate::message::now_ms ()) finish: "stop"
+                            tokens: turn.tokens turn.content));
+                    ignore
+                      (crate::session::add_message session
+                         (crate::message::synthetic crate::session_runner::empty_stop_text));
+                    persist_session ctx session;
+                    step_loop boundary: true step
+                  }
+                else Ok ())
+      in
+      match step_loop 1 with
+      | Error error
+        when (error.crate::session_runner::error.type_ = "context-overflow"
+             || error.crate::session_runner::error.type_ = "payload-too-large")
+             && not *last_attempt_output
+             && not overflow_recovered
+             && rt_option_fold *compaction_overflow_hook none: false
+                  some: (fun recover -> recover ctx session.crate::session::id) ->
+          /* step.ts recoverOverflow: context-overflow and
+             payload-too-large (after media trimming) compact and
+             retry the step once, only before any output. */
+          stream_turn_depth ?ask ?on_retry ctx ~depth overflow_recovered: true
+            ~session
+            ~agent_id ~model ~emit
+      | Error error ->
+          crate::claude_agent::idle session.crate::session::id;
+          /* priten: an interrupted/error round never counts; an
+             interrupt also pauses the pending cycle so no auto
+             question fires right after the user stopped work. */
+          if priten_interrupted session.crate::session::id then
+            (match priten_auto_peek ctx session.crate::session::id with
+             | Some _ ->
+                 with_priten_auto ctx session.crate::session::id (fun state ->
+                     if state.crate::priten_auto::enabled then
+                       crate::priten_auto::pause state "interrupted")
+             | None -> ());
+          stash_turn_error session.crate::session::id error.crate::session_runner::error;
+          Error error.crate::session_runner::error.message
+      | Ok _ ->
+          /* Claude Agent: execution ended, arm the idle retire timer
+             for a parked process; a finished subagent retires now
+             (index.ts experimental.idle; background check omitted). */
+          crate::claude_agent::idle session.crate::session::id;
+          if session.crate::session::parentID != None then
+            crate::claude_agent::retire session.crate::session::id;
+          /* Step boundary: consume a compaction control admitted
+             during the step before going idle. */
+          rt_option_iter
+            (fun boundary -> boundary ctx session.crate::session::id)
+            *compaction_boundary_hook;
+          /* Idle precompute: the session is about to go idle, which
+             leaves the background summary time to finish; the cache
+             window arms the idle timer. */
+          rt_option_iter
+            (fun precompute ->
+              precompute ctx session.crate::session::id
+                (Some (crate::message::now_ms (), None)))
+            *compaction_precompute_hook;
+          /* Goal idle hook: judge the round; a synthetic continuation
+             wakes the session for another turn, bounded by the goal
+             round cap the judge loop itself enforces. */
+          let goal_result =
+            (match goal_of ctx with
+           | Some goal when depth < crate::goal::max_rounds ->
+               let before = crate::session::count session in
+               let background =
+                 /* experimental.idle background: own running
+                    shell/image/video jobs + own active child
+                    sessions (subagent); descendants excluded */
+                 let jobs =
+                   crate::background_jobs::list session.crate::session::id
+                   |> rt_list_filter_map
+                        (fun (job : crate::background_jobs::job) ->
+                          if job.status != Background_jobs.Running then None
+                          else
+                            Some
+                              {
+                                crate::goal::kind =
+                                  (match job.kind with
+                                   | Background_jobs.Shell -> Goal.Shell
+                                   | Image -> Goal.Image
+                                   | Video -> Goal.Video);
+                                session_id = session.crate::session::id;
+                                command =
+                                  rt_option_value job.command default: "";
+                              })
+                 in
+                 let children =
+                   crate::session_store::list ctx.store limit: 500 ()
+                   |> rt_list_filter_map (fun (child : crate::session::t) ->
+                          if
+                            child.parentID = Some session.crate::session::id
+                            && (crate::session_execution::is_active child.id
+                               || crate::session_deep::is_active ctx.deep child.id)
+                          then
+                            Some
+                              {
+                                crate::goal::kind = Goal.Subagent;
+                                session_id = session.crate::session::id;
+                                command = "";
+                              }
+                          else None)
+                 in
+                 let codemode =
+                   crate::codemode_exec::all_job_snapshots ()
+                   |> rt_list_filter_map
+                        (fun (job : crate::codemode_exec::job_snapshot) ->
+                          if
+                            job.session_id = session.crate::session::id
+                            && job.status = "running"
+                          then
+                            Some
+                              {
+                                crate::goal::kind = Goal.Codemode;
+                                session_id = session.crate::session::id;
+                                command = "";
+                              }
+                          else None)
+                 in
+                 jobs @ codemode @ children
+               in
+               let inbox_before =
+                 crate::session_deep::inbox_list ctx.deep session.crate::session::id
+                 |> rt_list_map (fun item -> item.crate::session_deep::id)
+               in
+               crate::goal_wire::idle goal session_id: session.crate::session::id
+                 ~background;
+               /* Only a goal continuation admitted by the idle hook
+                  recurses here. Input that was already waiting
+                  (queue delivery, steer after the last step) belongs
+                  to the execution drain's next turn, with its own
+                  assistant message -- promoting it here merged it
+                  into this turn. */
+               let continuation =
+                 crate::session_deep::inbox_list ctx.deep session.crate::session::id
+                 |> rt_list_exists (fun item ->
+                        not (rt_list_mem item.crate::session_deep::id inbox_before))
+               in
+               let promoted =
+                 if continuation then
+                   crate::session_deep::promote_inbox reach: Poly::Input ctx.deep session
+                 else 0
+               in
+               if promoted > 0 then persist_session ctx session;
+               if promoted > 0 || crate::session::count session > before then
+                 stream_turn_depth ?ask ?on_retry ctx depth: (depth + 1)
+                  overflow_recovered: false ~session ~agent_id ~model ~emit
+               else Ok ()
+             | _ -> Ok ())
+          in
+          (match goal_result with
+           | Error _ -> goal_result
+           | Ok () -> (
+               /* priten auto-follow-up completion hook: count this
+                  completed assistant round; at the interval, generate
+                  one question with the custom model and send it as a
+                  labelled user message the main model answers in a
+                  recursed turn (same emit, so it streams live).
+                  Guardrails pause/fail/duplicate/cap send nothing
+                  and reset the cycle. Compaction and error rounds
+                  never reach here. */
+               match priten_auto_peek ctx session.crate::session::id with
+               | None -> Ok ()
+               | Some _ when session.crate::session::parentID != None -> Ok ()
+               | Some _ -> (
+                   let kind =
+                     priten_turn_kind_at_exit session priten_entry_id
+                       priten_entry_kind
+                   in
+                   let decision =
+                     with_priten_auto ctx session.crate::session::id (fun state ->
+                         crate::priten_auto::record_turn state kind)
+                   in
+                   match decision with
+                   | Priten_auto.Due ->
+                       let pause reason =
+                         with_priten_auto ctx session.crate::session::id
+                           (fun state -> crate::priten_auto::pause state reason);
+                         Ok ()
+                       in
+                       if not priten_tee_active then
+                         pause "enabled mid-turn; starts next round"
+                       else if priten_interrupted session.crate::session::id
+                       then pause "interrupted"
+                       else if
+                         crate::session_deep::inbox_list ctx.deep session.crate::session::id
+                         != []
+                       then pause "manual input pending"
+                       else if
+                         not
+                           (with_priten_auto ctx session.crate::session::id
+                              crate::priten_auto::claim_due)
+                       then Ok ()
+                       else
+                         let generation_model =
+                           with_priten_auto ctx session.crate::session::id
+                             (fun state -> state.crate::priten_auto::model)
+                         in
+                         (match generation_model with
+                          | None ->
+                              with_priten_auto ctx session.crate::session::id
+                                (fun state ->
+                                  crate::priten_auto::fail state
+                                    "no generation model set");
+                              Ok ()
+                          | Some generation_model -> (
+                              let final_text =
+                                match
+                                  crate::turn::complete
+                                    (crate::turn::fold (rt_list_rev *priten_events))
+                                with
+                                | Ok turn ->
+                                    turn.crate::turn::content
+                                    |> rt_list_filter_map (function
+                                         | Message.Text t -> Some t.text
+                                         | _ -> None)
+                                    |> rt_string_concat ""
+                                | Error _ -> ""
+                              in
+                              match
+                                priten_generate ctx ~session ~agent_id
+                                  provider: generation_model ~final_text
+                              with
+                              | Error "interrupted" -> pause "interrupted"
+                              | Error message ->
+                                  with_priten_auto ctx session.crate::session::id
+                                    (fun state ->
+                                      crate::priten_auto::fail state message);
+                                  Ok ()
+                              | Ok question ->
+                                  if priten_interrupted session.crate::session::id
+                                  then pause "interrupted"
+                                  else if
+                                    crate::session_deep::inbox_list ctx.deep
+                                      session.crate::session::id
+                                    != []
+                                  then pause "manual input pending"
+                                  else if
+                                    not
+                                      (with_priten_auto ctx
+                                         session.crate::session::id (fun state ->
+                                           crate::priten_auto::accept state question))
+                                  then Ok ()
+                                  else {
+                                    /* settle this turn's final assistant
+                                       before the auto question lands, ;
+                                       history order; the caller's fold
+                                       resets at the auto turn's first
+                                       Step_start and settles only the
+                                       auto answer */
+                                    (match
+                                       crate::turn::complete
+                                         (crate::turn::fold
+                                            (rt_list_rev *priten_events))
+                                     with
+                                     | Ok turn when turn.crate::turn::content != [] ->
+                                         ignore
+                                           (crate::session::add_message session
+                                              (crate::message::assistant
+                                                 agent: agent_id ~model
+                                                 time_first_token: 
+                                                   turn.crate::turn::time_first_token
+                                                 time_streamed: 
+                                                   turn.crate::turn::time_streamed
+                                                 time_completed: 
+                                                   (crate::message::now_ms ())
+                                                 finish: 
+                                                   (crate::turn::finish_reason_to_string
+                                                      turn.crate::turn::finish.reason)
+                                                 tokens: turn.crate::turn::tokens
+                                                 turn.crate::turn::content))
+                                     | _ -> ());
+                                    ignore
+                                      (crate::session::add_message session
+                                         (crate::message::user
+                                            (crate::priten_auto::wrap question)));
+                                    persist_session ctx session;
+                                    stream_turn_depth ?ask ?on_retry ctx
+                                      depth: (depth + 1)
+                                      overflow_recovered: false ~session
+                                      ~agent_id ~model ~emit
+                                  }))
+                   | _ -> Ok ())))
+}
+}
+
+/* Goal plugin real ops: kv storage, synthetic/prompt admission
+   into the session store, judge generate through the same runner
+   (collecting text, overflow mapped to the goal layer's
+   ContextOverflow convention), compaction admission, rpc changed
+   onto the server event bus when serving. */
+/* ---------- generic plugin host hooks (session.*/quota) ----------
+
+   docs/SWARM-HOOKS.md: core gains only generic reverse-RPC
+   handlers; swarm semantics stay in the plugin. session.spawn
+   creates a real child session (parent = coordinator when
+   given), inherits the parent's session permission rules and
+   the live prompt|autoaccept mode (never broader), runs its
+   turn on a thread through stream_turn (settle_final, like a
+   subagent child), and on settle wakes the coordinator: a
+   background-result notice into the parent inbox plus a
+   board.post on channel "swarm" kind "worker-done" addressed
+   to the coordinator, so subscribers wake event-driven.
+   quota.query aggregates real sources only: cxu.json
+   quotaUsd/usedQuotaUsd per provider, cxu-requests.jsonl
+   token/request/cost sums, and session-store token/cost sums
+   by provider. No source = explicit unknown, never invented. */
+
+pub fn swarm_child_jobs(arg0: RtAny /* pattern: string, string */, ashtbl: RtAny, t: RtAny) -> RtAny {
+     rt_hashtbl_create 16
+}
+
+/* child session id -> running | done | error */
+
+pub fn swarm_jobs_mutex() -> RtAny {
+     rt_mutex_create ()
+}
+
+// RT-TODO: compile-loop fix: exception handling
+pub fn with_swarm_jobs(f: RtAny) -> RtAny {
+      rt_mutex_lock swarm_jobs_mutex;
+      let result =
+        try f () with exn -> rt_mutex_unlock swarm_jobs_mutex; raise exn
+      ;
+      rt_mutex_unlock swarm_jobs_mutex;
+      result
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn json_string_field(name: RtAny, json: RtAny) -> RtAny {
+      match crate::json::find name json with
+      | Some (Json.String value) when rt_string_trim value != "" -> Some value
+      | _ -> None
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn json_bool_field(name: RtAny, json: RtAny) -> RtAny {
+      match crate::json::find name json with Some (Json.Bool value) -> value | _ -> false
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn path_within(root: RtAny, path: RtAny) -> RtAny {
+      let root = if rt_string_ends_with suffix: "/" root then root else root + "/" ;
+      path = rt_string_sub root 0 (rt_string_length root - 1)
+      || rt_string_starts_with prefix: root path
+}

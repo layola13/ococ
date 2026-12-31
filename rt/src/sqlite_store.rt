@@ -1,0 +1,22 @@
+// Ported from lib/sqlite_store.ml (ococ 0.1.249).
+// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
+// transliteration. RT-TODO marks signature types (RtTodo), record-literal
+// struct names, labelled/optional args, multiline application and brace
+// placement for the compile/fix loop. Strings/SQL preserved verbatim.
+
+pub mod p01;
+pub use p01::*;
+pub mod p02;
+pub use p02::*;
+pub mod p03;
+pub use p03::*;
+pub mod p04;
+pub use p04::*;
+pub mod p05;
+pub use p05::*;
+pub mod p06;
+pub use p06::*;
+pub mod p07;
+pub use p07::*;
+pub mod p08;
+pub use p08::*;

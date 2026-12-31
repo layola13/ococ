@@ -1,0 +1,109 @@
+// Ported from lib/npm_config.ml (ococ 0.1.249)
+// NpmConfig (util/src/npm-config.ts): flattened npm config for a
+// directory. The original delegates to @npmcli/config; this reads
+// the project .npmrc and applies the same flattening the tests
+// observe: hyphenated keys camelCase, boolean values, key[]
+// lists, scoped registry keys kept verbatim. Load failure is {}.
+
+use crate::json::Json;
+use std::io::BufRead;
+
+// RT-TODO: OCaml String.iter is bytewise; non-ASCII key bytes are
+// widened to chars here (compile phase byte-string decision).
+pub fn camel(key: &str) -> String {
+    let mut buf = String::with_capacity(key.len());
+    let mut upper = false;
+    for c in key.bytes() {
+        if c == b'-' {
+            upper = true;
+        } else if upper {
+            buf.push(c.to_ascii_uppercase() as char);
+            upper = false;
+        } else {
+            buf.push(c as char);
+        }
+    }
+    buf
+}
+
+pub fn parse_value(raw: &str) -> Json {
+    match raw.trim() {
+        "true" => Json::Bool(true),
+        "false" => Json::Bool(false),
+        "null" => Json::Null,
+        value => Json::String(value.to_string()),
+    }
+}
+
+// OCaml returns an association list; order is the reversed
+// insertion order built by [set] (see below), exactly as source.
+pub fn load(dir: &str) -> Vec<(String, Json)> {
+    let path = std::path::Path::new(dir).join(".npmrc");
+    let channel = match std::fs::File::open(&path) {
+        Ok(channel) => channel,
+        Err(_) => return Vec::new(),
+    };
+    let mut entries: Vec<(String, Json)> = Vec::new();
+    fn set(entries: &mut Vec<(String, Json)>, key: String, value: Json) {
+        let mut next: Vec<(String, Json)> = vec![(key.clone(), value)];
+        for (existing, old) in entries.drain(..) {
+            if existing != key {
+                next.push((existing, old));
+            }
+        }
+        *entries = next;
+    }
+    let reader = std::io::BufReader::new(channel);
+    for line in reader.lines() {
+        // OCaml input_line raises End_of_file at EOF (loop exit);
+        // any other read error propagates there. BufRead::lines
+        // yields Err for both; EOF is Ok(None) internally, so an
+        // Err here is a real read error: keep it loud.
+        let line = match line {
+            Ok(line) => line,
+            Err(error) => panic!("npm_config load: {}", error),
+        };
+        let line = line.trim().to_string();
+        if line != "" && !line.starts_with('#') && !line.starts_with(';') {
+            match line.find('=') {
+                None => set(&mut entries, camel(&line), Json::Bool(true)),
+                Some(index) => {
+                    let key = line[..index].trim().to_string();
+                    let raw = &line[index + 1..];
+                    if key.len() > 2 && &key[key.len() - 2..] == "[]" {
+                        let key = camel(&key[..key.len() - 2]);
+                        let mut existing = match entries
+                            .iter()
+                            .find(|(existing, _)| *existing == key)
+                        {
+                            Some((_, Json::Array(items))) => items.clone(),
+                            _ => Vec::new(),
+                        };
+                        existing.push(parse_value(raw));
+                        set(&mut entries, key, Json::Array(existing));
+                    } else if key.contains(':') {
+                        // scoped keys like @acme:registry stay verbatim
+                        set(&mut entries, key, parse_value(raw));
+                    } else {
+                        set(&mut entries, camel(&key), parse_value(raw));
+                    }
+                }
+            }
+        }
+    }
+    entries.reverse();
+    entries
+}
+
+pub fn registry(dir: &str) -> String {
+    let config = load(dir);
+    let registry = match config.iter().find(|(key, _)| key == "registry") {
+        Some((_, Json::String(value))) => value.clone(),
+        _ => "https://registry.npmjs.org".to_string(),
+    };
+    if registry.len() > 0 && registry.ends_with('/') {
+        registry[..registry.len() - 1].to_string()
+    } else {
+        registry
+    }
+}

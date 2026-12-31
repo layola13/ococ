@@ -1,0 +1,439 @@
+// Ported from lib/session_runner.ml (ococ 0.1.249), part 1:
+// types, empty-stop detection, tool hooks, runner record.
+//
+// Session runner aligned with opencode core session execution:
+// packages/core/src/session/runner/{index,llm,retry}.ts,
+// session/inbox.ts (prompt admission and promotion),
+// session/run-coordinator.ts + execution.ts (active ownership,
+// interrupt), session/title.ts (initial title generation trigger)
+// and model-retry.ts (retry schedule).
+//
+// Synchronous in-memory runner: the provider is injected, so the
+// real transport and mock providers share this loop. Durable
+// inbox rows, fibers, location moves/reloads, compaction and
+// plugin hooks join with their segments; the observable order
+// here is admission -> promotion -> steps (provider turn, tool
+// settlement, continuation) -> idle marker.
+
+use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delivery {
+    Steer,
+    Queue,
+}
+
+pub fn delivery_to_string(delivery: Delivery) -> &'static str {
+    match delivery {
+        Delivery::Steer => "steer",
+        Delivery::Queue => "queue",
+    }
+}
+
+pub fn delivery_of_string(text: &str) -> Option<Delivery> {
+    match text {
+        "steer" => Some(Delivery::Steer),
+        "queue" => Some(Delivery::Queue),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct InboxItem {
+    pub id: String,
+    pub session_id: String,
+    pub text: String,
+    // OCaml mutable field; mutated in place inside the runner's
+    // inbox Vec (set_delivery).
+    pub delivery: Delivery,
+    pub seq: i64,
+    pub time_created: i64,
+}
+
+#[derive(Clone, Debug)]
+pub struct ProviderError {
+    pub error: crate::message::Error,
+    pub retryable: bool,
+    pub code: Option<String>,
+    pub body: Option<String>,
+    pub http: Option<crate::provider_error::HttpContext>,
+    pub raw_message: Option<String>,
+    pub delivery: Option<String>,
+}
+
+// OCaml provider_error constructor with optional labelled args.
+pub fn provider_error(
+    code: Option<String>,
+    raw_message: Option<String>,
+    retryable: Option<bool>,
+    body: Option<String>,
+    http: Option<crate::provider_error::HttpContext>,
+    delivery: Option<String>,
+    mut error: crate::message::Error,
+) -> ProviderError {
+    // par200: the raw provider body rides on the session error as
+    // response.body, as the original records it.
+    if let (Some(body_text), None) = (&body, &error.response_body) {
+        error.response_body = Some(body_text.clone());
+    }
+    ProviderError {
+        error,
+        retryable: retryable.unwrap_or(false),
+        code,
+        body,
+        http,
+        raw_message,
+        delivery,
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Request {
+    pub session_id: String,
+    pub agent: crate::agent::Info,
+    pub model: crate::message::ModelRef,
+    pub step: i64,
+    pub attempt: i64,
+    pub last_step: bool,
+    pub system: Vec<String>,
+    pub history: Vec<crate::message::Message>,
+}
+
+// OCaml type provider = request -> (Turn.event list, provider_error) result
+pub type Provider =
+    Box<dyn Fn(&Request) -> Result<Vec<crate::turn::Event>, ProviderError> + Send + Sync>;
+
+#[derive(Clone, Debug)]
+pub enum Event {
+    PromptAdmitted(InboxItem),
+    PromptPromoted(InboxItem),
+    StepStarted {
+        session_id: String,
+        step: i64,
+        attempt: i64,
+    },
+    RetryScheduled {
+        session_id: String,
+        attempt: i64,
+        delay_ms: i64,
+        error: crate::message::Error,
+    },
+    AssistantMessage {
+        session_id: String,
+        message: crate::message::Message,
+    },
+    TitleGenerated {
+        session_id: String,
+        title: String,
+    },
+    Idle {
+        session_id: String,
+        outcome: String,
+        error: Option<crate::message::Error>,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    Succeeded,
+    Failed(crate::message::Error),
+    Interrupted,
+    Declined,
+    Busy,
+    NoWork,
+}
+
+pub fn outcome_to_string(outcome: &Outcome) -> &'static str {
+    match outcome {
+        Outcome::Succeeded => "succeeded",
+        Outcome::Failed(_) => "failed",
+        Outcome::Interrupted => "interrupted",
+        Outcome::Declined => "interrupted",
+        Outcome::Busy => "busy",
+        Outcome::NoWork => "no-work",
+    }
+}
+
+// runner/llm.ts empty stop: a stop finish with no visible output
+// (non-whitespace text or any tool call; reasoning and
+// whitespace-only text do not count) continues the same step
+// behind a synthetic prompt, twice; a third empty stop in a row
+// fails empty-response.
+pub const EMPTY_STOP_TEXT: &str =
+    "Your previous response had no visible output. Continue and produce a visible response.";
+
+pub fn text_has_visible(text: &str) -> bool {
+    // JS trim whitespace: ASCII plus the Unicode space separators.
+    // Byte-wise scan exactly as the OCaml original.
+    let bytes = text.as_bytes();
+    let n = bytes.len();
+    let mut i = 0usize;
+    loop {
+        if i >= n {
+            return false;
+        }
+        match bytes[i] {
+            b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c => i += 1,
+            0xc2 if i + 1 < n && bytes[i + 1] == 0xa0 => i += 2,
+            0xe1 if i + 2 < n && bytes[i + 1] == 0x9a && bytes[i + 2] == 0x80 => {
+                i += 3
+            }
+            0xe2 if i + 2 < n
+                && bytes[i + 1] == 0x80
+                && ((bytes[i + 2] >= 0x80 && bytes[i + 2] <= 0x8a)
+                    || bytes[i + 2] == 0xa8
+                    || bytes[i + 2] == 0xa9
+                    || bytes[i + 2] == 0xaf) =>
+            {
+                i += 3
+            }
+            0xe2 if i + 2 < n && bytes[i + 1] == 0x81 && bytes[i + 2] == 0x9f => {
+                i += 3
+            }
+            0xe3 if i + 2 < n && bytes[i + 1] == 0x80 && bytes[i + 2] == 0x80 => {
+                i += 3
+            }
+            0xef if i + 2 < n && bytes[i + 1] == 0xbb && bytes[i + 2] == 0xbf => {
+                i += 3
+            }
+            _ => return true,
+        }
+    }
+}
+
+pub fn has_visible_output(content: &[crate::message::AssistantContent]) -> bool {
+    content.iter().any(|part| match part {
+        crate::message::AssistantContent::Text { text, .. } => text_has_visible(text),
+        crate::message::AssistantContent::Tool { .. } => true,
+        crate::message::AssistantContent::Reasoning { .. }
+        | crate::message::AssistantContent::CompactionPart { .. } => false,
+    })
+}
+
+// Trailing stop+invisible assistant messages in [history],
+// counting only user/assistant messages: a user message (a new
+// prompt) or any other assistant finish resets the streak, the
+// synthetic continuations between them do not.
+pub fn empty_stop_streak(history: &[crate::message::Message]) -> i64 {
+    let mut count: i64 = 0;
+    for message in history.iter().rev() {
+        match message {
+            crate::message::Message::Assistant { finish, content, .. }
+                if finish.as_deref() == Some("stop")
+                    && !has_visible_output(content) =>
+            {
+                count += 1;
+            }
+            crate::message::Message::Assistant { .. }
+            | crate::message::Message::User { .. } => return count,
+            _ => {}
+        }
+    }
+    count
+}
+
+pub fn empty_response_error() -> crate::message::Error {
+    crate::message::Error {
+        type_: "empty-response".to_string(),
+        message: "Response remained empty after two continuations".to_string(),
+        status: None,
+        retryAfterMs: None,
+        response_body: None,
+    }
+}
+
+// Host handler result shapes shared by several tool_hooks fields:
+// (content, structured output, metadata) or the failure.
+pub type HostResult = Result<
+    (
+        String,
+        Option<crate::message::Json>,
+        Option<Vec<(String, crate::message::Json)>>,
+    ),
+    crate::tool_loop::HostFailure,
+>;
+pub type HostResultString = Result<
+    (
+        String,
+        Option<crate::message::Json>,
+        Option<Vec<(String, crate::message::Json)>>,
+    ),
+    String,
+>;
+pub type ProgressSink = Box<dyn Fn(Vec<(String, crate::message::Json)>) + Send + Sync>;
+
+// Host services for the direct built-ins (question form,
+// subagent child sessions, websearch provider, skill resolution,
+// wait/cancel background work, request_secret store), built per
+// session+agent by the CLI wiring.
+pub struct ToolHooks {
+    pub question_ask: Option<
+        Box<
+            dyn Fn(
+                    &crate::tool_task::question::FormRequest,
+                ) -> crate::tool_task::question::FormState
+                + Send
+                + Sync,
+        >,
+    >,
+    pub subagent_handler:
+        Option<Box<dyn Fn(&crate::message::Json, &ProgressSink) -> HostResult + Send + Sync>>,
+    pub websearch_handler:
+        Option<Box<dyn Fn(&crate::message::Json, &ProgressSink) -> HostResult + Send + Sync>>,
+    pub todo_enabled: Option<bool>,
+    pub full_codemode: bool,
+    pub skill_resolve: Option<
+        Box<dyn Fn(&str) -> Result<Option<crate::instructions::Skill>, String> + Send + Sync>,
+    >,
+    pub instruction_discover:
+        Option<Box<dyn Fn(&crate::tool_read::DiscoverInfo) + Send + Sync>>,
+    pub wait_handler: Option<Box<dyn Fn() -> Result<String, String> + Send + Sync>>,
+    pub cancel_handler:
+        Option<Box<dyn Fn(&[String]) -> Result<String, String> + Send + Sync>>,
+    pub env_secret_handler: Option<
+        Box<
+            dyn Fn(
+                    &crate::tool_hooks::env_secret::Input,
+                ) -> Result<crate::tool_hooks::env_secret::HookResult, String>
+                + Send
+                + Sync,
+        >,
+    >,
+    pub shell_env: Option<Box<dyn Fn() -> Vec<(String, String)> + Send + Sync>>,
+    pub redactor: Option<
+        Box<dyn Fn() -> crate::tool_hooks::env_secret::Redactor + Send + Sync>,
+    >,
+    pub namespace_handler: Option<
+        Box<dyn Fn(&str, &crate::message::Json) -> HostResultString + Send + Sync>,
+    >,
+    pub media_handler: Option<
+        Box<
+            dyn Fn(
+                    Option<&str>,
+                    &str,
+                    &str,
+                    &crate::message::Json,
+                ) -> HostResultString
+                + Send
+                + Sync,
+        >,
+    >,
+    pub cd_handler: Option<
+        Box<
+            dyn Fn(
+                    &crate::tool_cd_classify::cd::Authorize,
+                    Option<&str>,
+                ) -> HostResultString
+                + Send
+                + Sync,
+        >,
+    >,
+    pub classify_handler:
+        Option<Box<dyn Fn(&crate::message::Json) -> HostResultString + Send + Sync>>,
+}
+
+pub fn no_tool_hooks() -> ToolHooks {
+    ToolHooks {
+        question_ask: None,
+        subagent_handler: None,
+        websearch_handler: None,
+        skill_resolve: None,
+        instruction_discover: None,
+        wait_handler: None,
+        cancel_handler: None,
+        env_secret_handler: None,
+        shell_env: None,
+        redactor: None,
+        namespace_handler: None,
+        media_handler: None,
+        cd_handler: None,
+        classify_handler: None,
+        todo_enabled: None,
+        full_codemode: false,
+    }
+}
+
+// OCaml type t. inbox was an inbox_item list ref, active a
+// (string, bool ref) Hashtbl, next_seq a mutable field.
+pub struct SessionRunner {
+    pub store: crate::session_store::SessionStore,
+    pub agents: crate::agent::Registry,
+    pub cwd: String,
+    pub provider: Provider,
+    pub title_provider: Option<Box<dyn Fn(&str) -> Option<String> + Send + Sync>>,
+    pub sleep_ms: Box<dyn Fn(i64) + Send + Sync>,
+    pub on_event: Box<dyn Fn(&Event) + Send + Sync>,
+    pub ask: Box<
+        dyn Fn(
+                &crate::permission::Request,
+            ) -> (crate::permission::Reply, Option<String>)
+            + Send
+            + Sync,
+    >,
+    pub formatter: Option<crate::formatter::Formatter>,
+    pub tool_output: Option<crate::tool_output::ToolOutput>,
+    pub shell_select: Option<crate::platform::shell::Shell>,
+    pub tool_hooks:
+        Option<Box<dyn Fn(&str, &crate::agent::Info) -> ToolHooks + Send + Sync>>,
+    pub inbox: Mutex<Vec<InboxItem>>,
+    pub active: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    pub next_seq: Mutex<i64>,
+}
+
+// OCaml create with labelled required/optional arguments; None
+// takes the same defaults as the OCaml optional arguments.
+#[allow(clippy::too_many_arguments)]
+pub fn create(
+    store: crate::session_store::SessionStore,
+    agents: crate::agent::Registry,
+    cwd: String,
+    provider: Provider,
+    title_provider: Option<Box<dyn Fn(&str) -> Option<String> + Send + Sync>>,
+    sleep_ms: Option<Box<dyn Fn(i64) + Send + Sync>>,
+    on_event: Option<Box<dyn Fn(&Event) + Send + Sync>>,
+    ask: Option<
+        Box<
+            dyn Fn(
+                    &crate::permission::Request,
+                ) -> (crate::permission::Reply, Option<String>)
+                + Send
+                + Sync,
+        >,
+    >,
+    formatter: Option<crate::formatter::Formatter>,
+    tool_output: Option<crate::tool_output::ToolOutput>,
+    shell_select: Option<crate::platform::shell::Shell>,
+    tool_hooks: Option<Box<dyn Fn(&str, &crate::agent::Info) -> ToolHooks + Send + Sync>>,
+) -> SessionRunner {
+    SessionRunner {
+        store,
+        agents,
+        cwd,
+        provider,
+        title_provider,
+        sleep_ms: sleep_ms.unwrap_or_else(|| {
+            Box::new(|ms: i64| {
+                std::thread::sleep(Duration::from_secs_f64(ms as f64 / 1000.0))
+            })
+        }),
+        on_event: on_event.unwrap_or_else(|| Box::new(|_| {})),
+        ask: ask.unwrap_or_else(|| {
+            Box::new(|_| {
+                (
+                    crate::permission::Reply::Reject,
+                    Some(crate::permission::permission_rejected_feedback.clone()),
+                )
+            })
+        }),
+        formatter,
+        tool_output,
+        shell_select,
+        tool_hooks,
+        inbox: Mutex::new(Vec::new()),
+        active: Mutex::new(HashMap::new()),
+        next_seq: Mutex::new(1),
+    }
+}

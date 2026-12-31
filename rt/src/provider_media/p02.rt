@@ -1,0 +1,696 @@
+// Ported from lib/provider_media.ml (ococ 0.1.249)
+
+use super::p01::*;
+use crate::json::Json;
+
+pub fn openai_images_body(
+    provider: Option<&str>,
+    base_url: Option<&str>,
+    default_response_format: Option<&str>,
+    r: &ImageRequest,
+) -> Result<Json, Error> {
+    let provider = provider.unwrap_or("openai");
+    let route = find_route("openai-images").unwrap();
+    let input = openai_image_input(provider, base_url);
+    let mask = image_mask(r);
+    if input == OpenaiImageInput::References && mask.is_some() {
+        return unsupported(
+            &route,
+            "media.mask",
+            format!("{} image edits take no mask", provider),
+        );
+    }
+    if mask.is_some() && r.images.is_empty() {
+        return invalid(
+            &route,
+            "An OpenAI image mask requires at least one input image",
+        );
+    }
+    if provider == "deepinfra" && r.images.len() > 1 {
+        // DeepInfra's single `image` upload field keeps only one image.
+        return unsupported(
+            &route,
+            "media.images",
+            "deepinfra image edits take one input image".to_string(),
+        );
+    }
+    if native_has(r, "size") && is_requested(&shape_of(r)) {
+        return invalid(
+            &route,
+            "OpenAI native.size replaces aspect and resolution; set one or the other",
+        );
+    }
+    /* Sizing lowering per host: OpenRouter takes aspect_ratio plus a
+       resolution tier (providers/openrouter.ts imageSizing), Vercel's
+       Grok models read providerOptions.xai (vercel-ai-gateway.ts),
+       everyone else a pixel size. */
+    let sizing: Vec<(String, Option<Json>)> = if provider == "openrouter" {
+        let resolution = match &r.resolution {
+            None => None,
+            Some(res) => {
+                let upper = res.to_ascii_uppercase();
+                let mapped = if upper == "0.5K" {
+                    "512".to_string()
+                } else if upper == "0.75K" {
+                    "768".to_string()
+                } else {
+                    upper
+                };
+                if ["512", "768", "1K", "1.5K", "2K", "4K"].contains(&mapped.as_str()) {
+                    Some(mapped)
+                } else {
+                    None
+                }
+            }
+        };
+        vec![
+            kv("aspect_ratio", opt_str(&r.aspect)),
+            kv("resolution", opt_str(&resolution)),
+        ]
+    } else if provider == "vercel-ai-gateway"
+        && (starts_with("spacexai/", &r.model) || starts_with("xai/", &r.model))
+    {
+        if r.aspect.is_none() && r.resolution.is_none() {
+            Vec::new()
+        } else {
+            vec![kv(
+                "providerOptions",
+                Some(obj(vec![kv(
+                    "xai",
+                    Some(obj(vec![
+                        kv("aspect_ratio", opt_str(&r.aspect)),
+                        kv(
+                            "resolution",
+                            opt_str(&r.resolution.as_ref().map(|res| {
+                                if tier(res).unwrap_or(1.0) < 1.5 {
+                                    "1k".to_string()
+                                } else {
+                                    "2k".to_string()
+                                }
+                            })),
+                        ),
+                    ])),
+                )])),
+            )]
+        }
+    } else {
+        let size = if !is_requested(&shape_of(r)) {
+            None
+        } else {
+            Some(size_string(&match openai_sizes(&r.model) {
+                OpenaiSizes::Fixed(sizes) => nearest(&shape_of(r), &sizes).unwrap(),
+                OpenaiSizes::Limits(lim) => fit(&shape_of(r), &lim),
+            }))
+        };
+        vec![kv("size", opt_str(&size))]
+    };
+    /* nativeOptions: response_format: null drops a provider default
+       (openai-compatible hosts); partialImages/mask are consumed. */
+    let drop_response_format =
+        assoc(&native_fields(r), "response_format") == Some(&Json::Null);
+    let native = match lower_native(
+        r,
+        &[
+            ("outputFormat", "output_format"),
+            ("outputCompression", "output_compression"),
+        ],
+    ) {
+        Some(Json::Object(fields)) => Some(Json::Object(
+            fields
+                .into_iter()
+                .filter(|(k, _)| {
+                    k != "partialImages"
+                        && k != "mask"
+                        && !(drop_response_format && k == "response_format")
+                })
+                .collect(),
+        )),
+        other => other,
+    };
+    let references: Vec<(String, Option<Json>)> = match input {
+        OpenaiImageInput::References => vec![kv(
+            "input_references",
+            if r.images.is_empty() {
+                None
+            } else {
+                Some(Json::Array(
+                    r.images
+                        .iter()
+                        .map(|image| {
+                            obj(vec![
+                                kv("type", str_("image_url")),
+                                kv(
+                                    "image_url",
+                                    Some(obj(vec![kv("url", str_(image))])),
+                                ),
+                            ])
+                        })
+                        .collect(),
+                ))
+            },
+        )],
+        OpenaiImageInput::Edits | OpenaiImageInput::JsonEdits => vec![
+            kv(
+                "images",
+                if r.images.is_empty() {
+                    None
+                } else {
+                    Some(Json::Array(
+                        r.images.iter().map(|i| openai_reference(i)).collect(),
+                    ))
+                },
+            ),
+            kv("mask", mask.as_ref().map(|m| openai_reference(m))),
+        ],
+    };
+    let mut fields = vec![kv("model", str_(&r.model)), kv("prompt", str_(&r.prompt))];
+    fields.extend(references);
+    fields.push(kv("n", opt_int(r.n)));
+    fields.extend(sizing);
+    if !drop_response_format {
+        fields.push(kv(
+            "response_format",
+            opt_str(&if native_has(r, "response_format") {
+                None
+            } else {
+                default_response_format.map(|s| s.to_string())
+            }),
+        ));
+    }
+    Ok(merge_native(obj(fields), native))
+}
+
+pub fn xai_resolution(r: &ImageRequest) -> Option<String> {
+    match &r.resolution {
+        None => None,
+        Some(res) => Some(
+            if tier(res).unwrap_or(1.0) < 1.5 {
+                "1k"
+            } else {
+                "2k"
+            }
+            .to_string(),
+        ),
+    }
+}
+
+pub fn xai_images_body(r: &ImageRequest) -> Json {
+    let reference = |value: &str| -> Json {
+        if value.len() > 4 && &value.as_bytes()[..5] == b"file_" {
+            obj(vec![kv("file_id", str_(value))])
+        } else {
+            obj(vec![kv("url", str_(value)), kv("type", str_("image_url"))])
+        }
+    };
+    let refs: Vec<Json> = r.images.iter().map(|i| reference(i)).collect();
+    /* nativeOptions: responseFormat alias, raw response_format wins,
+       b64_json default. */
+    let native = match lower_native(r, &[("responseFormat", "response_format")]) {
+        Some(Json::Object(fields)) => Some(Json::Object(
+            if fields.iter().any(|(name, _)| name == "response_format") {
+                fields
+            } else {
+                let mut fields = fields;
+                fields.push((
+                    "response_format".to_string(),
+                    Json::String("b64_json".to_string()),
+                ));
+                fields
+            },
+        )),
+        _ => Some(obj(vec![kv("response_format", str_("b64_json"))])),
+    };
+    merge_native(
+        obj(vec![
+            kv("model", str_(&r.model)),
+            kv("prompt", str_(&r.prompt)),
+            kv(
+                "image",
+                if refs.len() == 1 {
+                    Some(refs[0].clone())
+                } else {
+                    None
+                },
+            ),
+            kv(
+                "images",
+                if refs.len() >= 2 {
+                    Some(Json::Array(refs))
+                } else {
+                    None
+                },
+            ),
+            kv("n", opt_int(r.n)),
+            kv("aspect_ratio", opt_str(&r.aspect)),
+            kv("resolution", opt_str(&xai_resolution(r))),
+        ]),
+        native,
+    )
+}
+
+pub fn zai_limits(model: &str) -> Limits {
+    if model.len() >= 9 && &model.as_bytes()[..9] == b"glm-image" {
+        limits(Some(1024), Some(2048), None, Some(1 << 22), None, 32)
+    } else {
+        limits(Some(512), Some(2048), None, Some(1 << 21), None, 16)
+    }
+}
+
+pub fn zai_images_body(r: &ImageRequest) -> Result<Json, Error> {
+    let route = find_route("zai-images").unwrap();
+    // protocol unsupported: ["images"] rejects before body.from
+    if !r.images.is_empty() {
+        return unsupported(
+            &route,
+            "media.images",
+            "zai/zai-images does not support images".to_string(),
+        );
+    }
+    one_per_request(Some("returns"), Some(true), &route, r)?;
+    let size = exact(&route, &shape_of(r), &zai_limits(&r.model))?;
+    /* userID is the typed alias; a raw user_id wins and the
+       alias never reaches the wire (zai-images.test.ts). */
+    let native = match &r.native {
+        Some(Json::Object(fields)) => {
+            let fields = if fields.iter().any(|(name, _)| name == "user_id") {
+                fields
+                    .iter()
+                    .filter(|(k, _)| k != "userID")
+                    .cloned()
+                    .collect()
+            } else {
+                fields
+                    .iter()
+                    .map(|(k, v)| {
+                        if k == "userID" {
+                            ("user_id".to_string(), v.clone())
+                        } else {
+                            (k.clone(), v.clone())
+                        }
+                    })
+                    .collect()
+            };
+            Some(Json::Object(fields))
+        }
+        other => other.clone(),
+    };
+    Ok(merge_native(
+        obj(vec![
+            kv("model", str_(&r.model)),
+            kv("prompt", str_(&r.prompt)),
+            kv("size", opt_str(&size.map(|s| size_string(&s)))),
+        ]),
+        native,
+    ))
+}
+
+pub fn google_images_body(r: &ImageRequest) -> Result<Json, Error> {
+    let route = find_route("google-images").unwrap();
+    one_per_request(None, None, &route, r)?;
+    /* mediaPart: owned bytes inline; a url/ref source must be
+       materialized first (requireInlineMedia). */
+    let part = |image: &str| -> Result<Json, Error> {
+        if starts_with("data:", image) {
+            match image.bytes().position(|c| c == b',') {
+                Some(comma) => {
+                    let header = &image[5..comma];
+                    let mime = match header.split(';').next() {
+                        Some(mime) if mime != "" => mime,
+                        _ => "image/png",
+                    };
+                    Ok(obj(vec![kv(
+                        "inlineData",
+                        Some(obj(vec![
+                            kv("mimeType", str_(mime)),
+                            kv("data", str_(&image[comma + 1..])),
+                        ])),
+                    )]))
+                }
+                None => Err(Error {
+                    operation: "media.invalid".to_string(),
+                    message: "Google Images requires inline media (bytes or base64); url sources must be materialized first".to_string(),
+                }),
+            }
+        } else {
+            Err(Error {
+                operation: "media.invalid".to_string(),
+                message: format!(
+                    "Google Images requires inline media (bytes or base64); {} sources must be materialized first",
+                    if starts_with("file_", image) {
+                        "ref"
+                    } else {
+                        "url"
+                    }
+                ),
+            })
+        }
+    };
+    let mut image_parts: Vec<Json> = Vec::new();
+    for image in &r.images {
+        // OCaml fold keeps the first error; part is pure, so
+        // stopping at the first error is the same outcome.
+        image_parts.push(part(image)?);
+    }
+    /* Native options are generationConfig fields;
+       thinkingLevel/includeThoughts nest in thinkingConfig.
+       Google names the half tier 512 and rejects 0.5K. */
+    let fields = native_fields(r);
+    let thinking = obj(vec![
+        kv(
+            "thinkingLevel",
+            assoc(&fields, "thinkingLevel").cloned(),
+        ),
+        kv(
+            "includeThoughts",
+            assoc(&fields, "includeThoughts").cloned(),
+        ),
+    ]);
+    let native = Json::Object(
+        fields
+            .into_iter()
+            .filter(|(k, _)| k != "thinkingLevel" && k != "includeThoughts")
+            .collect(),
+    );
+    let image_size = r.resolution.as_ref().map(|resolution| {
+        let upper = resolution.to_ascii_uppercase();
+        if upper == "0.5K" {
+            "512".to_string()
+        } else {
+            upper
+        }
+    });
+    let image_config = if r.aspect.is_none() && image_size.is_none() {
+        None
+    } else {
+        Some(obj(vec![
+            kv("aspectRatio", opt_str(&r.aspect)),
+            kv("imageSize", opt_str(&image_size)),
+        ]))
+    };
+    let generation_config = merge(
+        obj(vec![
+            kv(
+                "responseModalities",
+                Some(Json::Array(vec![Json::String("IMAGE".to_string())])),
+            ),
+            kv("imageConfig", image_config),
+            kv(
+                "thinkingConfig",
+                match &thinking {
+                    Json::Object(fields) if fields.is_empty() => None,
+                    _ => Some(thinking),
+                },
+            ),
+        ]),
+        native,
+    );
+    let mut parts = vec![obj(vec![kv("text", str_(&r.prompt))])];
+    parts.extend(image_parts);
+    Ok(obj(vec![
+        kv(
+            "contents",
+            Some(Json::Array(vec![obj(vec![
+                kv("role", str_("user")),
+                kv("parts", Some(Json::Array(parts))),
+            ])])),
+        ),
+        kv("generationConfig", Some(generation_config)),
+    ]))
+}
+
+/* MiniMax Images (protocols/minimax-images.ts): aspect presets,
+   free width/height only on image-01, one character subject. */
+pub fn minimax_presets(model: &str) -> Vec<(String, Size)> {
+    let all: Vec<(String, Size)> = [
+        ("1:1", 1024, 1024),
+        ("16:9", 1280, 720),
+        ("4:3", 1152, 864),
+        ("3:2", 1248, 832),
+        ("2:3", 832, 1248),
+        ("3:4", 864, 1152),
+        ("9:16", 720, 1280),
+        ("21:9", 1344, 576),
+    ]
+    .iter()
+    .map(|(name, width, height)| {
+        (
+            name.to_string(),
+            Size {
+                width: *width,
+                height: *height,
+            },
+        )
+    })
+    .collect();
+    if model == "image-01" {
+        all
+    } else {
+        all.into_iter().filter(|(k, _)| k != "21:9").collect()
+    }
+}
+
+pub fn minimax_images_body(r: &ImageRequest) -> Result<Json, Error> {
+    let route = find_route("minimax-images").unwrap();
+    if r.images.len() > 1 {
+        return unsupported(
+            &route,
+            "media.images",
+            "MiniMax Images takes one subject reference image".to_string(),
+        );
+    }
+    if (native_has(r, "aspect_ratio")
+        || native_has(r, "width")
+        || native_has(r, "height"))
+        && is_requested(&shape_of(r))
+    {
+        return invalid(
+            &route,
+            "MiniMax native aspect_ratio, width and height replace aspect and resolution; set one or the other",
+        );
+    }
+    let sizing: Vec<(String, Option<Json>)> = if !is_requested(&shape_of(r)) {
+        Vec::new()
+    } else {
+        let presets = minimax_presets(&r.model);
+        let aspect = r.aspect.clone().unwrap_or_else(|| "1:1".to_string());
+        let preset_ok = presets.iter().any(|(name, _)| *name == aspect)
+            && (r.resolution.is_none()
+                || r.resolution.as_ref().and_then(|res| tier(res)) == Some(1.0));
+        if preset_ok {
+            vec![kv("aspect_ratio", str_(&aspect))]
+        } else if r.model == "image-01" {
+            match exact(
+                &route,
+                &shape_of(r),
+                &limits(Some(512), Some(2048), None, None, None, 8),
+            )? {
+                None => Vec::new(),
+                Some(size) => vec![
+                    kv("width", int_(size.width)),
+                    kv("height", int_(size.height)),
+                ],
+            }
+        } else {
+            let preset_sizes: Vec<Size> = presets.iter().map(|(_, v)| *v).collect();
+            let closest = nearest(&shape_of(r), &preset_sizes).unwrap();
+            let name = presets
+                .iter()
+                .find(|(_, v)| *v == closest)
+                .map(|(name, _)| name.clone())
+                .unwrap();
+            return unsupported(
+                &route,
+                if r.resolution.is_none() {
+                    "media.aspect"
+                } else {
+                    "media.resolution"
+                },
+                format!(
+                    "{} can't render {}; the closest size it takes is {} ({}). Change aspect or resolution, or set aspect_ratio in native",
+                    r.model,
+                    [r.aspect.clone(), r.resolution.clone()]
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>()
+                        .join(" at "),
+                    size_string(&closest),
+                    name
+                ),
+            );
+        }
+    };
+    let native = lower_native(
+        r,
+        &[
+            ("responseFormat", "response_format"),
+            ("promptOptimizer", "prompt_optimizer"),
+        ],
+    );
+    let mut fields = vec![
+        kv("model", str_(&r.model)),
+        kv("prompt", str_(&r.prompt)),
+        kv(
+            "subject_reference",
+            if r.images.is_empty() {
+                None
+            } else {
+                Some(Json::Array(
+                    r.images
+                        .iter()
+                        .map(|i| {
+                            obj(vec![
+                                kv("type", str_("character")),
+                                kv("image_file", str_(i)),
+                            ])
+                        })
+                        .collect(),
+                ))
+            },
+        ),
+        kv("n", opt_int(r.n)),
+    ];
+    fields.extend(sizing);
+    let body = merge_native(obj(fields), native);
+    Ok(match crate::json::find("response_format", &body) {
+        Some(_) => body,
+        None => merge(body, obj(vec![kv("response_format", str_("base64"))])),
+    })
+}
+
+/* Meta Images (protocols/meta-images.ts): images list of image_url
+   objects, aspect lowers to a size hint, typed aliases consumed. */
+pub fn meta_images_body(r: &ImageRequest) -> Result<Json, Error> {
+    let route = find_route("meta-images").unwrap();
+    if native_has(r, "size") && r.aspect.is_some() {
+        return invalid(
+            &route,
+            "Meta native.size replaces aspect; set one or the other",
+        );
+    }
+    let size = r.aspect.as_ref().map(|aspect| {
+        size_string(&fit(
+            &Shape {
+                aspect: Some(aspect.clone()),
+                resolution: None,
+            },
+            &limits(None, None, None, None, None, 16),
+        ))
+    });
+    Ok(merge_native(
+        obj(vec![
+            kv("model", str_(&r.model)),
+            kv("prompt", str_(&r.prompt)),
+            kv(
+                "images",
+                if r.images.is_empty() {
+                    None
+                } else {
+                    Some(Json::Array(
+                        r.images
+                            .iter()
+                            .map(|i| obj(vec![kv("image_url", str_(i))]))
+                            .collect(),
+                    ))
+                },
+            ),
+            kv("n", opt_int(r.n)),
+            kv("size", opt_str(&size)),
+        ]),
+        lower_native(
+            r,
+            &[
+                ("outputFormat", "output_format"),
+                ("responseFormat", "response_format"),
+                ("reasoningStrength", "reasoning_strength"),
+                ("toolEnablement", "tool_enablement"),
+            ],
+        ),
+    ))
+}
+
+pub fn alibaba_images_body(r: &ImageRequest) -> Result<Json, Error> {
+    let route = find_route("alibaba-images").unwrap();
+    let size = exact(
+        &route,
+        &shape_of(r),
+        &limits(None, None, Some(512 * 512), Some(2048 * 2048), None, 16),
+    )?;
+    /* Native options are Model Studio parameters: typed aliases
+       lower to snake_case, everything else rides in parameters
+       (alibaba-images.test.ts). Content is images then text. */
+    let parameters = obj(vec![
+        kv("n", opt_int(r.n)),
+        kv(
+            "size",
+            opt_str(&size.map(|s| format!("{}*{}", s.width, s.height))),
+        ),
+    ]);
+    let parameters = match &r.native {
+        Some(Json::Object(fields)) => {
+            let aliases = [
+                ("negativePrompt", "negative_prompt"),
+                ("promptExtend", "prompt_extend"),
+                ("thinkingMode", "thinking_mode"),
+                ("enableSequential", "enable_sequential"),
+            ];
+            merge(
+                parameters,
+                Json::Object(
+                    fields
+                        .iter()
+                        .filter_map(|(k, v)| {
+                            match aliases.iter().find(|(alias, _)| alias == k) {
+                                Some((_, target))
+                                    if fields
+                                        .iter()
+                                        .any(|(name, _)| name == target) =>
+                                {
+                                    None
+                                }
+                                Some((_, target)) => {
+                                    Some((target.to_string(), v.clone()))
+                                }
+                                None => Some((k.clone(), v.clone())),
+                            }
+                        })
+                        .collect(),
+                ),
+            )
+        }
+        _ => parameters,
+    };
+    let mut content: Vec<Json> = r
+        .images
+        .iter()
+        .map(|i| obj(vec![kv("image", str_(i))]))
+        .collect();
+    content.push(obj(vec![kv("text", str_(&r.prompt))]));
+    Ok(obj(vec![
+        kv("model", str_(&r.model)),
+        kv(
+            "input",
+            Some(obj(vec![kv(
+                "messages",
+                Some(Json::Array(vec![obj(vec![
+                    kv("role", str_("user")),
+                    kv("content", Some(Json::Array(content))),
+                ])])),
+            )])),
+        ),
+        kv(
+            "parameters",
+            match &parameters {
+                Json::Object(fields) if fields.is_empty() => None,
+                _ => Some(parameters),
+            },
+        ),
+    ]))
+}
+
+pub fn contains_sub(haystack: &str, needle: &str) -> bool {
+    let lh = haystack.len();
+    let ln = needle.len();
+    ln == 0
+        || (0..=lh.saturating_sub(ln))
+            .any(|i| &haystack.as_bytes()[i..i + ln] == needle.as_bytes())
+}

@@ -1,0 +1,470 @@
+// Ported from lib/provider_bedrock.ml (ococ 0.1.249).
+use super::p01::*;
+use super::p02::*;
+use crate::message::Json;
+
+pub fn body(request: &Request) -> Result<Json, String> {
+    let options = &request.options;
+    let max_tokens = if is_nova2(&request.model)
+            && options.effort.as_deref() == Some("high") {
+        None
+    } else { request.max_tokens };
+    let thinking_json: Option<Json> = match &options.thinking {
+        Some(Thinking::Thinking_enabled(budget)) => Some(o(vec![
+            ("type", s("enabled")),
+            ("budget_tokens",
+             Json::Int(fit_thinking_budget(*budget, max_tokens))),
+        ])),
+        Some(Thinking::Thinking_adaptive(display)) => Some(obj(opt_field(
+            "display", display.as_ref().map(|d| s(d)),
+            vec![("type".into(), s("adaptive"))]))),
+        Some(Thinking::Thinking_disabled) =>
+            Some(o(vec![("type", s("disabled"))])),
+        None => {
+            if options.effort.is_some()
+                && supports_adaptive_thinking(&request.model) {
+                Some(o(vec![("type", s("adaptive"))]))
+            } else { None }
+        }
+    };
+    // applyThinkingBindingDefault (bedrock-converse.ts): Claude 5.1+
+    // (or capability override) gains drop_block binding unless
+    // thinking is disabled in options or the http body overlay;
+    // the beta rides in the body.
+    let thinking_json = {
+        let disabled = matches!(options.thinking,
+                Some(Thinking::Thinking_disabled))
+            || matches!(options.body_thinking_type.as_deref(),
+                Some("disabled") | Some("between_tools"));
+        if disabled
+            || !crate::provider_anthropic::supports_thinking_block_binding(
+                options.block_binding_capability, &request.model) {
+            thinking_json
+        } else {
+            let fields = match &thinking_json {
+                Some(Json::Object(fields)) => fields.clone(),
+                _ => vec![("type".into(), s("adaptive"))],
+            };
+            let mut fields: Vec<(String, Json)> = fields.into_iter()
+                .filter(|(name, _)| name != "block_binding").collect();
+            fields.push(("block_binding".into(), o(vec![
+                ("prefix_mismatch_behavior", s("drop_block"))])));
+            Some(obj(fields))
+        }
+    };
+    let has_binding = match &thinking_json {
+        Some(json) => field("block_binding", json).is_some(),
+        None => false,
+    };
+    let mut additional: Vec<(String, Json)> = Vec::new();
+    additional = opt_field("top_k",
+        request.top_k.map(Json::Int), additional);
+    additional = opt_field("thinking", thinking_json, additional);
+    if let Some(effort) = &options.effort {
+        additional.extend(effort_fields(&request.model, effort));
+    }
+    additional = opt_field("anthropic_beta",
+        if has_binding {
+            Some(Json::Array(vec![
+                s(crate::provider_anthropic::thinking_binding_beta())]))
+        } else { None },
+        additional);
+    let inference = if max_tokens.is_none()
+            && request.temperature.is_none() && request.top_p.is_none()
+            && (request.stop_sequences.is_none()
+                || request.stop_sequences.as_ref()
+                    .map(|v| v.is_empty()).unwrap_or(false)) {
+        None
+    } else {
+        let mut fields: Vec<(String, Json)> = Vec::new();
+        fields = opt_field("maxTokens", max_tokens.map(Json::Int), fields);
+        fields = opt_field("temperature",
+            request.temperature.map(Json::Float), fields);
+        fields = opt_field("topP", request.top_p.map(Json::Float), fields);
+        fields = opt_field("stopSequences",
+            request.stop_sequences.as_ref().map(|ss| Json::Array(
+                ss.iter().map(|v| s(v)).collect())), fields);
+        Some(obj(fields))
+    };
+    let (tool_markers, system_markers, message_markers) =
+        cache_markers(request);
+    let tool_config = if request.tools.is_empty() { None } else {
+        let mut tools_json = Vec::new();
+        for (index, tool) in request.tools.iter().enumerate() {
+            tools_json.push(lower_tool_spec(tool));
+            if let Some(Some(marker)) = tool_markers.get(index) {
+                tools_json.push(marker.clone());
+            }
+        }
+        let fields = opt_field("toolChoice",
+            request.tool_choice.as_ref().and_then(lower_tool_choice),
+            vec![("tools".into(), Json::Array(tools_json))]);
+        Some(obj(fields))
+    };
+    let mut system: Vec<Json> = Vec::new();
+    for (index, text) in request.system.iter()
+            .filter(|t| !t.trim().is_empty()).enumerate() {
+        system.push(text_block(text));
+        if let Some(Some(marker)) = system_markers.get(index) {
+            system.push(marker.clone());
+        }
+    }
+    let messages = lower_messages_cached(&request.model, &message_markers,
+        &project_mistral_tool_ids(&request.model, &request.messages))?;
+    let mut fields: Vec<(String, Json)> = vec![
+        ("modelId".into(), s(&request.model)),
+        ("messages".into(), Json::Array(messages)),
+    ];
+    fields = opt_field("system",
+        if system.is_empty() { None } else { Some(Json::Array(system)) },
+        fields);
+    fields = opt_field("inferenceConfig", inference, fields);
+    fields = opt_field("toolConfig", tool_config, fields);
+    fields = opt_field("additionalModelRequestFields",
+        if additional.is_empty() { None } else { Some(obj(additional)) },
+        fields);
+    fields = opt_field("serviceTier",
+        options.service_tier.as_ref()
+            .map(|tier| o(vec![("type", s(tier))])),
+        fields);
+    fields = opt_field("guardrailConfig",
+        options.guardrail.as_ref().map(|(identifier, version, trace, mode)| {
+            let mut f = vec![
+                ("guardrailIdentifier".into(), s(identifier)),
+                ("guardrailVersion".into(), s(version)),
+            ];
+            f = opt_field("trace", trace.as_ref().map(|v| s(v)), f);
+            f = opt_field("streamProcessingMode",
+                mode.as_ref().map(|v| s(v)), f);
+            obj(f)
+        }),
+        fields);
+    fields = opt_field("outputConfig",
+        options.output_format.as_ref()
+            .map(|(type_, schema, name, description)| {
+                let mut json_schema: Vec<(String, Json)> = Vec::new();
+                json_schema = opt_field("name",
+                    name.as_ref().map(|v| s(v)), json_schema);
+                json_schema = opt_field("description",
+                    description.as_ref().map(|v| s(v)), json_schema);
+                json_schema = opt_field("schema",
+                    Some(s(&crate::provider_openai::json_to_string(schema))),
+                    json_schema);
+                o(vec![("textFormat", o(vec![
+                    ("type", s(type_)),
+                    ("structure", o(vec![
+                        ("jsonSchema", obj(json_schema))])),
+                ]))])
+            }),
+        fields);
+    fields = opt_field("requestMetadata",
+        options.request_metadata.as_ref().map(|pairs| obj(pairs.iter()
+            .map(|(k, v)| (k.clone(), s(v))).collect())),
+        fields);
+    Ok(obj(fields))
+}
+
+// --- error classification (provider-error.ts bedrock cases) ---
+
+pub fn classify(message: &str, status: Option<i64>,
+        _code: Option<&str>, raw_body: Option<&str>) -> Error {
+    // bedrock-converse.ts: only message/status/rawBody reach
+    // classifyProviderFailure; the exception type enters codes via
+    // the raw body's exception.type, never as an injected code.
+    crate::provider_openai::classify(message, status, None, raw_body)
+}
+
+// --- AWS event-stream framing (bedrock-event-stream.ts) ---
+
+pub fn crc32(text: &str) -> i32 {
+    let mut table = [0u32; 256];
+    for i in 0..256 {
+        let mut c = i as u32;
+        for _ in 0..8 {
+            c = if c & 1 != 0 { 0xedb88320 ^ (c >> 1) } else { c >> 1 };
+        }
+        table[i] = c;
+    }
+    let mut crc = 0xffffffffu32;
+    for ch in text.bytes() {
+        let index = ((crc ^ ch as u32) & 0xff) as usize;
+        crc = table[index] ^ (crc >> 8);
+    }
+    (crc ^ 0xffffffff) as i32
+}
+
+pub fn be32(text: &str, offset: usize) -> i32 {
+    let b = text.as_bytes();
+    (((b[offset] as u32) << 24) | ((b[offset + 1] as u32) << 16)
+        | ((b[offset + 2] as u32) << 8) | (b[offset + 3] as u32)) as i32
+}
+
+pub fn put_be32(buf: &mut Vec<u8>, value: i32) {
+    for i in (0..4).rev() {
+        buf.push(((value >> (i * 8)) & 0xff) as u8);
+    }
+}
+
+// Encode one frame; used for mock fixtures and round-trip tests.
+pub fn encode_frame(headers: &[(String, String)], payload: &str) -> String {
+    let mut headers_buf: Vec<u8> = Vec::new();
+    for (name, value) in headers {
+        headers_buf.push(name.len() as u8);
+        headers_buf.extend(name.bytes());
+        headers_buf.push(7); // string header type
+        headers_buf.push((value.len() >> 8) as u8);
+        headers_buf.push((value.len() & 0xff) as u8);
+        headers_buf.extend(value.bytes());
+    }
+    let total = 12 + headers_buf.len() + payload.len() + 4;
+    let mut prelude: Vec<u8> = Vec::new();
+    put_be32(&mut prelude, total as i32);
+    put_be32(&mut prelude, headers_buf.len() as i32);
+    let prelude_bytes = String::from_utf8_lossy(&prelude).into_owned();
+    let mut frame: Vec<u8> = Vec::new();
+    frame.extend(&prelude);
+    put_be32(&mut frame, crc32(&prelude_bytes));
+    frame.extend(&headers_buf);
+    frame.extend(payload.bytes());
+    let without_crc = String::from_utf8_lossy(&frame).into_owned();
+    put_be32(&mut frame, crc32(&without_crc));
+    // RT-TODO: frame bytes in String (see sha256_raw note).
+    String::from_utf8_lossy(&frame).into_owned()
+}
+
+#[derive(Clone, Debug)]
+pub struct Frame {
+    pub message_type: Option<String>,
+    pub event_type: Option<String>,
+    pub headers: Vec<(String, String)>,
+    pub payload: String,
+}
+
+pub fn decode_headers(bytes: &str) -> Result<Vec<(String, String)>, String> {
+    let b = bytes.as_bytes();
+    let len = bytes.len();
+    let mut offset = 0usize;
+    let mut acc: Vec<(String, String)> = Vec::new();
+    loop {
+        if offset >= len { return Ok(acc); }
+        let name_len = b[offset] as usize;
+        if offset + 1 + name_len >= len {
+            return Err("truncated event-stream header".into());
+        }
+        let name = bytes[offset + 1..offset + 1 + name_len].to_string();
+        let type_offset = offset + 1 + name_len;
+        let header_type = b[type_offset];
+        let value_offset = type_offset + 1;
+        match header_type {
+            0 => { acc.push((name, "true".into())); offset = value_offset; }
+            1 => { acc.push((name, "false".into())); offset = value_offset; }
+            2 => {
+                if value_offset + 1 > len {
+                    return Err("truncated header".into());
+                }
+                acc.push((name, (b[value_offset] as i64).to_string()));
+                offset = value_offset + 1;
+            }
+            3 => {
+                if value_offset + 2 > len {
+                    return Err("truncated header".into());
+                }
+                acc.push((name, (((b[value_offset] as i64) << 8)
+                    | b[value_offset + 1] as i64).to_string()));
+                offset = value_offset + 2;
+            }
+            4 => {
+                if value_offset + 4 > len {
+                    return Err("truncated header".into());
+                }
+                acc.push((name, be32(bytes, value_offset).to_string()));
+                offset = value_offset + 4;
+            }
+            5 | 8 => {
+                if value_offset + 8 > len {
+                    return Err("truncated header".into());
+                }
+                acc.push((name, String::new()));
+                offset = value_offset + 8;
+            }
+            6 | 7 => {
+                if value_offset + 2 > len {
+                    return Err("truncated header".into());
+                }
+                let vlen = ((b[value_offset] as usize) << 8)
+                    | b[value_offset + 1] as usize;
+                if value_offset + 2 + vlen > len {
+                    return Err("truncated header".into());
+                }
+                acc.push((name,
+                    bytes[value_offset + 2..value_offset + 2 + vlen]
+                        .to_string()));
+                offset = value_offset + 2 + vlen;
+            }
+            9 => {
+                if value_offset + 16 > len {
+                    return Err("truncated header".into());
+                }
+                acc.push((name, String::new()));
+                offset = value_offset + 16;
+            }
+            _ => return Err(format!("unknown header type {}", header_type)),
+        }
+    }
+}
+
+pub struct Frame_decoder { pub buffer: String }
+
+pub fn create_frame_decoder() -> Frame_decoder {
+    Frame_decoder { buffer: String::new() }
+}
+
+pub fn frame_error(message: &str) -> Error {
+    crate::provider_openai::Error {
+        message: format!(
+            "Failed to decode Bedrock Converse event-stream frame: {}",
+            message),
+        problem: "unknown".into(),
+        status: None,
+        code: None, retry_after_ms: None, body: None, http: None,
+        cause: None,
+    }
+}
+
+pub fn feed_frames(decoder: &mut Frame_decoder, chunk: &str)
+        -> Result<Vec<Frame>, Error> {
+    decoder.buffer.push_str(chunk);
+    let mut frames: Vec<Frame> = Vec::new();
+    loop {
+        let buf = decoder.buffer.clone();
+        if buf.len() < 4 { return Ok(frames); }
+        let total = be32(&buf, 0) as usize;
+        if total < 16 {
+            return Err(frame_error("frame length too small"));
+        }
+        if buf.len() < total { return Ok(frames); }
+        let frame_bytes = buf[..total].to_string();
+        decoder.buffer = buf[total..].to_string();
+        let headers_len = be32(&frame_bytes, 4) as usize;
+        if crc32(&frame_bytes[..8]) != be32(&frame_bytes, 8) {
+            return Err(frame_error("prelude CRC mismatch"));
+        }
+        if crc32(&frame_bytes[..total - 4]) != be32(&frame_bytes, total - 4) {
+            return Err(frame_error("message CRC mismatch"));
+        }
+        if 12 + headers_len > total - 4 {
+            return Err(frame_error("headers exceed frame"));
+        }
+        let headers = match decode_headers(
+                &frame_bytes[12..12 + headers_len]) {
+            Ok(headers) => headers,
+            Err(message) => return Err(frame_error(&message)),
+        };
+        let payload = frame_bytes[12 + headers_len..total - 4].to_string();
+        let assoc = |k: &str| headers.iter().find(|(n, _)| n == k)
+            .map(|(_, v)| v.clone());
+        let message_type = assoc(":message-type");
+        if message_type.as_deref() == Some("error") {
+            let code = assoc(":error-code");
+            let message = assoc(":error-message");
+            let text = match (&code, &message) {
+                (Some(c), Some(m)) => format!("{}: {}", c, m),
+                (Some(c), None) => c.clone(),
+                (None, Some(m)) => m.clone(),
+                (None, None) =>
+                    "Bedrock Converse event-stream error".to_string(),
+            };
+            // bedrock-event-stream.ts: framing errors are
+            // InvalidOutput (eventError), body retained.
+            return Err(crate::provider_openai::Error {
+                message: text,
+                problem: "invalid-output".into(),
+                status: None,
+                code,
+                retry_after_ms: None,
+                body: Some(payload),
+                http: None,
+                cause: None,
+            });
+        }
+        let event_type = match message_type.as_deref() {
+            Some("event") => assoc(":event-type"),
+            Some("exception") => assoc(":exception-type"),
+            _ => None,
+        };
+        frames.push(Frame { message_type, event_type, headers, payload });
+    }
+}
+
+pub fn finish_frames(decoder: &Frame_decoder) -> Result<Vec<Frame>, Error> {
+    if decoder.buffer.is_empty() { Ok(vec![]) } else {
+        Err(crate::provider_openai::Error {
+            message: format!(
+                "Incomplete Bedrock Converse event-stream frame: {} buffered bytes remain at end of stream",
+                decoder.buffer.len()),
+            problem: "incomplete-stream".into(),
+            status: None,
+            code: None, retry_after_ms: None, body: None, http: None,
+            cause: None,
+        })
+    }
+}
+
+// Wrap a frame payload under its event type, dropping the padding
+// [p] field, as decodeFrames does in the original.
+pub fn frame_to_json(frame: &Frame) -> Result<Option<Json>, Error> {
+    let event_type = match &frame.event_type {
+        None => return Ok(None),
+        Some(_) if frame.payload.is_empty() => return Ok(None),
+        Some(event_type) => event_type.clone(),
+    };
+    match crate::stream::json::parse_opt(&frame.payload) {
+        Some(Json::Object(fields)) => {
+            let fields: Vec<(String, Json)> = fields.into_iter()
+                .filter(|(k, _)| k != "p").collect();
+            if frame.message_type.as_deref() == Some("exception") {
+                Ok(Some(o(vec![("exception", o(vec![
+                    ("type", s(&event_type)),
+                    ("details", obj(fields)),
+                ]))])))
+            } else {
+                Ok(Some(obj(vec![(event_type, obj(fields))])))
+            }
+        }
+        _ => Err(crate::provider_openai::Error {
+            message:
+                "Failed to parse Bedrock Converse event-stream payload".into(),
+            problem: "invalid-output".into(),
+            status: None,
+            code: None, retry_after_ms: None,
+            body: Some(frame.payload.clone()), http: None, cause: None,
+        }),
+    }
+}
+
+// --- base64 (redacted reasoning content) ---
+
+pub fn base64_alphabet() -> &'static str {
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+}
+
+pub fn base64_encode(text: &str) -> String {
+    let alphabet = base64_alphabet().as_bytes();
+    let bytes = text.as_bytes();
+    let n = text.len();
+    let mut buf = String::with_capacity((n + 2) / 3 * 4);
+    let mut i = 0;
+    while i < n {
+        let b0 = bytes[i] as usize;
+        let b1 = if i + 1 < n { bytes[i + 1] as usize } else { 0 };
+        let b2 = if i + 2 < n { bytes[i + 2] as usize } else { 0 };
+        buf.push(alphabet[b0 >> 2] as char);
+        buf.push(alphabet[((b0 & 3) << 4) | (b1 >> 4)] as char);
+        buf.push(if i + 1 < n {
+            alphabet[((b1 & 15) << 2) | (b2 >> 6)] as char
+        } else { '=' });
+        buf.push(if i + 2 < n { alphabet[b2 & 63] as char } else { '=' });
+        i += 3;
+    }
+    buf
+}

@@ -1,0 +1,363 @@
+// Ported from lib/session_runner.ml (ococ 0.1.249), part 3:
+// retry policy decisions, one-shot retry, title trigger,
+// provider attempt loop.
+
+use super::*;
+use std::time::Duration;
+
+// model-retry.ts policy: every failure but a certificate failure
+// advances a schedule, retryable or not -- the session.retry hook
+// still sees the decision and may flip it. None only when the
+// schedule is exhausted (10 general retries, or the unreachable
+// hour), which is also when the hook is not called. Unreachable
+// failures retry on their own one-hour budget without spending
+// the general allowance, but only while retry is proposed; an
+// unproposed unreachable failure spends the general schedule.
+// Timeouts cap at three retries.
+pub fn retry_policy_decision(
+    state: &mut RetryState,
+    error: &ProviderError,
+) -> Option<RetryPolicyDecision> {
+    if is_certificate_failure(error) {
+        None
+    } else if error.retryable && is_unreachable(error) {
+        let now = (state.now_ms)();
+        let started = match state.unreachable_started_ms {
+            Some(started) => started,
+            None => {
+                state.unreachable_started_ms = Some(now);
+                now
+            }
+        };
+        if now - started >= UNREACHABLE_WINDOW_MS {
+            None
+        } else {
+            let delay =
+                unreachable_delay_ms(Some(&*state.jitter), state.unreachable_count);
+            state.unreachable_count += 1;
+            state.unreachable_waited_ms += delay;
+            Some(RetryPolicyDecision {
+                delay_ms: delay,
+                retry: state.timeouts <= MAX_TIMEOUT_RETRIES,
+            })
+        }
+    } else if state.general >= MAX_RETRIES {
+        None
+    } else {
+        state.general += 1;
+        if error.error.type_ == "timeout" {
+            state.timeouts += 1;
+        }
+        Some(RetryPolicyDecision {
+            delay_ms: retry_delay_ms(
+                Some(&*state.jitter),
+                state.general - 1,
+                error,
+            ),
+            retry: error.retryable && state.timeouts <= MAX_TIMEOUT_RETRIES,
+        })
+    }
+}
+
+// The delay before the next attempt, or None when the failure
+// must settle without a hook to consult.
+pub fn retry_decision(state: &mut RetryState, error: &ProviderError) -> Option<i64> {
+    match retry_policy_decision(state, error) {
+        Some(RetryPolicyDecision {
+            delay_ms,
+            retry: true,
+        }) => Some(delay_ms),
+        _ => None,
+    }
+}
+
+// runner/retry.ts decide: the session.retry hook may refuse
+// (decision.retry false) or override the delay; a finite
+// non-negative delay is ceiled, anything else keeps the policy
+// delay. [hook] returns the mutated decision delay, or None to
+// refuse the retry.
+pub fn apply_retry_hook(delay_ms: i64, hook: Option<f64>) -> Option<i64> {
+    match hook {
+        None => None,
+        Some(delay) => {
+            if delay.is_finite() && delay >= 0.0 {
+                Some(delay.ceil() as i64)
+            } else {
+                Some(delay_ms)
+            }
+        }
+    }
+}
+
+// model-retry.ts notRun / retryOneShot: one-shot generations
+// retry only failures the provider never ran. An http status
+// >= 400 with an x-should-retry hint decides outright; else
+// RateLimit always, Provider only 503/529, Network only
+// not-sent delivery or pre-connection codes (ENETUNREACH /
+// ENETDOWN excluded: they can fail a response being read).
+pub fn not_sent_codes() -> Vec<&'static str> {
+    vec!["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]
+}
+
+pub fn not_run(error: &ProviderError) -> bool {
+    // ContentFilter never retries (model-retry.ts notRun), even
+    // when x-should-retry says true: the same audio would be
+    // refused again.
+    match error.error.type_.as_str() {
+        "content-policy" | "content-filter" | "content_filter"
+        | "provider.content-filter" => return false,
+        _ => {}
+    }
+    let hint: Option<&str> = match &error.http {
+        Some(http) if http.status >= 400 => http
+            .headers
+            .iter()
+            .find(|(name, _)| name == "x-should-retry")
+            .map(|(_, value)| value.as_str()),
+        _ => None,
+    };
+    match hint {
+        Some("true") => true,
+        Some("false") => false,
+        _ => match error.error.type_.as_str() {
+            "rate-limit" | "provider.rate-limit" => true,
+            "internal" | "provider.internal" => {
+                matches!(error.error.status, Some(503 | 529))
+            }
+            "network" | "provider.transport" => {
+                error.delivery.as_deref() == Some("not-sent")
+                    || match &error.code {
+                        Some(code) => not_sent_codes().contains(&code.as_str()),
+                        None => false,
+                    }
+            }
+            _ => false,
+        },
+    }
+}
+
+pub const ONE_SHOT_RETRIES: i64 = 3;
+
+// Retry a one-shot call at most [one_shot_retries] times, only
+// on not-run failures, sharing the policy schedule (jitter,
+// retry-after, certificate refusal). [sleep_ms] is injectable.
+pub fn retry_one_shot<T>(
+    sleep_ms: Option<&dyn Fn(i64)>,
+    run: &dyn Fn() -> Result<T, ProviderError>,
+) -> Result<T, ProviderError> {
+    let default_sleep = |ms: i64| {
+        std::thread::sleep(Duration::from_secs_f64(ms as f64 / 1000.0))
+    };
+    let sleep_ms: &dyn Fn(i64) = match sleep_ms {
+        Some(sleep_ms) => sleep_ms,
+        None => &default_sleep,
+    };
+    let mut state = fresh_retry_state(None, None);
+    let mut retries: i64 = 0;
+    loop {
+        match run() {
+            Ok(value) => return Ok(value),
+            Err(error) => {
+                let mut proposed = error.clone();
+                proposed.retryable = not_run(&error);
+                match retry_policy_decision(&mut state, &proposed) {
+                    Some(RetryPolicyDecision {
+                        delay_ms,
+                        retry: true,
+                    }) if retries < ONE_SHOT_RETRIES => {
+                        sleep_ms(delay_ms);
+                        retries += 1;
+                    }
+                    _ => return Err(error),
+                }
+            }
+        }
+    }
+}
+
+// ---------- title generation trigger (session/title.ts) ----------
+
+pub fn truncate_title(value: &str) -> String {
+    crate::message::truncate_title(value)
+}
+
+// Initial title: root session, still untitled, after the first
+// prompt is promoted. The original runs this beside the turn;
+// here it settles before the first step.
+pub fn maybe_generate_title(
+    runner: &SessionRunner,
+    session: &mut crate::session::Session,
+    first_text: &str,
+) {
+    if session.parentID.is_none() {
+        if let Some(generate) = &runner.title_provider {
+            if crate::session::is_exact_root_fallback(session) {
+                if let Some(raw) = generate(first_text) {
+                    let title = truncate_title(raw.trim());
+                    if !title.is_empty() {
+                        session.title = Some(title.clone());
+                        crate::session::touch(session);
+                        (runner.on_event)(&Event::TitleGenerated {
+                            session_id: session.id.clone(),
+                            title,
+                        });
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------- drain helpers ----------
+
+pub fn agent_of(
+    runner: &SessionRunner,
+    session: &crate::session::Session,
+) -> Result<crate::agent::Info, String> {
+    let id = session
+        .agent
+        .clone()
+        .unwrap_or_else(|| crate::agent::default_id.to_string());
+    match crate::agent::get(&runner.agents, &id) {
+        Some(agent) => Ok(agent),
+        None => Err(format!("Agent not found: {}", id)),
+    }
+}
+
+pub fn model_of(session: &crate::session::Session) -> crate::message::ModelRef {
+    session.model.clone().unwrap_or(crate::message::ModelRef {
+        id: String::new(),
+        providerID: String::new(),
+        variant: None,
+    })
+}
+
+pub fn settled_content(
+    turn: &crate::turn::TurnResult,
+    settled: &[crate::tool_loop::Settled],
+) -> Vec<crate::message::AssistantContent> {
+    turn.content
+        .iter()
+        .map(|content| match content {
+            crate::message::AssistantContent::Tool { id, .. } => {
+                match settled.iter().find(|s| &s.call.id == id) {
+                    Some(s) => s.content.clone(),
+                    None => content.clone(),
+                }
+            }
+            content => content.clone(),
+        })
+        .collect()
+}
+
+pub fn append_idle(
+    runner: &SessionRunner,
+    session: &mut crate::session::Session,
+    outcome: &str,
+    error: Option<crate::message::Error>,
+) {
+    // RT-TODO: crate::message::idle argument shape assumed
+    // (error, outcome); align in compile phase.
+    let message = crate::message::idle(error.clone(), outcome);
+    let _ = crate::session::add_message(session, message.clone());
+    // session-view: execution terminal sets idle+outcome on the
+    // live session (projector projectIdle/setIdle).
+    crate::session_view::apply_execution(
+        session,
+        crate::message::time_created(&message),
+        outcome,
+        "user",
+    );
+    (runner.on_event)(&Event::Idle {
+        session_id: crate::session::id(session),
+        outcome: outcome.to_string(),
+        error,
+    });
+}
+
+// OCaml call_provider polymorphic-variant results.
+pub enum CallProviderResult {
+    Interrupted,
+    Failed(crate::message::Error),
+    Events(Vec<crate::turn::Event>),
+}
+
+// One provider attempt loop for a step, with retry scheduling.
+// Attempt numbering matches the original: the first retry is
+// attempt 2.
+pub fn call_provider(
+    runner: &SessionRunner,
+    session_id: &str,
+    request: &Request,
+) -> CallProviderResult {
+    let mut state = fresh_retry_state(None, None);
+    let mut attempt: i64 = 1;
+    loop {
+        if interrupted(runner, session_id) {
+            return CallProviderResult::Interrupted;
+        }
+        let mut attempt_request = request.clone();
+        attempt_request.attempt = attempt;
+        let result = match (runner.provider)(&attempt_request) {
+            Err(error) => Err(error),
+            Ok(events) => {
+                // step.ts: no terminal finish / unknown finish is an
+                // incomplete-stream failure inside the retry loop.
+                match crate::turn::complete(crate::turn::fold(&events)) {
+                    Err(message) => Err(provider_error(
+                        None,
+                        None,
+                        Some(true),
+                        None,
+                        None,
+                        None,
+                        crate::message::Error {
+                            type_: "incomplete-stream".to_string(),
+                            message,
+                            status: None,
+                            retryAfterMs: None,
+                            response_body: None,
+                        },
+                    )),
+                    Ok(turn)
+                        if turn.finish.reason
+                            == crate::turn::FinishReason::Unknown =>
+                    {
+                        Err(provider_error(
+                            None,
+                            None,
+                            Some(true),
+                            None,
+                            None,
+                            None,
+                            crate::message::Error {
+                                type_: "incomplete-stream".to_string(),
+                                message: "The provider response ended with an unknown finish reason.".to_string(),
+                                status: None,
+                                retryAfterMs: None,
+                                response_body: None,
+                            },
+                        ))
+                    }
+                    Ok(_) => Ok(events),
+                }
+            }
+        };
+        match result {
+            Ok(events) => return CallProviderResult::Events(events),
+            Err(error) => match retry_decision(&mut state, &error) {
+                None => return CallProviderResult::Failed(error.error),
+                Some(delay_ms) => {
+                    (runner.on_event)(&Event::RetryScheduled {
+                        session_id: session_id.to_string(),
+                        attempt: attempt + 1,
+                        delay_ms,
+                        error: error.error.clone(),
+                    });
+                    (runner.sleep_ms)(delay_ms);
+                    attempt += 1;
+                }
+            },
+        }
+    }
+}

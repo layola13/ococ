@@ -1,0 +1,107 @@
+// Ported from lib/machine_link.ml (ococ 0.1.249).
+// RT-TODO: parameter/return types not annotated in OCaml are inferred
+//   approximately in this copy phase; pin exact types in compile phase.
+// Index: declarations split at top-level boundaries into pNN parts;
+// the mux submodule is split under machine_link/mux/ (see mux.rt).
+// RT-TODO: list helpers to move to a shared runtime module in compile phase.
+pub fn cons<T>(head: T, mut tail: Vec<T>) -> Vec<T> { tail.insert(0, head); tail }
+pub fn list_append<T>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
+// --- RT-STUBs: no std equivalent in copy phase; loud panic, never fake success. ---
+// RT-STUB: Condition.wait
+#[macro_export]
+macro_rules! rt_stub_condition_wait { ($($a:expr),*) => { panic!("RT-STUB Condition.wait") } }
+// RT-STUB: Filename.open_temp_file
+#[macro_export]
+macro_rules! rt_stub_filename_open_temp_file { ($($a:expr),*) => { panic!("RT-STUB Filename.open_temp_file") } }
+// RT-STUB: Sys.chdir
+#[macro_export]
+macro_rules! rt_stub_sys_chdir { ($($a:expr),*) => { panic!("RT-STUB Sys.chdir") } }
+// RT-STUB: Sys.readdir
+#[macro_export]
+macro_rules! rt_stub_sys_readdir { ($($a:expr),*) => { panic!("RT-STUB Sys.readdir") } }
+// RT-STUB: Unix.ADDR_INET
+pub const Unix_ADDR_INET: &str = "RT-STUB Unix.ADDR_INET";
+// RT-STUB: Unix.ENOENT
+pub const Unix_ENOENT: &str = "RT-STUB Unix.ENOENT";
+// RT-STUB: Unix.PF_INET
+pub const Unix_PF_INET: &str = "RT-STUB Unix.PF_INET";
+// RT-STUB: Unix.SHUTDOWN_ALL
+pub const Unix_SHUTDOWN_ALL: &str = "RT-STUB Unix.SHUTDOWN_ALL";
+// RT-STUB: Unix.SOCK_STREAM
+pub const Unix_SOCK_STREAM: &str = "RT-STUB Unix.SOCK_STREAM";
+// RT-STUB: Unix.S_DIR
+pub const Unix_S_DIR: &str = "RT-STUB Unix.S_DIR";
+// RT-STUB: Unix.S_LNK
+pub const Unix_S_LNK: &str = "RT-STUB Unix.S_LNK";
+// RT-STUB: Unix.S_REG
+pub const Unix_S_REG: &str = "RT-STUB Unix.S_REG";
+// RT-STUB: Unix.Unix_error
+pub const Unix_Unix_error: &str = "RT-STUB Unix.Unix_error";
+// RT-STUB: Unix.WEXITED
+pub const Unix_WEXITED: &str = "RT-STUB Unix.WEXITED";
+// RT-STUB: Unix.WSIGNALED
+pub const Unix_WSIGNALED: &str = "RT-STUB Unix.WSIGNALED";
+// RT-STUB: Unix.WSTOPPED
+pub const Unix_WSTOPPED: &str = "RT-STUB Unix.WSTOPPED";
+// RT-STUB: Unix.chmod
+#[macro_export]
+macro_rules! rt_stub_unix_chmod { ($($a:expr),*) => { panic!("RT-STUB Unix.chmod") } }
+// RT-STUB: Unix.close
+#[macro_export]
+macro_rules! rt_stub_unix_close { ($($a:expr),*) => { panic!("RT-STUB Unix.close") } }
+// RT-STUB: Unix.connect
+#[macro_export]
+macro_rules! rt_stub_unix_connect { ($($a:expr),*) => { panic!("RT-STUB Unix.connect") } }
+// RT-STUB: Unix.environment
+#[macro_export]
+macro_rules! rt_stub_unix_environment { ($($a:expr),*) => { panic!("RT-STUB Unix.environment") } }
+// RT-STUB: Unix.error_message
+#[macro_export]
+macro_rules! rt_stub_unix_error_message { ($($a:expr),*) => { panic!("RT-STUB Unix.error_message") } }
+// RT-STUB: Unix.inet_addr_of_string
+#[macro_export]
+macro_rules! rt_stub_unix_inet_addr_of_string { ($($a:expr),*) => { panic!("RT-STUB Unix.inet_addr_of_string") } }
+// RT-STUB: Unix.mkdir
+#[macro_export]
+macro_rules! rt_stub_unix_mkdir { ($($a:expr),*) => { panic!("RT-STUB Unix.mkdir") } }
+// RT-STUB: Unix.pipe
+#[macro_export]
+macro_rules! rt_stub_unix_pipe { ($($a:expr),*) => { panic!("RT-STUB Unix.pipe") } }
+// RT-STUB: Unix.read
+#[macro_export]
+macro_rules! rt_stub_unix_read { ($($a:expr),*) => { panic!("RT-STUB Unix.read") } }
+// RT-STUB: Unix.rename
+#[macro_export]
+macro_rules! rt_stub_unix_rename { ($($a:expr),*) => { panic!("RT-STUB Unix.rename") } }
+// RT-STUB: Unix.rmdir
+#[macro_export]
+macro_rules! rt_stub_unix_rmdir { ($($a:expr),*) => { panic!("RT-STUB Unix.rmdir") } }
+// RT-STUB: Unix.set_close_on_exec
+#[macro_export]
+macro_rules! rt_stub_unix_set_close_on_exec { ($($a:expr),*) => { panic!("RT-STUB Unix.set_close_on_exec") } }
+// RT-STUB: Unix.shutdown
+#[macro_export]
+macro_rules! rt_stub_unix_shutdown { ($($a:expr),*) => { panic!("RT-STUB Unix.shutdown") } }
+// RT-STUB: Unix.socket
+#[macro_export]
+macro_rules! rt_stub_unix_socket { ($($a:expr),*) => { panic!("RT-STUB Unix.socket") } }
+// RT-STUB: Unix.unlink
+#[macro_export]
+macro_rules! rt_stub_unix_unlink { ($($a:expr),*) => { panic!("RT-STUB Unix.unlink") } }
+// RT-STUB: Unix.waitpid
+#[macro_export]
+macro_rules! rt_stub_unix_waitpid { ($($a:expr),*) => { panic!("RT-STUB Unix.waitpid") } }
+// RT-STUB: Unix.write
+#[macro_export]
+macro_rules! rt_stub_unix_write { ($($a:expr),*) => { panic!("RT-STUB Unix.write") } }
+pub mod p01;
+pub use p01::*;
+pub mod p02;
+pub use p02::*;
+pub mod mux;
+pub mod p03;
+pub use p03::*;
+pub mod p04;
+pub use p04::*;
+pub mod p05;
+pub use p05::*;

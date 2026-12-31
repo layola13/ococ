@@ -1,0 +1,646 @@
+// Ported from lib/mini_service.ml (ococ 0.1.249).
+// Part p02 of crate::mini_service; split at declaration boundaries.
+// RT-TODO: unannotated OCaml parameter/return types are generics or omitted for the compile phase.
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+pub fn form_placeholder<T0>(__arg: T0) {
+match __arg { Some(field) if (field.field_type == super::FormFieldType::F_string) => { field.placeholder.unwrap_or("Type your answer") },
+        _ => { "Enter a number" } }
+}
+
+pub fn form_move<T0, T1>(state: T0, form: super::Form, dir: T1) {
+
+{ let field = super::form_current(form, state); { let total = (((super::form_rows(field)).len() as i64) + if super::form_custom(field) { 1 } else { 0 });
+            if (total == 0) { state } else { super::FormState { selected: ((((state.selected + dir))(mod_,
+                                total) + total))(mod_, total), error: "", ..state.clone() } } } }
+}
+
+pub fn form_set_field<T0>(state: T0, form: super::Form, index: i64) {
+
+{ let bounded = std::cmp::max(0, (std::cmp::min(((form.fields.len() as i64)), index))); { let field = form.fields.get(bounded as usize).cloned();
+            super::FormState { field: bounded, selected: super::form_selected(field, (match field { Some(field) => { super::list_assoc_opt(&field.key,
+                                &state.answers) }, None => { None } })), editing: super::form_textual(field),
+                error: "", ..state.clone() } } }
+}
+
+pub fn toggle_multiselect<T0, T1>(current: T0, value: T1) {
+
+{ let values = match current { Some(super::FormValue::Str_list(values)) => { values }, _ => { Vec::new() } };
+        { let remove_first = /* util/form.ts formToggleMultiselect: toSpliced(index, 1)
+     removes the first occurrence only, so a duplicated default
+     keeps its other copy */ |__arg| match __arg { [] => { Vec::new() },
+                [v, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { if (v == value) { rest } else { { let mut __v = vec![v];
+                            __v.extend(remove_first(rest)); __v } } } }; if values.contains(&value) { remove_first(values) } else { super::vec_concat(values,
+                    vec![value]) } } }
+}
+
+/* util/form.ts formSetMultiselectCustom: replace the previous
+   custom value (first occurrence only; an empty/absent previous
+   removes nothing) with [next], never duplicating it; an empty
+   [next] just removes the previous custom value. */
+pub fn set_multiselect_custom<T0, T1, T2>(current: T0, previous: T1, next: T2) {
+
+{ let values = match current { Some(super::FormValue::Str_list(values)) => { values }, _ => { Vec::new() } };
+        { fn remove_first<T0>(target: super::Target, __arg: T0) {  match __arg { [] => { Vec::new() },
+                    [v, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { if (v == target) { rest } else { { let mut __v = vec![v];
+                                __v.extend(remove_first(target, rest)); __v } } } } } /*RT-TODO: recursive local fn captures*/ { let values = match previous { Some(previous) if (previous != "") => { remove_first(previous,
+                            values) }, _ => { values } }; if ((next != "") && (!(values.contains(&next)))) { super::vec_concat(values,
+                        vec![next]) } else { values } } } }
+}
+
+pub fn form_pick<T0>(state: T0, form: super::Form) {
+
+match super::form_current(form, state) { None => { state }, Some(field) if ((field.field_type == super::FormFieldType::F_external) || super::form_textual((Some(field)))) => { state },
+        Some(field) => { { let rows = super::form_rows((Some(field))); if ((state.selected == (rows.len() as i64)) && super::form_custom((Some(field)))) { super::FormState { editing: true,
+                        error: "", ..state.clone() } } else { (match (if (state.selected < 0) { None } else { rows.get(state.selected as usize).cloned() }) { None => { state },
+                            Some(row) => { (match field.field_type { super::FormFieldType::F_multiselect => { { let value = match row.value { super::FormValue::Str(value) => { value },
+                                _ => { "" } }; super::FormState { answers: super::assoc_set(field.key,
+                                (super::FormValue::Str_list((toggle_multiselect((super::list_assoc_opt(&field.key,
+                                &state.answers)), value)))), state.answers), error: "", ..state.clone() } } },
+                                _ => { { let next = super::FormState { answers: super::assoc_set(field.key,
+                                row.value, state.answers), error: "", ..state.clone() }; form_set_field(next,
+                                form, (if super::form_single(form) { state.field } else { (state.field + 1) })) } } }) } }) } } } }
+}
+
+/* util/form.ts formValidateValue, wording and check order
+   verbatim, over the full constraint set (mini re-exports it
+   from form.shared.ts, so the mini footer validates exactly
+   like the session form). */
+pub fn form_validate_value<T0, T1>(field: T0, value: T1) {
+
+match value { None => { if field.required { Some("Answer required") } else { None } }, Some(value) => { if (field.required && (((value == super::FormValue::Str("")) || (value == super::FormValue::Str_list(Vec::new()))))) { Some((if (field.field_type == super::FormFieldType::F_multiselect) { "Select at least one option" } else { "Answer required" })) } else { (match (field.field_type,
+                        value) { (super::FormFieldType::F_string, super::FormValue::Str(text)) => { if match field.min_length { Some(min) => { (crate::auth_login::utf16_length(text) < min) },
+                                None => { false } } { Some((format!("Must be at least {} characters",
+                                (field.min_length.expect("Option.get"))))) } else { if match field.max_length { Some(max) => { (crate::auth_login::utf16_length(text) > max) },
+                                None => { false } } { Some((format!("Must be at most {} characters",
+                                (field.max_length.expect("Option.get"))))) } else { if match field.pattern { Some(pattern) => { (crate::auth_login::form_pattern_match(pattern,
+                                text) != Some(true)) }, None => { false } } { { let pattern = field.pattern.expect("Option.get");
+                                Some((match crate::auth_login::form_pattern_match(pattern, text) { None => { super::str_concat(&"Invalid pattern: ",
+                                &pattern) }, _ => { super::str_concat(&"Must match pattern: ",
+                                &pattern) } })) } } else { if ((field.format == Some("email")) && (!(crate::auth_login::valid_email(text)))) { Some("Expected an email address") } else { if ((field.format == Some("uri")) && (crate::auth_login::form_url_error(text) != None)) { crate::auth_login::form_url_error(text) } else { if ((field.format == Some("date")) && (!(crate::auth_login::valid_date(text)))) { Some("Expected a date (YYYY-MM-DD)") } else { if ((field.format == Some("date-time")) && (!(crate::auth_login::form_valid_date_time(text)))) { Some("Expected a date and time") } else { if match /* field.options is truthy even when empty, so an
+                  empty option list rejects every answer */ field.options { Some(options) if (!field.custom) => { (!(options.iter().cloned().any((|o: super::FormOption| {  (o.value == text) })))) },
+                                _ => { false } } { Some("Select an available option") } else { None } } } } } } } } },
+                        (super::FormFieldType::F_string, _) => { Some("Expected text") }, (super::FormFieldType::F_number | super::FormFieldType::F_integer,
+                            super::FormValue::Num(number)) => { if (!(number.is_finite())) { Some("Expected a number") } else { if ((field.field_type == super::FormFieldType::F_integer) && (!((number.fract() == 0.0)))) { Some("Expected an integer") } else { if match field.minimum { Some(minimum) => { (number < minimum) },
+                                None => { false } } { Some((super::str_concat(&"Must be at least ",
+                                &crate::json::js_number_text((field.minimum.expect("Option.get")))))) } else { if match field.maximum { Some(maximum) => { (number > maximum) },
+                                None => { false } } { Some((super::str_concat(&"Must be at most ",
+                                &crate::json::js_number_text((field.maximum.expect("Option.get")))))) } else { None } } } } },
+                        (super::FormFieldType::F_number | super::FormFieldType::F_integer, _) => { Some("Expected a number") },
+                        (super::FormFieldType::F_boolean, super::FormValue::Bool(_)) => { None },
+                        (super::FormFieldType::F_boolean, _) => { Some("Expected yes or no") },
+                        (super::FormFieldType::F_multiselect, super::FormValue::Str_list(values)) => { if match field.min_items { Some(min) => { ((values.len() as i64) < min) },
+                                None => { false } } { Some((format!("Select at least {}", (field.min_items.expect("Option.get"))))) } else { if match field.max_items { Some(max) => { ((values.len() as i64) > max) },
+                                None => { false } } { Some((format!("Select at most {}", (field.max_items.expect("Option.get"))))) } else { if (((!field.custom)) && (match field.options { Some(options) => { values.iter().cloned().any((|item| {  (!(options.iter().cloned().any((|o: super::FormOption| {  (o.value == item) })))) })) },
+                                None => { false } })) { Some("Select only available options") } else { None } } } },
+                        (super::FormFieldType::F_multiselect, _) => { Some("Expected selections") },
+                        _ => { None } }) } } }
+}
+
+pub fn form_validate<T0>(form: super::Form, state: T0) {
+
+match super::form_unsupported(form) { unsupported @ Some(_) => { unsupported }, None => { form.fields.iter().cloned().find_map((|field| {  if (field.field_type == super::FormFieldType::F_external) { if (super::list_assoc_opt(&field.key,
+                                &state.answers) == Some((super::FormValue::Bool(true)))) { None } else { Some((super::str_concat(&"Acknowledge ",
+                                &super::form_label(field)))) } } else { match form_validate_value(field,
+                                (super::list_assoc_opt(&field.key, &state.answers))) { Some(invalid) => { Some((super::str_concat(&super::str_concat(&super::form_label(field),
+                                &": "), &invalid))) }, None => { None } } } })) } }
+}
+
+pub fn form_answer<T0>(form: super::Form, state: T0) {
+
+if (form_validate(form, state) != None) { None } else { Some((super::form_from_entries((form.fields.iter().cloned().filter_map((|field| {  match super::list_assoc_opt(&field.key,
+                                &state.answers) { Some(value) => { Some((field.key, value)) }, None => { None } } })).collect::<Vec<_>>())))) }
+}
+
+#[derive(Clone)]
+pub struct FormReply {
+pub session_id: String,
+pub form_id: String,
+pub answer: Vec<(String, super::FormValue)>,
+}
+
+pub fn form_reply<T0>(form: super::Form, state: T0) {
+
+match form_answer(form, state) { None => { None }, Some(answer) => { Some(FormReply { session_id: form.session_id,
+                    form_id: form.id, answer }) } }
+}
+
+pub fn form_commit_input<T0>(state: T0, form: super::Form, text: String) {
+
+match super::form_current(form, state) { None => { state }, Some(field) if ((field.field_type == super::FormFieldType::F_external) || (field.field_type == super::FormFieldType::F_boolean)) => { state },
+        Some(field) => { { let input = /* cli-rs mini footers/form.rs commit: Rust str::trim, and a
+         number parse failure is NaN (validated to "Expected a
+         number"), never a cleared answer */ crate::form_present::rust_trim(text);
+                if (field.field_type == super::FormFieldType::F_multiselect) { { let values = /* form.shared.ts formCommitInput: custom text replaces
+           the previous custom entry (formSetMultiselectCustom),
+           it does not toggle it */ set_multiselect_custom((super::list_assoc_opt(&field.key,
+                                &state.answers)), (super::list_assoc_opt(&field.key, &state.custom_text)),
+                            input); (match form_validate_value(field, (Some((super::FormValue::Str_list(values))))) { Some(invalid) => { super::FormState { error: invalid,
+                                submitting: false, ..state.clone() } }, None => { super::FormState { answers: super::assoc_set(field.key,
+                                (super::FormValue::Str_list(values)), state.answers), custom_text: super::assoc_set(field.key,
+                                input, state.custom_text), editing: false, error: "", ..state.clone() } } }) } } else { { let value = if (input == "") { None } else { match field.field_type { super::FormFieldType::F_number | super::FormFieldType::F_integer => { Some((super::FormValue::Num(((crate::form_present::parse_rust_float(input)).unwrap_or(f64::NAN))))) },
+                                _ => { Some((super::FormValue::Str(input))) } } }; (match form_validate_value(field,
+                                value) { Some(invalid) => { super::FormState { error: invalid,
+                                submitting: false, ..state.clone() } }, None => { super::FormState { answers: (match value { Some(value) => { super::assoc_set(field.key,
+                                value, state.answers) }, None => { state.answers.iter().cloned().filter(|__x| ((|(k,
+                                _)| {  (k != field.key) }))(__x.clone())).collect::<Vec<_>>() } }),
+                                custom_text: super::assoc_set(field.key, input, state.custom_text),
+                                editing: false, error: "", ..state.clone() } } }) } } } } }
+}
+
+pub fn form_acknowledge<T0>(state: T0, form: super::Form) {
+
+match super::form_current(form, state) { Some(field) if ((field.field_type == super::FormFieldType::F_external) && state.external_ready.contains(&field.key)) => { { let next = super::FormState { answers: super::assoc_set(field.key,
+                        (super::FormValue::Bool(true)), state.answers), error: "", ..state.clone() };
+                form_set_field(next, form, (if super::form_single(form) { state.field } else { (state.field + 1) })) } },
+        _ => { state } }
+}
+
+/* session-data.ts pickBlockerView / blockerStatus: permission wins
+   over form, both replace the prompt footer. */
+#[derive(Clone)]
+pub enum FooterView {
+Prompt_view,
+Permission_view(super::PermissionState),
+Form_view(super::FormState),
+}
+
+/*RT-TODO: optional/default args: callers pass Option*/ pub fn pick_blocker_view<T0, T1>(permission: Option<T0>,
+    form: Option<T1>) {
+
+match (permission, form) { (Some(state), _) => { FooterView::Permission_view(state) }, (None,
+            Some(state)) => { FooterView::Form_view(state) }, (None, None) => { FooterView::Prompt_view } }
+}
+
+pub fn blocker_status<T0>(__arg: T0) {
+match __arg { FooterView::Permission_view(_) => { "awaiting permission" }, FooterView::Form_view(_) => { "awaiting form" },
+        FooterView::Prompt_view => { "" } }
+}
+
+/* ---------- model / agent / variant menus ---------- */
+/* footer.menu.tsx footerTone */
+#[derive(Clone)]
+pub enum FooterTone {
+Tone_selection,
+Tone_running,
+Tone_error,
+Tone_success,
+}
+
+#[derive(Clone)]
+pub struct MenuItem {
+pub display: String,
+pub description: Option<String>,
+pub category: String,
+pub footer: Option<String>,
+pub footer_tone: Option<FooterTone>,
+pub current: bool,
+pub keywords: String,
+pub value: String,
+}
+
+/*RT-TODO: optional/default args: callers pass Option*/ pub fn menu_item<T0, T1, T2, T3, T4, T5, T6, T7>(description: Option<T0>,
+    category: Option<T1>, footer: Option<T2>, footer_tone: Option<T3>, current: Option<T4>, keywords: Option<T5>,
+    display: T6, value: T7) {
+let category = category.unwrap_or(""); let current = current.unwrap_or(false); let keywords = keywords.unwrap_or("");
+    
+MenuItem { display, description, category, footer, footer_tone, current, keywords, value }
+}
+
+/* footer.command.tsx RunAgentSelectBody: primary/all, not hidden,
+   display is the agent id, current footer. */
+pub fn agent_menu<T0, T1>(current: T0, agents: T1) {
+
+agents.iter().cloned().filter_map((|agent: crate::agent::Info| {  if ((agent.mode == crate::agent::Subagent) || agent.hidden) { None } else { Some((menu_item(/*display=*/agent.id,
+                                /*value=*/agent.id, /*description=*/agent.description, /*footer=*/(if (current == Some(agent.id)) { Some("current") } else { None }),
+                                /*footer_tone=*/FooterTone::Tone_selection, /*current=*/((current == Some(agent.id))),
+                                /*keywords=*/(super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&agent.id,
+                                &" "), &agent.name), &" "), &agent.description.unwrap_or("")))))) } })).collect::<Vec<_>>()
+}
+
+#[derive(Clone)]
+pub struct CatalogModel {
+pub id: String,
+pub name: String,
+pub cost_input: Option<f64>,
+pub status: String,
+pub variants: Vec<String>,
+}
+
+#[derive(Clone)]
+pub struct CatalogProvider {
+pub id: String,
+pub name: String,
+pub models: Vec<CatalogModel>,
+}
+
+/* catalog.shared.ts runProviders grouping is the caller's job; the
+   menu (RunModelSelectBody) drops deprecated models, sorts the
+   opencode provider first then provider name then model display,
+   footer is current / Free (opencode zero-cost) / model id. */
+pub fn model_menu<T0, T1>(current: T0, providers: T1) {
+
+{ let entries = providers.iter().cloned().flat_map((|provider: CatalogProvider| {  provider.models.iter().cloned().filter_map((|model: CatalogModel| {  if (model.status == "deprecated") { None } else { { let is_current = match current { Some(ref_) => { ((ref_.provider_id == provider.id) && (ref_.model_id == model.id)) },
+                                None => { false } }; { let footer = if is_current { Some("current") } else { if ((model.cost_input == Some(0.0)) && (provider.id == "opencode")) { Some("Free") } else { if (model.name != model.id) { Some(model.id) } else { None } } };
+                                Some((provider, menu_item(/*display=*/model.name, /*value=*/(super::str_concat(&super::str_concat(&provider.id,
+                                &"/"), &model.id)), /*category=*/provider.name, /*footer=*/footer,
+                                /*footer_tone=*/(if is_current { Some(FooterTone::Tone_selection) } else { None }),
+                                /*current=*/is_current, /*keywords=*/(super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&provider.id,
+                                &" "), &provider.name), &" "), &model.id), &" "), &model.name), &" "),
+                                &footer.unwrap_or("")))))) } } } })).collect::<Vec<_>>() })).collect::<Vec<_>>();
+        { let mut __v = entries.clone(); __v.sort_by(|__a, __b| ((|(a, x), (b, y)| {  { let rank = |p: CatalogProvider| {  if (p.id == "opencode") { 0 } else { 1 } };
+                                match compare((rank(a)), (rank(b))) { 0 => { (match /* footer.command.tsx RunModelSelectBody sort:
+             providerName.localeCompare, then
+             display.localeCompare -- ICU order, not byte
+             order, so "apple" precedes "Zebra" at both
+             levels (the slashOptions order par473 fixed) */ crate::fuzzy::locale_compare(a.name,
+                                b.name) { 0 => { crate::fuzzy::locale_compare(x.display, y.display) },
+                                other => { other } }) }, other => { other } } } }))(__a.clone(),
+                    __b.clone()).cmp(&0)); __v }.iter().cloned().map(|__x| __x.1).collect::<Vec<_>>() }
+}
+
+pub fn model_menu_empty<T0>(loaded: T0) {
+
+if loaded { "No results found" } else { "Models loading" }
+}
+
+/* RunVariantSelectBody: Default row first, then named variants. */
+pub fn variant_menu<T0, T1>(current: T0, variants: T1) {
+
+{ let mut __v = vec![menu_item(/*display=*/"Default", /*value=*/"", /*footer=*/(if (current == None) { Some("current") } else { None }),
+                /*footer_tone=*/FooterTone::Tone_selection, /*current=*/((current == None)),
+                /*keywords=*/"default")]; __v.extend(variants.iter().cloned().map((|variant: String| {  menu_item(/*display=*/variant,
+                            /*value=*/variant, /*footer=*/(if (current == Some(variant)) { Some("current") } else { None }),
+                            /*footer_tone=*/FooterTone::Tone_selection, /*current=*/((current == Some(variant))),
+                            /*keywords=*/variant) })).collect::<Vec<_>>()); __v }
+}
+
+/* model-preference.ts normalize/cycle + variant.shared.ts resolve:
+   CLI flag wins; session then saved, dropped when not offered. */
+pub fn normalize_variant<T0>(__arg: T0) {
+match __arg { Some("default") => { None }, other => { other } }
+}
+
+pub fn cycle_variant<T0, T1>(current: T0, variants: T1) {
+
+{ let named = variants.iter().cloned().filter(|__x| ((|variant: String| {  (variant != "default") }))(__x.clone())).collect::<Vec<_>>();
+        match named { [] => { None }, [first, _ @ ..] /*RT-TODO: cons pattern rest is slice*/ => { (match normalize_variant(current) { None => { Some(first) },
+                        Some(value) => { { let next = |__arg| match __arg { [] => { None }, [last] if (last == value) => { None },
+                                [item, [following, rest @ _ @ ..] /*RT-TODO: cons pattern rest is slice*/ @ ..] /*RT-TODO: cons pattern rest is slice*/ => { if (item == value) { Some(following) } else { next(rest) } },
+                                _ => { None } }; next(named) } } }) } } }
+}
+
+pub fn resolve_variant<T0, T1, T2, T3>(input: T0, session: T1, saved: T2, variants: T3) {
+
+match input { Some(_) => { normalize_variant(input) }, None => { { let fit = |value| {  match /* variant.shared.ts fitVariant: the normalized value is
+           tested for truthiness, so an empty session/saved
+           variant never fits (unlike a CLI input, which passes
+           through normalizeModelVariant alone) */ normalize_variant(value) { Some(value) if ((value != "") && (((variants == Vec::new()) || variants.contains(&value)))) => { Some(value) },
+                        _ => { None } } }; (match fit(session) { found @ Some(_) => { found }, None => { fit(saved) } }) } } }
+}
+
+/* variant.shared.ts formatModelLabel: "model · provider · variant",
+   names fall back to ids. */
+pub fn format_model_label<T0>(providers: T0, ref_: crate::model_ref::ModelRef, variant: String) {
+
+{ let provider = providers.iter().cloned().find(|__x| ((|p: CatalogProvider| {  (p.id == ref_.provider_id) }))(__x.clone()));
+        { let provider_name = match provider { Some(p) => { p.name }, None => { ref_.provider_id } };
+            { let model_name = match provider { Some(p) => { (match p.models.iter().cloned().find(|__x| ((|m: CatalogModel| {  (m.id == ref_.model_id) }))(__x.clone())) { Some(model) => { model.name },
+                                None => { ref_.model_id } }) }, None => { ref_.model_id } }; super::str_concat(&super::str_concat(&super::str_concat(&model_name,
+                            &" · "), &provider_name), &match variant { Some(variant) if (/* variant.shared.ts: variant ? " · variant" -- empty is falsy */ variant != "") => { super::str_concat(&" · ",
+                                &variant) }, _ => { "" } }) } } }
+}
+
+/* footer.menu.tsx menu state: 8 rows, selection clamps (no wrap). */
+pub const footer_menu_rows: i64 = 8;
+
+pub const footer_compact_width: i64 = 40;
+
+#[derive(Clone)]
+pub struct MenuState {
+pub selected: i64,
+pub offset: i64,
+pub limit: i64,
+}
+
+/*RT-TODO: optional/default args: callers pass Option*/ pub fn menu_create(limit: Option<i64>) {
+let limit = limit.unwrap_or(footer_menu_rows);
+MenuState { selected: 0, offset: 0, limit: std::cmp::max(1, limit) }
+}
+
+/* ui/select-controller.ts reconcileSelection/revealSelectionOffset:
+   selection clamps into count, offset reveals it with the window
+   capped at count-limit. */
+pub fn menu_reconcile<T0>(state: T0, count: i64) {
+
+{ let selected = if (count <= 0) { 0 } else { std::cmp::max(0, (std::cmp::min(((count - 1)), state.selected))) };
+        { let max_offset = std::cmp::max(0, ((count - state.limit))); { let offset = if (selected < state.offset) { std::cmp::min(max_offset,
+                        selected) } else { if (selected >= (state.offset + state.limit)) { std::cmp::min(max_offset,
+                            (((selected - state.limit) + 1))) } else { std::cmp::max(0, (std::cmp::min(max_offset,
+                                state.offset))) } }; MenuState { selected, offset, ..state.clone() } } } }
+}
+
+/* moveSelection clamp + moveSelectionOffset: a margin of up to two
+   rows is kept between the selection and the window edge. */
+pub fn menu_move<T0, T1>(state: T0, count: i64, dir: T1) {
+
+if (count <= 0) { menu_reconcile(state, 0) } else { { let selected = std::cmp::max(0, (std::cmp::min(((count - 1)),
+                        ((state.selected + if (dir < 0) { (-1) } else { 1 }))))); { let max_offset = std::cmp::max(0,
+                    ((count - state.limit))); { let margin = std::cmp::max(0, (std::cmp::min(2, ((((state.limit - 1)) / 2)))));
+                    { let offset = if ((dir < 0) && (selected < (state.offset + margin))) { std::cmp::max(0,
+                                (std::cmp::min(max_offset, ((selected - margin))))) } else { if ((dir > 0) && (selected > (((state.offset + state.limit) - margin) - 1))) { std::cmp::min(max_offset,
+                                ((((selected - state.limit) + margin) + 1))) } else { std::cmp::max(0,
+                                (std::cmp::min(max_offset, state.offset))) } }; MenuState { selected,
+                            offset, ..state.clone() } } } } } }
+}
+
+/* createFooterMenuState.reveal (panel page/home/end/isCurrent) */
+pub fn menu_reveal<T0>(state: T0, count: i64, index: i64) {
+
+menu_reconcile(MenuState { selected: index, ..state.clone() }, count)
+}
+
+pub fn menu_rows<T0>(state: T0, count: i64) {
+
+std::cmp::max(1, (std::cmp::min(state.limit, count)))
+}
+
+pub fn menu_visible<T0, T1>(state: T0, items: T1) {
+
+items.iter().cloned().enumerate().filter(|(__i, __x)| ((|i: i64, _| {  ((i >= state.offset) && (i < (state.offset + state.limit))) }))(*__i as i64,
+            __x.clone())).map(|(_, __x)| __x).collect::<Vec<_>>()
+}
+
+/* ---------- @file completion (footer.prompt.tsx) ---------- */
+/* prompt/display.ts mentionTriggerIndex: last @ before the cursor,
+   preceded by start/whitespace, query contains no whitespace.
+   The \s set is the JS one (NBSP/U+3000/U+FEFF count, NEL does
+   not), as in Tui_input.mention_trigger. */
+pub fn mention_query<T0>(text: String, cursor: T0) {
+
+{ let before = text[(0 as usize)..((0 + (std::cmp::min(cursor, ((text.len() as i64))))) as usize)].to_string();
+        { fn last_at(i: i64) {  if (i < 0) { None } else { if (before.as_bytes()[i as usize] == b'@') { Some(i) } else { last_at(((i - 1))) } } } /*RT-TODO: recursive local fn captures*/ match last_at((((before.len() as i64) - 1))) { None => { None },
+                Some(index) => { { let query = before[(index as usize)..((index + (((before.len() as i64) - index))) as usize)].to_string();
+                        if (crate::tui_input::before_is_whitespace(before, index) && (!(crate::tui_input::has_whitespace(query)))) { Some((index,
+                                query[(1 as usize)..((1 + (((query.len() as i64) - 1))) as usize)].to_string())) } else { None } } } } } }
+}
+
+#[derive(Clone)]
+pub enum MentionKind {
+Mention_agent,
+Mention_file,
+Mention_reference,
+}
+
+#[derive(Clone)]
+pub struct MentionCandidate {
+pub kind: MentionKind,
+pub display: String,
+pub value: String,
+pub description: Option<String>,
+pub directory: bool,
+pub mime: Option<String>,
+/* reference root path (file part url); files resolve [value]
+     against the session directory at select time */
+pub path: Option<String>,
+}
+
+/* Agents: not hidden, mode is not primary (subagents are mentionable);
+   display "@name", value is the agent id. */
+pub fn agent_mentions<T0>(agents: T0) {
+
+agents.iter().cloned().filter_map((|agent: crate::agent::Info| {  if (agent.hidden || (agent.mode == crate::agent::Primary)) { None } else { Some(MentionCandidate { kind: MentionKind::Mention_agent,
+                            display: super::str_concat(&"@", &agent.name), value: agent.id, description: /* footer.prompt.tsx agents carry no description */ None,
+                            directory: false, mime: None, path: None }) } })).collect::<Vec<_>>()
+}
+
+/* Files come from findFiles(query) server-side; a trailing slash is
+   a directory (mime application/x-directory, else text/plain). */
+pub fn file_mentions<T0>(files: T0) {
+
+files.iter().cloned().map((|path: String| {  { let directory = (((path.len() as i64) > 0) && (path.as_bytes()[((path.len() as i64) - 1) as usize] == b'/'));
+                    MentionCandidate { kind: MentionKind::Mention_file, display: super::str_concat(&"@",
+                            &path), value: path, description: None, directory, mime: Some((if directory { "application/x-directory" } else { "text/plain" })),
+                        path: None } } })).collect::<Vec<_>>()
+}
+
+#[derive(Clone)]
+pub struct Reference {
+pub name: String,
+pub description: Option<String>,
+pub source: String,
+pub path: String,
+}
+
+pub fn reference_mentions<T0>(references: T0) {
+
+references.iter().cloned().map((|reference: Reference| {  MentionCandidate { kind: MentionKind::Mention_reference,
+                    display: super::str_concat(&"@", &reference.name), value: reference.name, description: Some((reference.description.unwrap_or(reference.source))),
+                    directory: /* footer.prompt.tsx references: directory flag is unset
+           (tab selects, never expands) */ false, mime: Some("application/x-directory"),
+                    path: Some(reference.path) } })).collect::<Vec<_>>()
+}
+
+/* mentionOptions order is agents, files, references. With a query,
+   agents/references are fuzzy-filtered on the query with its
+   #line-range stripped (footer.prompt.tsx options memo:
+   stripFileLineRange(query) feeds both fuzzysort.go calls), while
+   files are already the findFiles result for that query and stay
+   unfiltered. */
+pub fn fuzzy_match(query: String, text: String) {
+
+(crate::fuzzy::single_score(query, text)).is_some()
+}
+
+/* mini/footer.prompt.tsx: agents and references each fuzzysort.go
+   over value/display/description, files stay in findFiles order. */
+pub fn fuzzy_rank<T0>(query: String, items: T0) {
+
+{ let arr = items; crate::fuzzy::go(/*keys=*/(|item| {  vec![Some(item.value), Some(item.display),
+                        item.description] }), /*score_fn=*/(|_scores, combined, _index| {  combined }),
+            query, items).iter().cloned().map((|i: i64| {  arr[i as usize] })).collect::<Vec<_>>() }
+}
+
+pub fn mention_candidates<T0, T1, T2>(query: String, agents: T0, files: T1, references: T2) {
+
+{ let agent_items = agent_mentions(agents); { let file_items = file_mentions(files);
+            { let reference_items = reference_mentions(references); if (query == "") { super::vec_concat(super::vec_concat(agent_items,
+                            file_items), reference_items) } else { { let search = crate::tui_util::strip_file_line_range(query);
+                        super::vec_concat(super::vec_concat(fuzzy_rank(search, agent_items),
+                                file_items), fuzzy_rank(search, reference_items)) } } } } }
+}
+
+/* Selecting a candidate replaces the @query span with @value. */
+pub fn apply_mention<T0, T1>(text: String, cursor: T0, candidate: T1) {
+
+match mention_query(text, cursor) { None => { (text, cursor) }, Some((index, _)) => { { let inserted = super::str_concat(&"@",
+                    &candidate.value); { let after = text[(cursor as usize)..((cursor + (((text.len() as i64) - cursor))) as usize)].to_string();
+                    (super::str_concat(&super::str_concat(&text[(0 as usize)..((0 + index) as usize)].to_string(),
+                                &inserted), &after), (index + (inserted.len() as i64))) } } } }
+}
+
+/* ---------- slash completion (footer.prompt.tsx slashOptions) ---------- */
+#[derive(Clone)]
+pub struct SlashCommand {
+pub name: String,
+pub description: Option<String>,
+pub source: Option<String>,
+}
+
+#[derive(Clone)]
+pub enum CompletionOption {
+Mention_option(MentionCandidate),
+Slash_option { name: String, display: String, description: Option<String>, action: Option<String /*RT-TODO: polymorphic variant type*/> },
+    
+}
+
+pub fn completion_display<T0>(__arg: T0) {
+match __arg { Mention_option(candidate) => { candidate.display }, Slash_option({ display, .. }) => { display } }
+}
+
+pub fn completion_description<T0>(__arg: T0) {
+match __arg { Mention_option(candidate) => { candidate.description }, Slash_option({ description,
+                .. }) => { description } }
+}
+
+/* prompt/display.ts slashTriggerIndex: scan slashes from the end;
+   the first whose preceding char is start/whitespace decides, and
+   a query holding whitespace or another slash hides the menu.
+   Byte offsets (the caller converts the codepoint cursor). */
+pub fn slash_query<T0>(text: String, cursor: T0) {
+
+{ let before = text[(0 as usize)..((0 + (std::cmp::min(cursor, ((text.len() as i64))))) as usize)].to_string();
+        { fn find(index: i64) {  if (index < 0) { None } else { if (before.as_bytes()[index as usize] != b'/') { find(((index - 1))) } else { if (!(crate::tui_input::before_is_whitespace(before,
+                                index))) { find(((index - 1))) } else { { let query = before[(index as usize)..((index + (((before.len() as i64) - index))) as usize)].to_string();
+                                if (crate::tui_input::has_whitespace(query) || (query[(1 as usize)..((1 + (((query.len() as i64) - 1))) as usize)].to_string()).contains(b'/' as char)) { None } else { Some((index,
+                                query[(1 as usize)..((1 + (((query.len() as i64) - 1))) as usize)].to_string())) } } } } } } /*RT-TODO: recursive local fn captures*/ find((((before.len() as i64) - 1))) } }
+}
+
+/* slashOptions: server commands (minus the builtins they would
+   shadow, mcp source suffixed in the display) plus the builtins,
+   sorted by display with localeCompare (footer.prompt.tsx
+   .sort((a, b) => a.display.localeCompare(b.display)): case and
+   punctuation order by ICU, not byte order, so "/apple" precedes
+   "/Zebra" and "/a-b" precedes "/ab"). [None] commands = catalog
+   not loaded yet: builtins only, and a typed slash submit waits
+   with "loading commands". */
+pub fn slash_options<T0>(commands: T0) {
+
+{ let builtin = |name: String, description, action| {  Slash_option(CompletionOption { name,
+                    display: super::str_concat(&"/", &name), description: Some(description), action }) };
+        { let builtins = super::vec_concat(vec![builtin("editor", "compose in your external editor",
+                        (Some("Editor" /*RT-TODO: polymorphic variant*/))), builtin("settings", "configure Mini transcript output",
+                        (Some("Settings" /*RT-TODO: polymorphic variant*/))), builtin("new", "start a new session",
+                        None), builtin("compact", "compact older session context to free space",
+                        None)], vec!["exit", "quit", "q"].iter().cloned().map((|name: String| {  builtin(name,
+                                "close OpenCode", None) })).collect::<Vec<_>>()); { let hidden = builtins.iter().cloned().map((|__arg| match __arg { Slash_option({ name,
+                                .. }) => { name }, Mention_option(_) => { "" } })).collect::<Vec<_>>();
+                { let server = commands.unwrap_or(Vec::new()).iter().cloned().filter(|__x| ((|command| {  (!(hidden.contains(&command.name))) }))(__x.clone())).collect::<Vec<_>>().iter().cloned().map((|command| {  Slash_option(CompletionOption { name: command.name,
+                                display: super::str_concat(&super::str_concat(&"/", &command.name),
+                                &if (command.source == Some("mcp")) { ":mcp" } else { "" }), description: command.description,
+                                action: None }) })).collect::<Vec<_>>(); { let mut __v = (super::vec_concat(server,
+                                builtins)).clone(); __v.sort_by(|__a, __b| ((|a, b| {  crate::fuzzy::locale_compare((completion_display(a)),
+                                (completion_display(b))) }))(__a.clone(), __b.clone()).cmp(&0));
+                        __v } } } } }
+}
+
+/* options memo, slash mode: fuzzysort over name (trimEnd) /
+   display / description with the #line-range stripped from the
+   query; no limit, threshold 0. */
+pub fn slash_candidates<T0>(query: String, commands: T0) {
+
+{ let all = slash_options(commands); if (query == "") { all } else { { let search = crate::tui_util::strip_file_line_range(query);
+                { let arr = all; crate::fuzzy::go(/*keys=*/(|option| {  vec![Some((match option { Slash_option({ name,
+                                .. }) => { crate::tui_input::trim_end(name) }, Mention_option(candidate) => { candidate.value } })),
+                                Some((completion_display(option))), completion_description(option)] }),
+                        /*score_fn=*/(|_scores, combined, _index| {  combined }), search, all).iter().cloned().map((|i: i64| {  arr[i as usize] })).collect::<Vec<_>>() } } } }
+}
+
+/* files memo: a file display is the shortest @path suffix that
+   fits the menu width.  For a directory, parts.slice(0, -1) only
+   limits how many suffixes there are; each suffix still joins the
+   full parts from its index, trailing empty segment included, so
+   a directory display keeps its trailing slash ("@src/",
+   "@components/") and that slash counts toward the width. */
+pub fn file_display<T0>(width: i64, candidate: T0) {
+
+{ let parts = candidate.value.split(b'/' as char).map(|__s| __s.to_string()).collect::<Vec<_>>();
+        { let count = if candidate.directory { ((parts.len() as i64) - 1) } else { (parts.len() as i64) };
+            { fn drop<T0>(n: i64, __arg: T0) {  match __arg { [] => { Vec::new() }, [_, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ if (n > 0) => { drop(((n - 1)),
+                                rest) }, all => { all } } } /*RT-TODO: recursive local fn captures*/ { let paths = (0..(std::cmp::max(0,
+                                count))).map(|__i| ((|index: i64| {  super::str_concat(&"@", &(drop(index,
+                                parts)).join(&"/")) }))(__i)).collect::<Vec<_>>(); match paths.iter().cloned().find(|__x| ((|path: String| {  (crate::tui_util::string_width(path) <= width) }))(__x.clone())) { Some(path) => { path },
+                        None => { (match { let mut __v = paths.clone(); __v.reverse(); __v } { [last,
+                                _ @ ..] /*RT-TODO: cons pattern rest is slice*/ => { last }, [] => { candidate.display } }) } } } } } }
+}
+
+pub fn mention_options<T0, T1, T2>(width: i64, query: String, agents: T0, files: T1, references: T2) {
+
+{ let candidates = mention_candidates(/*query=*/query, /*agents=*/agents, /*files=*/files,
+            /*references=*/references); candidates.iter().cloned().map((|candidate| {  { let candidate = match candidate.kind { MentionKind::Mention_file => { CompletionOption { display: file_display(/*width=*/width,
+                                candidate), ..candidate.clone() } }, _ => { candidate } }; Mention_option(candidate) } })).collect::<Vec<_>>() }
+}
+
+/* footer.prompt.tsx footerPromptLayout: padding rows when the
+   terminal is tall enough, the menu takes what the textarea
+   leaves (at least one row while options show). Returns
+   (padding, textarea_rows, menu_rows). */
+pub fn footer_prompt_layout<T0, T1, T2>(height: i64, lines: T0, options: T1, status_rows: T2) {
+
+{ let padding = if (height >= ((crate::mini::textarea_max_rows + footer_menu_rows) + 4)) { 1 } else { 0 };
+        { let available = std::cmp::max(1, ((((height - 1) - status_rows) - ((padding * 2))))); { let textarea = std::cmp::max(1,
+                    (std::cmp::min(crate::mini::textarea_max_rows, ((available - if (options > 0) { 1 } else { 0 })))));
+                { let rows = std::cmp::min(textarea, (std::cmp::max(1, lines))); { let menu = if (options > 0) { std::cmp::max(1,
+                                (std::cmp::min(footer_menu_rows, (std::cmp::min(options,
+                                ((available - rows))))))) } else { 0 }; (padding, textarea, menu) } } } } }
+}
+
+/* ---------- command palette panels (footer.command.tsx) ---------- */
+pub const panel_list_rows: i64 = 10;
+
+pub const panel_frame_rows: i64 = 6;
+
+pub const subagent_list_rows: i64 = 12;
+
+/* footerPanelLayout: compact below limit+frame available rows */
+/*RT-TODO: optional/default args: callers pass Option*/ pub fn panel_layout(height: i64, limit: Option<i64>) {
+let limit = limit.unwrap_or(panel_list_rows);
+{ let available = std::cmp::max(3, ((height - 1))); { let compact = (available < (limit + panel_frame_rows));
+            { let frame = if compact { 2 } else { panel_frame_rows }; (compact, frame, std::cmp::max(1,
+                        (std::cmp::min(limit, ((available - frame)))))) } } }
+}
+
+#[derive(Clone)]
+pub struct PanelEntry {
+pub item: MenuItem,
+pub action: String,
+}
+
+/*RT-TODO: optional/default args: callers pass Option*/ pub fn panel_entry<T0, T1, T2, T3, T4, T5, T6, T7, T8>(description: Option<T0>,
+    category: Option<T1>, footer: Option<T2>, footer_tone: Option<T3>, current: Option<T4>, keywords: Option<T5>,
+    display: T6, value: T7, action: T8) {
+
+PanelEntry { item: menu_item(/*description=*/description, /*category=*/category,
+            /*footer=*/footer, /*footer_tone=*/footer_tone, /*current=*/current, /*keywords=*/keywords,
+            /*display=*/display, /*value=*/value), action }
+}
+
+/* RunModelSelectBody items override: while searching, or in a
+   compact panel (footerPanelLayout) whose filtered items span
+   more than one provider, every row's footer becomes the
+   provider name with no footer tone -- the grouped provider
+   headers are suppressed there, so the row itself must say
+   whose model it is. The query test is JS trim (query.trim()),
+   so a lone U+FEFF is no search. Provider identity is the
+   value's providerID prefix (model_menu encodes
+   "provider/model"); the category carries the display name
+   the footer shows. */
+pub fn model_panel_footer_entries<T0, T1>(query: String, compact: T0, entries: T1) {
+
+{ let provider_id = |entry: PanelEntry| {  match entry.item.value.find(b'/' as char).map(|__i| __i as i64) { Some(index) => { entry.item.value[(0 as usize)..((0 + index) as usize)].to_string() },
+                None => { entry.item.value } } }; { let distinct = entries.iter().cloned().fold(Vec::new(),
+                |__acc, __x| ((|acc, entry| {  { let id = provider_id(entry); if acc.contains(&id) { acc } else { { let mut __v = vec![id];
+                                __v.extend(acc); __v } } } }))(__acc, __x)); if ((crate::tui_util::trim_js(query) != "") || ((compact && ((distinct.len() as i64) > 1)))) { entries.iter().cloned().map((|entry: PanelEntry| {  PanelEntry { item: MenuItem { footer: Some(entry.item.category),
+                                footer_tone: None, ..entry.item.clone() }, ..entry.clone() } })).collect::<Vec<_>>() } else { entries } } }
+}

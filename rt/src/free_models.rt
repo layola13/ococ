@@ -1,0 +1,659 @@
+// Ported from lib/free_models.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+/* opencode free-model path, mirroring opencode:
+
+   - provider definition and signed-out behaviour:
+     packages/core/src/plugin/provider/opencode.ts (plugin id
+     opencode.provider.opencode; integration "opencode" named
+     OpenCode; OAuth device method labelled "OpenCode account" and
+     key method labelled "API key (service account)"; without a key
+     and without OPENCODE_DISABLE_FREE_MODELS the provider activation
+     becomes "enabled" with settings.apiKey = "public", and paid
+     opencode models are disabled)
+   - free recognition: packages/tui/src/component/model-options.tsx
+     isFreeModel (cost non-empty and every input price is 0); the
+     core transforms use the complementary paid test (some input
+     price > 0), so a model with no cost rows counts as free there
+   - disable switch and preferred free order:
+     packages/core/src/model.ts (OPENCODE_DISABLE_FREE_MODELS removes
+     free models of opencode and opencode-go; PREFERRED_FREE keeps
+     big-pickle, deepseek-v4.1-flash-free and
+     muse-spark-1.3-contributor-free ahead of newer free launches
+     when only free opencode models are available)
+   - catalog source/fetch/cache: packages/core/src/models-dev.ts
+     (default source https://models.opencode.ai, catalogPath, 5
+     minute TTL, ETag revalidation only when a digest backs the
+     cache, 304/identical body only refreshes metadata, empty
+     catalog ignored, populate precedence file > pending > cache >
+     bundled snapshot > fetch)
+   - provider identity in the catalog snapshot:
+     packages/core/src/models-dev/snapshot.txt entry "opencode"
+     (name OpenCode, env OPENCODE_API_KEY, doc
+     https://opencode.ai/v2/docs/console/models/)
+
+   No network access here: fetch is modelled as request/response
+   values for the caller (or a mock) to transport.  */
+pub const provider_id: &str = "opencode";
+
+pub const go_provider_id: &str = "opencode-go";
+
+pub const provider_name: &str = "OpenCode";
+
+pub const provider_doc: &str = "https://opencode.ai/v2/docs/console/models/";
+
+pub fn environment() {
+    vec!["OPENCODE_API_KEY"]
+}
+
+pub const plugin_id: &str = "opencode.provider.opencode";
+
+pub const models_dev_plugin_id: &str = "opencode.models.dev";
+
+pub const public_api_key: &str = "public";
+
+pub const disable_env_name: &str = "OPENCODE_DISABLE_FREE_MODELS";
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AuthMethod {
+    pub id: Option<String>,
+    pub type_: String,
+    pub label: String,
+}
+
+pub fn auth_methods() {
+    vec![AuthMethod { id: Some("device"), type_: "oauth", label: "OpenCode account" }, AuthMethod { id: None, type_: "key", label: "API key (service account)" }]
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProviderDefinition {
+    pub id: String,
+    pub name: String,
+    pub doc: String,
+    pub environment: Vec<String>,
+    pub plugin_id: String,
+    pub auth_methods: Vec<AuthMethod>,
+}
+
+pub fn provider_definition() {
+    ProviderDefinition { id: provider_id, name: provider_name, doc: provider_doc, environment, plugin_id, auth_methods }
+}
+
+pub fn preferred_free() {
+    crate::models_catalog::preferred_free
+}
+
+/* ["1", "true"].includes(env?.toLowerCase() ?? "") in both
+   plugin/provider/opencode.ts and model.ts.  */
+pub fn disable_free_of_value(__arg: _) {
+    match __arg {
+        Some(value) => {
+            let value = value.to_ascii_lowercase();
+            ((value == "1") || (value == "true"))
+        },
+        None => false,
+    }
+}
+
+pub fn disable_free(getenv: _) {
+    (disable_free_of_value)((getenv)(disable_env_name))
+}
+
+/* TUI isFreeModel: a cost list must exist and every input is 0.
+   Output/cache prices do not matter.  */
+pub fn is_free_model(model: crate::models_catalog::ModelInfo) {
+    ((model.cost != Vec::new()) && model.cost.iter().cloned().all(|cost| (cost.input == 0.0)))
+}
+
+// Core paid test: model.cost.some((cost) => cost.input > 0).
+pub fn has_paid_input(model: crate::models_catalog::ModelInfo) {
+    model.cost.iter().cloned().any(|cost| (cost.input > 0.0))
+}
+
+pub fn is_opencode_model(model: crate::models_catalog::ModelInfo) {
+    (model.provider_id == provider_id)
+}
+
+pub fn opencode_snapshot(catalog: _) {
+    catalog.iter().cloned().find(|x| (|snapshot| (snapshot.provider.id == provider_id))(x.clone()))
+}
+
+pub fn settings_api_key(snapshot: crate::models_catalog::Snapshot) {
+    match snapshot.provider.settings {
+        Some(settings) => match crate::json::find("apiKey", settings) {
+            Some(crate::json::Json::String(key)) => Some(key),
+            _ => None,
+        },
+        None => None,
+    }
+}
+
+pub fn env_key(getenv: _) {
+    match (getenv)("OPENCODE_API_KEY") {
+        Some(key) if (key != "") => Some(key),
+        _ => None,
+    }
+}
+
+/* Provider transform hasKey: env key, an active connection, or any
+   settings.apiKey (including the "public" placeholder it installs).  */
+pub fn provider_has_key(getenv: _, connected: _, snapshot: _) {
+    ((((env_key)(getenv) != None) || connected) || match (settings_api_key)(snapshot) {
+        Some(key) => (key != ""),
+        None => false,
+    })
+}
+
+/* Model transform hasKey: same, except the "public" placeholder does
+   not count, so paid models stay disabled while signed out.  */
+pub fn model_has_key(getenv: _, connected: _, snapshot: _) {
+    ((((env_key)(getenv) != None) || connected) || match (settings_api_key)(snapshot) {
+        Some(key) => ((key != "") && (key != public_api_key)),
+        None => false,
+    })
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Access {
+    Has_key,
+    Signed_out_free,
+    Free_disabled,
+}
+
+pub fn access(getenv: _, connected: _, catalog: _) {
+    match (opencode_snapshot)(catalog) {
+        None => if (disable_free)(getenv) {
+            Free_disabled
+        } else {
+            Signed_out_free
+        },
+        Some(snapshot) => if (model_has_key)(getenv, connected, snapshot) {
+            Has_key
+        } else {
+            if (disable_free)(getenv) {
+                Free_disabled
+            } else {
+                Signed_out_free
+            }
+        },
+    }
+}
+
+pub fn with_public_api_key(settings: _) {
+    match settings {
+        Some(crate::json::Json::Object(fields)) => if fields.iter().any(|(k, _)| *k == "apiKey") {
+            Some(crate::json::Json::Object(fields.iter().cloned().map(|__p0| {
+                let (key, value) = __p0;
+                if (key == "apiKey") {
+                    (key, crate::json::Json::String(public_api_key))
+                } else {
+                    (key, value)
+                }
+            }).collect::<Vec<_>>()))
+        } else {
+            Some(crate::json::Json::Object({ let mut v = fields.clone(); v.extend(vec![("apiKey", crate::json::Json::String(public_api_key))]); v }))
+        },
+        _ => Some(crate::json::Json::Object(vec![("apiKey", crate::json::Json::String(public_api_key))])),
+    }
+}
+
+pub fn map_opencode_snapshot(catalog: _, update: _) {
+    catalog.iter().cloned().map(|snapshot| if (snapshot.provider.id == provider_id) {
+        (update)(snapshot)
+    } else {
+        snapshot
+    }).collect::<Vec<_>>()
+}
+
+/* Provider transform: signed out and free models not disabled, the
+   opencode provider is enabled with the public placeholder key, so
+   no credential or env key is needed for the free models.  */
+pub fn apply_provider(getenv: _, connected: _, catalog: _) {
+    match (opencode_snapshot)(catalog) {
+        None => catalog,
+        Some(snapshot) => if ((provider_has_key)(getenv, connected, snapshot) || (disable_free)(getenv)) {
+            catalog
+        } else {
+            (map_opencode_snapshot)(catalog, |snapshot| { provider: { activation: crate::models_catalog::Enabled, settings: (with_public_api_key)(snapshot.provider.settings), ..snapshot.provider.clone() }, ..snapshot.clone() })
+        },
+    }
+}
+
+/* Model transform: without a real key, paid opencode models are
+   disabled; free models (including no-cost-row models) stay.  */
+pub fn apply_models(getenv: _, connected: _, catalog: _) {
+    match (opencode_snapshot)(catalog) {
+        None => catalog,
+        Some(snapshot) => if (model_has_key)(getenv, connected, snapshot) {
+            catalog
+        } else {
+            (map_opencode_snapshot)(catalog, |snapshot| { models: snapshot.models.iter().cloned().map(|model| if (has_paid_input)(model) {
+                { enabled: false, ..model.clone() }
+            } else {
+                model
+            }).collect::<Vec<_>>(), ..snapshot.clone() })
+        },
+    }
+}
+
+/* Model service with OPENCODE_DISABLE_FREE_MODELS: free models of
+   opencode and opencode-go are removed outright.  */
+pub fn apply_disable_free(getenv: _, catalog: _) {
+    if (!(disable_free)(getenv)) {
+        catalog
+    } else {
+        catalog.iter().cloned().map(|snapshot| if ((snapshot.provider.id == provider_id) || (snapshot.provider.id == go_provider_id)) {
+            { models: snapshot.models.iter().cloned().filter(|x| (|model| (has_paid_input)(model))(x.clone())).collect::<Vec<_>>(), ..snapshot.clone() }
+        } else {
+            snapshot
+        }).collect::<Vec<_>>()
+    }
+}
+
+/* The signed-out path end to end, in registration order: provider
+   transform, model transform, then the disable-free removal.  */
+pub fn prepare(getenv: _, connected: _, catalog: _) {
+    (apply_disable_free)(getenv, (apply_models)(getenv, connected, (apply_provider)(getenv, connected, catalog)))
+}
+
+pub fn connected_ids(connected: _, extra: _) {
+    if (connected && (!extra.contains(&provider_id))) {
+        { let mut v = vec![provider_id]; v.extend(extra); v }
+    } else {
+        extra
+    }
+}
+
+/* Catalog restricted to providers usable with the given credentials,
+   after the free-model transforms. Signed out this is exactly the
+   enabled opencode provider carrying the public placeholder key.  */
+pub fn available_catalog(getenv: _, connected: _, extra: _, catalog: _) {
+    crate::models_catalog::available_catalog(getenv, (connected_ids)(connected, extra), (prepare)(getenv, connected, catalog))
+}
+
+/* Free opencode chat models a signed-out client can pick, in server
+   order (preferred free first when only free models are available,
+   otherwise newest release first). Deprecated models are already
+   dropped by Models_catalog.prepare upstream; filter again so a raw
+   catalog behaves the same.  */
+pub fn available_free_models(getenv: _, connected: _, extra: _, catalog: _) {
+    crate::models_catalog::available_models((available_catalog)(getenv, connected, extra, catalog)).iter().cloned().filter(|x| (|model| (((is_opencode_model)(model) && (is_free_model)(model)) && (model.status != "deprecated")))(x.clone())).collect::<Vec<_>>()
+}
+
+/* Default selection over the usable catalog: configured default,
+   then most recent session model, then first available text model.
+   Signed out, paid selections are disabled and the preferred free
+   model wins.  */
+pub fn default_model(getenv: _, connected: _, extra: _, configured: _, recent: _, catalog: _) {
+    crate::models_catalog::default_model((available_catalog)(getenv, connected, extra, catalog), configured, recent)
+}
+
+// --- catalog fetch / cache shape (mock transport) ---
+pub fn default_source() {
+    crate::models_catalog::default_source
+}
+
+pub fn catalog_path() {
+    crate::models_catalog::catalog_path
+}
+
+pub fn cache_ttl_ms() {
+    crate::models_catalog::cache_ttl_ms
+}
+
+pub fn cache_key() {
+    crate::models_catalog::cache_key
+}
+
+pub fn cache_meta_key() {
+    crate::models_catalog::cache_meta_key
+}
+
+pub fn catalog_url(_unit: (), source: _) {
+    let source = source.unwrap_or(default_source);
+    format!("{}{}", source, catalog_path)
+}
+
+/* A custom mirror may only serve the v1 catalog; the original falls
+   back to /api.json on a 404 from a non-default source.  */
+pub fn fallback_url(_unit: (), source: _) {
+    let source = source.unwrap_or(default_source);
+    if (source == default_source) {
+        None
+    } else {
+        Some(format!("{}{}", source, "/api.json"))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FetchRequest {
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+}
+
+pub fn fetch_request(user_agent: _, _unit: (), source: _, etag: _) {
+    let source = source.unwrap_or(default_source);
+    FetchRequest { url: (catalog_url)(source, ()), headers: { let mut v = vec![("User-Agent", user_agent)].clone(); v.extend(match etag {
+        Some(etag) => vec![("If-None-Match", etag)],
+        None => Vec::new(),
+    }); v } }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FetchResponse {
+    pub status: i64,
+    pub etag: Option<String>,
+    pub body: String,
+}
+
+/* SHA-256 of the response body, as Hash.sha256 in models-dev.ts
+   bodyDigest. Implemented here so the digest in cache metadata is
+   byte-identical to the original.  */
+pub fn body_digest(text: _) {
+    {
+        /* Native-int SHA-256 straight over the string: the body is the
+     whole models.dev catalog (~7 MB). The previous Int32 version
+     copied it into a padded Bytes (+7 MB transient at the refresh
+     peak) and boxed every Int32 intermediate (hundreds of MB of
+     minor allocation per digest, ~1 s CPU on small ARM hosts).  */
+        let k = vec![0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+        {
+            let h = vec![0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+            {
+                let m = 0xffffffff;
+                {
+                    fn rotr(x: _, n: _) {
+                        (((x >> n) | (x << (32 - n))) & m)
+                    }
+                    {
+                        let mut w = vec![0; (64) as usize];
+                        {
+                            fn compress(b: crate::bytes::Bytes, off: _) {
+                                {
+                                    for i in 0..=15 {
+                                        {
+                                            let o = (off + (i * 4));
+                                            { w[(i) as usize] = (((((b[(o) as usize] as i64) << 24) | ((b[((o + 1)) as usize] as i64) << 16)) | ((b[((o + 2)) as usize] as i64) << 8)) | (b[((o + 3)) as usize] as i64)); }
+                                        };
+                                    };
+                                    {
+                                        for i in 16..=63 {
+                                            {
+                                                let x = w[((i - 15)) as usize];
+                                                let y = w[((i - 2)) as usize];
+                                                {
+                                                    let s0 = (((rotr)(x, 7) ^ (rotr)(x, 18)) ^ (x >> 3));
+                                                    {
+                                                        let s1 = (((rotr)(y, 17) ^ (rotr)(y, 19)) ^ (y >> 10));
+                                                        { w[(i) as usize] = ((((w[((i - 16)) as usize] + s0) + w[((i - 7)) as usize]) + s1) & m); }
+                                                    }
+                                                }
+                                            };
+                                        };
+                                        {
+                                            let mut a = Box::new(h[(0) as usize]);
+                                            let mut b' = Box::new(h[(1) as usize]);
+                                            let mut c = Box::new(h[(2) as usize]);
+                                            let mut d = Box::new(h[(3) as usize]);
+                                            {
+                                                let mut e = Box::new(h[(4) as usize]);
+                                                let mut f = Box::new(h[(5) as usize]);
+                                                let mut g = Box::new(h[(6) as usize]);
+                                                let mut hh = Box::new(h[(7) as usize]);
+                                                {
+                                                    for i in 0..=63 {
+                                                        {
+                                                            let ev = (*e);
+                                                            let av = (*a);
+                                                            {
+                                                                let s1 = (((rotr)(ev, 6) ^ (rotr)(ev, 11)) ^ (rotr)(ev, 25));
+                                                                {
+                                                                    let ch = ((ev & (*f)) ^ (((lnot)(ev) & m) & (*g)));
+                                                                    {
+                                                                        let temp1 = ((((((*hh) + s1) + ch) + k[(i) as usize]) + w[(i) as usize]) & m);
+                                                                        {
+                                                                            let s0 = (((rotr)(av, 2) ^ (rotr)(av, 13)) ^ (rotr)(av, 22));
+                                                                            {
+                                                                                let maj = (((av & (*b')) ^ (av & (*c))) ^ ((*b') & (*c)));
+                                                                                {
+                                                                                    { *hh = (*g); };
+                                                                                    {
+                                                                                        { *g = (*f); };
+                                                                                        {
+                                                                                            { *f = ev; };
+                                                                                            {
+                                                                                                { *e = (((*d) + temp1) & m); };
+                                                                                                {
+                                                                                                    { *d = (*c); };
+                                                                                                    {
+                                                                                                        { *c = (*b'); };
+                                                                                                        {
+                                                                                                            { *b' = av; };
+                                                                                                            { *a = (((temp1 + s0) + maj) & m); }
+                                                                                                        }
+                                                                                                    }
+                                                                                                }
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        };
+                                                    };
+                                                    {
+                                                        { h[(0) as usize] = ((h[(0) as usize] + (*a)) & m); };
+                                                        {
+                                                            { h[(1) as usize] = ((h[(1) as usize] + (*b')) & m); };
+                                                            {
+                                                                { h[(2) as usize] = ((h[(2) as usize] + (*c)) & m); };
+                                                                {
+                                                                    { h[(3) as usize] = ((h[(3) as usize] + (*d)) & m); };
+                                                                    {
+                                                                        { h[(4) as usize] = ((h[(4) as usize] + (*e)) & m); };
+                                                                        {
+                                                                            { h[(5) as usize] = ((h[(5) as usize] + (*f)) & m); };
+                                                                            {
+                                                                                { h[(6) as usize] = ((h[(6) as usize] + (*g)) & m); };
+                                                                                { h[(7) as usize] = ((h[(7) as usize] + (*hh)) & m); }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            {
+                                let length = (text.len() as i64);
+                                {
+                                    let full = (length / 64);
+                                    {
+                                        // read-only view; [compress] never writes
+                                        let src = text.as_bytes().to_vec();
+                                        {
+                                            for block in 0..=(full - 1) {
+                                                (compress)(src, (block * 64));
+                                            };
+                                            {
+                                                let rem = (length - (full * 64));
+                                                {
+                                                    let tail_length = if ((rem + 9) <= 64) {
+                                                        64
+                                                    } else {
+                                                        128
+                                                    };
+                                                    {
+                                                        let mut tail = vec!['\u{0}'; (tail_length) as usize];
+                                                        {
+                                                            { let __src = text.as_bytes()[((full * 64)) as usize..(((full * 64)) + (rem)) as usize].to_vec(); tail[(0) as usize..((0) + (rem)) as usize].copy_from_slice(&__src); };
+                                                            {
+                                                                { tail[(rem) as usize] = '\u{80}'; };
+                                                                {
+                                                                    let bits = (length * 8);
+                                                                    {
+                                                                        for i in 0..=7 {
+                                                                            { tail[(((tail_length - 1) - i)) as usize] = (((bits >> (8 * i)) & 0xff) as u8); };
+                                                                        };
+                                                                        {
+                                                                            (compress)(tail, 0);
+                                                                            {
+                                                                                if (tail_length == 128) {
+                                                                                    (compress)(tail, 64);
+                                                                                };
+                                                                                h.iter().cloned().map(format!("{:08x}")).collect::<Vec<_>>().clone().join(&"")
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum FetchOutcome {
+    Not_modified,
+    Updated { catalog: crate::models_catalog::Catalog, date_costs: Vec<crate::models_catalog::DateCost>, etag: Option<String>, digest: String },
+    Empty_catalog,
+}
+
+/* fetchApi + refresh decode: 304 is Not_modified, non-2xx is an
+   error, an empty catalog object is ignored by refresh.  */
+pub fn decode_fetch_response(response: FetchResponse) {
+    if (response.status == 304) {
+        Ok(Not_modified)
+    } else {
+        if ((response.status < 200) || (response.status >= 300)) {
+            Err(format!("models.dev fetch failed with status {}", response.status))
+        } else {
+            match crate::models_catalog::decode_catalog_text_collect(true, response.body) {
+                Err(error) => Err(crate::json::error_to_string(error)),
+                Ok(_, _, 0) => Ok(Empty_catalog),
+                Ok(catalog, date_costs, _) => Ok(Updated { catalog, date_costs, etag: response.etag, digest: (body_digest)(response.body) }),
+            }
+        }
+    }
+}
+
+/* refresh(): skip while the stored metadata is for this app version
+   and younger than the 5 minute TTL, unless forced.  */
+pub fn should_refresh(now_ms: _, force: _, app_version: _, stored: Option<crate::models_catalog::CacheMeta>) {
+    if force {
+        true
+    } else {
+        match stored {
+            Some(meta) if (meta.version == Some(app_version)) => ((now_ms - meta.updated_at) >= (cache_ttl_ms as f64)),
+            _ => true,
+        }
+    }
+}
+
+/* Only revalidate with ETag when a digest backs the cached body, so
+   a 304 cannot preserve an empty cache; forced refresh never does.  */
+pub fn revalidate_etag(force: _, stored: Option<crate::models_catalog::CacheMeta>) {
+    if force {
+        None
+    } else {
+        match stored {
+            Some(meta) if (meta.digest != None) => meta.etag,
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RefreshResult {
+    pub catalog: Option<crate::models_catalog::Catalog>,
+    pub entry: Option<crate::models_catalog::CacheEntry>,
+    pub refreshed: bool,
+}
+
+/* refresh() outcome handling: 304 or a byte-identical body only
+   updates metadata (no Refreshed event); an empty catalog is ignored
+   and the stored entry kept; a changed catalog is written to cache
+   and reported refreshed.  */
+pub fn apply_refresh(now_ms: _, app_version: _, stored: Option<crate::models_catalog::CacheEntry>, outcome: _) {
+    {
+        let stored_catalog = stored.and_then(crate::models_catalog::catalog_of_cache_entry);
+        match outcome {
+            Empty_catalog => RefreshResult { catalog: stored_catalog, entry: stored, refreshed: false },
+            Not_modified => match stored {
+                Some(entry) => {
+                    let entry = { meta: { updated_at: now_ms, ..entry.meta.clone() }, ..entry.clone() };
+                    RefreshResult { catalog: stored_catalog, entry: Some(entry), refreshed: false }
+                },
+                None => RefreshResult { catalog: None, entry: None, refreshed: false },
+            },
+            Updated { catalog, date_costs, etag, digest } => match stored {
+                Some(entry) if (entry.meta.digest == Some(digest)) => {
+                    let entry = { meta: { updated_at: now_ms, etag: match etag {
+                        Some(_) => etag,
+                        None => entry.meta.etag,
+                    }, ..entry.meta.clone() }, ..entry.clone() };
+                    RefreshResult { catalog: stored_catalog, entry: Some(entry), refreshed: false }
+                },
+                _ => {
+                    let entry = crate::models_catalog::make_cache_entry(date_costs, now_ms, app_version, Some(digest), etag, catalog);
+                    RefreshResult { catalog: Some(crate::models_catalog::apply_date_costs(catalog, date_costs)), entry: Some(entry), refreshed: true }
+                },
+            },
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PopulateSource {
+    File_catalog,
+    Pending_refresh,
+    Cache,
+    Bundled_snapshot,
+    Fetch,
+    Empty,
+}
+
+/* populate() precedence: explicit file, pending refresh, KV cache,
+   bundled snapshot, then fetch (empty when fetch is disabled).  */
+pub fn choose_populate(file: _, pending: _, cache: _, bundled: _, fetch_enabled: _) {
+    if file {
+        File_catalog
+    } else {
+        if pending {
+            Pending_refresh
+        } else {
+            if cache {
+                Cache
+            } else {
+                if bundled {
+                    Bundled_snapshot
+                } else {
+                    if fetch_enabled {
+                        Fetch
+                    } else {
+                        Empty
+                    }
+                }
+            }
+        }
+    }
+}

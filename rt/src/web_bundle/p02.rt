@@ -1,0 +1,552 @@
+// Ported from lib/web_bundle.ml (ococ 0.1.249).
+// Embedded web UI bundle, generated from web/ by
+// release/embed_web.ml — do not edit by hand. Regenerate with:
+//   ocaml release/embed_web.ml
+// Dependency-free HTML/CSS/JS (see web/README.md): the whole
+// bundle is tens of kilobytes, served same-origin by
+// Http_server.web_ui_response; nothing is downloaded at
+// runtime. An explicit OPENCODE_WEB_DIR bundle wins over
+// these bytes.
+
+// assets/app.js, chunk 2 of 3 (line-boundary split).
+pub const APP_JS_2: &str = r##"async function loadSessions() {
+  // Tier-0 list shape (boot.js): root sessions only, unarchived,
+  // newest first — subagent/archived rows never pollute the list.
+  const sessions = await api(
+    "/api/session?parentID=null&archived=false&order=desc&limit=500");
+  state.sessions = Array.isArray(sessions) ? sessions : [];
+  state.sessions.sort((a, b) => (b.time?.updated || 0) - (a.time?.updated || 0));
+  renderSessions();
+}
+
+const PAGE_LIMIT = 200;
+
+async function loadMessages() {
+  if (!state.sessionId) {
+    state.messages = [];
+    state.historySessionId = null;
+    state.historyCursor = null;
+    state.hasOlder = false;
+    return renderMessages([]);
+  }
+  const sessionId = state.sessionId;
+  // Newest page first: order=desc returns the latest PAGE_LIMIT
+  // messages (newest first); reverse for chronological rendering.
+  // Older pages follow cursor.next, which walks towards older
+  // messages under desc order (cursor.previous would walk newer).
+  const page = await api(
+    `/api/session/${encodeURIComponent(sessionId)}/message?order=desc&limit=${PAGE_LIMIT}`,
+    { raw: true });
+  if (state.sessionId !== sessionId) return; // switched meanwhile
+  const data = Array.isArray(page?.data) ? page.data : [];
+  state.messages = [...data].reverse();
+  state.historySessionId = sessionId;
+  state.historyCursor = page?.cursor?.next || null;
+  // cursor.next is present on every non-empty page; only a full
+  // page can have an older one behind it.
+  state.hasOlder = data.length >= PAGE_LIMIT && !!state.historyCursor;
+  renderMessages(state.messages);
+}
+
+async function loadOlderMessages() {
+  if (!state.sessionId || state.sessionId !== state.historySessionId ||
+      !state.hasOlder || state.loadingOlder || !state.historyCursor) return;
+  const sessionId = state.sessionId;
+  const cursor = state.historyCursor;
+  state.loadingOlder = true;
+  const box = $("#messages");
+  const prevHeight = box.scrollHeight;
+  const prevTop = box.scrollTop;
+  try {
+    const page = await api(
+      `/api/session/${encodeURIComponent(sessionId)}/message?limit=${PAGE_LIMIT}&cursor=${encodeURIComponent(cursor)}`,
+      { raw: true });
+    if (state.sessionId !== sessionId) return;
+    const data = Array.isArray(page?.data) ? page.data : [];
+    const known = new Set(state.messages.map((m) => m.id).filter(Boolean));
+    const older = [...data].reverse().filter((m) => !m.id || !known.has(m.id));
+    state.historyCursor = page?.cursor?.next || null;
+    // A short page, or one with nothing new after dedupe, is the
+    // start of history: stop instead of re-requesting it forever.
+    state.hasOlder =
+      data.length >= PAGE_LIMIT && older.length > 0 && !!state.historyCursor;
+    if (!older.length) return;
+    state.messages = older.concat(state.messages);
+    $("#messages-inner").insertAdjacentHTML(
+      "afterbegin", older.map(messageHtml).join(""));
+    // Keep the previously visible message where it was.
+    box.scrollTop = prevTop + (box.scrollHeight - prevHeight);
+  } catch (e) {
+    state.hasOlder = false;
+    errorBanner(e.message);
+  } finally {
+    state.loadingOlder = false;
+  }
+}
+
+// Deep link (boot.js): ?session=ses_... opens that session; the
+// legacy /server/<key>/session/<id> path rewrites to the same.
+// Switching sessions keeps the URL shareable via pushState.
+function deepLinkSessionId() {
+  const fromQuery = new URLSearchParams(location.search).get("session");
+  if (fromQuery) return fromQuery;
+  const match = location.pathname.match(
+    /(?:^|\/)session\/(ses_[A-Za-z0-9_-]+)(?:\/|$)/);
+  return match ? match[1] : null;
+}
+function syncSessionUrl(id) {
+  const params = new URLSearchParams(location.search);
+  if (id) params.set("session", id);
+  else params.delete("session");
+  const qs = params.toString();
+  try {
+    history.pushState(null, "", `${location.pathname}${qs ? `?${qs}` : ""}`);
+  } catch { /* sandboxed frame */ }
+}
+
+async function selectSession(id, { push = true } = {}) {
+  state.sessionId = id;
+  if (push) syncSessionUrl(id);
+  setRunning(false);
+  renderSessions();
+  syncSelectorsFromSession();
+  $("#sidebar").classList.remove("open");
+  try { await loadMessages(); } catch (e) { errorBanner(e.message); }
+  restorePending(id);
+  revertBanner(state.sessions.find((s) => s.id === id)?.revert);
+}
+
+async function loadCatalog() {
+  const [info, models, defaultModel, agents] = await Promise.allSettled([
+    api("/api/info"), api("/api/model"), api("/api/model/default"), api("/api/agent"),
+  ]);
+  if (info.status === "fulfilled" && info.value) {
+    state.version = info.value.version || "";
+    state.directory = info.value.directory || info.value.location?.directory || "";
+    $("#version").textContent = state.version;
+  }
+  state.models = models.status === "fulfilled" && Array.isArray(models.value) ? models.value : [];
+  const def = defaultModel.status === "fulfilled" ? defaultModel.value : null;
+  $("#model").innerHTML = state.models.length
+    ? state.models.map((m) => {
+        const value = `${m.providerID}/${m.id}`;
+        const selected = def && def.providerID === m.providerID && def.id === m.id ? " selected" : "";
+        return `<option value="${esc(value)}"${selected}>${esc(m.name || value)}</option>`;
+      }).join("")
+    : `<option value="">default model</option>`;
+  renderVariants(def?.variant);
+  state.agents = agents.status === "fulfilled" && Array.isArray(agents.value) ? agents.value : [];
+  $("#agent").innerHTML = state.agents.length
+    ? state.agents.map((a) =>
+        `<option value="${esc(a.id || a.name)}">${esc(a.name || a.id)}</option>`).join("")
+    : `<option value="">build</option>`;
+}
+
+function renderVariants(preferred) {
+  const model = state.models.find(
+    (m) => `${m.providerID}/${m.id}` === $("#model").value);
+  const variants = Array.isArray(model?.variants) ? model.variants : [];
+  const select = $("#variant");
+  select.hidden = variants.length === 0;
+  select.innerHTML = `<option value="">default variant</option>` +
+    variants.map((v) => `<option value="${esc(v.id)}">${esc(v.id)}</option>`).join("");
+  if (preferred && variants.some((v) => v.id === preferred))
+    select.value = preferred;
+}
+function selectedModel() {
+  const value = $("#model").value;
+  const slash = value.indexOf("/");
+  if (slash < 0) return undefined;
+  const model = { providerID: value.slice(0, slash), id: value.slice(slash + 1) };
+  const variant = $("#variant").value;
+  if (variant) model.variant = variant;
+  return model;
+}
+
+// Point the dropdowns at the open session's agent/model, so they
+// only diverge when the user actually changes them. A value with
+// no matching option leaves the select empty, which sendPrompt
+// treats as "keep the session's".
+function syncSelectorsFromSession() {
+  const session = state.sessions.find((s) => s.id === state.sessionId);
+  if (!session) return;
+  if (session.agent) $("#agent").value = session.agent;
+  if (session.model) {
+    $("#model").value = `${session.model.providerID}/${session.model.id}`;
+    renderVariants(session.model.variant);
+  }
+}
+
+// Apply dropdown changes to an existing session before prompting
+// (agent first, then model, like the CLI switch order). Throws on
+// failure so the prompt is not sent with the old selection.
+async function syncSessionSelection(sessionId) {
+  const session = state.sessions.find((s) => s.id === sessionId);
+  const agent = $("#agent").value;
+  if (agent && session?.agent !== agent) {
+    await api(`/api/session/${encodeURIComponent(sessionId)}/agent`,
+      { method: "POST", body: { agent } });
+    if (session) session.agent = agent;
+  }
+  const model = selectedModel();
+  const current = session?.model;
+  if (model && (!current || current.providerID !== model.providerID ||
+                current.id !== model.id ||
+                (current.variant || "") !== (model.variant || ""))) {
+    await api(`/api/session/${encodeURIComponent(sessionId)}/model`,
+      { method: "POST", body: { model } });
+    if (session) session.model = model;
+  }
+}
+
+async function ensureSession(firstPrompt) {
+  if (state.sessionId) return state.sessionId;
+  const body = { title: firstPrompt.slice(0, 60) || "New session" };
+  const model = selectedModel();
+  if (model) body.model = model;
+  const agent = $("#agent").value;
+  if (agent) body.agent = agent;
+  const created = await api("/api/session", { method: "POST", body });
+  if (!created?.id) throw new Error("session creation returned no id");
+  state.sessionId = created.id;
+  await loadSessions();
+  return created.id;
+}
+
+
+// --- attachments + @file mentions ------------------------------------
+// Attachments read locally as data: URIs; @mentions picked from
+// fs/find completion ride as file: URIs with a mention range, the
+// same PromptInput.FileAttachment shape the TUI sends.
+function renderChips() {
+  $("#chips").innerHTML = state.attachments.map((file, i) => `
+    <span class="chip">${file.mime?.startsWith("image/")
+      ? `<img alt="" src="${esc(file.uri)}"/>` : ""}
+      <span class="name">${esc(file.name)}</span>
+      <button data-unattach="${i}" title="Remove">✕</button></span>`).join("");
+}
+function addAttachmentFiles(fileList) {
+  for (const file of fileList) {
+    if (file.size > 20 * 1024 * 1024) {
+      errorBanner(`${file.name} exceeds the 20 MiB attachment limit.`);
+      continue;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      state.attachments.push(
+        { name: file.name, mime: file.type, uri: String(reader.result) });
+      renderChips();
+    };
+    reader.readAsDataURL(file);
+  }
+}
+function mentionFiles(text) {
+  const files = [];
+  for (const path of state.mentionedPaths) {
+    const needle = "@" + path;
+    let at = text.indexOf(needle);
+    while (at >= 0) {
+      const absolute = state.directory
+        ? state.directory.replace(/\/$/, "") + "/" + path : path;
+      files.push({
+        uri: "file://" + absolute.split("/").map(encodeURIComponent).join("/"),
+        name: path,
+        mention: { start: at, end: at + needle.length, text: needle },
+      });
+      at = text.indexOf(needle, at + needle.length);
+    }
+  }
+  return files;
+}
+let mentionTimer = null;
+function hideMentions() {
+  $("#mention-list").hidden = true;
+  state.mentionItems = [];
+}
+async function updateMentions() {
+  const input = $("#prompt");
+  const before = input.value.slice(0, input.selectionStart);
+  const match = before.match(/(?:^|\s)@([^\s@]*)$/);
+  if (!match) return hideMentions();
+  const query = match[1];
+  clearTimeout(mentionTimer);
+  mentionTimer = setTimeout(async () => {
+    try {
+      const found = await api(
+        `/api/fs/find?query=${encodeURIComponent(query)}&limit=20`);
+      state.mentionItems = (Array.isArray(found) ? found : [])
+        .filter((entry) => entry.path && entry.path !== "/");
+      state.mentionIndex = 0;
+      const list = $("#mention-list");
+      if (!state.mentionItems.length) return hideMentions();
+      list.innerHTML = state.mentionItems.map((entry, i) => `
+        <button class="mention-item ${i === 0 ? "active" : ""}"
+          data-mention="${esc(entry.path)}">
+          <span>${entry.type === "directory" ? "dir" : "file"}</span>
+          <span>${esc(entry.path)}</span></button>`).join("");
+      list.hidden = false;
+    } catch { hideMentions(); }
+  }, 120);
+}
+function pickMention(path) {
+  const input = $("#prompt");
+  const before = input.value.slice(0, input.selectionStart);
+  const after = input.value.slice(input.selectionStart);
+  const replaced = before.replace(/@([^\s@]*)$/, "@" + path + " ");
+  input.value = replaced + after;
+  const cursor = replaced.length;
+  input.setSelectionRange(cursor, cursor);
+  if (!path.endsWith("/")) state.mentionedPaths.add(path);
+  hideMentions();
+  input.focus();
+}
+
+async function sendPrompt(delivery) {
+  const input = $("#prompt");
+  const text = input.value.trim();
+  if ((!text && !state.attachments.length) || state.sending) return;
+  const files = [
+    ...state.attachments.map((f) => ({ uri: f.uri, name: f.name })),
+    ...mentionFiles(input.value),
+  ];
+  // Idle send starts a turn (steer is the admission default);
+  // while running, Send queues and Steer injects.
+  const mode = delivery || (state.running ? "queue" : "steer");
+  input.value = "";
+  state.sending = true;
+  let promptStarted = false;
+  try {
+    const existing = !!state.sessionId;
+    const sessionId = await ensureSession(text);
+    // A newly created session already carries the dropdown values;
+    // an existing one needs an explicit switch first.
+    if (existing) await syncSessionSelection(sessionId);
+    // Optimistic user bubble; the authoritative history replaces it
+    // when the turn reaches a terminal execution event.
+    const inner = $("#messages-inner");
+    if (inner.querySelector(".empty")) inner.innerHTML = "";
+    inner.insertAdjacentHTML("beforeend",
+      `<div class="msg user"><div class="role">you${mode === "queue" ? " · queued" : ""}</div><div class="body">${renderMarkdown(text)}</div>
+       ${files.length ? `<div class="attachments">${files.map((f) => `<span class="chip"><span class="name">${esc(f.name || "file")}</span></span>`).join("")}</div>` : ""}</div>`);
+    setRunning(true);
+    renderLive();
+    scrollToBottom();
+    // The event feed is subscribed once at startup, i.e. always
+    // before the prompt is admitted, so no delta can be missed.
+    promptStarted = true;
+    await api(`/api/session/${encodeURIComponent(sessionId)}/prompt`, {
+      method: "POST",
+      body: { text, delivery: mode, ...(files.length ? { files } : {}) },
+    });
+    state.attachments = [];
+    state.mentionedPaths.clear();
+    renderChips();
+  } catch (e) {
+    if (!state.running) setRunning(false);
+    // Nothing was admitted (e.g. the model/agent switch failed):
+    // give the text back instead of losing it.
+    if (!promptStarted && !input.value) input.value = text;
+    errorBanner(e.message);
+  } finally {
+    state.sending = false;
+  }
+}
+
+// --- side panel: files / diff / terminal / settings -----------------
+function openPanel(mode, title) {
+  state.panelMode = mode;
+  $("#panel-title").textContent = title;
+  $("#panel").hidden = false;
+}
+function closePanel() {
+  state.panelMode = null;
+  $("#panel").hidden = true;
+  closeTerminal();
+}
+function diffFilesHtml(files) {
+  if (!Array.isArray(files) || files.length === 0)
+    return `<div class="empty">No file changes in the latest turn.</div>`;
+  return files.map((file) => {
+    const patch = typeof file?.patch === "string" ? file.patch : "";
+    const lines = patch
+      ? patch.replace(/\n$/, "").split("\n").map((line) => {
+          const kind =
+            line.startsWith("+") && !line.startsWith("+++") ? "diff-add"
+            : line.startsWith("-") && !line.startsWith("---") ? "diff-del"
+            : line.startsWith("@@") ? "diff-hunk" : "";
+          return `<span class="diff-line ${kind}">${esc(line) || " "}</span>`;
+        }).join("")
+      : "";
+    return `<div class="diff-file">
+      <div class="diff-head"><code>${esc(file?.file || "")}</code>
+        ${file?.status ? `<span class="hint">${esc(file.status)}</span>` : ""}
+        <span class="diff-add">+${esc(file?.additions ?? 0)}</span>
+        <span class="diff-del">-${esc(file?.deletions ?? 0)}</span></div>
+      ${lines ? `<pre class="diff">${lines}</pre>` : ""}
+    </div>`;
+  }).join("");
+}
+async function loadDiffPanel() {
+  openPanel("diff", "Diff");
+  const body = $("#panel-body");
+  if (!state.sessionId) {
+    body.innerHTML = `<div class="empty">Open a session first.</div>`;
+    return;
+  }
+  body.innerHTML = `<div class="hint">Loading diff…</div>`;
+  try {
+    const files = await api(
+      `/api/session/${encodeURIComponent(state.sessionId)}/diff`);
+    body.innerHTML =
+      `<div><button id="diff-refresh">Refresh</button></div>` +
+      diffFilesHtml(files);
+    $("#diff-refresh").onclick = loadDiffPanel;
+  } catch (e) { body.innerHTML = ""; errorBanner(e.message); }
+}
+
+async function loadFilesPanel(path = state.fileDir) {
+  openPanel("files", "Files");
+  state.fileDir = path;
+  const body = $("#panel-body");
+  body.innerHTML = `<div class="hint">Loading…</div>`;
+  try {
+    const entries = await api(
+      `/api/fs/list${path ? `?path=${encodeURIComponent(path)}` : ""}`);
+    const parent = path.replace(/\/$/, "").split("/").slice(0, -1).join("/");
+    body.innerHTML = `
+      <div class="crumbs"><button id="file-up" ${path ? "" : "disabled"}>↑</button>
+        <span>${esc(state.directory || "")}${path ? "/" + esc(path.replace(/\/$/, "")) : ""}</span></div>
+      <input type="text" id="file-search" placeholder="Search files…" />
+      <div id="file-entries">${fileEntriesHtml(entries)}</div>`;
+    $("#file-up").onclick = () => loadFilesPanel(parent);
+    let timer = null;
+    $("#file-search").oninput = (e) => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const query = e.target.value.trim();
+        if (!query) return loadFilesPanel(state.fileDir);
+        try {
+          const found = await api(
+            `/api/fs/find?query=${encodeURIComponent(query)}&limit=50`);
+          $("#file-entries").innerHTML = fileEntriesHtml(
+            (found || []).filter((entry) => entry.path !== "/"));
+        } catch (err) { errorBanner(err.message); }
+      }, 150);
+    };
+  } catch (e) { body.innerHTML = ""; errorBanner(e.message); }
+}
+function fileEntriesHtml(entries) {
+  if (!Array.isArray(entries) || !entries.length)
+    return `<div class="empty">Nothing here.</div>`;
+  return entries.map((entry) => `
+    <button class="file-row" data-file="${esc(entry.path)}"
+      data-kind="${esc(entry.type)}">
+      <span class="kind">${entry.type === "directory" ? "dir" : "file"}</span>
+      <span class="path">${esc(entry.path)}</span></button>`).join("");
+}
+async function viewFile(path) {
+  openPanel("files", path);
+  const body = $("#panel-body");
+  body.innerHTML = `<div class="hint">Loading…</div>`;
+  try {
+    const encoded = path.split("/").map(encodeURIComponent).join("/");
+    const text = await apiText(`/api/fs/read/${encoded}`);
+    const binary = text.includes("\0");
+    body.innerHTML = `
+      <div class="crumbs"><button id="file-back">← Files</button>
+        <span>${esc(path)}</span></div>
+      <div><button id="file-mention">Mention in prompt</button></div>
+      ${binary ? `<div class="empty">Binary file.</div>`
+        : `<pre class="file-view">${esc(text.slice(0, 200000))}</pre>`}`;
+    $("#file-back").onclick = () => loadFilesPanel(state.fileDir);
+    $("#file-mention").onclick = () => {
+      const input = $("#prompt");
+      input.value += (input.value && !input.value.endsWith(" ") ? " " : "")
+        + "@" + path + " ";
+      state.mentionedPaths.add(path);
+      input.focus();
+    };
+  } catch (e) { body.innerHTML = ""; errorBanner(e.message); }
+}
+
+// Terminal: a real PTY over the connect websocket. Output is
+// ANSI-stripped into a <pre> (no emulator dependency); keys typed
+// while it is focused go to the PTY verbatim.
+function stripAnsi(text) {
+  return text
+    .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "")
+    .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
+    .replace(/\x1b[@-Z\\-_]/g, "");
+}
+function termAppend(chunk) {
+  const term = state.term;
+  if (!term) return;
+  let text = stripAnsi(chunk).replace(/\r\n/g, "\n");
+  for (const ch of text) {
+    if (ch === "\r") {
+      const nl = term.text.lastIndexOf("\n");
+      term.text = term.text.slice(0, nl + 1);
+    } else if (ch === "\x7f" || ch === "\b") {
+      term.text = term.text.slice(0, -1);
+    } else if (ch >= " " || ch === "\n" || ch === "\t") {
+      term.text += ch;
+    }
+  }
+  if (term.text.length > 200000) term.text = term.text.slice(-200000);
+  const el = $("#term-output");
+  if (el) { el.textContent = term.text; el.scrollTop = el.scrollHeight; }
+}
+function closeTerminal() {
+  if (!state.term) return;
+  const term = state.term;
+  state.term = null;
+  try { term.ws?.close(); } catch { /* already closed */ }
+  if (term.id)
+    api(`/api/pty/${encodeURIComponent(term.id)}`, { method: "DELETE" })
+      .catch(() => {});
+}
+async function loadTerminalPanel() {
+  if (state.term) { openPanel("terminal", "Terminal"); return; }
+  openPanel("terminal", "Terminal");
+  const body = $("#panel-body");
+  body.innerHTML = `<div class="hint">Starting terminal…</div>`;
+  try {
+    const cols = 100, rows = 30;
+    const created = await api("/api/pty",
+      { method: "POST", body: { size: { cols, rows } } });
+    const id = created?.id;
+    if (!id) throw new Error("terminal creation returned no id");
+    const token = await api(`/api/pty/${encodeURIComponent(id)}/connect-token`,
+      { method: "POST", headers: { "x-opencode-ticket": "1" }, body: {} });
+    const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+    const ws = new WebSocket(
+      `${scheme}//${location.host}/api/pty/${encodeURIComponent(id)}/connect` +
+      `?ticket=${encodeURIComponent(token.ticket)}&cursor=0`);
+    ws.binaryType = "arraybuffer";
+    state.term = { id, ws, text: "", cursor: 0, decoder: new TextDecoder() };
+    body.innerHTML = `
+      <div class="hint">Click the terminal and type. Ctrl+C interrupts.</div>
+      <pre class="term" id="term-output" tabindex="0"></pre>
+      <div><button id="term-close">Close terminal</button></div>`;
+    const output = $("#term-output");
+    ws.onmessage = (message) => {
+      if (typeof message.data === "string") return termAppend(message.data);
+      const bytes = new Uint8Array(message.data);
+      if (bytes[0] === 0) {
+        try {
+          state.term.cursor =
+            JSON.parse(new TextDecoder().decode(bytes.slice(1))).cursor;
+        } catch { /* meta frame */ }
+      } else termAppend(state.term.decoder.decode(bytes, { stream: true }));
+    };
+    ws.onclose = () => termAppend("\n[terminal closed]\n");
+    output.addEventListener("keydown", (e) => {
+      if (ws.readyState !== WebSocket.OPEN) return;
+      let data = null;
+      if (e.key === "Enter") data = "\r";
+      else if (e.key === "Backspace") data = "\x7f";
+      else if (e.key === "Tab") data = "\t";
+      else if (e.key === "ArrowUp") data = "\x1b[A";
+      else if (e.key === "ArrowDown") data = "\x1b[B";
+      else if (e.key === "ArrowRight") data = "\x1b[C";
+"##;

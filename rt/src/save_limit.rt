@@ -1,0 +1,72 @@
+// Ported from lib/save_limit.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+/* cxu save call limit (user 2026-12-29): a provider caps
+   cumulative calls per model per session (100 measured;
+   switching model continues, in-place compaction continues,
+   a fresh upstream session id resets the provider tally).
+   This is the host-side per-session state: the limit switch
+   and value, the rotate-upstream-id switch, per-model call
+   counts, the rotated upstream id, and a failure block.
+   Memory only -- never persisted; a new session (or restart)
+   starts off with zero counts.
+
+   Counting caliber: one count per chat step (each step is
+   one provider call; retries of a step are not recounted),
+   plus one per compaction summary call against the summary
+   model. Title/probe/generate calls are not counted. The
+   trigger fires at a turn boundary when the current model's
+   count reaches limit-2, leaving room for the summary call
+   itself plus one spare before the cap. */
+
+/* 到达上限新开 session id: rotate the upstream session id
+     after compaction (UI session/conversation unchanged).
+     Default off: compact in place, same upstream id. */
+/* The rotated upstream session id itself lives in the
+     generic Upstream_session registry, not here. */
+/* A failed limit compaction blocks re-triggering (no
+     summary-call burn every turn) until a setting changes. */
+pub struct State {
+    pub limit: Option<i64>, // mutable
+    pub rotate: bool, // mutable
+    pub counts: std::collections::HashMap<String, i64>,
+    pub blocked: bool, // mutable
+}
+pub fn default_limit() {
+ 80
+}
+pub fn create() {
+  {
+    limit: None;
+    rotate: false;
+    counts: std::collections::HashMap::with_capacity(4);
+    blocked: false;
+  }
+}
+pub fn threshold(limit: _) {
+ limit - 2
+}
+pub fn valid_limit(n: _) {
+ n >= 3 && n <= 10000
+}
+pub fn model_key(provider_id: _, model_id: _) {
+ provider_id + "/" + model_id
+}
+pub fn count_of(state: _, key: _) {
+ option_value (hashtbl_find_opt state.counts key) ~default:0
+}
+pub fn incr(state: _, key: _) {
+  hashtbl_replace state.counts key (count_of state key + 1)
+}
+pub fn due(state: _, key: _) {
+  match state.limit { /* RT-TODO: match arms close */
+  | Some limit -> (not state.blocked) && count_of state key >= threshold limit
+  | None -> false
+}
+pub fn reset_model(state: _, key: _) {
+ hashtbl_remove state.counts key
+}
+pub fn reset_all(state: _) {
+ hashtbl_clear state.counts
+}
+
+// No externs; Hashtbl counts -> std::collections::HashMap per contract.

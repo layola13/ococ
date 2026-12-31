@@ -1,0 +1,305 @@
+// Ported from lib/priten_auto.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+/* priten auto-follow-up （自动追问， user 2026-12-29, after
+   0.1.214): every [interval] completed assistant rounds
+   (default 5) a custom model the user picks generates one
+   follow-up question from the recent context, sent as a
+   labelled user message the main model answers normally.
+   Default off, per session, never persisted: this state
+   lives in host memory keyed by session id (cli context);
+   closing/deleting the session, a restart, or a new session
+   starts off with zero count.
+
+   Cost shape (shown in the panel): generation is one side
+   call to the chosen (cheap) model; the answer is a normal
+   main-model turn. Enabling is probe-gated in the plugin
+   panel like /cxu-save; the model name is unrestricted.
+
+   Counting caliber: the host records one round per
+   completed assistant turn (stream_turn_depth success).
+   Error/interrupted rounds never reach [record_turn];
+   compaction summaries are side calls, not turns, and never
+   count. Guardrails: manual input pending or an interrupt
+   pauses the round ([pause]), generation failure sends
+   nothing ([fail]), a duplicate question sends nothing
+   ([accept] refuses), and consecutive auto follow-ups
+   without a manual round are capped ([Capped]). Every
+   guardrail resets the cycle count so the next trigger is
+   a full interval away -- no retry burn every round. */
+pub type TurnKind = Manual | Auto | Synthetic;
+pub type Decision = Off | Counted | Due | Capped;
+pub struct State {
+    pub enabled: bool,
+    pub model: (String , String) option,
+    /* RT-TODO: field /* provider, model */
+  mutable interval : int */
+    pub max_consecutive: i64,
+    pub count: i64,
+    /* RT-TODO: field /* completed rounds in this cycle */
+  mutable consecutive : int */
+    /* RT-TODO: field /* auto follow-ups since last manual */
+  mutable generating : bool */
+    /* RT-TODO: field /* a due round is claimed */
+  mutable questions : string list */
+    /* RT-TODO: field /* sent, newest first, capped */
+  mutable note : string */
+    /* RT-TODO: field /* last guardrail/status note */ */
+}
+pub fn default_interval() {
+5
+}
+pub fn default_max_consecutive() {
+3
+}
+pub fn label() {
+"[priten 自动追问]"
+}
+pub fn create() {
+{
+    enabled = false;
+    model = None;
+    interval = default_interval;
+    max_consecutive = default_max_consecutive;
+    count = 0;
+    consecutive = 0;
+    generating = false;
+    questions = Vec::new();
+    note = "";
+  }
+}
+pub fn valid_interval(n: _) {
+n >= 1 && n <= 100
+}
+pub fn valid_max_consecutive(n: _) {
+n >= 1 && n <= 20
+}
+pub fn enable(state: _, provider: _, model: _, interval: _, max_consecutive: _) /* RT-TODO: labelled/optional params */ {
+state.enabled = true;
+  state.model = Some (provider, model);
+  if valid_interval interval { state.interval = interval;
+  if valid_max_consecutive max_consecutive {
+    state.max_consecutive = max_consecutive;
+  state.count = 0;
+  state.consecutive = 0;
+  state.generating = false;
+  state.note = ""
+}
+pub fn disable(state: _) {
+state.enabled = false;
+  state.model = None;
+  state.count = 0;
+  state.consecutive = 0;
+  state.generating = false;
+  state.questions = Vec::new();
+  state.note = ""
+}
+pub fn set_interval(state: _, n: _) {
+if valid_interval n { {
+    state.interval = n;
+    if state.count > n { state.count = n
+  }
+}
+pub fn set_max_consecutive(state: _, n: _) {
+if valid_max_consecutive n { state.max_consecutive = n
+
+/* One completed assistant round. A manual round resets the
+   consecutive-auto streak; auto and synthetic rounds count
+   toward the next interval without resetting it. */
+}
+pub fn record_turn(state: _, kind: _) {
+if not state.enabled { Off
+  } else { {
+    (match kind { /* RT-TODO: match arms/close */ Manual => state.consecutive = 0 | _ => ());
+    state.count = state.count + 1;
+    if state.count < state.interval { Counted
+    } } else { if state.consecutive >= state.max_consecutive { {
+      state.count = 0;
+      state.note =
+        printf_sprintf
+          "consecutive auto follow-up cap reached (%d); waiting \
+           for a manual round"
+          state.max_consecutive;
+      Capped
+    }
+    } else { Due
+  }
+
+/* Claim a due round for generation; exactly one claimant.
+   The claim is released by [accept]/[fail]/[pause]. */
+}
+pub fn claim_due(state: _) {
+if
+    state.enabled && (not state.generating)
+    && state.count >= state.interval
+  then {
+    state.generating = true;
+    true
+  }
+  } else { false
+}
+pub fn end_cycle(state: _, note: _) {
+state.count = 0;
+  state.generating = false;
+  state.note = note
+
+/* Manual input pending / user interrupt: pause this round. */
+}
+pub fn pause(state: _, reason: _) {
+end_cycle state ("paused: " + reason)
+
+/* Generation failed: send nothing. */
+}
+pub fn fail(state: _, reason: _) {
+end_cycle state ("generation failed: " + reason)
+
+/* Normalization for duplicate detection: trim, collapse
+   whitespace, ASCII-lowercase, strip trailing question
+   punctuation (ASCII and full-width). */
+}
+pub fn normalize(question: _) {
+let buf = buffer_create (string_length question);
+  let mut pending_space = false;
+  string_iter
+    (|c|       if c = ' ' || c = '\t' || c = '\n' || c = '\r' {
+        pending_space = buffer_length buf > 0
+      } else { {
+        if pending_space { buffer_add_char buf ' ';
+        pending_space = false;
+        buffer_add_char buf (char_lowercase_ascii c)
+      })
+    question;
+  let text = buffer_contents buf;
+  let /* RT-TODO: local rec fn */ strip text =
+    let n = string_length text;
+    if n = 0 { text
+    } } else { if list_mem text.[n - 1] [ '?'; '.'; '!'; ' ' ] {
+      strip (string_sub text 0 (n - 1))
+    } } else { if
+      n >= 3
+      && (string_sub text (n - 3) 3 = "？"
+         || string_sub text (n - 3) 3 = "。"
+         || string_sub text (n - 3) 3 = "！")
+    then strip (string_sub text 0 (n - 3))
+    } else { text;
+  strip text
+}
+pub fn is_duplicate(state: _, question: _) {
+let normalized = normalize question;
+  normalized = ""
+  || list_exists
+       (|sent| normalize sent = normalized)
+       state.questions
+
+/* Accept a generated question for sending. A duplicate is
+   refused (nothing sent) and ends the cycle. */
+}
+pub fn accept(state: _, question: _) {
+if is_duplicate state question { {
+    end_cycle state "duplicate question not sent";
+    false
+  }
+  } else { {
+    state.questions =
+      question
+       /* RT-TODO: cons */ +  (let /* RT-TODO: local rec fn */ take n = match _arg { /* RT-TODO: function arms/close */
+            Vec::new() => Vec::new()
+            _  /* RT-TODO: cons */ +  _ when n <= 0 => Vec::new()
+            x  /* RT-TODO: cons */ +  rest => x  /* RT-TODO: cons */ +  take (n - 1) rest;
+          take 19 state.questions);
+    state.consecutive = state.consecutive + 1;
+    end_cycle state "";
+    true
+  }
+}
+pub fn wrap(question: _) {
+label + " " + question
+}
+pub fn is_auto_text(text: _) {
+let text = string_trim text;
+  string_length text >= string_length label
+  && string_sub text 0 (string_length label) = label
+
+/* Recent-context excerpt for the generation side call:
+   newest turns last, each turn clipped, whole excerpt
+   capped -- the cheap model never receives the full
+   history. [turns] is oldest-first (role, text). */
+}
+pub fn excerpt_of_turns(turns: _) {
+let clip text limit =
+    if string_length text <= limit { text
+    } else { string_sub text 0 limit + "…";
+  let recent =
+    let /* RT-TODO: local rec fn */ take n acc = match _arg { /* RT-TODO: function arms/close */
+      Vec::new() => acc
+      _ when n <= 0 => acc
+      turn  /* RT-TODO: cons */ +  rest => take (n - 1) (turn  /* RT-TODO: cons */ +  acc) rest;
+    take 12 Vec::new() (list_rev turns);
+  let lines =
+    list_map
+      (|(role, text)| role + ": " + clip (string_trim text) 800)
+      recent;
+  let excerpt = string_concat "\n" lines;
+  if string_length excerpt <= 6000 { excerpt
+  } else {
+    /* keep the tail: the newest context matters most */
+    "…"
+    + string_sub excerpt
+        (string_length excerpt - 5997)
+        5997
+}
+pub fn generation_prompt(context: _) /* RT-TODO: labelled/optional params */ {
+"priten auto-follow-up: based on the recent conversation \
+   below, write exactly one follow-up question the user \
+   would plausibly ask next to move the work forward. Ask \
+   about the most useful next step, an unverified assumption, \
+   or an edge case -- whichever matters most. Reply with the \
+   question only, in the same language as the conversation, \
+   one line, no preamble, no numbering, no quotes.\n\n\
+   Recent conversation:\n" + context
+
+/* Clean a generated reply into one question line: first
+   non-empty line, label/quotes/numbering stripped. [None]
+   when nothing usable remains (treated as failure). */
+}
+pub fn clean_question(raw: _) {
+let lines = string_split_on_char '\n' raw;
+  let first =
+    list_find_map
+      (|line|         let line = string_trim line;
+        if line = "" { None } else { Some line)
+      lines;
+  match first { /* RT-TODO: match arms/close */
+  None => None
+  Some line =>       let line =
+        if is_auto_text line {
+          string_trim
+            (string_sub line (string_length label)
+               (string_length line - string_length label))
+        } else { line;
+      let strip_prefix_numbering line =
+        let n = string_length line;
+        let /* RT-TODO: local rec fn */ digits i =
+          if i < n && line.[i] >= '0' && line.[i] <= '9' {
+            digits (i + 1)
+          } else { i;
+        let at = digits 0;
+        if
+          at > 0 && at + 1 < n
+          && (line.[at] = '.' || line.[at] = ')')
+        then string_trim (string_sub line (at + 1) (n - at - 1))
+        } else { line;
+      let line = strip_prefix_numbering line;
+      let unquote line =
+        let n = string_length line;
+        if
+          n >= 2
+          && ((line.[0] = '"' && line.[n - 1] = '"')
+             || (line.[0] = '\'' && line.[n - 1] = '\''))
+        then string_trim (string_sub line 1 (n - 2))
+        } else { line;
+      let line = unquote line;
+      if line = "" { None
+      } } else { if string_length line > 500 {
+        Some (string_sub line 0 500)
+      } else { Some line
+}

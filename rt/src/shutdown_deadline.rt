@@ -1,0 +1,282 @@
+// Ported from lib/shutdown_deadline.ml (ococ 0.1.249).
+//
+// cli/src/shutdown-deadline.ts: bounds signal-initiated
+// teardown. The constants come from the client service module
+// (packages/client/src/service.ts shutdownDeadline /
+// shutdownLogFlush, here Service.shutdown_deadline_ms /
+// shutdown_log_flush_ms -- the same values the service stop
+// poll derives its attempts from), never re-declared here.
+//
+// The original installs process-wide in index.ts alongside
+// runMain's fiber interruption: the first SIGTERM/SIGINT starts
+// the countdown while teardown runs, a second signal reports
+// and exits at once, and teardown that outlives the deadline
+// reports what it is stuck on, waits out the log flush, and
+// exits 1. SIGHUP is treated as SIGTERM only with a terminal
+// (nohup and the background service have none, and a listener
+// would override nohup's ignore). Releasing the install before
+// any signal removes the listeners; once shutdown has started
+// they stay, since the release can run while a later finalizer
+// is still stuck.
+//
+// Here the teardown triggers are the serve/run signal handlers,
+// so install takes the first-signal action and chains the
+// deadline around it; the report's pending list is the
+// original's Teardown.pending(), for which this build tracks
+// no layer finalizers, so it reports the empty case verbatim.
+
+use std::io::Write;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+// OCaml Sys.sigterm / Sys.sigint / Sys.sighup. std has no signal
+// numbers; these are the POSIX values.
+// RT-TODO: confirm signal numbers per target platform in compile phase.
+pub const SIGTERM: i64 = 15;
+pub const SIGINT: i64 = 2;
+pub const SIGHUP: i64 = 1;
+
+pub fn deadline_ms() -> i64 {
+    crate::service::shutdown_deadline_ms
+}
+
+pub fn log_flush_ms() -> i64 {
+    crate::service::shutdown_log_flush_ms
+}
+
+// effect Duration.format for the deadline values this reports.
+pub fn format_duration(ms: i64) -> String {
+    if ms % 1000 == 0 {
+        format!("{}s", ms / 1000)
+    } else {
+        format!("{}ms", ms)
+    }
+}
+
+pub fn report(reason: &str, pending: &[(String, i64)]) -> String {
+    let lines: Vec<String> = pending
+        .iter()
+        .map(|(label, ms)| format!("  {:.1}s  {}", *ms as f64 / 1000.0, label))
+        .collect();
+    let mut parts: Vec<String> = vec![format!("{}; exiting. Still pending:", reason)];
+    if !lines.is_empty() {
+        parts.extend(lines);
+    } else {
+        parts.push(
+            "  nothing tracked; the stuck finalizer is outside any LayerNode layer"
+                .to_string(),
+        );
+    }
+    parts.push(String::new());
+    parts.join("\n")
+}
+
+pub fn signal_name(n: i64) -> String {
+    if n == SIGTERM {
+        "SIGTERM".to_string()
+    } else if n == SIGINT {
+        "SIGINT".to_string()
+    } else if n == SIGHUP {
+        "SIGHUP".to_string()
+    } else {
+        format!("signal {}", n)
+    }
+}
+
+// OCaml type t. `started` was a mutable field shared with the
+// countdown thread and the signal handler, hence AtomicBool;
+// the record itself is shared as Arc<ShutdownDeadline>.
+pub struct ShutdownDeadline {
+    pub started: AtomicBool,
+    pub deadline_ms: i64,
+    pub log_flush_ms: i64,
+    pub write: Box<dyn Fn(&str) + Send + Sync>,
+    pub exit: Box<dyn Fn(i64) + Send + Sync>,
+    pub pending: Box<dyn Fn() -> Vec<(String, i64)> + Send + Sync>,
+}
+
+// OCaml polymorphic variants `First / `Second from note_signal.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NoteSignal {
+    First,
+    Second,
+}
+
+// OCaml Sys.signal behaviour values.
+pub enum SignalHandler {
+    Default,
+    Ignore,
+    Handle(Box<dyn Fn(i64) + Send + Sync>),
+}
+
+// RT-STUB: Sys.signal (install/restore a signal handler; no std equivalent)
+pub fn sys_signal(_signum: i64, _handler: SignalHandler) -> Result<SignalHandler, String> {
+    panic!("RT-STUB: Sys.signal")
+}
+
+// OCaml create with optional labelled arguments; None takes the
+// same defaults as the OCaml optional arguments.
+pub fn create(
+    deadline_ms_arg: Option<i64>,
+    log_flush_ms_arg: Option<i64>,
+    write: Option<Box<dyn Fn(&str) + Send + Sync>>,
+    exit: Option<Box<dyn Fn(i64) + Send + Sync>>,
+    pending: Option<Box<dyn Fn() -> Vec<(String, i64)> + Send + Sync>>,
+) -> Arc<ShutdownDeadline> {
+    Arc::new(ShutdownDeadline {
+        started: AtomicBool::new(false),
+        deadline_ms: deadline_ms_arg.unwrap_or_else(deadline_ms),
+        log_flush_ms: log_flush_ms_arg.unwrap_or_else(log_flush_ms),
+        write: write.unwrap_or_else(|| {
+            Box::new(|text: &str| {
+                let _ = std::io::stderr().write_all(text.as_bytes());
+                let _ = std::io::stderr().flush();
+            })
+        }),
+        // OCaml default: fun code -> Unix._exit code.
+        // RT-TODO: std::process::exit runs atexit handlers and flushes
+        // stdio, Unix._exit does neither; swap for a raw _exit in the
+        // compile phase if a std/os equivalent exists.
+        exit: exit.unwrap_or_else(|| Box::new(|code: i64| std::process::exit(code as i32))),
+        pending: pending.unwrap_or_else(|| Box::new(|| Vec::new())),
+    })
+}
+
+// First signal: start the countdown thread. Second signal:
+// report and exit at once, as the original's onSignal.
+pub fn note_signal(t: &Arc<ShutdownDeadline>, signum: i64) -> NoteSignal {
+    crate::debug_log::logf(&format!(
+        "shutdown signal {} started={} pid={} stack={}",
+        signum,
+        t.started.load(Ordering::SeqCst),
+        std::process::id(),
+        // OCaml Printexc.raw_backtrace_to_string (Printexc.get_callstack 12)
+        std::backtrace::Backtrace::force_capture()
+    ));
+    if t.started.load(Ordering::SeqCst) {
+        (t.write)(&report(
+            &format!(
+                "received {} again during shutdown",
+                signal_name(signum)
+            ),
+            &(t.pending)(),
+        ));
+        (t.exit)(1);
+        NoteSignal::Second
+    } else {
+        t.started.store(true, Ordering::SeqCst);
+        let t = Arc::clone(t);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs_f64(
+                t.deadline_ms as f64 / 1000.0,
+            ));
+            (t.write)(&report(
+                &format!(
+                    "shutdown did not finish within {}",
+                    format_duration(t.deadline_ms)
+                ),
+                &(t.pending)(),
+            ));
+            std::thread::sleep(Duration::from_secs_f64(
+                t.log_flush_ms as f64 / 1000.0,
+            ));
+            (t.exit)(1);
+        });
+        NoteSignal::First
+    }
+}
+
+// Install SIGTERM/SIGINT handlers that run [on_first] for the
+// first signal (the caller's teardown trigger) under the
+// deadline; SIGHUP forwards as SIGTERM only when stdin or
+// stdout is a terminal. Returns the release function.
+pub fn install(
+    deadline_ms_arg: Option<i64>,
+    log_flush_ms_arg: Option<i64>,
+    on_first: Box<dyn Fn(i64) + Send + Sync>,
+) -> Box<dyn Fn() + Send + Sync> {
+    let t = create(deadline_ms_arg, log_flush_ms_arg, None, None, None);
+    let on_first = Arc::new(on_first);
+    let make_on_signal = {
+        let t = Arc::clone(&t);
+        let on_first = Arc::clone(&on_first);
+        move || {
+            let t = Arc::clone(&t);
+            let on_first = Arc::clone(&on_first);
+            move |signum: i64| match note_signal(&t, signum) {
+                NoteSignal::First => on_first(signum),
+                NoteSignal::Second => {}
+            }
+        }
+    };
+    // Windows has no SIGHUP (and signal support is partial):
+    // Sys.signal raises Invalid_argument there. Guard every
+    // install/restore; a missing signal just means no deadline
+    // handler for it, never a startup crash.
+    fn set_signal(signum: i64, handler: SignalHandler) -> SignalHandler {
+        match sys_signal(signum, handler) {
+            Ok(previous) => previous,
+            Err(_) => SignalHandler::Default,
+        }
+    }
+    // Windows: no SIGTERM delivery exists (taskkill/TerminateProcess
+    // ends the process outright); the CRT sigterm handler there is
+    // invoked by console events shared with spawned children, which
+    // killed a run parent twice within 100ms of spawning its
+    // standalone server in CI.  Only SIGINT (ctrl-c) is real.
+    let old_term = if crate::platform::is_windows {
+        SignalHandler::Default
+    } else {
+        set_signal(SIGTERM, SignalHandler::Handle(Box::new(make_on_signal())))
+    };
+    let old_int = set_signal(SIGINT, SignalHandler::Handle(Box::new(make_on_signal())));
+    let hangup = {
+        use std::io::IsTerminal;
+        std::io::stdin().is_terminal() || std::io::stdout().is_terminal()
+    };
+    let old_hup = if hangup {
+        let on_signal = make_on_signal();
+        set_signal(
+            SIGHUP,
+            SignalHandler::Handle(Box::new(move |_| on_signal(SIGTERM))),
+        )
+    } else {
+        SignalHandler::Default
+    };
+    // The previous handlers are restored by the release closure;
+    // they move into Mutex slots because SignalHandler is not Clone
+    // and the closure may be called more than once (later calls
+    // restore Default, matching a second OCaml release restoring
+    // the same saved handler only if shutdown never started --
+    // RT-TODO: exact double-release semantics in compile phase).
+    let old_term = std::sync::Mutex::new(Some(old_term));
+    let old_int = std::sync::Mutex::new(Some(old_int));
+    let old_hup = std::sync::Mutex::new(Some(old_hup));
+    Box::new(move || {
+        if !t.started.load(Ordering::SeqCst) {
+            if !crate::platform::is_windows {
+                let handler = old_term
+                    .lock()
+                    .unwrap()
+                    .take()
+                    .unwrap_or(SignalHandler::Default);
+                let _ = set_signal(SIGTERM, handler);
+            }
+            let handler = old_int
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap_or(SignalHandler::Default);
+            let _ = set_signal(SIGINT, handler);
+            if hangup {
+                let handler = old_hup
+                    .lock()
+                    .unwrap()
+                    .take()
+                    .unwrap_or(SignalHandler::Default);
+                let _ = set_signal(SIGHUP, handler);
+            }
+        }
+    })
+}

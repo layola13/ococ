@@ -1,0 +1,861 @@
+// Ported from lib/plugin_sdk.ml (ococ 0.1.249)
+// part 01 of plugin_sdk
+
+// OCaml plugin SDK: write a plugin as a compiled OCaml
+// executable speaking the NDJSON plugin protocol on
+// stdin/stdout -- the original plugin API surface (hooks,
+// tools, commands, transforms, rpc, artifact/vcs/worktree
+// providers). See docs/PLUGIN-OCAML.md.
+//
+// A plugin author compiles [json.ml] + this file + their main:
+// ocamlopt -thread -o server unix.cmxa threads.cmxa json.ml plugin_sdk.ml main.ml
+// and ships the executable as [server] (and/or [tui]) in the
+// plugin directory. No Bun/Node, no JS.
+
+
+pub struct Hook {
+    pub domain: String,
+    pub name: String,
+    pub provider_id: Option<String>,
+    pub run: crate::json::Json -> Result<crate::json::Json, String>,
+}
+
+
+pub struct Tool {
+    pub name: String,
+    pub description: String,
+    pub input: crate::json::Option<t>,
+    pub codemode: Option<bool>,
+    pub permission: Option<String>,
+    pub run: input:crate::json::Json -> context:crate::json::Json -> Result<crate::json::Json, String>,
+}
+
+
+pub struct Command {
+    pub name: String,
+    pub description: Option<String>,
+    pub run: crate::json::Json -> Result<(), String>,
+}
+
+
+pub struct RpcError {
+    pub type_: String,
+    pub message: String,
+    pub data: crate::json::Option<t>,
+}
+
+
+pub fn rpc_error<T0, T1, T2>(data: T0, type_: T1, message: T2) {
+ { type_; message; data }
+}
+
+
+pub struct Rpc {
+    pub id: String,
+    pub methods: Vec<String>,
+}
+
+
+pub struct ArtifactProvider {
+    pub id: String,
+    pub name: String,
+    pub capabilities: Vec<String>,
+    pub audiences: Vec<String>,
+    pub default_audience: String,
+    pub prompt: String,
+    pub has_read: bool,
+    pub run: op:String -> input:crate::json::Json -> Result<crate::json::Json, String>,
+}
+
+
+pub struct CallbackProvider {
+    pub id: String,
+    pub name: Option<String>,
+    pub has_init: bool,
+    pub has_base: bool,
+    pub run: op:String -> input:crate::json::Json -Option<> abort_after_ms:i64> -> Result<crate::json::Json, String>,
+}
+
+
+pub struct ServerPlugin {
+    pub id: String,
+    pub hooks: Vec<hook>,
+    pub tools: Vec<tool>,
+    pub commands: Vec<command>,
+    pub rpcs: Vec<rpc>,
+    pub transforms: () -> crate::json::Json,
+    pub artifact_providers: Vec<artifact_provider>,
+    pub artifact_default: Option<String>,
+    pub vcs_providers: Vec<callback_provider>,
+    pub vcs_default: Option<String>,
+    pub worktree_providers: Vec<callback_provider>,
+    pub worktree_default: Option<String>,
+    pub on_load: crate::json::Json -> Result<(), String>,
+    pub on_rpc: rpc_id:String -> method_name:String -> crate::json::Json -> Result<crate::json::Json, rpc_error>,
+    pub on_event: crate::json::Json -> (),
+    pub on_dispose: () -> (),
+    pub needs_state: bool,
+}
+
+
+pub fn default_server<T0>(id: T0) {
+  {
+    id;
+    hooks:  Vec::new();
+    tools:  Vec::new();
+    commands:  Vec::new();
+    rpcs:  Vec::new();
+    transforms:  (|| crate::json::object Vec::new());
+    artifact_providers:  Vec::new();
+    artifact_default:  None;
+    vcs_providers:  Vec::new();
+    vcs_default:  None;
+    worktree_providers:  Vec::new();
+    worktree_default:  None;
+    on_load:  (|_| Ok ());
+    on_rpc: 
+      (|/*RT-TODO, label*/, rpc_id:, _, /*RT-TODO, label*/, method_name:, _, _|
+        Err (rpc_error "rpc.internal" "RPC call failed"));
+    on_event:  (|_| ());
+    on_dispose:  (|| ());
+    needs_state:  true;
+  }
+}
+
+
+pub fn string_field<T0, T1>(name: T0, json: T1) {
+  match crate::json::find name json /*RT-TODO with*/ Some (crate::json::string s) -> Some s | _ -> None
+
+// Dialog round-trips, toasts and the dispatch heartbeat
+// emit from other threads; one lock keeps NDJSON lines
+// whole.
+}
+
+
+pub fn emit_mutex() {
+ crate::mutex::create ()
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn emit<T0>(json: T0) {
+  crate::mutex::lock emit_mutex;
+  (/*RT-TODO try*/
+     output_string stdout (crate::json::to_string json  /*RT-TODO concat*/ +  "\n");
+     flush stdout
+   /*RT-TODO with*/ exn ->
+     crate::mutex::unlock emit_mutex;
+     panic! /*RT-TODO raise*/ exn);
+  crate::mutex::unlock emit_mutex
+}
+
+
+pub fn reply<T0, T1>(id: T0, result: T1) {
+  emit (crate::json::object [ ("id", id); ("result", result) ])
+}
+
+
+pub fn reply_error<T0, T1>(id: T0, message: T1) {
+  emit (crate::json::object [ ("id", id); ("error", crate::json::string message) ])
+
+// Unsolicited rpc event for subscribers (core/src/rpc.ts).
+}
+
+
+pub fn emit_rpc_event<T0, T1, T2>(rpc_id: T0, name: T1, data: T2) {
+  emit
+    (crate::json::object
+       [
+         ("event", crate::json::string "rpc.event");
+         ("rpcID", crate::json::string rpc_id);
+         ("name", crate::json::string name);
+         ("type", crate::json::string ("rpc."  /*RT-TODO concat*/ +  rpc_id  /*RT-TODO concat*/ +  "."  /*RT-TODO concat*/ +  name));
+         ("data", data);
+       ])
+
+// ---- base64 (artifact file bytes on the wire) ----
+}
+
+
+pub fn base64_alphabet() {
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn base64_encode<T0>(text: T0) {
+  let buffer = crate::buffer::create ((crate::string::length text + 2) / 3 * 4) ;
+  let /*RT-TODO rec*/ go index =
+    if index < crate::string::length text { /*RT-TODO if-then*/ {
+      let byte offset =
+        if index + offset < crate::string::length text { /*RT-TODO if-then*/
+          crate::char::code text.[index + offset]
+        } else { /*RT-TODO else*/ 0
+      ;
+      let triple = (byte 0 << 16) | (byte 1 << 8) | byte 2 ;
+      let remaining = crate::string::length text - index ;
+      crate::buffer::add_char buffer base64_alphabet.[triple >> 18 & 63];
+      crate::buffer::add_char buffer base64_alphabet.[triple >> 12 & 63];
+      crate::buffer::add_char buffer
+        (if remaining > 1 { /*RT-TODO if-then*/ base64_alphabet.[triple >> 6 & 63]
+         } else { /*RT-TODO else*/ '=');
+      crate::buffer::add_char buffer
+        (if remaining > 2 { /*RT-TODO if-then*/ base64_alphabet.[triple & 63] } else { /*RT-TODO else*/ '=');
+      go (index + 3)
+    }
+  ;
+  go 0;
+  crate::buffer::contents buffer
+}
+
+
+pub fn base64_decode<T0>(text: T0) {
+  let value char =
+    match crate::string::index_opt base64_alphabet char /*RT-TODO with*/
+    Some index => index
+    None => 0
+  ;
+  let buffer = crate::buffer::create (crate::string::length text / 4 * 3) ;
+  let /*RT-TODO rec*/ go index =
+    if index + 3 < crate::string::length text { /*RT-TODO if-then*/ {
+      let triple =
+        (value text.[index] << 18)
+        | (value text.[index + 1] << 12)
+        | (value text.[index + 2] << 6)
+        | value text.[index + 3]
+      ;
+      crate::buffer::add_char buffer (crate::char::chr (triple >> 16 & 255));
+      if text.[index + 2] != '=' { /*RT-TODO if-then*/
+        crate::buffer::add_char buffer (crate::char::chr (triple >> 8 & 255));
+      if text.[index + 3] != '=' { /*RT-TODO if-then*/
+        crate::buffer::add_char buffer (crate::char::chr (triple & 255));
+      go (index + 4)
+    }
+  ;
+  go 0;
+  crate::buffer::contents buffer
+
+// Reverse RPC into the host (storage.*, *.list, reloads...).
+// Requests arriving while awaiting the reply are stashed and
+// served after the current request completes.
+}
+
+
+pub fn stashed<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern Json.t*/, arg2: T2 /*RT-TODO pattern Queue.t*/) {
+ crate::queue::create ()
+}
+
+
+pub fn next_reverse_id() {
+ 1
+
+// ---- host cancel propagation (external audit item 2) ----
+// When a host request times out the host settles it as
+// terminated and sends a {"method":"cancel","params":
+// {"requestID":n}} notification. A sequential stdin loop
+// would only read that after the timed-out tool finished --
+// i.e. never in time to stop it. So [serve_server] runs a
+// reader thread that owns stdin: cancel frames are recorded
+// immediately (poll [cancelled] from long-running tool /
+// hook code and stop cooperatively), everything else lands
+// in [pending] for [take_matching] consumers (the serve
+// loop and [call_host] awaits). [serve_tui] starts it too:
+// a panel command runs [dialog_loading] work on a thread
+// while the main thread awaits [dialog_result], and that
+// work may issue reverse RPCs ([call_host], e.g. swarm
+// pool.add -> board.subscribe / session.spawn). Without
+// one reader demultiplexing by frame kind the two awaits
+// race on stdin, each discarding the other's reply, and
+// the loading dialog sticks on Working forever. Frontend
+// serve modes keep the legacy direct reads.
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn inbox_mutex() {
+ crate::mutex::create ()
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn inbox_cond() {
+ crate::condition::create ()
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn pending<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern Json.t*/, list: T2, ref: T3) {
+ Vec::new()
+}
+
+
+pub fn stdin_closed() {
+ false
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn reader_started() {
+ false
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn cancelled_ids<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, int: T1, list: T2, ref: T3) {
+ Vec::new()
+}
+
+
+pub fn current_request_id<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, int: T1, option: T2, ref: T3) {
+ None
+}
+
+
+pub fn with_inbox_lock<T0>(run: T0) {
+  crate::mutex::lock inbox_mutex;
+  crate::fun::protect /*RT-TODO label*/ finally: (|| crate::mutex::unlock inbox_mutex) run
+
+// True when the host has cancelled (timed out) the request
+// currently being handled. Long-running handlers should
+// poll this and abort their work -- including telling any
+// downstream host session to stop -- instead of running to
+// completion behind a UI that already shows terminated.
+}
+
+
+pub fn cancelled() {
+  with_inbox_lock (||
+      match current_request_id /*RT-TODO with*/
+      Some id => crate::list::mem id cancelled_ids
+      None => false)
+}
+
+
+pub fn start_reader() {
+  let start =
+    with_inbox_lock (||
+        if reader_started { /*RT-TODO if-then*/ false
+        } else { /*RT-TODO else*/ {
+          reader_started:  true;
+          // Requests stashed by a pre-serve [call_host] join
+// the pending queue instead of being stranded.
+          while !(crate::queue::is_empty stashed) { /*RT-TODO do*/
+            pending:  pending /*RT-TODO append*/ + [ crate::queue::pop stashed ]
+          };
+          true
+        })
+  ;
+  if start { /*RT-TODO if-then*/
+    let _ = (crate::thread::create
+         (||
+           let /*RT-TODO rec*/ loop () =
+             match input_line stdin /*RT-TODO with*/
+             exception End_of_file =>
+                 with_inbox_lock (||
+                     stdin_closed:  true;
+                     crate::condition::broadcast inbox_cond)
+             line: >
+                 (match crate::json::parse line /*RT-TODO with*/
+                  | Ok json
+                    if /*RT-TODO guard*/ string_field "method" json = Some "cancel" ->
+                      let request_id =
+                        match crate::json::find "params" json /*RT-TODO with*/
+                        Some params => (
+                            match crate::json::find "requestID" params /*RT-TODO with*/
+                            Some (crate::json::number text) =>
+                                int_of_string_opt text
+                            _: > None)
+                        None => None
+                      ;
+                      (match request_id /*RT-TODO with*/
+                       Some id =>
+                           with_inbox_lock (||
+                               if !(crate::list::mem id cancelled_ids) { /*RT-TODO if-then*/
+                                 cancelled_ids:  id /*RT-TODO cons*/ :: cancelled_ids)
+                       None => ())
+                  Ok json =>
+                      with_inbox_lock (||
+                          pending:  pending /*RT-TODO append*/ + [ json ];
+                          crate::condition::broadcast inbox_cond)
+                  Err _ => ());
+                 loop ()
+           ;
+           loop ())
+         ())
+
+// Blocking take of the first pending message matching
+// [pred]; non-matching messages stay queued for their own
+// consumer. [None] when stdin closed and nothing matches.
+}
+
+
+pub fn take_matching<T0>(pred: T0) {
+  with_inbox_lock (||
+      let /*RT-TODO rec*/ loop () =
+        let /*RT-TODO rec*/ scan before = match /*RT-TODO function*/
+          Vec::new() => None
+          json /*RT-TODO cons*/ :: rest =>
+              if pred json { /*RT-TODO if-then*/ {
+                pending:  crate::list::rev_append before rest;
+                Some json
+              }
+              } else { /*RT-TODO else*/ scan (json /*RT-TODO cons*/ :: before) rest
+        ;
+        match scan Vec::new() pending /*RT-TODO with*/
+        Some _ as found => found
+        None =>
+            if stdin_closed { /*RT-TODO if-then*/ None
+            } else { /*RT-TODO else*/ {
+              crate::condition::wait inbox_cond inbox_mutex;
+              loop ()
+            }
+      ;
+      loop ())
+}
+
+
+pub fn call_host<T0, T1>(method_name: T0, params: T1) {
+  let id =
+    with_inbox_lock (||
+        let id = next_reverse_id ;
+        next_reverse_id += 1;
+        id)
+  ;
+  emit
+    (crate::json::object
+       [
+         ("reverse_id", crate::json::number (string_of_int id));
+         ("method", crate::json::string method_name);
+         ("params", params);
+       ]);
+  let result_of json =
+    match crate::json::find "error" json /*RT-TODO with*/
+    Some (crate::json::string message) => Err message
+    _: >
+        Ok
+          (match crate::json::find "result" json /*RT-TODO with*/
+           Some value => value
+           None => crate::json::null)
+  ;
+  if reader_started { /*RT-TODO if-then*/
+    // Reader thread owns stdin; host requests arriving while
+// we wait stay in [pending] for the serve loop, and a
+// cancel for the current request is recorded by the
+// reader without disturbing this await -- cleanup code
+// (e.g. session.abort) can still call the host.
+    match
+      take_matching (|json|
+          crate::json::find "reverse_id" json
+          = Some (crate::json::number (string_of_int id)))
+    /*RT-TODO with*/
+    Some json => result_of json
+    None => Err "host closed"
+  } else { /*RT-TODO else*/
+    let /*RT-TODO rec*/ await () =
+      match input_line stdin /*RT-TODO with*/
+      exception End_of_file => Err "host closed"
+      line: > (
+          match crate::json::parse line /*RT-TODO with*/
+          | Ok json
+            if /*RT-TODO guard*/ crate::json::find "reverse_id" json
+                 = Some (crate::json::number (string_of_int id)) ->
+              result_of json
+          Ok json =>
+              crate::queue::push json stashed;
+              await ()
+          Err _ => await ())
+    ;
+    await ()
+
+// Publish a tui.* bus event (schema/tui-event.ts) to the
+// host: tui.prompt.append {text}, tui.command.execute
+// {command}, tui.toast.show {title?, message, variant,
+// duration?}, tui.session.select {sessionID}. [directory] is
+// the location the event targets; the TUI drops events for
+// another location.
+}
+
+
+pub fn publish_tui_event<T0, T1, T2>(directory: T0, type_: T1, data: T2) {
+  let fields =
+    [ ("type", crate::json::string type_); ("data", data) ]
+    /*RT-TODO append*/ +     match directory /*RT-TODO with*/
+    Some directory =>
+        [
+          ( "location",
+            crate::json::object [ ("directory", crate::json::string directory) ] );
+        ]
+    None => Vec::new()
+  ;
+  call_host "event.publish" (crate::json::object fields)
+
+// Generic host hooks (docs/SWARM-HOOKS.md): thin wrappers over
+// the reverse RPCs the host wiring dispatches. Board/wakeup
+// events arrive through [on_event] as {type:"board.message",
+// channel, kind, text, seq, atEpochMs, meta?} and
+// {type:"wakeup", id, event, atEpochMs}; seq is monotonic per
+// channel; dedupe by seq and treat gaps as re-read hints.
+// [quota_query] without a host data source answers one
+// source:"unknown" entry with null numbers. [session_*]
+// errors explicitly until the host registers a session
+// handler; a spawn result carries {sessionID}.
+}
+
+
+pub fn board_post<T0, T1, T2, T3>(channel: T0, kind: T1, text: T2, meta: T3) {
+  call_host "board.post"
+    (crate::json::object
+       ([
+          ("channel", crate::json::string channel);
+          ("kind", crate::json::string kind);
+          ("text", crate::json::string text);
+        ]
+       /*RT-TODO append*/ + match meta /*RT-TODO with*/ Some meta -> [ ("meta", meta) ] | None -> Vec::new()))
+}
+
+
+pub fn board_subscribe<T0>(channel: T0) {
+  call_host "board.subscribe"
+    (crate::json::object [ ("channel", crate::json::string channel) ])
+}
+
+
+pub fn wakeup_schedule<T0, T1, T2>(id: T0, at_epoch_ms: T1, event: T2) {
+  call_host "wakeup.schedule"
+    (crate::json::object
+       [
+         ("id", crate::json::string id);
+         ("atEpochMs", crate::json::number (crate::printf::sprintf "{}" at_epoch_ms));
+         ("event", event);
+       ])
+}
+
+
+pub fn wakeup_cancel<T0>(id: T0) {
+  call_host "wakeup.cancel" (crate::json::object [ ("id", crate::json::string id) ])
+}
+
+
+pub fn quota_query<T0>(provider_id: T0) {
+  call_host "quota.query"
+    (crate::json::object
+       (match provider_id /*RT-TODO with*/
+        Some provider_id => [ ("providerID", crate::json::string provider_id) ]
+        None => Vec::new()))
+
+// provider.exists {providerID} -> {exists, source}: whether
+// the host can route that provider (catalog/config). For
+// validating a user-typed provider/model; model names are
+// never whitelist-checked.
+}
+
+
+pub fn provider_exists<T0>(provider_id: T0) {
+  call_host "provider.exists"
+    (crate::json::object [ ("providerID", crate::json::string provider_id) ])
+
+// model.list {} -> {models:[{providerID, providerName,
+// modelID, name, source}]}: the host's available enabled
+// models, same caliber as /model (available catalog,
+// enabled only). Plugins offering a model picker list these
+// first and keep a custom provider/model entry beside them;
+// model names are never whitelist-checked.
+}
+
+
+pub fn model_list() {
+ call_host "model.list" (crate::json::object Vec::new())
+
+// model.probe {providerID, modelID, sessionID?} ->
+// {ok, latencyMs, error?, errorType?, status?}: one minimal
+// real call through host routing (credentials/relay gateway
+// are host-side). Error text is the upstream error verbatim.
+}
+
+
+pub fn model_probe<T0, T1, T2>(provider_id: T0, model_id: T1, session_id: T2) {
+  call_host "model.probe"
+    (crate::json::object
+       ([
+          ("providerID", crate::json::string provider_id);
+          ("modelID", crate::json::string model_id);
+        ]
+       /*RT-TODO append*/ +        match session_id /*RT-TODO with*/
+       Some id if /*RT-TODO guard*/ id != "" => [ ("sessionID", crate::json::string id) ]
+       _: > Vec::new()))
+
+// save.status {sessionID} -> {count, limit, rotate,
+// saveModel, model}: host truth for the cxu save call limit
+// (per-session per-model count, limit switch/value, rotate
+// switch, cheap summary model). The plugin mirrors it for
+// the indicator/panel; the host registry is authoritative.
+}
+
+
+pub fn save_status<T0>(session_id: T0) {
+  call_host "save.status"
+    (crate::json::object [ ("sessionID", crate::json::string session_id) ])
+
+// priten.status {sessionID} -> {enabled, model, interval,
+// count, maxConsecutive, consecutive, note}: host truth for
+// priten auto-follow-up （自动追问） of one session. The
+// plugin mirrors it for the blue P indicator/panel; the
+// host registry is authoritative. Memory only.
+}
+
+
+pub fn priten_status<T0>(session_id: T0) {
+  call_host "priten.status"
+    (crate::json::object [ ("sessionID", crate::json::string session_id) ])
+
+// Upstream session id override hook: replace the session
+// id sent upstream (identity headers, affinity,
+// prompt_cache_key) while the UI session/conversation stay
+// the same. Memory only, never persisted; clearing (or
+// closing/deleting the session) restores the real id.
+// [set_upstream_session_id] installs a caller-chosen id,
+// [rotate_upstream_session_id] mints a fresh one (same
+// shape as a real session id) and returns it,
+// [clear_upstream_session_id] removes the override.
+}
+
+
+pub fn set_upstream_session_id<T0, T1>(session_id: T0, upstream_id: T1) {
+  call_host "session.upstream_id"
+    (crate::json::object
+       [
+         ("sessionID", crate::json::string session_id);
+         ("action", crate::json::string "set");
+         ("upstreamID", crate::json::string upstream_id);
+       ])
+}
+
+
+pub fn clear_upstream_session_id<T0>(session_id: T0) {
+  call_host "session.upstream_id"
+    (crate::json::object
+       [
+         ("sessionID", crate::json::string session_id);
+         ("action", crate::json::string "clear");
+       ])
+}
+
+
+pub fn rotate_upstream_session_id<T0>(session_id: T0) {
+  call_host "session.upstream_id"
+    (crate::json::object
+       [
+         ("sessionID", crate::json::string session_id);
+         ("action", crate::json::string "rotate");
+       ])
+}
+
+
+pub fn session_spawn<T0, T1, T2, T3, T4, T5>(directory: T0, prompt: T1, agent: T2, model: T3, title: T4, background: T5) {
+  let optional name = match /*RT-TODO function*/
+    Some value => [ (name, crate::json::string value) ]
+    None => Vec::new()
+  ;
+  call_host "session.spawn"
+    (crate::json::object
+       ([
+          ("directory", crate::json::string directory);
+          ("prompt", crate::json::string prompt);
+        ]
+       /*RT-TODO append*/ + optional "agent" agent /*RT-TODO append*/ + optional "model" model
+       /*RT-TODO append*/ + optional "title" title
+       /*RT-TODO append*/ +        match background /*RT-TODO with*/
+       Some background => [ ("background", crate::json::bool background) ]
+       None => Vec::new()))
+}
+
+
+pub fn session_status<T0>(session_id: T0) {
+  call_host "session.status"
+    (crate::json::object [ ("sessionID", crate::json::string session_id) ])
+}
+
+
+pub fn session_abort<T0>(session_id: T0) {
+  call_host "session.abort"
+    (crate::json::object [ ("sessionID", crate::json::string session_id) ])
+}
+
+
+pub fn session_list<T0>(directory: T0) {
+  call_host "session.list"
+    (crate::json::object
+       (match directory /*RT-TODO with*/
+        Some directory => [ ("directory", crate::json::string directory) ]
+        None => Vec::new()))
+
+// Canonical transform snapshot for a seeded registry state
+// (the [state] load param): agent {agents:[...], default},
+// command [{name, description}], provider [{provider,
+// models:[...], sourceConnection}], model {models:{providerID:
+// [...]}, defaultModel}. The snapshot is the full seeded state
+// with the plugin's edits applied, not a delta: start from
+// [snapshot_of_seed state] in [on_load], edit it, and return it
+// from [transforms].
+}
+
+
+pub fn snapshot_of_seed<T0>(state: T0) {
+  let values = match /*RT-TODO function*/
+    crate::json::object fields => crate::list::map snd fields
+    crate::json::array items => items
+    _: > Vec::new()
+  ;
+  let field name json =
+    match crate::json::find name json /*RT-TODO with*/ Some value -> value | None -> crate::json::object Vec::new()
+  ;
+  let agent = field "agent" state ;
+  let model = field "model" state ;
+  crate::json::object
+    [
+      ( "agent",
+        crate::json::object
+          (("agents", crate::json::array (values (field "agents" agent)))
+          /*RT-TODO cons*/ ::           (match crate::json::find "default" agent /*RT-TODO with*/
+           Some default => [ ("default", default) ]
+           None => Vec::new())) );
+      ( "command",
+        crate::json::array
+          (crate::list::map
+             (|command|
+               crate::json::object
+                 (("name", field "name" command)
+                 /*RT-TODO cons*/ ::                  (match crate::json::find "description" command /*RT-TODO with*/
+                  Some description => [ ("description", description) ]
+                  None => Vec::new())))
+             (values (field "command" state))) );
+      ( "provider",
+        crate::json::array
+          (crate::list::map
+             (|record|
+               crate::json::object
+                 ([
+                    ("provider", field "provider" record);
+                    ("models", crate::json::array (values (field "models" record)));
+                  ]
+                 /*RT-TODO append*/ +                  match crate::json::find "sourceConnection" record /*RT-TODO with*/
+                 Some connection => [ ("sourceConnection", connection) ]
+                 None => Vec::new()))
+             (values (field "provider" state))) );
+      ( "model",
+        crate::json::object
+          (("models",
+            crate::json::object
+              (match field "models" model /*RT-TODO with*/
+               crate::json::object fields =>
+                   crate::list::map
+                     (|provider_id,, models|
+                       (provider_id, crate::json::array (values models)))
+                     fields
+               _: > Vec::new()))
+          /*RT-TODO cons*/ ::           (match crate::json::find "defaultModel" model /*RT-TODO with*/
+           Some default => [ ("defaultModel", default) ]
+           None => Vec::new())) );
+    ]
+}
+
+
+pub fn strings_json<T0>(values: T0) {
+  crate::json::array (crate::list::map (|value| crate::json::string value) values)
+}
+
+
+pub fn load_result(plugin: server_plugin) {
+  let callback_providers providers =
+    crate::json::array
+      (crate::list::map
+         (|provider, :, callback_provider|
+           crate::json::object
+             ([
+                ("id", crate::json::string provider.id);
+                ("hasInit", crate::json::bool provider.has_init);
+                ("hasBase", crate::json::bool provider.has_base);
+              ]
+             /*RT-TODO append*/ +              match provider.name /*RT-TODO with*/
+             Some name => [ ("name", crate::json::string name) ]
+             None => Vec::new()))
+         providers)
+  ;
+  let default_field name = match /*RT-TODO function*/
+    Some value => [ (name, crate::json::string value) ]
+    None => Vec::new()
+  ;
+  crate::json::object
+    ([
+       ("id", crate::json::string plugin.id);
+       ( "hooks",
+         crate::json::array
+           (crate::list::map
+              (|hook, :, hook|
+                crate::json::object
+                  ([
+                     ("domain", crate::json::string hook.domain);
+                     ("name", crate::json::string hook.name);
+                   ]
+                  /*RT-TODO append*/ +                   match hook.provider_id /*RT-TODO with*/
+                  Some provider_id =>
+                      [ ("providerID", crate::json::string provider_id) ]
+                  None => Vec::new()))
+              plugin.hooks) );
+       ( "tools",
+         crate::json::array
+           (crate::list::map
+              (|tool, :, tool|
+                crate::json::object
+                  ([
+                     ("name", crate::json::string tool.name);
+                     ("description", crate::json::string tool.description);
+                   ]
+                  /*RT-TODO append*/ + (match tool.input /*RT-TODO with*/
+                     Some input => [ ("input", input) ]
+                     None => Vec::new())
+                  /*RT-TODO append*/ +                   let options =
+                    (match tool.codemode /*RT-TODO with*/
+                     Some value => [ ("codemode", crate::json::bool value) ]
+                     None => Vec::new())
+                    /*RT-TODO append*/ +                     match tool.permission /*RT-TODO with*/
+                    Some value => [ ("permission", crate::json::string value) ]
+                    None => Vec::new()
+                  ;
+                  match options /*RT-TODO with*/
+                  Vec::new() => Vec::new()
+                  _: > [ ("options", crate::json::object options) ]))
+              plugin.tools) );
+       ( "commands",
+         crate::json::array
+           (crate::list::map
+              (|command, :, command|
+                crate::json::object
+                  (("name", crate::json::string command.name)
+                  /*RT-TODO cons*/ ::                   (match command.description /*RT-TODO with*/
+                   Some description =>
+                       [ ("description", crate::json::string description) ]
+                   None => Vec::new())))
+              plugin.commands) );
+       ( "rpcs",
+         crate::json::array
+           (crate::list::map (|rpc, :, rpc| crate::json::string rpc.id) plugin.rpcs) );
+       ("transforms", plugin.transforms ());
+       ( "artifactProviders",
+         crate::json::array
+           (crate::list::map
+              (|provider, :, artifact_provider|
+                crate::json::object
+                  [
+                    ("id", crate::json::string provider.id);
+                    ("name", crate::json::string provider.name);
+                    ("capabilities", strings_json provider.capabilities);
+                    ("audiences", strings_json provider.audiences);
+                    ( "defaultAudience",
+                      crate::json::string provider.default_audience );
+                    ("prompt", crate::json::string provider.prompt);
+                    ("hasRead", crate::json::bool provider.has_read);
+                  ])
+              plugin.artifact_providers) );
+       ("vcsProviders", callback_providers plugin.vcs_providers);
+       ( "worktreeProviders",
+         callback_providers plugin.worktree_providers );
+     ]
+    /*RT-TODO append*/ + default_field "artifactDefault" plugin.artifact_default
+    /*RT-TODO append*/ + default_field "vcsDefault" plugin.vcs_default
+    /*RT-TODO append*/ + default_field "worktreeDefault" plugin.worktree_default)
+}
+

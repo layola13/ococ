@@ -1,0 +1,232 @@
+// Ported from lib/tool_web.ml (ococ 0.1.249)
+use crate::json::Json;
+use super::super::p01::*;
+use super::p02::*;
+use super::p03::*;
+
+// the dot is unescaped in [escaped] at the same
+// offset, since digits are never escaped
+// Final normalization: raw code chunks pass through untouched;
+// prose chunks get trailing-space and blank-line cleanup, with
+// blank lines between quote levels filled to the shallower depth.
+pub fn convert(mut content: String, mut content_type: String /* RT-TODO: param type */, mut format: Format) {
+    if (!(contains_sub(content_type, "text/html"))) { content }
+    else {
+        match format {
+            Markdown => { convert_html_to_markdown(content) },
+            Text => { extract_text_from_html(content) },
+            Html => { content }
+        }
+    }
+}
+
+// ---------- engine transport ----------
+#[derive(Clone, Debug)]
+pub struct Response {
+    pub status: i64,
+    pub headers: Vec<(String, String)>,
+    pub body: String,
+    pub body_too_large: bool,
+}
+
+pub fn header_value(mut name: String, mut headers: Vec<String>) { list_assoc_opt((string_lowercase_ascii(name)), headers) }
+
+#[derive(Clone, Debug)]
+pub enum TransportError { Message(String), Cloudflare_challenge, Timed_out, }
+
+pub fn parse_response(mut raw: String) {
+    fn parse_block(mut offset: i64) {
+        match find_sub_from(raw, "\r\n\r\n", offset) {
+            None => { None },
+            Some(header_end) => {
+                let mut header_text = string_sub(raw, offset, ((header_end - offset)));
+                let mut lines = string_split_on_char('\n', header_text);
+                (match lines {
+                    [] => { None },
+                    /* RT-TODO: cons pattern */ [status_line, rest @ ..] => {
+                        let mut status = match string_split_on_char(' ', (trim(status_line))) {
+                            /* RT-TODO: cons pattern */ [/* RT-TODO: cons pattern */ [_, code @ ..], _ @ ..] => {
+                                int_of_string_opt(code)
+                            },
+                            _ => { None }
+                        };
+                        (match status {
+                            None => { None },
+                            Some(status) => {
+                                let mut headers = list_filter_map(((|mut line: String| {
+                                    match split_once((trim(line)), ":") {
+                                        Some((name, value)) => { Some((string_lowercase_ascii((trim(name))), trim(value))) },
+                                        None => { None }
+                                    }
+                                })), rest);
+                                let mut body_start = (header_end + 4);
+                                if (status == 100) { parse_block(body_start) }
+                                else {
+                                    Some(Response {
+                                                                                status: status, headers: headers,
+                                            body: string_sub(raw, body_start, ((string_length(raw) - body_start))),
+                                            body_too_large: false
+                                    })
+                                }
+                            }
+                        })
+                    }
+                })
+            }
+        }
+    }
+    /* RT-TODO: local rec captures */;
+    parse_block(0)
+}
+
+// Run the engine once. Raw output is capped a little above the
+// response limit so an oversized body is detected without
+// unbounded memory; the caller checks the declared length and
+// the collected body. Redirects are manual (redirects:0 /
+// --max-redirs 0) so every hop is permission-checked.
+pub fn run_curl(mut curl_path: String, mut deadline: String /* RT-TODO: param type */, mut url: String, mut headers: Vec<String>) {
+    let mut curl_argv = |mut _config: String /* RT-TODO: param type */| {
+        list_append(vec![curl_path, "-q", "-sS", "-i", "--max-redirs", "0"], list_append(list_concat_map(((|(name, value): String /* RT-TODO: param type */| {
+            vec!["-H", string_cat(name, string_cat(": ", value))]
+        })), headers), vec!["--", url]))
+    };
+        match crate::http_engine::request(curl_path, "GET", url, headers, None, 0, curl_argv, deadline,
+        ((max_response_bytes + ((1024 * 1024)))), ()) {
+        Error(message) => { Error((Message(message))) },
+        Ok(collected) => {
+            if collected.timed_out { Error(Timed_out) }
+            else {
+                match parse_response(collected.raw) {
+                    Some(response) => {
+                        Ok(Response { body_too_large: collected.too_large, ..(response).clone() }
+                        /* RT-TODO: record update */)
+                    },
+                    None => {
+                        let mut detail = trim(collected.stderr);
+                        Error((Message((if (detail != "") { detail }
+                        else { format!("curl exited with code {}", (crate::http_engine::exit_code(collected.status))) }))))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// RT-TODO: global value as accessor fn (call sites add ())
+pub fn redirect_statuses() { vec![301, 302, 303, 307, 308] }
+
+pub fn fetch_chain(mut curl_path: String, mut deadline: String /* RT-TODO: param type */, mut assert_not_denied: String /* RT-TODO: param type */, mut input: Input, mut agent: String, mut redirects: String /* RT-TODO: param type */, mut url: String) {
+    match run_curl(curl_path, deadline, url, (headers(input.format, agent))) {
+        error @ Error(_) => { error },
+        Ok(response) => {
+            (match header_value("location", response.headers) {
+                Some(location) if ((location != "") && list_mem(response.status, redirect_statuses)) => {
+                    if (redirects >= max_redirects) {
+                        Error((Message((format!("Too many redirects (more than {})", max_redirects)))))
+                    }
+                    else {
+                        let mut next = resolve_redirect(url, location);
+                        (match validate_url(next) {
+                            Error(message) => { Error((Message(message))) },
+                            Ok(()) => {
+                                (match assert_not_denied((redirect_request(input, next))) {
+                                    Error(message) => { Error((Message(message))) },
+                                    Ok(()) => {
+                                        fetch_chain(curl_path, deadline, assert_not_denied, input, agent, ((redirects + 1)), next)
+                                    }
+                                })
+                            }
+                        })
+                    }
+                },
+                _ => {
+                    if ((response.status == 403) && (header_value("cf-mitigated", response.headers) == Some("challenge"))) {
+                        Error(Cloudflare_challenge)
+                    }
+                    else {
+                        if ((response.status < 200) || (response.status >= 300)) {
+                            Error((Message((format!("StatusCode: non 2xx status code ({} GET {})", response.status, url)))))
+                        }
+                        else { Ok(response) }
+                    }
+                }
+            })
+        }
+    }
+}
+
+// webfetch.ts: Mime.essence(contentType)
+pub use crate::mime::essence as mime_essence;
+
+pub fn is_image_attachment(mut mime: String) {
+    ((starts_with(mime, "image/") && (mime != "image/svg+xml")) && (mime != "image/vnd.fastbidsheet"))
+}
+
+pub use crate::mime::is_textual as is_textual;
+
+// [authorize] is the original permission.assert for the requested URL;
+// [assert_not_denied] is permission.assertNotDenied for each redirect
+// target. Both return the model-facing denial message on refusal.
+pub fn execute(mut curl_path: Option<String>, mut authorize: String /* RT-TODO: param type */, mut assert_not_denied: String /* RT-TODO: param type */, mut input: Input) {
+    let mut curl_path = curl_path.unwrap_or("curl");
+    match input.timeout {
+        Some(timeout) if ((((!(float_is_finite(timeout)))) || (timeout <= 0.0)) || (timeout > max_timeout_seconds)) => {
+            Error((format!("Invalid tool input: timeout must be greater than 0 and at most {}", (int_of_float(max_timeout_seconds)))))
+        },
+        _ => {
+            ( {
+                let mut url = normalize_url(input.url);
+                match validate_url(url) {
+                    Error(message) => { Error(message) },
+                    Ok(()) => {
+                        (match authorize((permission_request(input))) {
+                            Error(message) => { Error(message) },
+                            Ok(()) => {
+                                let mut timeout = option_value(input.timeout, default_timeout_seconds);
+                                let mut deadline = (unix_gettimeofday() + timeout);
+                                let mut attempt = |mut agent: String| {
+                                    fetch_chain(curl_path, deadline, assert_not_denied, input, agent, 0, url)
+                                };
+                                let mut outcome = match attempt(user_agent) {
+                                    Error(Cloudflare_challenge) => { attempt("opencode") },
+                                    other => { other }
+                                };
+                                (match outcome {
+                                    Error(Timed_out) => { Error("Request timed out") },
+                                    Error(Cloudflare_challenge) => {
+                                        Error((format!("StatusCode: non 2xx status code (403 GET {})", url)))
+                                    },
+                                    Error(Message(message)) => { Error(message) },
+                                    Ok(response) => {
+                                        let mut content_type = option_value((header_value("content-type", response.headers)), "");
+                                        let mut mime = mime_essence(content_type);
+                                        if is_image_attachment(mime) {
+                                            Error((string_cat("Unsupported fetched image content type: ", mime)))
+                                        }
+                                        else {
+                                            if (!(is_textual(mime))) {
+                                                Error((string_cat("Unsupported fetched file content type: ", mime)))
+                                            }
+                                            else {
+                                                if (response.body_too_large || (string_length(response.body) > max_response_bytes)) {
+                                                    Error((format!("Response too large (exceeds {} byte limit)", max_response_bytes)))
+                                                }
+                                                else {
+                                                    let mut output = convert(response.body, content_type, input.format);
+                                                    Ok(Result {
+                                                        output: Output { content_type: content_type, output: output },
+                                                        content: output, metadata_content_type: content_type
+                                                    })
+                                                }
+                                            }
+                                        }
+                                    }
+                                })
+                            }
+                        })
+                    }
+                }
+            })
+        }
+    }
+}

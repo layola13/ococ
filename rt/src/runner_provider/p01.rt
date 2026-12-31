@@ -1,0 +1,452 @@
+// Ported from lib/runner_provider.ml (ococ 0.1.249)
+// part 01 of runner_provider
+
+// Real provider wiring for the session runner, aligned with
+// opencode's model selection and request preparation:
+// - packages/core/src/session/runner/model.ts (session model, then
+// agent model, then the model the session last ran on, then the
+// configured/available fallback; unavailable and unselected
+// wording)
+// - packages/core/src/model-resolver.ts (variant overlays, active
+// connection before environment before settings.apiKey, keyless
+// enabled providers, unsupported package and unresolved endpoint
+// variable wording)
+// - packages/core/src/integration.ts (saved credentials are the
+// active connection ahead of env connections)
+// - packages/core/src/session/model-request.ts (output limit,
+// session affinity headers, generation options versus native
+// body overlay)
+// - packages/core/src/session/runner/to-llm-message.ts (history
+// lowering for the message subset this replica models)
+// - packages/core/src/session/to-session-error.ts (provider error
+// classification; [provider_error] keeps the transport problem as
+// its type so Session_runner's retry policy can see network and
+// timeout failures, and [session_error_type] gives the durable
+// session-error name)
+//
+// Protocol adapters routed here: OpenAI Chat Completions and
+// Anthropic Messages (including compatible packages), plus the
+// native Mistral Chat, Cohere Chat and Alibaba Chat/Messages
+// adapters. Other catalog packages fail with the original
+// unsupported-package wording instead of being silently sent to
+// the wrong wire protocol.
+
+
+pub enum Route {
+    Claude_agent,
+    Openai_chat,
+    Anthropic_messages,
+    Mistral_chat,
+    Cohere_chat,
+    Alibaba_chat,
+    Alibaba_messages,
+}
+
+
+pub fn route_to_string() {
+ match /*RT-TODO function*/
+  Claude_agent => crate::claude_agent::package
+  Openai_chat => crate::provider_openai::adapter
+  Anthropic_messages => crate::provider_anthropic::adapter
+  Mistral_chat => crate::provider_mistral::adapter
+  Cohere_chat => crate::provider_cohere::adapter
+  Alibaba_chat => crate::provider_alibaba::chat_adapter
+  Alibaba_messages => crate::provider_alibaba::messages_adapter
+
+// model-request.ts unsupportedParts api name per route.
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn route_api_name() {
+ match /*RT-TODO function*/
+  Claude_agent => "messages"
+  Openai_chat | Mistral_chat | Cohere_chat | Alibaba_chat =>
+      "chat-completions"
+  Anthropic_messages | Alibaba_messages => "messages"
+} // RT-TODO: value binding, call-site shape
+
+
+pub enum AuthSource {
+    Stored_credential(String),
+    Environment(String),
+    Configured_settings,
+    Keyless,
+    Identity_token(String),
+}
+
+
+pub struct Resolved {
+    pub snapshot: crate::models_catalog::Snapshot,
+    pub model: crate::models_catalog::ModelInfo,
+    pub variant: crate::models_catalog::Option<variant>,
+    pub package: String,
+    pub route: route,
+    pub base_url: String,
+    pub url: String,
+    pub auth: crate::provider_transport::Auth,
+    pub auth_source: auth_source,
+    pub credential_id: Option<String>,
+    pub settings: crate::json::Option<t>,
+    pub headers: Vec<String ,  String>,
+    pub body_overlay: crate::json::Option<t>,
+    pub timeouts: crate::provider_transport::Timeouts,
+}
+
+
+pub struct Config {
+    pub catalog: crate::models_catalog::Catalog,
+    pub credentials: crate::credential::Store,
+    pub getenv: String -Option<> String>,
+    pub configured_model: crate::model_ref::Option<t>,
+    pub recent_model: crate::model_ref::Option<t>,
+    pub tools: crate::provider_openai::Vec<tool>,
+    pub prompt_tool_names: Vec<String> option,
+    pub request_kind: String,
+    pub output_cap: Option<i64>,
+    pub timeouts: crate::provider_transport::Option<timeouts>,
+    pub curl_path: String,
+    pub app_name: String,
+    pub app_version: String,
+    pub app_channel: String,
+    pub project_id: Option<String>,
+    pub parent_session_id: Option<String>,
+    pub fork_session_id: Option<String>,
+    pub upstream_session_id: Option<String>,
+    pub on_event: crate::turn::Event -> (),
+    pub oauth_env: crate::oauth_exec::Option<env>,
+    pub credential_lock_dir: Option<String>,
+    pub persist_credential: (String -> crate::credential::Value -Option<> Result<(), String>)>,
+    pub identity_service: crate::identity::Option<service>,
+    pub attachment_paths: crate::message::Vec<t> -> crate::media_lowering::Option<attachment_paths>,
+    pub catalog_gates: crate::tool_namespace::Gates,
+    pub catalog_mode: crate::codemode::Mode,
+    pub catalog_image: bool,
+    pub catalog_video: bool,
+    pub catalog_artifact_description: Option<String>,
+    pub catalog_state: Vec<String ,  crate::json::Json> option,
+    pub on_catalog_state: (Vec<String ,  crate::json::Json> -Option<> ())>,
+    pub catalog_state_on_change: (Vec<String ,  crate::json::Option<t>> -> Vec<String , Option<String>> -> String -> bool -Option<> ())>,
+    pub verbatim_system: bool,
+    pub native_safety: Vec<String , Option<String>>,
+    pub directory: String,
+    pub claude_storage: crate::claude_agent::Option<storage>,
+}
+
+
+pub fn upstream_session_id<T0>(config: T0, request: crate::session_runner::Request) {
+  crate::option::value config.upstream_session_id /*RT-TODO label*/ default: request.session_id
+
+// ---------- tool definitions ----------
+}
+
+
+pub fn schema<T0, T1>(properties: T0, required: T1) {
+  crate::message::object
+    [
+      ("type", crate::message::string "object");
+      ("properties", crate::message::object properties);
+      ( "required",
+        crate::message::array (crate::list::map (|name| crate::message::string name) required) );
+      ("additionalProperties", crate::message::bool false);
+    ]
+}
+
+
+pub fn string_schema<T0>(description: T0) {
+  crate::message::object
+    [ ("type", crate::message::string "string"); ("description", crate::message::string description) ]
+}
+
+
+pub fn integer_schema<T0>(description: T0) {
+  crate::message::object
+    [
+      ("type", crate::message::string "integer");
+      ("description", crate::message::string description);
+    ]
+}
+
+
+pub fn boolean_schema<T0>(description: T0) {
+  crate::message::object
+    [
+      ("type", crate::message::string "boolean");
+      ("description", crate::message::string description);
+    ]
+}
+
+
+pub fn any_schema<T0>(description: T0) {
+  crate::message::object [ ("description", crate::message::string description) ]
+}
+
+
+pub fn enum_schema<T0, T1>(description: T0, values: T1) {
+  crate::message::object
+    [
+      ("type", crate::message::string "string");
+      ("description", crate::message::string description);
+      ("enum", crate::message::array (crate::list::map (|v| crate::message::string v) values));
+    ]
+}
+
+
+pub fn object_schema<T0, T1, T2>(description: T0, properties: T1, required: T2) {
+  crate::message::object
+    [
+      ("type", crate::message::string "object");
+      ("description", crate::message::string description);
+      ("properties", crate::message::object properties);
+      ( "required",
+        crate::message::array (crate::list::map (|name| crate::message::string name) required) );
+      ("additionalProperties", crate::message::bool false);
+    ]
+}
+
+
+pub fn patterned_string<T0, T1>(description: T0, pattern: T1) {
+  crate::message::object
+    [
+      ("type", crate::message::string "string");
+      ("description", crate::message::string description);
+      ("pattern", crate::message::string pattern);
+    ]
+}
+
+
+pub fn non_empty_string<T0>(description: T0) {
+  crate::message::object
+    [
+      ("type", crate::message::string "string");
+      ("description", crate::message::string description);
+      ("minLength", crate::message::int 1);
+    ]
+}
+
+
+pub fn bounded_integer<T0, T1, T2>(description: T0, minimum: T1, maximum: T2) {
+  crate::message::object
+    ([ ("type", crate::message::string "integer");
+       ("description", crate::message::string description) ]
+    /*RT-TODO append*/ + (match minimum /*RT-TODO with*/
+       Some minimum => [ ("minimum", crate::message::int minimum) ]
+       None => Vec::new())
+    /*RT-TODO append*/ + match maximum /*RT-TODO with*/
+      Some maximum => [ ("maximum", crate::message::int maximum) ]
+      None => Vec::new())
+}
+
+
+pub fn record_string_schema<T0>(description: T0) {
+  crate::message::object
+    [
+      ("type", crate::message::string "object");
+      ("description", crate::message::string description);
+      ("additionalProperties", crate::message::object [ ("type", crate::message::string "string") ]);
+    ]
+}
+
+
+pub fn const_schema<T0>(value: T0) {
+  crate::message::object [ ("const", crate::message::string value) ]
+}
+
+
+pub fn union_schema<T0, T1>(description: T0, variants: T1) {
+  crate::message::object
+    [
+      ("description", crate::message::string description);
+      ("anyOf", crate::message::array variants);
+    ]
+
+// automation Trigger/Action tagged unions (schema/automation.ts),
+// descriptions stripped as withoutDescriptions renders them.
+}
+
+
+pub fn automation_trigger_schema<T0>(description: T0) {
+  let tz = ("tz", string_schema "") ;
+  union_schema description
+    [
+      schema [ ("type", const_schema "at"); ("at", string_schema ""); tz ]
+        [ "type"; "at" ];
+      schema
+        [ ("type", const_schema "every"); ("every", string_schema ""); tz ]
+        [ "type"; "every" ];
+      schema
+        [ ("type", const_schema "cron"); ("cron", string_schema ""); tz ]
+        [ "type"; "cron" ];
+      schema
+        [
+          ("type", const_schema "event");
+          ("server", non_empty_string "");
+          ("event", non_empty_string "");
+          ( "args",
+            crate::message::object
+              [
+                ("type", crate::message::string "object");
+                ("additionalProperties", crate::message::object Vec::new());
+              ] );
+        ]
+        [ "type"; "server"; "event" ];
+    ]
+}
+
+
+pub fn automation_action_schema<T0>(description: T0) {
+  let model_pattern = "^[^/#]+/[^#]+(?:#[^#]+)?$" ;
+  union_schema description
+    [
+      schema
+        [
+          ("type", const_schema "prompt");
+          ("prompt", non_empty_string "");
+          ( "to",
+            crate::message::object
+              [
+                ( "anyOf",
+                  crate::message::array
+                    [
+                      schema
+                        [
+                          ( "session",
+                            patterned_string "" "^ses" );
+                        ]
+                        [ "session" ];
+                      schema
+                        [
+                          ("subagent", non_empty_string "");
+                          ("model", patterned_string "" model_pattern);
+                        ]
+                        [ "subagent" ];
+                    ] );
+              ] );
+        ]
+        [ "type"; "prompt" ];
+      schema
+        [
+          ("type", const_schema "code");
+          ("code", non_empty_string "");
+          ("args", any_schema "");
+        ]
+        [ "type"; "code" ];
+      schema
+        [
+          ("type", const_schema "shell");
+          ("command", non_empty_string "");
+        ]
+        [ "type"; "command" ];
+    ]
+}
+
+
+pub fn string_or_false_schema<T0>(description: T0) {
+  crate::message::object
+    [
+      ("description", crate::message::string description);
+      ( "anyOf",
+        crate::message::array
+          [
+            crate::message::object [ ("type", crate::message::string "string") ];
+            crate::message::object [ ("const", crate::message::bool false) ];
+          ] );
+    ]
+
+// generate_image / generate_video input schemas
+// (tool/plugin/{image,video}-generate.ts): prompt is required
+// minLength 1; images 1..16 non-empty strings; references
+// non-empty; duration a positive integer.
+}
+
+
+pub fn media_field<T0, T1>(name: T0, description: T1) {
+  let string_array min max =
+    crate::message::object
+      ([
+         ("type", crate::message::string "array");
+         ("description", crate::message::string description);
+         ("minItems", crate::message::int min);
+       ]
+      /*RT-TODO append*/ + (match max /*RT-TODO with*/ Some max -> [ ("maxItems", crate::message::int max) ] | None -> Vec::new())
+      /*RT-TODO append*/ + [
+          ( "items",
+            crate::message::object
+              [ ("type", crate::message::string "string"); ("minLength", crate::message::int 1) ] );
+        ])
+  ;
+  match name /*RT-TODO with*/
+  "prompt" =>
+      crate::message::object
+        [
+          ("type", crate::message::string "string");
+          ("description", crate::message::string description);
+          ("minLength", crate::message::int 1);
+        ]
+  "images" => string_array 1 (Some 16)
+  "references" => string_array 1 None
+  "duration" =>
+      crate::message::object
+        [
+          ("type", crate::message::string "integer");
+          ("description", crate::message::string description);
+          ("exclusiveMinimum", crate::message::int 0);
+        ]
+  "start" | "end" => non_empty_string description
+  "sound" => boolean_schema description
+  _: > string_schema description
+}
+
+
+pub fn media_schema<T0>(fields: T0) {
+  schema
+    (crate::list::map (|name,, description| (name, media_field name description)) fields)
+    [ "prompt" ]
+
+// shell.ts input variants: direct (timeout/background, wait
+// wording, persistent under subagent_join) and Code Mode (no
+// background; timeout only under codemode_shell_timeout, with
+// its own description; persistent under subagent_join).
+}
+
+
+pub fn shell_input_schema<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(wait = false)*/, arg1: T1 /*RT-TODO pattern ?(persistent = false)*/, arg2: T2 /*RT-TODO pattern ?(codemode = false)*/, arg3: T3 /*RT-TODO pattern ?(codemode_timeout = false)*/) {
+  let timeout_field description =
+    crate::message::object
+      [
+        ("type", crate::message::string "integer");
+        ("minimum", crate::message::int 0);
+        ("description", crate::message::string description);
+      ]
+  ;
+  schema
+    ([
+       ("command", string_schema "Shell command string to execute");
+       ( "workdir",
+         string_schema
+           "Working directory to execute the command in. Defaults to the current working directory. When possible, avoid changing directories in the command and set the working directory here instead." );
+     ]
+    /*RT-TODO append*/ + (if codemode { /*RT-TODO if-then*/
+         if codemode_timeout { /*RT-TODO if-then*/
+           [
+             ( "timeout",
+               timeout_field
+                 (crate::printf::sprintf
+                    "Stops the command and throws after this many milliseconds (default {}, max {})."
+                    crate::tool_bash::codemode_timeout_ms
+                    crate::tool_bash::codemode_max_timeout_ms) );
+           ]
+         } else { /*RT-TODO else*/ Vec::new()
+       } else { /*RT-TODO else*/
+         [
+           ( "timeout",
+             timeout_field
+               "Optional timeout in milliseconds. The foreground wait defaults to 120000 and is capped at 600000 (10 minutes). After that, the command moves to the background and you will be notified when it finishes. With background: true, an explicit timeout stops the command." );
+           ( "background",
+             boolean_schema (crate::tool_bash::background_parameter wait ()) );
+         ])
+    /*RT-TODO append*/ +     if persistent { /*RT-TODO if-then*/
+      [ ("persistent", boolean_schema crate::tool_bash::persistent_marker) ]
+    } else { /*RT-TODO else*/ Vec::new())
+    [ "command" ]
+}
+

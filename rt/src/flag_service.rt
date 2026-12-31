@@ -1,0 +1,273 @@
+// Ported from lib/flag_service.ml (ococ 0.1.249).
+// flag.ts (Flag service) + config/plugin/session-search.ts.
+// Resolution itself is flag/resolve.ts, already ported as
+// Server_seed.resolve_flags; this is the live service around it:
+// current state, a changes feed carrying only the keys whose
+// enabled value flipped, and [enabled] resolving fresh entries.
+// The original subscribes to config.updated on a forked fiber and
+// refreshes once more to close the gap between the initial read
+// and subscribing; callbacks here are registered synchronously in
+// the same order.
+
+use crate::config_load::Entry;
+use crate::server_seed::FlagState;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+// OCaml type t. Shared (Rc<RefCell<..>>) because the
+// subscribe_updated callback and subscribers capture the service.
+pub struct FlagService {
+    pub entries: Box<dyn Fn() -> Vec<Entry>>,
+    pub channel: String,
+    pub getenv: Box<dyn Fn(&str) -> Option<String>>,
+    pub current: Vec<(String, FlagState)>,
+    pub subscribers: Vec<Box<dyn Fn(&[String])>>,
+}
+
+fn assoc_opt<'a>(
+    key: &str,
+    flags: &'a [(String, FlagState)],
+) -> Option<&'a FlagState> {
+    flags.iter().find(|(k, _)| k == key).map(|(_, state)| state)
+}
+
+pub fn resolve(t: &FlagService) -> Vec<(String, FlagState)> {
+    crate::server_seed::resolve_flags(&*t.getenv, &t.channel, (t.entries)())
+}
+
+pub fn refresh(t: &Rc<RefCell<FlagService>>) {
+    let (next, changed, subscribers) = {
+        let service = t.borrow();
+        let next = resolve(&service);
+        let changed: Vec<String> = next
+            .iter()
+            .filter_map(|(key, state)| match assoc_opt(key, &service.current) {
+                Some(previous) if previous.enabled != state.enabled => {
+                    Some(key.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        (next, changed, service.subscribers.len())
+    };
+    t.borrow_mut().current = next;
+    if !changed.is_empty() {
+        // OCaml: List.iter (fun subscriber -> subscriber changed)
+        // t.subscribers. Index loop so a subscriber may itself
+        // touch the service, as in OCaml.
+        for index in 0..subscribers {
+            let service = t.borrow();
+            if let Some(subscriber) = service.subscribers.get(index) {
+                subscriber(&changed);
+            }
+        }
+    }
+}
+
+// OCaml: make ~entries ~channel ?(getenv = Sys.getenv_opt)
+//        ~subscribe_updated ()
+pub fn make(
+    entries: Box<dyn Fn() -> Vec<Entry>>,
+    channel: String,
+    getenv: Option<Box<dyn Fn(&str) -> Option<String>>>,
+    subscribe_updated: impl FnOnce(Box<dyn FnMut()>),
+) -> Rc<RefCell<FlagService>> {
+    let getenv: Box<dyn Fn(&str) -> Option<String>> = match getenv {
+        Some(getenv) => getenv,
+        None => Box::new(|key| std::env::var(key).ok()),
+    };
+    let t = Rc::new(RefCell::new(FlagService {
+        entries,
+        channel,
+        getenv,
+        current: Vec::new(),
+        subscribers: Vec::new(),
+    }));
+    {
+        let resolved = resolve(&t.borrow());
+        t.borrow_mut().current = resolved;
+    }
+    {
+        let t = t.clone();
+        subscribe_updated(Box::new(move || refresh(&t)));
+    }
+    // Close the gap between the initial read and subscribing.
+    refresh(&t);
+    t
+}
+
+pub fn current(t: &FlagService) -> Vec<(String, FlagState)> {
+    t.current.clone()
+}
+
+pub fn all(t: &FlagService) -> Vec<(String, FlagState)> {
+    resolve(t)
+}
+
+pub fn enabled(t: &FlagService, key: &str) -> bool {
+    match assoc_opt(key, &resolve(t)) {
+        Some(state) => state.enabled,
+        None => false,
+    }
+}
+
+pub fn on_changes(t: &mut FlagService, subscriber: Box<dyn Fn(&[String])>) {
+    t.subscribers.push(subscriber);
+}
+
+// --- config/plugin/session-search.ts ---
+
+pub const SESSION_SEARCH_ID: &str = "opencode.config.session-search";
+
+// Starts the session search build once this location has the
+// sqlite_fts flag on. [start] is SessionSearchBuild.start, whose
+// latch makes later calls do nothing; the changes feed only
+// carries sqlite_fts when its enabled value actually flips, so a
+// repeated config.updated does not restart it.
+pub fn start_session_search(
+    flags: &Rc<RefCell<FlagService>>,
+    start: Box<dyn Fn()>,
+) {
+    let start = Rc::new(start);
+    {
+        let flags = flags.clone();
+        let start = start.clone();
+        on_changes(
+            &mut flags.borrow_mut(),
+            Box::new(move |keys: &[String]| {
+                if keys.iter().any(|key| key == "sqlite_fts") {
+                    if enabled(&flags.borrow(), "sqlite_fts") {
+                        start()
+                    }
+                }
+            }),
+        );
+    }
+    if enabled(&flags.borrow(), "sqlite_fts") {
+        start()
+    }
+}
+
+// --- plugin/internal.ts flag-gated built-in tools ---
+// Dev/local channels turn flagged tools on with no config, todo
+// stays opt-in only. Direct (model-visible) tools hide shell
+// under full Code Mode and websearch likewise; cancel stays
+// top-level. A config edit rebuilds the gated set once per
+// changed flag snapshot; unrelated edits rebuild nothing.
+
+#[derive(Clone)]
+pub struct GatedTools {
+    pub registered: Vec<String>,
+    pub direct: Vec<String>,
+}
+
+pub fn gated_tools_of_flags(flags: &[(String, FlagState)]) -> GatedTools {
+    let enabled = |key: &str| match assoc_opt(key, flags) {
+        Some(state) => state.enabled,
+        None => false,
+    };
+    let full_codemode = enabled("full_codemode");
+    let mut registered: Vec<String> = vec![
+        "shell".to_string(),
+        "opencode_session_interrupt".to_string(),
+    ];
+    if enabled("artifacts") {
+        registered.push("opencode_artifact_create".to_string());
+    }
+    if enabled("todo") {
+        registered.push("todowrite".to_string());
+    }
+    if full_codemode {
+        registered.push("cancel".to_string());
+    }
+    registered.extend(
+        ["websearch", "generate_image", "generate_video", "automation"]
+            .iter()
+            .map(|s| s.to_string()),
+    );
+    let direct: Vec<String> = registered
+        .iter()
+        .filter(|name| {
+            name.as_str() != "opencode_session_interrupt"
+                && name.as_str() != "generate_image"
+                && name.as_str() != "generate_video"
+                && name.as_str() != "automation"
+                && !(full_codemode
+                    && (name.as_str() == "shell" || name.as_str() == "websearch"))
+        })
+        .cloned()
+        .collect();
+    GatedTools {
+        registered,
+        direct,
+    }
+}
+
+// One rebuild per changed snapshot: returns the new snapshot and
+// whether the gated tools must rebuild.
+pub fn gated_snapshot_changed(
+    previous: &[(String, FlagState)],
+    next: &[(String, FlagState)],
+) -> bool {
+    let keys = [
+        "todo",
+        "artifacts",
+        "full_codemode",
+        "codemode_wait",
+        "env_secrets",
+        "sqlite_fts",
+        "machines",
+        "home_memory",
+        "project_overlay",
+        "opencode_api",
+    ];
+    keys.iter().any(|key| {
+        let value = |flags: &[(String, FlagState)]| match assoc_opt(key, flags) {
+            Some(state) => state.enabled,
+            None => false,
+        };
+        value(previous) != value(next)
+    })
+}
+
+// Tool registry over the gated snapshot (plugin/internal.ts): the
+// gated set rebuilds once per changed flag snapshot; unrelated
+// config edits keep the registered set and do not count as a
+// rebuild.
+pub struct Registry {
+    pub snapshot: Vec<(String, FlagState)>,
+    pub gated: GatedTools,
+    pub rebuilds: i64,
+}
+
+pub fn make_registry(flags: Vec<(String, FlagState)>) -> Registry {
+    let gated = gated_tools_of_flags(&flags);
+    Registry {
+        snapshot: flags,
+        gated,
+        rebuilds: 1,
+    }
+}
+
+pub fn refresh_registry(
+    registry: &mut Registry,
+    flags: Vec<(String, FlagState)>,
+) -> bool {
+    if gated_snapshot_changed(&registry.snapshot, &flags) {
+        registry.gated = gated_tools_of_flags(&flags);
+        registry.snapshot = flags;
+        registry.rebuilds += 1;
+        true
+    } else {
+        registry.snapshot = flags;
+        false
+    }
+}
+
+pub fn registry_gated(registry: &Registry) -> GatedTools {
+    registry.gated.clone()
+}
+
+pub fn registry_rebuilds(registry: &Registry) -> i64 {
+    registry.rebuilds
+}

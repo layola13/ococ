@@ -1,0 +1,805 @@
+// Ported from lib/mcp_remote.ml (ococ 0.1.249), part 3:
+// credential conversion, refresh decisions, authorize flow,
+// mcp auth/logout CLI text, HTTP transport and client record.
+
+use super::*;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use crate::json::Json;
+
+// toCredential: expires 0 means no lifetime; metadata keeps what a
+// refresh or the next login reads.
+#[allow(clippy::too_many_arguments)]
+pub fn credential_of_tokens(
+    method_id: &str,
+    server_url: &str,
+    tokens: &Tokens,
+    client: Option<&ClientInformation>,
+    discovery: Option<&Discovery>,
+    requested_scope: Option<&str>,
+    now_ms: i64,
+) -> crate::credential::Value {
+    let expires = match tokens.expires_in {
+        Some(seconds) if seconds != 0 => now_ms + seconds * 1000,
+        _ => 0,
+    };
+    let scope = match &tokens.scope {
+        Some(scope) => Some(scope.clone()),
+        None => requested_scope.map(|s| s.to_string()),
+    };
+    let mut metadata: Vec<(String, Json)> =
+        vec![("serverUrl".to_string(), Json::String(server_url.to_string()))];
+    if let Some(token_type) = &tokens.token_type {
+        metadata.push((
+            "tokenType".to_string(),
+            Json::String(token_type.clone()),
+        ));
+    }
+    if let Some(scope) = &scope {
+        metadata.push(("scope".to_string(), Json::String(scope.clone())));
+    }
+    if let Some(issuer) = &tokens.issuer {
+        metadata.push(("issuer".to_string(), Json::String(issuer.clone())));
+    }
+    if let Some(discovery) = discovery {
+        metadata.push((
+            "discovery".to_string(),
+            Json::Object(vec![
+                (
+                    "authorizationServer".to_string(),
+                    Json::String(discovery.authorization_server.clone()),
+                ),
+                (
+                    "resource".to_string(),
+                    Json::String(
+                        discovery
+                            .resource
+                            .clone()
+                            .unwrap_or_else(|| server_url.to_string()),
+                    ),
+                ),
+            ]),
+        ));
+    }
+    if let Some(client) = client {
+        metadata.push(("client".to_string(), client.raw.clone()));
+    }
+    crate::credential::Value::OAuth {
+        method_id: method_id.to_string(),
+        access: tokens.access_token.clone(),
+        refresh: tokens.refresh_token.clone().unwrap_or_default(),
+        expires,
+        metadata: Some(metadata),
+    }
+}
+
+pub fn metadata_field(
+    credential: &crate::credential::Value,
+    key: &str,
+) -> Option<Json> {
+    match credential {
+        crate::credential::Value::OAuth {
+            metadata: Some(fields),
+            ..
+        } => assoc(fields, key).cloned(),
+        _ => None,
+    }
+}
+
+pub fn client_from_credential(
+    credential: &crate::credential::Value,
+) -> Option<ClientInformation> {
+    match metadata_field(credential, "client") {
+        Some(raw) => decode_client_information(&raw),
+        None => None,
+    }
+}
+
+pub fn discovery_from_credential(
+    credential: &crate::credential::Value,
+) -> Option<Discovery> {
+    match metadata_field(credential, "discovery") {
+        Some(Json::Object(fields)) => {
+            string_field(&fields, "authorizationServer").map(|server| Discovery {
+                authorization_server: server,
+                metadata: None,
+                resource: string_field(&fields, "resource"),
+            })
+        }
+        _ => None,
+    }
+}
+
+// Refresh rejections: only a new login helps.
+pub fn refresh_rejected(code: &str) -> bool {
+    ["invalid_grant", "invalid_client", "unauthorized_client"].contains(&code)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum RefreshDecision {
+    Present(Option<String>),
+    RefreshAhead,
+    NeedsLogin,
+}
+
+// connectProvider token(): refresh ahead only when a refresh token
+// exists, it is not spent, discovery was saved, and expiry is due
+// within REFRESH_AHEAD.
+pub fn token_decision(
+    now_ms: i64,
+    spent: Option<&str>,
+    credential: Option<&crate::credential::Value>,
+) -> RefreshDecision {
+    match credential {
+        Some(
+            value @ crate::credential::Value::OAuth {
+                access, refresh, ..
+            },
+        ) => {
+            if !refresh.is_empty()
+                && Some(refresh.as_str()) != spent
+                && discovery_from_credential(value).is_some()
+                && crate::credential::expiring(REFRESH_AHEAD_MS, now_ms, value)
+            {
+                RefreshDecision::RefreshAhead
+            } else {
+                RefreshDecision::Present(Some(access.clone()))
+            }
+        }
+        _ => RefreshDecision::Present(None),
+    }
+}
+
+// onUnauthorized: no refresh token ends in needs_auth; a rejected
+// refresh after a 401 signs out, a transient failure keeps the
+// credential.
+#[derive(Clone, Debug, PartialEq)]
+pub enum UnauthorizedOutcome {
+    RetryWithNewToken,
+    SignOutAndNeedsAuth,
+    KeepAndFail(String),
+}
+
+pub fn unauthorized_outcome(
+    has_refresh: bool,
+    refresh_result: &Result<(), String>,
+) -> UnauthorizedOutcome {
+    if !has_refresh {
+        UnauthorizedOutcome::SignOutAndNeedsAuth
+    } else {
+        match refresh_result {
+            Ok(()) => UnauthorizedOutcome::RetryWithNewToken,
+            Err(code) if refresh_rejected(code) => {
+                UnauthorizedOutcome::SignOutAndNeedsAuth
+            }
+            Err(code) => UnauthorizedOutcome::KeepAndFail(format!(
+                "Could not refresh the OAuth token: {}",
+                code
+            )),
+        }
+    }
+}
+
+// ---------- authorize flow (state machine over injected steps) ----------
+
+pub struct AuthorizeSteps {
+    pub discover: Box<dyn Fn() -> Result<Discovery, String> + Send + Sync>,
+    pub register:
+        Box<dyn Fn(&Discovery) -> Result<ClientInformation, String> + Send + Sync>,
+    pub open_url: Box<dyn Fn(&str) -> Result<(), String> + Send + Sync>,
+    pub wait_callback: Box<dyn Fn() -> Result<Callback, String> + Send + Sync>,
+    pub exchange: Box<
+        dyn Fn(
+                &Discovery,
+                &ClientInformation,
+                &str,
+                &str,
+                &str,
+            ) -> Result<Tokens, String>
+            + Send
+            + Sync,
+    >,
+}
+
+pub struct AuthorizeResult {
+    pub url: String,
+    pub instructions: String,
+    pub credential: crate::credential::Value,
+}
+
+pub fn authorize_instructions(name: &str) -> String {
+    format!(
+        "Authorize {} in your browser. This window will close automatically.",
+        name
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_authorize(
+    name: &str,
+    server_url: &str,
+    method_id: &str,
+    scope: Option<&str>,
+    redirect_uri: &str,
+    state: &str,
+    verifier: &str,
+    now_ms: i64,
+    steps: &AuthorizeSteps,
+) -> Result<AuthorizeResult, String> {
+    let discovery = (steps.discover)()?;
+    let client = (steps.register)(&discovery)?;
+    let endpoint = match &discovery.metadata {
+        Some(ServerMetadata {
+            authorization_endpoint: Some(endpoint),
+            ..
+        }) => endpoint.clone(),
+        _ => format!("{}/authorize", discovery.authorization_server),
+    };
+    let resource =
+        match select_resource(server_url, discovery.resource.as_deref()) {
+            Ok(resource) => Some(resource),
+            Err(_) => None,
+        };
+    let url = authorization_url(
+        &endpoint,
+        &client.client_id,
+        redirect_uri,
+        scope,
+        state,
+        verifier,
+        resource.as_deref(),
+    );
+    let url = prepare_authorization_url(server_url, &url)?;
+    (steps.open_url)(&url)?;
+    loop {
+        match (steps.wait_callback)()? {
+            Callback::CallbackWait => continue,
+            Callback::CallbackCancelled => {
+                return Err("OAuth authorization was cancelled".to_string())
+            }
+            Callback::CallbackError(message) => return Err(message),
+            Callback::CallbackCode { code, .. } => {
+                let tokens =
+                    (steps.exchange)(&discovery, &client, &code, redirect_uri, verifier)?;
+                return Ok(AuthorizeResult {
+                    instructions: authorize_instructions(name),
+                    credential: credential_of_tokens(
+                        method_id,
+                        server_url,
+                        &tokens,
+                        Some(&client),
+                        Some(&discovery),
+                        scope,
+                        now_ms,
+                    ),
+                    url,
+                });
+            }
+        }
+    }
+}
+
+// ---------- mcp auth / logout CLI text ----------
+
+pub const AUTH_INTRO: &str = "Authenticate an MCP server";
+pub const AUTH_NO_SERVERS: &str = "No OAuth-capable MCP servers configured";
+
+pub const AUTH_EXAMPLE_INFO: &str = "Remote MCP servers support OAuth by default. Add one with `opencode mcp add` or in opencode.json:\n\n  \"mcp\": {\n    \"servers\": {\n      \"my-server\": {\n        \"type\": \"remote\",\n        \"url\": \"https://example.com/mcp\"\n      }\n    }\n  }";
+
+pub fn auth_not_found(name: &str) -> String {
+    format!("MCP server not found: {}", name)
+}
+
+pub fn auth_not_oauth_capable(name: &str) -> String {
+    format!(
+        "MCP server \"{}\" is not an OAuth-capable remote server",
+        name
+    )
+}
+
+pub fn auth_expired(name: &str) -> String {
+    format!("{} has expired credentials. Re-authenticating...", name)
+}
+
+pub fn auth_already_valid(name: &str) -> String {
+    format!(
+        "{} already has valid credentials. Re-authenticate?",
+        name
+    )
+}
+
+pub const AUTH_PASS_NAME: &str =
+    "Pass an MCP server name when running without an interactive terminal";
+
+pub fn status_hint(status: &crate::mcp::Status) -> Option<&'static str> {
+    match status {
+        crate::mcp::Status::NeedsAuth(_) => Some("needs authentication"),
+        crate::mcp::Status::Failed(_) => Some("failed"),
+        crate::mcp::Status::Disabled => Some("disabled"),
+        crate::mcp::Status::Connected | crate::mcp::Status::Pending => None,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AuthChoice {
+    pub integration_id: String,
+    pub label: String,
+    pub connected: bool,
+    pub hint: Option<String>,
+}
+
+// mcpAuthChoices: only servers whose integration offers an oauth
+// method, sorted by label then id.
+// Input rows: (name, integration_id, oauth_capable, (status, connected)).
+pub fn auth_choices(
+    servers: &[(String, String, bool, (crate::mcp::Status, bool))],
+) -> Vec<AuthChoice> {
+    let mut choices: Vec<AuthChoice> = servers
+        .iter()
+        .filter(|(_, _, oauth_capable, _)| *oauth_capable)
+        .map(|(name, integration_id, _, (status, connected))| AuthChoice {
+            integration_id: integration_id.clone(),
+            label: name.clone(),
+            connected: *connected,
+            hint: status_hint(status).map(|h| h.to_string()),
+        })
+        .collect();
+    choices.sort_by(|a, b| match a.label.cmp(&b.label) {
+        std::cmp::Ordering::Equal => a.integration_id.cmp(&b.integration_id),
+        order => order,
+    });
+    choices
+}
+
+pub fn logout_no_credentials(name: &str) -> String {
+    format!("No stored credentials for {}", name)
+}
+
+pub fn logout_removed(name: &str) -> String {
+    format!("Removed OAuth credentials for {}", name)
+}
+
+// identityProvider refusal text
+pub fn identity_refused(server: &str, identity: &str) -> String {
+    format!(
+        "MCP server \"{}\" refused the {} token. Sign in to {} again in /connect.",
+        server, identity, identity
+    )
+}
+
+// ---------- streamable HTTP transport ----------
+
+pub struct AuthProvider {
+    pub token: Box<dyn Fn() -> Option<String> + Send + Sync>,
+    pub on_unauthorized:
+        Box<dyn Fn(&Challenge) -> Result<(), String> + Send + Sync>,
+}
+
+pub fn anonymous_provider() -> AuthProvider {
+    AuthProvider {
+        token: Box::new(|| None),
+        on_unauthorized: Box::new(|_| Err("no credential".to_string())),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HttpResponse {
+    pub status: i64,
+    pub headers: Vec<(String, String)>,
+    pub body: String,
+}
+
+// One HTTP request through Http_engine. Headers go on stdin
+// (sqrequest) or in a config pipe (curl) so the bearer token
+// never reaches argv; the body goes on stdin. No redirects:
+// MCP endpoints answer directly, as curl did.
+// RT-TODO: crate::http_engine::request options/collected shapes
+// assumed; align in compile phase.
+pub fn http_request(
+    curl_path: Option<&str>,
+    method_name: &str,
+    url: &str,
+    headers: &[(String, String)],
+    body: &str,
+    timeout_ms: i64,
+) -> Result<HttpResponse, McpRemoteError> {
+    let curl_path = curl_path.unwrap_or("curl");
+    let curl_argv = {
+        let curl_path = curl_path.to_string();
+        let method_name = method_name.to_string();
+        let url = url.to_string();
+        move |config: &str| {
+            vec![
+                curl_path.clone(),
+                "-sS".to_string(),
+                "-N".to_string(),
+                "--no-buffer".to_string(),
+                "-i".to_string(),
+                "-X".to_string(),
+                method_name.clone(),
+                "-K".to_string(),
+                config.to_string(),
+                "--data-binary".to_string(),
+                "@-".to_string(),
+                url.clone(),
+            ]
+        }
+    };
+    let collected = match crate::http_engine::request(
+        crate::http_engine::RequestOptions {
+            curl_path: curl_path.to_string(),
+            method_: method_name.to_string(),
+            url: url.to_string(),
+            headers: headers.to_vec(),
+            body: Some(body.to_string()),
+            redirects: 0,
+            curl_argv: Box::new(curl_argv),
+            deadline: Some(now_secs() + timeout_ms as f64 / 1000.0),
+            ..Default::default()
+        },
+    ) {
+        Err(message) => return Err(McpRemoteError::Transport(message)),
+        Ok(collected) => collected,
+    };
+    if collected.timed_out {
+        return Err(McpRemoteError::Transport("Request timed out".to_string()));
+    }
+    match collected.status {
+        crate::http_engine::ProcessStatus::Exited(0) => {
+            // Skip interim 1xx header blocks.
+            fn split(raw: &str) -> Option<HttpResponse> {
+                raw.find('\n')?;
+                let (index, sep) = header_block_end(raw)?;
+                let head = &raw[..index];
+                let body = &raw[index + sep..];
+                let lines: Vec<&str> =
+                    head.split('\n').map(|line| line.trim()).collect();
+                let (status_line, header_lines) = lines.split_first()?;
+                let code = status_line
+                    .split(' ')
+                    .nth(1)
+                    .and_then(|code| code.parse::<i64>().ok())?;
+                if (100..200).contains(&code) {
+                    return split(body);
+                }
+                let headers = header_lines
+                    .iter()
+                    .filter_map(|line| {
+                        line.find(':').map(|i| {
+                            (
+                                line[..i].trim().to_ascii_lowercase(),
+                                line[i + 1..].trim().to_string(),
+                            )
+                        })
+                    })
+                    .collect();
+                Some(HttpResponse {
+                    status: code,
+                    headers,
+                    body: body.to_string(),
+                })
+            }
+            match split(&collected.raw) {
+                Some(response) => Ok(response),
+                None => Err(McpRemoteError::Transport(
+                    "Invalid HTTP response from MCP server".to_string(),
+                )),
+            }
+        }
+        crate::http_engine::ProcessStatus::Exited(code) => {
+            let detail = collected.stderr.trim();
+            Err(McpRemoteError::Transport(if detail.is_empty() {
+                format!("curl exited with code {}", code)
+            } else {
+                detail.to_string()
+            }))
+        }
+        crate::http_engine::ProcessStatus::Signaled(_)
+        | crate::http_engine::ProcessStatus::Stopped(_) => Err(
+            McpRemoteError::Transport(
+                "Connection lost while reading the response".to_string(),
+            ),
+        ),
+    }
+}
+
+// First header-block terminator: (index, separator length).
+pub fn header_block_end(buffer: &str) -> Option<(usize, usize)> {
+    let bytes = buffer.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if i + 3 < bytes.len() && &bytes[i..i + 4] == b"\r\n\r\n" {
+            return Some((i, 4));
+        }
+        if i + 1 < bytes.len() && &bytes[i..i + 2] == b"\n\n" {
+            return Some((i, 2));
+        }
+        i += 1;
+    }
+    None
+}
+
+// OCaml type client. Mutable fields are Mut<T> (shared with the
+// listen/GET-stream/elicitation threads); the record itself is
+// shared as Arc<Client>.
+pub struct Client {
+    pub name: String,
+    pub directory: String,
+    pub version: String,
+    pub roots: bool,
+    pub config: crate::mcp::Remote,
+    // The URL actually dialed (?codemode=false added), when it
+    // differs from the configured URL, which stays the identity.
+    pub dial_url: Mut<Option<String>>,
+    pub provider: AuthProvider,
+    pub session_id: Mut<Option<String>>,
+    pub next_id: Mut<i64>,
+    pub progress_counter: Mut<i64>,
+    pub protocol_version: Mut<Option<String>>,
+    pub modern: Mut<bool>,
+    pub instructions: Mut<Option<String>>,
+    pub server_info: Mut<Option<Json>>,
+    pub capabilities: Mut<Option<Json>>,
+    pub client_capabilities: Mut<Json>,
+    pub closed: Mut<bool>,
+    pub session_reported: Mut<bool>,
+    pub elicitation: Mut<Option<Arc<crate::mcp::ElicitationHandler>>>,
+    pub on_tools_changed: Mut<Option<Arc<dyn Fn() + Send + Sync>>>,
+    pub on_prompts_changed: Mut<Option<Arc<dyn Fn() + Send + Sync>>>,
+    pub on_resources_changed: Mut<Option<Arc<dyn Fn() + Send + Sync>>>,
+    pub stream_pids: Mut<Vec<i64>>,
+    pub listen_kinds: Mut<Vec<String>>,
+    pub listen_backoff_ms: Mut<i64>,
+    pub listen_generation: Mut<i64>,
+    pub get_stream_started: Mut<bool>,
+    pub declare_events: Mut<bool>,
+    pub declare_skills: Mut<bool>,
+    pub declare_apps: Mut<bool>,
+    pub event_types: Mut<HashMap<String, crate::mcp::KnownEvent>>,
+    pub event_streams: Mut<HashMap<i64, Arc<crate::mcp::EventStream>>>,
+    pub listed_tools: Mut<Vec<crate::mcp::Tool>>,
+    pub on_session_expired: Mut<Option<Arc<dyn Fn() + Send + Sync>>>,
+}
+
+pub const TERMINATE_TIMEOUT_MS: i64 = 1_000;
+
+pub fn client_url(client: &Client) -> String {
+    client
+        .dial_url
+        .get()
+        .unwrap_or_else(|| client.config.url.clone())
+}
+
+pub fn request_headers(client: &Client) -> Vec<(String, String)> {
+    let mut base = vec![
+        (
+            "accept".to_string(),
+            "application/json, text/event-stream".to_string(),
+        ),
+        ("content-type".to_string(), "application/json".to_string()),
+    ];
+    if let Some(id) = client.session_id.get() {
+        if !client.modern.get() {
+            base.push(("mcp-session-id".to_string(), id));
+        }
+    }
+    if let Some(version) = client.protocol_version.get() {
+        base.push(("mcp-protocol-version".to_string(), version));
+    }
+    base.extend(client.config.headers.clone().unwrap_or_default());
+    if let Some(token) = (client.provider.token)() {
+        base.push(("authorization".to_string(), format!("Bearer {}", token)));
+    }
+    base
+}
+
+pub fn is_method_not_found(body: &str) -> bool {
+    match crate::json::parse(body) {
+        Ok(Json::Object(fields)) => match assoc(&fields, "error") {
+            Some(Json::Object(error)) => match assoc(error, "code") {
+                Some(value) => crate::json::as_int(value) == Some(-32601),
+                None => false,
+            },
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+pub fn contains(text: &str, needle: &str) -> bool {
+    needle.is_empty() || text.contains(needle)
+}
+
+// client.ts failure(): session expiry only counts once a session id
+// is held; a 403 scope refusal fails the one request.
+pub fn classify_failure(client: &Client, response: &HttpResponse) -> McpRemoteError {
+    if response.status == 401 {
+        McpRemoteError::NeedsAuth {
+            server: client.name.clone(),
+            message: requires_authorization(&client.config.url),
+            challenge: challenge_of_headers(&response.headers),
+        }
+    } else if client.session_id.get().is_some()
+        && ((response.status == 404 && !is_method_not_found(&response.body))
+            || (response.status == 400
+                && (contains(&response.body, "Bad Request: Server not initialized")
+                    || contains(&response.body, "No valid session ID provided"))))
+    {
+        let first = !client.session_reported.get();
+        client.session_reported.set(true);
+        if first {
+            if let Some(callback) = client.on_session_expired.get() {
+                callback();
+            }
+        }
+        McpRemoteError::SessionExpired {
+            server: client.name.clone(),
+        }
+    } else {
+        McpRemoteError::Http {
+            status: response.status,
+            message: {
+                let body = response.body.trim();
+                if body.is_empty() {
+                    format!("MCP request failed with HTTP {}", response.status)
+                } else {
+                    body.to_string()
+                }
+            },
+        }
+    }
+}
+
+// A response body is one JSON message or an SSE stream of them.
+pub fn messages_of_response(response: &HttpResponse) -> Vec<Json> {
+    let content_type = response
+        .headers
+        .iter()
+        .find(|(name, _)| name == "content-type")
+        .map(|(_, value)| value.clone())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if contains(&content_type, "text/event-stream") {
+        // RT-TODO: crate::stream parser shape assumed
+        // (create/feed/finish over payload strings).
+        let mut parser = crate::stream::create();
+        let mut payloads = crate::stream::feed(&mut parser, &response.body);
+        payloads.extend(crate::stream::finish(&mut parser));
+        payloads
+            .iter()
+            .filter_map(|payload| crate::json::parse(payload).ok())
+            .collect()
+    } else {
+        match crate::json::parse(response.body.trim()) {
+            Ok(value) => vec![value],
+            Err(_) => Vec::new(),
+        }
+    }
+}
+
+pub fn post(
+    client: &Client,
+    timeout_ms: i64,
+    body: &str,
+) -> Result<HttpResponse, McpRemoteError> {
+    let attempt = || {
+        http_request(
+            None,
+            "POST",
+            &client_url(client),
+            &request_headers(client),
+            body,
+            timeout_ms,
+        )
+    };
+    match attempt() {
+        Err(error) => Err(error),
+        Ok(response) if response.status == 401 => {
+            // One refresh-and-retry; a connection never starts a login.
+            let challenge = challenge_of_headers(&response.headers);
+            match (client.provider.on_unauthorized)(&challenge) {
+                Err(_) => Err(classify_failure(client, &response)),
+                Ok(()) => match attempt() {
+                    Err(error) => Err(error),
+                    Ok(retry) => {
+                        if retry.status >= 400 {
+                            Err(classify_failure(client, &retry))
+                        } else {
+                            Ok(retry)
+                        }
+                    }
+                },
+            }
+        }
+        Ok(response) => {
+            if response.status >= 400 {
+                Err(classify_failure(client, &response))
+            } else {
+                Ok(response)
+            }
+        }
+    }
+}
+
+pub fn capture_session(client: &Client, response: &HttpResponse) {
+    if !client.modern.get() {
+        if let Some((_, id)) = response
+            .headers
+            .iter()
+            .find(|(name, _)| name == "mcp-session-id")
+        {
+            if !id.is_empty() {
+                client.session_id.set(Some(id.clone()));
+            }
+        }
+    }
+}
+
+pub fn notify(
+    client: &Client,
+    timeout_ms: i64,
+    method_name: &str,
+    params: &Json,
+) -> Result<(), McpRemoteError> {
+    let body = crate::json::to_string(&Json::Object(vec![
+        ("jsonrpc".to_string(), Json::String("2.0".to_string())),
+        ("method".to_string(), Json::String(method_name.to_string())),
+        ("params".to_string(), params.clone()),
+    ]));
+    match post(client, timeout_ms, &body) {
+        Ok(response) => {
+            capture_session(client, &response);
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+// The 2026-07-28 protocol envelope, as in Mcp.with_envelope.
+pub fn with_envelope(client: &Client, params: &Json) -> Json {
+    let fields = match params {
+        Json::Object(fields) => fields.clone(),
+        _ => Vec::new(),
+    };
+    let existing = match assoc(&fields, "_meta") {
+        Some(Json::Object(meta)) => meta.clone(),
+        _ => Vec::new(),
+    };
+    let mut envelope = vec![
+        (
+            "io.modelcontextprotocol/protocolVersion".to_string(),
+            Json::String(crate::mcp::modern_protocol_version.to_string()),
+        ),
+        (
+            "io.modelcontextprotocol/clientInfo".to_string(),
+            Json::Object(vec![
+                ("name".to_string(), Json::String("opencode".to_string())),
+                ("version".to_string(), Json::String(client.version.clone())),
+            ]),
+        ),
+        (
+            "io.modelcontextprotocol/clientCapabilities".to_string(),
+            client.client_capabilities.get(),
+        ),
+    ];
+    envelope.extend(existing);
+    let mut out: Vec<(String, Json)> = fields
+        .into_iter()
+        .filter(|(key, _)| key != "_meta")
+        .collect();
+    out.push(("_meta".to_string(), Json::Object(envelope)));
+    Json::Object(out)
+}
+
+pub fn changed_callback(
+    client: &Client,
+    kind: &str,
+) -> Option<Arc<dyn Fn() + Send + Sync>> {
+    match kind {
+        "tools" => client.on_tools_changed.get(),
+        "prompts" => client.on_prompts_changed.get(),
+        "resources" => client.on_resources_changed.get(),
+        _ => None,
+    }
+}

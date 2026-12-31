@@ -1,0 +1,944 @@
+// Ported from lib/worktree.ml (ococ 0.1.249), part 02.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+/* Start command runs as bash -lc in the new worktree with
+   OPENCODE_WORKTREE_BASE/PATH set; stdout is discarded and a
+   failure reports "Command failed (exit N): bash -lc <command>"
+   plus the trimmed stderr when non-empty. A signal death has no
+   exit code: "Command failed: bash -lc <command>: Unknown:
+   ChildProcess.exitCode (bash -lc <command>)". */
+// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, list append, match arms/application
+pub fn run_start_command_in(command: RtAny, cwd: RtAny, source_directory: RtAny, directory: RtAny) -> RtAny {
+      let err_file = rt_filename_temp_file "opencode-worktree-start" ".err" ;
+      let cleanup () = try rt_sys_remove err_file with _ -> () ;
+      let read_stderr () =
+        try
+          let ic = open_in_bin err_file ;
+          let len = in_channel_length ic ;
+          let len = min len (4 * 1024 * 1024) ;
+          let buf = crate::bytes::create len ;
+          really_input ic buf 0 len;
+          close_in ic;
+          trim (crate::bytes::to_string buf)
+        with _ -> ""
+      ;
+      /* Platform.Process.spawn: chdir failure is ignored (cwd_optional, as the
+         old child swallowed it), OPENCODE_WORKTREE_* ride in the
+         spawn env instead of child putenv, stdout goes to devnull
+         and stderr to [err_file] (open failure falls back to the
+         inherited fd, as the old child swallowed it). Unix exec
+         failure exits 127 in the child; Windows CreateProcess
+         failure raises here and is folded into the same exit-127
+         report, with the error message as the stderr text. */
+      let env =
+        rt_array_of_list
+          (rt_list_filter
+             (fun entry ->
+               not
+                 (rt_string_starts_with prefix: "OPENCODE_WORKTREE_BASE=" entry
+                 || rt_string_starts_with prefix: "OPENCODE_WORKTREE_PATH=" entry))
+             (rt_array_to_list (rt_unix_environment ()))
+          @ [
+              "OPENCODE_WORKTREE_BASE=" + source_directory;
+              "OPENCODE_WORKTREE_PATH=" + directory;
+            ])
+      ;
+      let devnull =
+        try Some (rt_unix_openfile crate::platform::process::devnull_path [ Unix.O_WRONLY ] 0o666)
+        with _ -> None
+      ;
+      let errfd =
+        try Some (rt_unix_openfile err_file [ Unix.O_WRONLY; Unix.O_TRUNC ] 0o600)
+        with _ -> None
+      ;
+      let close_fds () =
+        rt_option_iter rt_unix_close devnull;
+        rt_option_iter rt_unix_close errfd
+      ;
+      let spawn_error = ref None ;
+      let status =
+        match
+          crate::platform::process::spawn ~env ~cwd cwd_optional: true prog: "bash"
+            argv: vec![ "bash"; "-lc"; command ] stdin: rt_unix_stdin
+            stdout: (rt_option_value devnull default: rt_unix_stdout)
+            stderr: (rt_option_value errfd default: rt_unix_stderr)
+            ()
+        with
+        | pid ->
+            close_fds ();
+            (try snd (rt_unix_waitpid [] pid) with _ -> Unix.WEXITED 127)
+        | exception Unix.Unix_error (error, _, _) ->
+            close_fds ();
+            spawn_error = Some (rt_unix_error_message error);
+            Unix.WEXITED 127
+      ;
+      let stderr =
+        match *spawn_error with Some message -> message | None -> read_stderr ()
+      ;
+      cleanup ();
+      match status with
+      | Unix.WEXITED 0 -> Ok ()
+      | Unix.WEXITED code ->
+          Error
+            (Operation
+               {
+                 message =
+                   "Command failed (exit " + string_of_int code
+                   + "): bash -lc " + command
+                   + (if stderr = "" then "" else ": " + stderr);
+                 force_required = None;
+               })
+      | _ ->
+          Error
+            (Operation
+               {
+                 message =
+                   "Command failed: bash -lc " + command
+                   + ": Unknown: ChildProcess.exitCode (bash -lc "
+                   + command + ")";
+                 force_required = None;
+               })
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn create(service: RtAny, project: project, input: create_input) -> RtAny {
+      if not service.local then Error (unavailable ())
+      else
+        match service.load_settings project.worktree with
+        | Error _ as e -> e
+        | Ok settings -> (
+            match get_strategy settings settings.selected with
+            | Error _ as e -> e
+            | Ok selected -> (
+                let directory = rt_option_value input.directory default: settings.directory ;
+                match
+                  source service project_id: project.id
+                    (rt_option_value input.from default: project.worktree)
+                with
+                | Error _ as e -> e
+                | Ok source_directory ->
+                    /* mkdir recursive in the original throws on an
+                       empty directory or a path through a file,
+                       surfacing as a 500 defect, not a WorktreeError */
+                    if directory = "" then
+                      raise
+                        (Unix.Unix_error (Unix.ENOENT, "mkdir", directory));
+                    mkdir_p directory;
+                    if not (is_dir directory) then
+                      raise
+                        (Unix.Unix_error (Unix.ENOTDIR, "mkdir", directory));
+                    let name = rt_option_value input.name default: (slug_create ()) ;
+                    let pick suffix =
+                      let candidate =
+                        rt_filename_concat directory
+                          (if suffix = 1 then name
+                           else name + "-" + string_of_int suffix)
+                      ;
+                      if not (exists candidate) then Ok candidate
+                      else if suffix + 1 > 10 then
+                        Error (Destination_exists candidate)
+                      else pick (suffix + 1)
+                    ;
+                    match pick 1 with
+                    | Error _ as e -> e
+                    | Ok worktree_directory -> (
+                        match
+                          selected.create ~source_directory
+                            directory: worktree_directory branch: input.branch
+                        with
+                        | Error error ->
+                            Error
+                              (operation_error strategy: selected.id
+                                 operation: "create" error)
+                        | Ok created -> (
+                            match canonical created.directory with
+                            | Error _ as e -> e
+                            | Ok result_directory ->
+                                changed service project_id: project.id
+                                  (store_create_row service.store
+                                     project_id: project.id
+                                     directory: result_directory
+                                     strategy: selected.id replace: true ());
+                                let command =
+                                  rt_option_map trim project.start_command
+                                  |> rt_option_fold none: None some: (fun c ->
+                                         if c = "" then None else Some c)
+                                ;
+                                match command with
+                                | None -> Ok { directory = result_directory }
+                                | Some command -> (
+                                    match
+                                      run_start_command_in ~command
+                                        cwd: result_directory ~source_directory
+                                        directory: result_directory
+                                    with
+                                    | Ok () -> Ok { directory = result_directory }
+                                    | Error _ as e ->
+                                        ignore
+                                          (selected.remove
+                                             directory: result_directory
+                                             force: true);
+                                        changed service project_id: project.id
+                                          (store_remove_row service.store
+                                             project_id: project.id
+                                             directory: result_directory);
+                                        e)))))
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn remove(service: RtAny, project: project, input: remove_input) -> RtAny {
+      if not service.local then Error (unavailable ())
+      else
+        match canonical input.directory with
+        | Error _ as e -> e
+        | Ok worktree_directory -> (
+            match
+              store_find service.store project_id: project.id
+                directory: worktree_directory
+            with
+            | Some { strategy = Some strategy_id; _ } ->
+                let discard () =
+                  if not input.force then
+                    Error
+                      (Operation
+                         {
+                           message =
+                             "Cannot check " + worktree_directory
+                             + " for changes because its repository is missing";
+                           force_required = Some true;
+                         })
+                  else (
+                    remove_recursive worktree_directory;
+                    changed service project_id: project.id
+                      (store_remove_row service.store project_id: project.id
+                         directory: worktree_directory);
+                    Ok ())
+                ;
+                if not (is_dir project.worktree) then discard ()
+                else
+                  (match service.load_settings project.worktree with
+                   | Error _ as e -> e
+                   | Ok settings -> (
+                       match get_strategy settings strategy_id with
+                       | Error _ as e -> e
+                       | Ok strategy -> (
+                           match
+                             strategy.remove directory: worktree_directory
+                               force: input.force
+                           with
+                           | Ok () ->
+                               changed service project_id: project.id
+                                 (store_remove_row service.store
+                                    project_id: project.id
+                                    directory: worktree_directory);
+                               Ok ()
+                           | Error (Directory_unavailable _) -> discard ()
+                           | Error error ->
+                               Error
+                                 (operation_error strategy: strategy.id
+                                    operation: "remove" error))))
+            | _ -> Error (Invalid_directory worktree_directory))
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
+pub fn refresh(service: RtAny, project: project) -> RtAny {
+      if not service.local then Error (unavailable ())
+      else
+        let settings =
+          if is_dir project.worktree then
+            match service.load_settings project.worktree with
+            | Ok settings -> Some settings
+            | Error _ -> None
+          else None
+        ;
+        let stored = store_list service.store project_id: project.id ;
+        let checked =
+          rt_list_map
+            (fun (entry : directory_entry) -> (entry, is_dir entry.directory))
+            stored
+        ;
+        let strategies =
+          match settings with
+          | Some settings -> rt_list_rev (rt_list_map snd settings.strategies)
+          | None -> []
+        ;
+        let roots =
+          project.worktree
+          :: (checked
+              |> rt_list_filter (fun ((entry : directory_entry), exists) -> exists && entry.strategy = None)
+              |> rt_list_map (fun ((entry : directory_entry), _) -> entry.directory))
+          |> rt_list_sort_uniq rt_string_compare
+        ;
+        let discovered = ref [] ;
+        rt_list_iter
+          (fun root ->
+            if is_dir root then
+              rt_list_iter
+                (fun strategy ->
+                  match strategy.list root with
+                  | Error _ -> () /* logWarning + [] */
+                  | Ok entries ->
+                      rt_list_iter
+                        (fun (entry : list_entry) ->
+                          match canonical entry.directory with
+                          | Error _ -> ()
+                          | Ok directory ->
+                              if
+                                not
+                                  (rt_list_exists
+                                     (fun (d, _) -> d = directory)
+                                     *discovered)
+                              then
+                                discovered =
+                                  ( directory,
+                                    if entry.kind = Poly::Worktree then Some strategy.id
+                                    else None )
+                                  :: *discovered)
+                        entries)
+                strategies)
+          roots;
+        let removed =
+          checked
+          |> rt_list_filter (fun (_, exists) -> not exists)
+          |> rt_list_map (fun ((entry : directory_entry), _) -> entry.directory)
+        ;
+        /* db.transaction around the discovered/removed writes */
+        let updated, removed_done =
+          store_transaction service.store (fun () ->
+              let updated =
+                rt_list_filter
+                  (fun (directory, strategy) ->
+                    store_create_row service.store project_id: project.id
+                      ~directory ?strategy ())
+                  (rt_list_rev *discovered)
+              ;
+              let removed_done =
+                rt_list_filter
+                  (fun directory ->
+                    store_remove_row service.store project_id: project.id
+                      ~directory)
+                  removed
+              ;
+              (updated, removed_done))
+        ;
+        changed service project_id: project.id
+          (updated != [] || removed_done != []);
+        Ok ()
+}
+
+/* ---------- session binding: adopt (schema worktree.ts) ---------- */
+
+pub struct SessionBinding {
+    pub session_id: String,
+    pub parent_id: Option<String>,
+    pub project_id: String,
+    pub directory: String,
+    pub workspace_id: Option<String>,
+    pub subpath: Option<String>,
+}
+
+pub fn global_project_id() -> RtAny {
+     "global"
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn normalize_path(value: RtAny) -> RtAny {
+      let value =
+        rt_string_map (fun c -> if c = '\\' then '/' else c) value
+      ;
+      rt_string_split_on_char '/' value
+      |> rt_list_fold_left
+           (fun result segment ->
+             if segment = "" || segment = "." then result
+             else if segment = ".." then
+               match rt_string_rindex_opt result '/' with
+               | Some index -> rt_string_sub result 0 index
+               | None -> ""
+             else result + "/" + segment)
+           ""
+}
+
+pub fn is_windows_root(root: RtAny) -> RtAny {
+      rt_string_length root >= 3
+      && root[0] = '/'
+      && ((root[1] >= 'a' && root[1] <= 'z')
+          || (root[1] >= 'A' && root[1] <= 'Z'))
+      && root[2] = ':'
+}
+
+/* adopt(session, event): None = keep binding; Some (projectID, subpath) */
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn adopt(session_project_id: RtAny, session_directory: RtAny, session_workspace_id: RtAny, event_project_id: RtAny, event_directory: RtAny, event_previous: RtAny, event_adopted: RtAny, _unit: ()) -> RtAny {
+      if session_workspace_id != None then None
+      else if
+        session_project_id != event_previous
+        && session_project_id != global_project_id
+        && not
+             (match event_adopted with
+              | Some ids -> rt_list_mem session_project_id ids
+              | None -> false)
+      then None
+      else if session_project_id = event_project_id then None
+      else
+        let directory = normalize_path session_directory ;
+        let root = normalize_path event_directory ;
+        let windows = is_windows_root root ;
+        let key = if windows then rt_string_lowercase_ascii directory else directory ;
+        let parent = if windows then rt_string_lowercase_ascii root else root ;
+        let inside =
+          key = parent
+          || (rt_string_length key > rt_string_length parent
+              && rt_string_sub key 0 (rt_string_length parent + 1) = parent + "/")
+        ;
+        if not inside then None
+        else
+          Some
+            ( event_project_id,
+              if key = parent then None
+              else
+                Some
+                  (rt_string_sub directory (rt_string_length root + 1)
+                     (rt_string_length directory - rt_string_length root - 1)) )
+}
+
+/* ---------- session move (core/src/session/move.ts) ---------- */
+
+pub struct MoveDestination {
+    pub directory: String,
+    pub workspace_id: Option<String>,
+    pub project_id: String,
+    pub move_subpath: String,
+}
+
+pub enum MoveError {
+    Destination_not_found(String),
+    Destination_not_directory(String),
+    Destination_unavailable(String),
+}
+
+/* FileAccess.resolvePath: ~, ~/ (and ~\ on Windows) expand to home;
+   relative resolves against the session directory */
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn resolve_move_directory(session_directory: RtAny, home: RtAny, input: RtAny) -> RtAny {
+      let input = trim input ;
+      if input = "~" then home
+      else if rt_string_length input >= 2 && rt_string_sub input 0 2 = "~/" then
+        rt_filename_concat home (rt_string_sub input 2 (rt_string_length input - 2))
+      else if is_absolute input then input
+      else rt_filename_concat session_directory input
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn relative_subpath(project_directory: RtAny, directory: RtAny) -> RtAny {
+      let project = normalize_path project_directory ;
+      let directory = normalize_path directory ;
+      if directory = project then ""
+      else if
+        rt_string_length directory > rt_string_length project
+        && rt_string_sub directory 0 (rt_string_length project + 1) = project + "/"
+      then
+        rt_string_sub directory (rt_string_length project + 1)
+          (rt_string_length directory - rt_string_length project - 1)
+      else directory
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn resolve_destination(session_directory: RtAny, home: RtAny, input_directory: RtAny, workspace_id: RtAny, resolve_project: RtAny, _unit: ()) -> RtAny {
+      let directory =
+        resolve_move_directory ~session_directory ~home input_directory
+      ;
+      if not (exists directory) then Error (Destination_not_found directory)
+      else if not (is_dir directory) then
+        Error (Destination_not_directory directory)
+      else
+        let project_id, project_directory = resolve_project directory ;
+        Ok
+          {
+            directory;
+            workspace_id;
+            project_id;
+            move_subpath = relative_subpath ~project_directory ~directory;
+          }
+}
+
+/* idle or source-unavailable sessions apply directly; active executions
+   take the inbox handoff (delivery default "steer") */
+pub enum MovePlan {
+    Apply_directly,
+    Admit_to_inbox(String),
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn move_plan(active: RtAny, source_unavailable: RtAny, delivery: RtAny, _unit: ()) -> RtAny {
+      if source_unavailable || not active then Apply_directly
+      else Admit_to_inbox (rt_option_value delivery default: "steer")
+}
+
+/* children in the same directory + workspace follow the move */
+// RT-TODO: compile-loop fix: closure, labelled arguments
+pub fn move_children(parent: RtAny, children: RtAny) -> RtAny {
+      rt_list_filter
+        (fun child ->
+          child.parent_id = Some parent.session_id
+          && child.directory = parent.directory
+          && child.workspace_id = parent.workspace_id)
+        children
+}
+
+/* ---------- /worktrees dialog (dialog-workspaces.tsx) ---------- */
+
+pub enum Selection {
+    Directory({ directory : String; subdirectory : bool }),
+    New(String),
+}
+
+pub struct DialogOption {
+    pub title: String,
+    pub title_view: Option<String>,
+    pub title_suffix: Option<String>,
+    // RT-TODO field: /* dialogs/worktrees.rs subdirectory rows: the muted title
+         span is the 
+    pub removing: bool,
+    pub value: selection,
+    pub category: String,
+    // RT-TODO field: /* "Current" | "Other" */
+}
+
+pub fn dialog_title() -> RtAny {
+     "Worktrees"
+}
+
+pub fn dialog_empty_loading() -> RtAny {
+     "Loading worktrees…"
+}
+
+pub fn dialog_empty_none() -> RtAny {
+     "No worktrees available"
+}
+
+pub fn dialog_no_match() -> RtAny {
+     "No worktrees found"
+}
+
+pub fn dialog_error_title() -> RtAny {
+     "Could not load worktrees"
+}
+
+// RT-TODO: compile-loop fix: exception handling
+pub fn dialog_error_hint() -> RtAny {
+     "Close and reopen Worktrees to try again."
+}
+
+/* keybind.ts dialog.move_session.* */
+// RT-TODO: compile-loop fix: labelled arguments, list append
+pub fn dialog_actions(in_session: RtAny) -> RtAny {
+      (if in_session then [ ("dialog.move_session.move", "move", "ctrl+m") ] else [])
+      @ [
+          ("dialog.move_session.new", "new", "ctrl+a");
+          ("dialog.move_session.delete", "delete", "ctrl+d");
+          ("dialog.move_session.refresh", "refresh", "ctrl+r");
+        ]
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn dialog_height(terminal_height: RtAny) -> RtAny {
+      max 8 (min 16 (terminal_height - terminal_height / 4 - 2))
+}
+
+/* util/path.rs Flavor::relative, as read by the worktrees
+   dialog's contains (dialogs/worktrees.rs, Flavor::NATIVE) and
+   ui/path.rs abbreviate_home (Flavor::of the home: Windows for
+   a drive C:\, C:/ or UNC \\server root, on any host). Windows
+   relative compares segments without case and splits on both
+   separators, so C:\a\b holds c:\A\b/c; Posix splits on / only
+   and stays case-sensitive. The crude prefix reads here
+   compared raw strings bytewise (abbreviate_home) or through
+   normalize_path (contains), so a case-variant Windows path
+   fell outside its own root/home, a trailing separator on
+   home hid every child, an empty home abbreviated everything,
+   and a Posix backslash in a name read as a separator. */
+pub fn windows_flavor(path: RtAny) -> RtAny {
+      (rt_string_length path >= 3
+       && ((path[0] >= 'a' && path[0] <= 'z')
+           || (path[0] >= 'A' && path[0] <= 'Z'))
+       && path[1] = ':' && (path[2] = '\\' || path[2] = '/'))
+      || (rt_string_length path >= 2 && path[0] = '\\' && path[1] = '\\')
+}
+
+pub enum PathDevice {
+    No_device,
+    Drive(String),
+    Unc(String * String),
+}
+
+pub struct ParsedPath {
+    pub device: path_device,
+    pub absolute: bool,
+    pub segments: Vec<String>,
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn is_path_sep(windows: RtAny, c: RtAny) -> RtAny {
+     c = '/' || (windows && c = '\\')
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments
+pub fn split_segments(windows: RtAny, rest: RtAny) -> RtAny {
+      rt_string_split_on_char '/' rest
+      |> rt_list_concat_map (fun part ->
+             if windows then rt_string_split_on_char '\\' part else [ part ])
+      |> rt_list_filter (fun part -> part != "")
+}
+
+/* util/path.rs windows_root: a drive, or a UNC device only
+   when a server and a share follow the double separator */
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn windows_device(path: RtAny) -> RtAny {
+      let length = rt_string_length path ;
+      let alpha c = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ;
+      if length >= 2 && alpha path[0] && path[1] = ':' then
+        ( Drive (rt_string_sub path 0 2),
+          rt_string_sub path 2 (length - 2),
+          length > 2 && is_path_sep windows: true path[2] )
+      else if length = 0 || not (is_path_sep windows: true path[0]) then
+        (No_device, path, false)
+      else
+        let unc =
+          if length >= 2 && is_path_sep windows: true path[1] then
+            let rest = rt_string_sub path 2 (length - 2) ;
+            let rest_length = rt_string_length rest ;
+            let find_sep index =
+              if index >= rest_length then None
+              else if is_path_sep windows: true rest[index] then Some index
+              else find_sep (index + 1)
+            ;
+            match find_sep 0 with
+            | None -> None
+            | Some server_end ->
+                let skip_seps index =
+                  if index < rest_length && is_path_sep windows: true rest[index]
+                  then skip_seps (index + 1)
+                  else index
+                ;
+                let share_start = skip_seps (server_end + 1) ;
+                let share_end =
+                  match find_sep share_start with
+                  | Some index -> index
+                  | None -> rest_length
+                ;
+                let server = rt_string_sub rest 0 server_end ;
+                let share = rt_string_sub rest share_start (share_end - share_start) ;
+                if server != "" && share != "" then
+                  Some
+                    ( Unc (server, share),
+                      rt_string_sub rest share_end (rest_length - share_end) )
+                else None
+          else None
+        ;
+        match unc with
+        | Some (device, rest) -> (device, rest, true)
+        | None -> (No_device, path, true)
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn parse_path(windows: RtAny, path: RtAny) -> RtAny {
+      if windows then
+        let device, rest, absolute = windows_device path ;
+        { device; absolute; segments = split_segments ~windows rest }
+      else
+        {
+          device = No_device;
+          absolute = rt_string_length path > 0 && path[0] = '/';
+          segments = split_segments ~windows path;
+        }
+}
+
+/* util/path.rs fold: "." drops, ".." takes back the segment
+   before it, and stays only when keep_up */
+// RT-TODO: compile-loop fix: cons/list pattern, function pattern match, labelled arguments, match arms/application
+pub fn fold_segments(keep_up: RtAny, segments: RtAny) -> RtAny {
+      let go acc = function
+        | [] -> rt_list_rev acc
+        | "." :: rest -> go acc rest
+        | ".." :: rest -> (
+            match acc with
+            | head :: tail when head != ".." -> go tail rest
+            | _ when not keep_up -> go acc rest
+            | _ -> go (".." :: acc) rest)
+        | segment :: rest -> go (segment :: acc) rest
+      ;
+      go [] segments
+}
+
+/* util/path.rs resolve_one: a settled path without "." or
+   ".." segments stands as written; anything else resolves
+   alone (an empty relative result is ".", a drive-relative
+   path roots on its drive, a rooted Windows path without a
+   device takes the working directory's on a Windows host) */
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn resolve_one(windows: RtAny, path: RtAny) -> RtAny {
+      let parsed = parse_path ~windows path ;
+      let settled =
+        match parsed.device with
+        | No_device -> path != "" && ((not windows) || not parsed.absolute)
+        | Drive _ | Unc _ -> parsed.absolute
+      ;
+      if
+        settled
+        && not (rt_list_exists (fun segment -> segment = "." || segment = "..") parsed.segments)
+      then parsed
+      else if not windows then
+        let segments = fold_segments keep_up: false parsed.segments ;
+        if segments = [] && not parsed.absolute then
+          { parsed with segments = [ "." ] }
+        else { parsed with segments }
+      else
+        let device, absolute =
+          match parsed.device with
+          | No_device when parsed.absolute ->
+              let cwd_device =
+                if crate::platform::is_windows then
+                  let device, _, _ = windows_device (rt_sys_getcwd ()) ;
+                  device
+                else No_device
+              ;
+              (cwd_device, true)
+          | No_device -> (No_device, false)
+          | device -> (device, true)
+        ;
+        let segments = fold_segments keep_up: (not absolute) parsed.segments ;
+        if segments = [] && device = No_device && not absolute then
+          { device; absolute; segments = [ "." ] }
+        else { device; absolute; segments }
+}
+
+/* Flavor::relative as segments plus its outside() read: roots
+   that differ give the target itself (absolute, or starting
+   "..", reads outside; a bare relative target does not), same
+   roots give ".." up to the common ancestor then down, with
+   the surviving tail keeping the target's own casing */
+// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
+pub fn relative_segments(windows: RtAny, from_path: RtAny, to_path: RtAny) -> RtAny {
+      let from_resolved = resolve_one ~windows from_path ;
+      let to_resolved = resolve_one ~windows to_path ;
+      let device_same =
+        match (from_resolved.device, to_resolved.device) with
+        | No_device, No_device -> true
+        | Drive a, Drive b ->
+            rt_string_lowercase_ascii a = rt_string_lowercase_ascii b
+        | Unc (server_a, share_a), Unc (server_b, share_b) ->
+            rt_string_lowercase_ascii server_a = rt_string_lowercase_ascii server_b
+            && rt_string_lowercase_ascii share_a = rt_string_lowercase_ascii share_b
+        | _ -> false
+      ;
+      if from_resolved.absolute != to_resolved.absolute || not device_same then
+        ( to_resolved.segments,
+          to_resolved.absolute
+          || (match to_resolved.segments with ".." :: _ -> true | _ -> false) )
+      else
+        let equal a b =
+          if windows then
+            rt_string_lowercase_ascii a = rt_string_lowercase_ascii b
+          else a = b
+        ;
+        let common count = function
+          | a :: a_rest, b :: b_rest when equal a b ->
+              common (count + 1) (a_rest, b_rest)
+          | _ -> count
+        ;
+        let shared =
+          common 0 (from_resolved.segments, to_resolved.segments)
+        ;
+        let ups = rt_list_length from_resolved.segments - shared ;
+        let drop count = function
+          | [] -> []
+          | _ :: rest when count > 0 -> drop (count - 1) rest
+          | segments -> segments
+        ;
+        let segments =
+          rt_list_init ups (fun _ -> "..") @ drop shared to_resolved.segments
+        ;
+        ( segments,
+          ups > 0
+          || (match segments with ".." :: _ -> true | _ -> false) )
+}
+
+/* dialogs/worktrees.rs contains_in; contains is Flavor::NATIVE */
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn contains_in(windows: RtAny, root: RtAny, directory: RtAny) -> RtAny {
+      if root = directory then true
+      else
+        let relative, outside =
+          relative_segments ~windows root directory
+        ;
+        relative != [] && not outside
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn contains(root: RtAny, directory: RtAny) -> RtAny {
+      contains_in windows: crate::platform::is_windows ~root ~directory
+}
+
+/* ui/path.rs abbreviate_home: "~" or "~/..." inside home,
+   else the path whole; the tail joins with / */
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn abbreviate_home(home: RtAny, path: RtAny) -> RtAny {
+      if home = "" then path
+      else
+        let relative, outside =
+          relative_segments windows: (windows_flavor home) home path
+        ;
+        if relative = [] then "~"
+        else if outside then path
+        else "~/" + rt_string_concat "/" relative
+}
+
+/* options(): roots sorted current-first, unowned before managed, shorter
+   unowned first; session subdirectories grouped under their root */
+// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
+pub fn dialog_options(roots: Vec<directory_entry>, current_directory: RtAny, sessions: Vec<session_binding>, project_id: RtAny, home: RtAny, to_delete: RtAny, removing: RtAny, delete_shortcut: RtAny) -> RtAny {
+      let current_root =
+        match current_directory with
+        | None -> None
+        | Some directory ->
+            roots
+            |> rt_list_filter (fun (root : directory_entry) -> contains root: root.directory ~directory)
+            |> rt_list_sort (fun (a : directory_entry) (b : directory_entry) ->
+                   compare (rt_string_length b.directory) (rt_string_length a.directory))
+            |> (function [] -> None | root :: _ -> Some root.directory)
+      ;
+      let sorted_roots : directory_entry list =
+        rt_list_stable_sort
+          (fun (a : directory_entry) (b : directory_entry) ->
+            if Some a.directory = current_root then -1
+            else if Some b.directory = current_root then 1
+            else if (a.strategy != None) != (b.strategy != None) then
+              if a.strategy != None then 1 else -1
+            else if a.strategy = None && b.strategy = None then
+              compare (rt_string_length a.directory) (rt_string_length b.directory)
+            else 0)
+          roots
+      ;
+      if sorted_roots = [] then []
+      else
+        let subdirectories =
+          sessions
+          |> rt_list_filter (fun (session : session_binding) ->
+                 session.project_id = project_id
+                 &&
+                 match session.subpath with
+                 /* dialogs/worktrees.rs options: a session at its
+                    root (subpath None, "", "." or "/") adds no
+                    subdirectory row */
+                 | Some subpath ->
+                     subpath != "" && subpath != "." && subpath != "/"
+                 | None -> false)
+          |> rt_list_map (fun (session : session_binding) -> session.directory)
+          |> rt_list_filter (fun directory ->
+                 current_root != None || Some directory != current_directory)
+          |> rt_list_filter (fun directory ->
+                 not (rt_list_exists (fun (root : directory_entry) -> root.directory = directory) sorted_roots))
+          |> rt_list_sort_uniq rt_string_compare
+          |> rt_list_filter_map (fun location ->
+                 let root =
+                   sorted_roots
+                   |> rt_list_filter (fun (root : directory_entry) -> contains root: root.directory directory: location)
+                   |> rt_list_sort (fun (a : directory_entry) (b : directory_entry) ->
+                          compare (rt_string_length b.directory)
+                            (rt_string_length a.directory))
+                   |> (function [] -> None | root :: _ -> Some root)
+                 ;
+                 rt_option_map (fun root -> (location, root)) root)
+        ;
+        let items =
+          (rt_list_map (fun (root : directory_entry) -> (root.directory, root)) sorted_roots
+          @ subdirectories)
+          |> rt_list_stable_sort (fun (a_location, a_root) (b_location, b_root) ->
+                 let root_index (root : directory_entry) =
+                   let go index = function
+                     | [] -> index
+                     | (r : directory_entry) :: _ when r.directory = root.directory -> index
+                     | _ :: rest -> go (index + 1) rest
+                   ;
+                   go 0 sorted_roots
+                 ;
+                 let by_root = compare (root_index a_root) (root_index b_root) ;
+                 if by_root != 0 then by_root
+                 else if a_location = a_root.directory then -1
+                 else if b_location = b_root.directory then 1
+                 else rt_string_compare a_location b_location)
+        ;
+        rt_list_map
+          (fun (location, (root : directory_entry)) ->
+            let deleting = to_delete = Some location ;
+            let is_removing = removing = Some location ;
+            {
+              title = abbreviate_home ~home location;
+              title_view =
+                (if is_removing then Some ("Deleting " + location)
+                 else if deleting then
+                   Some ("Press " + delete_shortcut + " again to confirm")
+                 else None);
+              title_suffix =
+                (if location = root.directory then None
+                 else
+                   let separator = if crate::platform::is_windows then "\\" else "/" ;
+                   let relative, _outside =
+                     relative_segments windows: crate::platform::is_windows
+                       root.directory location
+                   ;
+                   Some (separator + rt_string_concat separator relative));
+              deleting;
+              removing = is_removing;
+              value =
+                Directory
+                  { directory = location; subdirectory = location != root.directory };
+              category =
+                (if Some root.directory = current_root then "Current" else "Other");
+            })
+          items
+}
+
+/* delete action disabled unless a managed root row is selected */
+// RT-TODO: compile-loop fix: closure, function pattern match, match arms/application
+pub fn dialog_delete_disabled(roots: Vec<directory_entry>) -> RtAny {
+     function
+      | Directory { directory; subdirectory = false } ->
+          (match rt_list_find_opt (fun (root : directory_entry) -> root.directory = directory) roots with
+           | Some { strategy = Some _; _ } -> false
+           | _ -> true)
+      | _ -> true
+}
+
+/* remove(): first press arms confirmation, second removes force=false;
+   forceRequired opens the file-changes confirm, then force=true */
+pub enum RemoveStep {
+    Arm_confirmation(String),
+    Remove_now({ directory : String; force : bool }),
+    Ignore,
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn dialog_remove_step(roots: RtAny, to_delete: RtAny, removing: RtAny, selection: RtAny) -> RtAny {
+      match selection with
+      | Directory { directory; subdirectory = false } ->
+          if removing != None then Ignore
+          else if dialog_delete_disabled ~roots selection then Ignore
+          else if to_delete != Some directory then Arm_confirmation directory
+          else Remove_now { directory; force = false }
+      | _ -> Ignore
+}
+
+pub fn dialog_force_confirm_title() -> RtAny {
+     "Delete worktree?"
+}
+
+pub fn dialog_force_confirm_message() -> RtAny {
+      "This worktree has file changes. Do you want to delete it anyway?"
+}
+
+pub fn dialog_force_confirm_action() -> RtAny {
+     ("delete", "d")
+}

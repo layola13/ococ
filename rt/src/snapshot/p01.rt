@@ -1,0 +1,642 @@
+// Ported from lib/snapshot.ml (ococ 0.1.249)
+/* snapshot.ts + git.ts tree capture/files/diff/restore:
+   content-addressed capture of the location-scoped filesystem state
+   in a separate snapshot git repository under
+   <data>/snapshot/<projectID>/<hash(worktree)>. capture returns
+   None when disabled, unsupported (not git / too broad), or the
+   best-effort capture fails. */
+
+use std::io::{Read, Write};
+use std::sync::atomic::{AtomicI64, Ordering};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Error {
+    pub operation: String,
+    pub message: String,
+}
+
+pub fn error(operation: &str, message: &str) -> Error {
+    Error {
+        operation: operation.to_string(),
+        message: message.to_string(),
+    }
+}
+
+pub struct Snapshot {
+    pub directory: String,
+    pub project_directory: String,
+    pub data: String,
+    pub project_id: String,
+    pub vcs_git: bool,
+    pub local: bool,
+    pub enabled: bool,
+    pub transforms: Vec<Box<dyn Fn(&mut bool) + Send + Sync>>,
+    // discovered (worktree, git_dir, common_dir), resolved lazily
+    pub discovered: Option<Option<(String, String, String)>>,
+}
+
+pub fn create(
+    directory: &str,
+    project_directory: &str,
+    data: &str,
+    project_id: &str,
+    vcs_git: bool,
+    local: Option<bool>,
+) -> Snapshot {
+    Snapshot {
+        directory: directory.to_string(),
+        project_directory: project_directory.to_string(),
+        data: data.to_string(),
+        project_id: project_id.to_string(),
+        vcs_git,
+        local: local.unwrap_or(true),
+        enabled: true,
+        transforms: Vec::new(),
+        discovered: None,
+    }
+}
+
+pub fn reload(t: &mut Snapshot) {
+    let mut editor = true;
+    for transform in &t.transforms {
+        transform(&mut editor);
+    }
+    t.enabled = editor;
+}
+
+pub fn transform(
+    t: &mut Snapshot,
+    editor: Box<dyn Fn(&dyn Fn(bool)) + Send + Sync>,
+) {
+    t.transforms.push(Box::new(move |cell: &mut bool| {
+        let value = std::cell::Cell::new(*cell);
+        editor(&|v| value.set(v));
+        *cell = value.get();
+    }));
+    reload(t);
+}
+
+pub fn enabled(t: &Snapshot) -> bool {
+    t.local && t.vcs_git && t.enabled
+}
+
+pub fn real_path(path: &str) -> String {
+    // Unix.realpath; on Unix_error the path itself.
+    match std::fs::canonicalize(path) {
+        Ok(resolved) => resolved.to_string_lossy().into_owned(),
+        Err(_) => path.to_string(),
+    }
+}
+
+pub fn contains(root: &str, path: &str) -> bool {
+    root == path
+        || (path.len() > root.len()
+            && &path.as_bytes()[..root.len()] == root.as_bytes()
+            && (root == "/" || path.as_bytes()[root.len()] == b'/'))
+}
+
+pub fn too_broad(t: &Snapshot) -> bool {
+    let directory = real_path(&t.directory);
+    directory == "/"
+        || directory
+            == real_path(&std::env::var("HOME").unwrap_or_default())
+        || contains(&directory, &real_path(&t.data))
+}
+
+// Filename.concat: join with '/', an absolute second part wins
+// only in Filename.concat's documented shape for relative parts;
+// every call site here passes a relative second part.
+pub(crate) fn concat(dir: &str, file: &str) -> String {
+    if dir == "" {
+        file.to_string()
+    } else if dir.ends_with('/') {
+        format!("{}{}", dir, file)
+    } else {
+        format!("{}/{}", dir, file)
+    }
+}
+
+pub(crate) fn dirname(path: &str) -> String {
+    // Filename.dirname
+    match path.rfind('/') {
+        None => ".".to_string(),
+        Some(0) => "/".to_string(),
+        Some(i) => {
+            let mut end = i;
+            while end > 0 && path.as_bytes()[end - 1] == b'/' {
+                end -= 1;
+            }
+            if end == 0 {
+                "/".to_string()
+            } else {
+                path[..end].to_string()
+            }
+        }
+    }
+}
+
+pub(crate) fn is_relative(path: &str) -> bool {
+    !path.starts_with('/')
+}
+
+pub(crate) fn file_exists(path: &str) -> bool {
+    std::path::Path::new(path).exists()
+}
+
+fn now_seconds() -> f64 {
+    // Unix.gettimeofday
+    match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        Ok(duration) => duration.as_secs_f64(),
+        Err(_) => 0.0,
+    }
+}
+
+/* Run git with argv (no shell), optional stdin text and extra env,
+   capturing stdout/stderr byte-exact.
+
+   Windows hang guard (windows run 52077527969, first gate run
+   with git on PATH): every [run] case burned its whole timeout
+   before the provider request while the in-process TUI turn and
+   the lite tiers (snapshot cut) answered in ~2s, and
+   /cxu-git burned its 60s marker wait the same way. Snapshot
+   capture is best-effort and sits in front of the prompt, so a
+   git child that never exits (fsmonitor daemon inheriting the
+   stdout pipe, a credential-manager prompt, a wedged wrapper)
+   must not block the turn forever: fsmonitor is forced off on
+   every call (the store config already did this for store
+   calls; discover/check-ignore run in the project repo, where
+   Git for Windows' system config enables the daemon), terminal
+   credential prompts are suppressed, and on Windows each call
+   has a hard deadline after which the tree is killed and the
+   capture degrades to None. POSIX keeps the historical
+   unbounded shape. */
+pub static counter: AtomicI64 = AtomicI64::new(0);
+
+pub fn git_timeout_seconds() -> Option<f64> {
+    if !crate::platform::is_windows {
+        None
+    } else {
+        match std::env::var("OPENCODE_SNAPSHOT_GIT_TIMEOUT") {
+            Ok(value) => match value.trim().parse::<f64>() {
+                Ok(seconds) if seconds > 0.0 => Some(seconds),
+                _ => Some(10.0),
+            },
+            Err(_) => Some(10.0),
+        }
+    }
+}
+
+pub fn run_git(
+    env: &[String],
+    stdin: Option<&str>,
+    cwd: Option<&str>,
+    args: &[&str],
+) -> (i64, String, String) {
+    let started = now_seconds();
+    let mut env: Vec<String> = env.to_vec();
+    env.push("GIT_TERMINAL_PROMPT=0".to_string());
+    env.push("GCM_INTERACTIVE=never".to_string());
+    let count = counter.fetch_add(1, Ordering::SeqCst) + 1;
+    let stamp = format!(
+        "{}-{}-{}",
+        std::process::id(),
+        count,
+        ((now_seconds() * 1000.0) as i64).rem_euclid(100_000_000)
+    );
+    // Filename.temp_file ("opencode-git-" ^ stamp ^ "-") ".in"/".err"
+    // RT-TODO: temp names are not created with O_EXCL uniqueness
+    // retry as Filename.temp_file does; stamp carries pid+counter+ms.
+    let temp_dir = std::env::temp_dir().to_string_lossy().into_owned();
+    let stdin_file = concat(
+        &temp_dir,
+        &format!("opencode-git-{}-.in", stamp),
+    );
+    let stderr_file = concat(
+        &temp_dir,
+        &format!("opencode-git-{}-.err", stamp),
+    );
+    let cleanup = |stdin_file: &str, stderr_file: &str| {
+        let _ = std::fs::remove_file(stdin_file);
+        let _ = std::fs::remove_file(stderr_file);
+    };
+    let run = |stdin_file: &str, stderr_file: &str| -> Option<(i64, String, String)> {
+        if let Some(text) = stdin {
+            std::fs::write(stdin_file, text).ok()?;
+        } else {
+            std::fs::write(stdin_file, "").ok()?;
+        }
+        let stdin_handle = std::fs::File::open(stdin_file).ok()?;
+        let stderr_handle = std::fs::File::create(stderr_file).ok()?;
+        // Merged environment: inherited entries whose key the extra
+        // env overrides are dropped, then the extra env is appended
+        // (git is PATH-searched under it).
+        let mut environment: Vec<(String, String)> = std::env::vars_os()
+            .filter_map(|(key, value)| {
+                let key = key.to_string_lossy().into_owned();
+                let overridden = env.iter().any(|pair| {
+                    let pair_key = match pair.find('=') {
+                        Some(i) => &pair[..i],
+                        None => pair.as_str(),
+                    };
+                    key == pair_key
+                });
+                if overridden {
+                    None
+                } else {
+                    Some((key, value.to_string_lossy().into_owned()))
+                }
+            })
+            .collect();
+        for pair in &env {
+            match pair.find('=') {
+                Some(i) => environment.push((pair[..i].to_string(), pair[i + 1..].to_string())),
+                None => environment.push((pair.clone(), String::new())),
+            }
+        }
+        /* Platform.Process.spawn with the merged [environment] replaces both
+           the create_process_env path and the fork+chdir+/usr/bin/env
+           path (same net env; git is PATH-searched under it). Unix
+           chdir/exec failure exits 127 in the child; Windows
+           CreateProcess failure raises Unix_error, caught below as
+           (1, "", ""). */
+        // RT-TODO: std::process::Command stands in for
+        // Platform.Process.spawn (no setsid/Android/Windows spawn
+        // shaping); spawn failure maps to the (1, "", "") arm.
+        let mut command = std::process::Command::new("git");
+        command
+            .arg("-c")
+            .arg("core.fsmonitor=false")
+            .args(args)
+            .env_clear()
+            .envs(environment)
+            .stdin(std::process::Stdio::from(stdin_handle))
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::from(stderr_handle));
+        if let Some(cwd) = cwd {
+            command.current_dir(cwd);
+        }
+        let mut child = command.spawn().ok()?;
+        let mut stdout_pipe = child.stdout.take()?;
+        let deadline = git_timeout_seconds().map(|seconds| started + seconds);
+        let mut buffer: Vec<u8> = Vec::with_capacity(4096);
+        let mut timed_out = false;
+        match deadline {
+            None => {
+                let mut chunk = [0u8; 8192];
+                loop {
+                    match stdout_pipe.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(n) => buffer.extend_from_slice(&chunk[..n]),
+                        Err(_) => break,
+                    }
+                }
+            }
+            Some(deadline) => {
+                // Platform.Process.select on the pipe with the
+                // remaining deadline, per chunk.
+                let (sender, receiver) = std::sync::mpsc::channel::<Vec<u8>>();
+                std::thread::spawn(move || {
+                    let mut chunk = [0u8; 8192];
+                    loop {
+                        match stdout_pipe.read(&mut chunk) {
+                            Ok(0) => break,
+                            Ok(n) => {
+                                if sender.send(chunk[..n].to_vec()).is_err() {
+                                    break;
+                                }
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                });
+                loop {
+                    let remaining = deadline - now_seconds();
+                    if remaining <= 0.0 {
+                        timed_out = true;
+                        break;
+                    }
+                    match receiver
+                        .recv_timeout(std::time::Duration::from_secs_f64(remaining))
+                    {
+                        Ok(bytes) => buffer.extend_from_slice(&bytes),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                            timed_out = true;
+                            break;
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+            }
+        }
+        let code: i64 = if timed_out {
+            // RT-TODO: Platform.Process.kill_tree pid Kill; only the
+            // direct child is killed here, not its tree.
+            let _ = child.kill();
+            let _ = child.wait();
+            124
+        } else {
+            match child.wait() {
+                Ok(status) => match status.code() {
+                    Some(code) => code as i64,
+                    None => {
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::process::ExitStatusExt;
+                            match status.signal() {
+                                Some(signal) => 128 + signal as i64,
+                                None => 1,
+                            }
+                        }
+                        #[cfg(not(unix))]
+                        {
+                            1
+                        }
+                    }
+                },
+                Err(_) => return None,
+            }
+        };
+        if crate::debug_log::enabled() {
+            crate::debug_log::log(&format!(
+                "snapshot git {} code={} ms={}{}",
+                args.join(" "),
+                code,
+                ((now_seconds() - started) * 1000.0) as i64,
+                if timed_out { " timeout" } else { "" }
+            ));
+        }
+        let stderr = std::fs::read(stderr_file)
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .unwrap_or_default();
+        Some((
+            code,
+            String::from_utf8_lossy(&buffer).into_owned(),
+            stderr,
+        ))
+    };
+    // RT-TODO: stdout/stderr bytes decode lossily; OCaml keeps raw
+    // bytes, so non-UTF-8 git output (paths, patches) is mangled.
+    match run(&stdin_file, &stderr_file) {
+        Some(result) => {
+            cleanup(&stdin_file, &stderr_file);
+            result
+        }
+        None => {
+            cleanup(&stdin_file, &stderr_file);
+            (1, String::new(), String::new())
+        }
+    }
+}
+
+pub fn trim(text: &str) -> String {
+    text.trim().to_string()
+}
+
+pub fn nuls(text: &str) -> Vec<String> {
+    text.split('\0')
+        .filter(|item| *item != "")
+        .map(|item| item.to_string())
+        .collect()
+}
+
+pub fn discover(t: &mut Snapshot) -> Option<(String, String, String)> {
+    if let Some(found) = &t.discovered {
+        return found.clone();
+    }
+    let (code, stdout, _) = run_git(
+        &[],
+        None,
+        None,
+        &[
+            "-C",
+            &t.directory,
+            "rev-parse",
+            "--show-toplevel",
+            "--git-dir",
+            "--git-common-dir",
+        ],
+    );
+    let found = if code != 0 {
+        None
+    } else {
+        let lines: Vec<&str> = trim(&stdout).split('\n').collect();
+        if lines.len() >= 3 {
+            let absolutize = |path: &str| {
+                if is_relative(path) {
+                    concat(&t.directory, path)
+                } else {
+                    path.to_string()
+                }
+            };
+            Some((
+                real_path(&trim(lines[0])),
+                absolutize(&trim(lines[1])),
+                absolutize(&trim(lines[2])),
+            ))
+        } else {
+            None
+        }
+    };
+    t.discovered = Some(found.clone());
+    found
+}
+
+// Digest.to_hex (Digest.string worktree): MD5 hex.
+pub(crate) fn digest_md5_hex(text: &str) -> String {
+    // RT-TODO: hand-rolled MD5 (no std equivalent); verify against
+    // OCaml Digest in the compile/fix phase.
+    const S: [u32; 64] = [
+        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20,
+        5, 9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+        6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
+    ];
+    let mut message = text.as_bytes().to_vec();
+    let bit_len = (message.len() as u64) * 8;
+    message.push(0x80);
+    while message.len() % 64 != 56 {
+        message.push(0);
+    }
+    message.extend_from_slice(&bit_len.to_le_bytes());
+    let (mut a0, mut b0, mut c0, mut d0): (u32, u32, u32, u32) =
+        (0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476);
+    for block in message.chunks_exact(64) {
+        let mut m = [0u32; 16];
+        for i in 0..16 {
+            m[i] = u32::from_le_bytes([
+                block[i * 4],
+                block[i * 4 + 1],
+                block[i * 4 + 2],
+                block[i * 4 + 3],
+            ]);
+        }
+        let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
+        for i in 0..64 {
+            let (f, g) = match i / 16 {
+                0 => ((b & c) | (!b & d), i),
+                1 => ((d & b) | (!d & c), (5 * i + 1) % 16),
+                2 => (b ^ c ^ d, (3 * i + 5) % 16),
+                _ => (c ^ (b | !d), (7 * i) % 16),
+            };
+            let k = (((i as f64 + 1.0).sin().abs()) * 4294967296.0).floor() as u32;
+            let sum = a
+                .wrapping_add(f)
+                .wrapping_add(k)
+                .wrapping_add(m[g])
+                .rotate_left(S[i])
+                .wrapping_add(b);
+            a = d;
+            d = c;
+            c = b;
+            b = sum;
+        }
+        a0 = a0.wrapping_add(a);
+        b0 = b0.wrapping_add(b);
+        c0 = c0.wrapping_add(c);
+        d0 = d0.wrapping_add(d);
+    }
+    let mut out = String::new();
+    for word in [a0, b0, c0, d0] {
+        for byte in word.to_le_bytes() {
+            out.push_str(&format!("{:02x}", byte));
+        }
+    }
+    out
+}
+
+pub fn git_directory(t: &Snapshot, worktree: &str) -> String {
+    concat(
+        &concat(&concat(&t.data, "snapshot"), &t.project_id),
+        &digest_md5_hex(worktree),
+    )
+}
+
+pub const snapshot_config: &str = "[core]\n\tautocrlf = false\n\tlongpaths = true\n\tsymlinks = true\n\tfsmonitor = false\n\tuntrackedCache = true\n\tsplitIndex = false\n[feature]\n\tmanyFiles = true\n[index]\n\tversion = 4\n\tthreads = true\n";
+
+pub fn ensure_dir(path: &str) {
+    fn go(path: &str) {
+        if path == "" || path == "/" || file_exists(path) {
+            return;
+        }
+        go(&dirname(path));
+        // Unix.mkdir path 0o755, errors ignored.
+        let _ = std::fs::create_dir(path);
+    }
+    go(path);
+}
+
+pub fn write_file(path: &str, content: &str) -> std::io::Result<()> {
+    let mut file = std::fs::File::create(path)?;
+    file.write_all(content.as_bytes())
+}
+
+pub fn read_file(path: &str) -> Option<String> {
+    // RT-TODO: lossy decode; OCaml returns raw bytes as string.
+    std::fs::read(path)
+        .ok()
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+pub fn copy_file(from: &str, to_: &str) -> bool {
+    match read_file(from) {
+        None => false,
+        Some(content) => {
+            let copied = (|| -> std::io::Result<()> {
+                write_file(to_, &content)?;
+                // preserve mtime: git uses it for racily-clean detection
+                let stat = std::fs::metadata(from)?;
+                let atime = stat.accessed()?;
+                let mtime = stat.modified()?;
+                // Unix.utimes to_ stat.st_atime stat.st_mtime
+                // RT-TODO: std has no utimes; filetime setting needs
+                // the platform layer. Times are read (failure still
+                // fails the copy as in OCaml) but not applied.
+                let _ = (atime, mtime);
+                Ok(())
+            })();
+            copied.is_ok()
+        }
+    }
+}
+
+/* Initialize (or adopt) the snapshot store: init, opencode.gitconfig
+   include, alternates into the source objects, seeded index. */
+pub fn setup_store(
+    t: &Snapshot,
+    worktree: &str,
+    git_dir: &str,
+    common_dir: &str,
+) -> Option<String> {
+    let store = git_directory(t, worktree);
+    let fresh = !file_exists(&concat(&store, "HEAD"));
+    ensure_dir(&store);
+    let (code, _, _) = run_git(
+        &[],
+        None,
+        None,
+        &[
+            "--git-dir",
+            &store,
+            "--work-tree",
+            worktree,
+            "init",
+            "--quiet",
+        ],
+    );
+    if code != 0 {
+        return None;
+    }
+    let _ = write_file(&concat(&store, "opencode.gitconfig"), snapshot_config);
+    let config = concat(&store, "config");
+    if let Some(current) = read_file(&config) {
+        if !current.contains("path = opencode.gitconfig") {
+            let prefix = if current.len() > 0 && current.ends_with('\n') {
+                "\n"
+            } else {
+                "\n\n"
+            };
+            if let Ok(mut file) = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&config)
+            {
+                let _ = file.write_all(
+                    format!("{}[include]\n\tpath = opencode.gitconfig\n", prefix)
+                        .as_bytes(),
+                );
+            }
+        }
+    }
+    if fresh {
+        ensure_dir(&concat(&concat(&store, "objects"), "info"));
+        let _ = write_file(
+            &concat(
+                &concat(&concat(&store, "objects"), "info"),
+                "alternates",
+            ),
+            &format!("{}\n", concat(common_dir, "objects")),
+        );
+        let _ = copy_file(
+            &concat(git_dir, "index"),
+            &concat(&store, "index"),
+        );
+    }
+    Some(store)
+}
+
+pub fn ignored_paths(worktree: &str, paths: &[String]) -> Vec<String> {
+    if paths.is_empty() {
+        Vec::new()
+    } else {
+        let stdin = format!("{}\0", paths.join("\0"));
+        let (code, stdout, _) = run_git(
+            &[],
+            Some(&stdin),
+            Some(worktree),
+            &["check-ignore", "--no-index", "--stdin", "-z"],
+        );
+        if code == 0 || code == 1 {
+            nuls(&stdout)
+        } else {
+            Vec::new()
+        }
+    }
+}

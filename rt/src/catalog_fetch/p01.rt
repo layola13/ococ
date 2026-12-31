@@ -1,0 +1,928 @@
+// Ported from lib/catalog_fetch.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+/* models.dev catalog fetch / KV cache / bundled snapshot.
+
+   Alignment source (read as plain text only):
+   packages/core/src/models-dev.ts (layer: populate, refresh,
+   fetchApi, loadFromCache, writeCache, bundledSnapshot, cacheKey),
+   packages/core/src/models-dev/bundled.ts (raw snapshot.txt in dev,
+   pre-normalized gzipped CompiledSnapshot in production builds),
+   packages/schema/src/models-dev.ts (Refreshed event).
+
+   The pure request/response/refresh-decision shapes live in
+   Free_models; this module is the effectful shell around them:
+   sqrequest/curl subprocess fetch via Http_engine (10s timeout,
+   transient retry), a
+   file-backed KV store keyed exactly like the original
+   (models-dev:v8:catalog[:meta]), base64-gzipped cache base, and
+   the populate precedence file > pending > cache > bundled > fetch.  */
+pub const event_type: &str = "models-dev.refreshed";
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    Refreshed,
+}
+
+pub fn event_to_json(__arg: _) {
+    match __arg {
+        Refreshed => crate::json::Json::Object(Vec::new()),
+    }
+}
+
+/* Bundled snapshot shapes from bundled.ts: a raw catalog JSON text
+   (snapshot.txt) or a compiled {base, dateCosts} payload where base
+   is base64-encoded gzipped JSON of normalized snapshots.  */
+#[derive(Clone, Debug, PartialEq)]
+pub enum Bundled {
+    Raw_text(String),
+    Raw_gzip_base64(String),
+    Compiled { base: String, date_costs: crate::json::Json },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Options {
+    pub source: String,
+    pub file: Option<String>,
+    pub fetch_enabled: bool,
+    pub snapshot_enabled: bool,
+    pub app_version: String,
+    pub user_agent: String,
+    pub cache_dir: String,
+    pub bundled: Option<Bundled>,
+    pub curl_path: String,
+    pub timeout_seconds: i64,
+    pub retries: i64,
+    pub retry_base_ms: i64,
+}
+
+pub fn default_options(app_version: _, user_agent: _, cache_dir: _) {
+    Options { source: crate::models_catalog::default_source, file: None, fetch_enabled: true, snapshot_enabled: true, app_version, user_agent, cache_dir, bundled: Some(Raw_gzip_base64(crate::catalog_snapshot::gzip_base64)), curl_path: "curl", timeout_seconds: 10, retries: 2, retry_base_ms: 200 }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CatalogFetch {
+    pub options: Options,
+    pub pending: Option<(crate::models_catalog::Catalog, Vec<crate::models_catalog::DateCost>)>,
+    pub memory_meta: Option<crate::models_catalog::CacheMeta>,
+    pub cached: Option<crate::models_catalog::Catalog>,
+    pub bundled_cache: Option<(String, crate::models_catalog::Catalog)>,
+    pub get_mutex: crate::mutex::Mutex,
+}
+
+/* Single-flight: TUI startup calls get from the main thread,
+     build_data and discovery threads concurrently; without the
+     lock every caller that misses [cached] re-decodes the 11MB
+     bundled catalog in parallel (cold-start CPU burst).  */
+pub fn now_ms(_unit: ()) {
+    (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) * 1000.0)
+}
+
+pub fn utc_day(_unit: ()) {
+    {
+        let tm = stub_unix_gmtime(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0));
+        format!("{:04}-{:02}-{:02}", (tm.tm_year + 1900), (tm.tm_mon + 1), tm.tm_mday)
+    }
+}
+
+// --- subprocess capture (temp files, no pipe deadlock) ---
+pub fn run_capture(prog: _, args: _, input: _) {
+    (run_capture_with)(prog, args, input.map(|text, channel| (output_string)(channel, text)))
+}
+pub fn run_capture_with(prog: _, args: _, write_input: _) {
+    {
+        let in_path = /* RT-TODO: stdlib Filename.temp_file */ crate::ocaml_std::filename::temp_file("catalog-fetch-in", ".tmp");
+        {
+            let out_path = /* RT-TODO: stdlib Filename.temp_file */ crate::ocaml_std::filename::temp_file("catalog-fetch-out", ".tmp");
+            {
+                let err_path = /* RT-TODO: stdlib Filename.temp_file */ crate::ocaml_std::filename::temp_file("catalog-fetch-err", ".tmp");
+                { let __r = (|()| {
+                    match write_input {
+                        Some(write) => {
+                            let channel = (open_out_bin)(in_path);
+                            { let __r = (|()| (write)(channel))(); (|()| (close_out_noerr)(channel))(); __r }
+                        },
+                        None => (),
+                    };
+                    {
+                        let in_fd = stub_unix_openfile(in_path, vec![crate::unix::O_CLOEXEC, crate::unix::O_RDONLY], 0);
+                        {
+                            let out_fd = stub_unix_openfile(out_path, vec![crate::unix::O_CLOEXEC, crate::unix::O_WRONLY, crate::unix::O_TRUNC], 0o600);
+                            {
+                                let err_fd = stub_unix_openfile(err_path, vec![crate::unix::O_CLOEXEC, crate::unix::O_WRONLY, crate::unix::O_TRUNC], 0o600);
+                                {
+                                    let pid = /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(crate::platform::process::create_process(prog, { let mut v = vec![prog]; v.extend(args); v }.clone(), in_fd, out_fd, err_fd)) })() {
+                                        Ok(__v) => __v,
+                                        Err(__exn) => match __exn {
+                                            crate::unix::Unix_error(err, _, _) => {
+                                                stub_unix_close(in_fd);
+                                                {
+                                                    stub_unix_close(out_fd);
+                                                    {
+                                                        stub_unix_close(err_fd);
+                                                        panic!("{}", stub_unix_error_message(err)) /* raise Failure */
+                                                    }
+                                                }
+                                            },
+                                        },
+                                    };
+                                    {
+                                        stub_unix_close(in_fd);
+                                        {
+                                            stub_unix_close(out_fd);
+                                            {
+                                                stub_unix_close(err_fd);
+                                                {
+                                                    let (_, status) = stub_unix_waitpid(Vec::new(), pid);
+                                                    {
+                                                        fn read(path: _) {
+                                                            {
+                                                                let channel = (open_in_bin)(path);
+                                                                { let __r = (|()| (really_input_string)(channel, (in_channel_length)(channel)))(); (|()| (close_in_noerr)(channel))(); __r }
+                                                            }
+                                                        }
+                                                        {
+                                                            let code = match status {
+                                                                crate::unix::WEXITED(code) => code,
+                                                                crate::unix::WSIGNALED(signal) => (128 + signal),
+                                                                crate::unix::WSTOPPED(signal) => (128 + signal),
+                                                            };
+                                                            (code, (read)(out_path), (read)(err_path))
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                })(); (|()| { for x in vec![in_path, out_path, err_path].iter().cloned() { (|path| /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(std::fs::remove_file(path).unwrap_or_else(|_| panic!("Sys.remove"))) })() {
+                    Ok(__v) => __v,
+                    Err(__exn) => match __exn {
+                        Sys_error(_) => (),
+                    },
+                })(x); } })(); __r }
+            }
+        }
+    }
+}
+
+// --- base64 (pure) + gzip (system gzip, as sqlite3/curl engines) ---
+pub const base64_alphabet: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+pub fn base64_encode(text: _) {
+    {
+        let length = (text.len() as i64);
+        {
+            let mut buf = String::with_capacity(((((length + 2) / 3) * 4)) as usize);
+            {
+                fn loop_(i: _) {
+                    if (i < length) {
+                        {
+                            let a = (text[(i) as usize] as i64);
+                            {
+                                let b = if ((i + 1) < length) {
+                                    (text[((i + 1)) as usize] as i64)
+                                } else {
+                                    0
+                                };
+                                {
+                                    let c = if ((i + 2) < length) {
+                                        (text[((i + 2)) as usize] as i64)
+                                    } else {
+                                        0
+                                    };
+                                    {
+                                        { buf.push(base64_alphabet[((a >> 2)) as usize] as char); };
+                                        {
+                                            { buf.push(base64_alphabet[((((a & 3) << 4) | (b >> 4))) as usize] as char); };
+                                            {
+                                                { buf.push(if ((i + 1) < length) {
+                                                    base64_alphabet[((((b & 15) << 2) | (c >> 6))) as usize]
+                                                } else {
+                                                    b'='
+                                                } as char); };
+                                                {
+                                                    { buf.push(if ((i + 2) < length) {
+                                                        base64_alphabet[((c & 63)) as usize]
+                                                    } else {
+                                                        b'='
+                                                    } as char); };
+                                                    (loop_)((i + 3))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        };
+                    }
+                }
+                {
+                    (loop_)(0);
+                    buf.clone()
+                }
+            }
+        }
+    }
+}
+
+pub fn base64_decode(text: _) {
+    {
+        let value = |__arg| match __arg {
+            c @ b'A'..=b'Z' => ((c as i64) - (b'A' as i64)),
+            c @ b'a'..=b'z' => (((c as i64) - (b'a' as i64)) + 26),
+            c @ b'0'..=b'9' => (((c as i64) - (b'0' as i64)) + 52),
+            b'+' => 62,
+            b'/' => 63,
+            b'=' => (-1),
+            _ => (-2),
+        };
+        {
+            /* Line-wise trim (split '\n' + String.trim + concat) without
+     materializing a list of trimmed copies of the multi-MB text:
+     filter in place into one Bytes, holding each line's pending
+     whitespace run until a non-whitespace byte proves it internal.  */
+            let clean = {
+                let mut out = vec![0u8; ((text.len() as i64)) as usize];
+                {
+                    let n = (text.len() as i64);
+                    {
+                        let mut written = Box::new(0);
+                        {
+                            let mut pending_start = Box::new((-1));
+                            {
+                                let mut pending_len = Box::new(0);
+                                {
+                                    let mut at_line_start = Box::new(true);
+                                    {
+                                        for i in 0..=(n - 1) {
+                                            {
+                                                let c = text[(i) as usize];
+                                                if (c == b'\n') {
+                                                    {
+                                                        { *pending_start = (-1); };
+                                                        {
+                                                            { *pending_len = 0; };
+                                                            { *at_line_start = true; }
+                                                        }
+                                                    }
+                                                } else {
+                                                    if ((((c == b' ') || (c == b'\t')) || (c == b'\r')) || (c == '\u{c}')) {
+                                                        if (!(*at_line_start)) {
+                                                            {
+                                                                if ((*pending_len) == 0) {
+                                                                    { *pending_start = i; };
+                                                                };
+                                                                { *pending_len += 1; }
+                                                            };
+                                                        }
+                                                    } else {
+                                                        {
+                                                            if ((*pending_len) > 0) {
+                                                                {
+                                                                    { let __src = text.as_bytes()[((*pending_start)) as usize..(((*pending_start)) + ((*pending_len))) as usize].to_vec(); out[((*written)) as usize..(((*written)) + ((*pending_len))) as usize].copy_from_slice(&__src); };
+                                                                    {
+                                                                        { *written = ((*written) + (*pending_len)); };
+                                                                        { *pending_len = 0; }
+                                                                    }
+                                                                };
+                                                            };
+                                                            {
+                                                                { out[((*written)) as usize] = c; };
+                                                                {
+                                                                    { *written += 1; };
+                                                                    { *at_line_start = false; }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            };
+                                        };
+                                        String::from_utf8_lossy(&out[(0) as usize..((0) + ((*written))) as usize]).to_string()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+            {
+                let length = (clean.len() as i64);
+                if ((length % 4) != 0) {
+                    None
+                } else {
+                    {
+                        let mut buf = String::with_capacity((((length / 4) * 3)) as usize);
+                        {
+                            let mut ok = Box::new(true);
+                            {
+                                fn loop_(i: _) {
+                                    if ((i < length) && (*ok)) {
+                                        {
+                                            fn v(j: _) {
+                                                (value)(clean[((i + j)) as usize])
+                                            }
+                                            {
+                                                let (a, b, c, d) = ((v)(0), (v)(1), (v)(2), (v)(3));
+                                                if ((((a < 0) || (b < 0)) || (c == (-2))) || (d == (-2))) {
+                                                    { *ok = false; }
+                                                } else {
+                                                    {
+                                                        {
+                                                            { buf.push((((a << 2) | (b >> 4)) as u8) as char); };
+                                                            {
+                                                                if (c >= 0) {
+                                                                    { buf.push(((((b & 15) << 4) | (c >> 2)) as u8) as char); };
+                                                                };
+                                                                if ((d >= 0) && (c >= 0)) {
+                                                                    { buf.push(((((c & 3) << 6) | d) as u8) as char); };
+                                                                }
+                                                            }
+                                                        };
+                                                        (loop_)((i + 4))
+                                                    }
+                                                }
+                                            }
+                                        };
+                                    }
+                                }
+                                {
+                                    (loop_)(0);
+                                    if (*ok) {
+                                        Some(buf.clone())
+                                    } else {
+                                        None
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn gzip_program(_unit: ()) {
+    crate::platform::which::which(crate::platform::paths::current(()).bin, "gzip")
+}
+
+/* Windows zip bundles zstd.exe but no gzip.exe (gate PATH is
+   System32 only): zstd decompresses gzip format, so the bundled
+   catalog snapshot still decodes on a clean machine.  */
+pub fn gunzip_program(_unit: ()) {
+    match (gzip_program)(()) {
+        Some(gzip) => Some(gzip, vec!["-dc"]),
+        None => crate::platform::which::which(crate::platform::paths::current(()).bin, "zstd").map(|zstd| (zstd, vec!["-dc", "--format=gzip"])),
+    }
+}
+
+pub fn gzip_text(text: _) {
+    match (gzip_program)(()) {
+        None => None,
+        Some(gzip) => match (run_capture)(gzip, vec!["-cn"], Some(text)) {
+            (0, out, _) => Some(out),
+            _ => None,
+            /* RT-TODO: exception pattern */ Failure(_) => None,
+        },
+    }
+}
+
+pub fn gunzip_text(text: _) {
+    match (gunzip_program)(()) {
+        None => None,
+        Some(gzip, args) => match (run_capture)(gzip, args, Some(text)) {
+            (0, out, _) => Some(out),
+            _ => None,
+            /* RT-TODO: exception pattern */ Failure(_) => None,
+        },
+    }
+}
+
+/* gzip -dc of [gz] as a channel for [f] (a streamed decode,
+   Models_catalog.stream_members): the gunzipped text, 11 MB for
+   the bundled catalog, is never one string. [None] when gzip is
+   missing, exits non-zero or [f] gives up.  */
+pub fn gunzip_stream(gz: _, f: fn(InChannel) -> Option<A>) -> Option<A> {
+    match (gunzip_program)(()) {
+        None => None,
+        Some(gzip, args) => {
+            let tmp = /* RT-TODO: stdlib Filename.temp_file */ crate::ocaml_std::filename::temp_file("occ-cat", ".gz");
+            { let __r = (|()| /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
+                let oc = (open_out_bin)(tmp);
+                {
+                    (output_string)(oc, gz);
+                    {
+                        (close_out)(oc);
+                        {
+                            let (rd, wr) = stub_unix_pipe(true, ());
+                            {
+                                let null = stub_unix_openfile(crate::platform::process::devnull_path, vec![crate::unix::O_RDWR, crate::unix::O_CLOEXEC], 0);
+                                {
+                                    let pid = { let __r = (|()| crate::platform::process::create_process(gzip, { let mut v = vec![gzip]; v.extend({ let mut v = args.clone(); v.extend(vec![tmp]); v }); v }.clone(), null, wr, null))(); (|()| {
+                                        stub_unix_close(wr);
+                                        stub_unix_close(null)
+                                    })(); __r };
+                                    {
+                                        let ic = stub_unix_in_channel_of_descr(rd);
+                                        {
+                                            let result = { let __r = (|()| {
+                                                let r = (f)(ic);
+                                                {
+                                                    /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
+                                                        // drain on early stop so gzip is not left blocked
+                                                        let mut b = vec![0u8; (65536) as usize];
+                                                        while ((input)(ic, b, 0, 65536) > 0) {
+                                                            ();
+                                                        }
+                                                    }) })() {
+                                                        Ok(__v) => __v,
+                                                        Err(__exn) => match __exn {
+                                                            _ => (),
+                                                        },
+                                                    };
+                                                    r
+                                                }
+                                            })(); (|()| (close_in_noerr)(ic))(); __r };
+                                            match (stub_unix_waitpid(Vec::new(), pid)).1 {
+                                                crate::unix::WEXITED(0) => result,
+                                                _ => None,
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }) })() {
+                Ok(__v) => __v,
+                Err(__exn) => match __exn {
+                    crate::unix::Unix_error(_) | Sys_error(_) => None,
+                },
+            })(); (|()| /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(std::fs::remove_file(tmp).unwrap_or_else(|_| panic!("Sys.remove"))) })() {
+                Ok(__v) => __v,
+                Err(__exn) => match __exn {
+                    _ => (),
+                },
+            })(); __r }
+        },
+    }
+}
+
+/* Cache base exactly as the original KV value: base64 gzipped JSON
+   of the normalized snapshot array. Falls back to plain JSON text
+   when gzip is unavailable so population never dies on cache write.  */
+pub fn encode_base(catalog: _) {
+    {
+        /* the JSON goes straight to gzip's input file, one provider at
+     a time: neither the whole-catalog Json tree nor the ~9 MB JSON
+     string is ever resident (catalog refresh transient)  */
+        let gz = match (gzip_program)(()) {
+            None => None,
+            Some(gzip) => match (run_capture_with)(gzip, vec!["-cn"], Some(|channel| crate::models_catalog::output_catalog_json(channel, catalog))) {
+                (0, out, _) => Some(out),
+                _ => None,
+                /* RT-TODO: exception pattern */ Failure(_) => None,
+            },
+        };
+        match gz {
+            Some(gz) => (base64_encode)(gz),
+            None => crate::models_catalog::catalog_to_json_string(catalog),
+        }
+    }
+}
+
+pub fn decode_base(base: _) {
+    match (base64_decode)(base).and_then(|gz| (gunzip_stream)(gz, crate::models_catalog::catalog_of_json_channel)) {
+        streamed @ Some(_) => streamed,
+        None => {
+            let text = match (base64_decode)(base) {
+                Some(gz) => (gunzip_text)(gz),
+                None => None,
+            };
+            {
+                let text = match text {
+                    Some(_) => text,
+                    None => Some(base),
+                };
+                match text {
+                    None => None,
+                    Some(text) => crate::models_catalog::catalog_of_json_text(text).map(crate::hashcons_obj::share),
+                }
+            }
+        },
+    }
+}
+
+// --- file-backed KV ---
+pub fn kv_filename(key: _) {
+    format!("{}{}", key.chars().map(|c| (|c| if (((((((c >= b'a') && (c <= b'z')) || ((c >= b'A') && (c <= b'Z'))) || ((c >= b'0') && (c <= b'9'))) || (c == b'-')) || (c == b'.')) || (c == b'_')) {
+        c
+    } else {
+        b'_'
+    })(c as u8) as char).collect::<String>(), ".json")
+}
+
+pub fn kv_path(options: _, key: _) {
+    format!("{}/{}", options.cache_dir, (kv_filename)(key))
+}
+
+pub fn ensure_dir(dir: _) {
+    {
+        fn make(path: _) {
+            if (((path != "") && (path != ".")) && (!std::path::Path::new(&path).exists())) {
+                {
+                    (make)(std::path::Path::new(&path).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| ".".to_string()));
+                    /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(std::fs::create_dir(path).unwrap_or_else(|_| panic!("Unix.mkdir"))) })() {
+                        Ok(__v) => __v,
+                        Err(__exn) => match __exn {
+                            crate::unix::Unix_error(_) => (),
+                        },
+                    }
+                };
+            }
+        }
+        (make)(dir)
+    }
+}
+
+/* Decoded-catalog disk cache (replica-internal, not observable):
+   the bundled snapshot / KV base is multi-MB JSON whose parse +
+   decode dominated TUI first-frame time on every start. The
+   decoded catalog is plain data, so cache it marshaled keyed by
+   app version + UTC day (date-cost rollover) + payload digest;
+   any mismatch/corruption falls back to the JSON decode.
+
+   Marshal is NOT type-safe across builds: app_version stayed
+   "2.5.1" across internal 0.1.x releases (2.6.6 from par206;
+   the digest includes app_version, so the bump only forces one
+   re-decode), so a cache written by
+   an older build whose Models_catalog record shapes differ
+   (par66 added capabilities.tools_updates/system_updates in
+   0.1.26) unmarshals into shifted fields and segfaults on first
+   use (List.mem over a small-int "list"). The schema tag below
+   MUST be bumped whenever any type reachable from
+   Models_catalog.catalog changes shape; the Obj.size walk is a
+   second line of defence if it is ever forgotten.  */
+/* v3 (par124): integration_id on catalog providers. v4: same
+   shapes; bumped so caches written before the catalog was
+   hash-consed (Hashcons_obj, ~4x smaller resident) are re-made
+   once instead of staying unshared.  */
+pub const decoded_cache_schema: &str = "ocaml-opencode-catalog-v4";
+
+pub fn decoded_cache_path(options: _, payload: _) {
+    {
+        let digest = stub_digest_to_hex(stub_digest_string(format!("{}{}", decoded_cache_schema, format!("{}{}", "\n", format!("{}{}", options.app_version, format!("{}{}", "\n", format!("{}{}", (utc_day)(()), format!("{}{}", "\n", payload))))))));
+        format!("{}/{}", options.cache_dir, format!("{}{}", "catalog-decoded-", format!("{}{}", digest, ".marshal")))
+    }
+}
+
+/* Structural shape check on the unmarshaled value before any
+   typed field access: snapshot/provider/model/capabilities block
+   sizes must match this build's record definitions.  */
+pub fn decoded_cache_shape_ok(catalog: crate::models_catalog::Catalog) {
+    {
+        fn block(size: _, value: _) {
+            ((stub_obj_is_block(value) && (stub_obj_tag(value) == 0)) && (stub_obj_size(value) == size))
+        }
+        {
+            fn list_ok(item_ok: _, value: _) {
+                if stub_obj_is_int(value) {
+                    (stub_obj_obj(value) == 0)
+                } else {
+                    (((block)(2, value) && (item_ok)(stub_obj_field(value, 0))) && (list_ok)(item_ok, stub_obj_field(value, 1)))
+                }
+            }
+            {
+                fn model_ok(value: _) {
+                    ((block)(22, value) && (block)(10, stub_obj_field(value, 11)))
+                }
+                {
+                    // capabilities is field 11; its block must have 10 fields
+                    fn snapshot_ok(value: _) {
+                        (((block)(3, value) && (block)(10, stub_obj_field(value, 0))) && (list_ok)(model_ok, stub_obj_field(value, 1)))
+                    }
+                    (list_ok)(snapshot_ok, stub_obj_repr(catalog))
+                }
+            }
+        }
+    }
+}
+
+pub fn decoded_cache_read(options: _, payload: _) {
+    /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
+        let channel = (open_in_bin)((decoded_cache_path)(options, payload));
+        { let __r = (|()| {
+            let magic = (input_line)(channel);
+            if (magic != decoded_cache_schema) {
+                None
+            } else {
+                {
+                    let catalog = stub_marshal_from_channel(channel);
+                    if ((catalog == Vec::new()) || (!(decoded_cache_shape_ok)(catalog))) {
+                        None
+                    } else {
+                        if ((*crate::models_catalog::snapshot_filter) != None) {
+                            Some(catalog.iter().cloned().filter(|x| (crate::models_catalog::keep_snapshot)(x.clone())).collect::<Vec<_>>())
+                        } else {
+                            Some(catalog)
+                        }
+                    }
+                }
+            }
+        })(); (|()| (close_in_noerr)(channel))(); __r }
+    }) })() {
+        Ok(__v) => __v,
+        Err(__exn) => match __exn {
+            _ => None,
+        },
+    }
+}
+
+pub fn decoded_cache_write(options: _, payload: _, catalog: _) {
+    if ((*crate::models_catalog::snapshot_filter) != None) {
+        ()
+    } else {
+        /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
+            (ensure_dir)(options.cache_dir);
+            {
+                let path = (decoded_cache_path)(options, payload);
+                {
+                    let tmp = format!("{}.{}.tmp", path, (std::process::id() as i64));
+                    {
+                        let fd = stub_unix_openfile(tmp, vec![crate::unix::O_CLOEXEC, crate::unix::O_WRONLY, crate::unix::O_CREAT, crate::unix::O_TRUNC], 0o600);
+                        {
+                            { let __r = (|()| {
+                                let channel = stub_unix_out_channel_of_descr(fd);
+                                {
+                                    (output_string)(channel, format!("{}{}", decoded_cache_schema, "\n"));
+                                    {
+                                        stub_marshal_to_channel(channel, catalog, Vec::new());
+                                        (flush)(channel)
+                                    }
+                                }
+                            })(); (|()| stub_unix_close(fd))(); __r };
+                            {
+                                std::fs::rename(tmp, path).unwrap_or_else(|_| panic!("Unix.rename"));
+                                /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({ for x in std::fs::read_dir(options.cache_dir).map(|rd| rd.filter_map(|en| en.ok().map(|en| en.file_name().to_string_lossy().to_string())).collect::<Vec<_>>()).unwrap_or_else(|_| panic!("Sys.readdir")).iter().cloned() { (|name| if ((((name != std::path::Path::new(&path).file_name().map(|p| p.to_string_lossy().to_string()).unwrap_or_default()) && ((name.len() as i64) > 16)) && (name[(0) as usize..((0) + (16)) as usize].to_string() == "catalog-decoded-")) && name.ends_with(&".marshal")) {
+                                    /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(std::fs::remove_file(format!("{}/{}", options.cache_dir, name)).unwrap_or_else(|_| panic!("Sys.remove"))) })() {
+                                        Ok(__v) => __v,
+                                        Err(__exn) => match __exn {
+                                            _ => (),
+                                        },
+                                    };
+                                })(x); } }) })() {
+                                    Ok(__v) => __v,
+                                    Err(__exn) => match __exn {
+                                        _ => (),
+                                    },
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }) })() {
+            Ok(__v) => __v,
+            Err(__exn) => match __exn {
+                _ => (),
+            },
+        }
+    }
+}
+
+/* decode_base through the decoded cache: warm starts skip
+   base64 + gunzip subprocess + JSON parse + decode entirely.  */
+pub fn decode_base_cached(options: _, base: _) {
+    match (decoded_cache_read)(options, base) {
+        hit @ Some(_) => hit,
+        None => {
+            let decoded = (decode_base)(base);
+            {
+                match decoded {
+                    Some(catalog) => (decoded_cache_write)(options, base, catalog),
+                    None => (),
+                };
+                decoded
+            }
+        },
+    }
+}
+
+pub fn kv_get(options: _, key: _) {
+    /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
+        let channel = (open_in_bin)((kv_path)(options, key));
+        { let __r = (|()| Some((really_input_string)(channel, (in_channel_length)(channel))))(); (|()| (close_in_noerr)(channel))(); __r }
+    }) })() {
+        Ok(__v) => __v,
+        Err(__exn) => match __exn {
+            Sys_error(_) => None,
+        },
+    }
+}
+
+pub fn kv_set(options: _, key: _, text: _) {
+    /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
+        (ensure_dir)(options.cache_dir);
+        {
+            let path = (kv_path)(options, key);
+            {
+                let tmp = format!("{}.{}.tmp", path, (std::process::id() as i64));
+                {
+                    let fd = stub_unix_openfile(tmp, vec![crate::unix::O_CLOEXEC, crate::unix::O_WRONLY, crate::unix::O_CREAT, crate::unix::O_TRUNC], 0o600);
+                    {
+                        { let __r = (|()| {
+                            let bytes = text.as_bytes().to_vec();
+                            {
+                                fn write(offset: _) {
+                                    if (offset < (bytes.len() as i64)) {
+                                        (write)((offset + stub_unix_write(fd, bytes, offset, ((bytes.len() as i64) - offset))));
+                                    }
+                                }
+                                (write)(0)
+                            }
+                        })(); (|()| stub_unix_close(fd))(); __r };
+                        {
+                            std::fs::rename(tmp, path).unwrap_or_else(|_| panic!("Unix.rename"));
+                            true
+                        }
+                    }
+                }
+            }
+        }
+    }) })() {
+        Ok(__v) => __v,
+        Err(__exn) => match __exn {
+            crate::unix::Unix_error(_) | Sys_error(_) => false,
+        },
+    }
+}
+
+pub fn kv_remove(options: _, key: _) {
+    /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(std::fs::remove_file((kv_path)(options, key)).unwrap_or_else(|_| panic!("Sys.remove"))) })() {
+        Ok(__v) => __v,
+        Err(__exn) => match __exn {
+            Sys_error(_) => (),
+        },
+    }
+}
+
+pub fn cache_key(options: _) {
+    crate::models_catalog::cache_key(options.source)
+}
+
+pub fn meta_key(options: _) {
+    crate::models_catalog::cache_meta_key(options.source)
+}
+
+/* Free the multi-MB rows cached under earlier keys, as layer() does
+   on startup: "", v2: .. v7: variants of the v8 key.  */
+pub fn evict_old_keys(options: _) {
+    {
+        let key = (cache_key)(options);
+        {
+            let prefix = "models-dev:v8:";
+            if ((key.len() as i64) >= (prefix.len() as i64)) {
+                { for x in vec!["", "v2:", "v3:", "v4:", "v5:", "v6:", "v7:"].iter().cloned() { (|version| {
+                    let old = format!("{}{}", "models-dev:", format!("{}{}", version, key[((prefix.len() as i64)) as usize..(((prefix.len() as i64)) + (((key.len() as i64) - (prefix.len() as i64)))) as usize].to_string()));
+                    {
+                        (kv_remove)(options, old);
+                        (kv_remove)(options, format!("{}{}", old, ":meta"))
+                    }
+                })(x); } };
+            }
+        }
+    }
+}
+
+pub fn create(options: _) {
+    {
+        (evict_old_keys)(options);
+        CatalogFetch { options, pending: None, memory_meta: None, cached: None, bundled_cache: None, get_mutex: stub_mutex_create(()) }
+    }
+}
+
+pub fn evict_cache(t: _) {
+    {
+        (kv_remove)(t.options, (cache_key)(t.options));
+        (kv_remove)(t.options, (meta_key)(t.options))
+    }
+}
+
+pub fn read_meta(t: _) {
+    {
+        fn parse(text: _) {
+            crate::json::parse(text).ok().and_then(crate::models_catalog::cache_meta_of_json)
+        }
+        match (kv_get)(t.options, (meta_key)(t.options)) {
+            Some(text) => (parse)(text),
+            None => (kv_get)(t.options, (cache_key)(t.options)).and_then(parse),
+        }
+    }
+}
+
+pub fn read_entry(t: _) {
+    (kv_get)(t.options, (cache_key)(t.options)).and_then(|text| crate::json::parse(text).ok().and_then(crate::models_catalog::cache_entry_of_json))
+}
+
+/* loadFromCache: invalid entry or version mismatch evicts; a base
+   that does not gunzip to a snapshot array evicts.  */
+pub fn load_from_cache(t: _) {
+    if (t.options.file != None) {
+        None
+    } else {
+        match (read_entry)(t) {
+            None => {
+                let value = (kv_get)(t.options, (cache_key)(t.options));
+                {
+                    let meta = (kv_get)(t.options, (meta_key)(t.options));
+                    {
+                        if ((value != None) || (meta != None)) {
+                            (evict_cache)(t);
+                        };
+                        None
+                    }
+                }
+            },
+            Some(entry) => if (entry.version != t.options.app_version) {
+                {
+                    (evict_cache)(t);
+                    None
+                }
+            } else {
+                match (decode_base_cached)(t.options, entry.base) {
+                    Some(catalog) => Some(match crate::models_catalog::date_costs_of_json(entry.date_costs) {
+                        Some(overrides) => crate::models_catalog::apply_date_costs(catalog, overrides),
+                        None => catalog,
+                    }),
+                    None => {
+                        (evict_cache)(t);
+                        None
+                    },
+                }
+            },
+        }
+    }
+}
+
+/* writeCache is best-effort: failure keeps metadata in memory so
+   refresh TTL/ETag logic still works, and never kills population.  */
+pub fn write_cache(t: _, now_ms: _, catalog: _, etag: _, digest: _, date_costs: _) {
+    let date_costs = date_costs.unwrap_or(Vec::new());
+    if ((*crate::models_catalog::snapshot_filter) != None) {
+        {
+            { t.memory_meta = Some(/* RT-TODO: record literal type */ { updated_at: now_ms, digest: Some(digest), etag, version: Some(t.options.app_version) }); };
+            false
+        }
+    } else {
+        {
+            /* a snapshot-filtered catalog (--mem 32) must never replace the
+     complete cached base other tiers read; meta stays in memory  */
+            let meta = /* RT-TODO: record literal type */ { updated_at: now_ms, digest: Some(digest), etag, version: Some(t.options.app_version) };
+            {
+                let entry = /* RT-TODO: record literal type */ { meta, version: t.options.app_version, base: (encode_base)(catalog), date_costs: crate::models_catalog::date_costs_to_json(date_costs) };
+                {
+                    let ok = ((kv_set)(t.options, (cache_key)(t.options), crate::json::to_string(crate::models_catalog::cache_entry_to_json(entry))) && (kv_set)(t.options, (meta_key)(t.options), crate::json::to_string(crate::models_catalog::cache_meta_to_json(meta))));
+                    {
+                        if ok {
+                            (decoded_cache_write)(t.options, entry.base, catalog);
+                        };
+                        {
+                            { t.memory_meta = if ok {
+                                None
+                            } else {
+                                Some(meta)
+                            }; };
+                            ok
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* Next start loads from KV before bundled; without this it
+     gunzips + re-decodes the whole catalog once more before the
+     decoded marshal cache exists.  */
+pub fn write_meta(t: _, meta: crate::models_catalog::CacheMeta) {
+    match t.memory_meta {
+        Some(_) => {
+            { t.memory_meta = Some(meta); };
+            true
+        },
+        None => (kv_set)(t.options, (meta_key)(t.options), crate::json::to_string(crate::models_catalog::cache_meta_to_json(meta))),
+    }
+}
+
+// --- fetch via Http_engine (sqrequest, curl fallback) ---
+#[derive(Clone, Debug, PartialEq)]
+pub struct FetchError {
+    pub message: String,
+    pub status: Option<i64>,
+}

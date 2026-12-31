@@ -1,0 +1,682 @@
+// Ported from lib/server_sse.ml (ococ 0.1.249)
+/* Server SSE long-lived event stream, 1:1 semantic replica of
+   opencode. Mirrors packages/server/src/handlers/event.ts and
+   packages/server/src/event-feed.ts over the protocol contract in
+   packages/protocol/src/groups/event.ts:
+
+   - GET /api/event (event.subscribe) answers a text/event-stream
+     whose first frame is server.connected with data.stream set to
+     the subscription's random UUID, followed by the subscription's
+     events, merged with a ": heartbeat\n\n" frame every 15 seconds
+     (haltStrategy "left": the heartbeat ends with the stream).
+   - Frames are "data: <json>\n\n" (EventFeed.frame).
+   - The optional types query keeps only events of those types, plus
+     the initial server.connected. When omitted (or empty) all events
+     are sent. Valid types are the protocol event types plus the open
+     rpc. prefix.
+   - Only public events reach the feed (isOpenCodeEvent): types in
+     Protocol.event_types or rpc.*; anything else published on the
+     bus is dropped, exactly like EventFeed.publish.
+   - Each subscriber queue is bounded (SubscriberCapacity 4096,
+     Queue.dropping in the original): a slow consumer that lets the
+     queue fill fails its stream with SubscriberOverflow and is
+     removed; other subscribers are unaffected. Events during
+     disconnection are missed (volatile by contract).
+   - An encoding failure of a public event fails every subscriber
+     stream (EventFeed.fail); extension events (Extension.open/send)
+     bypass the types filter, and an extension event that cannot be
+     encoded is dropped without failing the stream.
+   - Response headers: content-type text/event-stream,
+     Cache-Control no-cache, no-transform, X-Accel-Buffering no,
+     X-Content-Type-Options nosniff.
+
+   Http_server.handler returns a whole response, so it cannot carry
+   the long-lived stream; [serve]/[serve_fd] here own the accept
+   loop, intercept event.subscribe, and mount Server_handlers for
+   every other operation (auth, routing, 404/405 and the error
+   envelope stay Http_server.handle's). */
+
+pub fn subscriber_capacity() {
+    4096
+}
+pub fn heartbeat_interval() {
+    15.0
+}
+pub fn heartbeat_frame() {
+    crate::http_server::heartbeat_frame
+
+}
+pub enum Error {
+    Subscriber_overflow({ capacity : i64 }),
+    Encoding_error({ event_id : String; event_type : String }),
+    
+}
+pub fn error_to_string() {
+    function
+  Subscriber_overflow { capacity } => 
+      format! "EventFeed.SubscriberOverflow (capacity %d)" capacity
+  Encoding_error { event_id; event_type } => 
+      format! "EventFeed.EncodingError (eventID %s, eventType %s)"
+        event_id event_type
+
+/* --- event construction --- */
+
+}
+pub fn create_event_id() {
+    "evt_" + crate::message::identifier::ascending ()
+
+}
+pub fn make_event(id: Option<_>, metadata: Option<_>, location: Option<_>, durable: Option<_>, type_: _, data: _) {
+  /* Envelope key order (dual-serve v2.5.1, par108):
+     id, created, metadata?, type, location?, data, durable?.
+     PayloadBase: created (ms) is required on every event except
+     the server.connected handshake frame (id, type, data). */
+  let opt = |name| { function Some value -> [ (name, value) ] | None -> [] in };
+  crate::json::Object
+    ([ ("id", crate::json::String (option::value id /*~*/default: (create_event_id ()))) ]
+    /*RT-TODO: list append @*/ + (if type_ = "server.connected" { []
+       } else {
+         [
+           ( "created",
+             crate::json::Number (i64::to_string (crate::message::now_ms ())) );
+         ])
+    /*RT-TODO: list append @*/ + opt "metadata" metadata
+    /*RT-TODO: list append @*/ + [ ("type", crate::json::String type_) ]
+    /*RT-TODO: list append @*/ + opt "location" location
+    /*RT-TODO: list append @*/ + [ ("data", data) ]
+    /*RT-TODO: list append @*/ + opt "durable" durable)
+
+}
+pub fn event_type(event: _) {
+  match crate::json::find "type" event {
+  Some (crate::json::String type_) => Some type_
+  _ => None
+
+}
+pub fn event_id(event: _) {
+  match crate::json::find "id" event {
+  Some (crate::json::String id) => id
+  _ => ""
+
+}
+pub fn is_public_event(event: _) {
+  match event_type event {
+  Some type_ => crate::protocol::is_event_type type_
+  None => false
+
+}
+pub fn frame(event: _) {
+    crate::http_server::event_frame event
+
+}
+pub fn random_uuid() {
+  let mut hex = "0123456789abcdef";
+  let mut buf = buffer::create 36;
+  for i = 0 to 35 {
+    match i {
+    8 | 13 | 18 | 23 => buffer::add_char buf b'-'
+    14 => buffer::add_char buf b'4'
+    19 => 
+        buffer::add_char buf hex[8 + random::i64 4]
+    _ => buffer::add_char buf hex[random::i64 16]
+  };
+  buffer::contents buf
+
+/* --- event bus / feed --- */
+
+}
+pub struct Subscription {
+    pub id: String,
+    pub types: Vec<String> option,
+    /* Ambient Location scope (bus.ts local()): None is the global
+     event.subscribe feed across all locations; Some restricts
+     delivery to that location plus broadcasts. */
+    pub scope: crate::bus::routing::location option,
+    pub queue: String queue::t,
+    pub failure: error option,
+    pub closed: bool,
+}
+
+pub struct Extension {
+    pub open_: String -> (crate::json::t -> ()) -> (),
+}
+
+pub struct Bus {
+    pub capacity: i64,
+    pub encode: crate::json::t -> String,
+    pub extensions: extension list,
+    pub routing: crate::bus::routing::t,
+    pub subscribers: subscription list,
+}
+
+pub fn create_bus((capacity: Option<_>) {
+    subscriber_capacity) ?(encode = frame)
+    ?(extensions = []) () =
+  {
+    capacity;
+    encode;
+    extensions;
+    routing = crate::bus::routing::create ();
+    subscribers = [];
+  }
+
+}
+pub fn seed_session(bus: _, session_id: _, location: _) {
+  crate::bus::routing::seed bus.routing session_id location
+
+}
+pub fn subscriber_count(bus: _) {
+    list::length bus.subscribers
+
+}
+pub fn remove_subscriber(bus: _, sub: _) {
+  bus.subscribers <-
+    list::filter (|other| other != sub) bus.subscribers
+
+}
+pub fn fail_all(bus: _, error: _) {
+  let mut current = bus.subscribers;
+  bus.subscribers <- [];
+  list::iter (|sub| if sub.failure = None { sub.failure <- Some error)
+    current
+
+/* Queue.offerUnsafe on a dropping queue: false when full, which
+   removes the subscriber and fails its stream. */
+}
+pub fn offer(bus: _, sub: _, encoded: _) {
+  if sub.closed || sub.failure != None { ()
+  } else { if queue::length sub.queue >= bus.capacity { {
+    remove_subscriber bus sub;
+    sub.failure <- Some (Subscriber_overflow { capacity = bus.capacity })
+}
+  } else { queue::add encoded sub.queue
+
+pub fn publish(bus: _, event: _) {
+  /* Routing snapshot + ownership transition run for every bus
+     event, public or not (bus.ts prepareRoutes); scoped
+     subscribers filter on the snapshot, global ones see all. */
+  let mut scopes = 
+    match event_type event {
+    Some type_ => 
+        let mut data = 
+          option::value (crate::json::find "data" event) /*~*/default: crate::json::Null
+        let mut location = 
+          option::bind (crate::json::find "location" event)
+            crate::bus::routing::location_of_json
+        crate::bus::routing::route ?location bus.routing type_ data
+    None => [ None ]
+  if is_public_event event { {
+    let mut encoded = ref None;
+    let mut failed = ref false;
+    list::iter
+      (|sub|
+        if
+          (!*failed)
+          && crate::bus::routing::scope_matches scopes sub.scope
+        {
+          match sub.types {
+          Some types
+            when !(list::mem (option::get (event_type event)) types) ->
+              ()
+          _ => (
+              match *encoded {
+              Some text => offer bus sub text
+              None => (
+                  match bus.encode event {
+                  text => 
+                      encoded = Some text;
+                      offer bus sub text
+                  exception _ => 
+                      failed = true;
+                      fail_all bus
+                        (Encoding_error
+                           {
+                             event_id = event_id event;
+                             event_type =
+                               option::value (event_type event) /*~*/default: "";
+                           }))))
+      bus.subscribers
+}
+
+pub fn subscribe(bus: _, types: Option<_>, scope: Option<_>) {
+  let mut types = 
+    match types {
+    None | Some [] => None
+    Some types => Some types
+  let mut sub = 
+    {
+      id = random_uuid ();
+      types;
+      scope;
+      queue = queue::create ();
+      failure = None;
+      closed = false;
+    }
+  bus.subscribers <- bus.subscribers /*RT-TODO: list append @*/ + [ sub ];
+  /* Extensions open once per stream; a failed open only loses that
+     extension's events for this stream, and send reaches the stream
+     whatever its types until it closes. */
+  let send = |event| {  };
+    if list::exists (|other| other == sub) bus.subscribers {
+      match bus.encode event {
+      text => offer bus sub text
+      exception _ => ()
+  list::iter
+    (|extension| /*RT-TODO: try*/ extension.open_ sub.id send { // RT-TODO: with _ -> ())
+    bus.extensions;
+  sub
+
+}
+pub fn subscription_id(sub: _) {
+    sub.id
+
+}
+pub fn close(bus: _, sub: _) {
+  sub.closed <- true;
+  remove_subscriber bus sub
+
+/* Next queued frame, [None] when nothing is pending yet. A failed
+   stream reports its error once its queued frames are drained, like
+   Stream.fromQueue failing after the buffered items. */
+}
+pub fn poll(sub: _) {
+  if !(queue::is_empty sub.queue) { Some (Ok (queue::pop sub.queue))
+  } else {
+    match sub.failure {
+    Some error => Some (Error error)
+    None => None
+
+}
+pub fn pending(sub: _) {
+    queue::length sub.queue
+}
+pub fn failure(sub: _) {
+    sub.failure
+
+/* --- types query --- */
+
+}
+pub fn types_of_request(request: Http_server.request) {
+  let types = |__arg0, __arg1, _| { crate::http_server::event_types_query request.query in };
+  match types with [] -> None | _ -> Some types
+
+}
+pub fn invalid_types(types: _) {
+  list::filter
+    (|type_| !(crate::protocol::is_subscribe_event_type type_))
+    types
+
+/* Query decode failure for the whole types field: an invalid
+   element value, or the object bracket form (types[foo]=v)
+   even when its value names a real type. */
+}
+pub fn types_query_invalid(request: Http_server.request) {
+  let types = |__arg0, __arg1, _| { crate::http_server::event_types_query request.query in };
+  objects > 0 || invalid_types types != []
+
+/* Effect Schema query decode error for the types enum: the
+   message is the truncated expected-union rendering. */
+}
+pub fn invalid_types_response(request: Http_server.request) {
+  let mut count = 
+    crate::http_server::event_types_message_count
+      (crate::http_server::event_types_query request.query)
+  let mut response = 
+    crate::http_server::json_response /*~*/status: 400
+      (crate::json::Object
+         [
+           ("_tag", crate::json::String "InvalidRequestError");
+           ( "message",
+             crate::json::String
+               (crate::protocol::event_types_expected_message_for count) );
+           ("kind", crate::json::String "Query");
+         ])
+  /* The compression middleware covers this error too; the direct
+     stream paths bypass Http_server.handle, so apply it here
+     (dual-serve v2.5.1, par149). */
+  let mut response = 
+    crate::http_server::compress_response request
+      {
+        response { // RT-TODO: with
+        headers =
+          response.headers
+          /*RT-TODO: list append @*/ + [ ("vary", "Origin, Accept-Encoding") ]
+          /*RT-TODO: list append @*/ + crate::http_server::cors_headers request;
+      }
+  if crate::http_server::header request "x-expect-unread" != None {
+    {
+      response { // RT-TODO: with
+      headers = response.headers /*RT-TODO: list append @*/ + [ ("x-connection-close-first", "") ];
+    }
+  } else { response
+
+/* --- stream serving --- */
+
+}
+pub fn connected_frame(sub: _) {
+  frame
+    (make_event /*~*/type_: "server.connected"
+       /*~*/data: (crate::json::Object [ ("stream", crate::json::String sub.id) ])
+       ())
+
+/* Node cannot chunk an HTTP/1.0 response: the stream is
+   close-delimited with raw frames and Connection: close, even
+   when the client asked for keep-alive (par168). */
+}
+pub fn chunked_of_request(request: _) {
+  crate::http_server::header request "x-http-version" != Some "HTTP/1.0"
+
+/* compressEventStream (2.6.6 process.ts): explicit gzip only,
+   content-encoding gzip, Vary gains Accept-Encoding either way;
+   cache-control no-transform is preserved. */
+}
+pub fn event_gzip(request: _) {
+    crate::http_server::accepts_explicit_gzip request
+
+}
+pub fn response_head_for(request: _) {
+  let mut chunked = chunked_of_request request;
+  let mut keep_alive = crate::http_server::keep_alive_of_request request;
+  let mut unread = crate::http_server::header request "x-expect-unread" != None;
+  "HTTP/1.1 200 OK\r\n"
+  + String::concat ""
+      (list::map
+         (fun (name, value) -> name + ": " + value + "\r\n")
+         (crate::http_server::sse_headers
+         /*RT-TODO: list append @*/ + crate::http_server::cors_headers request
+         /*RT-TODO: list append @*/ + [ ("vary", "Origin, Accept-Encoding") ]
+         /*RT-TODO: list append @*/ + (if event_gzip request { [ ("content-encoding", "gzip") ]
+            } else { [])))
+  /* Node's own headers are canonical-case, after the framework
+     headers (dual-serve v2.5.1, par201): Date, Connection,
+     Keep-Alive: timeout=60 when kept alive, Transfer-Encoding.
+     An unread Expect body instead puts a lowercase
+     connection: close before Date (par179/par201). */
+  + (if unread { "connection: close\r\n" } else { "")
+  + "Date: " + crate::http_server::http_date_now () + "\r\n"
+  + (if unread { ""
+     } else { if chunked && keep_alive {
+       "Connection: keep-alive\r\nKeep-Alive: timeout=60\r\n"
+     } else { "Connection: close\r\n")
+  + (if chunked { "Transfer-Encoding: chunked\r\n\r\n" } else { "\r\n")
+
+/* Node streams chunked: each SSE frame is one chunk. */
+}
+pub fn chunk_frame(text: _) {
+  format! "%x\r\n%s\r\n" (String::length text) text
+
+}
+pub fn frame_for(chunked: _, text: _) {
+    if chunked { chunk_frame text } else { text
+
+}
+pub fn response_head() {
+  response_head_for
+    {
+      crate::http_server::method_ = "GET";
+      path = "/api/event";
+      query = [];
+      headers = [];
+      body = "";
+    }
+
+}
+pub struct Connection {
+    pub fd: unix::file_descr,
+    pub chunked: bool,
+    pub gzip: crate::http_server::gzip_stream option,
+    pub sub: subscription,
+    pub out: String,
+    pub out_offset: i64,
+    pub next_heartbeat: f64,
+    pub done_: bool,
+}
+
+pub fn queue_out(conn: _, text: _) {
+  if conn.out_offset > 0 { {
+    conn.out <-
+      String::sub conn.out conn.out_offset
+        (String::length conn.out - conn.out_offset)
+      + text;
+    conn.out_offset <- 0
+}
+  } else { conn.out <- conn.out + text
+
+pub fn flush(conn: _) {
+  let mut remaining = String::length conn.out - conn.out_offset;
+  if remaining > 0 {
+    match
+      unix::write conn.fd (Vec<u8>::of_string conn.out) conn.out_offset remaining
+    { // RT-TODO: with
+    n => conn.out_offset <- conn.out_offset + n
+    exception unix::Unix_error (unix::EAGAIN, _, _) => ()
+    exception unix::Unix_error (unix::EWOULDBLOCK, _, _) => ()
+    exception _ => conn.done_ <- true
+
+}
+pub fn out_drained(conn: _) {
+    conn.out_offset >= String::length conn.out
+
+/* Move queued frames into the socket buffer. A failed subscription
+   ends the stream once what was already queued has been written. */
+}
+pub fn encode_frame(conn: _, text: _) {
+  match conn.gzip {
+  Some stream => 
+      frame_for conn.chunked (crate::http_server::gzip_stream_frame stream text)
+  None => frame_for conn.chunked text
+
+}
+pub fn pump(conn: _) {
+  let go = || {  };
+    match poll conn.sub {
+    Some (Ok text) => 
+        queue_out conn (encode_frame conn text);
+        go ()
+    Some (Error _) => conn.done_ <- true
+    None => ()
+  go ()
+
+}
+pub fn client_gone(conn: _) {
+  let mut chunk = Vec<u8>::create 1;
+  match unix::recv conn.fd chunk 0 1 [ unix::MSG_PEEK ] {
+  0 => true
+  _ => false
+  exception unix::Unix_error (unix::EAGAIN, _, _) => false
+  exception unix::Unix_error (unix::EWOULDBLOCK, _, _) => false
+  exception _ => true
+
+/* Serve one event.subscribe request on an accepted socket until the
+   client disconnects, the subscription fails (overflow/encoding),
+   or [should_stop] says so. */
+}
+pub fn serve_connection((heartbeat: Option<_>) {
+    heartbeat_interval) ?should_stop bus fd
+    request =
+  let mut types = types_of_request request;
+  match types {
+  _ if types_query_invalid request => 
+      let mut response = invalid_types_response request;
+      crate::http_server::write_all fd
+        (crate::http_server::render_response
+           /*~*/keep_alive: (crate::http_server::keep_alive_of_request request)
+           response)
+  _ => 
+      let mut sub = subscribe bus ?types ();
+      unix::set_nonblock fd;
+      let mut conn = 
+        {
+          fd;
+          chunked = chunked_of_request request;
+          gzip =
+            (if event_gzip request {
+               Some (crate::http_server::gzip_stream_create ())
+             } else { None);
+          sub;
+          out = "";
+          out_offset = 0;
+          next_heartbeat = unix::gettimeofday () + heartbeat;
+          done_ = false;
+        }
+      queue_out conn (response_head_for request);
+      queue_out conn (encode_frame conn (connected_frame sub));
+      queue_out conn (encode_frame conn heartbeat_frame);
+      let stopped = || {  };
+        match should_stop with Some f -> f () | None -> false
+      let loop = || {  };
+        pump conn;
+        flush conn;
+        if conn.done_ && out_drained conn { ()
+        } else { if stopped () { ()
+        } else { {
+          let mut now = unix::gettimeofday ();
+          if now >= conn.next_heartbeat { {
+            queue_out conn (encode_frame conn heartbeat_frame);
+            conn.next_heartbeat <- now + heartbeat;
+            flush conn
+          };
+          let mut timeout = 
+            max 0.0 (min 0.05 (conn.next_heartbeat - unix::gettimeofday ()))
+          let readable = |__arg0, __arg1, _| { crate::platform::process::select [ fd ] [] [] timeout in };
+          if readable != [] && client_gone conn { ()
+          } else { loop ()
+}
+      (/*RT-TODO: try*/ loop () { // RT-TODO: with _ -> ());
+      close bus sub;
+      unix::clear_nonblock fd
+
+/* --- handlers mounting --- */
+
+/* Dispatch one parsed request: event.subscribe streams, everything
+   else goes through Server_handlers with Http_server.handle's auth,
+   routing and error semantics. Returns [true] when the request was
+   the event stream (already served on [fd]). */
+pub fn dispatch(password: Option<_>, heartbeat: Option<_>, should_stop: Option<_>, bus: _, ctx: _, fd: _, request: _) {
+  match
+    crate::protocol::match_route /*~*/method_: request.crate::http_server::method_
+      /*~*/path: request.path
+  { // RT-TODO: with
+  Some (route, _)
+    when route.operation = "event.subscribe"
+         && crate::http_server::authorized ?password request ->
+      serve_connection ?heartbeat ?should_stop bus fd request;
+      true
+  _ => 
+      let mut response = 
+        crate::http_server::handle ?password
+          /*~*/handler: (crate::server_handlers::handler ctx)
+          request
+      crate::http_server::write_all fd
+        (crate::http_server::render_response
+           /*~*/keep_alive: (crate::http_server::keep_alive_of_request request)
+           response);
+      false
+
+/* Accept loop mounting the core handlers plus the event stream.
+   Single-threaded select loop: ordinary requests are answered
+   inline, event.subscribe connections stay registered and are
+   pumped (frames, heartbeat, disconnect) between accepts, so a
+   long-lived stream never blocks the handlers. The bus is not
+   thread-safe: publish from the serving thread (or synchronize
+   externally), like the rest of this codebase's stores. */
+
+}
+pub fn serve_fd(password: Option<_>, (heartbeat: Option<_>) {
+    heartbeat_interval) ?should_stop bus
+    ctx fd =
+  let stopped = || { match should_stop with Some f -> f () | None -> false in };
+  let mut connections = ref [];
+  let drop = |conn| {  };
+    close bus conn.sub;
+    (/*RT-TODO: try*/ unix::close conn.fd { // RT-TODO: with _ -> ());
+    connections = list::filter (|other| other != conn) *connections
+  while !(stopped ()) {
+    let mut fds = fd /*RT-TODO: cons ::*/ , list::map (|conn| conn.fd) *connections;
+    let readable = |__arg0, __arg1, _| { crate::platform::process::select fds [] [] 0.02 in };
+    if list::mem fd readable { {
+      let client = |__arg0, _| { unix::accept /*~*/cloexec: true fd in };
+      /*RT-TODO: try*/
+        let mut raw = 
+          /*RT-TODO: try*/ crate::http_server::read_request ?password client
+          { // RT-TODO: with crate::http_server::Expectation_failed (keep_alive, head) ->
+            crate::http_server::write_all client
+              (crate::http_server::expectation_failed_response keep_alive head);
+            raise End_of_file
+        match crate::http_server::parse_request raw {
+        Ok request if request.method_ = "CONNECT" => 
+            unix::close client
+        Ok request => (
+            let mut is_event = 
+              match
+                crate::protocol::match_route /*~*/method_: request.method_
+                  /*~*/path: request.path
+              { // RT-TODO: with
+              Some (route, _) => route.operation = "event.subscribe"
+              None => false
+            if is_event && crate::http_server::authorized ?password request {
+              match types_of_request request {
+              _ if types_query_invalid request => 
+                  crate::http_server::write_all client
+                    (crate::http_server::render_response
+                       /*~*/keep_alive: 
+                         (crate::http_server::keep_alive_of_request request)
+                       (invalid_types_response request));
+                  unix::close client
+              types => 
+                  let mut sub = subscribe bus ?types ();
+                  unix::set_nonblock client;
+                  let mut conn = 
+                    {
+                      fd = client;
+                      chunked = chunked_of_request request;
+                      gzip =
+                        (if event_gzip request {
+                           Some (crate::http_server::gzip_stream_create ())
+                         } else { None);
+                      sub;
+                      out = "";
+                      out_offset = 0;
+                      next_heartbeat = unix::gettimeofday () + heartbeat;
+                      done_ = false;
+                    }
+                  queue_out conn (response_head_for request);
+                  queue_out conn (encode_frame conn (connected_frame sub));
+                  queue_out conn (encode_frame conn heartbeat_frame);
+                  connections = conn /*RT-TODO: cons ::*/ , *connections
+            } else { {
+              ignore
+                (dispatch ?password heartbeat ?should_stop bus ctx client
+                   request);
+              unix::close client
+            })
+        Error message => 
+            crate::http_server::write_all client
+              (crate::http_server::render_response
+                 (crate::http_server::error_response "InvalidRequestError" message));
+            unix::close client
+      { // RT-TODO: with _ -> (/*RT-TODO: try*/ unix::close client { // RT-TODO: with _ -> ())
+    };
+    let mut now = unix::gettimeofday ();
+    list::iter
+      (|conn|
+        if now >= conn.next_heartbeat && *conn.done_ { {
+          queue_out conn (encode_frame conn heartbeat_frame);
+          conn.next_heartbeat <- now + heartbeat
+        };
+        pump conn;
+        flush conn;
+        if
+          (conn.done_ && out_drained conn)
+          || (list::mem conn.fd readable && client_gone conn)
+        { drop conn)
+      *connections
+  };
+  list::iter drop *connections
+
+}
+pub fn serve(password: Option<_>, heartbeat: Option<_>, should_stop: Option<_>, bus: _, ctx: _, host: Option<_>, port: _) {
+  let mut fd = crate::http_server::listen ?host port ();
+  serve_fd ?password ?heartbeat ?should_stop bus ctx fd
+
+}

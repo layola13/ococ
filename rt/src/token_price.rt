@@ -1,0 +1,35 @@
+// Ported from lib/token_price.ml (ococ 0.1.249).
+pub mod p01;
+pub mod p02;
+pub use p01::*;
+pub use p02::*;
+// OCaml compare: negative/zero/positive.
+pub fn compare<T: PartialOrd>(a: T, b: T) -> i64 {
+    if a < b { -1 } else if a > b { 1 } else { 0 }
+}
+// Filename.dirname
+pub fn dirname(path: &str) -> String {
+    match path.rfind('/') { None => ".".to_string(), Some(0) => "/".to_string(),
+        Some(i) => path[..i].to_string() }
+}
+// RT-STUB: Unix.localtime (no std local broken-down time)
+pub struct Tm { pub tm_year: i64, pub tm_mon: i64, pub tm_mday: i64,
+    pub tm_hour: i64, pub tm_min: i64, pub tm_sec: i64 }
+pub fn localtime(_t: f64) -> Tm { panic!("RT-STUB: Unix.localtime") }
+// Unix.stat/lstat shape used here (st_kind/st_mtime/st_size).
+pub const S_LNK: i64 = 1;
+pub const S_REG: i64 = 2;
+pub const S_DIR: i64 = 3;
+pub struct UnixStat { pub st_kind: i64, pub st_mtime: f64, pub st_size: i64 }
+pub fn unix_stat(path: &str) -> Result<UnixStat, String> {
+    std::fs::metadata(path).map(|m| UnixStat {
+        st_kind: if m.is_dir() { S_DIR } else { S_REG },
+        st_mtime: m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs_f64()).unwrap_or(0.0),
+        st_size: m.len() as i64 }).map_err(|e| e.to_string())
+}
+pub fn unix_lstat(path: &str) -> Result<UnixStat, String> {
+    std::fs::symlink_metadata(path).map(|m| UnixStat {
+        st_kind: if m.file_type().is_symlink() { S_LNK } else if m.is_dir() { S_DIR } else { S_REG },
+        st_mtime: m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs_f64()).unwrap_or(0.0),
+        st_size: m.len() as i64 }).map_err(|e| e.to_string())
+}

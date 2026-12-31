@@ -1,0 +1,256 @@
+// Ported from lib/kv.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+/* KV service (core/src/kv.ts + kv/lease.ts): JSON values in the kv
+   table, invalid JSON is a miss, prefix scans page in key order.  */
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    pub key: String,
+    pub value: crate::json::Json,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScanResult {
+    pub entries: Vec<Entry>,
+    pub next: Option<String>,
+}
+
+pub fn prefix_end(prefix: _) {
+    {
+        // code points of prefix
+        let mut points = Box::new(Vec::new());
+        {
+            let mut i = Box::new(0);
+            {
+                let n = (prefix.len() as i64);
+                {
+                    while ((*i) < n) {
+                        {
+                            let b = (prefix[((*i)) as usize] as i64);
+                            {
+                                let (len, cp) = if (b < 0x80) {
+                                    (1, b)
+                                } else {
+                                    if (b < 0xe0) {
+                                        (2, (((b & 0x1f) << 6) | ((prefix[(((*i) + 1)) as usize] as i64) & 0x3f)))
+                                    } else {
+                                        if (b < 0xf0) {
+                                            (3, ((((b & 0x0f) << 12) | (((prefix[(((*i) + 1)) as usize] as i64) & 0x3f) << 6)) | ((prefix[(((*i) + 2)) as usize] as i64) & 0x3f)))
+                                        } else {
+                                            (4, (((((b & 0x07) << 18) | (((prefix[(((*i) + 1)) as usize] as i64) & 0x3f) << 12)) | (((prefix[(((*i) + 2)) as usize] as i64) & 0x3f) << 6)) | ((prefix[(((*i) + 3)) as usize] as i64) & 0x3f)))
+                                        }
+                                    }
+                                };
+                                {
+                                    { *points = { let mut v = vec![((*i), len, cp)]; v.extend((*points)); v }; };
+                                    { *i = ((*i) + len); }
+                                }
+                            }
+                        };
+                    };
+                    {
+                        let points = { let mut v = (*points).clone(); v.reverse(); v };
+                        {
+                            fn find_last(__arg: _) {
+                                match __arg {
+                                    [] => None,
+                                    /* RT-TODO: cons pattern head/tail */ [(pos, _len, cp), ..] /* tail: rest */ => if (cp < 0x10ffff) {
+                                    match (find_last)(rest) {
+                                        later @ Some(_) => later,
+                                        None => Some(pos, cp),
+                                    }
+                                } else {
+                                    (find_last)(rest)
+                                },
+                                }
+                            }
+                            match (find_last)(points) {
+                                None => None,
+                                Some(pos, cp) => {
+                                    let mut buf = String::with_capacity((8) as usize);
+                                    {
+                                        { buf.push_str(&prefix[(0) as usize..((0) + (pos)) as usize]); };
+                                        {
+                                            let cp = (cp + 1);
+                                            if (cp < 0x80) {
+                                                { buf.push((cp as u8) as char); }
+                                            } else {
+                                                if (cp < 0x800) {
+                                                    {
+                                                        { buf.push(((0xc0 | (cp >> 6)) as u8) as char); };
+                                                        { buf.push(((0x80 | (cp & 0x3f)) as u8) as char); }
+                                                    }
+                                                } else {
+                                                    if (cp < 0x10000) {
+                                                        {
+                                                            { buf.push(((0xe0 | (cp >> 12)) as u8) as char); };
+                                                            {
+                                                                { buf.push(((0x80 | ((cp >> 6) & 0x3f)) as u8) as char); };
+                                                                { buf.push(((0x80 | (cp & 0x3f)) as u8) as char); }
+                                                            }
+                                                        }
+                                                    } else {
+                                                        {
+                                                            {
+                                                                { buf.push(((0xf0 | (cp >> 18)) as u8) as char); };
+                                                                {
+                                                                    { buf.push(((0x80 | ((cp >> 12) & 0x3f)) as u8) as char); };
+                                                                    {
+                                                                        { buf.push(((0x80 | ((cp >> 6) & 0x3f)) as u8) as char); };
+                                                                        { buf.push(((0x80 | (cp & 0x3f)) as u8) as char); }
+                                                                    }
+                                                                }
+                                                            };
+                                                            Some(buf.clone())
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn get(db: _, key: _, on_invalid: _) {
+    match crate::sqlite_store::query_one(db, vec!["value"], format!("{}{}", "FROM kv WHERE key = ", crate::sqlite_store::sql_text(key))) {
+        Ok(Some([Some(raw)])) => match crate::json::parse(raw) {
+            Ok(value) => Some(value),
+            Error(_) => on_invalid,
+        },
+        _ => None,
+    }
+}
+
+pub fn set(db: _, key: _, value: _) {
+    {
+        let now = crate::sqlite_store::now_ms(());
+        { let _ = crate::sqlite_store::exec(db, format!("{}{}", "INSERT INTO kv (key, value, time_created, time_updated) VALUES (", format!("{}{}", vec![crate::sqlite_store::sql_text(key), crate::sqlite_store::sql_text(crate::json::to_string(value)), (now).to_string(), (now).to_string()].join(&", "), ") ON CONFLICT(key) DO UPDATE SET value = excluded.value, time_updated = excluded.time_updated;"))); }
+    }
+}
+
+pub fn remove(db: _, key: _) {
+    { let _ = crate::sqlite_store::exec(db, format!("{}{}", "DELETE FROM kv WHERE key = ", format!("{}{}", crate::sqlite_store::sql_text(key), ";"))); }
+}
+
+pub fn scan(db: _, prefix: _, _unit: (), after: _, limit: _) {
+    {
+        let limit = match limit {
+            Some(f) if (f).is_nan() => 100,
+            Some(f) => std::cmp::min(std::cmp::max(((f).floor() as i64), 1), 1000),
+            None => 100,
+        };
+        {
+            let mut conditions = Box::new(Vec::new());
+            {
+                if (prefix != "") {
+                    { *conditions = { let mut v = vec![format!("{}{}", "key >= ", crate::sqlite_store::sql_text(prefix))]; v.extend((*conditions)); v }; };
+                };
+                {
+                    match (prefix_end)(prefix) {
+                        Some(end_) => { *conditions = { let mut v = vec![format!("{}{}", "key < ", crate::sqlite_store::sql_text(end_))]; v.extend((*conditions)); v }; },
+                        None => (),
+                    };
+                    {
+                        match after {
+                            Some(after) => { *conditions = { let mut v = vec![format!("{}{}", "key > ", crate::sqlite_store::sql_text(after))]; v.extend((*conditions)); v }; },
+                            None => (),
+                        };
+                        {
+                            let where_ = match (*conditions) {
+                                [] => "",
+                                cs => format!("{}{}", "WHERE ", format!("{}{}", { let mut v = cs.clone(); v.reverse(); v }.join(&" AND "), " ")),
+                            };
+                            {
+                                let rows = match crate::sqlite_store::query(db, vec!["key", "value"], format!("{}{}", "FROM kv ", format!("{}{}", where_, format!("{}{}", "ORDER BY key ASC LIMIT ", ((limit + 1)).to_string())))) {
+                                    Ok(rows) => rows,
+                                    Error(_) => Vec::new(),
+                                };
+                                {
+                                    let page = rows.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i < limit))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>();
+                                    {
+                                        let entries = page.iter().cloned().filter_map(|__arg| match __arg {
+                                            [Some(key), Some(raw)] => match crate::json::parse(raw) {
+                                                Ok(value) => Some(Entry { key, value }),
+                                                Error(_) => None,
+                                            },
+                                            _ => None,
+                                        }).collect::<Vec<_>>();
+                                        if ((rows.len() as i64) <= limit) {
+                                            ScanResult { entries, next: None }
+                                        } else {
+                                            {
+                                                let next = match if (limit < 1) {
+                                                    None
+                                                } else {
+                                                    page.get(((limit - 1)) as usize).cloned()
+                                                } {
+                                                    Some([Some(key), _]) => Some(key),
+                                                    _ => None,
+                                                };
+                                                ScanResult { entries, next }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn scan_all(db: _, prefix: _, limit: _) {
+    {
+        fn loop_(after: _, acc: _) {
+            {
+                let page = (scan)(db, prefix, after, limit, ());
+                {
+                    let acc = { let mut v = acc.clone(); v.extend(page.entries); v };
+                    match page.next {
+                        None => acc,
+                        Some(next) => (loop_)(Some(next), acc),
+                    }
+                }
+            }
+        }
+        (loop_)(None, Vec::new())
+    }
+}
+
+pub mod leader_lease {
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct T {
+        pub db: crate::sqlite_store::SqliteStore,
+        pub key: String,
+        pub owner: String,
+        pub ttl: i64,
+    }
+
+    pub fn make(db: _, key: _, owner: _, ttl: _) {
+        LeaderLease { db, key, owner, ttl }
+    }
+
+    pub fn claim(lease: _, now: _) {
+        {
+            let value = crate::json::to_string(crate::json::Json::Object(vec![("owner", crate::json::Json::String(lease.owner)), ("until", crate::json::Json::Number(((now + lease.ttl)).to_string()))]));
+            match crate::sqlite_store::exec(lease.db, format!("{}{}", "INSERT INTO kv (key, value, time_created, time_updated) VALUES (", format!("{}{}", vec![crate::sqlite_store::sql_text(lease.key), crate::sqlite_store::sql_text(value), (now).to_string(), (now).to_string()].join(&", "), format!("{}{}", ") ON CONFLICT(key) DO UPDATE SET value = excluded.value, time_updated = excluded.time_updated WHERE json_extract(kv.value, '$.owner') = ", format!("{}{}", crate::sqlite_store::sql_text(lease.owner), format!("{}{}", " OR json_extract(kv.value, '$.until') <= ", format!("{}{}", (now).to_string(), " RETURNING key;"))))))) {
+                Ok(lines) => lines.iter().cloned().any(|line| (line.trim().to_string() != "")),
+                Error(_) => false,
+            }
+        }
+    }
+
+    pub fn release(lease: _) {
+        { let _ = crate::sqlite_store::exec(lease.db, format!("{}{}", "DELETE FROM kv WHERE key = ", format!("{}{}", crate::sqlite_store::sql_text(lease.key), format!("{}{}", " AND json_extract(value, '$.owner') = ", format!("{}{}", crate::sqlite_store::sql_text(lease.owner), ";"))))); }
+    }
+
+}

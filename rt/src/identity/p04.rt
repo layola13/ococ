@@ -1,0 +1,592 @@
+// Ported from lib/identity.ml (ococ 0.1.249), part 4 of 4:
+// command identity (output parsing, command spawn with timeout)
+// and the token service.
+
+use super::p01::*;
+use super::p02::*;
+use crate::credential::{self, Value as CredentialValue};
+use crate::json::Json;
+use crate::oauth_exec::Env;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::io::Read;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+
+// --- command identity (identity.ts command) ---
+
+// A command prints a bare token, or JSON with token and an optional
+// expires_at in ISO 8601 or Unix seconds. An expires_at that is
+// neither comes back as NaN (None here with the flag set).
+#[derive(Clone, Debug)]
+pub struct CommandOutput {
+    pub token: String,
+    pub expires: Option<i64>,
+    pub bad_expiry: bool,
+}
+
+pub fn parse_iso8601_ms(text: &str) -> Option<i64> {
+    // YYYY-MM-DD[T ]HH:MM:SS(.fff)?(Z|+HH:MM|-HH:MM)?
+    // OCaml catches every failure (bad digits, short slices,
+    // raise Exit) as None; `?` on Option plays that role here.
+    // Note the OCaml original does not validate the separator
+    // characters at 4/7/10/13/16, and neither does this.
+    let int_at = |start: usize, len: usize| -> Option<i64> {
+        if start + len > text.len() {
+            return None;
+        }
+        sub(text, start, len).parse::<i64>().ok()
+    };
+    if text.len() < 19 {
+        return None;
+    }
+    let year = int_at(0, 4)?;
+    let month = int_at(5, 2)?;
+    let day = int_at(8, 2)?;
+    let hour = int_at(11, 2)?;
+    let minute = int_at(14, 2)?;
+    let second = int_at(17, 2)?;
+    let rest = sub(text, 19, text.len() - 19);
+    let (fraction_ms, rest) = if !rest.is_empty() && rest.as_bytes()[0] == b'.' {
+        let mut digits = 0usize;
+        while 1 + digits < rest.len()
+            && rest.as_bytes()[1 + digits].is_ascii_digit()
+        {
+            digits += 1;
+        }
+        let frac = sub(&rest, 1, digits);
+        let mut padded = frac.clone();
+        for _ in 0..std::cmp::max(0, 3 - frac.len() as i64) {
+            padded.push('0');
+        }
+        (
+            sub(&padded, 0, 3).parse::<i64>().ok()?,
+            sub(&rest, 1 + digits, rest.len() - 1 - digits),
+        )
+    } else {
+        (0, rest)
+    };
+    let offset_ms = match rest.as_str() {
+        "" | "Z" | "z" => 0,
+        _ if rest.len() >= 3
+            && (rest.as_bytes()[0] == b'+' || rest.as_bytes()[0] == b'-') =>
+        {
+            let sign: i64 = if rest.as_bytes()[0] == b'-' { -1 } else { 1 };
+            let body: String = sub(&rest, 1, rest.len() - 1)
+                .split(':')
+                .collect::<Vec<&str>>()
+                .join("");
+            if body.len() < 2 {
+                return None;
+            }
+            let hours: i64 = sub(&body, 0, 2).parse().ok()?;
+            let minutes: i64 = if body.len() >= 4 {
+                sub(&body, 2, 2).parse().ok()?
+            } else {
+                0
+            };
+            sign * ((hours * 60 + minutes) * 60 * 1000)
+        }
+        _ => return None,
+    };
+    // Days since epoch (Howard Hinnant's algorithm).
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = (if y >= 0 { y } else { y - 399 }) / 400;
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    Some(
+        (((days * 24 + hour) * 60 + minute) * 60 + second) * 1000
+            + fraction_ms
+            - offset_ms,
+    )
+}
+
+pub fn parse_output(stdout: &str) -> Option<CommandOutput> {
+    let text = stdout.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if text.as_bytes()[0] != b'{' {
+        return Some(CommandOutput {
+            token: text.to_string(),
+            expires: None,
+            bad_expiry: false,
+        });
+    }
+    match crate::json::parse(text) {
+        Ok(Json::Object(fields)) => {
+            match string_field(&fields, "token") {
+                Some(token) if !token.is_empty() => {
+                    match fields
+                        .iter()
+                        .find(|(k, _)| k == "expires_at")
+                        .map(|(_, v)| v)
+                    {
+                        None => Some(CommandOutput {
+                            token,
+                            expires: None,
+                            bad_expiry: false,
+                        }),
+                        Some(value) => match crate::json::as_float(value) {
+                            Some(seconds) => {
+                                if seconds.is_finite() {
+                                    Some(CommandOutput {
+                                        token,
+                                        expires: Some(
+                                            (seconds * 1000.0) as i64,
+                                        ),
+                                        bad_expiry: false,
+                                    })
+                                } else {
+                                    Some(CommandOutput {
+                                        token,
+                                        expires: None,
+                                        bad_expiry: true,
+                                    })
+                                }
+                            }
+                            None => match value {
+                                Json::String(at) => {
+                                    match parse_iso8601_ms(at) {
+                                        Some(expires) => {
+                                            Some(CommandOutput {
+                                                token,
+                                                expires: Some(expires),
+                                                bad_expiry: false,
+                                            })
+                                        }
+                                        None => Some(CommandOutput {
+                                            token,
+                                            expires: None,
+                                            bad_expiry: true,
+                                        }),
+                                    }
+                                }
+                                _ => Some(CommandOutput {
+                                    token,
+                                    expires: None,
+                                    bad_expiry: true,
+                                }),
+                            },
+                        },
+                    }
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+// Run argv with stdin ignored, capturing stdout up to the cap.
+// Returns (exit_code, stdout, truncated) or Error on start failure /
+// timeout. Its output can hold secrets, so callers report only the
+// status.
+//
+// OCaml: Unix.pipe + Platform.Process.spawn with stdin=/dev/null,
+// stderr inherited; a reader thread drains stdout (Windows pipes
+// cannot select/nonblock); on timeout the child is killed
+// (Platform.Process.Kill) and reaped. std::process::Command with
+// piped stdout, null stdin and inherited stderr is the same
+// shape; child.kill() is SIGKILL on Unix.
+pub fn run_command(
+    timeout_ms: i64,
+    argv: &[String],
+) -> Result<(i64, String, bool), ()> {
+    let program = match argv.first() {
+        None => return Err(()),
+        Some(program) => program.clone(),
+    };
+    let mut child = match std::process::Command::new(&program)
+        .args(&argv[1..])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::inherit())
+        .spawn()
+    {
+        Err(_) => return Err(()),
+        Ok(child) => child,
+    };
+    let mut stdout_pipe = match child.stdout.take() {
+        Some(pipe) => pipe,
+        None => return Err(()),
+    };
+    // Reader thread: Windows pipes cannot select/nonblock.
+    let buf = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let truncated = Arc::new(Mutex::new(false));
+    let eof = Arc::new(Mutex::new(false));
+    let reader = {
+        let buf = buf.clone();
+        let truncated = truncated.clone();
+        let eof = eof.clone();
+        std::thread::spawn(move || {
+            let mut chunk = [0u8; 8192];
+            loop {
+                match stdout_pipe.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(count) => {
+                        let mut buf = buf.lock().unwrap();
+                        if buf.len() + count > 1024 * 1024 {
+                            *truncated.lock().unwrap() = true;
+                        } else {
+                            buf.extend_from_slice(&chunk[..count]);
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            *eof.lock().unwrap() = true;
+        })
+    };
+    let deadline = std::time::Instant::now()
+        + std::time::Duration::from_millis(timeout_ms as u64);
+    // OCaml checks eof before the deadline each 10ms tick.
+    let timed_out = loop {
+        if *eof.lock().unwrap() {
+            break false;
+        } else if std::time::Instant::now() > deadline {
+            break true;
+        } else {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+    if timed_out {
+        let _ = child.kill();
+        let _ = child.wait();
+        // OCaml closes stdout_read without joining the reader;
+        // the thread ends when the killed child's pipe closes.
+        drop(reader);
+        Err(())
+    } else {
+        let _ = reader.join();
+        let status = match child.wait() {
+            Ok(status) => status,
+            Err(_) => return Err(()),
+        };
+        let exit_code = match status.code() {
+            Some(code) => code as i64,
+            None => {
+                // WIFSIGNALED/WIFSTOPPED: 128 + signal.
+                #[cfg(unix)]
+                {
+                    use std::os::unix::process::ExitStatusExt;
+                    128 + status.signal().unwrap_or(0) as i64
+                }
+                #[cfg(not(unix))]
+                {
+                    128
+                }
+            }
+        };
+        let stdout =
+            String::from_utf8_lossy(&buf.lock().unwrap()).into_owned();
+        Ok((exit_code, stdout, *truncated.lock().unwrap()))
+    }
+}
+
+pub struct Service {
+    pub get: Box<dyn Fn(&str) -> Option<Info>>,
+    pub token: Box<dyn Fn(&str) -> Result<String, Error>>,
+    pub headers: Box<
+        dyn Fn(
+            Option<Vec<(String, String)>>,
+        ) -> Result<Option<Vec<(String, String)>>, Error>,
+    >,
+}
+
+// credentials: latest saved credential for an integration id.
+// save: persist a renewed/invalidated credential value.
+//
+// RT-TODO: env/identities/credentials/save ownership: OCaml
+// captures them by reference in the service closures; here env
+// is Rc<Env>, identities an Rc<Vec<..>>, credentials/save
+// Rc<dyn Fn..> so get/token/headers can share them.
+pub fn create_service(
+    env: &Rc<Env>,
+    identities: &[(String, Info)],
+    credentials: Rc<dyn Fn(&str) -> Option<CredentialValue>>,
+    save: Rc<dyn Fn(&str, &CredentialValue) -> Result<(), String>>,
+) -> Service {
+    let cache: Rc<RefCell<HashMap<String, (String, String, i64)>>> =
+        Rc::new(RefCell::new(HashMap::new()));
+    let identities_rc = Rc::new(identities.to_vec());
+    let get = {
+        let identities = identities_rc.clone();
+        move |id: &str| -> Option<Info> {
+            identities
+                .iter()
+                .find(|(existing, _)| existing == id)
+                .map(|(_, info)| info.clone())
+        }
+    };
+    let get_rc = Rc::new(get);
+
+    let oidc_token = {
+        let env = env.clone();
+        let credentials = credentials.clone();
+        let save = save.clone();
+        move |id: &str, identity: &Oidc| -> Result<String, Error> {
+            let sign_in = |reason: Option<String>| -> Result<String, Error> {
+                Err(Error::Sign_in_required {
+                    identity: id.to_string(),
+                    name: identity.name.clone(),
+                    reason,
+                })
+            };
+            let saved = match credentials(&integration_id(id)) {
+                Some(saved @ CredentialValue::OAuth { .. }) => saved,
+                _ => return sign_in(None),
+            };
+            if !owns(identity, &saved) {
+                return sign_in(Some(
+                    "The saved sign-in is for a different identity provider"
+                        .to_string(),
+                ));
+            }
+            let due = |current: &CredentialValue, now: i64| -> bool {
+                credential::expiring(refresh_ahead_ms, now, current)
+                    || identity.token == Some(TokenKind::Id)
+                        && match current {
+                            CredentialValue::OAuth { metadata, .. } => {
+                                match metadata_string(metadata, "idToken") {
+                                    Some(id_token) => {
+                                        expiry(&id_token).unwrap_or(0)
+                                            <= now + refresh_ahead_ms
+                                    }
+                                    None => false,
+                                }
+                            }
+                            _ => false,
+                        }
+            };
+            let now = (env.now_ms)();
+            let value_result: Result<CredentialValue, Error> =
+                if due(&saved, now) && !rejected(&saved) {
+                    match refresh(&env, identity, &saved) {
+                        Ok(renewed) => {
+                            match save(&integration_id(id), &renewed) {
+                                Ok(()) => Ok(renewed),
+                                Err(message) => Err(Error::Token_error {
+                                    identity: id.to_string(),
+                                    name: identity.name.clone(),
+                                    detail: format!(
+                                        "saving the renewed credential failed: {}",
+                                        message
+                                    ),
+                                }),
+                            }
+                        }
+                        Err(RefreshError::Refresh_rejected(_)) => {
+                            let invalid = invalidated(&saved);
+                            match save(&integration_id(id), &invalid) {
+                                Ok(()) => Ok(invalid),
+                                Err(message) => Err(Error::Token_error {
+                                    identity: id.to_string(),
+                                    name: identity.name.clone(),
+                                    detail: format!(
+                                        "saving the invalidated credential failed: {}",
+                                        message
+                                    ),
+                                }),
+                            }
+                        }
+                        Err(RefreshError::Refresh_failed(message)) => {
+                            Err(Error::Token_error {
+                                identity: id.to_string(),
+                                name: identity.name.clone(),
+                                detail: format!(
+                                    "renewing the token failed: {}",
+                                    message
+                                ),
+                            })
+                        }
+                    }
+                } else {
+                    Ok(saved.clone())
+                };
+            let value = match value_result {
+                Err(error) => return Err(error),
+                Ok(value) => value,
+            };
+            if !owns(identity, &value) {
+                sign_in(None)
+            } else if rejected(&value) {
+                sign_in(Some("The sign-in expired".to_string()))
+            } else if identity.token != Some(TokenKind::Id) {
+                match &value {
+                    CredentialValue::OAuth { access, .. } => {
+                        Ok(access.clone())
+                    }
+                    _ => sign_in(None),
+                }
+            } else {
+                let id_token = match &value {
+                    CredentialValue::OAuth { metadata, .. } => {
+                        metadata_string(metadata, "idToken")
+                    }
+                    _ => None,
+                };
+                match id_token {
+                    None => sign_in(Some(
+                        "The identity provider returned no ID token"
+                            .to_string(),
+                    )),
+                    Some(id_token) if id_token.is_empty() => sign_in(Some(
+                        "The identity provider returned no ID token"
+                            .to_string(),
+                    )),
+                    Some(id_token) => {
+                        if expiry(&id_token).unwrap_or(0) <= (env.now_ms)() {
+                            sign_in(Some(
+                                "The ID token expired".to_string(),
+                            ))
+                        } else {
+                            Ok(id_token)
+                        }
+                    }
+                }
+            }
+        }
+    };
+
+    let command_token = {
+        let env = env.clone();
+        let cache = cache.clone();
+        move |id: &str, identity: &Command| -> Result<String, Error> {
+            let key = identity.argv.join("\u{0}");
+            let now = (env.now_ms)();
+            if let Some((cached_command, token, expires)) =
+                cache.borrow().get(id)
+            {
+                if *cached_command == key && *expires > now + refresh_ahead_ms
+                {
+                    return Ok(token.clone());
+                }
+            }
+            let fail = |detail: String| -> Result<String, Error> {
+                Err(Error::Token_error {
+                    identity: id.to_string(),
+                    name: identity.command_name.clone(),
+                    detail,
+                })
+            };
+            if identity.argv.is_empty() {
+                return fail("the command is empty".to_string());
+            }
+            match run_command(command_timeout_ms, &identity.argv) {
+                Err(()) => fail(
+                    "the command failed to start or did not finish within 60 seconds"
+                        .to_string(),
+                ),
+                Ok((exit_code, stdout, truncated)) => {
+                    if exit_code != 0 {
+                        fail(format!(
+                            "the command exited with status {}",
+                            exit_code
+                        ))
+                    } else if truncated {
+                        fail("the command printed more than 1 MiB".to_string())
+                    } else {
+                        match parse_output(&stdout) {
+                            None => {
+                                fail("the command printed no token".to_string())
+                            }
+                            Some(output) => {
+                                if output.bad_expiry {
+                                    fail(
+                                        "the command printed an expires_at that is neither ISO 8601 nor Unix seconds"
+                                            .to_string(),
+                                    )
+                                } else {
+                                    let ran = (env.now_ms)();
+                                    match output.expires {
+                                        Some(expires) if expires <= ran => {
+                                            fail(
+                                                "the command printed a token that has already expired"
+                                                    .to_string(),
+                                            )
+                                        }
+                                        _ => {
+                                            let expires = output
+                                                .expires
+                                                .unwrap_or(
+                                                    ran + command_ttl_ms,
+                                                );
+                                            cache.borrow_mut().insert(
+                                                id.to_string(),
+                                                (
+                                                    key,
+                                                    output.token.clone(),
+                                                    expires,
+                                                ),
+                                            );
+                                            Ok(output.token)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    };
+
+    let token = {
+        let get = get_rc.clone();
+        move |id: &str| -> Result<String, Error> {
+            match get(id) {
+                None => Err(Error::Not_found(id.to_string())),
+                Some(Info::Command(identity)) => command_token(id, &identity),
+                Some(Info::Oidc(identity)) => oidc_token(id, &identity),
+            }
+        }
+    };
+    let token_rc = Rc::new(token);
+
+    let headers = {
+        let token = token_rc.clone();
+        move |headers: Option<Vec<(String, String)>>|
+              -> Result<Option<Vec<(String, String)>>, Error> {
+            match headers {
+                None => Ok(None),
+                Some(headers) => {
+                    let ids = referenced(&headers);
+                    if ids.is_empty() {
+                        Ok(Some(headers))
+                    } else {
+                        let mut tokens: Vec<(String, String)> = Vec::new();
+                        for id in &ids {
+                            match token(id) {
+                                Ok(value) => {
+                                    tokens.push((id.clone(), value))
+                                }
+                                Err(error) => return Err(error),
+                            }
+                        }
+                        Ok(Some(
+                            headers
+                                .iter()
+                                .map(|(key, value)| {
+                                    (
+                                        key.clone(),
+                                        fill_value(&tokens, value),
+                                    )
+                                })
+                                .collect(),
+                        ))
+                    }
+                }
+            }
+        }
+    };
+
+    Service {
+        get: Box::new(move |id: &str| get_rc(id)),
+        token: Box::new(move |id: &str| token_rc(id)),
+        headers: Box::new(headers),
+    }
+}

@@ -1,0 +1,268 @@
+// Ported from lib/debug_log.ml (ococ 0.1.249).
+// Opt-in diagnostic log for field reports (user request
+// 2026-12-18: WSL free-model failure, send the log back).
+// Enabled by OPENCODE_DEBUG_LOG=1 or --log-level debug|all.
+// Writes to <data>/log/opencode-debug-<timestamp>-<pid>.log
+// (the Global_paths log directory, e.g.
+// ~/.local/share/opencode/log/), creating the directory.
+// The path is printed to stderr at startup so the user can
+// find and send the file. Default off: [enabled] is one ref
+// read and [log] returns immediately.
+//
+// Never record secrets: callers pass host/path only (no
+// query, no headers, no body), and [redact] scrubs token
+// shapes out of free text (error messages) as a backstop.
+use std::fs::OpenOptions;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::sync::Mutex;
+
+pub enum State { Unset, Off, On(std::fs::File, String) }
+// OCaml: let mutex = Mutex.create (); let state = ref `Unset
+// (write_line locks mutex around the channel write; here the
+// state mutex itself serializes, same observable behaviour.)
+pub static STATE: Mutex<State> = Mutex::new(State::Unset);
+
+pub fn env_enabled() -> bool {
+    matches!(std::env::var("OPENCODE_DEBUG_LOG").ok().as_deref(),
+        Some("1") | Some("true") | Some("TRUE") | Some("yes"))
+}
+
+pub fn args_enabled(args: &[String]) -> bool {
+    fn go(args: &[String]) -> bool {
+        match args {
+            [] => false,
+            [a, value, ..] if a == "--log-level" =>
+                ["debug", "all", "trace"].contains(&value.to_ascii_lowercase().as_str()),
+            [arg, rest @ ..] => {
+                let prefix = "--log-level=";
+                if arg.len() > prefix.len() && &arg[..prefix.len()] == prefix {
+                    ["debug", "all", "trace"]
+                        .contains(&arg[prefix.len()..].to_ascii_lowercase().as_str())
+                } else { go(rest) }
+            }
+        }
+    }
+    go(args)
+}
+
+pub fn mkdir_p(dir: &str) {
+    fn go(path: &str) {
+        if path != "" && path != "/" && !std::path::Path::new(path).exists() {
+            go(dirname(path));
+            let _ = std::fs::create_dir(path)
+                .map(|()| std::fs::set_permissions(path,
+                    std::fs::Permissions::from_mode(0o755)));
+        }
+    }
+    go(dir)
+}
+// Filename.dirname
+pub fn dirname(path: &str) -> &str {
+    match path.rfind('/') {
+        None => ".",
+        Some(0) => "/",
+        Some(i) => { let p = &path[..i]; if p.is_empty() { "/" } else { p } }
+    }
+}
+
+// RT-TODO: Unix.localtime has no std equivalent; broken-down local
+// time via a named stub (libc localtime_r in the fix phase).
+// RT-STUB: Unix.localtime
+pub struct Tm { pub tm_year: i64, pub tm_mon: i64, pub tm_mday: i64,
+    pub tm_hour: i64, pub tm_min: i64, pub tm_sec: i64 }
+pub fn localtime(_t: f64) -> Tm { panic!("RT-STUB: Unix.localtime") }
+pub fn gettimeofday() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+pub fn timestamp() -> String {
+    let t = localtime(gettimeofday());
+    format!("{:04}{:02}{:02}-{:02}{:02}{:02}", t.tm_year + 1900,
+        t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)
+}
+
+pub fn clock() -> String {
+    let now = gettimeofday();
+    let t = localtime(now);
+    format!("{:02}:{:02}:{:02}.{:03}", t.tm_hour, t.tm_min, t.tm_sec,
+        ((now - now.floor()) * 1000.0) as i64)
+}
+
+pub fn read_first_line(path: &str) -> String {
+    match std::fs::File::open(path) {
+        Ok(ic) => {
+            let mut line = String::new();
+            let _ = BufReader::new(ic).read_line(&mut line);
+            line.trim().to_string()
+        }
+        Err(_) => String::new(),
+    }
+}
+
+pub fn contains_ci(haystack: &str, needle: &str) -> bool {
+    let h = haystack.to_ascii_lowercase();
+    let n = needle.to_ascii_lowercase();
+    !n.is_empty() && h.contains(&n)
+}
+
+pub fn os_description() -> String {
+    let ostype = read_first_line("/proc/sys/kernel/ostype");
+    let osrelease = read_first_line("/proc/sys/kernel/osrelease");
+    let wsl = contains_ci(&osrelease, "microsoft")
+        || contains_ci(&osrelease, "wsl")
+        || std::env::var_os("WSL_DISTRO_NAME").is_some()
+        || std::env::var_os("WSL_INTEROP").is_some();
+    format!("os_type={} ostype={} osrelease={} wsl={}{}",
+        crate::platform::os_type_string(),
+        if ostype.is_empty() { "?" } else { &ostype },
+        if osrelease.is_empty() { "?" } else { &osrelease },
+        wsl,
+        match std::env::var("WSL_DISTRO_NAME") {
+            Ok(distro) => format!(" wsl_distro={}", distro),
+            Err(_) => String::new(),
+        })
+}
+
+// Scrub credential shapes from free text. Token characters
+// after a known prefix / sensitive key are replaced.
+pub fn redact(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let n = bytes.len();
+    let mut buf = String::with_capacity(n);
+    let is_token_char = |c: u8| c.is_ascii_alphanumeric()
+        || matches!(c, b'-' | b'_' | b'.' | b'~' | b'+' | b'/' | b'=');
+    let prefixes = ["bearer ", "sk-", "sk_", "ghp_", "gho_",
+        "github_pat_", "xoxb-", "xoxp-", "akia"];
+    let sensitive_keys = ["authorization", "api_key", "api-key",
+        "apikey", "access_token", "refresh_token", "token", "secret",
+        "password", "x-api-key"];
+    let lower = text.to_ascii_lowercase();
+    let starts_with_at = |i: usize, prefix: &str| {
+        i + prefix.len() <= n && &lower[i..i + prefix.len()] == prefix
+    };
+    let skip_token = |mut i: usize| {
+        while i < n && is_token_char(bytes[i]) { i += 1; } i
+    };
+    let mut i = 0usize;
+    while i < n {
+        if let Some(prefix) = prefixes.iter().find(|p| starts_with_at(i, p)) {
+            buf.push_str(&text[i..i + prefix.len()]);
+            buf.push_str("[redacted]");
+            i = skip_token(i + prefix.len());
+        } else if let Some(key) = sensitive_keys.iter().find(|k| starts_with_at(i, k)) {
+            // key, then separators (:=, quotes, spaces), then
+            // the value token if any.
+            buf.push_str(&text[i..i + key.len()]);
+            let mut j = i + key.len();
+            while j < n && matches!(bytes[j], b' ' | b'\t' | b':' | b'=' | b'"' | b'\'') {
+                buf.push(bytes[j] as char);
+                j += 1;
+            }
+            if j < n && is_token_char(bytes[j]) {
+                buf.push_str("[redacted]");
+                i = skip_token(j);
+            } else { i = j; }
+        } else {
+            // OCaml indexes bytes; keep the byte verbatim.
+            buf.push(bytes[i] as char);
+            i += 1;
+        }
+    }
+    buf
+}
+
+pub fn truncate(text: &str) -> String { truncate_max(500, text) }
+pub fn truncate_max(max: i64, text: &str) -> String {
+    if (text.len() as i64) <= max { text.to_string() }
+    else { format!("{}...[truncated]", &text[..max as usize]) }
+}
+
+pub fn write_line(line: &str) {
+    let mut state = STATE.lock().unwrap();
+    if let State::On(oc, _) = &mut *state {
+        let _ = write!(oc, "{} {}\n", clock(), redact(line));
+        let _ = oc.flush();
+    }
+}
+
+pub fn enabled() -> bool {
+    match &*STATE.lock().unwrap() {
+        State::On(..) => true,
+        State::Off => false,
+        State::Unset => env_enabled(),
+    }
+}
+
+pub fn log(line: &str) { if enabled() { write_line(line); } }
+// OCaml: let logf fmt = Printf.ksprintf log fmt
+// Call sites use log(&format!(...)) with the same text.
+
+// Platform.Process kill logging (avoids a module cycle).
+// OCaml: let () = Platform.set_log_hook log
+// RT-TODO: module-init hook registration; call from crate root init.
+pub fn register_log_hook() { crate::platform::set_log_hook(log); }
+
+pub fn path() -> Option<String> {
+    match &*STATE.lock().unwrap() {
+        State::On(_, path) => Some(path.clone()),
+        _ => None,
+    }
+}
+
+// Idempotent. [args] is the CLI argv tail; [version] is the
+// aligned opencode version. Also called lazily (env only)
+// from [ensure] when a request happens without CLI init.
+pub fn init() { init_args(&[], "?") }
+pub fn init_args(args: &[String], version: &str) {
+    {
+        let state = STATE.lock().unwrap();
+        match &*state { State::On(..) | State::Off => return, State::Unset => {} }
+    }
+    if !(env_enabled() || args_enabled(args)) {
+        *STATE.lock().unwrap() = State::Off;
+        return;
+    }
+    let log_dir = crate::platform::paths::current().log.clone();
+    mkdir_p(&log_dir);
+    let file = format!("{}/opencode-debug-{}-{}.log",
+        log_dir.trim_end_matches('/'), timestamp(), std::process::id());
+    // open_out_gen [Open_append; Open_creat; Open_text] 0o600
+    match OpenOptions::new().append(true).create(true).mode(0o600).open(&file) {
+        Err(e) => {
+            *STATE.lock().unwrap() = State::Off;
+            eprint!("opencode: debug log disabled, cannot open {}: {}\n",
+                file, e);
+        }
+        Ok(oc) => {
+            *STATE.lock().unwrap() = State::On(oc, file.clone());
+            // Announce only the explicit env opt-in: --log-level
+            // debug|all must stay byte-identical to the original
+            // (e.g. --log-level debug --help prints no extra line).
+            if env_enabled() { eprint!("opencode: debug log: {}\n", file); }
+            log(&format!("debug log started version={} exe={} pid={}",
+                version,
+                std::env::current_exe().map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                std::process::id()));
+            log(&os_description());
+            log(&format!("transport_env={} sqrequest_env={}",
+                std::env::var("OPENCODE_TRANSPORT")
+                    .unwrap_or_else(|_| "(unset)".to_string()),
+                std::env::var("OPENCODE_SQREQUEST")
+                    .unwrap_or_else(|_| "(unset)".to_string())));
+        }
+    }
+}
+
+pub fn ensure() {
+    let unset = matches!(&*STATE.lock().unwrap(), State::Unset);
+    if unset { init(); }
+}
+
+// For tests: reset so a fresh init can run in-process.
+pub fn reset_for_test() {
+    // Dropping the File closes it (close_out, errors ignored).
+    *STATE.lock().unwrap() = State::Unset;
+}

@@ -1,0 +1,749 @@
+// Ported from lib/codemode_exec.ml (ococ 0.1.249)
+/* Code Mode JS executor, aligned { // RT-TODO: with the original semantics:
+   - packages/codemode/src/codemode/codemode.ts (compile, execute,
+     Result Success/Failure, limits, session eval/suspend/save)
+   - packages/codemode/src/codemode/tool-runtime.ts (tools tree,
+     search, UnknownTool diagnostics, maxToolCalls)
+   - packages/core/src/codemode/tool.ts (execute tool, mode,
+     input blocks, result formatting via Codemode.format_result)
+   - packages/core/src/codemode/repl.ts (persistent bindings,
+     redeclarable top-level declarations)
+   - packages/core/src/codemode/job.ts (background jobs, wait,
+     backgrounded notice) and snapshots.ts (save/restore state)
+   - packages/core/src/codemode/agents.ts (agent/agent.start/llm)
+   The original runs programs in the psychoscript confined
+   interpreter; here OCaml tool-call programs run in-process via
+   Codemode_ocaml (the JS host was deleted: no Bun/Node process is
+   ever spawned for codemode, and JS/TS programs fail with a
+   migration error). Host calls (tools/search, and the retained
+   bun_*/fetch/agent authorization plumbing) go through the
+   journal below. Suspend/resume is journal replay:
+   completed calls return recorded outcomes, queued idempotent
+   calls rerun { // RT-TODO: with the same key, started durable calls reconnect
+   through wait(data); limits and active time carry across resumes.
+   Remaining confinement gaps: replay re-executes the program (a
+   non-deterministic program can diverge; math::random is seeded per
+   run), so a host function inside a journaled result is recreated
+   by replay instead of becoming LostNative (functions saved in
+   repl bindings { become LostNative placeholders, and per-match __arg { // RT-TODO: function
+   snapshot hooks encode/decode journaled extension results). The
+   cli wires durable shell/agent phases and plugin execute hooks
+   into the execute host (ensure_codemode). The OCaml evaluator
+   exposes tools/search/inputs/session_id/log plus the extension
+   globals (fetch always; agent/agent_start/worker_*/llm under
+   codemode_agents; bun::* under full codemode), journaled through
+   the same reverse calls. Repl mode persists top-level let
+   bindings per session on the host (snapshot/restore below);
+   closures saved into a snapshot become LostNative placeholders. */
+
+/* ---------- diagnostics / result (codemode.ts Result) ---------- */
+
+pub struct Diagnostic {
+    pub kind: String,
+    pub message: String,
+    pub line: Option<i64>,
+    pub column: Option<i64>,
+    pub suggestions: Vec<String>,
+}
+
+pub fn diagnostic(line: Option<_>, column: Option<_>, (suggestions: Option<_>) {
+    []) kind message =
+  { kind; message; line; column; suggestions }
+
+}
+pub struct ToolCallRecord {
+     name : String; status : String; input : crate::message::json option }
+    
+}
+pub enum Outcome {
+    Success({),
+    pub value: crate::message::json,
+    pub warnings: diagnostic list,
+    pub logs: Vec<String>,
+    pub truncated: bool,
+    pub tool_calls: tool_call_record list,
+}
+  Failure of {
+      error : diagnostic;
+      logs : Vec<String>;
+      truncated : bool;
+      tool_calls : tool_call_record list;
+    }
+
+/* diffs.ts collector: changes a program made, in order, capped at
+   MAX_FILES entries and MAX_PATCH_BYTES of patch text (past the
+   budget an entry keeps only its counts). */
+pub struct DiffEntry {
+    pub file: String,
+    pub status: String,
+    pub additions: Option<i64>,
+    pub deletions: Option<i64>,
+    pub patch: Option<String>,
+}
+
+pub fn diff_max_files() {
+    50
+}
+pub fn diff_max_patch_bytes() {
+    200_000
+
+}
+pub struct DiffCollector {
+    pub diff_entries: diff_entry list,
+    pub diff_budget: i64,
+    pub diff_mutex: mutex::t,
+    /* diffs.ts make(changed): reports the changes recorded so far,
+     as the program runs (tool.ts publish: progress metadata
+     {toolCalls, files?}, at most one per 100 ms). The callback
+     receives the files snapshot and the live tool-call rows. */
+    mutable diff_changed :
+    (diff_entry list -> tool_call_record list -> ()) option;
+    /* Live rows of the run owning this collector, installed by
+     execute/run_program_started where the host is known. */
+    pub diff_calls: (() -> tool_call_record list) option,
+    /* tool.ts shown.chars: row input/metadata budget across a run */
+    pub diff_shown: i64,
+}
+
+pub fn make_diff_collector(on_changed: Option<_>) {
+  {
+    diff_entries = [];
+    diff_budget = diff_max_patch_bytes;
+    diff_mutex = mutex::create ();
+    diff_changed = on_changed;
+    diff_calls = None;
+    diff_shown = 0;
+  }
+
+}
+pub fn set_diff_changed(collector: _, on_changed: _) {
+  collector.diff_changed <- on_changed
+
+}
+pub fn diff_snapshot(collector: _) {
+  mutex::lock collector.diff_mutex;
+  let mut entries = collector.diff_entries;
+  mutex::unlock collector.diff_mutex;
+  entries
+
+}
+pub fn notify_diff_changed(collector: _) {
+  match collector.diff_changed {
+  None => ()
+  Some changed => 
+      let mut calls = 
+        match collector.diff_calls {
+        Some provider => (/*RT-TODO: try*/ provider () { // RT-TODO: with _ -> [])
+        None => []
+      (/*RT-TODO: try*/ changed (diff_snapshot collector) calls { // RT-TODO: with _ -> ())
+
+}
+pub fn record_diff_quiet(collector: _, entry: _) {
+  mutex::lock collector.diff_mutex;
+  (if list::length collector.diff_entries < diff_max_files {
+     let mut entry = 
+       match entry.patch {
+       Some patch if String::length patch > collector.diff_budget => 
+           { entry { // RT-TODO: with patch = None }
+       Some patch => 
+           collector.diff_budget <-
+             collector.diff_budget - String::length patch;
+           entry
+       None => entry
+     collector.diff_entries <- collector.diff_entries /*RT-TODO: list append @*/ + [ entry ]);
+  mutex::unlock collector.diff_mutex
+
+/* diffs.ts record: the change is kept, then [changed] runs even
+   when the entry itself was dropped past MAX_FILES. */
+}
+pub fn record_diff(collector: _, entry: _) {
+  record_diff_quiet collector entry;
+  notify_diff_changed collector
+
+/* diffs.ts around: every change an inner call made is recorded,
+   then [changed] runs once when there was at least one. */
+}
+pub fn record_diffs(collector: _, entries: _) {
+  list::iter (record_diff_quiet collector) entries;
+  if entries != [] { notify_diff_changed collector
+
+}
+pub fn diff_files(collector: _) {
+    diff_snapshot collector
+
+/* diffs.ts State: saved { // RT-TODO: with a suspended run, restored on resume. */
+}
+pub fn diff_state(collector: _) {
+  (collector.diff_entries, collector.diff_budget)
+
+}
+pub fn restore_diff_collector(__arg0: _ /*RT-TODO: pattern (entries, budget)*/) {
+  {
+    diff_entries = entries;
+    diff_budget = budget;
+    diff_mutex = mutex::create ();
+    diff_changed = None;
+    diff_calls = None;
+    diff_shown = 0;
+  }
+
+/* Per-job collector binding: each execute run/job owns its
+   collector; inner tool changes record into the collector of the
+   thread running that job, so concurrent jobs on one host never
+   mix files. */
+}
+pub fn thread_collectors(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (int, diff_collector)*/, __arg2: _ /*RT-TODO: pattern Hashtbl.t*/) {
+    hashtbl::create 16
+}
+pub fn thread_collectors_mutex() {
+    mutex::create ()
+
+}
+pub fn with_collector(collector: _, f: _) {
+  let mut self = thread::id (thread::self ());
+  mutex::lock thread_collectors_mutex;
+  let mut previous = hashtbl::find_opt thread_collectors self;
+  hashtbl::replace thread_collectors self collector;
+  mutex::unlock thread_collectors_mutex;
+  fun_mod::protect
+    /*~*/finally: (||
+      mutex::lock thread_collectors_mutex;
+      (match previous {
+       Some collector => hashtbl::replace thread_collectors self collector
+       None => hashtbl::remove thread_collectors self);
+      mutex::unlock thread_collectors_mutex)
+    f
+
+}
+pub fn current_collector() {
+  mutex::lock thread_collectors_mutex;
+  let mut found = 
+    hashtbl::find_opt thread_collectors (thread::id (thread::self ()))
+  mutex::unlock thread_collectors_mutex;
+  found
+
+}
+pub fn diff_entry_json(entry: _) {
+  crate::message::Object
+    ([ ("file", crate::message::String entry.file);
+       ("status", crate::message::String entry.status) ]
+    /*RT-TODO: list append @*/ + (match entry.additions {
+       Some n => [ ("additions", crate::message::Int n) ]
+       None => [])
+    /*RT-TODO: list append @*/ + (match entry.deletions {
+       Some n => [ ("deletions", crate::message::Int n) ]
+       None => [])
+    /*RT-TODO: list append @*/ + match entry.patch {
+      Some patch => [ ("patch", crate::message::String patch) ]
+      None => [])
+
+/* file-mutation.ts withLock: the process-global File_mutation
+   lock, shared with the edit/write/patch tools. */
+}
+pub fn with_mutation_lock(path: _, f: _) {
+    crate::file_mutation::with_path path f
+
+}
+pub struct Limits {
+    pub timeout_ms: Option<i64>,
+    pub max_tool_calls: Option<i64>,
+    pub max_output_bytes: Option<i64>,
+}
+
+pub fn no_limits() {
+    { timeout_ms = None; max_tool_calls = None; max_output_bytes = None }
+
+}
+pub fn validate_limits(limits: _) {
+  let check = |name, value, minimum| {  };
+    match value {
+    Some v if v < minimum => 
+        return Err(String::from
+          (format! "%s must be a safe integer greater than or equal to %d."
+             name minimum)
+    _ => ()
+  check "timeoutMs" limits.timeout_ms 1;
+  check "maxToolCalls" limits.max_tool_calls 0;
+  check "maxOutputBytes" limits.max_output_bytes 0
+
+/* ---------- tools / search (tool-runtime.ts) ---------- */
+
+}
+pub struct ToolEntry {
+    pub path: String; /* dotted canonical path */,
+    pub description: String,
+    pub signature: String,
+    pub freeform: bool,
+    /* Searchable parameter names (tool-runtime inputProperties) */
+    pub parameters: Vec<String>,
+    /* Enclosing namespace descriptions, outermost first */
+    pub namespace_description: Vec<String>,
+    pub input_schema: crate::message::json option,
+    pub output_schema: crate::message::json option,
+    /* codemode:{pinned:true}: the catalog lists it with a signature
+     (codemode/catalog.ts) */
+    pub pinned: bool,
+}
+
+/* Build an entry; the signature is generated from the input/output
+   JSON Schemas (tool-schema describeTool) unless given. */
+pub fn entry(path: _, description: _, (signature: Option<_>) {
+    "") ?(freeform = false)
+    ?parameters ?(namespace_description = []) ?input_schema ?output_schema
+    ?(pinned = false) () =
+  let mut parameters = 
+    match parameters {
+    Some parameters => parameters
+    None => (
+        match input_schema {
+        Some schema => 
+            list::map
+              (fun (property : crate::codemode_schema::input_property) -> property.name)
+              (crate::codemode_schema::input_properties schema)
+        None => [])
+  let mut signature = 
+    if signature != "" { signature
+    } else {
+      crate::codemode_schema::signature path freeform
+        /*~*/input: (option::value input_schema /*~*/default: (crate::message::Object []))
+        /*~*/output: output_schema
+  {
+    path;
+    description;
+    signature;
+    freeform;
+    parameters;
+    namespace_description;
+    input_schema;
+    output_schema;
+    pinned;
+  }
+
+}
+pub struct AgentsHandler {
+    pub agent: crate::message::json list -> (crate::message::json, String) result,
+    pub llm: crate::message::json list -> (crate::message::json, String) result,
+    pub agent_start: crate::message::json list -> (crate::message::json, String) result,
+    pub worker: String -> crate::message::json list -> (crate::message::json, String) result,
+}
+
+pub struct Handler {
+    /* path -> input -> output; Error diagnostic is ToolFailure unless
+     the handler sets another kind */
+    pub call_tool: String -> crate::message::json -> (crate::message::json, diagnostic) result,
+    pub agents: agents_handler option,
+}
+
+/* ---------- call hooks (tool-runtime.ts Hooks) ----------
+
+   Hooks surround every call the program makes into the host.
+   [before] fires once per logical call: its key is recorded in the
+   saved state only once [before] succeeds, so an idempotent call
+   rerun on resume does not fire it twice, and a failing [before]
+   denies the call (the host function is never called, [after] does
+   not fire). [after] fires once with how the call ended, including
+   interrupted; a suspend detaching an idempotent or durable call
+   does not fire it, the resumed call settles it instead. */
+pub enum CallResult {
+    Success_result(crate::message::json),
+    Failure_result(diagnostic),
+    Interrupted_result,
+    
+}
+pub struct ToolInvocation {
+     name : String; input : crate::message::json; key : String }
+    
+}
+pub struct ExtensionInvocation {
+    pub extension: String,
+    pub name: String,
+    pub args: crate::message::json list,
+    pub key: String,
+}
+
+pub struct Hooks {
+    pub tool_before: (tool_invocation -> ((), String) result) option,
+    pub tool_after: (tool_invocation -> call_result -> ()) option,
+    pub extension_before: (extension_invocation -> ((), String) result) option,
+    pub extension_after: (extension_invocation -> call_result -> ()) option,
+}
+
+pub fn no_hooks() {
+  {
+    tool_before = None;
+    tool_after = None;
+    extension_before = None;
+    extension_after = None;
+  }
+
+/* Per-function snapshot hooks (Host.fn snapshot): [encode] receives
+   a value the extension global returned and gives plain data saved
+   with the suspended state; on resume [decode] receives that data
+   once per value and returns the restored value. A suspend fails
+   (and the run continues) when encode throws or gives non-plain
+   data; a state holding a hooked value resumes only in a runtime
+   whose globals of the same names also have snapshot hooks. */
+}
+pub enum SnapshotEncodeError {
+    Encode_threw(String),
+    Encode_non_plain(String /* "undefined" / "a Date" / "a function" */),
+    
+}
+pub struct SnapshotHook {
+    pub encode: crate::message::json -> (crate::message::json, snapshot_encode_error) result,
+    pub decode: crate::message::json -> (crate::message::json, String) result,
+}
+
+/* agent() as a durable call (agents.ts Host.durableFn): [start]
+   creates the child session and returns its AgentData JSON
+   ({childSessionID}), [wait] reconnects to it for the result
+   (again after a resume), [cancel] only runs when the run is
+   aborted for real, never when it is suspended. */
+pub struct AgentDurable {
+    agent_start :
+    crate::message::json list -> (crate::message::json, diagnostic) result;
+    agent_wait :
+    crate::message::json -> crate::message::json list -> (crate::message::json, diagnostic) result;
+    pub agent_cancel: crate::message::json -> (),
+}
+/* ---------- suspend / resume (codemode.ts Program) ----------
+
+   A tool call is plain (a suspend is refused while it runs),
+   idempotent (interrupted on suspend, rerun on resume with the same
+   key, not double-counted against maxToolCalls), or durable (start
+   blocks suspend; once started, wait(data) reconnects on resume and
+   cancel(data) runs on a real interrupt or program end, never on
+   suspend). Extension globals follow the same rules: llm() is
+   idempotent, fetch GET/HEAD is idempotent, search/agent/agent.start
+   and other fetch methods block. */
+pub struct DurablePhases {
+    pub start: key:String -> crate::message::json -> (crate::message::json, diagnostic) result,
+    pub wait: key:String -> crate::message::json -> (crate::message::json, diagnostic) result,
+    pub cancel: crate::message::json -> (),
+}
+
+pub type CallKind = Plain | Idempotent | Durable of durable_phases;
+
+/* SuspendError: running names each blocking call by key and path
+   (tools.x.y, search, fetch). */
+pub struct SuspendError {
+     message : String; running : (String * String) list }
+    
+    /* SnapshotError: a saved state this runtime cannot resume. */
+}
+pub struct SnapshotError {
+     message : String }
+    
+    /* The build a saved state is pinned to; another build refuses it. */
+}
+pub fn snapshot_build() {
+    "ocaml-codemode/1"
+}
+pub fn run_state_format() {
+    "run-state/1"
+}
+pub fn snapshot_max_bytes() {
+    64 * 1024 * 1024
+
+
+}
+pub fn default_search_limit() {
+    10
+
+/* Field-weighted BM25 (tool-runtime.ts): k1 1.2, b 0.75, brevity
+   boost on the tool name, 4+ letter prefix matches at 0.3. */
+}
+pub fn field_weights() {
+  [
+    ("name", 3.);
+    ("namespace", 2.);
+    ("description", 1.);
+    ("namespaceDescription", 0.4);
+    ("parameters", 0.3);
+  ]
+
+}
+pub fn k1() {
+    1.2
+}
+pub fn length_normalization() {
+    0.75
+}
+pub fn brevity_boost() {
+    0.5
+}
+pub fn prefix_weight() {
+    0.3
+
+}
+pub fn is_ascii(text: _) {
+  let go = |i| {  };
+    i >= String::length text || (u8::code text[i] < 128 && go (i + 1))
+  go 0
+
+/* splitWords: camel-case boundaries, lowercase, non-alphanumeric
+   splits. Non-ASCII keeps its letters (UTF-8 bytes stay inside
+   words); the original's Intl.Segmenter script splitting is
+   approximated by punctuation/space boundaries. */
+}
+pub fn split_words(text: _) {
+  let mut spaced = buffer::create (String::length text + 8);
+  String::iteri
+    (fun i c ->
+      if
+        i > 0
+        && ((text[i - 1] >= b'a' && text[i - 1] <= b'z')
+           || (text[i - 1] >= b'0' && text[i - 1] <= b'9'))
+        && c >= b'A' && c <= b'Z'
+      { buffer::add_char spaced b' ';
+      buffer::add_char spaced (u8::lowercase_ascii c))
+    text;
+  let mut lower = buffer::contents spaced;
+  let mut words = ref [];
+  let mut buf = buffer::create 16;
+  let flush = || {  };
+    if buffer::length buf > 0 { (
+      words = buffer::contents buf /*RT-TODO: cons ::*/ , *words;
+      buffer::clear buf)
+  String::iter
+    (|c|
+      if
+        (c >= b'a' && c <= b'z')
+        || (c >= b'0' && c <= b'9')
+        || u8::code c >= 128
+      { buffer::add_char buf c
+      } else { flush ())
+    lower;
+  flush ();
+  list::rev *words
+
+}
+pub fn ends_with(text: _, suffix: _) {
+  String::length text >= String::length suffix
+  && String::sub text (String::length text - String::length suffix)
+       (String::length suffix)
+     = suffix
+
+/* Plural endings only: settings -> setting, statuses -> status,
+   vms -> vm. */
+}
+pub fn stem(word: _) {
+  let mut len = String::length word;
+  if len > 4 && ends_with word "ies" { String::sub word 0 (len - 3) + "y"
+  } else { if
+    len > 4
+    && list::exists (ends_with word) [ "sses"; "shes"; "ches"; "xes"; "zes"; "uses" ]
+  { String::sub word 0 (len - 2)
+  } else { if
+    len > 2 && ends_with word "s"
+    && !(list::exists (ends_with word) [ "ss"; "us"; "is" ])
+  { String::sub word 0 (len - 1)
+  } else { word
+
+/* searchWords: split words plus each camelCase word whole. */
+}
+pub fn search_words(text: _) {
+  let mut camel_whole = 
+    let mut words = ref [];
+    let mut buf = buffer::create 16;
+    let flush = || {  };
+      let mut word = buffer::contents buf;
+      buffer::clear buf;
+      let mut has_boundary = 
+        let go = |i| {  };
+          i + 1 < String::length word
+          &&
+          (((word[i] >= b'a' && word[i] <= b'z')
+           || (word[i] >= b'0' && word[i] <= b'9'))
+           && word[i + 1] >= b'A' && word[i + 1] <= b'Z'
+          || go (i + 1))
+        go 0
+      if has_boundary { words = String::lowercase_ascii word /*RT-TODO: cons ::*/ , *words
+    String::iter
+      (|c|
+        if
+          (c >= b'a' && c <= b'z')
+          || (c >= b'A' && c <= b'Z')
+          || (c >= b'0' && c <= b'9')
+        { buffer::add_char buf c
+        } else { flush ())
+      text;
+    flush ();
+    list::rev *words
+  list::map stem (split_words text /*RT-TODO: list append @*/ + camel_whole)
+
+}
+pub struct SearchEntry {
+    pub entry: tool_entry,
+    pub position: i64,
+    pub name_length: i64,
+    pub fields: (String * Vec<String>) list; /* field -> stemmed words */,
+}
+
+pub fn search_entries(entries: _) {
+  entries
+  /*RT-TODO: pipe |>*/ list::sort (fun a b -> String::compare a.path b.path)
+  /*RT-TODO: pipe |>*/ list::mapi (fun position entry ->
+         let mut segments = String::split_on_char b'.' entry.path;
+         let mut name = 
+           match list::rev segments with last /*RT-TODO: cons ::*/ , _ -> last | [] -> ""
+         let mut namespace = 
+           match list::rev segments {
+           | _ /*RT-TODO: cons ::*/ , rest => list::rev rest
+           [] => []
+         let words_of = |texts| { list::concat_map search_words texts in };
+         {
+           entry;
+           position;
+           name_length = list::length (split_words name);
+           fields =
+             [
+               ("namespace", words_of namespace);
+               ("name", words_of [ name ]);
+               ("description", words_of [ entry.description ]);
+               ("parameters", words_of entry.parameters);
+               ( "namespaceDescription",
+                 words_of entry.namespace_description );
+             ];
+         })
+
+}
+pub struct WordIndex {
+    pub postings: (String, (i64 * f64) list) hashtbl::t,
+    pub documents: i64,
+    pub words: Vec<String>; /* sorted, for prefix matching */,
+}
+
+pub fn build_word_index(index: _) {
+  let mut documents = list::length index;
+  let average_length = |field| {  };
+    let mut total = 
+      list::fold_left
+        (fun sum entry ->
+          sum + list::length (list::assoc field entry.fields))
+        0 index
+    let mut average = float_of_int total / float_of_int (max 1 documents);
+    if average = 0. { 1. } else { average
+  let mut postings = hashtbl::create 256;
+  list::iter
+    (|entry|
+      let mut weights = hashtbl::create 32;
+      list::iter
+        (fun (field, field_weight) ->
+          let mut words = list::assoc field entry.fields;
+          let mut weight = 
+            field_weight
+            / (1. - length_normalization
+               + (length_normalization * float_of_int (list::length words)
+                  / average_length field))
+          list::iter
+            (|word|
+              let mut current = 
+                option::value (hashtbl::find_opt weights word) /*~*/default: 0.
+              hashtbl::replace weights word (current + weight))
+            words)
+        field_weights;
+      hashtbl::iter
+        (fun word weight ->
+          let mut current = 
+            option::value (hashtbl::find_opt postings word) /*~*/default: []
+          hashtbl::replace postings word
+            (current /*RT-TODO: list append @*/ + [ (entry.position, weight) ]))
+        weights)
+    index;
+  let mut words = 
+    hashtbl::fold (fun word _ acc -> word /*RT-TODO: cons ::*/ , acc) postings []
+    /*RT-TODO: pipe |>*/ list::sort String::compare /*RT-TODO: pipe |>*/ array::of_list
+  { postings; documents; words }
+
+/* Indexed words longer than a 4+ letter query word that start { // RT-TODO: with it */
+}
+pub fn prefix_matches(index: _, term: _) {
+  if String::length term < 4 { []
+  } else {
+    let mut words = index.words;
+    let mut low = ref 0;
+    let mut high = ref (array::length words);
+    while *low < *high {
+      let mut middle = (*low + *high) / 2;
+      if words.(middle) < term { low = middle + 1 } else { high = middle
+    };
+    let mut matches = ref [];
+    let mut i = ref *low;
+    while
+      *i < array::length words
+      && String::length words.(*i) >= String::length term
+      && String::sub words.(*i) 0 (String::length term) = term
+    {
+      if words.(*i) != term {
+        matches = (words.(*i), prefix_weight) /*RT-TODO: cons ::*/ , *matches;
+      i += 1
+    };
+    list::rev *matches
+
+}
+pub fn rank(index: _, scoped: _, query: _) {
+  let mut terms = search_words query;
+  if terms = [] {
+    list::sort
+      (fun a b -> String::compare a.entry.path b.entry.path)
+      scoped
+  } else {
+    let mut words = build_word_index index;
+    let mut allowed = 
+      if scoped == index { None
+      } else { Some (list::map (|entry| entry.position) scoped)
+    let mut scores = hashtbl::create 64;
+    list::iter
+      (|term|
+        /* Each tool counts a query word once, through its best match */
+        let mut best = hashtbl::create 64;
+        list::iter
+          (fun (word, factor) ->
+            match hashtbl::find_opt words.postings word {
+            None => ()
+            Some posting => 
+                let mut df = float_of_int (list::length posting);
+                let mut idf = 
+                  log
+                    (1.
+                    + (float_of_int words.documents - df + 0.5)
+                       / (df + 0.5))
+                list::iter
+                  (fun (position, weight) ->
+                    if
+                      match allowed {
+                      None => true
+                      Some positions => list::mem position positions
+                    {
+                      let mut score = 
+                        factor * idf * weight * (k1 + 1.)
+                        / (weight + k1)
+                      let mut current = 
+                        option::value (hashtbl::find_opt best position)
+                          /*~*/default: 0.
+                      if score > current {
+                        hashtbl::replace best position score)
+                  posting)
+          ((term, 1.) /*RT-TODO: cons ::*/ , prefix_matches words term);
+        hashtbl::iter
+          (fun position score ->
+            let mut current = 
+              option::value (hashtbl::find_opt scores position) /*~*/default: 0.
+            hashtbl::replace scores position (current + score))
+          best)
+      terms;
+    hashtbl::fold (fun position score acc -> (position, score) /*RT-TODO: cons ::*/ , acc) scores []
+    /*RT-TODO: pipe |>*/ list::map (fun (position, score) ->
+           let mut entry = list::nth index position;
+           ( entry,
+             score
+             * (1.
+                + brevity_boost
+                   / float_of_int (max 1 entry.name_length)) ))
+    /*RT-TODO: pipe |>*/ list::sort (fun (a, score_a) (b, score_b) ->
+           if score_a != score_b { compare score_b score_a
+           } else { String::compare a.entry.path b.entry.path)
+    /*RT-TODO: pipe |>*/ list::map fst
+
+}

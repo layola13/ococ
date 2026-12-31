@@ -1,0 +1,255 @@
+// Ported from lib/simulated_provider.ml (ococ 0.1.249).
+// Control server (control-server.ts) and process-global instance.
+
+use std::collections::HashMap;
+use std::io::Read;
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+
+use crate::drive_manifest;
+use crate::websocket::{self, Opcode};
+
+use super::p01::*;
+use super::p02::dispatch;
+
+pub fn parse_endpoint(endpoint: &str) -> Result<i64, String> {
+    let prefix = "ws://127.0.0.1:";
+    if endpoint.len() <= prefix.len() || !endpoint.starts_with(prefix) {
+        return Err(format!("Invalid Drive backend endpoint: {}", endpoint));
+    }
+    let rest = &endpoint[prefix.len()..];
+    let port_text = match rest.find('/') {
+        Some(i) => &rest[..i],
+        None => rest,
+    };
+    // int_of_string port_text (Failure on garbage)
+    port_text
+        .parse::<i64>()
+        .map_err(|_| format!("int_of_string: {}", port_text))
+}
+
+pub fn header_value(headers: &[String], name: &str) -> Option<String> {
+    let lower = |s: &str| s.to_ascii_lowercase();
+    headers.iter().find_map(|line| match line.find(':') {
+        Some(i) if lower(line[..i].trim()) == lower(name) => {
+            Some(line[i + 1..].trim().to_string())
+        }
+        _ => None,
+    })
+}
+
+pub fn serve_client(t: Arc<SimulatedProvider>, fd: TcpStream) {
+    let client = Arc::new(Client {
+        fd: fd.try_clone().expect("clone client fd"),
+        send_mutex: Mutex::new(()),
+        closed: AtomicBool::new(false),
+    });
+    let cleanup = |t: &SimulatedProvider, client: &Arc<Client>| {
+        client.closed.store(true, Ordering::SeqCst);
+        with_lock(t, |inner| {
+            if let Some(current) = &inner.controller {
+                if Arc::ptr_eq(current, client) {
+                    inner.controller = None;
+                }
+            }
+            if let Some(current) = &inner.tool_controller {
+                if Arc::ptr_eq(current, client) {
+                    inner.tool_controller = None;
+                }
+            }
+        });
+        // try Unix.close fd with Unix_error _ -> ()
+        let _ = client.fd.shutdown(std::net::Shutdown::Both);
+    };
+    let result = serve_client_inner(&t, &client, &fd);
+    let _ = result; // with _ -> cleanup ()
+    cleanup(&t, &client);
+}
+
+fn serve_client_inner(
+    t: &Arc<SimulatedProvider>,
+    client: &Arc<Client>,
+    fd: &TcpStream,
+) -> Result<(), String> {
+    // HTTP upgrade handshake
+    let mut buf: Vec<u8> = Vec::with_capacity(4096);
+    let mut chunk = vec![0u8; 4096];
+    let (headers_text, leftover) = loop {
+        let text = String::from_utf8_lossy(&buf).into_owned();
+        let found = (0..text.len().saturating_sub(3))
+            .find(|&i| &text[i..i + 4] == "\r\n\r\n");
+        match found {
+            Some(i) => {
+                break (
+                    text[..i].to_string(),
+                    text[i + 4..].to_string(),
+                )
+            }
+            None => {
+                if buf.len() > 65536 {
+                    return Err("handshake too large".to_string());
+                }
+                let mut stream = fd;
+                let n = stream
+                    .read(&mut chunk)
+                    .map_err(|e| format!("Unix.read: {}", e))?;
+                if n == 0 {
+                    return Err("closed during handshake".to_string());
+                }
+                buf.extend_from_slice(&chunk[..n]);
+            }
+        }
+    };
+    let headers: Vec<String> =
+        headers_text.split('\n').map(|s| s.to_string()).collect();
+    match header_value(&headers, "sec-websocket-key") {
+        Some(key) => write_all(fd, &websocket::handshake_response(&key))?,
+        None => return Err("missing Sec-WebSocket-Key".to_string()),
+    }
+    let mut parser = websocket::make_parser();
+    let mut fragment = String::with_capacity(1024);
+    // feed data; Close / protocol error raise Exit in OCaml.
+    let mut feed = |parser: &mut websocket::Parser,
+                    fragment: &mut String,
+                    data: &str|
+     -> Result<(), String> {
+        match websocket::feed(parser, data) {
+            websocket::FeedResult::Frames(frames) => {
+                for frame in &frames {
+                    match &frame.opcode {
+                        Opcode::Ping => {
+                            let _guard = client.send_mutex.lock().unwrap();
+                            write_all(fd, &websocket::pong_frame(&frame.payload))?;
+                        }
+                        Opcode::Close => return Err("Exit".to_string()),
+                        Opcode::Text | Opcode::Binary | Opcode::Continuation => {
+                            fragment.push_str(&frame.payload);
+                            if frame.fin {
+                                let message = std::mem::take(fragment);
+                                dispatch(t, client, &message);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                Ok(())
+            }
+            websocket::FeedResult::ProtocolError(_) => {
+                write_all(fd, &websocket::close_frame("", 1002))?;
+                Err("Exit".to_string())
+            }
+        }
+    };
+    if !leftover.is_empty() {
+        feed(&mut parser, &mut fragment, &leftover)?;
+    }
+    loop {
+        let mut stream = fd;
+        let n = stream
+            .read(&mut chunk)
+            .map_err(|e| format!("Unix.read: {}", e))?;
+        if n == 0 {
+            return Ok(());
+        }
+        // Bytes.sub_string chunk 0 n (raw bytes; lossy here)
+        // RT-TODO: byte-string feed in crate::websocket.
+        let data = String::from_utf8_lossy(&chunk[..n]).into_owned();
+        feed(&mut parser, &mut fragment, &data)?;
+    }
+}
+
+pub fn start(endpoint: &str, version: &str) -> Result<Arc<SimulatedProvider>, String> {
+    let port = parse_endpoint(endpoint)?;
+    // Unix.socket PF_INET SOCK_STREAM 0; set_close_on_exec;
+    // setsockopt SO_REUSEADDR true; bind loopback; listen 16.
+    // RT-TODO: SO_REUSEADDR / CLOEXEC need socket options beyond
+    // std TcpListener::bind.
+    let listen_fd = TcpListener::bind(("127.0.0.1", port as u16))
+        .map_err(|e| format!("Unix.bind: {}", e))?;
+    let actual_port = listen_fd
+        .local_addr()
+        .map(|addr| addr.port() as i64)
+        .unwrap_or(port);
+    let t = Arc::new(SimulatedProvider {
+        inner: Mutex::new(Inner {
+            version: version.to_string(),
+            counter: 0,
+            tool_counter: 0,
+            pending: HashMap::new(),
+            pending_order: Vec::new(),
+            controller: None,
+            tool_controller: None,
+            registrations: Vec::new(),
+            generation: 0,
+            tool_pending: HashMap::new(),
+            tool_order: Vec::new(),
+            completed: HashMap::new(),
+            completed_order: Vec::new(),
+            listen_fd: None, // moved into the accept thread below
+            url: format!("ws://127.0.0.1:{}", actual_port),
+            stopped: false,
+        }),
+        cond: Condvar::new(),
+    });
+    // Thread.create accept loop. The listener lives in the thread;
+    // stop() flips stopped and the loop exits on next accept error
+    // / timeout. RT-TODO: nonblocking accept poll to observe stop.
+    let t_accept = t.clone();
+    std::thread::spawn(move || {
+        let _ = listen_fd.set_nonblocking(true);
+        loop {
+            if with_lock(&t_accept, |inner| inner.stopped) {
+                break;
+            }
+            match listen_fd.accept() {
+                Ok((fd, _)) => {
+                    let t_client = t_accept.clone();
+                    std::thread::spawn(move || serve_client(t_client, fd));
+                }
+                Err(_) => {
+                    // Unix_error _ -> None; Thread.delay 0.05
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            }
+        }
+    });
+    Ok(t)
+}
+
+pub fn url(t: &SimulatedProvider) -> String {
+    with_lock(t, |inner| inner.url.clone())
+}
+
+pub fn stop(t: &SimulatedProvider) {
+    with_lock(t, |inner| {
+        inner.stopped = true;
+        // try Unix.close t.listen_fd with Unix_error _ -> ()
+        inner.listen_fd = None;
+    });
+}
+
+// Process-global instance started from the DRIVE manifest.
+// (OCaml current ref + current_mutex -> one static Mutex.)
+static CURRENT: Mutex<Option<Arc<SimulatedProvider>>> = Mutex::new(None);
+
+pub fn current_opt() -> Option<Arc<SimulatedProvider>> {
+    CURRENT.lock().unwrap().clone()
+}
+
+pub fn ensure_started(version: Option<&str>) -> Result<Arc<SimulatedProvider>, String> {
+    let version = version.unwrap_or("2.6.6");
+    let mut current = CURRENT.lock().unwrap();
+    match &*current {
+        Some(t) => Ok(t.clone()),
+        None => match drive_manifest::resolve() {
+            Err(error) => Err(error.message.clone()),
+            Ok(manifest) => {
+                let t = start(&manifest.backend, version)?;
+                eprintln!("opencode drive backend websocket: {}", url(&t));
+                *current = Some(t.clone());
+                Ok(t)
+            }
+        },
+    }
+}

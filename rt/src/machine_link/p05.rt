@@ -1,0 +1,844 @@
+// Ported from lib/machine_link.ml (ococ 0.1.249).
+// Part p05 of machine_link; split at declaration boundaries.
+use super::*;
+use crate::{rt_stub_condition_wait, rt_stub_filename_open_temp_file, rt_stub_sys_chdir, rt_stub_sys_readdir, rt_stub_unix_chmod, rt_stub_unix_close, rt_stub_unix_connect, rt_stub_unix_environment, rt_stub_unix_error_message, rt_stub_unix_inet_addr_of_string, rt_stub_unix_mkdir, rt_stub_unix_pipe, rt_stub_unix_read, rt_stub_unix_rename, rt_stub_unix_rmdir, rt_stub_unix_set_close_on_exec, rt_stub_unix_shutdown, rt_stub_unix_socket, rt_stub_unix_unlink, rt_stub_unix_waitpid, rt_stub_unix_write};
+pub fn remote_list(connection: Connection, path: String) {
+    match fs_list(connection, path) {
+    error @ Err(_) => { error },
+    Ok(crate::json::Json::Array(items)) => { Ok((items.iter().cloned().filter_map((|item| { match (string_field(item, "name".to_string()), string_field(item, "type".to_string())) {
+    (Some(name), Some(kind)) => { Some((name, kind)) },
+    _ => { None }
+    } })).collect::<Vec<_>>())) },
+    Ok(_) => { Err(FsError { kind: "failed".to_string(), message: "invalid list result".to_string(), actual: None }) }
+    }
+}
+
+// update RPC (wire.ts): first answer carries state/counts or a
+// refusal reason.
+// RT-TODO: return type of remote_update to pin in compile phase.
+
+pub fn remote_update(connection: Connection, version: String /* ~version */, mode: String /* ~mode */) {
+    match rpc(connection, (|req| { crate::json::Json::Object((list_append(vec![("type".to_string(), crate::json::Json::String("update".to_string())), ("req".to_string(), crate::json::Json::Number((req.to_string()))), ("version".to_string(), crate::json::Json::String(version))], match mode {
+    Some(mode) => { vec![("mode".to_string(), crate::json::Json::String(mode))] },
+    None => { Vec::new() }
+    }) /* RT-TODO append helper */)) })) {
+    None => { None },
+    Some(reply) => { Some(reply) }
+    }
+}
+
+// --- WebSocket carrier (handlers/machine.ts upgrade/carrier) ---
+
+pub const ws_guid: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+
+// RT-TODO: return type of ws_accept_key to pin in compile phase.
+
+pub fn ws_accept_key(key: String) {
+    base64_encode((sha1(((key + ws_guid)))))
+}
+
+pub fn is_websocket_upgrade(request: crate::http_server::Request) -> bool {
+    let contains_ci = |haystack, needle| { let haystack = haystack.to_lowercase();
+    let go = |i| { (((i + (needle.len() as i64)) <= (haystack.len() as i64)) && (((haystack[i as usize..(i + ((needle.len() as i64))) as usize].to_string() == needle) || go(((i + 1)))))) }; /* RT-TODO inner recursive fn -> closure */
+    go(0) }; /* RT-TODO inner recursive fn -> closure */
+    ((((request.method_ == "GET".to_string()) && (match crate::http_server::header(request, "upgrade".to_string()) {
+    Some(value) => { contains_ci(value, "websocket".to_string()) },
+    None => { false }
+    })) && (match crate::http_server::header(request, "connection".to_string()) {
+    Some(value) => { contains_ci(value, "upgrade".to_string()) },
+    None => { false }
+    })) && (crate::http_server::header(request, "sec-websocket-key".to_string()) != None))
+}
+
+#[derive(Clone)]
+
+pub struct WsState {
+    pub fd: i64 /* Unix.file_descr */,
+    pub mask_outgoing: bool,
+    pub buffer: String, // mutable in OCaml
+    pub send_mutex: std::sync::Arc<std::sync::Mutex<()>>,
+    pub closed: bool, // mutable in OCaml
+}
+
+// RT-TODO: return type of ws_fill to pin in compile phase.
+
+pub fn ws_fill(mut state: State) {
+    let chunk = vec![0u8; 65536 as usize];
+    match rt_stub_unix_read!(state.fd, chunk, 0, ((chunk.len() as i64))) {
+    0 => { false },
+    n => { state.buffer = (state.buffer + String::from_utf8_lossy(&chunk[0 as usize..(0 + n) as usize]).into_owned());
+    true },
+    exception Unix . Unix_error _ => { false }
+    }
+}
+
+// RT-TODO: return type of ws_take to pin in compile phase.
+
+pub fn ws_take(mut state: State, count: i64) {
+    if ((state.buffer.len() as i64) >= count) { { let taken = state.buffer[0 as usize..(0 + count) as usize].to_string();
+    {
+    state.buffer = state.buffer[count as usize..(count + (((state.buffer.len() as i64) - count))) as usize].to_string();
+    Some(taken)
+    } } } else { if ws_fill(state) { ws_take(state, count) } else { None } }
+}
+
+// RT-TODO: return type of ws_send_frame to pin in compile phase.
+
+pub fn ws_send_frame(state: State, opcode: String, mut payload: String) {
+    {
+    let _guard = state.send_mutex.lock().unwrap();
+    (match (|| -> Result<_, String> { Ok({ let length = (payload.len() as i64);
+    let mut header = String::with_capacity(14 as usize);
+    {
+    header.push(((((0x80 | opcode)) as u8)) as char);
+    let mask_bit = if state.mask_outgoing { 0x80 } else { 0 };
+    {
+    if (length < 126) { header.push(((((mask_bit | length)) as u8)) as char) } else { if (length <= 0xffff) { { {
+    header.push(((((mask_bit | 126)) as u8)) as char);
+    header.push(((((length >> 8)) as u8)) as char);
+    header.push(((((length & 0xff)) as u8)) as char)
+    } } } else { { {
+    header.push(((((mask_bit | 127)) as u8)) as char);
+    for i in (0..=7).rev() { header.push(((((((length >> ((i * 8)))) & 0xff)) as u8)) as char); }
+    } } } };
+    let payload = if state.mask_outgoing { { let mask = random_bytes(4);
+    {
+    header.push_str(&mask);
+    payload.bytes().enumerate().map(|(_i, _c)| (|i, c| { ((((c as i64) ^ (mask.as_bytes()[i(mod_, 4) as usize] as i64))) as u8) })(_i as i64, _c) as char).collect::<String>()
+    } } } else { payload };
+    crate::http_server::write_all(state.fd, ((header.clone() + payload)))
+    }
+    } }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    exn => { drop(_guard);
+    panic!("{:?}", exn) /* RT-TODO raise */ }
+    }
+    });
+    drop(_guard)
+    }
+}
+
+// RT-TODO: return type of ws_close to pin in compile phase.
+
+pub fn ws_close(mut state: State) {
+    if (!state.closed) { { {
+    state.closed = true;
+    (match (|| -> Result<_, String> { Ok({ ws_send_frame(state, 8, ((std::iter::repeat(((((close_code >> 8)) as u8)) as char).take(1 as usize).collect::<String>() + std::iter::repeat(((((close_code & 0xff)) as u8)) as char).take(1 as usize).collect::<String>()))) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    });
+    (match (|| -> Result<_, String> { Ok({ rt_stub_unix_shutdown!(state.fd, Unix_SHUTDOWN_ALL) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    });
+    match (|| -> Result<_, String> { Ok({ rt_stub_unix_close!(state.fd) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }
+    } } }
+}
+
+// One binary message; text, oversize (> MAX_FRAME) and undersize
+// (< MIN_FRAME) messages end the carrier, ping is answered.
+// RT-TODO: return type of ws_receive to pin in compile phase.
+
+pub fn ws_receive(state: State) {
+    match ws_take(state, 2) {
+    None => { None },
+    Some(head) => { let fin = (((head.as_bytes()[0 as usize] as i64) & 0x80) != 0);
+    let opcode = ((head.as_bytes()[0 as usize] as i64) & 0x0f);
+    let masked = (((head.as_bytes()[1 as usize] as i64) & 0x80) != 0);
+    let length_code = ((head.as_bytes()[1 as usize] as i64) & 0x7f);
+    let length = if (length_code < 126) { Some(length_code) } else { if (length_code == 126) { match ws_take(state, 2) {
+    Some(bytes) => { Some((((((bytes.as_bytes()[0 as usize] as i64) << 8)) | (bytes.as_bytes()[1 as usize] as i64)))) },
+    None => { None }
+    } } else { match ws_take(state, 8) {
+    Some(bytes) => { let mut value = Box::new(0);
+    {
+    for _c in bytes.bytes() { (|c| { *value = ((((*value) << 8)) | (c as i64)) })(_c); };
+    Some((*value))
+    } },
+    None => { None }
+    } } };
+    (match length {
+    None => { None },
+    Some(length) => { if (length > max_frame) { { {
+    ws_close(state);
+    None
+    } } } else { let mask = if masked { ws_take(state, 4) } else { Some("".to_string()) };
+    (match mask {
+    None => { None },
+    Some(mask) => { (match ws_take(state, length) {
+    None => { None },
+    Some(payload) => { let payload = if masked { payload.bytes().enumerate().map(|(_i, _c)| (|i, c| { ((((c as i64) ^ (mask.as_bytes()[i(mod_, 4) as usize] as i64))) as u8) })(_i as i64, _c) as char).collect::<String>() } else { payload };
+    if (!fin) { { match ws_receive(state) {
+    Some(rest) => { Some(((payload + rest))) },
+    None => { None }
+    } } } else { match opcode {
+    2 => { if (length < min_frame) { { {
+    ws_close(state);
+    None
+    } } } else { Some(payload) } },
+    9 => { (match (|| -> Result<_, String> { Ok({ ws_send_frame(state, 10, payload) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    });
+    ws_receive(state) },
+    10 => { ws_receive(state) },
+    _ => { ws_close(state);
+    None }
+    } } }
+    }) }
+    }) } }
+    }) }
+    }
+}
+
+// Fragmented messages: reassemble continuations.
+// RT-TODO: return type of ws_carrier to pin in compile phase.
+
+pub fn ws_carrier(state: State) {
+    Carrier { send: (|message| { {
+    if ((message.len() as i64) > max_frame) { panic!("{:?}", Refused) /* RT-TODO raise */ };
+    ws_send_frame(state, 2, message)
+    } }), receive: (|_unit| { ws_receive(state) }), describe: Some((|_unit| { crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("websocket".to_string()))]) })) }
+}
+
+// RT-TODO: return type of ws_server_carrier to pin in compile phase.
+
+pub fn ws_server_carrier(fd: String, request: crate::http_server::Request) {
+    match crate::http_server::header(request, "sec-websocket-key".to_string()) {
+    None => { None },
+    Some(key) => { let response = (("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ".to_string() + ws_accept_key(key)) + "\r\n\r\n".to_string());
+    {
+    (match (|| -> Result<_, String> { Ok({ crate::http_server::write_all(fd, response) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { panic!("{:?}", Closed) /* RT-TODO raise */ }
+    }
+    });
+    Some((ws_carrier(WsState { fd: fd.clone(), mask_outgoing: false, buffer: "".to_string(), send_mutex: std::sync::Arc::new(std::sync::Mutex::new(())), closed: false })))
+    } }
+    }
+}
+
+// RT-TODO: return type of ws_client_carrier to pin in compile phase.
+
+pub fn ws_client_carrier(host: String /* ~host */, port: i64 /* ~port */, path: String /* ~path */) {
+    let fd = rt_stub_unix_socket!(Unix_PF_INET, Unix_SOCK_STREAM, 0);
+    {
+    rt_stub_unix_set_close_on_exec!(fd);
+    rt_stub_unix_connect!(fd, (rt_stub_unix_addr_inet!((rt_stub_unix_inet_addr_of_string!(host), port))));
+    let key = base64_encode((random_bytes(16)));
+    let request = format!("GET {} HTTP/1.1\r\nHost: {}:{}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {}\r\nSec-WebSocket-Version: 13\r\n\r\n", path, host, port, key);
+    {
+    crate::http_server::write_all(fd, request);
+    let mut state = WsState { fd: fd.clone(), mask_outgoing: true, buffer: "".to_string(), send_mutex: std::sync::Arc::new(std::sync::Mutex::new(())), closed: false };
+    let read_head = |_unit| { let raw = state.buffer;
+    let find = |i| { if (((i + 4) <= (raw.len() as i64)) && (raw[i as usize..(i + 4) as usize].to_string() == "\r\n\r\n".to_string())) { Some(i) } else { if (i < (raw.len() as i64)) { find(((i + 1))) } else { None } } }; /* RT-TODO inner recursive fn -> closure */
+    match find(0) {
+    Some(index) => { let head = raw[0 as usize..(0 + index) as usize].to_string();
+    {
+    state.buffer = raw[((index + 4)) as usize..(((index + 4)) + ((((raw.len() as i64) - index) - 4))) as usize].to_string();
+    head
+    } },
+    None => { if ws_fill(state) { read_head(()) } else { panic!("{:?}", Closed) /* RT-TODO raise */ } }
+    } }; /* RT-TODO inner recursive fn -> closure */
+    let head = read_head(());
+    let ok = let lines = head.split(b'\n' as char).map(|_s| _s.to_string()).collect::<Vec<_>>();
+    match lines {
+    [status, _ @ ..] => { (((status.len() as i64) >= 12) && (status[9 as usize..(9 + 3) as usize].to_string() == "101".to_string())) },
+    [] => { false }
+    };
+    {
+    if (!ok) { { {
+    rt_stub_unix_close!(fd);
+    panic!("{:?}", Refused) /* RT-TODO raise */
+    } } };
+    ws_carrier(state)
+    }
+    }
+    }
+}
+
+// --- worker side (reference for opencode-worker) ---
+#[derive(Clone)]
+
+pub struct Worker {
+    pub machine: String,
+    pub carrier: Carrier,
+    pub ciphers: Ciphers,
+    pub worker_mux: Option<mux::Session>, // mutable in OCaml
+    pub control_inbox: std::collections::VecDeque<String>,
+    pub control_mutex: std::sync::Arc<std::sync::Mutex<()>>,
+    pub control_condition: std::sync::Arc<std::sync::Condvar>,
+}
+
+// RT-TODO: return type of make_worker to pin in compile phase.
+
+pub fn make_worker(machine: Machine, carrier: Carrier, ciphers: Ciphers) {
+    Worker { machine: machine.clone(), carrier: carrier.clone(), ciphers: ciphers.clone(), worker_mux: None, control_inbox: std::collections::VecDeque::new(), control_mutex: std::sync::Arc::new(std::sync::Mutex::new(())), control_condition: std::sync::Arc::new(std::sync::Condvar::new()) }
+}
+
+// RT-TODO: return type of worker_connect to pin in compile phase.
+
+pub fn worker_connect(carrier: Carrier, home: Home /* ~home */, identity: Identity /* ~identity */, secret: Option<String> /* ?secret */, hello: String /* ~hello */, _unit: ()) {
+    let (machine, ciphers) = dial_handshake(carrier, home, identity, secret, ());
+    {
+    write_frames(carrier, ciphers, (crate::json::to_string(hello)));
+    make_worker(machine, carrier, ciphers)
+    }
+}
+
+// RT-TODO: return type of worker_send to pin in compile phase.
+
+pub fn worker_send(worker: Worker, json: crate::json::Json) {
+    match worker.worker_mux {
+    Some(mux) => { mux::send_control(mux, (crate::json::to_string(json))) },
+    None => { write_frames(worker.carrier, worker.ciphers, (crate::json::to_string(json))) }
+    }
+}
+
+// RT-TODO: return type of worker_receive to pin in compile phase.
+
+pub fn worker_receive(worker: Worker) {
+    let mut bytes = match worker.worker_mux {
+    Some(_) => { let _guard = worker.control_mutex.lock().unwrap();
+    while worker.control_inbox.is_empty() { rt_stub_condition_wait!(worker.control_condition, worker.control_mutex); };
+    let bytes = worker.control_inbox.pop_front().unwrap();
+    {
+    drop(_guard);
+    bytes
+    } },
+    None => { read_frames(worker.carrier, worker.ciphers) }
+    };
+    match crate::json::parse(bytes) {
+    Ok(json) => { json },
+    Err(_) => { panic!("{:?}", Refused) /* RT-TODO raise */ }
+    }
+}
+
+// Bulk channel handler against the local filesystem (worker side).
+// RT-TODO: return type of worker_bulk_open to pin in compile phase.
+
+pub fn worker_bulk_open(incoming: String) {
+    let file_info = |path| { let stat = std::fs::metadata(&path).unwrap();
+    let kind = match stat.Unix.st_kind {
+    Unix_S_REG => { "file".to_string() },
+    Unix_S_DIR => { "directory".to_string() },
+    Unix_S_LNK => { "symlink".to_string() },
+    _ => { "other".to_string() }
+    };
+    crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String(kind)), ("size".to_string(), crate::json::Json::Number((stat.Unix.st_size.to_string()))), ("mtimeMs".to_string(), crate::json::Json::Number((format!("{:.0}", ((stat.Unix.st_mtime * 1000.0))))))]) }; /* RT-TODO inner recursive fn -> closure */
+    let fs_error = |kind, message| { crate::json::Json::Object(vec![("kind".to_string(), crate::json::Json::String(kind)), ("message".to_string(), crate::json::Json::String(message))]) }; /* RT-TODO inner recursive fn -> closure */
+    match incoming.Mux.incoming_open {
+    mux::Bulk_read(Record /* RT-TODO record pattern type */ { path, range, .. }) => { (match (|| -> Result<_, String> { Ok({ let info = file_info(path);
+    let size = match crate::json::find("size".to_string(), info) {
+    Some(value) => { (crate::json::as_int(value)).clone().unwrap_or_else(|| 0) },
+    None => { 0 }
+    };
+    let (offset, length) = match range {
+    Some((offset, length)) => { (offset, length) },
+    None => { (0, size) }
+    };
+    let ic = open_in_bin(path);
+    {
+    seek_in(ic, offset);
+    let bytes = vec![0u8; length as usize];
+    let fill = |offset| { if (offset >= length) { offset } else { let read = input(ic, bytes, offset, ((length - offset)));
+    if (read == 0) { offset } else { fill(((offset + read))) } } }; /* RT-TODO inner recursive fn -> closure */
+    let read = fill(0);
+    {
+    close_in(ic);
+    match incoming.Mux.accept(0, (Some(info))) {
+    None => { () },
+    Some(channel) => { (match (|| -> Result<_, String> { Ok({ {
+    mux::channel_send(channel, (String::from_utf8_lossy(&bytes[0 as usize..(0 + read) as usize]).into_owned()));
+    mux::channel_finish(channel)
+    } }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }) }
+    }
+    }
+    } }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    Unix_Unix_error((Unix_ENOENT, _, _)) => { incoming.Mux.reject(mux::reset_code::io_error, (("not found: ".to_string() + path)), (Some((fs_error("not_found".to_string(), (("not found: ".to_string() + path))))))) },
+    Unix_Unix_error((error, _, _)) => { incoming.Mux.reject(mux::reset_code::io_error, (rt_stub_unix_error_message!(error)), (Some((fs_error("failed".to_string(), (rt_stub_unix_error_message!(error))))))) },
+    Sys_error(message) => { incoming.Mux.reject(mux::reset_code::io_error, message, (Some((fs_error("failed".to_string(), message))))) }
+    }
+    }) },
+    mux::Bulk_write(Record /* RT-TODO record pattern type */ { path, mode, .. }) => { (match incoming.Mux.accept(((256 * 1024)), None) {
+    None => { () },
+    Some(channel) => { (match (|| -> Result<_, String> { Ok({ let body = mux::channel_collect(channel);
+    let outcome = match (|| -> Result<_, String> { Ok({ let oc = open_out_gen((list_append(vec![Open_wronly, Open_creat, Open_binary], if (mode == "append".to_string()) { vec![Open_append] } else { vec![Open_trunc] }) /* RT-TODO append helper */), 0o644, path);
+    {
+    std::io::Write::write_all(&mut oc, body.as_bytes()).unwrap();
+    drop(oc);
+    Ok(())
+    } }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    Sys_error(message) => { Err((fs_error("failed".to_string(), message))) }
+    }
+    };
+    (match (|| -> Result<_, String> { Ok({ {
+    mux::channel_send(channel, true, (mux::encode_bulk_write_outcome(outcome)));
+    mux::channel_finish(channel)
+    } }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }) }
+    }) }
+    }
+}
+
+// Worker process table: start/attach/kill/release/stdin (wire.ts).
+#[derive(Clone)]
+
+pub struct WorkerProcess {
+    pub wp_id: String,
+    pub wp_pid: i64,
+    pub wp_stdin: Option<i64 /* Unix.file_descr */>,
+    pub wp_output: String,
+    pub wp_mutex: std::sync::Arc<std::sync::Mutex<()>>,
+    pub wp_attached: bool, // mutable in OCaml
+    pub wp_exit: Option<crate::json::Json>, // mutable in OCaml
+}
+
+// RT-TODO: module-level value worker_processes needs lazy static in compile phase.
+
+pub static worker_processes: std::collections::HashMap<String, WorkerProcess> = std::collections::HashMap::new();
+
+// RT-TODO: module-level value worker_processes_mutex needs lazy static in compile phase.
+
+pub static worker_processes_mutex: String = std::sync::Arc::new(std::sync::Mutex::new(()));
+
+// RT-TODO: return type of worker_handle_process to pin in compile phase.
+
+pub fn worker_handle_process(worker: Worker, json: crate::json::Json) {
+    let send = worker_send(worker);
+    match (string_field(json, "type".to_string()), string_field(json, "id".to_string())) {
+    (Some("start"), Some(id)) => { (let argv = match crate::json::find("argv".to_string(), json) {
+    Some(crate::json::Json::Array(items)) => { items.iter().cloned().filter_map((|_arg| match _arg {
+    crate::json::Json::String(s) => { Some(s) },
+    _ => { None }
+    })).collect::<Vec<_>>() },
+    _ => { Vec::new() }
+    };
+    let cwd = (string_field(json, "cwd".to_string())).clone().unwrap_or_else(|| "/".to_string());
+    let want_stdin = match crate::json::find("stdin".to_string(), json) {
+    Some(crate::json::Json::Bool(value)) => { value },
+    _ => { false }
+    };
+    let output_file = string_field(json, "outputFile".to_string());
+    match (|| -> Result<_, String> { Ok({ let (stdin_read, stdin_write) = if want_stdin { rt_stub_unix_pipe!(true, ()) } else { (0 /* Unix.stdin fd */, 0 /* Unix.stdin fd */) };
+    let (stdout_read, stdout_write) = rt_stub_unix_pipe!(true, ());
+    let (stderr_read, stderr_write) = rt_stub_unix_pipe!(true, ());
+    let env = let base = rt_stub_unix_environment!(());
+    match crate::json::find("env".to_string(), json) {
+    Some(crate::json::Json::Object(fields)) => { list_append(base, ((fields.iter().cloned().filter_map((|(key, value)| { match value {
+    crate::json::Json::String(value) => { Some((((key + "=".to_string()) + value))) },
+    _ => { None }
+    } })).collect::<Vec<_>>()).clone())) /* RT-TODO append helper */ },
+    _ => { base }
+    };
+    let mut pid = match argv {
+    [] => { panic!("{:?}", (Sys_error("empty argv".to_string()))) /* RT-TODO raise */ },
+    [program, _ @ ..] => { let previous = std::env::current_dir().unwrap().to_string_lossy().into_owned();
+    {
+    rt_stub_sys_chdir!(cwd);
+    let pid = match (|| -> Result<_, String> { Ok({ crate::platform::process::create_process_env(program, (argv.clone()), env, stdin_read, stdout_write, stderr_write) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    exn => { rt_stub_sys_chdir!(previous);
+    panic!("{:?}", exn) /* RT-TODO raise */ }
+    }
+    };
+    {
+    rt_stub_sys_chdir!(previous);
+    pid
+    }
+    } }
+    };
+    {
+    if want_stdin { rt_stub_unix_close!(stdin_read) };
+    rt_stub_unix_close!(stdout_write);
+    rt_stub_unix_close!(stderr_write);
+    let mut process = WorkerProcess { wp_id: id, wp_pid: pid, wp_stdin: (if want_stdin { Some(stdin_write) } else { None }), wp_output: String::with_capacity(4096 as usize), wp_mutex: std::sync::Arc::new(std::sync::Mutex::new(())), wp_attached: true, wp_exit: None };
+    {
+    let _guard = worker_processes_mutex.lock().unwrap();
+    worker_processes.insert(id, process);
+    drop(_guard);
+    send((crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("started".to_string())), ("id".to_string(), crate::json::Json::String(id)), ("pid".to_string(), crate::json::Json::Number((pid.to_string())))])));
+    let pump = |fd, stream| { let chunk = vec![0u8; 65536 as usize];
+    let go = |_unit| { match rt_stub_unix_read!(fd, chunk, 0, ((chunk.len() as i64))) {
+    0 => { () },
+    n => { let data = String::from_utf8_lossy(&chunk[0 as usize..(0 + n) as usize]).into_owned();
+    {
+    let _guard = process.wp_mutex.lock().unwrap();
+    let offset = (process.wp_output.len() as i64);
+    {
+    process.wp_output.push_str(&data);
+    let attached = process.wp_attached;
+    {
+    drop(_guard);
+    (match output_file {
+    Some(path) => { let oc = open_out_gen(vec![Open_wronly, Open_creat, Open_append, Open_binary], 0o644, path);
+    {
+    std::io::Write::write_all(&mut oc, data.as_bytes()).unwrap();
+    drop(oc)
+    } },
+    None => { () }
+    });
+    if attached { (match (|| -> Result<_, String> { Ok({ send((crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("output".to_string())), ("id".to_string(), crate::json::Json::String(id)), ("offset".to_string(), crate::json::Json::Number((offset.to_string()))), ("stream".to_string(), crate::json::Json::String(stream)), ("data".to_string(), crate::json::Json::String((base64_encode(data))))]))) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }) };
+    go(())
+    }
+    }
+    } },
+    exception Unix . Unix_error _ => { () }
+    } }; /* RT-TODO inner recursive fn -> closure */
+    {
+    go(());
+    (match (|| -> Result<_, String> { Ok({ rt_stub_unix_close!(fd) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    })
+    } }; /* RT-TODO inner recursive fn -> closure */
+    let out_thread = std::thread::spawn(move || (|_unit| { pump(stdout_read, "stdout".to_string()) })(()));
+    let err_thread = std::thread::spawn(move || (|_unit| { pump(stderr_read, "stderr".to_string()) })(()));
+    {
+    let _ = (std::thread::spawn(move || (|_unit| { let (_, status) = rt_stub_unix_waitpid!(Vec::new(), pid);
+    {
+    out_thread.join().unwrap();
+    err_thread.join().unwrap();
+    let _guard = process.wp_mutex.lock().unwrap();
+    let bytes = (process.wp_output.len() as i64);
+    let exit = crate::json::Json::Object((list_append(vec![("type".to_string(), crate::json::Json::String("exit".to_string())), ("id".to_string(), crate::json::Json::String(id)), ("bytes".to_string(), crate::json::Json::Number((bytes.to_string())))], match status {
+    Unix_WEXITED(code) => { vec![("code".to_string(), crate::json::Json::Number((code.to_string())))] },
+    Unix_WSIGNALED(signal) => { vec![("code".to_string(), crate::json::Json::Null), ("signal".to_string(), crate::json::Json::String((if (signal == 9 /* SIGKILL */) { "SIGKILL".to_string() } else { if (signal == 15 /* SIGTERM */) { "SIGTERM".to_string() } else { if (signal == 2 /* SIGINT */) { "SIGINT".to_string() } else { format!("SIG{}", signal) } } })))] },
+    Unix_WSTOPPED(_) => { vec![("code".to_string(), crate::json::Json::Number("0".to_string()))] }
+    }) /* RT-TODO append helper */));
+    {
+    process.wp_exit = Some(exit);
+    let attached = process.wp_attached;
+    {
+    drop(_guard);
+    if attached { (match (|| -> Result<_, String> { Ok({ send(exit) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }) }
+    }
+    }
+    } })(())));
+    true
+    }
+    }
+    } }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    Unix_Unix_error((error, _, _)) => { send((crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("failed".to_string())), ("id".to_string(), crate::json::Json::String(id)), ("request".to_string(), crate::json::Json::String("start".to_string())), ("message".to_string(), crate::json::Json::String((rt_stub_unix_error_message!(error))))])));
+    true },
+    Sys_error(message) => { send((crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("failed".to_string())), ("id".to_string(), crate::json::Json::String(id)), ("request".to_string(), crate::json::Json::String("start".to_string())), ("message".to_string(), crate::json::Json::String(message))])));
+    true }
+    }
+    }) },
+    (Some("attach"), Some(id)) => { let _guard = worker_processes_mutex.lock().unwrap();
+    let mut process = worker_processes.get(&id).cloned();
+    {
+    drop(_guard);
+    (match process {
+    None => { send((crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("failed".to_string())), ("id".to_string(), crate::json::Json::String(id)), ("request".to_string(), crate::json::Json::String("attach".to_string())), ("message".to_string(), crate::json::Json::String("unknown process".to_string()))]))) },
+    Some(process) => { let from = (int_field(json, "from".to_string())).clone().unwrap_or_else(|| 0);
+    {
+    let _guard = process.wp_mutex.lock().unwrap();
+    process.wp_attached = true;
+    let output = process.wp_output.clone();
+    let exit = process.wp_exit;
+    {
+    drop(_guard);
+    if (from < (output.len() as i64)) { send((crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("output".to_string())), ("id".to_string(), crate::json::Json::String(id)), ("offset".to_string(), crate::json::Json::Number((from.to_string()))), ("stream".to_string(), crate::json::Json::String("stdout".to_string())), ("data".to_string(), crate::json::Json::String((base64_encode((output[from as usize..(from + (((output.len() as i64) - from))) as usize].to_string())))))]))) };
+    (match exit {
+    Some(exit) => { send(exit) },
+    None => { () }
+    })
+    }
+    } }
+    });
+    true
+    } },
+    (Some("kill"), Some(id)) => { let _guard = worker_processes_mutex.lock().unwrap();
+    let process = worker_processes.get(&id).cloned();
+    {
+    drop(_guard);
+    (match process {
+    None => { send((crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("failed".to_string())), ("id".to_string(), crate::json::Json::String(id)), ("request".to_string(), crate::json::Json::String("kill".to_string())), ("message".to_string(), crate::json::Json::String("unknown process".to_string()))]))) },
+    Some(process) => { let signal = match string_field(json, "signal".to_string()) {
+    Some("SIGKILL") => { 9 /* SIGKILL */ },
+    Some("SIGINT") => { 2 /* SIGINT */ },
+    _ => { 15 /* SIGTERM */ }
+    };
+    (match (|| -> Result<_, String> { Ok({ crate::platform::process::kill(process.wp_pid, (crate::platform::process::Number(signal))) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }) }
+    });
+    true
+    } },
+    (Some("release"), Some(id)) => { let _guard = worker_processes_mutex.lock().unwrap();
+    worker_processes.remove(&id);
+    drop(_guard);
+    true },
+    (Some("stdin"), Some(id)) => { let req = crate::json::find("req".to_string(), json);
+    {
+    let _guard = worker_processes_mutex.lock().unwrap();
+    let process = worker_processes.get(&id).cloned();
+    {
+    drop(_guard);
+    let reply = |ok, message| { send((crate::json::Json::Object((list_append((list_append(vec![("type".to_string(), crate::json::Json::String("stdin".to_string())), ("id".to_string(), crate::json::Json::String(id))], (match req {
+    Some(req) => { vec![("req".to_string(), req)] },
+    None => { Vec::new() }
+    })) /* RT-TODO append helper */), list_append(vec![("ok".to_string(), crate::json::Json::Bool(ok))], match message {
+    Some(message) => { vec![("message".to_string(), crate::json::Json::String(message))] },
+    None => { Vec::new() }
+    }) /* RT-TODO append helper */) /* RT-TODO append helper */)))) }; /* RT-TODO inner recursive fn -> closure */
+    {
+    (match process {
+    Some(WorkerProcess { wp_stdin: Some(fd), .. }) => { (match (|| -> Result<_, String> { Ok({ {
+    (match crate::json::find("data".to_string(), json) {
+    Some(crate::json::Json::String(encoded)) => { let bytes = (base64_decode(encoded)).clone().unwrap_or_else(|| "".to_string());
+    {
+    if ((bytes.len() as i64) > (64 * 1024)) { panic!("{:?}", (Sys_error("stdin write too large".to_string()))) /* RT-TODO raise */ };
+    let _ = (rt_stub_unix_write!(fd, (bytes.as_bytes().to_vec()), 0, ((bytes.len() as i64))))
+    } },
+    _ => { (match (|| -> Result<_, String> { Ok({ rt_stub_unix_close!(fd) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }) }
+    });
+    reply(true, None)
+    } }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    Unix_Unix_error((error, _, _)) => { reply(false, (Some((rt_stub_unix_error_message!(error))))) },
+    Sys_error(message) => { reply(false, (Some(message))) }
+    }
+    }) },
+    _ => { reply(false, (Some("stdin not open".to_string()))) }
+    });
+    true
+    }
+    }
+    } },
+    _ => { false }
+    }
+}
+
+// Serves fs calls from the home against the local filesystem until
+// the link ends; other messages go to [on_message].
+// A worker with a peer transport (Iroh) answers PeerCalls itself;
+
+// without one the replies below stand. The hook receives the call
+// and may return its peer reply.
+// RT-TODO: module-level value worker_peer_hook needs lazy static in compile phase.
+
+pub static worker_peer_hook: std::sync::Arc<std::sync::Mutex<std::sync::Arc<dyn Fn(crate::json::Json) -> Option<crate::json::Json> + Send + Sync>>> = Box::new((|_| { None }));
+
+// RT-TODO: return type of worker_serve_fs to pin in compile phase.
+
+pub fn worker_serve_fs(worker: Worker, on_message: std::sync::Arc<dyn Fn(String) -> String + Send + Sync> /* ~on_message */) {
+    let file_info = |path| { let stat = std::fs::metadata(&path).unwrap();
+    let kind = match stat.Unix.st_kind {
+    Unix_S_REG => { "file".to_string() },
+    Unix_S_DIR => { "directory".to_string() },
+    Unix_S_LNK => { "symlink".to_string() },
+    _ => { "other".to_string() }
+    };
+    crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String(kind)), ("size".to_string(), crate::json::Json::Number((stat.Unix.st_size.to_string()))), ("mtimeMs".to_string(), crate::json::Json::Number((format!("{:.0}", ((stat.Unix.st_mtime * 1000.0))))))]) }; /* RT-TODO inner recursive fn -> closure */
+    let fs_error = |kind, message| { crate::json::Json::Object(vec![("kind".to_string(), crate::json::Json::String(kind)), ("message".to_string(), crate::json::Json::String(message))]) }; /* RT-TODO inner recursive fn -> closure */
+    let handle_fs = |json| { let req = crate::json::find("req".to_string(), json);
+    let reply = |ok, fields| { crate::json::Json::Object((cons(("type".to_string(), crate::json::Json::String("fs".to_string())), list_append((match req {
+    Some(req) => { vec![("req".to_string(), req)] },
+    None => { Vec::new() }
+    }), cons(("ok".to_string(), crate::json::Json::Bool(ok)), fields) /* RT-TODO cons helper */) /* RT-TODO append helper */) /* RT-TODO cons helper */)) }; /* RT-TODO inner recursive fn -> closure */
+    let path = (string_field(json, "path".to_string())).clone().unwrap_or_else(|| "".to_string());
+    match (|| -> Result<_, String> { Ok({ match string_field(json, "call".to_string()) {
+    Some("stat") => { reply(true, vec![("result".to_string(), file_info(path))]) },
+    Some("list") => { let names = rt_stub_sys_readdir!(path);
+    {
+    names.sort_by(|_a, _b| (|_a: String, _b: String| _a.cmp(&_b) as i64)(_a.clone(), _b.clone()).cmp(&0));
+    let items = names.clone().iter().cloned().map((|name| { let kind = match (|| -> Result<_, String> { Ok({ match (std::fs::symlink_metadata(&(format!("{}/{}", path, name))).unwrap()).Unix.st_kind {
+    Unix_S_REG => { "file".to_string() },
+    Unix_S_DIR => { "directory".to_string() },
+    Unix_S_LNK => { "symlink".to_string() },
+    _ => { "other".to_string() }
+    } }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { "other".to_string() }
+    }
+    };
+    crate::json::Json::Object(vec![("name".to_string(), crate::json::Json::String(name)), ("type".to_string(), crate::json::Json::String(kind))]) })).collect::<Vec<_>>();
+    reply(true, vec![("result".to_string(), crate::json::Json::Array(items))])
+    } },
+    Some("read") => { let info = file_info(path);
+    let size = match crate::json::find("size".to_string(), info) {
+    Some(value) => { (crate::json::as_int(value)).clone().unwrap_or_else(|| 0) },
+    None => { 0 }
+    };
+    let (offset, length) = match crate::json::find("range".to_string(), json) {
+    Some(range) => { ((match crate::json::find("offset".to_string(), range) {
+    Some(v) => { crate::json::as_int(v) },
+    None => { None }
+    }).clone().unwrap_or_else(|| 0), (match crate::json::find("length".to_string(), range) {
+    Some(v) => { crate::json::as_int(v) },
+    None => { None }
+    }).clone().unwrap_or_else(|| size)) },
+    None => { (0, size) }
+    };
+    let ic = open_in_bin(path);
+    {
+    seek_in(ic, offset);
+    let bytes = vec![0u8; length as usize];
+    let read = input(ic, bytes, 0, length);
+    {
+    close_in(ic);
+    reply(true, vec![("result".to_string(), crate::json::Json::Object(vec![("info".to_string(), info), ("bytes".to_string(), crate::json::Json::String((base64_encode((String::from_utf8_lossy(&bytes[0 as usize..(0 + read) as usize]).into_owned())))))]))])
+    }
+    } },
+    Some("write") | Some("append") => { let bytes = match crate::json::find("bytes".to_string(), json) {
+    Some(crate::json::Json::String(encoded)) => { (base64_decode(encoded)).clone().unwrap_or_else(|| "".to_string()) },
+    _ => { "".to_string() }
+    };
+    let oc = open_out_gen((list_append(vec![Open_wronly, Open_creat, Open_binary], (if (string_field(json, "call".to_string()) == Some("append".to_string())) { vec![Open_append] } else { vec![Open_trunc] })) /* RT-TODO append helper */), 0o644, path);
+    {
+    std::io::Write::write_all(&mut oc, bytes.as_bytes()).unwrap();
+    drop(oc);
+    reply(true, vec![("result".to_string(), crate::json::Json::Null)])
+    } },
+    Some("remove") => { (match (|| -> Result<_, String> { Ok({ rt_stub_unix_unlink!(path) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { rt_stub_unix_rmdir!(path) }
+    }
+    });
+    reply(true, vec![("result".to_string(), crate::json::Json::Null)]) },
+    Some("mkdir") => { rt_stub_unix_mkdir!(path, 0o755);
+    reply(true, vec![("result".to_string(), crate::json::Json::Null)]) },
+    Some("move") => { let from = (string_field(json, "from".to_string())).clone().unwrap_or_else(|| "".to_string());
+    let to_ = (string_field(json, "to".to_string())).clone().unwrap_or_else(|| "".to_string());
+    {
+    rt_stub_unix_rename!(from, to_);
+    reply(true, vec![("result".to_string(), crate::json::Json::Null)])
+    } },
+    _ => { reply(false, vec![("error".to_string(), fs_error("failed".to_string(), "unknown fs call".to_string()))]) }
+    } }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    Unix_Unix_error((Unix_ENOENT, _, _)) => { reply(false, vec![("error".to_string(), fs_error("not_found".to_string(), (("not found: ".to_string() + path))))]) },
+    Unix_Unix_error((error, _, _)) => { reply(false, vec![("error".to_string(), fs_error("failed".to_string(), (rt_stub_unix_error_message!(error))))]) },
+    Sys_error(message) => { reply(false, vec![("error".to_string(), fs_error("failed".to_string(), message))]) }
+    }
+    } }; /* RT-TODO inner recursive fn -> closure */
+    match (|| -> Result<_, String> { Ok({ while true { let json = worker_receive(worker);
+    if worker_handle_process(worker, json) { () } else { if (string_field(json, "type".to_string()) == Some("fs".to_string())) { worker_send(worker, (handle_fs(json))) } else { if match string_field(json, "type".to_string()) {
+    Some("peer-accept" | "peer-connect" | "peer-receive" | "peer-send" | "peer-allow" | "peer-forward" | "peer-revoke" | "peer-close") => { true },
+    _ => { false }
+    } { { let req = crate::json::find("req".to_string(), json);
+    let reply = |ok, message| { crate::json::Json::Object((cons(("type".to_string(), crate::json::Json::String("peer".to_string())), list_append((match req {
+    Some(req) => { vec![("req".to_string(), req)] },
+    None => { Vec::new() }
+    }), list_append(vec![("ok".to_string(), crate::json::Json::Bool(ok))], match message {
+    Some(message) => { vec![("message".to_string(), crate::json::Json::String(message))] },
+    None => { Vec::new() }
+    }) /* RT-TODO append helper */) /* RT-TODO append helper */) /* RT-TODO cons helper */)) }; /* RT-TODO inner recursive fn -> closure */
+    match (*worker_peer_hook(json)) {
+    Some(peer_reply) => { worker_send(worker, peer_reply) },
+    None => { (match string_field(json, "type".to_string()) {
+    Some("peer-revoke") => { worker_send(worker, (reply(true, None))) },
+    Some("peer-close") => { worker_send(worker, (reply(true, None)));
+    (match string_field(json, "link".to_string()) {
+    Some(link) => { worker_send(worker, (crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("peer-closed".to_string())), ("link".to_string(), crate::json::Json::String(link))]))) },
+    None => { () }
+    }) },
+    _ => { worker_send(worker, (reply(false, (Some("no Iroh build for this platform".to_string()))))) }
+    }) }
+    } } } else { on_message(json) } } }; } }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    Closed | Refused => { () }
+    }
+    }
+}
+
+// This worker has no Iroh binding, so peer links cannot come
+// up (iroh.ts); revoking a grant and closing a link still
+// answer, and a close is reported back (wire.ts).
+// Worker protocol 4: hello in wire-v3 framing, first frame back must
+// be mux SETTINGS, then a worker-role mux session (link.ts
+// connectMux).
+// RT-TODO: return type of worker_connect_mux to pin in compile phase.
+
+pub fn worker_connect_mux(carrier: Carrier, home: Home /* ~home */, identity: Identity /* ~identity */, secret: Option<String> /* ?secret */, hello: String /* ~hello */, _unit: ()) {
+    let (machine, ciphers) = dial_handshake(carrier, home, identity, secret, ());
+    {
+    write_frames(carrier, ciphers, (crate::json::to_string(hello)));
+    let first = match carrier.receive(()) {
+    None => { panic!("{:?}", Refused) /* RT-TODO raise */ },
+    Some(ciphertext) => { (match cipher_decrypt(ciphers, ciphertext) {
+    Ok(plaintext) => { plaintext },
+    Err(_) => { panic!("{:?}", Refused) /* RT-TODO raise */ }
+    }) }
+    };
+    {
+    if (!(mux::is_mux_frame(first))) { panic!("{:?}", Refused) /* RT-TODO raise */ };
+    let settings = match mux::decode_frame(first) {
+    Ok(mux::Settings(settings)) => { settings },
+    _ => { panic!("{:?}", Refused) /* RT-TODO raise */ }
+    };
+    let mut worker = make_worker(machine, carrier, ciphers);
+    let mux = mux::open_session(carrier, ciphers, mux::Worker, ResumableState { cs: settings.Mux.control_credit, cr: mux::default_budgets::control, cc: 0, cw: mux::default_budgets::control, nc: 2, lr: 0, mb: settings.Mux.max_bulk_payload.clone().unwrap_or_else(|| mux::max_payload), ps: true }, (|bytes| { {
+    let _guard = worker.control_mutex.lock().unwrap();
+    worker.control_inbox.push_back(bytes);
+    worker.control_condition.notify_one();
+    drop(_guard)
+    } }), worker_bulk_open, ());
+    {
+    worker.worker_mux = Some(mux);
+    worker
+    }
+    }
+    }
+}

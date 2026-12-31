@@ -1,0 +1,851 @@
+// Ported from sqrequest/sqrequest.ml (ococ 0.1.249).
+// Part p04 (split at top-level declaration boundaries; every .rt < 1000 lines).
+// Copy phase: no compile/run/proof. Curried application, record
+// construction/update and stdlib calls (String::length, List::map,
+// Unix::read, ...) keep OCaml shapes for the compile/fix loop;
+// RT-TODO markers below and inline name the remaining idioms.
+// RT-TODO: Gc runtime control (stub) (x6)
+// RT-TODO: Printf format specifiers converted to {} (x19)
+// RT-TODO: as-pattern (x2)
+// RT-TODO: closures (fun) (x149)
+// RT-TODO: downto loop (x1)
+// RT-TODO: exception raise -> panic!/Err (x53)
+// RT-TODO: exception type Cancelled (x1)
+// RT-TODO: incr (x22)
+// RT-TODO: labelled/optional arguments (x55)
+// RT-TODO: let-and / mutual recursion (x2)
+// RT-TODO: list cons :: (x12)
+// RT-TODO: local let rec (x30)
+// RT-TODO: module-level mutable state (x6)
+// RT-TODO: pipe |> (x18)
+// RT-TODO: ref deref ! (x117)
+// RT-TODO: string/list concat ^ @ -> + (x61)
+// RT-TODO: try/catch exception handling (x26)
+
+use super::*;
+
+// Credential-bearing header names, stripped when a redirect
+//   crosses origin. The fetch standard only mandates deleting
+//   Authorization, but sqrequest is the provider transport:
+//   providers authenticate with api-key style headers (Anthropic
+//   x-api-key, Azure api-key, Google x-goog-api-key, ElevenLabs
+//   xi-api-key, Portkey x-portkey-api-key, Cloudflare
+//   cf-aig-authorization, Bifrost x-bf-vk, OpenRouter
+//   X-Provider-API-Keys, ...) and forwarding any of them to a
+//   redirect target on another origin leaks the key. Matching is
+//   by exact name plus narrow suffix/pattern rules below, so
+//   ordinary headers (content-type, x-request-id, accept, ...)
+//   are never dropped. A user-configured custom header with an
+//   unrecognised name cannot be classified here and still
+//   follows plain fetch semantics.
+pub fn header_name_is_credential<Arg0>(name: Arg0) {
+    let n = String::lowercase_ascii name ;
+      let len = String::length n ;
+      let ends_with = |suffix|
+        let ls = String::length suffix ;
+        len >= ls && String::sub n (len - ls) ls == suffix
+      ;
+      let starts_with = |prefix|
+        let lp = String::length prefix ;
+        len >= lp && String::sub n 0 lp == prefix
+      ;
+      let contains = |sub|
+        let ls = String::length sub ;
+        /*RT-TODO: local recursive fn*/ let go = |i|
+          i + ls <= len && (String::sub n i ls == sub || go (i + 1))
+        ;
+        ls == 0 || go 0
+      ;
+      List::mem n
+        [ "authorization", "proxy-authorization", "cookie",
+          "cookie2", "api-key", "apikey", "api_key", "x-api-key",
+          "x-goog-api-key", "ocp-apim-subscription-key",
+          "x-amz-security-token", "auth-token", "x-bf-vk" ]
+      // *-api-key / *-api-keys / *-apikey: x-api-key,
+    //     x-goog-api-key, xi-api-key, x-portkey-api-key,
+    //     X-Provider-API-Keys, any x-<provider>-api-key
+      || ends_with "-api-key" || ends_with "-api-keys"
+      || ends_with "-apikey"
+      // cf-aig-authorization and friends
+      || ends_with "authorization"
+      // token headers: x-auth-token, x-api-token,
+    //     x-access-token, x-amz-security-token, x-session-token
+      || ends_with "-auth-token" || ends_with "-api-token"
+      || ends_with "-access-token" || ends_with "-security-token"
+      || ends_with "-session-token"
+      // Azure APIM subscription keys
+      || contains "subscription-key"
+      // x-azure-*key spellings
+      || (starts_with "x-azure-" && ends_with "key")
+}
+
+pub fn drop_credential_headers<Arg0>(headers: Arg0) {
+    List::filter
+        (|k, _| ! (header_name_is_credential k))
+        headers
+}
+
+pub fn perform<Arg0, Arg1, Arg2, Arg3, Arg4, Arg5>(meth: Arg0, url_s: Arg1, headers: Arg2, body: Arg3, redirects: Arg4, cb: Arg5) {
+    check_cancelled cb;
+      let meth = normalize_method meth ;
+      // fetch rejects a body on GET/HEAD outright (TypeError in
+    //     Bun); silently dropping it would send a different request
+    //     than the caller asked for. An empty body is the protocol's
+    //     spelling of no body and stays allowed.
+      if (meth == "GET" || meth == "HEAD") && body != "" {
+        panic! "Request with GET/HEAD method cannot have body";
+      let url =
+        match parse_url url_s {
+         Ok u => u
+        , Err e => panic! e
+      ;
+      // URL credentials become Basic Authorization unless the
+    //     caller set the header (Bun fetch).
+      let headers =
+        match basic_auth_of_userinfo url.userinfo {
+         Some auth
+          if !
+                 (List::exists
+                    (|k, _|
+                      String::lowercase_ascii k == "authorization")
+                    headers) =>
+            headers + vec![ ("Authorization", auth) ]
+        , _ => headers
+      ;
+      let ch, target, proxy_headers == connect_target url ;
+      let headers =
+        // a caller Proxy-Authorization wins over the proxy URL's
+        if
+          List::exists
+            (|k, _|
+              String::lowercase_ascii k == "proxy-authorization")
+            headers
+        { headers
+        } else { headers + proxy_headers
+      ;
+      cb.register_close (|_|
+          ch.shutdown ();
+          ch.close ());
+      let close = |_| ch.close () ;
+      /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
+        ch.write_all (build_request meth url target headers body);
+        let r = make_reader ch ;
+        /*RT-TODO: local recursive fn*/ let read_final_head = |_|
+          let head = read_head r ;
+          if head == "" {
+            panic! "sqrequest: empty response from server";
+          let status, text, resp_headers == parse_head head ;
+          if status >= 100 && status < 200 && status != 101 {
+            read_final_head ()
+          } else { (status, text, resp_headers)
+        ;
+        let status, text, resp_headers == read_final_head () ;
+        // Head is in: body streaming gets the original 900s chunk
+    //       budget instead of the 60s connect/head phase timeout.
+        ch.set_read_timeout 900.0;
+        let src = body_source r meth status headers:resp_headers ;
+        if
+          List::mem status [ 301, 302, 303, 307, 308 ]
+          && redirects > 0
+          && List::mem_assoc "location" resp_headers
+        { {
+          let loc = List::assoc "location" resp_headers ;
+          drain_source cb src;
+          close ();
+          let next_url_s = resolve_location url loc ;
+          let meth', body' ==
+            if List::mem status [ 307, 308 ] || meth == "HEAD" {
+              (meth, body)
+            } else { ("GET", "")
+          ;
+          // Fetch redirect rules: Authorization is deleted when
+    //         the hop crosses origin (scheme/host/port), so a token
+    //         never leaks to the redirect target; sqrequest extends
+    //         that to every credential header providers use
+    //         (header_name_is_credential: Cookie, x-api-key,
+    //         api-key, x-goog-api-key, ...). Same-origin hops keep
+    //         all headers, and 307/308 keep method and body even
+    //         cross-origin, per fetch semantics. When the body is
+    //         dropped for GET the content headers go with it.
+    //         Proxy-Authorization belongs to the proxy leg only and
+    //         is re-derived per hop, never forwarded. An
+    //         unparseable target fails closed (credentials dropped;
+    //         the hop then errors in perform before connecting).
+          let headers =
+            drop_headers [ "proxy-authorization" ] headers
+          ;
+          let headers =
+            match parse_url next_url_s {
+             Ok next if same_origin url next => headers
+            , _ => drop_credential_headers headers
+          ;
+          let headers =
+            if meth' == "GET" && meth != "GET" {
+              drop_headers
+                [ "content-encoding", "content-language",
+                  "content-location", "content-type" ]
+                headers
+            } else { headers
+          ;
+          perform meth:meth' url_s:next_url_s headers body:body'
+            redirects:(redirects - 1) cb
+        }
+        } else { {
+          check_cancelled cb;
+          cb.on_head status text resp_headers;
+          stream_source cb (decoded_source resp_headers src);
+          close ()
+        }
+      { e =>
+        close ();
+        panic! e
+    }
+    }
+    }
+    }
+    }
+    }
+    })() /*RT-TODO: catch arms*/ { }
+    }
+    }
+    }
+    }
+}
+
+// ---------- stdout ----------
+pub fn write_fd_all<Arg0, Arg1>(fd: Arg0, s: Arg1) {
+    let b = Bytes::unsafe_of_string s ;
+      /*RT-TODO: local recursive fn*/ let go = |off|
+        if off < Bytes::length b {
+          go (off + Unix::write fd b off (Bytes::length b - off))
+      ;
+      go 0
+    }
+}
+
+pub fn write_stdout<Arg0>(s: Arg0) {
+    write_fd_all Unix::stdout s
+}
+
+// ---------- one-shot (--curl-compat) ----------
+// RT-TODO: module-level mutable state; becomes a static (Mutex/OnceLock) in fix phase.
+pub fn read_all_stdin() {
+    let buf = Buffer::create 65536 ;
+      let chunk = Bytes::create 65536 ;
+      /*RT-TODO: local recursive fn*/ let go = |_|
+        let n = Unix::read Unix::stdin chunk 0 (Bytes::length chunk) ;
+        if n > 0 { {
+          Buffer::add_subbytes buf chunk 0 n;
+          go ()
+        }
+      ;
+      go ();
+      Buffer::contents buf
+    }
+}
+
+pub fn error_message_of<Arg0>(__arg: Arg0) {
+    match __arg {
+       Unix::Unix_error ((Unix::EAGAIN , Unix::EWOULDBLOCK), _, _) =>
+          "ETIMEDOUT: sqrequest: timed out waiting for peer"
+      , Unix::Unix_error (Unix::ETIMEDOUT, _, _) =>
+          "ETIMEDOUT: sqrequest: connection timed out"
+      , Unix::Unix_error (err, _, _) => Unix::error_message err
+      , Failure msg => msg
+      , e => Printexc::to_string e
+    }
+}
+
+pub fn error_code_of<Arg0>(__arg: Arg0) {
+    match __arg {
+       Failure msg
+        if String::length msg >= 16
+             && String::sub msg 0 16 == "ERR_PROXY_TUNNEL" =>
+          Some "ERR_PROXY_TUNNEL"
+      , Unix::Unix_error (err, _, _) => (
+          match err {
+           Unix::ECONNREFUSED => Some "ECONNREFUSED"
+          , Unix::ECONNRESET => Some "ECONNRESET"
+          , Unix::ETIMEDOUT => Some "ETIMEDOUT"
+          , Unix::EHOSTUNREACH => Some "EHOSTUNREACH"
+          , Unix::ENETUNREACH => Some "ENETUNREACH"
+          , Unix::ENETDOWN => Some "ENETDOWN"
+          , Unix::EPIPE => Some "EPIPE"
+          , _ => None)
+      , Failure msg =>
+          let codes =
+            vec![
+              "ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET",
+              "ETIMEDOUT", "EHOSTUNREACH", "ENETUNREACH", "ENETDOWN",
+              "ERR_TLS_CERT_VERIFICATION_FAILED", "HOSTNAME_MISMATCH",
+            ]
+          ;
+          List::find_opt
+            (|code|
+              String::length msg >= String::length code
+              && String::sub msg 0 (String::length code) == code)
+            codes
+      , _ => None
+    }
+    }
+}
+
+// RT-TODO: module-level mutable state; becomes a static (Mutex/OnceLock) in fix phase.
+pub fn run_one_shot() {
+    let input = read_all_stdin () ;
+      let meta, body ==
+        match String::index_opt input b'\n' {
+         Some i =>
+            ( String::sub input 0 i,
+              String::sub input (i + 1) (String::length input - i - 1) )
+        , None => panic! "sqrequest: missing meta line"
+      ;
+      let meta = parse_json meta ;
+      let url_s =
+        match json_string_field meta "url" {
+         Some u => u
+        , None => panic! "sqrequest: meta missing url"
+      ;
+      let meth =
+        json_string_field meta "method" /*RT-TODO: pipe*/ Option::value default:"GET"
+      ;
+      let headers = json_headers meta ;
+      let redirects =
+        json_int_field meta "redirects" /*RT-TODO: pipe*/ Option::value default:20
+      ;
+      let cb =
+        {
+          on_head :
+            (|status, text, resp_headers|
+              let head = Buffer::create 1024 ;
+              Buffer::add_string head
+                (format! "HTTP/1.1 {} {}\r\n" status text);
+              List::iter
+                (|k, v|
+                  Buffer::add_string head k;
+                  Buffer::add_string head ": ";
+                  Buffer::add_string head v;
+                  Buffer::add_string head "\r\n")
+                resp_headers;
+              Buffer::add_string head "\r\n";
+              write_stdout (Buffer::contents head)),
+          on_chunk : write_stdout,
+          is_cancelled : (|_| false),
+          register_close : (|_| ()),
+        }
+      ;
+      perform meth url_s headers body redirects cb
+    }
+    }
+}
+
+// ---------- resident host mode ----------
+pub struct HostEntry {
+    pub cancelled: Bool ref,
+    pub close_fn: (unit -> unit) option ref,
+}
+
+// RT-STUB: sq_malloc_tune (OCaml external sq_malloc_tune : unit -> unit = "sq_malloc_tune")
+pub fn sq_malloc_tune() { panic!("RT-STUB: sq_malloc_tune") }
+
+// RT-STUB: sq_malloc_trim (OCaml external sq_malloc_trim : unit -> unit = "sq_malloc_trim")
+pub fn sq_malloc_trim() { panic!("RT-STUB: sq_malloc_trim") }
+
+// RT-STUB: sq_trim_file_text (OCaml external sq_trim_file_text : unit -> int = "sq_trim_file_text")
+pub fn sq_trim_file_text() { panic!("RT-STUB: sq_trim_file_text") }
+
+// RT-TODO: module-level mutable state; becomes a static (Mutex/OnceLock) in fix phase.
+pub fn tight_mem() {
+    std::cell::RefCell::new false
+}
+
+// --mem tier (OPENCODE_MEM, inherited from occ): smaller minor heap
+//   and a tighter major GC under a small session budget
+pub fn tune_gc() {
+    let mb =
+        match Sys::getenv_opt "OPENCODE_MEM" {
+         Some s => (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( int_of_string (String::trim s) { _ => 0)
+        , None => (
+            match Sys::getenv_opt "OPENCODE_LOW_MEM" {
+             Some ("1" , "true" , "yes" , "on") => 128
+            , Some "2" => 64
+            , _ => 0)
+      ;
+      if mb > 0 && mb < 1024 { {
+        tight_mem = true;
+        sq_malloc_tune ();
+        gc_set
+          {
+            (gc_get ()) {
+            gc_space_overhead : 40,
+            minor_heap_size : (if mb < 96 { 32 * 1024 } else { 64 * 1024),
+          }
+      }
+    }
+    }
+    }
+    })() /*RT-TODO: catch arms*/ { }
+    }
+}
+
+// RT-TODO: module-level mutable state; becomes a static (Mutex/OnceLock) in fix phase.
+pub fn run_host() {
+    tune_gc ();
+      let stdout_mutex = Mutex::create () ;
+      let registry : (int, host_entry) Hashtbl::t == Hashtbl::create 16 ;
+      let registry_mutex = Mutex::create () ;
+      let send_frame = |line, payload|
+        Mutex::lock stdout_mutex;
+        (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
+           write_stdout line;
+           (match payload {
+             Some p => write_stdout p
+            , None => ())
+         { e =>
+           Mutex::unlock stdout_mutex;
+           panic! e);
+        Mutex::unlock stdout_mutex
+      ;
+      let stdin_channel =
+        {
+          read : (|buf, off, len| Unix::read Unix::stdin buf off len),
+          write_all : (|_| ()),
+          close : (|_| ()),
+          shutdown : (|_| ()),
+          set_read_timeout : (|_| ()),
+        }
+      ;
+      let stdin_reader = make_reader stdin_channel ;
+      let read_exact_string = |n|
+        let buf = Buffer::create n ;
+        let chunk = Bytes::create (min 65536 (max 1 n)) ;
+        let remaining = std::cell::RefCell::new n ;
+        while *remaining > 0 {
+          let got =
+            reader_read stdin_reader chunk 0
+              (min *remaining (Bytes::length chunk))
+          ;
+          if got == 0 { panic! "sqrequest: truncated request frame";
+          Buffer::add_subbytes buf chunk 0 got;
+          remaining = *remaining - got
+        };
+        Buffer::contents buf
+      ;
+      let worker = |id, entry, meta, body|
+        let finish = |_|
+          Mutex::lock registry_mutex;
+          (match Hashtbl::find_opt registry id {
+            Some e if e == entry => Hashtbl::remove registry id
+           , _ => ());
+          let idle = Hashtbl::length registry == 0 ;
+          Mutex::unlock registry_mutex;
+          // resident host: a request body (the whole conversation,
+    //         MBs on a long session) and its copies would otherwise
+    //         keep the heap at its high-water mark for the life of the
+    //         process; with nothing in flight, give it back (a few ms,
+    //         off the TUI's process)
+          if idle && (gc_quick_stat ()).gc_heap_words > 512 * 1024 {
+            gc_compact ();
+          if idle && *tight_mem { {
+            sq_malloc_trim ();
+            drop (sq_trim_file_text ())
+          }
+        ;
+        (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
+           let url_s =
+             match json_string_field meta "url" {
+              Some u => u
+             , None => panic! "sqrequest: meta missing url"
+           ;
+           let meth =
+             json_string_field meta "method"
+             /*RT-TODO: pipe*/ Option::value default:"GET"
+           ;
+           let headers = json_headers meta ;
+           let redirects =
+             json_int_field meta "redirects" /*RT-TODO: pipe*/ Option::value default:20
+           ;
+           let cb =
+             {
+               on_head :
+                 (|status, text, resp_headers|
+                   let headers_json =
+                     resp_headers
+                     /*RT-TODO: pipe*/ List::map (|k, v|
+                            format! "[\"{}\",\"{}\"]"
+                              (json_escape k) (json_escape v))
+                     /*RT-TODO: pipe*/ String::concat ","
+                   ;
+                   send_frame
+                     (format!
+                        "{\"id\":{},\"type\":\"head\",\"status\":{},\
+                     \"statusText\":\"{}\",\"headers\":[{}]}\n"
+                        id status (json_escape text) headers_json)
+                     None),
+               on_chunk :
+                 (|chunk|
+                   send_frame
+                     (format!
+                        "{\"id\":{},\"type\":\"chunk\",\"len\":{}}\n" id
+                        (String::length chunk))
+                     (Some chunk)),
+               is_cancelled : (|_| !(entry.cancelled)),
+               register_close :
+                 (|close|
+                   entry.close_fn = Some close;
+                   if !(entry.cancelled) { close ()),
+             }
+           ;
+           perform meth url_s headers body redirects cb;
+           if ! !(entry.cancelled) {
+             send_frame
+               (format! "{\"id\":{},\"type\":\"end\"}\n" id)
+               None
+         {
+          Cancelled => ()
+         , e =>
+             if ! !(entry.cancelled) { {
+               let code =
+                 match error_code_of e {
+                  Some c =>
+                     format! ",\"code\":\"{}\"" (json_escape c)
+                 , None => ""
+               ;
+               /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
+                 send_frame
+                   (format!
+                      "{\"id\":{},\"type\":\"error\",\"message\":\"{}\"{}}\n"
+                      id
+                      (json_escape (error_message_of e))
+                      code)
+                   None
+               { _ => ()
+             });
+        finish ()
+      ;
+      /*RT-TODO: local recursive fn*/ let loop = |_|
+        let line = read_line stdin_reader ;
+        if line == "" && stdin_reader.eof && stdin_reader.len == 0 { ()
+        } else { {
+          let meta = parse_json line ;
+          let id = json_int_field meta "id" /*RT-TODO: pipe*/ Option::value default:0 ;
+          if json_bool_field meta "cancel" { {
+            Mutex::lock registry_mutex;
+            let entry = Hashtbl::find_opt registry id ;
+            Mutex::unlock registry_mutex;
+            (match entry {
+              Some entry =>
+                 entry.cancelled = true;
+                 (match !(entry.close_fn) {
+                   Some close => (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( close () { _ => ())
+                  , None => ())
+             , None => ());
+            loop ()
+          }
+          } else { {
+            let body_len =
+              json_int_field meta "body_len" /*RT-TODO: pipe*/ Option::value default:0
+            ;
+            let body = read_exact_string body_len ;
+            let entry =
+              { cancelled : std::cell::RefCell::new false, close_fn : std::cell::RefCell::new None }
+            ;
+            Mutex::lock registry_mutex;
+            Hashtbl::replace registry id entry;
+            Mutex::unlock registry_mutex;
+            drop (Thread::create (|_| worker id entry meta body) ());
+            loop ()
+          }
+        }
+      ;
+      loop ()
+
+    // ---------- WebSocket client mode (--ws) ----------
+    })() /*RT-TODO: catch arms*/ { }
+    }
+    }
+    }
+    }
+    })() /*RT-TODO: catch arms*/ { }
+    }
+    }
+    }
+    }
+    }
+    })() /*RT-TODO: catch arms*/ { }
+    }
+    }
+    }
+    }
+    }
+    })() /*RT-TODO: catch arms*/ { }
+}
+
+// NDJSON contract identical to the legacy Bun WS host in
+//   responses_ws.ml, so the pool/continuation logic is unchanged:
+//     stdin:  {"init":true,"url":"wss://..","headers":{..}}
+//             {"message":"<frame text>"} | {"close":true}
+//     stdout: {"ready":true} | {"frame":".."} | {"error":".."}
+//             | {"closed":<code>}
+//   RFC 6455 client: masked frames, fragmentation reassembly,
+//   ping->pong, close handshake. wss goes through Sq_tls (Bun
+//   ClientHello shape), ws is plain.
+pub fn ws_base64<Arg0>(s: Arg0) {
+    let alphabet =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+      ;
+      let buf = Buffer::create ((String::length s + 2) / 3 * 4) ;
+      /*RT-TODO: local recursive fn*/ let go = |i|
+        if i < String::length s { {
+          let a = Char::code s.as_bytes()[i] ;
+          let b = if i + 1 < String::length s { Char::code s.as_bytes()[i + 1] } else { 0 ;
+          let c = if i + 2 < String::length s { Char::code s.as_bytes()[i + 2] } else { 0 ;
+          Buffer::add_char buf alphabet.as_bytes()[a >> 2];
+          Buffer::add_char buf alphabet.as_bytes()[((a & 3) << 4) | (b >> 4)];
+          Buffer::add_char buf
+            (if i + 1 < String::length s {
+               alphabet.as_bytes()[((b & 15) << 2) | (c >> 6)]
+             } else { b'=');
+          Buffer::add_char buf
+            (if i + 2 < String::length s { alphabet.as_bytes()[c & 63] } else { b'=');
+          go (i + 3)
+        }
+      ;
+      go 0;
+      Buffer::contents buf
+    }
+    }
+    }
+    }
+    }
+}
+
+pub fn sq_random_bytes() {
+    crate::sq_platform::random::bytes
+}
+
+pub fn ws_random_bytes<Arg0>(n: Arg0) {
+    Bytes::to_string (sq_random_bytes n)
+}
+
+pub fn ws_send_frame<Arg0, Arg1, Arg2>(ch: Arg0, opcode: Arg1, payload: Arg2) {
+    let mask = ws_random_bytes 4 ;
+      let len = String::length payload ;
+      let buf = Buffer::create (len + 14) ;
+      Buffer::add_char buf (Char::chr (0x80 | opcode));
+      if len < 126 { Buffer::add_char buf (Char::chr (0x80 | len))
+      } else if len <= 0xffff { {
+        Buffer::add_char buf (Char::chr (0x80 | 126));
+        Buffer::add_char buf (Char::chr (len >> 8));
+        Buffer::add_char buf (Char::chr (len & 0xff))
+      }
+      } else { {
+        Buffer::add_char buf (Char::chr (0x80 | 127));
+        for i == 7 /*RT-TODO: downto range reversed*/ ..= 0 {
+          Buffer::add_char buf (Char::chr ((len >> (8 * i)) & 0xff))
+        }
+      };
+      Buffer::add_string buf mask;
+      Buffer::add_string buf
+        (String::init len (|i|
+             Char::chr (Char::code payload.as_bytes()[i] ^ Char::code mask.as_bytes()[i % 4])));
+      ch.write_all (Buffer::contents buf)
+    }
+}
+
+pub fn ws_read_exact<Arg0, Arg1>(reader: Arg0, n: Arg1) {
+    let buf = Bytes::create n ;
+      /*RT-TODO: local recursive fn*/ let go = |off|
+        if off < n { {
+          let got = reader_read reader buf off (n - off) ;
+          if got == 0 { panic! "sqrequest ws: connection closed";
+          go (off + got)
+        }
+      ;
+      go 0;
+      Bytes::to_string buf
+    }
+    }
+}
+
+// RT-TODO: module-level mutable state; becomes a static (Mutex/OnceLock) in fix phase.
+pub fn run_ws() {
+    let stdout_mutex = Mutex::create () ;
+      let emit = |line|
+        Mutex::lock stdout_mutex;
+        (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( write_stdout (line + "\n") { _ => ());
+        Mutex::unlock stdout_mutex
+      ;
+      let stdin_channel =
+        {
+          read : (|buf, off, len| Unix::read Unix::stdin buf off len),
+          write_all : (|_| ()),
+          close : (|_| ()),
+          shutdown : (|_| ()),
+          set_read_timeout : (|_| ()),
+        }
+      ;
+      let stdin_reader = make_reader stdin_channel ;
+      let init_line = read_line stdin_reader ;
+      let init = parse_json init_line ;
+      let url_s =
+        match json_string_field init "url" {
+         Some u => u
+        , None => panic! "sqrequest ws: init missing url"
+      ;
+      let headers = json_headers init ;
+      let url =
+        match parse_url url_s {
+         Ok url => url
+        , Err e => panic! e
+      ;
+      let ch =
+        match connect url { Ok ch => ch , Err e => panic! e
+      ;
+      let key = ws_base64 (ws_random_bytes 16) ;
+      let request =
+        let buf = Buffer::create 1024 ;
+        Buffer::add_string buf ("GET " + url.path + " HTTP/1.1\r\n");
+        Buffer::add_string buf ("Host: " + url.host_header + "\r\n");
+        Buffer::add_string buf
+          "Upgrade: websocket\r\nConnection: Upgrade\r\n";
+        Buffer::add_string buf ("Sec-WebSocket-Key: " + key + "\r\n");
+        Buffer::add_string buf "Sec-WebSocket-Version: 13\r\n";
+        List::iter
+          (|k, v|
+            let lower = String::lowercase_ascii k ;
+            if
+              !
+                (List::mem lower
+                   [ "host", "upgrade", "connection", "sec-websocket-key",
+                     "sec-websocket-version", "content-length" ])
+            { Buffer::add_string buf (k + ": " + v + "\r\n"))
+          headers;
+        Buffer::add_string buf "\r\n";
+        Buffer::contents buf
+      ;
+      ch.write_all request;
+      let reader = make_reader ch ;
+      let head = read_head reader ;
+      let status, _text, _resp_headers == parse_head head ;
+      if status != 101 {
+        panic!
+          (format! "sqrequest ws: handshake status {}" status);
+      ch.set_read_timeout 900.0;
+      emit "{\"ready\":true}";
+      let send_mutex = Mutex::create () ;
+      let send_frame = |opcode, payload|
+        Mutex::lock send_mutex;
+        (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( ws_send_frame ch opcode payload { _ => ());
+        Mutex::unlock send_mutex
+      ;
+      // stdin -> socket
+      let _stdin_thread =
+        Thread::create
+          (|_|
+            /*RT-TODO: local recursive fn*/ let loop = |_|
+              let line = read_line stdin_reader ;
+              if line == "" && stdin_reader.eof && stdin_reader.len == 0 { {
+                send_frame 8 "\x03\xe8";
+                ch.close ()
+              }
+              } else { {
+                let msg = parse_json line ;
+                if json_bool_field msg "close" { {
+                  send_frame 8 "\x03\xe8";
+                  ch.close ();
+                  std::process::exit 0
+                };
+                (match json_string_field msg "message" {
+                  Some text => send_frame 1 text
+                 , None => ());
+                loop ()
+              }
+            ;
+            /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( loop () { _ => ())
+          ()
+      ;
+      // socket -> stdout, reassembling fragmented messages
+      let fragment = Buffer::create 4096 ;
+      /*RT-TODO: local recursive fn*/ let loop = |_|
+        let header = ws_read_exact reader 2 ;
+        let b0 = Char::code header.as_bytes()[0] ; let b1 = Char::code header.as_bytes()[1] ;
+        let fin = b0 & 0x80 != 0 ;
+        let opcode = b0 & 0x0f ;
+        let masked = b1 & 0x80 != 0 ;
+        let short_len = b1 & 0x7f ;
+        let payload_len =
+          if short_len < 126 { short_len
+          } else if short_len == 126 { {
+            let ext = ws_read_exact reader 2 ;
+            (Char::code ext.as_bytes()[0] << 8) | Char::code ext.as_bytes()[1]
+          }
+          } else { {
+            let ext = ws_read_exact reader 8 ;
+            let value = std::cell::RefCell::new 0 ;
+            String::iter
+              (|c| value = (*value << 8) | Char::code c)
+              ext;
+            *value
+          }
+        ;
+        if payload_len < 0 || payload_len > 64 * 1024 * 1024 {
+          panic! "sqrequest ws: frame too large";
+        let mask = if masked { ws_read_exact reader 4 } else { "" ;
+        let payload = ws_read_exact reader payload_len ;
+        let payload =
+          if masked {
+            String::init payload_len (|i|
+                Char::chr
+                  (Char::code payload.as_bytes()[i] ^ Char::code mask.as_bytes()[i % 4]))
+          } else { payload
+        ;
+        (match opcode {
+          8 =>
+             let code =
+               if payload_len >= 2 {
+                 (Char::code payload.as_bytes()[0] << 8) | Char::code payload.as_bytes()[1]
+               } else { 1006
+             ;
+             emit (format! "{\"closed\":{}}" code);
+             ch.close ();
+             std::process::exit 0
+         , 9 => send_frame 10 payload
+         , 10 => ()
+         , 0 , 1 , 2 =>
+             Buffer::add_string fragment payload;
+             if fin { {
+               let text = Buffer::contents fragment ;
+               Buffer::clear fragment;
+               emit
+                 (format! "{\"frame\":\"{}\"}" (json_escape text))
+             }
+         , _ => ());
+        loop ()
+      ;
+      (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( loop ()
+       { e =>
+         emit
+           (format! "{\"error\":\"{}\"}"
+              (json_escape (error_message_of e)));
+         emit "{\"closed\":1006}")
+    })() /*RT-TODO: catch arms*/ { }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    })() /*RT-TODO: catch arms*/ { }
+    }
+    }
+    }
+    })() /*RT-TODO: catch arms*/ { }
+    }
+    }
+    }
+    }
+    }
+    })() /*RT-TODO: catch arms*/ { }
+}

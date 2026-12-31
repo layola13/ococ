@@ -1,0 +1,633 @@
+// Ported from lib/prompt_attach.ml (ococ 0.1.249).
+// Frecency load/record, history load/append, kept-attachment
+// send path, restore side effects, submit payloads.
+
+use std::cmp::Ordering;
+use std::io::Write;
+
+use crate::json::Json;
+use crate::message::Value;
+use crate::tui_input::{self, FileChip, HistoryEntry, Mention, MentionKind};
+
+use super::p01::*;
+use super::p02::decode_file_url;
+use super::p03::{history_path, prompt_media_directory, touch};
+use super::p05::{dirname, mention_uri, persistable_entry, prune_prompt_media};
+use super::p06::{entry_to_json, parse_history};
+use super::p07::{
+    frecency_key_of_json, frecency_path, js_number_of_json, FrecencyEntry,
+    MAX_FRECENCY_ENTRIES,
+};
+
+fn sort_by_last_open_desc(entries: &mut Vec<FrecencyEntry>) {
+    // (a, b) => b.lastOpen - a.lastOpen; a NaN comparator
+    // result counts as 0, keeping the prior order (stable sort)
+    entries.sort_by(|a, b| {
+        let diff = b.last_open - a.last_open;
+        if diff.is_nan() || diff == 0.0 {
+            Ordering::Equal
+        } else if diff > 0.0 {
+            Ordering::Greater
+        } else {
+            Ordering::Less
+        }
+    });
+}
+
+pub fn parse_frecency(text_: &str) -> Vec<FrecencyEntry> {
+    let lines: Vec<String> = split_on_char(text_, b'\n')
+        .into_iter()
+        .filter(|line| !line.is_empty())
+        .collect();
+    let parsed: Vec<Json> = lines
+        .iter()
+        .filter_map(|line| Json::parse(line).ok())
+        .collect();
+    // a null line throws in the reduce (entry.path), so the whole
+    // load fails: the store stays empty and the file is not
+    // rewritten, however many valid lines surround it
+    if parsed.contains(&Json::Null) {
+        return Vec::new();
+    }
+    let mut latest: Vec<FrecencyEntry> = Vec::new();
+    for json in &parsed {
+        let key = frecency_key_of_json(json);
+        // result["__proto__"] = entry sets the prototype,
+        // never an own property: Object.values omits it
+        if key == "__proto__" {
+            continue;
+        }
+        let entry = FrecencyEntry {
+            frecency_path: key,
+            frequency: js_number_of_json(json.find("frequency")),
+            last_open: js_number_of_json(json.find("lastOpen")),
+            frecency_raw: Some(json.clone()),
+        };
+        // latest per path wins; first-seen order is kept,
+        // except integer-like keys, which Object.values
+        // orders first, ascending
+        match latest
+            .iter_mut()
+            .find(|e| e.frecency_path == entry.frecency_path)
+        {
+            Some(existing) => *existing = entry,
+            None => latest.push(entry),
+        }
+    }
+    let array_index = |key: &str| -> Option<i64> {
+        match key.parse::<i64>() {
+            Ok(value)
+                if value >= 0
+                    && value < 4294967295
+                    && value.to_string() == key =>
+            {
+                Some(value)
+            }
+            _ => None,
+        }
+    };
+    let (mut indexed, rest): (Vec<FrecencyEntry>, Vec<FrecencyEntry>) = latest
+        .into_iter()
+        .partition(|entry| array_index(&entry.frecency_path).is_some());
+    indexed.sort_by(|a, b| {
+        array_index(&a.frecency_path).cmp(&array_index(&b.frecency_path))
+    });
+    let mut ordered = indexed;
+    ordered.extend(rest);
+    sort_by_last_open_desc(&mut ordered);
+    ordered.truncate(MAX_FRECENCY_ENTRIES as usize);
+    ordered
+}
+
+pub fn frecency_entry_json(entry: &FrecencyEntry) -> Json {
+    match &entry.frecency_raw {
+        Some(raw) => raw.clone(),
+        None => {
+            let number = |value: f64| {
+                if value.is_finite() {
+                    Json::Number(crate::json::js_number_text(value))
+                } else {
+                    Json::Null
+                }
+            };
+            Json::Object(vec![
+                (
+                    "path".to_string(),
+                    Json::String(entry.frecency_path.clone()),
+                ),
+                ("frequency".to_string(), number(entry.frequency)),
+                ("lastOpen".to_string(), number(entry.last_open)),
+            ])
+        }
+    }
+}
+
+pub fn write_frecency(state_dir: &str, entries: &[FrecencyEntry]) {
+    // try ... with _ -> ()
+    let mut out = String::new();
+    for entry in entries {
+        out.push_str(&frecency_entry_json(entry).to_string());
+        out.push('\n');
+    }
+    let _ = std::fs::write(frecency_path(state_dir), out);
+}
+
+pub fn read_frecency(state_dir: &str) -> Vec<FrecencyEntry> {
+    let text_ = std::fs::read(frecency_path(state_dir))
+        .map(|data| text(&data))
+        .unwrap_or_default();
+    parse_frecency(&text_)
+}
+
+// FrecencyProvider onMount: load, then rewrite retained lines
+pub fn load_frecency(state_dir: &str) -> Vec<FrecencyEntry> {
+    let entries = read_frecency(state_dir);
+    if !entries.is_empty() {
+        write_frecency(state_dir, &entries);
+    }
+    entries
+}
+
+// calculateFrecency: frequency decayed by age in days
+pub fn frecency_score(entries: &[FrecencyEntry], now_ms: f64, path: &str) -> f64 {
+    match entries.iter().find(|entry| entry.frecency_path == path) {
+        None => 0.0,
+        Some(entry) => {
+            entry.frequency / (1.0 + ((now_ms - entry.last_open) / 86400000.0))
+        }
+    }
+}
+
+// updateFrecency: resolve against the launch cwd, bump the
+// count, append the line; past 1000 distinct paths the file is
+// rewritten with the 1000 most recent.
+pub fn record_frecency(
+    now_ms: Option<f64>,
+    state_dir: &str,
+    cwd: &str,
+    path: &str,
+) -> FrecencyEntry {
+    let now_ms = now_ms.unwrap_or_else(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64() * 1000.0)
+            .unwrap_or(0.0)
+    });
+    let absolute = {
+        let joined = if is_relative(path) {
+            concat_path(cwd, path)
+        } else {
+            path.to_string()
+        };
+        tui_input::normalize_posix_path(&joined)
+    };
+    let entries = read_frecency(state_dir);
+    let existing = entries
+        .iter()
+        .find(|entry| entry.frecency_path == absolute)
+        .cloned();
+    // (store.data[path]?.frequency || 0) + 1: a truthy string or
+    // array frequency concatenates ("2" + 1 = "21"), a falsy one
+    // (0, "", null, missing) counts from 0
+    let (frequency, frequency_raw): (f64, Option<Json>) = match &existing {
+        None => (1.0, None),
+        Some(entry) => {
+            match entry
+                .frecency_raw
+                .as_ref()
+                .and_then(|raw| raw.find("frequency"))
+            {
+                Some(Json::String(text_)) if !text_.is_empty() => {
+                    let joined = format!("{}1", text_);
+                    (
+                        js_number_of_json(Some(&Json::String(joined.clone()))),
+                        Some(Json::String(joined)),
+                    )
+                }
+                Some(raw @ Json::Array(_)) => {
+                    let joined = format!(
+                        "{}1",
+                        frecency_key_of_json(&Json::Object(vec![(
+                            "path".to_string(),
+                            raw.clone(),
+                        )]))
+                    );
+                    (
+                        js_number_of_json(Some(&Json::String(joined.clone()))),
+                        Some(Json::String(joined)),
+                    )
+                }
+                Some(Json::Object(_)) => (
+                    f64::NAN,
+                    Some(Json::String("[object Object]1".to_string())),
+                ),
+                _ => {
+                    let base = if entry.frequency == 0.0
+                        || entry.frequency.is_nan()
+                    {
+                        0.0
+                    } else {
+                        entry.frequency
+                    };
+                    (base + 1.0, None)
+                }
+            }
+        }
+    };
+    let entry = FrecencyEntry {
+        frecency_path: absolute.clone(),
+        frequency,
+        last_open: now_ms,
+        frecency_raw: frequency_raw.map(|frequency| {
+            Json::Object(vec![
+                ("path".to_string(), Json::String(absolute.clone())),
+                ("frequency".to_string(), frequency),
+                (
+                    "lastOpen".to_string(),
+                    if now_ms.is_finite() {
+                        Json::Number(crate::json::js_number_text(now_ms))
+                    } else {
+                        Json::Null
+                    },
+                ),
+            ])
+        }),
+    };
+    // open_out_gen [Open_append; Open_creat; Open_text] 0o644
+    if let Ok(mut oc) = std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(frecency_path(state_dir))
+    {
+        let _ = writeln!(oc, "{}", frecency_entry_json(&entry).to_string());
+    }
+    // the store keeps first-seen key order: an existing path
+    // stays in place, a new one appends
+    let mut entries = if existing.is_none() {
+        let mut entries = entries;
+        entries.push(entry.clone());
+        entries
+    } else {
+        entries
+            .into_iter()
+            .map(|e| {
+                if e.frecency_path == absolute {
+                    entry.clone()
+                } else {
+                    e
+                }
+            })
+            .collect()
+    };
+    if entries.len() as i64 > MAX_FRECENCY_ENTRIES {
+        sort_by_last_open_desc(&mut entries);
+        entries.truncate(MAX_FRECENCY_ENTRIES as usize);
+        write_frecency(state_dir, &entries);
+    }
+    entry
+}
+
+// Load + self-heal: rewrite valid retained entries, enforcing cap
+pub fn load_history(state_dir: &str) -> Vec<HistoryEntry> {
+    let path = history_path(state_dir);
+    let text_ = std::fs::read(&path)
+        .map(|data| text(&data))
+        .unwrap_or_default();
+    let entries = parse_history(&text_);
+    if !entries.is_empty() {
+        super::p07::write_history(&path, &entries);
+    }
+    // the frecency provider mounts beside prompt history
+    let _ = load_frecency(state_dir);
+    prune_prompt_media(state_dir);
+    entries
+}
+
+// Append one entry; trimmed history rewrites the whole file
+pub fn append_history(
+    server: Option<&str>,
+    state_dir: &str,
+    entries: &[HistoryEntry],
+    entry: &HistoryEntry,
+) -> Vec<HistoryEntry> {
+    let entry = persistable_entry(server, state_dir, entry);
+    let duplicate = match entries.last() {
+        Some(last) => {
+            entry_to_json(last).to_string() == entry_to_json(&entry).to_string()
+        }
+        None => false,
+    };
+    if duplicate {
+        return entries.to_vec();
+    }
+    let mut entries = entries.to_vec();
+    entries.push(entry);
+    let excess = entries.len() as i64 - tui_input::max_history_entries();
+    if excess > 0 {
+        let trimmed: Vec<HistoryEntry> =
+            entries.into_iter().skip(excess as usize).collect();
+        super::p07::write_history(&history_path(state_dir), &trimmed);
+        prune_prompt_media(state_dir);
+        trimmed
+    } else {
+        if let Ok(mut oc) = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(history_path(state_dir))
+        {
+            let last = entries.last().unwrap();
+            let _ = writeln!(oc, "{}", entry_to_json(last).to_string());
+        }
+        entries
+    }
+}
+
+// Bun.file(path).type for the media extensions a kept
+// attachment can carry: not only the attachable subset -- a
+// kept .heic/.bmp/.tiff image or .mkv/.avi video reads back
+// under its own type, not the video/<ext> fallback.
+pub fn bun_mime_of_path(path: &str) -> Option<&'static str> {
+    match extension_of_path(path).as_str() {
+        ".bmp" => Some("image/bmp"),
+        ".tif" | ".tiff" => Some("image/tiff"),
+        ".heic" => Some("image/heic"),
+        ".heif" => Some("image/heif"),
+        ".ico" => Some("image/x-icon"),
+        ".apng" => Some("image/apng"),
+        ".webm" => Some("video/webm"),
+        ".mkv" => Some("video/x-matroska"),
+        ".avi" => Some("video/x-msvideo"),
+        ".ogv" => Some("video/ogg"),
+        ".mpeg" | ".mpg" => Some("video/mpeg"),
+        ".3gp" => Some("video/3gpp"),
+        ".wmv" => Some("video/x-ms-wmv"),
+        ".flv" => Some("video/x-flv"),
+        _ => mime_of_path(path),
+    }
+}
+
+// readKeptAttachments: a kept file: attachment is read back to
+// data: at send (video paste, prompt-media history). Unreadable
+// files are left out. Mime from the extension, video/<ext>
+// fallback as in the original.
+pub fn kept_uri(f: &FileChip) -> Option<String> {
+    if !starts_with(&f.uri, "file:") {
+        return Some(f.uri.clone());
+    }
+    match &f.path {
+        // isKeptAttachment: !!file.path, so "" sends the uri as-is
+        None => Some(f.uri.clone()),
+        Some(path) if path.is_empty() => Some(f.uri.clone()),
+        Some(path) => {
+            let content = read_bounded(path, MAX_LOCAL_ATTACHMENT_BYTES)?;
+            let mime_ = match bun_mime_of_path(path) {
+                Some(mime_)
+                    if starts_with(mime_, "video/")
+                        || starts_with(mime_, "image/") =>
+                {
+                    mime_.to_string()
+                }
+                _ => {
+                    let ext = extension_of_path(path);
+                    let ext = ext.strip_prefix('.').unwrap_or(&ext);
+                    format!("video/{}", ext)
+                }
+            };
+            Some(format!("data:{};base64,{}", mime_, base64(&content)))
+        }
+    }
+}
+
+// local-attachment.ts videoFilePath: the local path of a
+// file:// uri whose extension names a video of any type.
+pub fn video_file_path(uri: &str) -> Option<String> {
+    let path = decode_file_url(uri)?;
+    match bun_mime_of_path(&path) {
+        Some(mime_) if starts_with(mime_, "video/") => Some(path),
+        _ => None,
+    }
+}
+
+// prompt/index.tsx restoreExtmarksFromPrompt's file side
+// effects, in its order, for a prompt put back in the composer
+// (history recall, stash restore, tab draft, undo/fork append,
+// editor result, submit restore):
+// - localizeVideos: a local server's unmentioned file:// video
+//   without a path (an undo-restored one) gets its path at
+//   once, so history and the stash keep the file and sending
+//   reads it again and notices when it is gone; an @ mention
+//   keeps the server's read. An empty path is no path.
+// - keepPromptMedia: restart the grace window of each kept
+//   file under state/prompt-media, as the stash entry it came
+//   from may have been the last to name it.
+// - readKeptImages: a kept image goes back to its bytes, as
+//   pasted, so its preview and deduplication see it again; one
+//   that cannot be read stays a file: uri in the composer
+//   (the original maps the read bytes over the current files
+//   by path and leaves the rest as they were).
+pub fn restore_files(
+    local_server: Option<bool>,
+    state_dir: &str,
+    files: &[FileChip],
+) -> Vec<FileChip> {
+    let local_server = local_server.unwrap_or(true);
+    let files: Vec<FileChip> = if !local_server {
+        files.to_vec()
+    } else {
+        files
+            .iter()
+            .map(|f| match &f.path {
+                Some(path) if !path.is_empty() => f.clone(),
+                _ => {
+                    if starts_with(&f.label, "@") {
+                        f.clone()
+                    } else {
+                        match video_file_path(&f.uri) {
+                            Some(path) => {
+                                let mut f = f.clone();
+                                f.path = Some(path);
+                                f
+                            }
+                            None => f.clone(),
+                        }
+                    }
+                }
+            })
+            .collect()
+    };
+    let directory = prompt_media_directory(state_dir);
+    for f in &files {
+        if let Some(path) = &f.path {
+            if dirname(path) == directory {
+                touch(path);
+            }
+        }
+    }
+    files
+        .into_iter()
+        .map(|f| match &f.path {
+            Some(path)
+                if !path.is_empty()
+                    && starts_with(&f.uri, "file:")
+                    && match bun_mime_of_path(path) {
+                        Some(mime_) => starts_with(mime_, "image/"),
+                        None => false,
+                    } =>
+            {
+                match kept_uri(&f) {
+                    Some(uri) => {
+                        let mut f = f.clone();
+                        f.uri = uri;
+                        f
+                    }
+                    None => f,
+                }
+            }
+            _ => f,
+        })
+        .collect()
+}
+
+pub fn restore_entry(
+    local_server: Option<bool>,
+    state_dir: &str,
+    entry: &HistoryEntry,
+) -> HistoryEntry {
+    let mut entry = entry.clone();
+    entry.files = restore_files(local_server, state_dir, &entry.files);
+    entry
+}
+
+// sendable: kept file:// attachments that cannot be read again
+// are left out of the submit and named in a warning, by their
+// file name or the basename of their path/uri.
+pub fn unreadable_names(files: &[FileChip]) -> Vec<String> {
+    files
+        .iter()
+        .filter_map(|f| match kept_uri(f) {
+            Some(_) => None,
+            None => Some(match &f.name {
+                Some(name) => name.clone(),
+                None => basename(f.path.as_deref().unwrap_or(&f.uri)),
+            }),
+        })
+        .collect()
+}
+
+// Submit files payload (PromptInput.FileAttachment shape)
+pub fn files_json(files: &[FileChip]) -> Option<Vec<Value>> {
+    let files: Vec<FileChip> = files
+        .iter()
+        .filter_map(|f| {
+            kept_uri(f).map(|uri| {
+                let mut f = f.clone();
+                f.uri = uri;
+                f
+            })
+        })
+        .collect();
+    if files.is_empty() {
+        return None;
+    }
+    Some(
+        files
+            .iter()
+            .map(|f| {
+                // PromptInput.FileAttachment: mention may be absent
+                // (mentionless attachment); path/server stay in the
+                // TUI (history.tsx PromptFile)
+                let mut fields =
+                    vec![("uri".to_string(), Value::String(f.uri.clone()))];
+                if !f.label.is_empty() {
+                    fields.push((
+                        "mention".to_string(),
+                        Value::Object(vec![
+                            ("start".to_string(), Value::Int(f.start)),
+                            ("end".to_string(), Value::Int(f.stop)),
+                            (
+                                "text".to_string(),
+                                Value::String(f.label.clone()),
+                            ),
+                        ]),
+                    ));
+                }
+                if let Some(name) = &f.name {
+                    fields
+                        .push(("name".to_string(), Value::String(name.clone())));
+                }
+                if let Some(description) = &f.description {
+                    fields.push((
+                        "description".to_string(),
+                        Value::String(description.clone()),
+                    ));
+                }
+                Value::Object(fields)
+            })
+            .collect(),
+    )
+}
+
+// Composer mention payloads (prompt/index.tsx entry.agents /
+// entry.skills, and file/reference mentions as file parts):
+// same shapes entry_to_json persists, as Message.json for
+// prompt admission. A /goal command carries all three into
+// session.command, and the goal kickoff prompt keeps them
+// (goal.ts attached branch).
+pub fn mention_range(m: &Mention) -> Value {
+    Value::Object(vec![
+        ("start".to_string(), Value::Int(m.start)),
+        ("end".to_string(), Value::Int(m.stop)),
+        ("text".to_string(), Value::String(m.text.clone())),
+    ])
+}
+
+// a mentionless agent/skill (empty mention text) is sent
+// without the mention field, as entry.agents/entry.skills ride
+// to the server as written (prompt/index.tsx submit)
+pub fn mention_field_json(m: &Mention) -> Vec<(String, Value)> {
+    if m.text.is_empty() {
+        Vec::new()
+    } else {
+        vec![("mention".to_string(), mention_range(m))]
+    }
+}
+
+pub fn agents_json(mentions: &[Mention]) -> Vec<Value> {
+    mentions
+        .iter()
+        .filter(|m| m.kind == MentionKind::Agent)
+        .map(|m| {
+            let mut fields =
+                vec![("name".to_string(), Value::String(m.name.clone()))];
+            fields.extend(mention_field_json(m));
+            Value::Object(fields)
+        })
+        .collect()
+}
+
+pub fn skills_json(mentions: &[Mention]) -> Vec<Value> {
+    mentions
+        .iter()
+        .filter(|m| m.kind == MentionKind::Skill)
+        .map(|m| {
+            let mut fields =
+                vec![("id".to_string(), Value::String(m.name.clone()))];
+            fields.extend(mention_field_json(m));
+            Value::Object(fields)
+        })
+        .collect()
+}
+
+pub fn mention_files_json(mentions: &[Mention]) -> Vec<Value> {
+    mentions
+        .iter()
+        .filter(|m| m.kind == MentionKind::File || m.kind == MentionKind::Reference)
+        .map(|m| {
+            Value::Object(vec![
+                ("uri".to_string(), Value::String(mention_uri(m))),
+                ("mention".to_string(), mention_range(m)),
+                ("name".to_string(), Value::String(m.name.clone())),
+            ])
+        })
+        .collect()
+}

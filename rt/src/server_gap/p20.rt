@@ -1,0 +1,941 @@
+// Ported from lib/server_gap.ml (ococ 0.1.249)
+use super::*;
+
+// RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:13181)
+// RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:13196)
+// RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:13320)
+// Payload decode table for the operations this module owns, in
+// schema field order.
+pub fn pv_validate(operation: String, request: &crate::http_server::Request, params: &Vec<(String, String)>) -> Option<crate::http_server::Response> {
+  // The router rejects an undecodable :server segment before
+// payload decode: bare 404 (mcp add/remove/connect/disconnect
+// and app resource/call).
+let project_bad_segment = 
+          match (operation).as_str() { 
+      "project.update" => { (
+        { let path = 
+          rt_option_value(
+            (crate::http_server::header(request, "x-raw-path")), 
+                     request.path); match (
+
+              rt_split_on_char(b'/', path)).as_slice() { 
+            [_, _, _, segment, ..] => { (strict_decode_uri(segment) == None) } 
+          _ => { false }  } }) } 
+      _ => { false }  }; 
+
+      let mcp_bad_segment = 
+          match (operation).as_str() { 
+      "experimental.mcp.add" | "experimental.mcp.remove" | 
+      "experimental.mcp.connect" | "experimental.mcp.disconnect" | 
+      "experimental.mcp.app.resource" | "experimental.mcp.app.call" => { (
+        { let path = 
+          rt_option_value(
+            (crate::http_server::header(request, "x-raw-path")), 
+                     request.path); match (
+
+              rt_split_on_char(b'/', path)).as_slice() { 
+            [_, _, _, _, segment, ..] => { 
+                                (strict_decode_uri(segment) == None) } 
+          _ => { false }  } }) } 
+      _ => { false }  }; 
+  // Same router strict-decode for the auth/integration path
+// params (integrationID/attemptID/credentialID/code): an
+// undecodable segment (%zz, %c3%28, alpha%2) is a bare 404,
+// never IntegrationNotFoundError JSON or a silent 204
+// (par143).
+
+      let auth_bad_segment = 
+          match (operation).as_str() { 
+      "integration.get" | "integration.connect.key" | 
+      "integration.connect.external" | "integration.oauth.connect" | 
+      "integration.oauth.status" | "integration.oauth.complete" | 
+      "integration.oauth.cancel" | "integration.command.connect" | 
+      "integration.command.status" | "integration.command.cancel" | 
+      "credential.update" | "credential.activate" | 
+      "credential.remove" | "server.connect" => { 
+            let path = 
+          rt_option_value(
+            (crate::http_server::header(request, "x-raw-path")), 
+                     request.path); 
+
+           rt_list_exists(
+                       (std::sync::Arc::new(move |segment| { 
+                             ((segment != "") && (strict_decode_uri(segment) == None)) })), rt_split_on_char(b'/', path)) } 
+      _ => { false }  }; 
+  // Integration query schema (LocationQuery,
+// protocol/groups/location.ts): location is an optional
+// object whose only field is directory, an optional String.
+// This duplicate branch stays in sync with the generic
+// location layer in server_handlers: a bare scalar
+// location=... and the array bracket forms
+// location[]=/location[0]= fail Expected object at
+// ["location"], while location[directory][]=/
+// location[directory][x]= and plain+bracket mixes fail
+// Expected string at ["location"]["directory"], before
+// payload/handler, on every integration operation including
+// wellknown (par195 dual-serve for the scalar; bracket
+// wording by the same schema, as in the location layer).
+// Repeated plain location[directory] stays first-wins and
+// unknown subkeys (workspaceID, bracket or not) are excess
+// properties. Credential operations have no location query
+// and ignore all forms. Outer shape first; query keys
+// arrive percent-decoded, so encoded brackets land here.
+
+      let integration_location_error = 
+    if 
+            match (operation).as_str() { 
+        "integration.list" | "integration.get" | 
+        "integration.connect.key" | "integration.connect.external" | 
+        "integration.oauth.connect" | "integration.oauth.status" | 
+        "integration.oauth.complete" | "integration.oauth.cancel" | 
+        "integration.command.connect" | "integration.command.status" | 
+        "integration.command.cancel" | 
+        "experimental.integration.wellknown.add" => { true } 
+        _ => { false }  } { 
+
+          let location_shape = std::sync::Arc::new(move |key| { 
+        if (key == "location") { RtPoly::Object } else { 
+             if 
+
+          ((rt_string_length(key) > 9) && (rt_string_sub(key, 0, 9) == "location[")) { match 
+
+                rt_string_index_from_opt(key, 9, b']') { 
+            None => { RtPoly::Ignore } 
+            Some(close) => { 
+                  let inner = rt_string_sub(key, 9, ((close - 9))); 
+                  let rest = 
+                rt_string_sub(key, ((close + 1)), 
+                  (((rt_string_length(key) - close) - 1))); 
+
+              if 
+
+                ((rest == "") && (
+                   ((inner == "") || rt_string_for_all(
+                        (std::sync::Arc::new(move |c| { ((c >= b'0') && (c <= b'9')) })), 
+                        inner)))) { 
+                   RtPoly::Object } else { 
+                   if 
+
+                ((((inner == "directory") && (rt_string_length(rest) >= 2)) && (rt_byte_at(&(rest), 0) == b'[')) && 
+                                (rt_byte_at(&(rest), (rt_string_length(rest) - 1)) == b']')) { 
+                   RtPoly::Directory } else { 
+                   RtPoly::Ignore } } }  } } else { 
+             RtPoly::Ignore } } }); 
+
+      if 
+        rt_list_exists(
+          (std::sync::Arc::new(move |_rt_arg0| { let (key, _) = _rt_arg0; (location_shape(key) == RtPoly::Object) })), 
+          request.query) { 
+
+        Some(
+          (pv_kind_error("Query", 
+             "Expected object\n  at [\"location\"]"))) } else { 
+           if 
+        rt_list_exists(
+          (std::sync::Arc::new(move |_rt_arg0| { let (key, _) = _rt_arg0; (location_shape(key) == RtPoly::Directory) })), 
+          request.query) { 
+
+        Some(
+          (pv_kind_error("Query", 
+             "Expected string\n  at [\"location\"][\"directory\"]"))) } else { 
+           None } } } else { 
+         None }; 
+
+  if ((mcp_bad_segment || project_bad_segment) || auth_bad_segment) { 
+    Some(crate::http_server::Response { status: 404, headers: vec![], body: "" }) } else { 
+       if (integration_location_error != None) { 
+    integration_location_error } else { 
+
+      let with_payload = std::sync::Arc::new(move |checks| { match 
+          pv_payload(request) { (
+      None, error) => { error } (
+      Some(payload), _) => { pv_first((checks(payload))) }  } }); 
+  // Named payload schemas: a non-object/empty body reports the
+// schema name, not generic "Expected object" (par143).
+
+      let with_payload_named = std::sync::Arc::new(move |name, checks| { match 
+          pv_payload(request) { (
+      None, Some(response)) if 
+           ({ let body = response.body; 
+                let needle = "Expected object"; 
+                    fn go(i: RtValue) -> RtValue { 
+
+              (((i + rt_string_length(needle)) <= rt_string_length(body)) && (
+                  ((rt_string_sub(body, i, (rt_string_length(needle))) == needle) || go(((i + 1)))))) } 
+
+            go(0) }) => { 
+        Some((payload_error((rt_concat(&("Expected "), &(name)))))) } (
+      None, error) => { error } (
+      Some(payload), _) => { pv_first((checks(payload))) }  } }); 
+
+      let param = std::sync::Arc::new(move |name| { rt_list_assoc_opt(name, params) }); 
+      let uuid_param = match 
+          param("deviceID") { 
+      Some(id) if 
+
+           ((rt_string_length(id) == 36) && rt_list_for_all(
+                (std::sync::Arc::new(move |i| { (rt_byte_at(&(id), i) == b'-') })), 
+                vec![8, 13, 18, 23])) => { 
+        None } 
+      Some(_) => { 
+        Some(
+          (pv_kind_error("Params", 
+             "Expected a string matching the RegExp \
+              ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$\n\
+             \  at [\"deviceID\"]"))) } 
+      None => { None }  }; 
+
+      let q = 
+      std::sync::Arc::new(move |name| { crate::http_server::query_param(request, name) }); 
+      let q_dup = std::sync::Arc::new(move |name| { 
+    if (rt_list_length((rt_list_filter((std::sync::Arc::new(move |_rt_arg0| { let (n, _) = _rt_arg0; (n == name) })), request.query))) > 1) { 
+
+      Some(
+        (pv_kind_error("Query", 
+           (format!("Expected string\n  at [{:?}]", name))))) } else { 
+         None } }); 
+
+      let q_enum = std::sync::Arc::new(move |name, expected, values| { match 
+          q(name) { 
+      None => { None } 
+      Some(value) if rt_list_mem(value, values) => { None } 
+      Some(_) => { 
+        Some(
+          (pv_kind_error("Query", 
+             (format!("Expected {}\n  at [{:?}]", expected, name))))) }  } }); 
+  // Bracket forms ParsedSearchParams nests -- field[]=v,
+// field[0]=v, field[foo]=v, plain+bracket mixes -- decode a
+// scalar field as an array/object and fail its schema the same
+// way a repeated key does (session.list / model.list family in
+// server_handlers). Query keys arrive percent-decoded, so
+// encoded brackets land here too.
+
+      let q_bracket = std::sync::Arc::new(move |name| { 
+        let prefix = rt_concat(&(name), &("[")); 
+    rt_list_exists(
+      (std::sync::Arc::new(move |_rt_arg0| { let (key, _) = _rt_arg0; 
+
+        (((rt_string_length(key) > rt_string_length(prefix)) && (rt_string_sub(key, 0, (rt_string_length(prefix))) == prefix)) && 
+                                (rt_byte_at(&(key), (rt_string_length(key) - 1)) == b']')) })), 
+      request.query) }); 
+
+      let q_scalar = std::sync::Arc::new(move |name, expected| { 
+    if 
+
+      ((rt_list_length((rt_list_filter((std::sync::Arc::new(move |_rt_arg0| { let (n, _) = _rt_arg0; (n == name) })), request.query))) > 1) || q_bracket(name)) { 
+
+      Some(
+        (pv_kind_error("Query", 
+           (format!("Expected {}\n  at [{:?}]", expected, name))))) } else { 
+         None } }); 
+
+      let q_bool = std::sync::Arc::new(move |name| { match 
+          q_dup(name) { 
+      Some(_) => { 
+        Some(
+          (pv_kind_error("Query", 
+             (format!("Expected \"true\" | \"false\"\n  at [{:?}]", 
+                                name))))) } 
+      None => { q_enum(name, "\"true\" | \"false\"", vec!["true", "false"]) }  } }); 
+
+      let q_int = std::sync::Arc::new(move |name, min, min_message| { match 
+          q(name) { 
+      None => { None } 
+      Some(raw) => { (match 
+              crate::http_server::js_number_of_string(raw) { 
+          Some(value) if 
+                                ((value).is_finite() && (value == (value).floor())) => { 
+            if (value < (min as f64)) { 
+              Some(
+                (pv_kind_error("Query", 
+                   (format!("{}\n  at [{:?}]", min_message, name))))) } else { 
+                 None } } 
+          _ => { 
+            Some(
+              (pv_kind_error("Query", 
+                 (format!("Expected an integer\n  at [{:?}]", name))))) }  }) }  } }); 
+  // shell.output cursor/limit: number-from-string pattern, then
+// safe-integer, then nonnegative, in that order.
+
+      let q_number = std::sync::Arc::new(move |name| { match 
+          q(name) { 
+      None => { None } 
+      Some(raw) => { (match 
+              pv_number_from_string(raw) { 
+          None => { 
+            Some(
+              (pv_kind_error("Query", 
+                 (format!("Expected a string representing a finite number\n  at [{:?}]", 
+
+                    name))))) } 
+          Some(value) if !((pv_safe_int(value))) => { 
+            Some(
+              (pv_kind_error("Query", 
+                 (format!("Expected an integer\n  at [{:?}]", name))))) } 
+          Some(value) if (value < 0.0) => { 
+            Some(
+              (pv_kind_error("Query", 
+                 (format!("Expected a value greater than or equal to 0\n  at [{:?}]", 
+
+                    name))))) } 
+          Some(_) => { None }  }) }  } }); 
+
+        match (operation).as_str() { 
+    "experimental.location.scratch" => { 
+      // The v2.5.1 binary answers this route 404 empty.
+Some(crate::http_server::Response { status: 404, headers: vec![], body: "" }) } 
+    "experimental.config.update" => { (
+      { let body = crate::http_server::trim(request.body); 
+            match if (body == "") { None } else { Some((crate::json::parse_strict(body))) } { 
+        Some(Ok(payload @ crate::json::Json::Object(_))) => { pv_config_patch(payload) } 
+        Some(Error(_)) => { 
+          Some((payload_error("Expected a valid JSON body"))) } 
+        _ => { Some((payload_error("Expected Config.Patch"))) }  } }) } 
+    "credential.create" => { 
+      with_payload_named("Credential.CreateInput", (std::sync::Arc::new(move |p| { 
+          vec![pv_req_string("Integration.ID", vec![], None, p, "integrationID"), 
+            pv_opt_string("Credential.ID", false, vec![], None, p, "id"), 
+            pv_opt_string("string", false, vec![], None, p, "label"), pv_credential_value(p), 
+            pv_opt_bool("boolean", false, vec![], p, "activate")] }))) } 
+    "credential.update" => { 
+      with_payload((std::sync::Arc::new(move |p| { vec![pv_req_string("string", vec![], None, p, "label")] }))) } 
+    "project.update" => { 
+      with_payload((std::sync::Arc::new(move |p| { 
+          vec![pv_opt_string("AbsolutePath", false, vec![], None, p, "canonical"), 
+            pv_opt_string("string", false, vec![], None, p, "name"), 
+            (match crate::json::find("icon", p) { 
+               None => { None } 
+               Some(icon @ crate::json::Json::Object(_)) => { 
+                 pv_first(
+                   vec![pv_opt_string("string", false, vec![pv_k("icon")], None, icon, "url"), 
+                     pv_opt_string("string", false, vec![pv_k("icon")], None, icon, "override"), 
+                     pv_opt_string("string", false, vec![pv_k("icon")], None, icon, "color")]) } 
+               Some(_) => { pv_expected("Project.Icon", vec![pv_k("icon")]) }  }), 
+            (match crate::json::find("commands", p) { 
+               None => { None } 
+               Some(commands @ crate::json::Json::Object(_)) => { 
+                 pv_opt_string("string", false, vec![pv_k("commands")], None, commands, 
+                   "start") } 
+               Some(_) => { pv_expected("Project.Commands", vec![pv_k("commands")]) }  })] }))) } 
+    "permission.saved.update" => { 
+      with_payload((std::sync::Arc::new(move |p| { 
+          vec![pv_opt_string("string", true, vec![], None, p, "action"), 
+            pv_opt_string("string", true, vec![], None, p, "resource")] }))) } 
+    "experimental.mcp.add" => { with_payload((std::sync::Arc::new(move |p| { vec![pv_mcp_config(p)] }))) } 
+    "experimental.integration.wellknown.add" => { 
+      with_payload((std::sync::Arc::new(move |p| { vec![pv_req_string("string", vec![], None, p, "url")] }))) } 
+    "integration.connect.key" => { 
+      with_payload((std::sync::Arc::new(move |p| { 
+          vec![pv_req_string("string", vec![], None, p, "key"), 
+            pv_opt_object("Form.Answer", true, vec![], p, "answer"), 
+            pv_opt_string("string", true, vec![], None, p, "label")] }))) } 
+    "integration.connect.external" | "integration.oauth.connect" => { 
+      with_payload((std::sync::Arc::new(move |p| { 
+          vec![pv_req_string("Integration.MethodID", vec![], None, p, "methodID"), 
+            pv_opt_object("Form.Answer", true, vec![], p, "answer"), 
+            pv_opt_string("string", true, vec![], None, p, "label")] }))) } 
+    "integration.command.connect" => { 
+      with_payload((std::sync::Arc::new(move |p| { 
+          vec![pv_req_string("Integration.MethodID", vec![], None, p, "methodID"), 
+            pv_opt_string("string", true, vec![], None, p, "label")] }))) } 
+    "integration.oauth.complete" => { 
+      with_payload((std::sync::Arc::new(move |p| { vec![pv_opt_string("string", true, vec![], None, p, "code")] }))) } 
+    "experimental.mcp.app.resource" => { 
+      with_payload((std::sync::Arc::new(move |p| { 
+          vec![pv_req_string("Session.ID", vec![], Some("ses"), p, 
+              "sessionID"), 
+            pv_req_string("string", vec![], None, p, "uri")] }))) } 
+    "experimental.mcp.app.call" => { 
+      with_payload((std::sync::Arc::new(move |p| { 
+          vec![pv_req_string("Session.ID", vec![], Some("ses"), p, 
+              "sessionID"), 
+            pv_req_string("string", vec![], None, p, "name"), 
+            pv_json_record(true, p, "arguments")] }))) } 
+    "experimental.mcp.clientToken" | "experimental.mcp.client" => { (match 
+      // McpClientQuery (protocol/groups/mcp.ts) in schema field
+// order: location (generic layer), then name required
+// pattern String, then -- client only -- ticket optional
+// String. Both scalars on the wire, so a repeated or
+// bracket key (name[]=, name[foo]=, plain+bracket mixes)
+// decodes as an array/object and fails Expected string
+// before the handler, same wording as the duplicate-key
+// case. ticket is not in the clientToken schema, so it
+// stays an ignored unknown key there.
+q_scalar("name", "string") { 
+                  dup @ Some(_) => { dup } 
+        None => { (match 
+            q("name") { 
+        None => { 
+          Some((pv_kind_error("Query", "Missing key\n  at [\"name\"]"))) } 
+        Some(name) if 
+
+             ((name != "") && rt_string_for_all(
+                  (std::sync::Arc::new(move |c| { 
+
+                                (
+                                ((((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z')))) || (((c >= b'0') && (c <= b'9')))) || (c == b'_')) || (c == b'-')) })), 
+                  name)) => { 
+          // mcp.client query (protocol/groups/mcp.ts) adds
+// optional ticket String after name; clientToken
+// has no ticket field, so ticket keys there stay
+// unknown and ignored. Ticket is a scalar on the
+// wire, so a repeated or bracket key (ticket[]=,
+// ticket[0]=, ticket[foo]=, plain+bracket mixes)
+// decodes as an array/object and fails Expected
+// string before the handler -- not ignored on
+// bracket-only, no first-value consume on a dup
+// -- same wording as the duplicate-name case
+// (par170). Location (generic layer) and name
+// report first, schema field order.
+if (operation == "experimental.mcp.client") { 
+            q_scalar("ticket", "string") } else { 
+               None } } 
+        Some(_) => { 
+          Some(
+            (pv_kind_error("Query", 
+               "Expected a string matching the RegExp ^[a-zA-Z0-9_-]+$\n\
+               \  at [\"name\"]"))) }  }) }  }) } 
+    "pty.create" => { 
+      with_payload((std::sync::Arc::new(move |p| { 
+          vec![pv_opt_string("string", false, vec![], None, p, "command"), 
+            pv_array("array", None, true, false, false, vec![], p, "args"), pv_opt_string("string", false, vec![], None, p, "cwd"), 
+            pv_opt_string("string", false, vec![], None, p, "title"), pv_record(false, p, "env")] }))) } 
+    "pty.update" => { 
+      with_payload((std::sync::Arc::new(move |p| { vec![pv_opt_string("string", false, vec![], None, p, "title"), pv_size(false, p)] }))) } 
+    "experimental.persistentPty.create" => { 
+      with_payload_named("PersistentPty.CreateInput", (std::sync::Arc::new(move |p| { 
+          vec![pv_opt_string("string", false, vec![], None, p, "command"), 
+            pv_array("array", None, true, true, false, vec![], p, "args"), 
+            pv_opt_string("string", false, vec![], None, p, "cwd"), pv_req_string("string", vec![], None, p, "title"), 
+            pv_record(true, p, "env"), pv_size(true, p)] }))) } 
+    "experimental.persistentPty.update" => { 
+      // UpdateInput field order (schema/src/persistent-pty.ts):
+// attachmentID, size { cols, rows }, title.
+with_payload_named("PersistentPty.UpdateInput", (std::sync::Arc::new(move |p| { 
+          vec![pv_opt_string("string", false, vec![], None, p, "attachmentID"), pv_size(true, p), 
+            pv_opt_string("string", true, vec![], None, p, "title")] }))) } 
+    "experimental.persistentPty.read" => { 
+      // persistentPty.read query (protocol/groups/
+// persistent-pty.ts): lines optional NumberFromString
+// -> PersistentPty.ReadLines (schema/persistent-pty.ts
+// PositiveInt <= 65535). Lines is a number-from-string
+// scalar on the wire, so a repeated or bracket key
+// decodes as an array/object and fails Expected string
+// at its field, ahead of the integer/range checks.
+pv_first(
+        vec![
+          q_scalar("lines", "string"), 
+          (match q("lines") { 
+             None => { None } 
+             Some(raw) => { (match 
+                     crate::http_server::js_number_of_string(raw) { 
+                 Some(value) if 
+
+                                ((((value).is_finite() && (value == (value).floor())) && (value >= 1.0)) && (value <= 65535.0)) => { None } 
+                 Some(value) if 
+                                ((value).is_finite() && (value == (value).floor())) => { 
+                   Some(
+                     (pv_kind_error("Query", 
+                        (if (value < 1.0) { 
+                           "Expected a value greater than 0\n  at [\"lines\"]" } else { 
+
+                           "Expected a value less than or equal to 65535\n\
+                           \  at [\"lines\"]" })))) } 
+                 _ => { 
+                   Some(
+                     (pv_kind_error("Query", 
+                        "Expected an integer\n  at [\"lines\"]"))) }  }) }  })]) } 
+
+    "shell.create" => { 
+      with_payload((std::sync::Arc::new(move |p| { 
+          vec![pv_req_string("string", vec![], None, p, "command"), pv_opt_string("string", false, vec![], None, p, "cwd"), 
+            pv_opt_nonnegative_int(vec![], p, "timeout"), 
+            pv_opt_object("object", false, vec![], p, "metadata")] }))) } 
+    "websearch.query" => { 
+      with_payload((std::sync::Arc::new(move |p| { 
+          vec![pv_req_string("string", vec![], None, p, "query"), 
+            pv_opt_string("WebSearch.ID", false, vec![], None, p, "providerID")] }))) } 
+    "experimental.fs.watch" | "experimental.fs.unwatch" => { 
+      with_payload((std::sync::Arc::new(move |p| { vec![pv_req_string("string", vec![], None, p, "path")] }))) } 
+    "experimental.fs.write" => { 
+      if (crate::http_server::query_param(request, "path") == None) { 
+        Some((pv_kind_error("Query", "Missing key\n  at [\"path\"]"))) } else { 
+           None } } 
+    "plugin.check" => { 
+      with_payload((std::sync::Arc::new(move |p| { vec![pv_opt_string("string", true, vec![], None, p, "target")] }))) } 
+    "plugin.update" => { 
+      with_payload((std::sync::Arc::new(move |p| { 
+          vec![pv_array("array", None, true, true, false, vec![], p, "targets")] }))) } 
+    "experimental.push.settings.set" => { 
+      with_payload((std::sync::Arc::new(move |p| { 
+          vec![pv_req_bool("boolean", p, "paused"), pv_opt_nonnegative_int(vec![], p, "until")] }))) } 
+    "experimental.push.device.register" => { (
+            match uuid_param { 
+                  error @ Some(_) => { error } 
+        None => { 
+          with_payload((std::sync::Arc::new(move |p| { 
+              vec![pv_req_string("string", vec![], None, p, "callbackURL"), 
+                pv_req_nonnegative_int(p, "expiresAt"), 
+                pv_req_string("string", vec![], None, p, "publicKey"), 
+                pv_req_enum("Push.Platform", vec![], vec!["android", "ios"], p, 
+                  "platform"), 
+                pv_req_string("string", vec![], None, p, "name"), pv_push_device_settings(p)] }))) }  }) } 
+    "experimental.push.device.update" => { 
+      with_payload((std::sync::Arc::new(move |p| { 
+          vec![pv_opt_bool("boolean", false, vec![], p, "paused"), pv_push_device_settings(p)] }))) } 
+    "experimental.push.device.session.set" | 
+    "experimental.push.session.set" => { 
+      with_payload((std::sync::Arc::new(move |p| { 
+          vec![pv_req_enum("Push.Level", vec![], 
+              vec!["all", "attention", "none"], p, "level"), 
+            pv_opt_nonnegative_int(vec![], p, "until")] }))) } 
+    "experimental.automation.create" | 
+    "experimental.automation.update" => { 
+          let creating = (operation == "experimental.automation.create"); 
+      with_payload((std::sync::Arc::new(move |p| { 
+          vec![
+            // sessionID/directory are CreateInput-only; on
+// update they are excess keys, stripped by decode
+// whatever their type, never rejected.
+(if !(creating) { None } else { match 
+
+                     crate::json::find("sessionID", p) { 
+                 None => { None } 
+                 Some(crate::json::Json::String(id)) if 
+
+                      ((rt_string_length(id) >= 3) && (rt_string_sub(id, 0, 3) == "ses")) => { None } 
+                 Some(_) => { 
+                   pv_expected("Session.ID", vec![pv_k("sessionID")]) }  } }), 
+            (if creating { 
+               pv_opt_string("AbsolutePath", false, vec![], None, p, "directory") } else { 
+                  None }), 
+            // CreateInput/Update in schema field order: name
+// (String minLength 1), trigger (tagged union variant
+// fields), action (tagged union variant fields), then
+// expires/timeout.
+pv_min_string(creating, vec![], p, "name"), 
+            pv_automation_trigger(creating, p), 
+            pv_automation_action(creating, p), 
+            (match crate::json::find("expires", p) { 
+               None | Some(crate::json::Json::String(_)) => { None } 
+               Some(crate::json::Json::Bool(false)) if !(creating) => { None } 
+               Some(_) => { pv_expected("string", vec![pv_k("expires")]) }  }), 
+            (match crate::json::find("timeout", p) { 
+               None | Some(crate::json::Json::String(_)) => { None } 
+               Some(crate::json::Json::Bool(false)) if !(creating) => { None } 
+               Some(_) => { pv_expected("string", vec![pv_k("timeout")]) }  })] }))) } 
+
+    "experimental.artifacts.create" => { 
+      // Artifact.CreateInput in schema field order: title String,
+// files Record<String, String>, entry optional String,
+// provider optional ProviderID (Trim + isNonEmpty),
+// visibility optional local|private|public, sessionID
+// optional SessionID. optional() fields reject null.
+with_payload((std::sync::Arc::new(move |p| { 
+          vec![pv_req_string("string", vec![], None, p, "title"), 
+            pv_record(true, p, "files"), 
+            pv_opt_string("string", false, vec![], None, p, "entry"), 
+            (match crate::json::find("provider", p) { 
+               None => { None } 
+               Some(crate::json::Json::String(value)) if 
+                                (crate::http_server::trim(value) != "") => { None } 
+               Some(crate::json::Json::String(_)) => { 
+                 pv_expected("a value with a length of at least 1", 
+                   vec![pv_k("provider")]) } 
+               Some(_) => { 
+                 pv_expected("Artifact.ProviderID", vec![pv_k("provider")]) }  }), 
+            pv_opt_enum("Artifact.Visibility", false, vec![], 
+              vec!["local", "private", "public"], p, "visibility"), 
+            pv_opt_string("Session.ID", false, vec![], Some("ses"), p, 
+              "sessionID")] }))) } 
+    "experimental.artifacts.update" => { 
+      // Artifact.UpdateInput: title optional String, files
+// Record<String, String>, entry optional String,
+// sessionID optional SessionID.
+with_payload((std::sync::Arc::new(move |p| { 
+          vec![pv_opt_string("string", false, vec![], None, p, "title"), 
+            pv_record(true, p, "files"), 
+            pv_opt_string("string", false, vec![], None, p, "entry"), 
+            pv_opt_string("Session.ID", false, vec![], Some("ses"), p, 
+              "sessionID")] }))) } 
+    "experimental.machine.add" => { 
+      // Machine.AddPayload in schema field order: name String,
+// reach Array(Machine.Reach), replace optional Boolean
+// (null is not absent).
+with_payload((std::sync::Arc::new(move |p| { 
+          vec![pv_req_string("string", vec![], None, p, "name"), pv_machine_reach(p), 
+            pv_opt_bool("boolean", false, vec![], p, "replace")] }))) } 
+    "experimental.secret.set" => { 
+      // EnvSecret.SetInput (schema/env-secret.ts) in field order:
+// name EnvSecret.Name (1..128, ^[A-Z_][A-Z0-9_]*$), value
+// SecretValue (1..65536, no NUL), scope EnvSecret.Scope,
+// projectID optional Project.ID. The endpoint has no query
+// schema, so query keys are ignored; payload decode runs
+// before the handler's env_secrets gate (reserved names and
+// scope/projectID mismatch stay handler errors).
+with_payload((std::sync::Arc::new(move |p| { 
+          vec![(match pv_req_string("EnvSecret.Name", vec![], None, p, "name") { 
+                         error @ Some(_) => { error } 
+               None => { (match 
+                       string_field(p, "name") { 
+                   Some(name) if 
+
+                        (
+                        (((rt_string_length(name) >= 1) && (rt_string_length(name) <= 128)) && ({ let c = rt_byte_at(&(name), 0); 
+                                ((((c >= b'A') && (c <= b'Z'))) || (c == b'_')) })) && 
+                           rt_string_for_all(
+                             (std::sync::Arc::new(move |c| { 
+
+                                (((((c >= b'A') && (c <= b'Z'))) || (((c >= b'0') && (c <= b'9')))) || (c == b'_')) })), 
+                             name)) => { 
+                     None } 
+                   _ => { pv_expected("EnvSecret.Name", vec![pv_k("name")]) }  }) }  }), 
+            (match pv_req_string("string", vec![], None, p, "value") { 
+                         error @ Some(_) => { error } 
+               None => { (match 
+                       string_field(p, "value") { 
+                   Some(value) if 
+
+                        (((value != "") && (rt_string_length(value) <= 65536)) && !((rt_string_contains(value, b'\x00')))) => { 
+                     None } 
+                   _ => { pv_expected("string", vec![pv_k("value")]) }  }) }  }), 
+            pv_req_enum("EnvSecret.Scope", vec![], vec!["global", "project"], 
+              p, "scope"), 
+            pv_opt_string("Project.ID", false, vec![], None, p, "projectID")] }))) } 
+    "experimental.secret.remove" => { 
+      // EnvSecret.RemoveQuery (protocol/groups/env-secret.ts) in
+// schema field order: name required EnvSecret.Name
+// (1..128, ^[A-Z_][A-Z0-9_]*$), scope required
+// EnvSecret.Scope, projectID optional Project.ID. Every
+// field is a scalar on the wire, so a repeated or bracket
+// key decodes as an array/object and fails at its field
+// before the handler's env_secrets gate.
+pv_first(
+        vec![
+          q_scalar("name", "EnvSecret.Name"), 
+          (match q("name") { 
+             None => { 
+               Some((pv_kind_error("Query", "Missing key\n  at [\"name\"]"))) } 
+             Some(name) => { 
+                   let valid = 
+
+                 ((((rt_string_length(name) >= 1) && (rt_string_length(name) <= 128)) && ({ let c = rt_byte_at(&(name), 0); 
+                                ((((c >= b'A') && (c <= b'Z'))) || (c == b'_')) })) && 
+                    rt_string_for_all(
+                      (std::sync::Arc::new(move |c| { 
+
+                                (((((c >= b'A') && (c <= b'Z'))) || (((c >= b'0') && (c <= b'9')))) || (c == b'_')) })), 
+                      name)); 
+
+               if valid { None } else { 
+
+                 Some(
+                   (pv_kind_error("Query", 
+                      "Expected EnvSecret.Name\n  at [\"name\"]"))) } }  }), 
+          q_scalar("scope", "EnvSecret.Scope"), 
+          (match q("scope") { 
+             None => { 
+               Some((pv_kind_error("Query", "Missing key\n  at [\"scope\"]"))) } 
+             Some("global" | "project") => { None } 
+             Some(_) => { 
+               Some(
+                 (pv_kind_error("Query", 
+                    "Expected EnvSecret.Scope\n  at [\"scope\"]"))) }  }), 
+          q_scalar("projectID", "Project.ID")]) } 
+
+    "experimental.blob.update" => { (match 
+            param("blobID") { 
+        Some(id) if 
+
+             ((rt_string_length(id) == 31) && (rt_string_sub(id, 0, 5) == "blob_")) => { 
+          with_payload((std::sync::Arc::new(move |p| { vec![pv_opt_string("string", true, vec![], None, p, "name")] }))) } 
+        Some(_) => { 
+          Some(
+            (pv_kind_error("Params", 
+               "Expected a string matching the RegExp \
+                ^blob_[0-9a-f]{12}[0-9A-Za-z]{14}$\n\
+               \  at [\"blobID\"]"))) } 
+        None => { None }  }) } 
+
+    "fs.find" => { 
+      // FindQuery in schema field order: location (LocationQuery,
+// generic location layer in server_handlers, which also
+// reports a missing query key and a bracket query key),
+// query String, type optional "file" | "directory"
+// literals, limit optional NumberFromString ->
+// PositiveInt. Every field is a scalar string on the
+// wire, so a repeated or bracket key fails at its field:
+// Expected string for query/limit, the literal union for
+// type. The handlers layer must not pre-check duplicate
+// limit ahead of query/type.
+pv_first(
+        vec![
+          q_scalar("query", "string"), 
+          q_scalar("type", "\"file\" | \"directory\""), 
+          q_enum("type", "\"file\" | \"directory\"", vec!["file", "directory"]), 
+          q_scalar("limit", "string"), 
+          q_int("limit", 1, 
+                         "Expected a value greater than 0")]) } 
+
+    "vcs.branch.list" => { 
+      // BranchesQuery (protocol/groups/vcs.ts) in schema field
+// order: location (LocationQuery, generic location layer),
+// search optional String, limit optional NumberFromString
+// -> PositiveInt. Both scalar strings on the wire, so a
+// repeated or bracket key (search[]=, limit[foo]=,
+// plain+bracket mixes) decodes as an array/object and
+// fails Expected string at its field before the handler;
+// the limit scalar check beats its integer/range check.
+pv_first(
+        vec![
+          q_scalar("search", "string"), 
+          q_scalar("limit", "string"), 
+          q_int("limit", 1, 
+                         "Expected a value greater than 0")]) } 
+
+    "vcs.diff" => { (match 
+      // DiffQuery (protocol/groups/vcs.ts) in schema field
+// order: location, mode Vcs.Mode, base optional String,
+// context optional NumberFromString -> NonNegativeInt,
+// untracked optional Vcs.Untracked. Repeated or bracket
+// scalar keys fail at their field: Expected string for
+// base/context, the named literal schema for
+// mode/untracked.
+q_scalar("mode", "Vcs.Mode") { 
+                  error @ Some(_) => { error } 
+        None => { (match 
+                q("mode") { 
+            None => { 
+              Some((pv_kind_error("Query", "Missing key\n  at [\"mode\"]"))) } 
+            Some("working" | "branch" | "committed") => { 
+              pv_first(
+                vec![
+                  q_scalar("base", "string"), 
+                  q_scalar("context", "string"), 
+                  q_int("context", 0, 
+
+                      "Expected a value greater than or equal to 0"), 
+                  q_scalar("untracked", "Vcs.Untracked"), 
+                  q_enum("untracked", "Vcs.Untracked", 
+                    vec!["files", "folders"])]) } 
+
+            Some(_) => { 
+              Some(
+                (pv_kind_error("Query", 
+                   "Expected Vcs.Mode\n  at [\"mode\"]"))) }  }) }  }) } 
+    "experimental.job.cancel" => { 
+      // quiet is a BooleanFromString scalar, so a repeated or
+// bracket key decodes as an array/object and fails the
+// literal union before the handler, same wording as the
+// repeated-key case q_bool reports.
+pv_first(
+        vec![
+          q_scalar("quiet", "\"true\" | \"false\""), 
+          q_enum("quiet", "\"true\" | \"false\"", vec!["true", "false"])]) } 
+
+    "experimental.job.list" => { 
+      // Job.ListQuery (protocol/groups/job.ts) in schema field
+// order: sessionID optional Session.ID
+// (schema/session-id.ts isStartingWith "ses"), kind
+// optional Job.Kind, status optional Job.Status,
+// descendants optional BooleanFromString ("true"|"false").
+// Every field is a scalar on the wire, so a repeated or
+// bracket key decodes as an array/object and fails at its
+// field -- Expected string for sessionID, the named
+// literal schema for kind/status, the literal union for
+// descendants -- before the handler.
+pv_first(
+        vec![
+          q_scalar("sessionID", "string"), 
+          (match q("sessionID") { 
+             None => { None } 
+             Some(id) if 
+                                ((rt_string_length(id) >= 3) && (rt_string_sub(id, 0, 3) == "ses")) => { 
+               None } 
+             Some(_) => { 
+               Some(
+                 (pv_kind_error("Query", 
+                    "Expected a string starting with \"ses\"\n\
+                    \  at [\"sessionID\"]"))) }  }), 
+          q_scalar("kind", "Job.Kind"), 
+          q_enum("kind", "Job.Kind", 
+            vec!["shell", "subagent", "image", "video", "codemode"]), 
+          q_scalar("status", "Job.Status"), 
+          q_enum("status", "Job.Status", 
+            vec!["running", "completed", "error", "cancelled"]), 
+          q_scalar("descendants", "\"true\" | \"false\""), 
+          q_enum("descendants", "\"true\" | \"false\"", vec!["true", "false"])]) } 
+
+    "shell.output" => { 
+      // Shell.OutputInput (protocol/groups/shell.ts,
+// schema/shell.ts) in schema field order: location
+// (LocationQuery, generic location layer), cursor
+// optional NonNegativeInt, limit optional
+// NonNegativeInt. Both are number-from-string scalars
+// on the wire, so a repeated or bracket key decodes
+// as an array/object and fails Expected string at its
+// field, ahead of the number-pattern/range checks.
+pv_first(
+        vec![q_scalar("cursor", "string"), q_number("cursor"), 
+          q_scalar("limit", "string"), q_number("limit")]) } 
+    "experimental.secret.list" => { 
+      // EnvSecret.ListQuery (protocol/groups/env-secret.ts) in
+// schema field order: projectID optional Project.ID
+// (schema/project-id.ts, branded String, no format check),
+// scope optional EnvSecret.Scope ("global"|"project").
+// Both scalar on the wire, so a repeated or bracket key
+// decodes as an array/object and fails at its field --
+// Expected Project.ID / Expected EnvSecret.Scope -- before
+// the handler's env_secrets gate.
+pv_first(
+        vec![
+          q_scalar("projectID", "Project.ID"), 
+          q_scalar("scope", "EnvSecret.Scope"), 
+          q_enum("scope", "EnvSecret.Scope", vec!["global", "project"])]) } 
+
+    "experimental.machine.file.ticket" | 
+    "experimental.machine.file.read" | 
+    "experimental.machine.file.list" => { 
+      // FileQuery (protocol/groups/machine.ts): path required
+// String; FileReadQuery spreads it then adds ticket
+// optional String, so schema field order is path, then
+// ticket (read only -- ticket is an unknown key on
+// ticket/list and ignored there). Both scalar on the
+// wire, so a repeated or bracket key decodes as an
+// array/object and fails Expected string at its field,
+// before the handler's machines gate / ticket check. A
+// wholly absent path still fails Missing key, ahead of
+// any ticket error.
+pv_first(
+        vec![
+          q_scalar("path", "string"), 
+          (match q("path") { 
+             None => { 
+               Some((pv_kind_error("Query", "Missing key\n  at [\"path\"]"))) } 
+             Some(_) => { None }  }), 
+          (if (operation == "experimental.machine.file.read") { 
+             q_scalar("ticket", "string") } else { 
+                None })]) } 
+
+    "experimental.machine.update" => { 
+      with_payload((std::sync::Arc::new(move |p| { 
+          vec![pv_opt_string("string", false, vec![], None, p, "version"), 
+            pv_opt_enum("Machine.UpdateMode", false, vec![], vec!["drain", "force"], 
+              p, "mode")] }))) } 
+    "project.list" => { q_bool("archived") } 
+    "experimental.blob.list" => { 
+      // Blob.ListQuery (protocol/groups/blob.ts) in schema field
+// order: sessionID, mime, limit, cursor. Every field is a
+// scalar string on the wire (limit is NumberFromString ->
+// PositiveInt, i.e. JS Number lexing; cursor is the
+// branded Blob.ListCursor string), so a repeated or
+// bracket key decodes as an array/object and fails
+// Expected string at its field, ahead of the ses-prefix,
+// integer/range and invalid-cursor checks.
+pv_first(
+        vec![
+          q_scalar("sessionID", "string"), 
+          (match q("sessionID") { 
+             None => { None } 
+             Some(id) if 
+                                ((rt_string_length(id) >= 3) && (rt_string_sub(id, 0, 3) == "ses")) => { 
+               None } 
+             Some(_) => { 
+               Some(
+                 (pv_kind_error("Query", 
+                    "Expected a string starting with \"ses\"\n\
+                    \  at [\"sessionID\"]"))) }  }), 
+          q_scalar("mime", "string"), 
+          q_scalar("limit", "string"), 
+          q_int("limit", 1, 
+                         "Expected a value greater than 0"), 
+          q_scalar("cursor", "string")]) } 
+
+    "experimental.blob.create" => { 
+      // Blob.CreateQuery (protocol/groups/blob.ts) in schema field
+// order: name optional String, sessionID optional
+// Session.ID (schema/session-id.ts isStartingWith "ses").
+// Both scalar strings on the wire, so a repeated or bracket
+// key (name[]=/sessionID[0]=, plain+bracket mixes) fails
+// Expected string and a non-ses sessionID fails the prefix,
+// before the handler's session-existence check.
+pv_first(
+        vec![
+          q_scalar("name", "string"), 
+          q_scalar("sessionID", "string"), 
+          (match q("sessionID") { 
+             None => { None } 
+             Some(id) if 
+                                ((rt_string_length(id) >= 3) && (rt_string_sub(id, 0, 3) == "ses")) => { 
+               None } 
+             Some(_) => { 
+               Some(
+                 (pv_kind_error("Query", 
+                    "Expected a string starting with \"ses\"\n\
+                    \  at [\"sessionID\"]"))) }  })]) } 
+
+    "experimental.automation.list" => { 
+      // Automation.ListQuery (protocol/groups/automation.ts) in
+// schema field order: sessionID optional Session.ID
+// (schema/session-id.ts isStartingWith "ses"), directory
+// optional String. Both scalar strings on the wire, so a
+// repeated or bracket key (sessionID[]=/directory[0]=,
+// plain+bracket mixes) fails Expected string and a non-ses
+// sessionID fails the prefix, before the handler.
+pv_first(
+        vec![
+          q_scalar("sessionID", "string"), 
+          (match q("sessionID") { 
+             None => { None } 
+             Some(id) if 
+                                ((rt_string_length(id) >= 3) && (rt_string_sub(id, 0, 3) == "ses")) => { 
+               None } 
+             Some(_) => { 
+               Some(
+                 (pv_kind_error("Query", 
+                    "Expected a string starting with \"ses\"\n\
+                    \  at [\"sessionID\"]"))) }  }), 
+          q_scalar("directory", "string")]) } 
+
+    "experimental.artifacts.list" => { 
+      // Artifact ListQuery (protocol/groups/artifact.ts) in
+// schema field order: location (LocationQuery, decoded by
+// the generic location layer -- a bare scalar location=
+// already fails Expected object, and a repeated
+// location[directory] is first-wins), then sessionID
+// optional Session.ID, provider optional
+// Artifact.ProviderID (schema/artifact.ts: Trim checked
+// isNonEmpty, same wording as the worktree branch field).
+// sessionID/provider are scalar strings on the wire, so a
+// repeated or bracket key (sessionID[]=/provider[0]=,
+// plain+bracket mixes) fails Expected string.
+pv_first(
+        vec![
+          q_scalar("sessionID", "string"), 
+          (match q("sessionID") { 
+             None => { None } 
+             Some(id) if 
+                                ((rt_string_length(id) >= 3) && (rt_string_sub(id, 0, 3) == "ses")) => { 
+               None } 
+             Some(_) => { 
+               Some(
+                 (pv_kind_error("Query", 
+                    "Expected a string starting with \"ses\"\n\
+                    \  at [\"sessionID\"]"))) }  }), 
+          q_scalar("provider", "string"), 
+          (match q("provider") { 
+             None => { None } 
+             Some(provider) if (rt_string_trim(provider) != "") => { None } 
+             Some(_) => { 
+               Some(
+                 (pv_kind_error("Query", 
+                    "Expected a value with a length of at least 1\n\
+                    \  at [\"provider\"]"))) }  })]) } 
+
+    "form.cancel" => { q_dup("message") } 
+  // Repeated location[directory] is first-wins in the original
+// (location middleware reads the first value), not a decode
+// error (dual-serve par127).
+_ => { None }  } } }
+}
+

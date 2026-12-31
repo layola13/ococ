@@ -1,0 +1,22 @@
+// Ported from lib/tui_pixel.ml (ococ 0.1.249).
+// RT-TODO (copy phase, compile phase fixes): inferred parameter types
+// (`_` placeholders), missing return types, record struct names marked
+// at site, recursive local fn captures, slice patterns for OCaml list
+// cons, RefCell for OCaml ref, try/with exception mapping at site,
+// labelled/optional args of external modules (own-module calls are
+// reconstructed to positional with None/Some), String/Vec ownership.
+// Index for tui_pixel: parts re-exported flat (crate::tui_pixel::*).
+pub mod p01;
+pub use p01::*;
+pub mod p02;
+pub use p02::*;
+pub mod p03;
+pub use p03::*;
+pub mod p04;
+pub use p04::*;
+pub mod p05;
+pub use p05::*;
+pub mod p06;
+pub use p06::*;
+pub mod p07;
+pub use p07::*;

@@ -1,0 +1,704 @@
+// Ported from lib/json.ml (ococ 0.1.249).
+// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
+// transliteration. RT-TODO marks signature types (RtTodo), record-literal
+// struct names, labelled/optional args, multiline application and brace
+// placement for the compile/fix loop. Strings/SQL preserved verbatim.
+use super::*;
+
+pub fn parse_gen(strict: RtTodo, input: RtTodo) { // RT-TODO: signature types for parse_gen
+      let len = rt_string_length(input);
+      let pos = Box::new(0);
+      let fail_at = |offset, message|
+        let line = Box::new(1) and line_start == Box::new(0);
+        for i == 0 to min offset len - 1 {
+          if input.as_bytes()[(i) as usize] == b'\n' /*record*/ { {
+            *line += 1,
+            *line_start = i + 1
+          }
+          } /*close-if*/
+        };
+        panic! /*raise*/
+          (Parse_error
+             /*record*/ { message, offset, line: (*line), column: offset - (*line_start) + 1 })
+    ;
+      let fail = |message| fail_at((*pos), message);
+      // Allocation-free peek: [Some c] per character allocated a
+//     block on every step of the catalog decode. 
+      let at_end() == (*pos) >= len;
+      let peek_is = |c| (*pos) < len && input.as_bytes()[((*pos)) as usize] == c;
+      let /*rec*/ skip_space_and_comments() ==
+        // A leading UTF-8 BOM is accepted by jsonc-parser/Bun.
+        if
+          (*pos) == 0 && len >= 3 && input.as_bytes()[(0) as usize] == b'\xef' && input.as_bytes()[(1) as usize] == b'\xbb'
+          && input.as_bytes()[(2) as usize] == b'\xbf'
+        /*record*/ { {
+          *pos = 3,
+          skip_space_and_comments()
+        }
+        } else { if peek_is(b' ') || peek_is(b'\t') || peek_is(b'\n') || peek_is(b'\r')
+        { {
+          *pos += 1;
+          skip_space_and_comments()
+        }
+        } else { if
+          (!strict) && peek_is(b'/') && (*pos) + 1 < len && input.as_bytes()[((*pos) + 1) as usize] == b'/'
+        { {
+          while (*pos) < len && input.as_bytes()[((*pos)) as usize] != b'\n' {
+            *pos += 1
+          };
+          skip_space_and_comments()
+        }
+        } else { if
+          (!strict) && peek_is(b'/') && (*pos) + 1 < len && input.as_bytes()[((*pos) + 1) as usize] == b'*'
+        { {
+          let start = (*pos);
+          *pos = (*pos) + 2;
+          let /*rec*/ scan() ==
+            if (*pos) + 1 >= len { fail_at(start, "Unterminated comment")
+            } else { if input.as_bytes()[((*pos)) as usize] == b'*' && input.as_bytes()[((*pos) + 1) as usize] == b'/' /*record*/ {
+              *pos = (*pos) + 2
+            } else { {
+              *pos += 1;
+              scan()
+            } /*close-if*/
+            }
+    ;
+          scan();
+          skip_space_and_comments()
+        }
+    ;
+      let expect_char = |c|
+        if peek_is(c) { *pos += 1
+        } else { fail((format!("Expected '%c'", c)))
+        } /*close-if*/
+    ;
+      let utf8_encode = |buf, code|
+        if code < 0x80 { rt_buffer_add_char(buf, (rt_char_chr(code)))
+        } else { if code < 0x800 { {
+          rt_buffer_add_char(buf) (rt_char_chr((0xC0 | (code  >>  6))));
+          rt_buffer_add_char(buf) (rt_char_chr((0x80 | (code & 0x3F))))
+        } /*close-if*/
+        }
+        } else { if code < 0x10000 { {
+          rt_buffer_add_char(buf) (rt_char_chr((0xE0 | (code  >>  12))));
+          rt_buffer_add_char(buf) (rt_char_chr (0x80 | ((code  >>  6) & 0x3F)));
+          rt_buffer_add_char(buf) (rt_char_chr((0x80 | (code & 0x3F))))
+        }
+        } else { {
+          rt_buffer_add_char(buf) (rt_char_chr((0xF0 | (code  >>  18))));
+          rt_buffer_add_char(buf) (rt_char_chr (0x80 | ((code  >>  12) & 0x3F)));
+          rt_buffer_add_char(buf) (rt_char_chr (0x80 | ((code  >>  6) & 0x3F)));
+          rt_buffer_add_char(buf) (rt_char_chr((0x80 | (code & 0x3F))))
+        }
+    ;
+      let parse_hex4() ==
+        if (*pos) + 4 > len /*record*/ { fail("Invalid unicode escape"),
+        let value = Box::new(0);
+        for i == 0 to 3 {
+          let c = input.as_bytes()[((*pos) + i) as usize];
+          let digit =
+            match c {
+            b'0' .. b'9' => { rt_char_code(c) - rt_char_code(b'0')
+            } /*close-arm*/
+            b'a' .. b'f' => { rt_char_code(c) - rt_char_code(b'a') + 10
+            } /*close-arm*/
+            b'A' .. b'F' => { rt_char_code(c) - rt_char_code(b'A') + 10
+            } /*close-arm*/
+            _ => { fail("Invalid unicode escape")
+            } /*close-arm*/
+            } /*close-match*/
+    ;
+          *value = ((*value) * 16) + digit
+        },
+        *pos = (*pos) + 4,
+        (*value)
+        } /*close-if*/
+    ;
+      let parse_string() ==
+        expect_char(b'"');
+        let buf = rt_buffer_create(64);
+        let /*rec*/ loop() ==
+          // Copy the plain run in one substring instead of a
+//         peek/alloc/add_char per character. 
+          let start = (*pos);
+          while
+            (*pos) < len
+            &&
+            let c = input.as_bytes()[((*pos)) as usize];
+            c != b'"' && c != b'\\' && rt_char_code(c) >= 0x20
+          {
+            *pos += 1
+          };
+          if (*pos) > start { {
+            // The original decodes the body as UTF-8 before
+//           JSON.parse: invalid sequences become U+FFFD per
+//           WHATWG maximal subpart (par167). Valid runs (the
+//           overwhelmingly common case) copy verbatim. 
+            let stop = (*pos);
+            let byte = |i| rt_char_code input.as_bytes()[(i) as usize];
+            let cont = |i, lo, hi| i < stop && byte(i) >= lo && byte(i) <= hi;
+            let scan = |i|
+              if i >= stop { true
+              } else {
+                let b = byte(i);
+                if b < 0x80 { scan((i + 1))
+                } else { if b >= 0xC2 && b <= 0xDF {
+                  cont((i + 1)) 0x80 0xBF && scan((i + 2))
+                } else { if b == 0xE0 {
+                  cont((i + 1)) 0xA0 0xBF && cont((i + 2)) 0x80 0xBF
+                  && scan((i + 3))
+                } else { if b == 0xED {
+                  cont((i + 1)) 0x80 0x9F && cont((i + 2)) 0x80 0xBF
+                  && scan((i + 3))
+                } else { if b >= 0xE1 && b <= 0xEF {
+                  cont((i + 1)) 0x80 0xBF && cont((i + 2)) 0x80 0xBF
+                  && scan((i + 3))
+                } else { if b == 0xF0 {
+                  cont((i + 1)) 0x90 0xBF && cont((i + 2)) 0x80 0xBF
+                  && cont((i + 3)) 0x80 0xBF && scan((i + 4))
+                } else { if b == 0xF4 {
+                  cont((i + 1)) 0x80 0x8F && cont((i + 2)) 0x80 0xBF
+                  && cont((i + 3)) 0x80 0xBF && scan((i + 4))
+                } else { if b >= 0xF1 && b <= 0xF3 {
+                  cont((i + 1)) 0x80 0xBF && cont((i + 2)) 0x80 0xBF
+                  && cont((i + 3)) 0x80 0xBF && scan((i + 4))
+                } else { false
+                } /*close-if*/
+              } /*close-if*/
+    ;
+            if scan(start) {
+              rt_buffer_add_substring(buf, input, start, (stop - start))
+            } else { {
+              let emit = |i|
+                if i < stop {
+                  let b = byte(i);
+                  let (width, lo, hi) =
+                    if b >= 0xC2 && b <= 0xDF { (2, 0x80, 0xBF)
+                    } else { if b == 0xE0 { (3, 0xA0, 0xBF)
+                    } else { if b == 0xED { (3, 0x80, 0x9F)
+                    } else { if b >= 0xE1 && b <= 0xEF { (3, 0x80, 0xBF)
+                    } else { if b == 0xF0 { (4, 0x90, 0xBF)
+                    } else { if b == 0xF4 { (4, 0x80, 0x8F)
+                    } else { if b >= 0xF1 && b <= 0xF3 { (4, 0x80, 0xBF)
+                    } else { (0, 0, 0)
+                    } /*close-if*/
+    ;
+                  if b < 0x80 { {
+                    rt_buffer_add_char(buf) input.as_bytes()[(i) as usize];
+                    emit((i + 1))
+                  }
+                  } else { if width == 0 { {
+                    utf8_encode(buf) 0xFFFD;
+                    emit((i + 1))
+                  } /*close-if*/
+                  }
+                  } else { {
+                    // Maximal subpart: the lead plus each valid
+//                   continuation consumed before the failure. 
+                    let take = |k|
+                      if k >= width { k
+                      } else { if
+                        cont((i + k))
+                          (if k == 1 { lo } else { 0x80)
+                          } /*close-if*/
+                          (if k == 1 { hi } else { 0xBF)
+                          } /*close-if*/
+                      } /*close-if*/
+                      { take((k + 1))
+                      } else { k
+    ;
+                    let taken = take(1);
+                    if taken == width {
+                      rt_buffer_add_substring(buf, input, i, width)
+                    } else { utf8_encode(buf) 0xFFFD;
+                    } /*close-if*/
+                    emit((i + taken))
+                  }
+                } /*close-if*/
+    ;
+              emit(start)
+            } /*close-if*/
+            }
+          };
+          if at_end() { fail("Unterminated string")
+          } else /*record*/ {
+            match input.as_bytes()[((*pos)) as usize] {
+            b'"' => { 
+                *pos += 1,
+                rt_buffer_contents(buf)
+            } /*close-arm*/
+            b'\\' => { (
+                *pos += 1,
+                if at_end() { fail("Unterminated string")
+                } else {
+                  let esc = input.as_bytes()[((*pos)) as usize];
+                  *pos += 1,
+                  (match esc {
+                   b'"' => { rt_buffer_add_char(buf, b'"')
+                   } /*close-arm*/
+                   b'\\' => { rt_buffer_add_char(buf, b'\\')
+                   } /*close-arm*/
+                   b'/' => { rt_buffer_add_char(buf, b'/')
+                   } /*close-arm*/
+                   b'b' => { rt_buffer_add_char(buf, '\b' /* RT-TODO: char to u8 */)
+                   } /*close-arm*/
+                   b'f' => { rt_buffer_add_char(buf, b'\x0c')
+                   } /*close-arm*/
+                   b'n' => { rt_buffer_add_char(buf, b'\n')
+                   } /*close-arm*/
+                   b'r' => { rt_buffer_add_char(buf, b'\r')
+                   } /*close-arm*/
+                   b't' => { rt_buffer_add_char(buf, b'\t')
+                   } /*close-arm*/
+                   b'u' => { 
+                       let code = parse_hex4();
+                       // Lone surrogates stay lone code units in the
+//                      original JS string; keep them as WTF-8 and
+//                      let a following escape parse on its own
+//                      (par167). A valid pair still combines. 
+                       if code >= 0xD800 && code <= 0xDBFF { {
+                         let paired =
+                           if
+                             (*pos) + 5 < len
+                             && input.as_bytes()[((*pos)) as usize] == b'\\'
+                             && input.as_bytes()[((*pos) + 1) as usize] == b'u'
+                           {
+                             let hex = |i|
+                               match input.as_bytes()[((*pos) + 2 + i) as usize] {
+                               b'0' .. b'9' as c => { rt_char_code(c) - rt_char_code(b'0')
+                               } /*close-arm*/
+                               b'a' .. b'f' as c => { 
+                                   rt_char_code(c) - rt_char_code(b'a') + 10
+                               } /*close-arm*/
+                               b'A' .. b'F' as c => { 
+                                   rt_char_code(c) - rt_char_code(b'A') + 10
+                               } /*close-arm*/
+                               _ => { -1
+                               } /*close-arm*/
+                               } /*close-match*/
+    ;
+                             let digits = rt_list_init(4, hex);
+                             if rt_list_exists((|d| d < 0), digits) { None
+                             } else {
+                               let low =
+                                 rt_list_fold_left
+                                   (|acc, d| (acc * 16) + d)
+                                   0 digits
+    ;
+                               if low >= 0xDC00 && low <= 0xDFFF {
+                                 Some(low)
+                               } else { None
+                           } else { None
+                               } /*close-if*/
+                             } /*close-if*/
+    ;
+                         match paired {
+                         Some(low) => { 
+                             *pos = (*pos) + 6,
+                             utf8_encode(buf)
+                               (0x10000 + ((code - 0xD800) << 10)
+                                + (low - 0xDC00))
+                         } /*close-arm*/
+                         None => { utf8_encode(buf, code)
+                         } /*close-arm*/
+                         } /*close-match*/
+                       }
+                       } else { utf8_encode(buf, code)
+                       } /*close-if*/
+                   } /*close-arm*/
+                   _ => { fail("Invalid escape sequence")),
+                  } /*close-arm*/
+                  } /*close-match*/
+                  loop())
+                } /*close-if*/
+            } /*close-arm*/
+            _ => { fail("Control character in string")
+            } /*close-arm*/
+            } /*close-match*/
+          } /*close-if*/
+          } /*close-if*/
+    ;
+        loop()
+    ;
+      let parse_number() ==
+        let start = (*pos);
+        let digit_at = |i| i < len && input.as_bytes()[(i) as usize] >= b'0' && input.as_bytes()[(i) as usize] <= b'9';
+        if peek_is(b'-') /*record*/ { *pos += 1,
+        (if at_end() { fail_at(start, "Invalid number")
+         } else {
+           match input.as_bytes()[((*pos)) as usize] {
+           b'0' => { *pos += 1
+           } /*close-arm*/
+           b'1' .. b'9' => { 
+             while digit_at((*pos)) {
+               *pos += 1
+             }
+           } /*close-arm*/
+           } /*close-match*/
+         | _ -> fail_at(start, "Invalid number")),
+        } /*close-if*/
+        if peek_is(b'.') { {
+          *pos += 1,
+          if !(digit_at((*pos))) { fail("Invalid number"),
+          while digit_at((*pos)) {
+            *pos += 1
+          }
+          } /*close-if*/
+        },
+        (match if at_end() then b'\x00' else input.as_bytes()[((*pos)) as usize] {
+         b'e' | b'E' => { 
+             *pos += 1,
+             (if peek_is(b'+') || peek_is(b'-') { *pos += 1),
+             if !(digit_at((*pos))) { fail("Invalid number"),
+             while digit_at((*pos)) {
+               *pos += 1
+             }
+             } /*close-if*/
+             } /*close-if*/
+         } /*close-arm*/
+         _ => { ()),
+        } /*close-arm*/
+        } /*close-match*/
+        Number (rt_string_sub(input, start, ((*pos) - start)))
+        } /*close-if*/
+        } /*close-if*/
+    ;
+      let parse_literal = |word, value|
+        let start = (*pos);
+        if (*pos) + rt_string_length(word) <= len
+           && rt_string_sub(input, (*pos), (rt_string_length(word))) == word
+        /*record*/ { {
+          *pos = (*pos) + rt_string_length(word),
+          value
+        }
+        } else { fail_at(start, ("Expected " + /*^*/ word))
+    ;
+      // JS object semantics: a duplicate key keeps its first
+//     position and takes the last value. 
+      let dedup_fields = |fields|
+        let count = rt_list_length(fields);
+        if count < 2 { fields
+        } else { if count <= 32 { {
+          let /*rec*/ has_dup = match __arg { /*function*/
+            [] => { false
+            } /*close-arm*/
+            (key, _) /*::*/ + rest => { 
+                rt_list_exists((|(k, _)| rt_string_equal(k, key)), rest) || has_dup(rest)
+          } /*close-arm*/
+          } /*close-function*/
+    ;
+          if !(has_dup(fields)) { fields
+          } else {
+            rt_list_fold_left
+              (|acc, (key, value)|
+                if rt_list_exists((|(k, _)| rt_string_equal(k, key)), acc) {
+                  rt_list_map
+                    (|(k, v)| if rt_string_equal(k, key) { (k, value) } else { (k, v))
+                    } /*close-if*/
+                    acc
+                } else { acc + /*@*/ vec![ (key, value) ])
+                } /*close-if*/
+              Vec::new() fields
+          } /*close-if*/
+        } /*close-if*/
+        }
+        } else { {
+          let seen = rt_hashtbl_create(64);
+          let order = ref Vec::new();
+          rt_list_iter
+            (|(key, value)|
+              if !(rt_hashtbl_mem(seen, key)) /*record*/ { *order = key /*:: cons*/ + (*order),
+              rt_hashtbl_replace(seen, key, value))
+              } /*close-if*/
+            fields;
+          rt_list_rev_map((|key| (key, rt_hashtbl_find(seen(key)))), (*order))
+        }
+    ;
+      // Cooperative yield on large inputs: the catalog decode runs
+//     on a background thread, but OCaml systhreads share one
+//     runtime lock, so an 800ms multi-MB parse starves the TUI
+//     draw/input thread for its whole duration (draw measured at
+//     100-200ms/frame during startup catalog decode). Yielding
+//     every few thousand values lets frames interleave; small
+//     inputs never yield. 
+      let values = Box::new(0);
+      // Depth cap (audit V3): unbounded nesting overflowed the
+//     stack (segfault) on hostile config/provider JSON. 
+      let max_depth = 512;
+      let parse_value = |depth|
+        if depth > max_depth /*record*/ { fail("Maximum JSON nesting depth exceeded"),
+        if len > 262_144 { {
+          *values += 1,
+          if (*values) & 0xFFF == 0 { rt_thread_yield(())
+          } /*close-if*/
+        },
+        skip_space_and_comments(),
+        if at_end() { fail("Unexpected end of input")
+        } else {
+          match input.as_bytes()[((*pos)) as usize] {
+          b'{' => { parse_object depth
+          } /*close-arm*/
+          b'[' => { parse_array depth
+          } /*close-arm*/
+          b'"' => { String (parse_string())
+          } /*close-arm*/
+          b't' => { parse_literal("true", (Bool(true)))
+          } /*close-arm*/
+          b'f' => { parse_literal("false", (Bool(false)))
+          } /*close-arm*/
+          b'n' => { parse_literal("null", Null)
+          } /*close-arm*/
+          b'-' | b'0' .. b'9' => { parse_number()
+          } /*close-arm*/
+          c => { fail((format!("Unexpected character '%c'", c)))
+          } /*close-arm*/
+          } /*close-match*/
+        } /*close-if*/
+        } /*close-if*/
+        } /*close-if*/
+      and parse_array depth ==
+        expect_char(b'[');
+        skip_space_and_comments();
+        if peek_is(b']') { {
+          *pos += 1;
+          Array Vec::new()
+        }
+        } else /*record*/ {
+          let items = |acc|
+            let value = parse_value((depth + 1));
+            skip_space_and_comments(),
+            if at_end() { fail("Expected ',' or ']'")
+            } else {
+              match input.as_bytes()[((*pos)) as usize] {
+              b',' => { 
+                  *pos += 1,
+                  skip_space_and_comments(),
+                  if peek_is(b']') && !strict { {
+                    *pos += 1,
+                    Array (rt_list_rev((value /*:: cons*/ + acc)))
+                  }
+                  } else { items((value /*:: cons*/ + acc))
+                  } /*close-if*/
+              } /*close-arm*/
+              b']' => { 
+                  *pos += 1,
+                  Array (rt_list_rev((value /*:: cons*/ + acc)))
+              } /*close-arm*/
+              _ => { fail("Expected ',' or ']'")
+              } /*close-arm*/
+              } /*close-match*/
+            } /*close-if*/
+    ;
+          items Vec::new()
+        } /*close-if*/
+      and parse_object depth ==
+        expect_char(b'{');
+        skip_space_and_comments();
+        if peek_is(b'}') { {
+          *pos += 1;
+          Object Vec::new()
+        }
+        } else /*record*/ {
+          let fields = |acc|
+            skip_space_and_comments(),
+            let key =
+              if peek_is(b'"') { parse_string()
+              } else { fail("Expected string key")
+              } /*close-if*/
+    ;
+            skip_space_and_comments(),
+            expect_char(b':'),
+            let value = parse_value((depth + 1));
+            skip_space_and_comments(),
+            if at_end() { fail("Expected ',' or '}'")
+            } else {
+              match input.as_bytes()[((*pos)) as usize] {
+              b',' => { 
+                  *pos += 1,
+                  skip_space_and_comments(),
+                  if peek_is(b'}') && !strict { {
+                    *pos += 1,
+                    Object (dedup_fields (rt_list_rev(((key, value) /*:: cons*/ + acc))))
+                  }
+                  } else { fields(((key, value) /*:: cons*/ + acc))
+                  } /*close-if*/
+              } /*close-arm*/
+              b'}' => { 
+                  *pos += 1,
+                  Object (dedup_fields (rt_list_rev(((key, value) /*:: cons*/ + acc))))
+              } /*close-arm*/
+              _ => { fail("Expected ',' or '}'")
+              } /*close-arm*/
+              } /*close-match*/
+            } /*close-if*/
+    ;
+          fields Vec::new()
+        } /*close-if*/
+    ;
+      match rt_try(|| {
+        let value = parse_value(0);
+        skip_space_and_comments();
+        if (*pos) != len { fail("Unexpected trailing content");
+        Ok(value)
+        } /*close-if*/
+      })) { /*try*/
+      Parse_error(error) => { Err(error)
+      } /*close-arm*/
+      } /*close-try*/
+}
+
+pub fn parse(input: RtTodo) { // RT-TODO: signature types for parse
+     parse_gen(false, input)
+}
+
+// JS double printing (JSON.stringify of the JSON.parse value):
+//   1e3 -> 1000, 1.50 -> 1.5, -0 -> 0, 9007199254740993 ->
+//   9007199254740992, 1e21 -> 1e+21. Same algorithm as
+//   Config_load.js_number_text (par186). 
+pub fn js_number_text(value: &str) { // RT-TODO: signature types for js_number_text
+      if rt_float_is_nan(value) { "NaN"
+      } else { if value == f64::INFINITY { "Infinity"
+      } else { if value == f64::NEG_INFINITY { "-Infinity"
+      } else { if value == 0. { "0"
+      } else {
+        let shortest = |prec|
+          let text = format!("%.*e", prec, value);
+          if rt_float_of_string(text) == value || prec >= 17 { text
+          } else { shortest((prec + 1))
+          } /*close-if*/
+    ;
+        let text = shortest(0);
+        let (mantissa, exponent) =
+          match rt_string_split_on_char(b'e', text) /*record*/ {
+          vec![ m, e ] => { (m, rt_int_of_string(e))
+          } /*close-arm*/
+          _ => { (text, 0)
+          } /*close-arm*/
+          } /*close-match*/
+    ;
+        let (sign, mantissa) =
+          if rt_string_length(mantissa) > 0 && mantissa.as_bytes()[(0) as usize] == b'-' {
+            ("-", rt_string_sub(mantissa, 1, (rt_string_length(mantissa) - 1)))
+          } else { ("", mantissa)
+          } /*close-if*/
+    ;
+        let digits = rt_string_concat("", (rt_string_split_on_char(b'.', mantissa)));
+        let digits =
+          let strip = |d|
+            if rt_string_length(d) > 1 && d.as_bytes()[(rt_string_length(d) - 1) as usize] == b'0' {
+              strip (rt_string_sub(d, 0, (rt_string_length(d) - 1)))
+            } else { d
+            } /*close-if*/
+    ;
+          strip(digits)
+    ;
+        let ndigits = rt_string_length(digits);
+        if exponent >= 21 || exponent <= -7 {
+          let mantissa =
+            if ndigits == 1 { digits
+            } else { rt_string_sub(digits, 0, 1) + /*^*/ "." + /*^*/ rt_string_sub(digits, 1, (ndigits - 1))
+            } /*close-if*/
+    ;
+          format!("%s%se%s%d", sign, mantissa)
+            (if exponent >= 0 { "+" } else { "-")
+            } /*close-if*/
+            (abs exponent)
+        } else { if exponent >= ndigits - 1 {
+          sign + /*^*/ digits + /*^*/ rt_string_make((exponent - ndigits + 1), b'0')
+        } else { if exponent >= 0 {
+          sign
+          + /*^*/ rt_string_sub(digits, 0, (exponent + 1))
+          + /*^*/ "."
+          + /*^*/ rt_string_sub(digits, (exponent + 1), (ndigits - exponent - 1))
+        } else { sign + /*^*/ "0." + /*^*/ rt_string_make((-exponent - 1), b'0') + /*^*/ digits
+        } /*close-if*/
+      } /*close-if*/
+}
+
+// JS own-property order (Object.entries / JSON.stringify):
+//   canonical array-index keys ("0".."4294967294", no leading
+//   zeros) first in ascending numeric order, then the remaining
+//   string keys in insertion order. A duplicate key keeps its
+//   first position and takes the last value, as object
+//   construction does. 
+pub fn js_entries(fields: RtTodo) { // RT-TODO: signature types for js_entries
+      let index_of = |key|
+        let len = rt_string_length(key);
+        if
+          len == 0 || len > 10
+          || (len > 1 && key.as_bytes()[(0) as usize] == b'0')
+          || not
+               (rt_string_for_all((|c| c >= b'0' && c <= b'9'), key))
+        { None
+        } else {
+          let value = rt_int64_of_string(key);
+          if value < 4294967295L { Some(value) } else { None
+          } /*close-if*/
+    ;
+      let deduped =
+        rt_list_fold_left
+          (|acc, (key, value)|
+            if rt_list_exists((|(k, _)| rt_string_equal(k, key)), acc) {
+              rt_list_map
+                (|(k, v)| if rt_string_equal(k, key) { (k, value) } else { (k, v))
+                } /*close-if*/
+                acc
+            } else { acc + /*@*/ vec![ (key, value) ])
+            } /*close-if*/
+          Vec::new() fields
+    ;
+      let (indices, rest) =
+        rt_list_partition((|(key, _)| index_of(key) != None), deduped)
+    ;
+      rt_list_sort
+        (|(a, _), (b, _)|
+          rt_int64_compare((rt_option_get((index_of(a)))), (rt_option_get((index_of(b))))))
+        indices
+      + /*@*/ rest
+}
+
+// Finite numbers normalize to the JS double text; non-finite
+//   source text (1e400) is kept so schema finite checks still
+//   reject it instead of seeing null. 
+pub fn normalize_js_numbers(__arg: RtTodo) { // RT-TODO: signature types for normalize_js_numbers
+    match __arg /*record*/ { /*function*/
+      Number(text) => { (
+          match rt_float_of_string_opt(text) {
+          Some(value) if crate::float::is_finite value => { Number((js_number_text(value)))
+          } /*close-arm*/
+          _ => { Number(text))
+          } /*close-arm*/
+          } /*close-match*/
+      } /*close-arm*/
+      Array(items) => { Array((rt_list_map(normalize_js_numbers, items)))
+      } /*close-arm*/
+      Object(fields) => { 
+          Object (rt_list_map((|(k, v)| (k, normalize_js_numbers(v))), fields))
+      } /*close-arm*/
+      value => { value
+    } /*close-arm*/
+    } /*close-function*/
+}
+
+// Strict JSON (no comments, no trailing commas): HTTP payload
+//   bodies decode with JSON.parse in the original, unlike config
+//   files which are JSONC. Numbers therefore carry JS double
+//   values, and verbatim echoes (prompt metadata etc.) print
+//   canonical double text (par189 dual-serve). 
+pub fn parse_strict(input: RtTodo) { // RT-TODO: signature types for parse_strict
+      match parse_gen(true, input) {
+      Ok(value) => { Ok (normalize_js_numbers(value))
+      } /*close-arm*/
+      Err(_) as error => { error
+      } /*close-arm*/
+      } /*close-match*/
+}
+
+pub fn parse_exn(input: RtTodo) { // RT-TODO: signature types for parse_exn
+      match parse(input) {
+      Ok(value) => { value
+      } /*close-arm*/
+      Err(error) => { panic!((error_to_string(error)))
+      } /*close-arm*/
+      } /*close-match*/
+}

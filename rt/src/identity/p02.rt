@@ -1,0 +1,380 @@
+// Ported from lib/identity.ml (ococ 0.1.249), part 2 of 4:
+// discovery, token response to credential, refresh, loopback
+// redirect validation.
+
+use super::p01::*;
+use crate::credential::Value as CredentialValue;
+use crate::json::Json;
+use crate::mcp_remote;
+use crate::oauth_exec::{self, Env};
+
+// --- discovery (McpOAuth.discoverMetadata over the issuer) ---
+
+pub type Metadata = mcp_remote::ServerMetadata;
+
+// Candidates are tried in order until one answers with usable
+// metadata. A document that names another issuer is not skipped
+// for the next candidate: discoverMetadata throws the SDK's
+// IssuerMismatchError (forgiving only a trailing slash, see
+// Mcp_remote.validate_metadata_issuer), so a code or refresh
+// token is never sent to an endpoint a different issuer
+// advertised. 推定: a candidate that answers without usable
+// metadata (non-2xx, unparseable, missing endpoints) is passed
+// over for the next well-known spelling, as the fixture's 404 on
+// oauth-authorization-server before openid-configuration
+// requires; only exhausting every candidate is the
+// "No OpenID configuration" failure oidc.ts reports when
+// discovery returns nothing.
+pub fn discover(env: &Env, identity: &Oidc) -> Result<Metadata, String> {
+    let urls = mcp_remote::authorization_server_metadata_urls(&identity.issuer);
+    for url in &urls {
+        let response = (env.transport)(oauth_exec::HttpRequest {
+            meth: "GET".to_string(),
+            url: url.clone(),
+            headers: vec![("Accept".to_string(), "application/json".to_string())],
+            body: String::new(),
+        });
+        if let Ok(response) = response {
+            if response.status >= 200 && response.status < 300 {
+                if let Ok(json) = crate::json::parse(&response.body) {
+                    if let Some(metadata) =
+                        mcp_remote::decode_server_metadata(&json)
+                    {
+                        if metadata.authorization_endpoint.is_some()
+                            && metadata.token_endpoint.is_some()
+                        {
+                            match mcp_remote::validate_metadata_issuer(
+                                &identity.issuer,
+                                &metadata,
+                            ) {
+                                Ok(()) => return Ok(metadata),
+                                Err(error) => return Err(error),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Err(format!(
+        "No OpenID configuration found for {} at {}",
+        identity.name, identity.issuer
+    ))
+}
+
+// --- token response -> credential (oidc.ts toCredential) ---
+
+#[derive(Clone, Debug)]
+pub struct Tokens {
+    pub access_token: String,
+    pub refresh_token: Option<String>,
+    pub id_token: Option<String>,
+    pub expires_in: Option<i64>,
+    pub scope: Option<String>,
+}
+
+pub fn decode_tokens(body: &str) -> Result<Tokens, String> {
+    match crate::json::parse(body) {
+        Ok(Json::Object(fields)) => match string_field(&fields, "access_token") {
+            Some(access_token) => Ok(Tokens {
+                access_token,
+                refresh_token: string_field(&fields, "refresh_token"),
+                id_token: string_field(&fields, "id_token"),
+                expires_in: match fields
+                    .iter()
+                    .find(|(k, _)| k == "expires_in")
+                    .map(|(_, v)| v)
+                {
+                    Some(value) => crate::json::as_int(value),
+                    None => None,
+                },
+                scope: string_field(&fields, "scope"),
+            }),
+            None => Err(
+                "OAuth token response did not include an access_token".to_string(),
+            ),
+        },
+        _ => Err("OAuth token response was not an object".to_string()),
+    }
+}
+
+pub fn to_credential(
+    now_ms: i64,
+    identity: &Oidc,
+    tokens: &Tokens,
+    previous: Option<&CredentialValue>,
+) -> CredentialValue {
+    let previous_id = match previous {
+        Some(CredentialValue::OAuth { metadata, .. }) => {
+            metadata_string(metadata, "idToken")
+        }
+        _ => None,
+    };
+    let reusable = match previous_id {
+        Some(id_token) if expiry(&id_token).unwrap_or(0) > now_ms => {
+            Some(id_token)
+        }
+        _ => None,
+    };
+    let id_token = match &tokens.id_token {
+        Some(token) => Some(token.clone()),
+        None => reusable,
+    };
+    let refresh = match &tokens.refresh_token {
+        Some(refresh) => refresh.clone(),
+        None => match previous {
+            Some(CredentialValue::OAuth { refresh, .. }) => refresh.clone(),
+            _ => String::new(),
+        },
+    };
+    // Without a lifetime, a JWT access token's own expiry applies. An
+    // opaque token is renewed hourly while there is a refresh token,
+    // and otherwise sent until the gateway refuses it.
+    let access = match tokens.expires_in {
+        Some(seconds) if seconds != 0 => now_ms + seconds * 1000,
+        _ => match expiry(&tokens.access_token) {
+            Some(expires) => expires,
+            None => {
+                if !refresh.is_empty() {
+                    now_ms + unknown_lifetime_ms
+                } else {
+                    0
+                }
+            }
+        },
+    };
+    let id_expires = match (identity.token, &id_token) {
+        (Some(TokenKind::Id), Some(id_token)) => expiry(id_token).unwrap_or(0),
+        _ => 0,
+    };
+    let expires = if access != 0 && id_expires != 0 {
+        std::cmp::min(access, id_expires)
+    } else if access != 0 {
+        access
+    } else {
+        id_expires
+    };
+    let mut metadata = vec![
+        ("issuer".to_string(), Json::String(identity.issuer.clone())),
+        (
+            "client_id".to_string(),
+            Json::String(identity.client_id.clone()),
+        ),
+    ];
+    if let Some(scope) = &tokens.scope {
+        metadata.push(("scope".to_string(), Json::String(scope.clone())));
+    }
+    if let Some(id_token) = &id_token {
+        metadata.push(("idToken".to_string(), Json::String(id_token.clone())));
+    }
+    CredentialValue::OAuth {
+        method_id: method_id.to_string(),
+        access: tokens.access_token.clone(),
+        refresh,
+        expires,
+        metadata: Some(metadata),
+    }
+}
+
+// --- refresh (oidc.ts refresh) ---
+
+#[derive(Clone, Debug)]
+pub enum RefreshError {
+    Refresh_rejected(String),
+    Refresh_failed(String),
+}
+
+pub fn refresh_error_message(error: &RefreshError) -> String {
+    match error {
+        RefreshError::Refresh_rejected(message)
+        | RefreshError::Refresh_failed(message) => message.clone(),
+    }
+}
+
+// RefreshRejected classification (oidc.ts rejections): an
+// OAuthError whose code is invalid_grant, invalid_client or
+// unauthorized_client; Mcp_remote.refresh_rejected is the same
+// set mcp/oauth.ts uses. Any other error -- including the
+// server_error an unparseable body parses to -- is a transient
+// Refresh_failed.
+pub const rejections: [&str; 3] =
+    ["invalid_grant", "invalid_client", "unauthorized_client"];
+
+// One token request, exchange or refresh: the grant fields plus
+// client authentication negotiated from the discovered metadata
+// (Mcp_remote.token_client_auth). The identity client is static
+// (oidc.ts client(): client_id and the configured secret, no
+// registered method), so with a secret basic wins when the
+// server advertises it, and without one the request is "none"
+// with client_id only.
+pub fn post_token(
+    env: &Env,
+    url: &str,
+    metadata: &Metadata,
+    identity: &Oidc,
+    fields: &[(String, String)],
+) -> Result<oauth_exec::HttpResponse, String> {
+    let (auth_headers, auth_fields) = mcp_remote::token_client_auth(
+        &metadata.token_endpoint_auth_methods_supported,
+        None,
+        &identity.client_id,
+        identity.client_secret.as_deref(),
+    );
+    let mut headers = vec![
+        (
+            "Content-Type".to_string(),
+            "application/x-www-form-urlencoded".to_string(),
+        ),
+        ("Accept".to_string(), "application/json".to_string()),
+    ];
+    headers.extend(auth_headers);
+    let mut all_fields: Vec<(String, String)> = fields.to_vec();
+    all_fields.extend(auth_fields);
+    (env.transport)(oauth_exec::HttpRequest {
+        meth: "POST".to_string(),
+        url: url.to_string(),
+        headers,
+        body: mcp_remote::form_encode(&all_fields),
+    })
+}
+
+pub fn refresh(
+    env: &Env,
+    identity: &Oidc,
+    current: &CredentialValue,
+) -> Result<CredentialValue, RefreshError> {
+    if !owns(identity, current) {
+        return Err(RefreshError::Refresh_failed(format!(
+            "The credential wasn't issued by {} for this client",
+            identity.issuer
+        )));
+    }
+    let refresh_token = match current {
+        CredentialValue::OAuth { refresh, .. } => refresh.clone(),
+        _ => {
+            return Err(RefreshError::Refresh_rejected(
+                "no refresh token".to_string(),
+            ));
+        }
+    };
+    if refresh_token.is_empty() {
+        return Err(RefreshError::Refresh_rejected(
+            "no refresh token".to_string(),
+        ));
+    }
+    let metadata = match discover(env, identity) {
+        Err(message) => return Err(RefreshError::Refresh_failed(message)),
+        Ok(metadata) => metadata,
+    };
+    let url = metadata.token_endpoint.clone().unwrap_or_default();
+    let fields = vec![
+        ("grant_type".to_string(), "refresh_token".to_string()),
+        ("refresh_token".to_string(), refresh_token),
+        (
+            "scope".to_string(),
+            identity
+                .scope
+                .clone()
+                .unwrap_or_else(|| default_scope.to_string()),
+        ),
+    ];
+    match post_token(env, &url, &metadata, identity, &fields) {
+        Err(message) => Err(RefreshError::Refresh_failed(message)),
+        Ok(response) if response.status >= 200 && response.status < 300 => {
+            match decode_tokens(&response.body) {
+                Err(message) => Err(RefreshError::Refresh_failed(message)),
+                Ok(tokens) => {
+                    let renewed = to_credential(
+                        (env.now_ms)(),
+                        identity,
+                        &tokens,
+                        Some(current),
+                    );
+                    let has_id = match &renewed {
+                        CredentialValue::OAuth { metadata, .. } => {
+                            metadata_string(metadata, "idToken").is_some()
+                        }
+                        _ => false,
+                    };
+                    if identity.token == Some(TokenKind::Id) && !has_id {
+                        Err(RefreshError::Refresh_rejected(
+                            "the refresh returned no ID token and the previous one expired"
+                                .to_string(),
+                        ))
+                    } else {
+                        Ok(renewed)
+                    }
+                }
+            }
+        }
+        Ok(response) => {
+            let error = mcp_remote::parse_oauth_error(&response.body);
+            if rejections.contains(&error.code.as_str()) {
+                Err(RefreshError::Refresh_rejected(error.message))
+            } else {
+                Err(RefreshError::Refresh_failed(error.message))
+            }
+        }
+    }
+}
+
+// --- authorize (oidc.ts authorize) ---
+
+// The redirect URI must reach this sign-in's listener. Returns
+// (host, port, path).
+pub fn loopback_redirect(
+    identity: &Oidc,
+) -> Result<Option<(String, i64, String)>, String> {
+    let redirect_uri = match &identity.redirect_uri {
+        None => return Ok(None),
+        Some(redirect_uri) => redirect_uri.clone(),
+    };
+    let invalid = |reason: String| -> Result<Option<(String, i64, String)>, String> {
+        Err(format!(
+            "Invalid redirect_uri for {}: {} {}",
+            identity.name, redirect_uri, reason
+        ))
+    };
+    let parts = match mcp_remote::parse_url(&redirect_uri) {
+        None => return invalid("isn't an http:// URL".to_string()),
+        Some(parts) => parts,
+    };
+    if parts.scheme != "http" {
+        return invalid("isn't an http:// URL".to_string());
+    }
+    let (host, port) = match parts.authority.rfind(':') {
+        Some(i) => (
+            sub(&parts.authority, 0, i),
+            sub(&parts.authority, i + 1, parts.authority.len() - i - 1)
+                .parse::<i64>()
+                .ok(),
+        ),
+        None => (parts.authority.clone(), None),
+    };
+    if host != "127.0.0.1" && host != "localhost" {
+        return invalid("isn't on 127.0.0.1 or localhost".to_string());
+    }
+    match port {
+        None => invalid("names no port".to_string()),
+        Some(port) => {
+            if identity.callback_port.is_some()
+                && identity.callback_port != Some(port)
+            {
+                invalid(format!(
+                    "doesn't use callback_port {}",
+                    identity.callback_port.unwrap_or(0)
+                ))
+            } else {
+                Ok(Some((
+                    host,
+                    port,
+                    if parts.path.is_empty() {
+                        "/".to_string()
+                    } else {
+                        parts.path.clone()
+                    },
+                )))
+            }
+        }
+    }
+}

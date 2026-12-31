@@ -1,0 +1,717 @@
+pub fn set_offered(host: _, names: _) {
+    host.offered <- names
+
+}
+pub fn set_entries(host: _, entries: _) {
+    host.entries <- entries
+
+}
+pub fn entries(host: _) {
+    host.entries
+
+/* unlisted(inventory): the path's id (dots to underscores) must be
+   a registry tool outside the inventory, addressed by its id or
+   its qualified path, and offered direct this request; otherwise
+   the call misses exactly like an unknown tool (the gated failure
+   is the miss error, tool-runtime.ts). */
+}
+pub fn resolve_unlisted(host: _, path: _) {
+  let mut id = String::map (|c| if c = b'.' { b'_' } else { c) path;
+  match
+    list::find_opt
+      (fun (d : crate::tool_loop::definition) -> d.name = id)
+      crate::tool_loop::registry
+  { // RT-TODO: with
+  None => None
+  Some definition => 
+      if
+        list::exists (|e| e.path = path) host.entries
+        || list::exists
+             (|e| e.path = crate::tool_loop::qualified_path definition)
+             host.entries
+        || (path != id && path != crate::tool_loop::qualified_path definition)
+        || !(list::mem id host.offered)
+      { None
+      } else {
+        Some
+          (entry /*~*/path: (crate::tool_loop::qualified_path definition)
+             /*~*/description: definition.description
+             /*~*/freeform: (definition.name = "patch") ())
+
+/* Inventory first, then the unlisted resolver. */
+}
+pub fn resolve_tool(host: _, path: _) {
+  match list::find_opt (|e| e.path = path) host.entries {
+  Some _ as found => found
+  None => resolve_unlisted host path
+
+}
+pub fn warmed_up() {
+    ref false
+
+}
+pub fn warmup() {
+  if !*warmed_up { {
+    warmed_up = true;
+    /*RT-TODO: try*/
+      let mut ctx = 
+        {
+          call_tool = (fun _ _ -> Error "warmup");
+          search = (|_| crate::message::Null);
+          inputs = [];
+          session_id = "";
+          log = (|_| ());
+          extensions = [ "fetch" ];
+          host_call = (fun _ _ -> Error "warmup");
+          bindings = [];
+          globals = ref [];
+          global_this = false;
+          directory = "";
+        }
+      ignore
+        (crate::codemode_ocaml::run ctx
+           "let xs : int list = [1; 2; 3] in let total = List.fold_left             (fun acc x -> acc + x) 0 xs in let label = \"sum=\" ^             string_of_json { total = total } in return { label = label;             ok = total > 0 }")
+    { // RT-TODO: with _ -> ()
+}
+
+/* tools["a-b"].work display for a dotted path. */
+pub fn tool_display(path: _) {
+  let ident = |segment| {  };
+    segment != ""
+    && (let c = segment[0] in
+        (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || c = b'_' || c = b'$')
+    && String::for_all
+         (|c|
+           (c >= b'a' && c <= b'z')
+           || (c >= b'A' && c <= b'Z')
+           || (c >= b'0' && c <= b'9')
+           || c = b'_' || c = b'$')
+         segment
+  "tools"
+  + String::concat ""
+      (list::map
+         (|segment|
+           if ident segment { "." + segment
+           } else { "[\"" + String::escaped segment + "\"]")
+         (String::split_on_char b'.' path))
+
+}
+pub fn field_of(params: _, name: _) {
+  match params {
+  crate::message::Object fields => list::assoc_opt name fields
+  _ => None
+
+}
+pub fn string_field(params: _, name: _) {
+  match field_of params name with Some (crate::message::String s) -> s | _ -> ""
+
+/* Classify a reverse call: display, name, counted, initial phase
+   kind. Fetch is journaled at fetch_begin; fetch_end settles it. */
+}
+pub fn classify(host: _, method_name: _, params: _) {
+  match method_name {
+  "tool" => 
+      let mut path = string_field params "path";
+      (tool_display path, path, true, tool_kind host path)
+  "search" => ("search", "search", true, Plain)
+  "llm" => ("llm", "llm", false, Idempotent)
+  "agent" => ("agent", "agent", false, Plain)
+  "agent_start" => ("agent.start", "agent.start", false, Plain)
+  "worker" => ("agent.start", "agent.start", false, Plain)
+  "bun_write" => ("write", "Bun.write", false, Plain)
+  "bun_glob" => ("glob", "Bun.Glob", false, Plain)
+  "bun_file_text" | "bun_file_bytes" | "bun_file_exists"
+  "bun_file_stat" => 
+      ("read", "Bun.file", false, Plain)
+  "bun_file_delete" => ("Bun", "Bun.delete", false, Plain)
+  "fetch_begin" => 
+      let mut method_ = string_field params "method";
+      let mut kind = 
+        if method_ = "GET" || method_ = "HEAD" { Idempotent } else { Plain
+      ("fetch", "fetch", false, kind)
+  other => (other, other, false, Plain)
+
+}
+pub fn journal_input(method_name: _, params: _) {
+  match method_name {
+  "tool" => option::value (field_of params "input") /*~*/default: (crate::message::Object [])
+  "search" => option::value (field_of params "input") /*~*/default: crate::message::Null
+  _ => params
+
+/* tool.ts displayInput: empty object shows nothing, a non-object
+   wraps as {input}. */
+}
+pub fn display_input() {
+    function
+  crate::message::Object [] => None
+  crate::message::Object _ as input => Some input
+  crate::message::Null => None
+  other => Some (crate::message::Object [ ("input", other) ])
+
+/* tool.ts capInput: each string keeps a 16000-char head, past the
+   1M row budget a 200-char preview; shown counts kept chars. */
+}
+pub fn row_string_chars() {
+    16_000
+}
+pub fn row_budget_chars() {
+    1_000_000
+}
+pub fn row_preview_chars() {
+    200
+
+}
+pub fn cap_input(shown: _, input: _) {
+  let mut cap = match __arg { // RT-TODO: function
+    crate::message::String value => 
+        let mut limit = 
+          if *shown < row_budget_chars { row_string_chars
+          } else { row_preview_chars
+        shown = *shown + min (String::length value) limit;
+        if String::length value > limit {
+          crate::message::String
+            (String::sub value 0 limit
+            + format! "\u{2026} [%d more chars]"
+                (String::length value - limit))
+        } else { crate::message::String value
+    crate::message::Array items => crate::message::Array (list::map cap items)
+    crate::message::Object fields => 
+        crate::message::Object (list::map (fun (k, v) -> (k, cap v)) fields)
+    other => other
+  cap input
+
+/* progressHooks start/settle: every inner call row change publishes
+   progress (throttled by the execute publisher), not only diffs. */
+}
+pub fn record_call(host: _, _entry: _, _status: _) {
+    notify_diff_changed host.diffs
+
+/* toolCalls in admission order, from the journal. Extension rows
+   (tool.ts progressHooks extension.before): fetch/agent/agent.start/
+   llm and every bun call get a row with their display input; other
+   host calls stay out. Input caps share one shown budget across
+   rows in start order (capInput shown). */
+}
+pub fn row_of_entry(shown: _, entry: _) {
+  let mut status = 
+    match entry.phase {
+    Settled (Ok _) => "completed"
+    Settled (Error diagnostic)
+      when diagnostic.message = "interrupted" ->
+        "interrupted"
+    Settled (Error _) => "error"
+    Running_blocking | Running_idempotent | Durable_started _ => 
+        "running"
+  let row = |name, input| {  };
+    Some
+      {
+        name;
+        status;
+        input = option::map (cap_input shown) input;
+      }
+  let mut args = 
+    match field_of entry.input "args" {
+    Some (crate::message::Array items) => items
+    _ => []
+  match entry.method_name {
+  "tool" | "search" => 
+      row entry.name (display_input entry.input)
+  "fetch_begin" => 
+      let mut method_ = 
+        let mut given = string_field entry.input "method";
+        String::uppercase_ascii (if given = "" { "GET" } else { given)
+      row "fetch"
+        (Some
+           (crate::message::Object
+              [
+                ("method", crate::message::String method_);
+                ("url", crate::message::String (string_field entry.input "url"));
+              ]))
+  "agent" | "llm" | "agent_start" | "worker" => 
+      row entry.name
+        (Some (crate::message::Object (crate::codemode::agents_display entry.name args)))
+  "bun_write" => 
+      row "write"
+        (Some
+           (crate::message::Object
+              [ ("path", crate::message::String (string_field entry.input "path")) ]))
+  "bun_glob" => 
+      row "glob"
+        (Some
+           (crate::message::Object
+              [
+                ( "pattern",
+                  crate::message::String (string_field entry.input "pattern") );
+              ]))
+  "bun_file_text" | "bun_file_bytes" | "bun_file_exists"
+  "bun_file_stat" => 
+      row "read"
+        (Some
+           (crate::message::Object
+              [ ("path", crate::message::String (string_field entry.input "path")) ]))
+  "bun_file_delete" => 
+      row "Bun"
+        (Some
+           (crate::message::Object
+              [
+                ("method", crate::message::String "delete");
+                ("path", crate::message::String (string_field entry.input "path"));
+              ]))
+  _ => None
+
+}
+pub fn calls_of_run(run: _) {
+  with_run_lock run (||
+      let mut shown = ref 0;
+      list::filter_map (row_of_entry shown) run.journal)
+
+/* The hook invocation for a journaled call, reconstructed from the
+   entry so a resumed call arrives with the same key. Worker handle
+   methods are functions inside a result and fire no hooks. */
+}
+pub fn invocation_of(entry: _) {
+  let args_of = || {  };
+    match field_of entry.input "args" {
+    Some (crate::message::Array items) => items
+    _ => []
+  match entry.method_name {
+  "tool" | "search" => 
+      Tool { name = entry.name; input = entry.input; key = entry.key }
+  "fetch_begin" => 
+      let mut init = 
+        crate::message::Object
+          (list::filter_map
+             (|name|
+               match field_of entry.input name {
+               Some crate::message::Null | None => None
+               Some value => Some (name, value))
+             [ "method"; "headers"; "redirect"; "body" ])
+      Extension
+        {
+          extension = "fetch";
+          name = "fetch";
+          args = [ crate::message::String (string_field entry.input "url"); init ];
+          key = entry.key;
+        }
+  "agent" => 
+      Extension
+        { extension = "agents"; name = "agent"; args = args_of (); key = entry.key }
+  "llm" => 
+      Extension
+        { extension = "agents"; name = "llm"; args = args_of (); key = entry.key }
+  "agent_start" => 
+      Extension
+        {
+          extension = "agents";
+          name = "agent.start";
+          args = args_of ();
+          key = entry.key;
+        }
+  "bun_write" | "bun_glob" | "bun_file_text" | "bun_file_bytes"
+  "bun_file_exists" | "bun_file_stat" | "bun_file_delete" => 
+      Extension
+        {
+          extension = "bun";
+          name = entry.name;
+          args =
+            [
+              crate::message::String
+                (let path = string_field entry.input "path" in
+                 if path != "" { path
+                 } else { string_field entry.input "pattern");
+            ];
+          key = entry.key;
+        }
+  _ => None
+
+/* Fire [before] once per logical call. The key is recorded only
+   once [before] succeeds; a failing [before] denies the call and
+   [after] does not fire for it. */
+}
+pub fn fire_before(host: _, entry: _) {
+  if entry.before_done { Ok ()
+  } else {
+    let mut result = 
+      match invocation_of entry {
+      Tool call => (
+          match host.hooks.tool_before {
+          None => Ok ()
+          Some before => (
+              match before call {
+              Ok () => Ok ()
+              Error message => Error (diagnostic "ToolFailure" message)))
+      Extension call => (
+          match host.hooks.extension_before {
+          None => Ok ()
+          Some before => (
+              match before call {
+              Ok () => Ok ()
+              Error message => 
+                  Error (diagnostic "ExecutionFailure" message)))
+      None => Ok ()
+    (match result {
+    Ok () => entry.before_done <- true
+    Error _ => entry.after_done <- true);
+    result
+
+}
+pub fn fire_after(host: _, entry: _, result: _) {
+  if *entry.after_done { (
+    entry.after_done <- true;
+    /*RT-TODO: try*/
+      match invocation_of entry {
+      Tool call => (
+          match host.hooks.tool_after {
+          Some after => after call result
+          None => ())
+      Extension call => (
+          match host.hooks.extension_after {
+          Some after => after call result
+          None => ())
+      None => ()
+    { // RT-TODO: with _ -> ())
+
+/* Settle an entry { // RT-TODO: with its outcome unless the run detached
+   (suspended/interrupted) while it ran: a detached idempotent or
+   durable call fires no completion and its outcome is discarded. */
+}
+pub fn settle(host: _, run: _, entry: _, outcome: _) {
+  let mut detached = 
+    with_run_lock run (||
+        match entry.phase {
+        Settled _ => true
+        _ => 
+            if run.detached { true
+            } else { (
+              entry.phase <- Settled outcome;
+              false))
+  if *detached { (
+    record_call host entry
+      (match outcome with Ok _ -> "completed" | Error _ -> "error");
+    /* fetch settles at fetch_end, so its after fires there, not at
+       fetch_begin's pending marker. */
+    let mut pending_fetch = 
+      entry.method_name = "fetch_begin"
+      && (match outcome {
+         Ok (crate::message::Object fields) => list::mem_assoc "seq" fields
+         _ => false)
+    if *pending_fetch {
+      fire_after host entry
+        (match outcome {
+        Ok value => Success_result value
+        Error d => Failure_result d))
+
+/* bun.ts host operations: permission first (read/edit through
+   FileAccess in cli), then the filesystem work here, so the guest
+   never touches fs directly for async Bun APIs. Errors keep
+   Node's code/syscall/path shape in the message. */
+}
+pub fn bun_authorize(host: _, action: _, path: _) {
+  match host.file_authorize {
+  None => Ok ()
+  Some authorize => authorize action path
+
+}
+pub fn bun_node_error(syscall: _, path: _, exn: _) {
+  let code = |__arg0, message| {  };
+    match exn {
+    unix::Unix_error (unix::ENOENT, _, _) => 
+        ("ENOENT", "no such file or directory")
+    unix::Unix_error (unix::EISDIR, _, _) => 
+        ("EISDIR", "illegal operation on a directory")
+    unix::Unix_error (unix::ENOTDIR, _, _) => 
+        ("ENOTDIR", "not a directory")
+    unix::Unix_error (error, _, _) => 
+        ("EIO", unix::error_message error)
+    _ => ("EIO", printexc::to_string exn)
+  diagnostic "ExecutionFailure"
+    (format! "%s: %s, %s '%s'" code message syscall path)
+
+}
+pub fn bun_read_file(path: _) {
+  let mut channel = open_in_bin path;
+  fun_mod::protect
+    /*~*/finally: (|| close_in_noerr channel)
+    (||
+      let mut buffer = buffer::create 8192;
+      (/*RT-TODO: try*/
+         while true {
+           buffer::add_channel buffer channel 8192
+         }
+       { // RT-TODO: with End_of_file -> ());
+      buffer::contents buffer)
+
+}
+pub fn bun_slice(params: _, content: _) {
+  match field_of params "range" {
+  Some (crate::message::Object fields) => 
+      let int_field = |name| {  };
+        match list::assoc_opt name fields {
+        Some (crate::message::Int n) => n
+        Some (crate::message::Float f) => int_of_float f
+        _ => 0
+      let mut offset = max 0 (min (int_field "offset") (String::length content));
+      let mut length = 
+        max 0 (min (int_field "length") (String::length content - offset))
+      String::sub content offset length
+  _ => content
+
+}
+pub fn bun_stat_json(path: _) {
+  let mut stat = unix::stat path;
+  let mut type_ = 
+    match stat.unix::st_kind {
+    unix::S_DIR => "directory"
+    unix::S_REG => "file"
+    unix::S_LNK => "symlink"
+    _ => "other"
+  crate::message::Object
+    [
+      ("size", crate::message::Int stat.unix::st_size);
+      ("mtimeMs", crate::message::Float (stat.unix::st_mtime * 1000.));
+      ("type", crate::message::String type_);
+    ]
+
+}
+pub fn bun_mkdir_p(dir: _) {
+  if dir = "" || dir = "." || dir = "/" { ()
+  } else { if sys::file_exists dir { ()
+  } else { (
+    bun_mkdir_p (filename::dirname dir);
+    /*RT-TODO: try*/ unix::mkdir dir 0o777 { // RT-TODO: with unix::Unix_error (unix::EEXIST, _, _) -> ())
+
+}
+pub fn bun_call(host: _, method_name: _, params: _) {
+  let mut written = string_field params "path";
+  /* Authorization resolves the written path against the session
+     directory (cli file_authorize, bun.ts authorizeRead target);
+     the filesystem work must land on that same target, not on the
+     process cwd.  Resolve once here and use the absolute path for
+     every open/stat/unlink/write below, keeping the written form
+     for authorization and error messages. */
+  let mut base = 
+    if host.directory = "" { sys::getcwd () } else { host.directory
+  let mut path = crate::tool_read::resolve /*~*/cwd: base written;
+  let run = |action, syscall, body| {  };
+    match bun_authorize host action /*~*/path: written {
+    Error message => Error (diagnostic "ExecutionFailure" message)
+    Ok () => (
+        /*RT-TODO: try*/ Ok (body ())
+        { // RT-TODO: with exn -> Error (bun_node_error syscall written exn))
+  match method_name {
+  "bun_file_text" => 
+      run /*~*/action: "read" /*~*/syscall: "open" (||
+          let mut content = bun_slice params (bun_read_file path);
+          let mut content = 
+            if
+              String::length content >= 3
+              && String::sub content 0 3 = "\xef\xbb\xbf"
+            { String::sub content 3 (String::length content - 3)
+            } else { content
+          crate::message::String content)
+  "bun_file_bytes" => 
+      run /*~*/action: "read" /*~*/syscall: "open" (||
+          crate::message::String
+            (crate::catalog_fetch::base64_encode
+               (bun_slice params (bun_read_file path))))
+  "bun_file_exists" => 
+      run /*~*/action: "read" /*~*/syscall: "access" (||
+          crate::message::Bool
+            (/*RT-TODO: try*/ (unix::stat path).unix::st_kind = unix::S_REG
+             { // RT-TODO: with _ -> false))
+  "bun_file_stat" => 
+      run /*~*/action: "read" /*~*/syscall: "stat" (|| bun_stat_json path)
+  "bun_file_delete" => 
+      /* bun.ts remove: mutation lock held, change recorded
+         without counts (no diff is built). */
+      with_mutation_lock path (||
+          run /*~*/action: "edit" /*~*/syscall: "unlink" (||
+              if (unix::stat path).unix::st_kind = unix::S_DIR {
+                raise (unix::Unix_error (unix::EISDIR, "unlink", path));
+              unix::unlink path;
+              record_diff host.diffs
+                {
+                  file = path;
+                  status = "deleted";
+                  additions = None;
+                  deletions = None;
+                  patch = None;
+                };
+              crate::message::Null))
+  "bun_write" => (
+      /* bun.ts write data whitelist: string/number/bool convert to
+         text; anything else is the original TypeError, never a
+         silent empty write. */
+      match field_of params "data" {
+      Some (crate::message::Object _ | crate::message::Array _ | crate::message::Null) => 
+          Error
+            (diagnostic "ExecutionFailure"
+               "Bun.write expects a string, a Uint8Array, an ArrayBuffer, a BunFile, or a Response as the data to write.")
+      _ => 
+      /* bun.ts put: mutation lock from reading the file to writing
+         it; the diff built for the change is recorded (append
+         counts only what it adds, without reading the file). */
+      with_mutation_lock path (||
+          run /*~*/action: "edit" /*~*/syscall: "open" (||
+              let mut create_path = 
+                field_of params "createPath" != Some (crate::message::Bool false)
+              let mut append = 
+                field_of params "append" = Some (crate::message::Bool true)
+              let mut existed = sys::file_exists path;
+              let mut before = 
+                if append || *existed { ""
+                } else { /*RT-TODO: try*/ bun_read_file path { // RT-TODO: with _ -> ""
+              if create_path { bun_mkdir_p (filename::dirname path);
+              let mut data = 
+                match field_of params "data" {
+                Some (crate::message::String data) => data
+                Some (crate::message::Int n) => string_of_int n
+                Some (crate::message::Float f) => format! "%g" f
+                Some (crate::message::Bool b) => string_of_bool b
+                _ => ""
+              let mut data = 
+                if field_of params "dataBase64" = Some (crate::message::Bool true)
+                {
+                  option::value (crate::catalog_fetch::base64_decode data)
+                    /*~*/default: ""
+                } else { data
+              let mut flags = 
+                [ Open_wronly; Open_creat; Open_binary ]
+                /*RT-TODO: list append @*/ + if append { [ Open_append ] } else { [ Open_trunc ]
+              let mut channel = open_out_gen flags 0o666 path;
+              fun_mod::protect
+                /*~*/finally: (|| close_out_noerr channel)
+                (|| output_string channel data);
+              let mut status = if existed { "modified" } else { "added";
+              (if append {
+                 let mut lines = 
+                   if data = "" { 0
+                   } else {
+                     let mut count = 
+                       String::fold_left
+                         (fun acc c -> if c = b'\n' { acc + 1 } else { acc)
+                         1 data
+                     if data[String::length data - 1] = b'\n' { count - 1
+                     } else { count
+                 record_diff host.diffs
+                   {
+                     file = path;
+                     status;
+                     additions = Some lines;
+                     deletions = Some 0;
+                     patch = None;
+                   }
+               } else {
+                 let mut diff = 
+                   crate::tool_edit::file_diff
+                     /*~*/status: 
+                       (if existed { crate::tool_edit::Modified
+                        } else { crate::tool_edit::Added)
+                     path before data
+                 if
+                   not
+                     (existed && diff.additions = 0 && diff.deletions = 0)
+                 {
+                   record_diff host.diffs
+                     {
+                       file = path;
+                       status;
+                       additions = Some diff.additions;
+                       deletions = Some diff.deletions;
+                       patch = Some diff.patch;
+                     });
+              crate::message::Int (String::length data))))
+  "bun_glob" => (
+      /* bun.ts Glob: pattern + scan({cwd,dot,absolute,onlyFiles})
+         returning matched path strings; unsupported options throw
+         the original TypeError wording. No pattern keeps the
+         legacy directory listing shape. */
+      let mut unknown = 
+        match params {
+        crate::message::Object fields => 
+            list::find_opt
+              (fun (name, _) ->
+                not
+                  (list::mem name
+                     [ "pattern"; "cwd"; "dot"; "absolute"; "onlyFiles"; "path" ]))
+              fields
+        _ => None
+      match unknown {
+      Some (name, _) => 
+          Error
+            (diagnostic "ExecutionFailure"
+               (format!
+                  "A Bun.Glob scan does not support the \"%s\" option in Code Mode. Supported options: cwd, dot, absolute, onlyFiles."
+                  name))
+      None => 
+          let mut written_cwd = string_field params "cwd";
+          let mut written_cwd = if written_cwd = "" { "." } else { written_cwd;
+          /* Same session-directory base as authorization, as for
+             the file operations above. */
+          let mut cwd = crate::tool_read::resolve /*~*/cwd: base written_cwd;
+          (match bun_authorize host /*~*/action: "read" /*~*/path: written_cwd {
+           Error message => Error (diagnostic "ExecutionFailure" message)
+           Ok () => (
+               /*RT-TODO: try*/
+                 let mut dot = field_of params "dot" = Some (crate::message::Bool true);
+                 let mut pattern = 
+                   match field_of params "pattern" {
+                   Some (crate::message::String pattern) => Some pattern
+                   _ => None
+                 let mut only_files = 
+                   field_of params "onlyFiles" != Some (crate::message::Bool false)
+                 let mut absolute = 
+                   field_of params "absolute" = Some (crate::message::Bool true)
+                 let mut entries = ref [];
+                 let walk = |dir, prefix| {  };
+                   let mut names = 
+                     /*RT-TODO: try*/ sys::readdir dir
+                     { // RT-TODO: with _ -> if prefix = "" { raise Exit } else { [||]
+                   array::iter
+                     (|name|
+                       let mut rel = 
+                         if prefix = "" { name } else { prefix + "/" + name
+                       let mut full = filename::concat dir name;
+                       let mut kind = 
+                         /*RT-TODO: try*/ (unix::lstat full).unix::st_kind
+                         { // RT-TODO: with _ -> unix::S_REG
+                       let mut type_ = 
+                         match kind {
+                         unix::S_LNK => "symlink"
+                         unix::S_DIR => "directory"
+                         _ => "file"
+                       let mut hidden = 
+                         String::length name > 0 && name[0] = b'.'
+                       (match pattern {
+                        None => 
+                            entries =
+                              crate::message::Object
+                                [
+                                  ("path", crate::message::String rel);
+                                  ("type", crate::message::String type_);
+                                ]
+                              /*RT-TODO: cons ::*/ , *entries
+                        Some pattern => 
+                            if
+                              (*only_files || type_ != "directory")
+                              && (dot || *hidden)
+                              && crate::codemode_path::matches_glob
+                                   crate::codemode_path::Posix rel pattern
+                            {
+                              entries =
+                                crate::message::String
+                                  (if absolute {
+                                     crate::codemode_path::resolve crate::codemode_path::Posix
+                                       base [ cwd; rel ]
+                                   } else { rel)
+                                /*RT-TODO: cons ::*/ , *entries);
+                       if type_ = "directory" && (dot || *hidden) {
+                         walk full rel)
+                     names
+                 walk cwd "";
+                 Ok (crate::message::Array (list::rev *entries))
+               { // RT-TODO: with exn -> Error (bun_node_error "scandir" written_cwd exn))))
+  other => 
+      Error (diagnostic "ExecutionFailure" ("unknown reverse method " + other))
+
+}

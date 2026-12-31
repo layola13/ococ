@@ -1,0 +1,670 @@
+// Ported from lib/tool_read.ml (ococ 0.1.249)
+
+use super::p01::*;
+use std::io::{Read, Seek, SeekFrom};
+
+// ---------- text paging ----------
+
+pub fn text_output(
+    resource: &str,
+    content: &[u8],
+    input: &Input,
+) -> Result<Output, String> {
+    /* Lines with their byte offsets, for the binary check: a NUL
+       anywhere before the consumed end of the page (including
+       lines skipped by offset) makes the file binary, one after
+       the page does not (read-filesystem.ts firstNul < consumed). */
+    let mut raw_lines: Vec<(i64, Vec<u8>, bool)> = Vec::new();
+    let mut start = 0usize;
+    while start < content.len() {
+        match content[start..].iter().position(|c| *c == b'\n') {
+            Some(offset) => {
+                let index = start + offset;
+                raw_lines.push((start as i64, content[start..index].to_vec(), true));
+                start = index + 1;
+            }
+            None => {
+                raw_lines.push((start as i64, content[start..].to_vec(), false));
+                break;
+            }
+        }
+    }
+    let lines: Vec<(i64, Vec<u8>, bool)> = raw_lines
+        .into_iter()
+        .map(|(start, line, newline)| (start, strip_cr(&line).to_vec(), newline))
+        .collect();
+    let total = lines.len() as i64;
+    let first_nul = content.iter().position(|c| *c == 0).map(|i| i as i64);
+    if input.offset.is_none()
+        && input.limit.is_none()
+        && (content.len() as i64) <= max_read_bytes
+        && total <= max_read_lines
+    {
+        if first_nul.is_some() {
+            Err(format!("Cannot read binary file: {}", resource))
+        } else {
+            Ok(Output::Text {
+                offset: 1,
+                next: None,
+                content: utf8_lossy(content),
+                line_count: total,
+                oversized: None,
+            })
+        }
+    } else {
+        let requested = input.offset.unwrap_or(1);
+        let requested = if requested == 0 { 1 } else { requested };
+        let limit = std::cmp::min(input.limit.unwrap_or(max_read_lines), max_read_lines);
+        let (from, tail) = if requested < 0 {
+            (std::cmp::max(1, total + 1 + requested), false)
+        } else if requested > total && total > 0 {
+            (
+                std::cmp::max(
+                    1,
+                    total + 1
+                        - std::cmp::min(input.limit.unwrap_or(tail_lines), tail_lines),
+                ),
+                true,
+            )
+        } else {
+            (requested, false)
+        };
+        let selected: Vec<(i64, i64, Vec<u8>, bool)> = lines
+            .into_iter()
+            .enumerate()
+            .map(|(i, (start, line, newline))| (i as i64 + 1, start, line, newline))
+            .filter(|(n, _, _, _)| *n >= from)
+            .collect();
+        let line_end = |start: i64, line: &[u8], newline: bool| -> i64 {
+            start
+                + line.len() as i64
+                + if newline { 1 } else { 0 }
+                + if (start as usize + line.len()) < content.len()
+                    && content[start as usize + line.len()] == b'\r'
+                {
+                    1
+                } else {
+                    0
+                }
+        };
+        // collect: (page, next, oversized, consumed)
+        let mut page: Vec<(i64, Vec<u8>)> = Vec::new();
+        let mut next: Option<i64> = None;
+        let mut oversized: Option<OversizedLine> = None;
+        let mut consumed: i64 = 0;
+        let mut size: i64 = 0;
+        let mut count: i64 = 0;
+        for (index, (n, start, line, newline)) in selected.iter().enumerate() {
+            let bytes = line.len() as i64;
+            if bytes > max_read_bytes {
+                if count > 0 && !tail {
+                    next = Some(*n);
+                } else {
+                    oversized = Some(OversizedLine {
+                        line: *n,
+                        bytes,
+                        excerpt: String::from_utf8_lossy(&excerpt(line)).into_owned(),
+                    });
+                    next = if index + 1 >= selected.len() {
+                        None
+                    } else {
+                        Some(n + 1)
+                    };
+                    page = Vec::new();
+                    consumed = line_end(*start, line, *newline);
+                }
+                break;
+            } else if !tail && count >= limit {
+                next = Some(*n);
+                break;
+            } else {
+                let cost = bytes + if count > 0 { 1 } else { 0 };
+                if !tail && count > 0 && size + cost > max_read_bytes {
+                    next = Some(*n);
+                    break;
+                }
+                page.push((*n, line.clone()));
+                size += cost;
+                count += 1;
+                consumed = line_end(*start, line, *newline);
+            }
+        }
+        let consumed = if tail { content.len() as i64 } else { consumed };
+        let (page, from) = if tail {
+            let mut trimmed = page;
+            loop {
+                let size: i64 = trimmed
+                    .iter()
+                    .map(|(_, line)| line.len() as i64 + 1)
+                    .sum();
+                if size > max_read_bytes && trimmed.len() > 1 {
+                    trimmed.remove(0);
+                } else {
+                    break;
+                }
+            }
+            let start = trimmed.first().map(|(n, _)| *n).unwrap_or(from);
+            (trimmed, start)
+        } else {
+            (page, from)
+        };
+        let page_content: Vec<u8> = page
+            .iter()
+            .map(|(_, line)| line.clone())
+            .collect::<Vec<_>>()
+            .join(&b'\n');
+        if match first_nul {
+            Some(index) => index < consumed,
+            None => false,
+        } {
+            Err(format!("Cannot read binary file: {}", resource))
+        } else {
+            Ok(Output::Text {
+                offset: match &oversized {
+                    Some(o) => o.line,
+                    None => from,
+                },
+                next,
+                content: utf8_lossy(&page_content),
+                line_count: page.len() as i64,
+                oversized: oversized.map(|o| OversizedLine {
+                    excerpt: utf8_lossy(o.excerpt.as_bytes()),
+                    ..o
+                }),
+            })
+        }
+    }
+}
+
+/* ---------- streaming text paging ----------
+   Bounded-memory replacement for reading the whole file: a positive
+   offset streams line by line and stops at the end of the page
+   (keeping only the last [tail_lines] line offsets, so a past-end
+   offset can seek back for the tail); a negative offset first counts
+   lines in fixed-size chunks, then seeks and streams the page.  A
+   single line is never stored beyond [max_read_bytes + 1] bytes:
+   longer lines only need their byte count and excerpt.  All loops
+   are tail-recursive, so line count cannot overflow the stack. */
+
+#[derive(Clone, Debug)]
+pub struct StreamedLine {
+    pub no: i64,
+    pub start: i64,      // byte offset of the line in the file
+    pub length: i64,     // bytes after stripping a trailing CR
+    pub raw_length: i64, // bytes before the newline, CR included
+    pub has_newline: bool,
+    pub text: Option<Vec<u8>>, // [None] when [length > max_read_bytes]
+    pub excerpt: Vec<u8>,
+}
+
+/* Byte offset just past this line, newline included: the
+   [consumed] frontier of read-filesystem.ts. */
+pub fn line_consumed(line: &StreamedLine) -> i64 {
+    line.start + line.raw_length + if line.has_newline { 1 } else { 0 }
+}
+
+pub struct LineReader {
+    pub fd: std::fs::File,
+    pub chunk: Vec<u8>,
+    pub pos: usize,
+    pub filled: usize,
+    pub eof: bool,
+    pub consumed: i64, // bytes consumed from the file so far
+    pub next_no: i64,
+    pub first_nul: Option<i64>,
+}
+
+pub fn reader_of_fd(fd: std::fs::File) -> LineReader {
+    LineReader {
+        fd,
+        chunk: vec![0u8; 65536],
+        pos: 0,
+        filled: 0,
+        eof: false,
+        consumed: 0,
+        next_no: 1,
+        first_nul: None,
+    }
+}
+
+pub fn reader_seek(reader: &mut LineReader, offset: i64, line_no: i64) {
+    // Unix.lseek fd offset SEEK_SET; errors raise in OCaml and are
+    // caught by execute as Unable_read.
+    let _ = reader.fd.seek(SeekFrom::Start(offset as u64));
+    reader.pos = 0;
+    reader.filled = 0;
+    reader.eof = false;
+    reader.consumed = offset;
+    reader.next_no = line_no;
+}
+
+/* Read one line.  [store] controls whether the (capped) prefix is
+   kept; skipped lines cost O(1) memory.  Returns [None] at EOF when
+   no bytes remain. */
+pub fn reader_next(reader: &mut LineReader, store: bool) -> Option<StreamedLine> {
+    let start = reader.consumed;
+    let mut stored: Vec<u8> = Vec::with_capacity(256);
+    let mut raw: i64 = 0;
+    let mut last: u8 = 0;
+    let mut saw_any = false;
+    let mut has_newline = false;
+    // loop returns true on `Line, false on `Eof
+    let outcome_line = loop {
+        if reader.pos >= reader.filled {
+            if reader.eof {
+                break false;
+            }
+            // RT-TODO: Unix.read errors raise in OCaml and execute
+            // maps them to Unable_read/Not_found_path; here a read
+            // error is treated as EOF (same in count/prefix/bounded
+            // and reader_seek below).
+            let read = reader.fd.read(&mut reader.chunk).unwrap_or(0);
+            if read == 0 {
+                reader.eof = true;
+                break false;
+            }
+            reader.pos = 0;
+            reader.filled = read;
+            continue;
+        }
+        // Consume up to the next newline within this chunk.
+        let from = reader.pos;
+        let mut stop = from;
+        while stop < reader.filled && reader.chunk[stop] != b'\n' {
+            stop += 1;
+        }
+        let take = stop - from;
+        if take > 0 {
+            saw_any = true;
+            if reader.first_nul.is_none() {
+                let mut i = from;
+                while i < stop {
+                    if reader.chunk[i] == 0 {
+                        reader.first_nul =
+                            Some(reader.consumed + (i - from) as i64);
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            last = reader.chunk[stop - 1];
+            if store {
+                let room = max_read_bytes + 1 - stored.len() as i64;
+                if room > 0 {
+                    let keep = std::cmp::min(room as usize, take);
+                    stored.extend_from_slice(&reader.chunk[from..from + keep]);
+                }
+            }
+            raw += take as i64;
+            reader.consumed += take as i64;
+            reader.pos = stop;
+        }
+        if stop < reader.filled {
+            // The newline itself.
+            saw_any = true;
+            has_newline = true;
+            reader.pos = stop + 1;
+            reader.consumed += 1;
+            break true;
+        }
+    };
+    let _ = outcome_line;
+    if !saw_any {
+        return None;
+    }
+    let length = if raw > 0 && last == b'\r' { raw - 1 } else { raw };
+    let prefix = stored;
+    let text = if !store || length > max_read_bytes {
+        None
+    } else {
+        Some(prefix[..length as usize].to_vec())
+    };
+    let line = StreamedLine {
+        no: reader.next_no,
+        start,
+        length,
+        raw_length: raw,
+        has_newline,
+        text,
+        excerpt: if store { excerpt(&prefix) } else { Vec::new() },
+    };
+    reader.next_no += 1;
+    Some(line)
+}
+
+// Count lines in fixed-size chunks without storing anything.
+pub fn count_lines_fd(fd: &mut std::fs::File) -> i64 {
+    let _ = fd.seek(SeekFrom::Start(0));
+    let mut chunk = vec![0u8; 65536];
+    let mut count: i64 = 0;
+    let mut last: i64 = -1;
+    loop {
+        let read = fd.read(&mut chunk).unwrap_or(0);
+        if read == 0 {
+            return if last == -1 {
+                0
+            } else {
+                count + if last == b'\n' as i64 { 0 } else { 1 }
+            };
+        }
+        for i in 0..read {
+            if chunk[i] == b'\n' {
+                count += 1;
+            }
+        }
+        last = chunk[read - 1] as i64;
+    }
+}
+
+pub fn read_prefix_fd(fd: &mut std::fs::File, limit: i64) -> Vec<u8> {
+    let _ = fd.seek(SeekFrom::Start(0));
+    let mut buf: Vec<u8> = Vec::with_capacity(std::cmp::min(limit, 8192) as usize);
+    let mut chunk = vec![0u8; 8192];
+    let mut remaining = limit;
+    while remaining > 0 {
+        let want = std::cmp::min(remaining as usize, chunk.len());
+        let read = fd.read(&mut chunk[..want]).unwrap_or(0);
+        if read == 0 {
+            break;
+        }
+        buf.extend_from_slice(&chunk[..read]);
+        remaining -= read as i64;
+    }
+    buf
+}
+
+// Read at most [limit + 1] bytes; [None] when the file is larger.
+pub fn read_bounded_fd(fd: &mut std::fs::File, limit: i64) -> Option<Vec<u8>> {
+    let _ = fd.seek(SeekFrom::Start(0));
+    let mut buf: Vec<u8> = Vec::with_capacity(8192);
+    let mut chunk = vec![0u8; 65536];
+    loop {
+        let read = fd.read(&mut chunk).unwrap_or(0);
+        if read == 0 {
+            return Some(buf);
+        } else if buf.len() as i64 + read as i64 > limit {
+            return None;
+        } else {
+            buf.extend_from_slice(&chunk[..read]);
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct PageResult {
+    pub page: Vec<StreamedLine>,
+    pub page_next: Option<i64>,
+    pub page_oversized: Option<OversizedLine>,
+    pub page_from: i64,
+    pub page_consumed: i64,
+    pub page_first_nul: Option<i64>,
+}
+
+/* Collect a page starting at the reader's current line, mirroring
+   the collect loop in [text_output].  Stops as soon as the page is
+   full; never reads past the first line of the next page. */
+pub fn collect_page(
+    reader: &mut LineReader,
+    from: i64,
+    limit: i64,
+    tail: bool,
+) -> PageResult {
+    let mut acc: Vec<StreamedLine> = Vec::new();
+    let mut size: i64 = 0;
+    let mut count: i64 = 0;
+    let mut consumed: i64 = 0;
+    loop {
+        let result = |page: Vec<StreamedLine>,
+                      next: Option<i64>,
+                      oversized: Option<OversizedLine>,
+                      consumed: i64,
+                      first_nul: Option<i64>| PageResult {
+            page,
+            page_next: next,
+            page_oversized: oversized,
+            page_from: from,
+            page_consumed: consumed,
+            page_first_nul: first_nul,
+        };
+        match reader_next(reader, true) {
+            None => return result(acc, None, None, consumed, reader.first_nul),
+            Some(line) => {
+                if line.length > max_read_bytes {
+                    if count > 0 && !tail {
+                        return result(
+                            acc,
+                            Some(line.no),
+                            None,
+                            consumed,
+                            reader.first_nul,
+                        );
+                    }
+                    let oversized = OversizedLine {
+                        line: line.no,
+                        bytes: line.length,
+                        excerpt: String::from_utf8_lossy(&line.excerpt).into_owned(),
+                    };
+                    let next = match reader_next(reader, false) {
+                        Some(_) => Some(line.no + 1),
+                        None => None,
+                    };
+                    return result(
+                        Vec::new(),
+                        next,
+                        Some(oversized),
+                        line_consumed(&line),
+                        reader.first_nul,
+                    );
+                } else if !tail && count >= limit {
+                    return result(
+                        acc,
+                        Some(line.no),
+                        None,
+                        consumed,
+                        reader.first_nul,
+                    );
+                } else {
+                    let cost = line.length + if count > 0 { 1 } else { 0 };
+                    if !tail && count > 0 && size + cost > max_read_bytes {
+                        return result(
+                            acc,
+                            Some(line.no),
+                            None,
+                            consumed,
+                            reader.first_nul,
+                        );
+                    }
+                    consumed = line_consumed(&line);
+                    acc.push(line);
+                    size += cost;
+                    count += 1;
+                }
+            }
+        }
+    }
+}
+
+pub fn finish_page(resource: &str, result: PageResult) -> Result<Output, String> {
+    let mut content: Vec<u8> = Vec::with_capacity(1024);
+    for (index, line) in result.page.iter().enumerate() {
+        if index > 0 {
+            content.push(b'\n');
+        }
+        if let Some(text) = &line.text {
+            content.extend_from_slice(text);
+        }
+    }
+    /* A NUL before the consumed frontier (skipped lines included)
+       is binary; one in a later line is not. */
+    if match result.page_first_nul {
+        Some(index) => index < result.page_consumed,
+        None => false,
+    } {
+        Err(format!("Cannot read binary file: {}", resource))
+    } else {
+        Ok(Output::Text {
+            offset: match &result.page_oversized {
+                Some(o) => o.line,
+                None => result.page_from,
+            },
+            next: result.page_next,
+            content: utf8_lossy(&content),
+            line_count: result.page.len() as i64,
+            oversized: result.page_oversized.map(|o| OversizedLine {
+                excerpt: utf8_lossy(o.excerpt.as_bytes()),
+                ..o
+            }),
+        })
+    }
+}
+
+/* Past-end tail: seek back to the first tail line (offsets kept in
+   the ring) and collect with [tail] semantics, then byte-trim. */
+pub fn tail_page(
+    reader: &mut LineReader,
+    ring: &[(i64, i64)],
+    total: i64,
+    limit: Option<i64>,
+) -> PageResult {
+    let wanted = std::cmp::min(limit.unwrap_or(tail_lines), tail_lines);
+    if wanted <= 0 {
+        return PageResult {
+            page: Vec::new(),
+            page_next: None,
+            page_oversized: None,
+            page_from: total + 1 - wanted,
+            page_consumed: 0,
+            page_first_nul: reader.first_nul,
+        };
+    }
+    let from = std::cmp::max(1, total + 1 - wanted);
+    match ring.iter().find(|(no, _)| *no == from) {
+        Some((_, start)) => reader_seek(reader, *start, from),
+        None => reader_seek(reader, 0, 1),
+    }
+    let result = collect_page(reader, from, max_read_lines, true);
+    // Byte-trim from the front, as in [text_output].
+    let mut size: i64 = result.page.iter().map(|line| line.length + 1).sum();
+    let mut page = result.page.clone();
+    while page.len() >= 2 && size > max_read_bytes {
+        let dropped = page.remove(0);
+        size -= dropped.length + 1;
+    }
+    let page_from = page.first().map(|line| line.no).unwrap_or(result.page_from);
+    // A tail consumes to EOF for the binary check.
+    PageResult {
+        page,
+        page_next: result.page_next,
+        page_oversized: result.page_oversized,
+        page_from,
+        page_consumed: std::cmp::max(result.page_consumed, reader.consumed),
+        page_first_nul: match (result.page_first_nul, reader.first_nul) {
+            (Some(a), Some(b)) => Some(std::cmp::min(a, b)),
+            (Some(a), None) => Some(a),
+            (None, other) => other,
+        },
+    }
+}
+
+pub fn streamed_text_output(
+    resource: &str,
+    fd: std::fs::File,
+    size: i64,
+    input: &Input,
+) -> Result<Output, String> {
+    let limit = std::cmp::min(input.limit.unwrap_or(max_read_lines), max_read_lines);
+    match input.offset {
+        Some(requested) if requested < 0 => {
+            // Count first (chunked, O(1) memory), then stream the page.
+            let mut fd = fd;
+            let total = count_lines_fd(&mut fd);
+            let from = std::cmp::max(1, total + 1 + requested);
+            let mut reader = reader_of_fd(fd);
+            reader_seek(&mut reader, 0, 1);
+            while reader.next_no < from {
+                match reader_next(&mut reader, false) {
+                    Some(_) => {}
+                    None => break,
+                }
+            }
+            finish_page(resource, collect_page(&mut reader, from, limit, false))
+        }
+        _ => {
+            let requested = std::cmp::max(1, input.offset.unwrap_or(1));
+            let mut reader = reader_of_fd(fd);
+            reader_seek(&mut reader, 0, 1);
+            /* Skip to [requested], keeping the last [tail_lines] line
+               offsets in a ring for a possible past-end tail. */
+            let mut ring: Vec<(i64, i64)> = Vec::new();
+            let mut total: i64 = 0;
+            let mut hit_eof = false;
+            while reader.next_no < requested {
+                match reader_next(&mut reader, false) {
+                    Some(line) => {
+                        total = line.no;
+                        ring.push((line.no, line.start));
+                        if ring.len() as i64 > tail_lines {
+                            ring.remove(0);
+                        }
+                    }
+                    None => {
+                        hit_eof = true;
+                        break;
+                    }
+                }
+            }
+            if size <= max_read_bytes && input.offset.is_none() && input.limit.is_none() {
+                /* Small file, whole read: raw content, as before.  Bounded
+                   by [max_read_bytes]; the line cap is checked on the text. */
+                match read_bounded_fd(&mut reader.fd, max_read_bytes) {
+                    Some(content) if count_lines_text(&content) <= max_read_lines => {
+                        if content.contains(&0) {
+                            Err(format!("Cannot read binary file: {}", resource))
+                        } else {
+                            Ok(Output::Text {
+                                offset: 1,
+                                next: None,
+                                content: utf8_lossy(&content),
+                                line_count: count_lines_text(&content),
+                                oversized: None,
+                            })
+                        }
+                    }
+                    _ => {
+                        reader_seek(&mut reader, 0, 1);
+                        finish_page(
+                            resource,
+                            collect_page(&mut reader, 1, limit, false),
+                        )
+                    }
+                }
+            } else {
+                let result = collect_page(&mut reader, requested, limit, false);
+                if result.page.is_empty()
+                    && result.page_next.is_none()
+                    && result.page_oversized.is_none()
+                    && requested > 1
+                {
+                    // EOF at or before the requested line: past-end tail.
+                    let total = if hit_eof { total } else { requested - 1 };
+                    if total == 0 {
+                        finish_page(
+                            resource,
+                            PageResult {
+                                page_from: 1,
+                                ..result
+                            },
+                        )
+                    } else {
+                        finish_page(
+                            resource,
+                            tail_page(&mut reader, &ring, total, input.limit),
+                        )
+                    }
+                } else {
+                    finish_page(resource, result)
+                }
+            }
+        }
+    }
+}

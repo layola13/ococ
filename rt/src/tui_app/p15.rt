@@ -1,0 +1,805 @@
+// Ported from lib/tui_app.ml (ococ 0.1.249)
+// Source lines 11429-12202.
+
+pub fn open_plugin_detail(state: super::State, entry: crate::tui_feature::PluginEntry, index: i64) -> super::State {
+    let runtime = match entry.runtime {
+        crate::tui_feature::Runtime::Tui => "tui".to_string(),
+        crate::tui_feature::Runtime::Server => "server".to_string(),
+    };
+    let source = super::plugin_display_target(entry);
+    let details: crate::tui_screens::ErrorDetails = crate::tui_screens::ErrorDetails {
+        error_title: format!("{}{}", match entry.runtime {
+            crate::tui_feature::Runtime::Tui => "TUI".to_string(),
+            crate::tui_feature::Runtime::Server => "Server".to_string(),
+        }, " plugin error"),
+        source: Some(source),
+        error: format!("{}{}", entry.error.clone().unwrap_or("Unknown plugin error".to_string()), if entry.local {
+            // stale local installs (stopped plugin batches) fail
+            //           here forever with no exit named; say how to clear
+            //           one: delete the directory, or disable by id
+            format!("\n\nOld or broken local plugin? Remove {}, or add \"-{}\" to the plugins list in your config to disable it.", source, super::plugin_display_label(entry))
+        } else {
+            "".to_string()
+        }),
+        context: Some(
+            format!("Plugin: {}\nStatus: failed\nRuntime: {}\nSource: {}", super::plugin_display_label(entry), runtime, source),
+        ),
+        diagnostic_ref: entry.error_ref,
+    };
+    super::open_panel(
+        super::State {
+        plugin_detail: Some(entry),
+        plugin_selected: index,
+        error_copied: false,
+        screen_scroll: 0,
+        screens: crate::tui_screens::Data { error_details: Some(details), ..state.screens },
+        ..state
+    },
+        super::PanelKind::Error_details,
+    )
+}
+
+// Rebuild after move/filter/toggle so footerHints follow the
+//   focused entry (plugins.tsx focusedEntry memo); selection is
+//   preserved by entry key like DialogSelect preserveSelection.
+pub fn rebuild_plugins_dialog(state: super::State, dialog: crate::tui_dialog::State) -> super::State {
+    let entries = super::visible_plugin_entries(state);
+    let selected_key =
+        match crate::tui_dialog::selected_option(dialog) { Some(item) => Some(item.value), None => None };
+    let selected = match selected_key {
+        Some(key) => {
+            // RT-TODO: recursive local fn find as closure; recursion needs a fn item or fixpoint in compile phase
+            let find = |i| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                    [] => (dialog.selected).min((0).max((entries.len() as i64) - 1)),
+                    [entry, _ @ ..] if entry.key == key => i,
+                    [_, rest @ ..] => find(i + 1, rest),
+                };
+            find(0, entries)
+        }
+        None => 0,
+    };
+    super::State {
+        plugin_selected: selected,
+        dialog: Some(
+            (
+            super::DialogKind::Plugins_list,
+            crate::tui_dialog::TuiDialog {
+                filter_cursor: dialog.filter_cursor,
+                ..super::plugins_dialog(state, dialog.filter, selected, ())
+            },
+        ),
+        ),
+        panel: None,
+        ..state
+    }
+}
+
+pub fn focused_plugin_entry(state: super::State, dialog: crate::tui_dialog::State) -> Option<crate::tui_feature::PluginEntry> {
+    match crate::tui_dialog::selected_option(dialog) {
+        None => None,
+        Some(item) => super::plugin_entries(state)
+        .into_iter().find(|entry: crate::tui_feature::PluginEntry| entry.key == item.value),
+    }
+}
+
+pub fn set_plugin_checking(state: super::State, checking: bool) -> super::State {
+    super::State { plugin_checking: checking, ..state }
+}
+
+pub fn set_plugin_updating(state: super::State, keys: Vec<String>) -> super::State {
+    super::State { plugin_updating: keys, ..state }
+}
+
+// Optimistic toggle state is explicit in exactly one list.
+//   Decide from the entry's effective status, not from list
+//   membership: the lists are seeded at create and can be stale
+//   against a later-loaded/refreshed entry, and deciding from
+//   membership then inverts UI vs backend on every repeat.
+pub fn set_plugin_enabled(state: super::State, id: String, enabled: bool) -> super::State {
+    if enabled {
+        super::State {
+            plugin_disabled: state.plugin_disabled.clone()
+        .into_iter().filter(|__rt_x| { let x = __rt_x.clone(); x != id })
+            .collect::<Vec<_>>(),
+            plugin_enabled: super::rt_cons(id, state.plugin_enabled.clone()
+                .into_iter().filter(|__rt_x| { let x = __rt_x.clone(); x != id })
+                    .collect::<Vec<_>>()),
+            ..state
+        }
+    } else {
+        super::State {
+            plugin_disabled: super::rt_cons(id, state.plugin_disabled.clone()
+                        .into_iter().filter(|__rt_x| { let x = __rt_x.clone(); x != id })
+                            .collect::<Vec<_>>()),
+            plugin_enabled: state.plugin_enabled.clone()
+                                .into_iter().filter(|__rt_x| { let x = __rt_x.clone(); x != id })
+                                    .collect::<Vec<_>>(),
+            ..state
+        }
+    }
+}
+
+pub fn toggle_plugin_state(state: super::State, id: String, active: bool) -> super::State {
+    super::set_plugin_enabled(state, id, !active)
+}
+
+// plugins.tsx toggle failure: registration state is unchanged,
+//   so the optimistic flip rolls back. The flip just made is
+//   explicit in one list, so revert flips that explicit state --
+//   except a failed entry, which sat in neither list before the
+//   flip: flipping it into the disabled list rendered it
+//   "inactive" and hid the failure until the next check reseed.
+pub fn plugin_toggle_revert(state: super::State, id: String) -> super::State {
+    let failed =
+        state.screens.plugin_entries.clone().into_iter()
+            .any(|entry: crate::tui_feature::PluginEntry| entry.runtime == crate::tui_feature::Runtime::Tui && entry.id == Some(id) && entry.status == "failed");
+    // TUI row only: a failed Server row of the same
+    //           plugin must not mask the TUI toggle revert
+    if failed {
+        super::State {
+            plugin_disabled: state.plugin_disabled.clone()
+        .into_iter().filter(|__rt_x| { let x = __rt_x.clone(); x != id })
+            .collect::<Vec<_>>(),
+            plugin_enabled: state.plugin_enabled.clone()
+                .into_iter().filter(|__rt_x| { let x = __rt_x.clone(); x != id })
+                    .collect::<Vec<_>>(),
+            ..state
+        }
+    } else {
+        super::set_plugin_enabled(state, id, state.plugin_disabled.contains(&id))
+    }
+}
+
+// The backend returned fresh entries (toggle / check /
+//   update): their status is authoritative now, so reseed
+//   the optimistic lists from them exactly as create does.
+//   Clearing only the toggled id left a flip from an
+//   earlier toggle whose entries refresh failed (Ok None)
+//   overriding every later check/update forever; keeping
+//   the seeded disabled list is what stops an inactive
+//   internal entry rendering active.
+pub fn set_plugin_entries(state: super::State, entries: Vec<crate::tui_feature::PluginEntry>) -> super::State {
+    super::State {
+        screens: crate::tui_screens::Data { plugin_entries: entries, ..state.screens },
+        plugin_disabled: entries.clone()
+        .into_iter().filter_map(|entry: crate::tui_feature::PluginEntry| if entry.runtime == crate::tui_feature::Runtime::Tui && entry.status == "inactive" {
+                entry.id
+            } else {
+                None
+            })
+            .collect::<Vec<_>>(),
+        plugin_enabled: vec![],
+        ..state
+    }
+}
+
+// Admission-time revert commit (revert.ts commit on the next
+//   prompt): a staged revert truncates history at its boundary
+//   before the new prompt is appended, so the request never
+//   carries the reverted conversation. The TUI stages reverts on
+//   the session object (hooks use a throwaway deep state), so
+//   this is the commit point for the TUI path; server admission
+//   commits through Session_deep.
+pub fn commit_staged_revert(mut session: crate::session::Session) {
+    match session.revert {
+        None => (),
+        Some(revert) => {
+            let history = crate::session::history(session);
+            // RT-TODO: recursive local fn find as closure; recursion needs a fn item or fixpoint in compile phase
+            let find = |index| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                    [] => None,
+                    [message, rest @ ..] =>
+                        if crate::message::id(message) == revert.messageID {
+                            Some(index)
+                        } else {
+                            find(index + 1, rest)
+                        },
+                };
+            match find(0, history) {
+                Some(index) => session.messages_rev = history.clone()
+        .into_iter().enumerate().filter(|(__rt_i, __rt_x)| (|i, _| i < index)(*__rt_i as i64, __rt_x.clone()))
+            .map(|(_, __rt_x)| __rt_x).collect::<Vec<_>>()
+                .into_iter().rev().collect::<Vec<_>>(),
+                None => (),
+            }
+            session.revert = None;
+            crate::session::touch(session)
+        }
+    }
+}
+
+// typed /goal server command (parseSlashHead name goal)
+pub fn is_goal_command_text(text: String) -> bool {
+    let trimmed = text.trim().to_string();
+    trimmed == "/goal"
+        || (trimmed.len() as i64) > 6 && trimmed[0 as usize..(0 + 6) as usize].to_string() == "/goal "
+        || (trimmed.len() as i64) > 6 && trimmed[0 as usize..(0 + 5) as usize].to_string() == "/goal"
+        && (trimmed.as_bytes()[5 as usize] == b'\t' || trimmed.as_bytes()[5 as usize] == b'\n'
+        || trimmed.as_bytes()[5 as usize] == b'\r')
+}
+
+pub fn admit_user(id: Option<String>, files: Option<Vec<crate::tui_input::FileChip>>, time_created: Option<i64>, state: super::State, text: String) {
+    let session = super::tui(state).session;
+    super::commit_staged_revert(session);
+    let already = match id {
+        Some(id) => crate::session::history(session)
+        .into_iter().any(|__rt_x| { let message = __rt_x.clone(); crate::message::id(message) == id }),
+        None => false,
+    };
+    if !already {
+        { let _ = crate::session::add_message(
+            session,
+            crate::message::user(
+            id,
+            time_created,
+            Some(crate::prompt_attach::files_json(files.clone().unwrap_or(vec![]))),
+            text,
+        ),
+        ); }
+    }
+}
+
+// prompt/index.tsx submitInner editor admission: a pending
+//   selection admits its hidden system-update synthetic (resume
+//   false, no description so rows.ts drops it) BEFORE the user
+//   prompt, then markSelectionSent flips the footer label to
+//   sent; a home submit also preserves the selection across the
+//   session route's reconnect. Shell and server-command submits
+//   never reach here, and queue delivery is rejected earlier.
+pub fn admit_editor_context(state: super::State) -> super::State {
+    match super::editor_pending_selection(state) {
+        None => state,
+        Some(selection) => {
+            let home = super::is_home(state);
+            let session = super::tui(state).session;
+            super::commit_staged_revert(session);
+            { let _ = crate::session::add_message(
+                session,
+                crate::message::synthetic(crate::editor_context::format_context(selection)),
+            ); }
+            if home {
+                (super::editor_preserve_hook.lock().unwrap().clone())(());
+                super::State {
+                    editor_context: crate::editor_context::mark_selection_sent(state.editor_context),
+                    ..state
+                }
+            }
+        }
+    }
+}
+
+// Admit a mid-turn prompt: pending entry for the UI (steer row /
+//   queued dock) plus host inbox admission, so a steer promotes
+//   before the next model call and a queue stays parked.
+// prompt/index.tsx commitModel: selection commits before the
+//   prompt admission, so a variant/model change lands its
+//   model-switched line ahead of the user message.
+pub fn commit_model_selection(state: super::State) {
+    let tui = super::tui(state);
+    if tui.provider != "" && tui.model != "" {
+        { let _ = crate::session::switch_model(
+            tui.session,
+            crate::message::Message { id: tui.model, providerID: tui.provider, variant: tui.variant },
+        ); }
+    }
+}
+
+// RT-TODO: optional-arg defaults not expressible; caller passes explicitly:
+//   ?mentions = vec![]
+pub fn admit_pending(mentions: Vec<crate::tui_input::Mention>, state: super::State, delivery: super::Delivery, text: String, files: Vec<crate::tui_input::FileChip>) -> super::State {
+    super::commit_model_selection(state);
+    let entry = super::PendingPrompt {
+        pending_session_id: crate::session::id(super::tui(state).session),
+        pending_id: crate::message::create_id(()),
+        pending_text: text,
+        pending_files: files,
+        pending_mentions: mentions,
+        pending_delivery: delivery,
+        pending_admitted_at: crate::message::now_ms(()),
+    };
+    (super::pending_admit_hook.lock().unwrap().clone())(entry);
+    if super::submit_scroll_keep(state) {
+        super::State { queued: super::rt_append(state.queued, vec![entry]), ..state }
+    } else {
+        super::State {
+            queued: super::rt_append(state.queued, vec![entry]),
+            transcript_offset: None,
+            ..super::clear_message_navigation(state)
+        }
+    }
+}
+
+// undoPending (routes/session): cancel the inbox item and append
+//   the restored prompt after anything already typed
+//   (appendToSessionPrompt/appendPrompt, redoable:false -- no
+//   revert is staged, so redo has nothing to take back). The
+//   restored file/mention chips shift by the separator, existing
+//   chips stay, and the composer returns to normal mode.
+pub fn append_pending_prompt(state: super::State, entry: super::PendingPrompt) -> super::State {
+    let draft = state.input.text;
+    let offset = if draft == "" { 0 } else { (draft.len() as i64) + 2 };
+    let text = crate::tui_feature::append_prompt(draft, entry.pending_text);
+    let files =
+        super::rt_append(state.input.files, entry.pending_files.clone()
+            .into_iter().map(|f: crate::tui_input::FileChip| crate::tui_input::TuiInput { start: f.start + offset, stop: f.stop + offset, ..f })
+                .collect::<Vec<_>>());
+    let mentions =
+        super::rt_append(state.input.mentions, entry.pending_mentions.clone()
+            .into_iter().map(|m: crate::tui_input::Mention| crate::tui_input::TuiInput { start: m.start + offset, stop: m.stop + offset, ..m })
+                .collect::<Vec<_>>());
+    super::sync_input(
+        super::State {
+        input: crate::tui_input::State {
+            text: text,
+            cursor: (text.len() as i64),
+            mode: crate::tui_input::Normal,
+            files: files,
+            mentions: mentions,
+            anchor: None,
+            autocomplete: None,
+            history_index: 0,
+            draft: None,
+            ..state.input
+        },
+        ..state
+    },
+    )
+}
+
+pub fn undo_pending_entry(state: super::State, entry: super::PendingPrompt) -> super::State {
+    (super::pending_update_hook.lock().unwrap().clone())(
+        entry.pending_session_id,
+        entry.pending_id,
+        super::PendingUpdate::Cancel,
+    );
+    let state = super::State {
+        queued: state.queued.clone()
+        .into_iter().filter(|__rt_x| { let e = __rt_x.clone(); e.pending_id != entry.pending_id })
+            .collect::<Vec<_>>(),
+        ..state
+    };
+    super::append_pending_prompt(state, entry)
+}
+
+// prompt/index.tsx interrupt take-back eligibility, judged at
+//   the press: an empty composer and no pending prompt means the
+//   user has not moved on; the target is the last user message.
+//   Whether the model already answered is judged again at settle
+//   ([apply_interrupt_revert]), as the original judges it after
+//   the wait.
+pub fn interrupt_takeback_target(state: super::State) -> Option<super::PendingPrompt> {
+    if crate::fuzzy::trim_js(state.input.text) != "" || super::pending_for_current(state) != vec![] {
+        None
+    } else {
+        crate::session::history(super::tui(state).session)
+        .into_iter().rev().collect::<Vec<_>>().into_iter()
+            .find(|__rt_x| { let message = __rt_x.clone(); crate::message::type_name(message) == "user" })
+                .map(|__rt_a0| crate::message::id(__rt_a0))
+    }
+}
+
+// The settle half of session.undo-while-running and of the
+//   interrupt take-back: stage the revert at the armed message
+//   (and commit it at once for a take-back, dropping the prompt
+//   for good), then append the restored prompt to that session's
+//   composer -- or its stashed draft when another tab is current
+//   (appendToSessionPrompt). A take-back whose turn answered with
+//   text or a tool call (or was a shell/compaction/synthetic run)
+//   stages nothing: the plain interrupt stands.
+pub fn apply_interrupt_revert(state: super::State, mut session: crate::session::Session) -> super::State {
+    match state.interrupt_revert {
+        Some((session_id, message_id, commit)) if session_id == crate::session::id(session) => {
+            let state = super::State { interrupt_revert: None, ..state };
+            if message_id == "" {
+                state
+            } else {
+                let history = crate::session::history(session);
+                // RT-TODO: recursive local fn split as closure; recursion needs a fn item or fixpoint in compile phase
+                let split = |index| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                        [] => None,
+                        [message, rest @ ..] =>
+                            if crate::message::id(message) == message_id {
+                                Some((message, rest))
+                            } else {
+                                split(index + 1, rest)
+                            },
+                    };
+                match split(0, history) {
+                    Some((message, after)) if crate::message::type_name(message) == "user" => {
+                        let answered = commit
+                            && after.clone()
+        .into_iter().any(|__rt_x| { let item = __rt_x.clone(); match item {
+                                crate::message::Shell(_) | crate::message::Compaction(_) | crate::message::Synthetic(_) => true,
+                                crate::message::Assistant(assistant) =>
+                                    assistant.content.clone()
+            .into_iter().any(|__rt_arg| match __rt_arg {
+                                        crate::message::Tool(_) => true,
+                                        crate::message::Text(part) => crate::fuzzy::trim_js(part.text) != "",
+                                        _ => false,
+                                    }),
+                                _ => false,
+                            } });
+                        if answered {
+                            state
+                        } else {
+                            session.revert = Some(
+                                crate::session::Session { messageID: message_id, partID: None, snapshot: None, files: None },
+                            );
+                            crate::session::touch(session);
+                            if commit {
+                                super::commit_staged_revert(session);
+                                let entry = crate::prompt_attach::restored_prompt_entry(message);
+                                let state = super::warn_missing_restored_media(state, message);
+                                let text = crate::tui_feature::restored_prompt_text(message);
+                                // interrupt() appends the take-back with
+                                //                  redoable:false (its revert is committed, so a
+                                //                  later redo has nothing of it to take back);
+                                //                  session.undo's staged revert keeps the record
+                                let redoable = !commit;
+                                if crate::session::id(super::tui(state).session) == session_id {
+                                    super::revert_settled(state, Some(entry), redoable, text)
+                                } else {
+                                    // appendToSessionPrompt on an unmounted composer
+                                    //                    writes the session's stashed draft
+                                    let draft = match state.tab_drafts.iter()
+                .find(|(__k, _)| *__k == session_id)
+                    .map(|(_, __v)| __v.clone()) {
+                                        Some(draft) => draft,
+                                        None => crate::tui_input::fresh(state.input),
+                                    };
+                                    let (draft, appended) = match (entry, text) {
+                                        (Some(entry), _) => (crate::tui_input::append_entry(redoable, draft, entry), true),
+                                        (_, Some(text)) => {
+                                            let merged = crate::tui_feature::append_prompt(draft.text, text);
+                                            let draft = crate::tui_input::TuiInput {
+                                                text: merged,
+                                                cursor: (merged.len() as i64),
+                                                mode: crate::tui_input::Normal,
+                                                ..draft
+                                            };
+                                            (
+                                                if redoable {
+                                                    crate::tui_input::record_restored(
+                                                        draft,
+                                                        text,
+                                                        (merged.len() as i64) - (text.len() as i64),
+                                                    )
+                                                } else {
+                                                    draft
+                                                },
+                                                true,
+                                            )
+                                        }
+                                        _ => (draft, false),
+                                    };
+                                    // saveDraft runs for an appended prompt even
+                                    //                    when the merged text is empty: its chips stay
+                                    //                    in the stash for a later append, though the
+                                    //                    remount restore keys on non-empty text.
+                                    if !appended {
+                                        state
+                                    } else {
+                                        super::State {
+                                            tab_drafts: super::rt_cons((session_id, draft), state.tab_drafts.clone()
+                        .into_iter().filter(|(id, _)| id != session_id)
+                            .collect::<Vec<_>>()),
+                                            ..state
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => state,
+                }
+            }
+        }
+        _ => state,
+    }
+}
+
+// Foreign-owned settle: no local drive will reach the settle in
+//   [drive_impl], so the host loop polls this while an undo /
+//   take-back is armed against a turn another terminal owns. Once
+//   ownership frees (the original's experimental.session.wait),
+//   reload the history the owner appended, then stage/commit the
+//   armed revert exactly as a local settle does. Returns the
+//   session to persist when a revert landed. A local drive still
+//   running keeps its own settle; the arm stays for it.
+pub fn settle_foreign_interrupt_revert(state: super::State) -> super::State {
+    match state.interrupt_revert {
+        Some((session_id, message_id, _)) if !super::drive_running(session_id) && !crate::session_claim::foreign_active(session_id)
+            && !(session_id == crate::session::id(super::tui(state).session) && super::is_running(state)) => {
+            let current = super::tui(state).session;
+            let reloaded = match super::rt_try(|| (super::reload_session_hook.lock().unwrap().clone())(session_id)) {
+                Ok(__rt_v) => __rt_v,
+                Err(_) => None,
+            };
+            match (reloaded, session_id == crate::session::id(current)) {
+                (None, false) => (super::State { interrupt_revert: None, ..state }, None),
+                // the armed session is gone from the store: disarm
+                //             rather than retry forever
+                (reloaded, _) => {
+                    let session = reloaded.clone().unwrap_or(current);
+                    let state = if session == current {
+                        state
+                    } else {
+                        // reload materialized a fresh object (the viewed
+                        //                 copy was never in the store): adopt it without
+                        //                 switch_session's draft stash/restore, the
+                        //                 composer belongs to this same session
+                        let app = state.live.app;
+                        let tui = crate::tui::Tui { session: session, ..app.tui };
+                        super::State {
+                            live: crate::tui_live::State { app: crate::tui_live::App { tui: tui, ..app }, ..state.live },
+                            ..state
+                        }
+                    };
+                    let state = super::apply_interrupt_revert(state, session);
+                    (state, if message_id == "" { None } else { Some(session) })
+                }
+            }
+        }
+        _ => (state, None),
+    }
+}
+
+// Command dispatch: commands this layer can perform itself
+//   (dialogs, sidebar, composer, theme, exit, editor) are done;
+//   everything else is returned for the caller, as Tui_live does.
+// session-frame.tsx terminal.select: focus returns to the
+//   session and the composer opens on the terminals tab, which
+//   preselects the visible terminal (or nothing when the right
+//   pane shows something else). A fullscreen panel closes first;
+//   a docked panel stays, unfocused.
+pub fn open_terminals_composer(state: super::State) -> super::State {
+    let docked_diff = super::diff_docked_at(super::width(state), state);
+    let state = if super::diff_panel_open(state) && !docked_diff {
+        super::close_dialog(state)
+    } else {
+        super::State { dialog: None, ..state }
+    };
+    let visible =
+        if state.terminal_active && !docked_diff && state.screens.plugin_panel == None { state.terminal_id } else { None };
+    let selected = match visible {
+        Some(id) => {
+            // RT-TODO: recursive local fn find as closure; recursion needs a fn item or fixpoint in compile phase
+            let find = |i| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                    [] => -1,
+                    [(entry_id, _), _ @ ..] if entry_id == id => i,
+                    [_, rest @ ..] => find(i + 1, rest),
+                };
+            find(0, state.terminal_entries)
+        }
+        None => -1,
+    };
+    let composer = crate::tui_sidebar::Composer {
+        open_: true,
+        active_tab: crate::tui_sidebar::Terminals,
+        default_tab: Some(crate::tui_sidebar::Terminals),
+        chosen: false,
+        selected: selected,
+        scroll: if selected >= 5 { selected - 4 } else { 0 },
+        ..state.composer
+    };
+    let state = super::State {
+        composer: composer,
+        terminal_focused: false,
+        diff_focused: false,
+        plugin_panel_focused: false,
+        ..state
+    };
+    super::State { composer: super::composer_with_live_jobs(state), ..state }
+}
+
+// session.child.first (routes/session/index.tsx): with a tab
+//   argument (the footer pill) it opens that tab; without one,
+//   an open picker or a child session only clears the open flag
+//   (the child's picker stays: it replaces the prompt), else it
+//   opens on openingTab. Opening unmounts the prompt, so Find
+//   closes with it.
+pub fn open_subagents_composer(tab: Option<i64>, state: super::State) -> (super::State, super::Action) {
+    let session = super::tui(state).session;
+    if tab == None && (state.composer.open_ || super::session_is_child(state)) {
+        (
+            super::State {
+                composer: super::RtUnknown /* RT-TODO: record type */ {
+                    open_: false,
+                    ..super::composer_save_selection(state.composer)
+                },
+                ..state
+            },
+            super::Action::Continue,
+        )
+    } else {
+        let all = super::subagent_all_entries(state);
+        // routes/session/index.tsx openingTab: busyTab(busyCounts) --
+        //       a running clone shell opens on Shell, a listed job on Jobs,
+        //       subagents first while one runs (child sessions always
+        //       Subagents). busyCounts subagents: family members other
+        //       than the current session, running or owning running jobs.
+        let active_tab = match tab {
+            Some(tab) => tab,
+            None =>
+                if match session.parentID { Some(p) => p != "", None => false } {
+                    crate::tui_sidebar::Subagents
+                } else {
+                    crate::tui_sidebar::busy_tab(
+                        (super::running_script_jobs(state).len() as i64),
+                        (super::running_media_jobs(state)
+        .into_iter().filter(|job: crate::background_jobs::Job| job.kind == crate::background_jobs::Image)
+            .collect::<Vec<_>>().len() as i64),
+                        (super::running_media_jobs(state)
+                .into_iter().filter(|job: crate::background_jobs::Job| job.kind == crate::background_jobs::Video)
+                    .collect::<Vec<_>>().len() as i64),
+                        (all.clone()
+                        .into_iter().filter(|(id, _, _, active)| active && id != crate::session::id(session))
+                            .collect::<Vec<_>>().len() as i64),
+                        (super::running_shell_jobs(state).len() as i64),
+                    )
+                },
+        };
+        // subagents-tab.tsx: activating Subagents lands on the
+        //       current session's row in the filtered list, else the top,
+        //       scrolled into the center of the 5-row window; shell and
+        //       scripts keep the selection their tab store held across
+        //       the close (the components stay mounted), restored after
+        //       the live entries refresh so the clamp reads them
+        let previous = state.composer;
+        let composer = crate::tui_sidebar::apply_subagent_filter(
+            crate::tui_sidebar::Composer {
+            open_: true,
+            active_tab: active_tab,
+            default_tab: Some(active_tab),
+            chosen: false,
+            subagent_all: all,
+            current_entry_id: Some(crate::session::id(session)),
+            ..state.composer
+        },
+        );
+        // tabs.ts: opening (or a new defaultTab) resets
+        //             chosen and re-picks the requested tab
+        let state = super::State { composer: composer, ..state };
+        let composer = super::composer_with_live_jobs(state);
+        let composer = match active_tab {
+            crate::tui_sidebar::Subagents => crate::tui_sidebar::composer_move(composer, super::composer_current_subagent_index(state, composer)),
+            crate::tui_sidebar::Shell | crate::tui_sidebar::Jobs => {
+                let (selected, scroll) = match composer.saved_selected.iter()
+                                .find(|(__k, _)| *__k == active_tab)
+                                    .map(|(_, __v)| __v.clone()) {
+                    Some(saved) => saved,
+                    None => if previous.active_tab == active_tab { (previous.selected, previous.scroll) } else { (0, 0) },
+                };
+                crate::tui_sidebar::composer_clamp(
+                    crate::tui_sidebar::Composer { selected: selected, scroll: scroll, ..composer },
+                )
+            }
+            crate::tui_sidebar::Terminals => composer,
+        };
+        (
+            super::State {
+                composer: composer,
+                find_open: false,
+                find_query: "".to_string(),
+                find_cursor: 0,
+                find_selected: None,
+                find_found: None,
+                ..state
+            },
+            super::Action::Continue,
+        )
+    }
+}
+
+// Rich media galleries (component/media/model.ts
+//   collectSessionMedia, prompt/index.tsx draftMedia/
+//   imageAttachments, routes/session/gallery.ts). The two
+//   commands are distinct: prompt.images.view shows the draft's
+//   attachments (legacy DialogImagePreview without rich_media,
+//   the fullscreen viewer with it); session.media.view shows the
+//   session gallery and is disabled without rich_media
+//   (galleryMessages returns []), opening at the last item
+//   (viewerMedia). <leader>i is shared: the prompt layer has
+//   priority 1, so the draft wins when it has attachments.
+pub fn starts_with(prefix: String, text: String) -> bool {
+    (text.len() as i64) >= (prefix.len() as i64)
+        && text[0 as usize..(0 + (prefix.len() as i64)) as usize].to_string() == prefix
+}
+
+// prompt/attachment.ts deduplicatePromptImages: same
+//   name/description/mention + same data:image payload once;
+//   the metadata is JSON [name ?? null, description ?? null,
+//   mention.text], so a missing name/description differs from
+//   an empty one
+pub fn dedup_draft_files(files: Vec<crate::tui_input::FileChip>) -> Vec<crate::tui_input::FileChip> {
+    if (files.len() as i64) < 2 {
+        files
+    } else {
+        let seen = super::rt_ref(Vec::new());
+        files.clone()
+        .into_iter().filter(|f: crate::tui_input::FileChip| if super::starts_with("data:image/".to_string(), f.uri) && f.label != "" {
+                let key = (f.name, f.description, f.label, f.uri);
+                if seen.lock().unwrap().clone().contains(&key) {
+                    false
+                } else {
+                    *seen.lock().unwrap() = super::rt_cons(key, seen.lock().unwrap().clone());
+                    true
+                }
+            } else {
+                true
+            })
+            .collect::<Vec<_>>()
+    }
+}
+
+// prompt/index.tsx imageAttachments (legacy): draft data:image
+pub fn draft_images(state: super::State) -> Vec<crate::tui_input::FileChip> {
+    super::dedup_draft_files(state.input.files).into_iter()
+        .filter(|f: crate::tui_input::FileChip| super::starts_with("data:image/".to_string(), f.uri))
+            .collect::<Vec<_>>().into_iter().map(|f: crate::tui_input::FileChip| crate::tui_screens::TuiScreens { uri: f.uri, mention: Some(f.label) })
+                .collect::<Vec<_>>()
+}
+
+// prompt/index.tsx draftMedia (rich): image/video draft files
+//   with a data: uri, a local path, or a file: uri; the tile id
+//   is `draft:${file.mention?.text ?? index}` -- the mention text
+//   alone when present, the index alone when not
+pub fn draft_media(state: super::State) -> Vec<crate::tui_screens::MediaItem> {
+    super::dedup_draft_files(state.input.files).into_iter()
+        .enumerate().map(|(index, x)| { let index = index as i64; (index, f) })
+            .collect::<Vec<_>>().into_iter().filter_map(|(index, f)| if !super::draft_media_eligible(f) {
+            None
+        } else {
+            let mime = super::draft_media_mime(f);
+            let kind = crate::tui_screens::media_kind_of(mime, Some(f.name), ());
+            Some(
+                crate::tui_screens::media_make(
+                format!("{}{}", "draft:", if f.label != "" { f.label } else { index.to_string() }),
+                kind,
+                mime,
+                Some(f.name),
+                Some(f.path),
+                f.label,
+                f.uri,
+            ),
+            )
+        })
+                .collect::<Vec<_>>()
+}
+
+pub fn json_string(fields: Vec<crate::auth_login::FormField>, key: crate::tui_input::Key) -> Option<String> {
+    match fields.iter().find(|(__k, _)| *__k == key)
+        .map(|(_, __v)| __v.clone()) {
+        Some(crate::message::String(value)) => Some(value),
+        _ => None,
+    }
+}
+
+pub fn json_mention(fields: Vec<crate::auth_login::FormField>) -> Option<String> {
+    match fields.iter().find(|(__k, _)| *__k == "mention")
+        .map(|(_, __v)| __v.clone()) {
+        Some(crate::message::Object(mention)) => super::json_string(mention, "text".to_string()),
+        Some(crate::message::String(text)) => Some(text),
+        _ => None,
+    }
+}
+
+// model.ts mentionedVideos (Tui_screens.media_mentioned_videos):
+//   every playable video the text names, resolved against the
+//   session directory (~/ against $HOME on this machine); the
+//   caller keeps the ones that exist
+pub fn mentioned_videos(directory: String, text: String) -> Vec<crate::tui_input::FileChip> {
+    // gallery.ts MentionedFiles.home is paths.home
+    //     (Global.Path.home), not $HOME alone
+    // an empty paths.home is falsy in mentionPath: ~/ names
+    //     no file rather than a directory-relative one
+    let home = match crate::platform::paths::current(()).home { "" => None, home => Some(home) };
+    crate::tui_screens::media_mentioned_videos(directory, home, text)
+}
+
+// model.ts collectSessionMedia over galleryMessages: rich only,
+//   queued and reverted-away messages hidden

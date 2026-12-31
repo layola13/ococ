@@ -1,0 +1,672 @@
+// Ported from lib/instructions.ml (ococ 0.1.249) — part 7:
+// skill file parsing, skill tool, generic instruction sources.
+use super::p01::*;
+use super::p02::*;
+use super::p03::*;
+use super::p04::*;
+use super::p05::*;
+use crate::json::Json;
+use std::collections::HashMap;
+
+pub fn boolean_value(value: &YamlValue) -> Option<bool> {
+    match value {
+        YamlValue::YBool(value) => Some(*value),
+        YamlValue::YNumber(number) => {
+            if *number == 1.0 {
+                Some(true)
+            } else if *number == 0.0 {
+                Some(false)
+            } else {
+                None
+            }
+        }
+        YamlValue::YString(value) => {
+            match trim(value).to_ascii_lowercase().as_str() {
+                "true" | "yes" | "on" | "1" => Some(true),
+                "false" | "no" | "off" | "0" => Some(false),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum ParseResult {
+    Parsed(Skill),
+    Skipped_markdown,
+    Skipped_frontmatter,
+}
+
+pub fn parse_skill_file(directory: &str, filepath: &str, content: &str) -> ParseResult {
+    // An empty SKILL.md is not a skill (par141 dual-serve); a
+    // whitespace-only or frontmatter-only file still is.
+    if content.is_empty() || content == "\u{feff}" {
+        // A BOM-only file is empty once gray-matter strips the BOM
+        // (par171).
+        return ParseResult::Skipped_markdown;
+    }
+    let (frontmatter, body) = match parse_markdown(content) {
+        None => return ParseResult::Skipped_markdown,
+        Some(pair) => pair,
+    };
+    let field = |name: &str| {
+        frontmatter
+            .fields
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.clone())
+    };
+    let string_field = |name: &str| -> Result<Option<String>, ()> {
+        match field(name) {
+            None => Ok(None),
+            Some(YamlValue::YString(value)) => Ok(Some(value)),
+            Some(_) => Err(()),
+        }
+    };
+    let (name, description) =
+        match (string_field("name"), string_field("description")) {
+            (Ok(name), Ok(description)) => (name, description),
+            _ => return ParseResult::Skipped_frontmatter,
+        };
+    let id = if dirname(filepath) == directory && basename(filepath) != "SKILL.md" {
+        basename(filepath)
+            .strip_suffix(".md")
+            .unwrap_or_else(|| panic!("Filename.chop_suffix"))
+            .to_string()
+    } else {
+        basename(&dirname(filepath))
+    };
+    let opencode_autoinvoke = frontmatter
+        .metadata
+        .iter()
+        .find(|(key, _)| key == "opencode/autoinvoke")
+        .and_then(|(_, value)| boolean_value(value));
+    let disable_model_invocation =
+        field("disable-model-invocation").and_then(|value| boolean_value(&value));
+    let autoinvoke = match opencode_autoinvoke {
+        Some(value) => Some(value),
+        None => match disable_model_invocation {
+            Some(true) => Some(false),
+            _ => None,
+        },
+    };
+    ParseResult::Parsed(Skill {
+        name: name.unwrap_or_else(|| id.clone()),
+        id,
+        description,
+        autoinvoke,
+        path: filepath.to_string(),
+        content: body,
+        files: Vec::new(),
+        origin_server: None,
+    })
+}
+
+pub fn load_skill_directory(directory: &str) -> Vec<Skill> {
+    scan_skills(directory)
+        .iter()
+        .filter_map(|filepath| {
+            let content = read_bytes(filepath).ok()?;
+            let content = String::from_utf8_lossy(&content).into_owned();
+            match parse_skill_file(directory, filepath, &content) {
+                ParseResult::Parsed(skill) => Some(skill),
+                ParseResult::Skipped_markdown | ParseResult::Skipped_frontmatter => {
+                    None
+                }
+            }
+        })
+        .collect()
+}
+
+// Later sources win by id, keeping the first position (editor Map).
+pub fn merge_skills(groups: Vec<Vec<Skill>>) -> Vec<Skill> {
+    let mut order: Vec<String> = Vec::new();
+    let mut by_id: HashMap<String, Skill> = HashMap::new();
+    for group in groups {
+        for skill in group {
+            if !by_id.contains_key(&skill.id) {
+                order.push(skill.id.clone());
+            }
+            by_id.insert(skill.id.clone(), skill);
+        }
+    }
+    order
+        .iter()
+        .map(|id| by_id.get(id).unwrap().clone())
+        .collect()
+}
+
+pub fn load_skills(
+    pull: &dyn Fn(&str) -> Vec<String>,
+    sources: &[Source],
+) -> Vec<Skill> {
+    merge_skills(
+        sources
+            .iter()
+            .map(|source| match source {
+                Source::Directory_source(directory) => {
+                    load_skill_directory(directory)
+                }
+                Source::Url_source(url) => pull(url)
+                    .iter()
+                    .flat_map(|dir| load_skill_directory(dir))
+                    .collect(),
+                Source::Embedded_source(skill) => vec![skill.clone()],
+            })
+            .collect(),
+    )
+}
+
+pub fn available(policy: &crate::permission::Policy, skills: &[Skill]) -> Vec<Skill> {
+    skills
+        .iter()
+        .filter(|skill| {
+            crate::permission::evaluate(policy, "skill", &skill.id).effect
+                != crate::permission::Effect::Deny
+        })
+        .cloned()
+        .collect()
+}
+
+// --- skill guidance injected into the system prompt ---
+
+pub const guidance_removed_text: &str =
+    "Skill guidance is no longer available. Do not use any previously listed skill.";
+
+pub fn render_guidance(skills: &[Skill]) -> String {
+    let mut summaries: Vec<(String, String, String)> = skills
+        .iter()
+        .filter_map(|skill| match &skill.description {
+            Some(description) if skill.autoinvoke != Some(false) => {
+                Some((skill.id.clone(), skill.name.clone(), description.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    summaries.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut lines = vec![
+        "Skills provide specialized instructions and workflows for specific tasks.".to_string(),
+        "Use the skill tool to load a skill when a task matches its description.".to_string(),
+        "The user may also invoke a skill directly. When that happens, its instructions appear in the conversation as a <skill_content> block, the same shape the skill tool returns. A skill that is already present this way does not need to be invoked again.".to_string(),
+    ];
+    if summaries.is_empty() {
+        lines.push("No skills are currently available.".to_string());
+    } else {
+        lines.push("<available_skills>".to_string());
+        for (id, name, description) in &summaries {
+            lines.push("  <skill>".to_string());
+            lines.push(format!("    <id>{}</id>", id));
+            lines.push(format!("    <name>{}</name>", name));
+            lines.push(format!("    <description>{}</description>", description));
+            lines.push("  </skill>".to_string());
+        }
+        lines.push("</available_skills>".to_string());
+    }
+    lines.join("\n")
+}
+
+// --- the skill tool ---
+
+pub const tool_name: &str = "skill";
+pub const tool_id: &str = "opencode.tool.skill";
+pub const tool_codemode: bool = false;
+
+pub const tool_description: &str = "Load a specialized skill's instructions and resources into the current conversation when the task at hand matches its description.\n\nThe skill ID must match an available skill or a skill explicitly referenced by the user.";
+
+pub const tool_input_description: &str =
+    "The ID of an available skill or a skill explicitly referenced by the user";
+
+pub fn skill_directory(skill: &Skill) -> String {
+    if is_uri(&skill.path) {
+        uri(None, &skill.id)
+    } else {
+        dirname(&skill.path)
+    }
+}
+
+pub fn to_model_output(skill: &Skill, files: &[String]) -> String {
+    let directory = skill_directory(skill);
+    let mut lines = vec![
+        format!("<skill_content name=\"{}\">", skill.name),
+        format!("# Skill: {}", skill.name),
+        String::new(),
+        trim(&instructions_text(skill)).to_string(),
+        String::new(),
+        format!("Base directory for this skill: {}", directory),
+        "Relative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.".to_string(),
+        "Note: file list is sampled.".to_string(),
+        String::new(),
+        "<skill_files>".to_string(),
+    ];
+    lines.extend(files.iter().map(|file| format!("<file>{}</file>", file)));
+    lines.push("</skill_files>".to_string());
+    lines.push("</skill_content>".to_string());
+    lines.join("\n")
+}
+
+pub fn prepare(skill: &Skill) -> (String, String) {
+    let directory = skill_directory(skill);
+    let files: Vec<String> = if !skill.files.is_empty() {
+        let mut names: Vec<String> =
+            skill.files.iter().map(|(name, _)| name.clone()).collect();
+        names.sort();
+        names
+            .into_iter()
+            .take(10)
+            .map(|file| format!("{}/{}", directory, file))
+            .collect()
+    } else if basename(&skill.path) == "SKILL.md" && !is_uri(&skill.path) {
+        let mut found: Vec<String> = scan_pattern(&directory, "**/*")
+            .into_iter()
+            .filter(|file| {
+                basename(file) != "SKILL.md"
+                    && !split_path(&file[directory.len()..])
+                        .iter()
+                        .any(|part| ignored_directories.contains(&part.as_str()))
+            })
+            .collect();
+        found.sort();
+        found.into_iter().take(10).collect()
+    } else {
+        Vec::new()
+    };
+    let content = to_model_output(skill, &files);
+    (directory, content)
+}
+
+#[derive(Clone, Debug)]
+pub struct ToolOutput {
+    pub directory: String,
+    pub content: String,
+    pub metadata_name: String,
+    pub metadata_directory: String,
+}
+
+// Permission action [skill], resources and save both the skill id.
+pub fn execute_tool(
+    skills: &[Skill],
+    authorize: &dyn Fn(&str, &[String], &[String]) -> Result<(), String>,
+    id: &str,
+) -> Result<ToolOutput, String> {
+    match skills.iter().find(|skill| skill.id == id) {
+        None => Err(format!("Unable to load skill {}", id)),
+        Some(skill) => {
+            match authorize(
+                tool_name,
+                &[skill.id.clone()],
+                &[skill.id.clone()],
+            ) {
+                Err(_) => Err(format!("Unable to load skill {}", id)),
+                Ok(()) => {
+                    let (directory, content) = prepare(skill);
+                    Ok(ToolOutput {
+                        metadata_name: skill.name.clone(),
+                        metadata_directory: directory.clone(),
+                        directory,
+                        content,
+                    })
+                }
+            }
+        }
+    }
+}
+
+// --- generic instruction sources (instructions/index.ts) ---
+// One composable source over canonical JSON: the same representation
+// that is hashed, stored, and replayed. Renderers returning [None]
+// skip (undecodable or unrenderable historical values); a renderer
+// returning empty text is an error, while a silent update is [None].
+
+#[derive(Clone, Debug)]
+pub enum Observed {
+    Observed_value(Json),
+    Observed_unavailable,
+    Observed_removed,
+}
+
+#[derive(Clone, Debug)]
+pub enum ObservedInput<T> {
+    Input_value(T),
+    Input_unavailable,
+    Input_removed,
+}
+
+pub struct InstructionSource {
+    pub source_key: String,
+    pub read: Box<dyn Fn() -> Observed>,
+    pub initial: Box<dyn Fn(&Json) -> Result<Option<String>, InstructionError>>,
+    pub changed:
+        Box<dyn Fn(&Json, &Json) -> Result<Option<String>, InstructionError>>,
+    pub removed: Box<dyn Fn(&Json) -> Result<Option<String>, InstructionError>>,
+}
+
+// OCaml exceptions, as Result errors (contract).
+#[derive(Clone, Debug)]
+pub enum InstructionError {
+    Duplicate_instruction_key(String),
+    Instruction_initialization_blocked(Vec<String>),
+    Empty_instruction_render(String, String),
+}
+
+pub fn require_instruction_text(
+    key: &str,
+    kind: &str,
+    text: String,
+) -> Result<String, InstructionError> {
+    if text.is_empty() {
+        Err(InstructionError::Empty_instruction_render(
+            key.to_string(),
+            kind.to_string(),
+        ))
+    } else {
+        Ok(text)
+    }
+}
+
+// [make_source] closes a typed definition into one source: [encode]
+// turns the read value into canonical JSON, [decode] recovers it for
+// rendering ([None] skips).
+pub fn make_source<T: 'static>(
+    key: &str,
+    encode: Box<dyn Fn(&T) -> Json>,
+    decode: Box<dyn Fn(&Json) -> Option<T>>,
+    read: Box<dyn Fn() -> ObservedInput<T>>,
+    initial: Box<dyn Fn(&T) -> String>,
+    changed: Box<dyn Fn(&T, &T) -> Option<String>>,
+    removed: Option<Box<dyn Fn(&T) -> Option<String>>>,
+) -> InstructionSource {
+    let key = key.to_string();
+    let decode = std::rc::Rc::new(decode);
+    let initial = std::rc::Rc::new(initial);
+    InstructionSource {
+        source_key: key.clone(),
+        read: Box::new(move || match read() {
+            ObservedInput::Input_value(value) => {
+                Observed::Observed_value(encode(&value))
+            }
+            ObservedInput::Input_unavailable => Observed::Observed_unavailable,
+            ObservedInput::Input_removed => Observed::Observed_removed,
+        }),
+        initial: Box::new({
+            let decode = decode.clone();
+            let initial = initial.clone();
+            let key = key.clone();
+            move |value| match decode(value) {
+                None => Ok(None),
+                Some(decoded) => Ok(Some(require_instruction_text(
+                    &key,
+                    "initial",
+                    initial(&decoded),
+                )?)),
+            }
+        }),
+        changed: Box::new({
+            let decode = decode.clone();
+            let initial = initial.clone();
+            let key = key.clone();
+            move |previous, current| match decode(current) {
+                None => Ok(None),
+                Some(after) => match decode(previous) {
+                    None => Ok(Some(require_instruction_text(
+                        &key,
+                        "initial",
+                        initial(&after),
+                    )?)),
+                    Some(before) => match changed(&before, &after) {
+                        None => Ok(None),
+                        Some(text) => Ok(Some(require_instruction_text(
+                            &key, "changed", text,
+                        )?)),
+                    },
+                },
+            }
+        }),
+        removed: Box::new(move |previous| match (decode(previous), &removed) {
+            (Some(decoded), Some(render)) => match render(&decoded) {
+                None => Ok(None),
+                Some(text) => Ok(Some(require_instruction_text(
+                    &key, "removed", text,
+                )?)),
+            },
+            _ => Ok(None),
+        }),
+    }
+}
+
+pub fn combine_sources(
+    groups: Vec<Vec<InstructionSource>>,
+) -> Result<Vec<InstructionSource>, InstructionError> {
+    let sources: Vec<InstructionSource> = groups.into_iter().flatten().collect();
+    let mut seen: Vec<String> = Vec::new();
+    for source in &sources {
+        if seen.contains(&source.source_key) {
+            return Err(InstructionError::Duplicate_instruction_key(
+                source.source_key.clone(),
+            ));
+        }
+        seen.push(source.source_key.clone());
+    }
+    Ok(sources)
+}
+
+pub fn read_sources(sources: &[InstructionSource]) -> Vec<(String, Observed)> {
+    sources
+        .iter()
+        .map(|source| (source.source_key.clone(), (source.read)()))
+        .collect()
+}
+
+// Canonical JSON: object keys sorted, no whitespace
+// (util/canonical-json.ts).
+pub fn canonical_json(value: &Json) -> String {
+    match value {
+        Json::Array(items) => format!(
+            "[{}]",
+            items
+                .iter()
+                .map(canonical_json)
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        Json::Object(fields) => {
+            let mut fields = fields.clone();
+            fields.sort_by(|a, b| a.0.cmp(&b.0));
+            format!(
+                "{{{}}}",
+                fields
+                    .iter()
+                    .map(|(key, value)| format!(
+                        "{}:{}",
+                        crate::json::to_string(&Json::String(key.clone())),
+                        canonical_json(value)
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            )
+        }
+        value => crate::json::to_string(value),
+    }
+}
+
+pub fn instruction_hash(value: &Json) -> String {
+    crate::provider_bedrock::sha256_hex(&canonical_json(value))
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum HashDelta {
+    Hash(String),
+    Removed,
+}
+
+#[derive(Clone, Debug)]
+pub struct Admission {
+    pub delta: Vec<(String, HashDelta)>,
+    pub blobs: Vec<(String, Json)>,
+}
+
+// [previous] is the stored key -> hash map; [None] is initialization,
+// which any unavailable source blocks. A removed source only deltas
+// when it was previously stored; an absent source infers nothing.
+pub fn diff_sources(
+    observed: &[(String, Observed)],
+    previous: Option<&[(String, String)]>,
+) -> Result<Admission, InstructionError> {
+    if previous.is_none() {
+        let blocked: Vec<String> = observed
+            .iter()
+            .filter_map(|(key, value)| match value {
+                Observed::Observed_unavailable => Some(key.clone()),
+                _ => None,
+            })
+            .collect();
+        if !blocked.is_empty() {
+            return Err(InstructionError::Instruction_initialization_blocked(
+                blocked,
+            ));
+        }
+    }
+    let mut delta: Vec<(String, HashDelta)> = Vec::new();
+    let mut blobs: Vec<(String, Json)> = Vec::new();
+    for (key, value) in observed {
+        match value {
+            Observed::Observed_unavailable => {}
+            Observed::Observed_removed => {
+                if let Some(stored) = previous {
+                    if stored.iter().any(|(k, _)| k == key) {
+                        delta.push((key.clone(), HashDelta::Removed));
+                    }
+                }
+            }
+            Observed::Observed_value(value) => {
+                let hash = instruction_hash(value);
+                let unchanged = match previous {
+                    Some(stored) => stored
+                        .iter()
+                        .find(|(k, _)| k == key)
+                        .map(|(_, v)| v.as_str())
+                        == Some(hash.as_str()),
+                    None => false,
+                };
+                if !unchanged {
+                    delta.push((key.clone(), HashDelta::Hash(hash.clone())));
+                    blobs.push((hash, value.clone()));
+                }
+            }
+        }
+    }
+    Ok(Admission { delta, blobs })
+}
+
+pub fn apply_hash_delta(
+    values: Vec<(String, String)>,
+    delta: &[(String, HashDelta)],
+) -> Vec<(String, String)> {
+    delta.iter().fold(values, |acc, (key, value)| {
+        let mut rest: Vec<(String, String)> =
+            acc.into_iter().filter(|(k, _)| k != key).collect();
+        match value {
+            HashDelta::Removed => rest,
+            HashDelta::Hash(hash) => {
+                let mut out = vec![(key.clone(), hash.clone())];
+                out.append(&mut rest);
+                out
+            }
+        }
+    })
+}
+
+pub fn render_initial_sources(
+    sources: &[InstructionSource],
+    values: &[(String, Json)],
+) -> Result<Vec<(String, String)>, InstructionError> {
+    let mut out = Vec::new();
+    for source in sources {
+        if let Some((_, value)) =
+            values.iter().find(|(key, _)| *key == source.source_key)
+        {
+            if let Some(text) = (source.initial)(value)? {
+                out.push((source.source_key.clone(), text));
+            }
+        }
+    }
+    Ok(out)
+}
+
+pub fn join_rendered(rendered: &[(String, String)]) -> String {
+    rendered
+        .iter()
+        .map(|(_, text)| text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+// [delta] maps a key to its new value, or [None] for a removal.
+pub fn render_update_sources(
+    sources: &[InstructionSource],
+    previous: &[(String, Json)],
+    delta: &[(String, Option<Json>)],
+) -> Result<String, InstructionError> {
+    let mut parts: Vec<String> = Vec::new();
+    for source in sources {
+        let entry = delta.iter().find(|(key, _)| *key == source.source_key);
+        let stored = previous
+            .iter()
+            .find(|(key, _)| *key == source.source_key)
+            .map(|(_, value)| value);
+        let rendered = match entry {
+            None => None,
+            Some((_, None)) => match stored {
+                None => None,
+                Some(stored) => (source.removed)(stored)?,
+            },
+            Some((_, Some(current))) => match stored {
+                Some(stored) => (source.changed)(stored, current)?,
+                None => (source.initial)(current)?,
+            },
+        };
+        if let Some(text) = rendered {
+            parts.push(text);
+        }
+    }
+    Ok(parts.join("\n\n"))
+}
+
+#[derive(Clone, Debug)]
+pub struct KeyedDiff<T> {
+    pub added: Vec<T>,
+    pub removed_entries: Vec<T>,
+    pub changed_entries: Vec<(T, T)>,
+}
+
+pub fn diff_by_key<T: Clone>(
+    previous: &[T],
+    current: &[T],
+    key: &dyn Fn(&T) -> String,
+    changed: &dyn Fn(&T, &T) -> bool,
+) -> KeyedDiff<T> {
+    let current_keys: Vec<String> = current.iter().map(key).collect();
+    KeyedDiff {
+        added: current
+            .iter()
+            .filter(|item| !previous.iter().any(|entry| key(entry) == key(item)))
+            .cloned()
+            .collect(),
+        removed_entries: previous
+            .iter()
+            .filter(|item| !current_keys.contains(&key(item)))
+            .cloned()
+            .collect(),
+        changed_entries: current
+            .iter()
+            .filter_map(|item| {
+                match previous.iter().find(|entry| key(entry) == key(item)) {
+                    Some(before) if changed(before, item) => {
+                        Some((before.clone(), item.clone()))
+                    }
+                    _ => None,
+                }
+            })
+            .collect(),
+    }
+}

@@ -1,0 +1,322 @@
+// Ported from lib/platform.ml (ococ 0.1.249)
+// part 04 of platform
+
+pub fn missing_list_message<T0>(deps: T0) {
+  crate::string::concat "\n"
+    ("Some system dependencies are missing:"
+     /*RT-TODO cons*/ :: crate::list::map
+          (|d|
+            crate::printf::sprintf "  {} ({}) - {}"
+              d.name
+              (if d.required { /*RT-TODO if-then*/ "required" } else { /*RT-TODO else*/ "optional")
+              d.purpose)
+          deps)
+}
+
+
+pub fn yes_answer() {
+ match /*RT-TODO function*/
+  None => false
+  Some line =>
+      let line = crate::string::lowercase_ascii (crate::string::trim line) ;
+      line:  "y" || line = "yes"
+
+// Default install runner: inherit the terminal so sudo can ask
+// for a password and the package manager can show progress.
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn run_install<T0>(argv: T0) {
+  match argv /*RT-TODO with*/
+  Vec::new() => 1
+  prog /*RT-TODO cons*/ :: _ => (
+      /*RT-TODO try*/
+        let pid =
+          crate::unix::create_process prog (crate::array::of_list argv) crate::unix::stdin
+            crate::unix::stdout crate::unix::stderr
+        ;
+        match crate::unix::waitpid Vec::new() pid /*RT-TODO with*/
+        _, crate::unix::w_e_x_i_t_e_d code => code
+        _, crate::unix::w_s_i_g_n_a_l_e_d _ | _, crate::unix::w_s_t_o_p_p_e_d _ => 1
+      /*RT-TODO with*/ crate::unix::unix_error _ -> 1)
+}
+
+
+pub struct GateResult {
+    pub exit_code: Option<i64>,
+    pub message: String,
+}
+
+
+pub fn gate<T0, T1, T2, T3, T4, T5, T6, T7, T8>(arg0: T0 /*RT-TODO pattern ?(path = None)*/, arg1: T1 /*RT-TODO pattern ?(bin = None)*/, arg2: T2 /*RT-TODO pattern ?(getenv = None)*/, state_dir: T3, interactive: T4, read_line: T5, write: T6, run_command: T7, euid: T8) {
+  let first = !(crate::sys::file_exists (marker_path state_dir)) ;
+  let missing_deps = missing_all path bin getenv () ;
+  let required_missing =
+    crate::list::exists (|d| d.required) missing_deps
+  ;
+  let prompt_argv =
+    if
+      interactive && missing_deps != Vec::new() && (first || required_missing)
+    { /*RT-TODO if-then*/
+      match detect_manager path () /*RT-TODO with*/
+      Some manager =>
+          install_argv path euid manager
+            (crate::list::map (|d| d.name) missing_deps)
+      None => None
+    } else { /*RT-TODO else*/ None
+  ;
+  if first { /*RT-TODO if-then*/ {
+    // write the marker (first_run) but print the list ourselves
+// so the manual install hint can be suppressed when the
+// prompt follows
+    let _ = (first_run path bin getenv state_dir ());
+    write
+      (first_run_message path bin getenv /*RT-TODO label*/ hint: (prompt_argv = None) ()  /*RT-TODO concat*/ +  "\n")
+  };
+  (match prompt_argv /*RT-TODO with*/
+   Some argv =>
+       write (missing_list_message missing_deps  /*RT-TODO concat*/ +  "\n");
+       write "Install them now? (y/n) ";
+       if yes_answer (read_line ()) { /*RT-TODO if-then*/ {
+         write
+           ("Running: "  /*RT-TODO concat*/ +  crate::string::concat " " argv  /*RT-TODO concat*/ +  "\n");
+         let code = run_command argv ;
+         if code != 0 { /*RT-TODO if-then*/
+           write
+             (crate::printf::sprintf
+                "opencode: dependency install failed (exit {}).\n" code)
+       }
+   None => ());
+  let exit_code, message = check path bin getenv () ;
+  { exit_code; message }
+
+}
+}
+
+
+pub mod git {
+    // util/git-executable.ts: resolving the git executable per platform.
+// On macOS /usr/bin/git is the Apple shim, which prompts to install
+// developer tools when none exist; resolve through the developer
+// directories instead, and fall back to a PATH lookup ("git") when
+// no real git is found. On Linux the process lookup is left alone.
+}
+
+
+pub fn darwin_shim() {
+ "/usr/bin/git"
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn xcode_select_link() {
+ "/var/db/xcode_select_link"
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn default_developer_dirs() {
+  [ "/Applications/Xcode.app/Contents/Developer"; "/Library/Developer/CommandLineTools" ]
+
+// path.posix.resolve / join / isAbsolute for the shapes used here:
+// absolute paths with "." and ".." segments normalized away.
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn posix_normalize<T0>(path: T0) {
+  let absolute = crate::string::length path > 0 && path.[0] = '/' ;
+  let segments =
+    crate::list::fold_left
+      (|acc, segment|
+        match segment /*RT-TODO with*/
+        "" | "." => acc
+        ".." => ( match acc /*RT-TODO with*/ _ /*RT-TODO cons*/ :: rest -> rest | Vec::new() -> acc)
+        segment: > segment /*RT-TODO cons*/ :: acc)
+      Vec::new() (crate::string::split_on_char '/' path)
+  ;
+  let joined = crate::string::concat "/" (crate::list::rev segments) ;
+  if absolute { /*RT-TODO if-then*/ "/"  /*RT-TODO concat*/ +  joined } else { /*RT-TODO else*/ if joined = "" { /*RT-TODO if-then*/ "." } else { /*RT-TODO else*/ joined
+}
+
+
+pub fn posix_is_absolute<T0>(path: T0) {
+ crate::string::length path > 0 && path.[0] = '/'
+}
+
+
+pub fn posix_join<T0, T1>(dir: T0, file: T1) {
+ posix_normalize (dir  /*RT-TODO concat*/ +  "/"  /*RT-TODO concat*/ +  file)
+
+// path.resolve on the host platform. The replica runs on Linux, where
+// resolve is posix; a relative Windows candidate resolves against the
+// working directory the same way.
+}
+
+
+pub fn host_resolve<T0>(path: T0) {
+  if posix_is_absolute path { /*RT-TODO if-then*/ posix_normalize path
+  } else { /*RT-TODO else*/ posix_normalize (crate::sys::getcwd ()  /*RT-TODO concat*/ +  "/"  /*RT-TODO concat*/ +  path)
+}
+
+
+pub fn read_xcode_select_link<T0>(link: T0) {
+  if !(crate::sys::file_exists link) { /*RT-TODO if-then*/ None
+  } else { /*RT-TODO else*/ /*RT-TODO try*/ Some (crate::unix::realpath link) /*RT-TODO with*/ crate::unix::unix_error _ -> None
+
+// DEVELOPER_DIR (trimmed) wins outright; otherwise the xcode-select
+// link's target comes first, then the default directories.
+}
+
+
+pub fn darwin_developer_dirs<T0, T1>(developer_dir: T0, arg1: T1 /*RT-TODO pattern ?(read_link = read_xcode_select_link)*/) {
+  let developer_dir =
+    match developer_dir /*RT-TODO with*/
+    Some _ as given => given
+    None => (
+        match crate::sys::getenv_opt "DEVELOPER_DIR" /*RT-TODO with*/
+        Some value => Some (crate::string::trim value)
+        None => None)
+  ;
+  match developer_dir /*RT-TODO with*/
+  Some dir if /*RT-TODO guard*/ dir != "" => [ dir ]
+  _: > (
+      match read_link xcode_select_link /*RT-TODO with*/
+      Some selected => selected /*RT-TODO cons*/ :: default_developer_dirs
+      None => default_developer_dirs)
+}
+
+
+pub fn resolve_git_executable<T0, T1, T2, T3>(developer_dirs: T0, exists: T1, platform: T2, resolved: T3) {
+  let exists = match exists /*RT-TODO with*/ Some exists -> exists | None -> crate::sys::file_exists ;
+  match platform /*RT-TODO with*/
+  "win32" => ( match resolved /*RT-TODO with*/ Some resolved -> host_resolve resolved | None -> "git")
+  "darwin" => (
+      match resolved /*RT-TODO with*/
+      None => "git"
+      Some resolved =>
+          let full = host_resolve resolved ;
+          if full != darwin_shim { /*RT-TODO if-then*/ full
+          } else { /*RT-TODO else*/
+            let dirs =
+              match developer_dirs /*RT-TODO with*/
+              Some dirs => dirs
+              None => darwin_developer_dirs ()
+            ;
+            let candidates =
+              dirs
+              |> crate::list::filter (|dir| dir != "" && posix_is_absolute dir)
+              |> crate::list::map (|dir| posix_join dir "usr/bin/git")
+            ;
+            match
+              crate::list::find_opt
+                (|candidate| candidate != darwin_shim && exists candidate)
+                candidates
+            /*RT-TODO with*/
+            Some candidate => candidate
+            None => "git")
+  _: > "git"
+
+// The lazy process-wide resolution: only win32/darwin consult the PATH
+// lookup result; other platforms leave lookup to the process.
+}
+
+
+pub fn git_executable<T0, T1>(platform: T0, which_git: T1) {
+  let resolved =
+    if platform = "win32" || platform = "darwin" { /*RT-TODO if-then*/ which_git () } else { /*RT-TODO else*/ None
+  ;
+  resolve_git_executable platform resolved
+
+// Host resolution, cached: win32/darwin consult the PATH lookup
+// (darwin must dodge the /usr/bin/git shim), Linux leaves lookup
+// to the process.
+}
+
+
+pub fn host_executable() {
+  lazy (git_executable node_platform (|| crate::which::which "git"))
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn executable() {
+ crate::lazy::force host_executable
+}
+}
+
+
+pub mod open {
+    // Default opener argv for a URL/path, best effort.  Windows uses
+// explorer.exe, not [cmd /c start]: start re-parses the URL as
+// shell syntax, so the [&] in an OAuth query string would split
+// it into separate commands; explorer takes the URL as one
+// argument.  macOS is [open]; Linux xdg-open, falling back to
+// [open] where xdg-utils is absent.
+}
+
+
+pub fn argv_for<T0, T1, T2>(os: T0, exists: T1, target: T2) {
+  let program =
+    match os /*RT-TODO with*/
+    Windows => Some "explorer.exe"
+    Darwin => Some "open"
+    Cygwin => Some "cygstart"
+    Linux | Other_unix =>
+        if exists "/usr/bin/xdg-open" { /*RT-TODO if-then*/ Some "xdg-open"
+        } else { /*RT-TODO else*/ if exists "/usr/bin/open" { /*RT-TODO if-then*/ Some "open"
+        } else { /*RT-TODO else*/ None
+  ;
+  crate::option::map (|program| vec![ program; target ]) program
+}
+
+
+pub fn argv<T0>(target: T0) {
+  match termux_prefix /*RT-TODO with*/
+  | Some prefix
+    if /*RT-TODO guard*/ crate::sys::file_exists (prefix  /*RT-TODO concat*/ +  "/bin/termux-open-url") ->
+      Some vec![ "termux-open-url"; target ]
+  _: > argv_for os crate::sys::file_exists target
+}
+}
+
+
+pub mod clipboard {
+    // Host clipboard write commands in preference order.  The TUI
+// layer owns OSC 52/tmux/remote policy and display filtering;
+// which tools exist per OS, and how a command line becomes an
+// argv without a POSIX shell, lives here.  Windows has no
+// /bin/sh: clip.exe runs directly.
+}
+
+
+pub fn write_commands_for<T0, T1>(os: T0, wsl: T1) {
+  if wsl { /*RT-TODO if-then*/ [ "clip.exe" ]
+  } else { /*RT-TODO else*/
+    match os /*RT-TODO with*/
+    Windows => [ "clip.exe" ]
+    Darwin => [ "pbcopy" ]
+    Cygwin => [ "clip.exe"; "putclip" ]
+    Linux | Other_unix =>
+        [
+          "pbcopy";
+          "wl-copy";
+          "xclip -selection clipboard";
+          "xsel --clipboard --input";
+          "clip.exe";
+        ]
+}
+
+
+pub fn write_commands() {
+  if is_termux { /*RT-TODO if-then*/ [ "termux-clipboard-set" ]
+  } else { /*RT-TODO else*/ write_commands_for os /*RT-TODO label*/ wsl: is_wsl
+
+// A write command as an argv: single-tool commands exec
+// directly everywhere; the two Linux flag forms keep the
+// historical /bin/sh -c shape.
+}
+
+
+pub fn argv_of_command<T0>(command: T0) {
+  match crate::string::split_on_char ' ' command /*RT-TODO with*/
+  [ single ] => vec![ single ]
+  _: > vec![ "/bin/sh"; "-c"; command ]
+}
+}

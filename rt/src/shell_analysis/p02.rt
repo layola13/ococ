@@ -1,0 +1,853 @@
+// Ported from lib/shell_analysis.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+pub fn scan_string(depth: _, input: _) {
+    if ((input.len() as i64) > max_input_length) {
+        Opaque("invalid-structure")
+    } else {
+        if (depth > max_depth) {
+            Opaque("command-substitution")
+        } else {
+            {
+                let st = State { input, n: (input.len() as i64), pos: 0, commands: Vec::new(), heredocs: Vec::new() };
+                /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
+                    (scan_list)(st, depth, Vec::new());
+                    {
+                        (skip_separators)(st);
+                        {
+                            if (st.pos < st.n) {
+                                (opaque)("invalid-structure");
+                            };
+                            Scanned({ let mut v = st.commands.clone(); v.reverse(); v })
+                        }
+                    }
+                }) })() {
+                    Ok(__v) => __v,
+                    Err(__exn) => match __exn {
+                        Opaque_exn(reason) => Opaque(reason),
+                    },
+                }
+            }
+        }
+    }
+}
+// Scan a nested command string and append its commands.
+pub fn scan_nested(_st: _, depth: _, text: _) {
+    match (scan_string)((depth + 1), text) {
+        Opaque(reason) => (opaque)(reason),
+        Scanned(commands) => commands,
+    }
+}
+/* nested commands keep their order after the owning command;
+         they are collected separately by the caller via a marker  */
+pub fn skip_blanks(st: _) {
+    while match (peek)(st) {
+        Some(c) if (is_blank)(c) => true,
+        Some(b'\\') => ((peek_at)(st, 1) == Some(b'\n')),
+        _ => false,
+    } {
+        if ((peek)(st) == Some(b'\\')) {
+            { st.pos = (st.pos + 2); }
+        } else {
+            { st.pos = (st.pos + 1); }
+        };
+    }
+}
+pub fn skip_comment(st: _) {
+    while match (peek)(st) {
+        // at '#', only a comment at a word boundary; caller ensures that
+        Some(b'\n') | None => false,
+        Some(_) => true,
+    } {
+        { st.pos = (st.pos + 1); };
+    }
+}
+pub fn skip_separators(st: _) {
+    {
+        fn go(_unit: ()) {
+            {
+                (skip_blanks)(st);
+                match (peek)(st) {
+                    Some(b'#') => {
+                        (skip_comment)(st);
+                        (go)(())
+                    },
+                    Some(b';') if ((((peek_at)(st, 1) != Some(b';')) && ((peek_at)(st, 1) != Some(b'&'))) && ((peek_at)(st, 1) != Some(b'|'))) => {
+                        { st.pos = (st.pos + 1); };
+                        (go)(())
+                    },
+                    Some(b'\n') => {
+                        { st.pos = (st.pos + 1); };
+                        {
+                            (consume_heredocs)(st);
+                            (go)(())
+                        }
+                    },
+                    Some(b'&') if (((peek_at)(st, 1) != Some(b'&')) && ((peek_at)(st, 1) != Some(b'>'))) => {
+                        { st.pos = (st.pos + 1); };
+                        (go)(())
+                    },
+                    _ => (),
+                }
+            }
+        }
+        (go)(())
+    }
+}
+/* After a newline, heredoc bodies follow in order. Unquoted heredocs
+   evaluate substitutions; those nested commands are permission
+   resources too.  */
+pub fn consume_heredocs(st: _) {
+    {
+        let pending = st.heredocs;
+        {
+            { st.heredocs = Vec::new(); };
+            { for x in pending.iter().cloned() { (|__p0| {
+                let (delimiter, quoted) = __p0;
+                {
+                    fn lines(_unit: ()) {
+                        {
+                            if (st.pos >= st.n) {
+                                (opaque)("heredoc");
+                            };
+                            {
+                                let line_start = st.pos;
+                                {
+                                    while match (peek)(st) {
+                                        Some(b'\n') | None => false,
+                                        Some(_) => true,
+                                    } {
+                                        { st.pos = (st.pos + 1); };
+                                    };
+                                    {
+                                        let line = st.input[(line_start) as usize..((line_start) + ((st.pos - line_start))) as usize].to_string();
+                                        {
+                                            if ((peek)(st) == Some(b'\n')) {
+                                                { st.pos = (st.pos + 1); };
+                                            };
+                                            {
+                                                let stripped = {
+                                                    let s = (trim)(line);
+                                                    s
+                                                };
+                                                if (stripped == delimiter) {
+                                                    ()
+                                                } else {
+                                                    {
+                                                        if (!quoted) {
+                                                            (extract_substitutions)(st, line);
+                                                        };
+                                                        (lines)(())
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    (lines)(())
+                }
+            })(x); } }
+        }
+    }
+}
+pub fn extract_substitutions(st: _, text: _) {
+    {
+        let n = (text.len() as i64);
+        {
+            let mut i = Box::new(0);
+            while ((*i) < n) {
+                if (text[((*i)) as usize] == b'\\') {
+                    { *i = ((*i) + 2); }
+                } else {
+                    if (((((*i) + 1) < n) && (text[((*i)) as usize] == b'$')) && (text[(((*i) + 1)) as usize] == b'(')) {
+                        {
+                            let sub = State { input: text, n, pos: ((*i) + 2), commands: Vec::new(), heredocs: Vec::new() };
+                            {
+                                let close = (find_close_paren)(sub, ((*i) + 2));
+                                {
+                                    let inner = text[(((*i) + 2)) as usize..((((*i) + 2)) + ((close - ((*i) + 2)))) as usize].to_string();
+                                    {
+                                        let nested = (scan_nested)(st, 0, inner);
+                                        {
+                                            { st.commands = { let mut v = nested.clone(); v.reverse(); v.extend(st.commands); v }; };
+                                            { *i = (close + 1); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        if (text[((*i)) as usize] == b'`') {
+                            match text[(((*i) + 1)) as usize..].find(b'`' as char).map(|i| i as i64 + ((*i) + 1)) {
+                                None => (opaque)("unterminated-quote"),
+                                Some(close) => {
+                                    let inner = text[(((*i) + 1)) as usize..((((*i) + 1)) + (((close - (*i)) - 1))) as usize].to_string();
+                                    {
+                                        let nested = (scan_nested)(st, 0, inner);
+                                        {
+                                            { st.commands = { let mut v = nested.clone(); v.reverse(); v.extend(st.commands); v }; };
+                                            { *i = (close + 1); }
+                                        }
+                                    }
+                                },
+                            }
+                        } else {
+                            { *i += 1; }
+                        }
+                    }
+                };
+            }
+        }
+    }
+}
+/* Read one word. Returns (cooked, raw, nested commands).
+   Cooked value: quotes removed, escapes resolved, expansions kept
+   verbatim (they are not static).  */
+pub fn read_word(st: _, depth: _) {
+    {
+        let start = st.pos;
+        {
+            let mut cooked = String::with_capacity((16) as usize);
+            {
+                let mut nested = Box::new(Vec::new());
+                {
+                    fn go(_unit: ()) {
+                        match (peek)(st) {
+                            None => (),
+                            Some(c) if (((((((((is_blank)(c) || (c == b'\n')) || (c == b';')) || (c == b'|')) || (c == b'&')) || (c == b'(')) || (c == b')')) || (c == b'<')) || (c == b'>')) => if (((c == b'<') || (c == b'>')) && ((peek_at)(st, 1) == Some(b'('))) {
+                                {
+                                    // '<(' / '>(' process substitution is part of a word
+                                    let open_pos = (st.pos + 2);
+                                    {
+                                        let close = (find_close_paren)(st, open_pos);
+                                        {
+                                            let inner = st.input[(open_pos) as usize..((open_pos) + ((close - open_pos))) as usize].to_string();
+                                            {
+                                                { *nested = { let mut v = (*nested).clone(); v.extend((scan_nested)(st, depth, inner)); v }; };
+                                                {
+                                                    { cooked.push_str(&st.input[(st.pos) as usize..((st.pos) + (((close + 1) - st.pos))) as usize]); };
+                                                    {
+                                                        { st.pos = (close + 1); };
+                                                        (go)(())
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                };
+                            },
+                            Some(b'#') if (st.pos == start) => (),
+                            Some(b'\\') => match (peek_at)(st, 1) {
+                                None => (opaque)("unterminated-escape"),
+                                Some(b'\n') => {
+                                    { st.pos = (st.pos + 2); };
+                                    (go)(())
+                                },
+                                Some(c) => {
+                                    { cooked.push(c as char); };
+                                    {
+                                        { st.pos = (st.pos + 2); };
+                                        (go)(())
+                                    }
+                                },
+                            },
+                            Some(b'\'') => {
+                                { st.pos = (st.pos + 1); };
+                                {
+                                    fn single(_unit: ()) {
+                                        match (peek)(st) {
+                                            None => (opaque)("unterminated-quote"),
+                                            Some(b'\'') => { st.pos = (st.pos + 1); },
+                                            Some(c) => {
+                                                { cooked.push(c as char); };
+                                                {
+                                                    { st.pos = (st.pos + 1); };
+                                                    (single)(())
+                                                }
+                                            },
+                                        }
+                                    }
+                                    {
+                                        (single)(());
+                                        (go)(())
+                                    }
+                                }
+                            },
+                            Some(b'"') => {
+                                { st.pos = (st.pos + 1); };
+                                {
+                                    fn double(_unit: ()) {
+                                        match (peek)(st) {
+                                            None => (opaque)("unterminated-quote"),
+                                            Some(b'"') => { st.pos = (st.pos + 1); },
+                                            Some(b'\\') => match (peek_at)(st, 1) {
+                                                Some(c @ b'$' | b'`' | b'"' | b'\\') => {
+                                                    { cooked.push(c as char); };
+                                                    {
+                                                        { st.pos = (st.pos + 2); };
+                                                        (double)(())
+                                                    }
+                                                },
+                                                Some(b'\n') => {
+                                                    { st.pos = (st.pos + 2); };
+                                                    (double)(())
+                                                },
+                                                _ => {
+                                                    { cooked.push(b'\\' as char); };
+                                                    {
+                                                        { st.pos = (st.pos + 1); };
+                                                        (double)(())
+                                                    }
+                                                },
+                                            },
+                                            Some(b'$') if ((peek_at)(st, 1) == Some(b'(')) => {
+                                                (read_dollar_paren)(st, depth, cooked, nested);
+                                                (double)(())
+                                            },
+                                            Some(b'`') => {
+                                                (read_backtick)(st, depth, cooked, nested);
+                                                (double)(())
+                                            },
+                                            Some(b'$') if ((peek_at)(st, 1) == Some(b'{')) => {
+                                                (read_dollar_brace)(st, depth, cooked, nested);
+                                                (double)(())
+                                            },
+                                            Some(c) => {
+                                                { cooked.push(c as char); };
+                                                {
+                                                    { st.pos = (st.pos + 1); };
+                                                    (double)(())
+                                                }
+                                            },
+                                        }
+                                    }
+                                    {
+                                        (double)(());
+                                        (go)(())
+                                    }
+                                }
+                            },
+                            Some(b'$') if ((peek_at)(st, 1) == Some(b'\'')) => {
+                                { st.pos = (st.pos + 2); };
+                                {
+                                    // ANSI-C quoting
+                                    fn ansi(_unit: ()) {
+                                        match (peek)(st) {
+                                            None => (opaque)("unterminated-quote"),
+                                            Some(b'\'') => { st.pos = (st.pos + 1); },
+                                            Some(b'\\') => match (peek_at)(st, 1) {
+                                                None => (opaque)("unterminated-escape"),
+                                                Some(c) => {
+                                                    let decoded = match c {
+                                                        b'n' => b'\n',
+                                                        b't' => b'\t',
+                                                        b'r' => b'\r',
+                                                        b'a' => '\u{7}',
+                                                        b'b' => '\u{8}',
+                                                        b'e' | b'E' => '\u{1b}',
+                                                        b'f' => '\u{c}',
+                                                        b'v' => '\u{b}',
+                                                        b'x' => {
+                                                            let mut hex = Box::new(0);
+                                                            {
+                                                                let mut k = Box::new(0);
+                                                                {
+                                                                    while (((*k) < 2) && match (peek_at)(st, (2 + (*k))) {
+                                                                        Some(h) => ((((h >= b'0') && (h <= b'9')) || ((h >= b'a') && (h <= b'f'))) || ((h >= b'A') && (h <= b'F'))),
+                                                                        None => false,
+                                                                    }) {
+                                                                        {
+                                                                            let h = st.input[(((st.pos + 2) + (*k))) as usize];
+                                                                            {
+                                                                                let v = if ((h >= b'0') && (h <= b'9')) {
+                                                                                    ((h as i64) - 48)
+                                                                                } else {
+                                                                                    if ((h >= b'a') && (h <= b'f')) {
+                                                                                        ((h as i64) - 87)
+                                                                                    } else {
+                                                                                        ((h as i64) - 55)
+                                                                                    }
+                                                                                };
+                                                                                {
+                                                                                    { *hex = (((*hex) * 16) + v); };
+                                                                                    { *k += 1; }
+                                                                                }
+                                                                            }
+                                                                        };
+                                                                    };
+                                                                    {
+                                                                        { st.pos = (st.pos + (*k)); };
+                                                                        (((*hex) & 0xff) as u8)
+                                                                    }
+                                                                }
+                                                            }
+                                                        },
+                                                        other => other,
+                                                    };
+                                                    {
+                                                        { cooked.push(decoded as char); };
+                                                        {
+                                                            { st.pos = (st.pos + 2); };
+                                                            (ansi)(())
+                                                        }
+                                                    }
+                                                },
+                                            },
+                                            Some(c) => {
+                                                { cooked.push(c as char); };
+                                                {
+                                                    { st.pos = (st.pos + 1); };
+                                                    (ansi)(())
+                                                }
+                                            },
+                                        }
+                                    }
+                                    {
+                                        (ansi)(());
+                                        (go)(())
+                                    }
+                                }
+                            },
+                            Some(b'$') if ((peek_at)(st, 1) == Some(b'(')) => {
+                                (read_dollar_paren)(st, depth, cooked, nested);
+                                (go)(())
+                            },
+                            Some(b'$') if ((peek_at)(st, 1) == Some(b'{')) => {
+                                (read_dollar_brace)(st, depth, cooked, nested);
+                                (go)(())
+                            },
+                            Some(b'`') => {
+                                (read_backtick)(st, depth, cooked, nested);
+                                (go)(())
+                            },
+                            Some(c) => {
+                                { cooked.push(c as char); };
+                                {
+                                    { st.pos = (st.pos + 1); };
+                                    (go)(())
+                                }
+                            },
+                        }
+                    }
+                    {
+                        (go)(());
+                        {
+                            let raw = st.input[(start) as usize..((start) + ((st.pos - start))) as usize].to_string();
+                            (cooked.clone(), raw, (*nested))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+pub fn read_dollar_paren(st: _, depth: _, cooked: _, nested: _) {
+    {
+        /* at '$', next '(' ; arithmetic $((...)) has no command resource of
+     its own but may contain substitutions  */
+        let arithmetic = ((peek_at)(st, 2) == Some(b'('));
+        {
+            let open_pos = (st.pos + 2);
+            {
+                let close = (find_close_paren)(st, open_pos);
+                {
+                    let inner = st.input[(open_pos) as usize..((open_pos) + ((close - open_pos))) as usize].to_string();
+                    if arithmetic {
+                        {
+                            let sub = State { input: inner, n: (inner.len() as i64), pos: 0, commands: Vec::new(), heredocs: Vec::new() };
+                            {
+                                (extract_substitutions)(sub, inner);
+                                { *nested = { let mut v = (*nested).clone(); v.extend({ let mut v = sub.commands.clone(); v.reverse(); v }); v }; }
+                            }
+                        }
+                    } else {
+                        {
+                            { *nested = { let mut v = (*nested).clone(); v.extend((scan_nested)(st, depth, inner)); v }; };
+                            {
+                                { cooked.push_str(&st.input[(st.pos) as usize..((st.pos) + (((close + 1) - st.pos))) as usize]); };
+                                { st.pos = (close + 1); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+pub fn read_dollar_brace(st: _, depth: _, cooked: _, nested: _) {
+    {
+        let open_pos = (st.pos + 2);
+        {
+            let close = (find_close_brace)(st, open_pos);
+            {
+                let inner = st.input[(open_pos) as usize..((open_pos) + ((close - open_pos))) as usize].to_string();
+                {
+                    let sub = State { input: inner, n: (inner.len() as i64), pos: 0, commands: Vec::new(), heredocs: Vec::new() };
+                    {
+                        (extract_substitutions)(sub, inner);
+                        {
+                            { *nested = { let mut v = (*nested).clone(); v.extend({ let mut v = sub.commands.clone(); v.reverse(); v }); v }; };
+                            {
+                                { cooked.push_str(&st.input[(st.pos) as usize..((st.pos) + (((close + 1) - st.pos))) as usize]); };
+                                { st.pos = (close + 1); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+pub fn read_backtick(st: _, depth: _, cooked: _, nested: _) {
+    match st.input[((st.pos + 1)) as usize..].find(b'`' as char).map(|i| i as i64 + (st.pos + 1)) {
+        None => (opaque)("unterminated-quote"),
+        Some(close) => {
+            let inner = st.input[((st.pos + 1)) as usize..(((st.pos + 1)) + (((close - st.pos) - 1))) as usize].to_string();
+            {
+                { *nested = { let mut v = (*nested).clone(); v.extend((scan_nested)(st, depth, inner)); v }; };
+                {
+                    { cooked.push_str(&st.input[(st.pos) as usize..((st.pos) + (((close + 1) - st.pos))) as usize]); };
+                    { st.pos = (close + 1); }
+                }
+            }
+        },
+    }
+}
+// Redirect operators, longest first (scan.ts BASH_REDIRECTS).
+pub fn redirect_op(st: _) {
+    {
+        let ops = vec!["&>>", "&>", "<<<", "<<-", "<<", "<>", "<&", ">&", ">|", ">>", ">", "<"];
+        ops.iter().cloned().find(|x| ((starts_with)(st))(x.clone()))
+    }
+}
+/* One simple command: words and redirects until a list operator,
+   separator, or a stop word. Returns nested commands in order.  */
+pub fn scan_simple(st: _, depth: _, stop: _) {
+    {
+        let start = st.pos;
+        {
+            let mut words = Box::new(Vec::new());
+            {
+                let mut raw_words = Box::new(Vec::new());
+                {
+                    let mut nested = Box::new(Vec::new());
+                    {
+                        let mut has_redirect = Box::new(false);
+                        {
+                            let mut has_file_redirect = Box::new(false);
+                            {
+                                let mut redirect_word_count = Box::new(None);
+                                {
+                                    let mut redirect_prefix_end = Box::new(None);
+                                    {
+                                        let mut command_index = Box::new((-1));
+                                        {
+                                            let mut assignment_prefix = Box::new(true);
+                                            {
+                                                let mut end_pos = Box::new(st.pos);
+                                                {
+                                                    fn is_assignment(raw: _) {
+                                                        {
+                                                            let n = (raw.len() as i64);
+                                                            {
+                                                                let mut i = Box::new(0);
+                                                                if ((n > 0) && (is_name_start)(raw[(0) as usize])) {
+                                                                    {
+                                                                        while (((*i) < n) && (is_name_char)(raw[((*i)) as usize])) {
+                                                                            { *i += 1; };
+                                                                        };
+                                                                        {
+                                                                            if (((*i) < n) && (raw[((*i)) as usize] == b'+')) {
+                                                                                { *i += 1; };
+                                                                            };
+                                                                            (((*i) < n) && (raw[((*i)) as usize] == b'='))
+                                                                        }
+                                                                    }
+                                                                } else {
+                                                                    false
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    {
+                                                        fn loop_(_unit: ()) {
+                                                            {
+                                                                (skip_blanks)(st);
+                                                                match (peek)(st) {
+                                                                    None | Some(b'\n' | b';' | b')' | b'}') => (),
+                                                                    Some(b'#') => {
+                                                                        (skip_comment)(st);
+                                                                        (loop_)(())
+                                                                    },
+                                                                    Some(b'|') => (),
+                                                                    Some(b'&') if ((peek_at)(st, 1) == Some(b'&')) => (),
+                                                                    Some(b'&') if ((peek_at)(st, 1) == Some(b'>')) => {
+                                                                        (read_redirect)(st, depth, (*words), nested, has_redirect, has_file_redirect, redirect_word_count, redirect_prefix_end, start);
+                                                                        {
+                                                                            { *end_pos = st.pos; };
+                                                                            (loop_)(())
+                                                                        }
+                                                                    },
+                                                                    // &> / &>> redirect
+                                                                    Some(b'&') => (),
+                                                                    Some(b'<' | b'>') if ((peek_at)(st, 1) == Some(b'(')) => {
+                                                                        (read_word_into)(st, depth, words, raw_words, nested, command_index, assignment_prefix, is_assignment);
+                                                                        {
+                                                                            { *end_pos = st.pos; };
+                                                                            (loop_)(())
+                                                                        }
+                                                                    },
+                                                                    Some(b'<' | b'>') => {
+                                                                        (read_redirect)(st, depth, (*words), nested, has_redirect, has_file_redirect, redirect_word_count, redirect_prefix_end, start);
+                                                                        {
+                                                                            { *end_pos = st.pos; };
+                                                                            (loop_)(())
+                                                                        }
+                                                                    },
+                                                                    Some(c) if ((c >= b'0') && (c <= b'9')) => {
+                                                                        // fd redirect like 2>file or 2>&1
+                                                                        let save = st.pos;
+                                                                        {
+                                                                            while match (peek)(st) {
+                                                                                Some(d) if ((d >= b'0') && (d <= b'9')) => true,
+                                                                                _ => false,
+                                                                            } {
+                                                                                { st.pos = (st.pos + 1); };
+                                                                            };
+                                                                            match (peek)(st) {
+                                                                                Some(b'<' | b'>') => {
+                                                                                    { st.pos = save; };
+                                                                                    {
+                                                                                        while match (peek)(st) {
+                                                                                            // consume fd digits then redirect
+                                                                                            Some(d) if ((d >= b'0') && (d <= b'9')) => true,
+                                                                                            _ => false,
+                                                                                        } {
+                                                                                            { st.pos = (st.pos + 1); };
+                                                                                        };
+                                                                                        {
+                                                                                            (read_redirect)(st, depth, (*words), nested, has_redirect, has_file_redirect, redirect_word_count, redirect_prefix_end, start);
+                                                                                            {
+                                                                                                { *end_pos = st.pos; };
+                                                                                                (loop_)(())
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                },
+                                                                                _ => {
+                                                                                    { st.pos = save; };
+                                                                                    {
+                                                                                        (read_word_into)(st, depth, words, raw_words, nested, command_index, assignment_prefix, is_assignment);
+                                                                                        {
+                                                                                            { *end_pos = st.pos; };
+                                                                                            (loop_)(())
+                                                                                        }
+                                                                                    }
+                                                                                },
+                                                                            }
+                                                                        }
+                                                                    },
+                                                                    Some(_) => {
+                                                                        // stop words end the command (then/do/fi/...) at head position
+                                                                        let save = st.pos;
+                                                                        {
+                                                                            let (cooked, raw, nest) = (read_word)(st, depth);
+                                                                            if (((*words) == Vec::new()) && stop.contains(&cooked)) {
+                                                                                {
+                                                                                    { st.pos = save; };
+                                                                                    { *nested = { let mut v = (*nested).clone(); v.extend(nest); v }; }
+                                                                                }
+                                                                            } else {
+                                                                                {
+                                                                                    { *nested = { let mut v = (*nested).clone(); v.extend(nest); v }; };
+                                                                                    if ((*assignment_prefix) && (is_assignment)(raw)) {
+                                                                                        {
+                                                                                            { *words = { let mut v = (*words).clone(); v.extend(vec![cooked]); v }; };
+                                                                                            { *raw_words = { let mut v = (*raw_words).clone(); v.extend(vec![raw]); v }; }
+                                                                                        }
+                                                                                    } else {
+                                                                                        {
+                                                                                            {
+                                                                                                if ((*command_index) < 0) {
+                                                                                                    { *command_index = ((*words).len() as i64); };
+                                                                                                };
+                                                                                                {
+                                                                                                    { *assignment_prefix = false; };
+                                                                                                    {
+                                                                                                        { *words = { let mut v = (*words).clone(); v.extend(vec![cooked]); v }; };
+                                                                                                        { *raw_words = { let mut v = (*raw_words).clone(); v.extend(vec![raw]); v }; }
+                                                                                                    }
+                                                                                                }
+                                                                                            };
+                                                                                            {
+                                                                                                { *end_pos = st.pos; };
+                                                                                                (loop_)(())
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    },
+                                                                }
+                                                            }
+                                                        }
+                                                        {
+                                                            (loop_)(());
+                                                            {
+                                                                let resource = (trim)(st.input[(start) as usize..((start) + (((*end_pos) - start))) as usize].to_string());
+                                                                {
+                                                                    let words = (*words);
+                                                                    let raw_words = (*raw_words);
+                                                                    {
+                                                                        let owner = if ((*command_index) >= 0) {
+                                                                            {
+                                                                                let declaration = ((((*command_index) == 0) && (!(*has_redirect))) && declarations.contains(&raw_words.first().cloned().unwrap_or_else(|| panic!("Failure hd"))));
+                                                                                Some(Command { resource, words: (drop)((*command_index), words), raw_words: (drop)((*command_index), raw_words), declaration, word_ends: Vec::new(), statement_head: false, redirect_word_count: match (*redirect_word_count) {
+                                                                                    Some(c) if (((c - (*command_index)) > 0) && (c < (words.len() as i64))) => Some((c - (*command_index))),
+                                                                                    _ => None,
+                                                                                }, redirect_prefix_end: None })
+                                                                            }
+                                                                        } else {
+                                                                            if ((*has_file_redirect) || (*has_redirect)) {
+                                                                                if (resource == "") {
+                                                                                    None
+                                                                                } else {
+                                                                                    {
+                                                                                        let prefix_end = match (*redirect_prefix_end) {
+                                                                                            Some(e) => std::cmp::max(1, std::cmp::min((resource.len() as i64), e)),
+                                                                                            None => (resource.len() as i64),
+                                                                                        };
+                                                                                        {
+                                                                                            let token = resource[(0) as usize..((0) + (prefix_end)) as usize].to_string();
+                                                                                            Some(Command { resource, words: vec![token], raw_words: vec![token], declaration: false, word_ends: Vec::new(), statement_head: false, redirect_word_count: None, redirect_prefix_end: Some(prefix_end) })
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            } else {
+                                                                                None
+                                                                            }
+                                                                        };
+                                                                        (owner, (*nested), words, raw_words)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+pub fn drop(n: _, list: _) {
+    {
+        fn go(n: _, __arg: _) {
+            match __arg {
+                [] => Vec::new(),
+                /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: rest */ if (n > 0) => (go)((n - 1), rest),
+                l => l,
+            }
+        }
+        (go)(n, list)
+    }
+}
+pub fn read_word_into(st: _, depth: _, words: _, raw_words: _, nested: _, command_index: _, assignment_prefix: _, is_assignment: _) {
+    {
+        let (cooked, raw, nest) = (read_word)(st, depth);
+        {
+            { *nested = { let mut v = (*nested).clone(); v.extend(nest); v }; };
+            if ((*assignment_prefix) && (is_assignment)(raw)) {
+                {
+                    { *words = { let mut v = (*words).clone(); v.extend(vec![cooked]); v }; };
+                    { *raw_words = { let mut v = (*raw_words).clone(); v.extend(vec![raw]); v }; }
+                }
+            } else {
+                {
+                    if ((*command_index) < 0) {
+                        { *command_index = ((*words).len() as i64); };
+                    };
+                    {
+                        { *assignment_prefix = false; };
+                        {
+                            { *words = { let mut v = (*words).clone(); v.extend(vec![cooked]); v }; };
+                            { *raw_words = { let mut v = (*raw_words).clone(); v.extend(vec![raw]); v }; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+pub fn read_redirect(st: _, depth: _, words: _, nested: _, has_redirect: _, has_file_redirect: _, redirect_word_count: _, redirect_prefix_end: _, start: _) {
+    {
+        match (*redirect_word_count) {
+            None => { *redirect_word_count = Some((words.len() as i64)); },
+            Some(_) => (),
+        };
+        {
+            let op = match (redirect_op)(st) {
+                Some(op) => op,
+                None => (opaque)("invalid-redirect"),
+            };
+            {
+                let op_end = (st.pos + (op.len() as i64));
+                {
+                    { st.pos = op_end; };
+                    {
+                        { *has_redirect = true; };
+                        {
+                            (skip_blanks)(st);
+                            match (peek)(st) {
+                                None | Some(b'\n' | b';' | b'|' | b'&' | b')' | b'}') => (opaque)("invalid-redirect"),
+                                Some(_) => {
+                                    let (_cooked, raw, nest) = (read_word)(st, depth);
+                                    {
+                                        { *nested = { let mut v = (*nested).clone(); v.extend(nest); v }; };
+                                        {
+                                            let dup = ((op == "<&") || (op == ">&"));
+                                            {
+                                                let numeric_target = {
+                                                    let s = raw;
+                                                    ((s == "-") || {
+                                                        let t = if (((s.len() as i64) > 0) && (s[(((s.len() as i64) - 1)) as usize] == b'-')) {
+                                                            s[(0) as usize..((0) + (((s.len() as i64) - 1))) as usize].to_string()
+                                                        } else {
+                                                            s
+                                                        };
+                                                        ((t != "") && t.bytes().all(|c| ((c >= b'0') && (c <= b'9'))))
+                                                    })
+                                                };
+                                                {
+                                                    if (!(dup && numeric_target)) {
+                                                        { *has_file_redirect = true; };
+                                                    };
+                                                    {
+                                                        match (*redirect_prefix_end) {
+                                                            None => { *redirect_prefix_end = Some((op_end - start)); },
+                                                            Some(_) => (),
+                                                        };
+                                                        if ((op == "<<") || (op == "<<-")) {
+                                                            {
+                                                                let delimiter = (trim)(raw.chars().map(|c| (|c| if ((c == b'\'') || (c == b'"')) {
+                                                                    '\u{0}'
+                                                                } else {
+                                                                    c
+                                                                })(c as u8) as char).collect::<String>());
+                                                                {
+                                                                    let delimiter = delimiter.split('\u{0}' as char).map(|x| x.to_string()).collect::<Vec<_>>().join(&"");
+                                                                    {
+                                                                        if (delimiter == "") {
+                                                                            (opaque)("invalid-redirect");
+                                                                        };
+                                                                        {

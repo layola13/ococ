@@ -1,0 +1,904 @@
+// Ported from lib/tui_app.ml (ococ 0.1.249)
+// Source lines 1-735 of lib/tui_app.ml.
+
+// ----- shared helpers for the tui_app parts (OCaml stdlib mapping) -----
+// RT-TODO: polymorphic variants (`Steer, `Key of ..., ...) are encoded
+// as &'static str / (&str, payload) tuples in this copy phase; a real
+// enum per site is compile-phase work. Generic T1../R parameters and
+// returns are unknown types pending the compile phase.
+pub fn list_cons<T>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
+pub fn list_append<T>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
+pub fn list_map<F, T, U>(mut f: F, xs: Vec<T>) -> Vec<U> where F: FnMut(T) -> U { xs.into_iter().map(|x| f(x)).collect() }
+pub fn list_mapi<F, T, U>(mut f: F, xs: Vec<T>) -> Vec<U> where F: FnMut(i64, T) -> U { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
+pub fn list_filter<F, T: Clone>(mut f: F, xs: Vec<T>) -> Vec<T> where F: FnMut(T) -> bool { xs.into_iter().filter(|x| f(x.clone())).collect() }
+pub fn list_filteri<F, T: Clone>(mut f: F, xs: Vec<T>) -> Vec<T> where F: FnMut(i64, T) -> bool { xs.into_iter().enumerate().filter(|(i, x)| f(*i as i64, x.clone())).map(|(_, x)| x).collect() }
+pub fn list_filter_map<F, T, U>(mut f: F, xs: Vec<T>) -> Vec<U> where F: FnMut(T) -> Option<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
+pub fn list_find_opt<F, T: Clone>(mut f: F, xs: Vec<T>) -> Option<T> where F: FnMut(T) -> bool { xs.into_iter().find(|x| f(x.clone())) }
+pub fn list_find<F, T: Clone>(f: F, xs: Vec<T>) -> T where F: FnMut(T) -> bool { list_find_opt(f, xs).expect("List.find: Not_found") }
+pub fn list_find_map<F, T, U>(mut f: F, xs: Vec<T>) -> Option<U> where F: FnMut(T) -> Option<U> { xs.into_iter().find_map(|x| f(x)) }
+pub fn list_exists<F, T>(mut f: F, xs: Vec<T>) -> bool where F: FnMut(T) -> bool { xs.into_iter().any(|x| f(x)) }
+pub fn list_for_all<F, T>(mut f: F, xs: Vec<T>) -> bool where F: FnMut(T) -> bool { xs.into_iter().all(|x| f(x)) }
+pub fn list_mem<T: PartialEq>(x: T, xs: Vec<T>) -> bool { xs.contains(&x) }
+pub fn list_mem_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(a, _)| *a == k) }
+pub fn list_assoc_opt<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
+pub fn list_remove_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> Vec<(K, V)> { xs.into_iter().filter(|(a, _)| *a != k).collect() }
+pub fn list_length<T>(xs: Vec<T>) -> i64 { xs.len() as i64 }
+pub fn list_rev<T>(mut xs: Vec<T>) -> Vec<T> { xs.reverse(); xs }
+pub fn list_concat<T>(xss: Vec<Vec<T>>) -> Vec<T> { xss.into_iter().flatten().collect() }
+pub fn list_concat_map<F, T, U>(mut f: F, xs: Vec<T>) -> Vec<U> where F: FnMut(T) -> Vec<U> { xs.into_iter().flat_map(|x| f(x)).collect() }
+pub fn list_fold_left<F, A, T>(mut f: F, init: A, xs: Vec<T>) -> A where F: FnMut(A, T) -> A { xs.into_iter().fold(init, |acc, x| f(acc, x)) }
+pub fn list_fold_right<F, T, A>(mut f: F, xs: Vec<T>, init: A) -> A where F: FnMut(T, A) -> A { xs.into_iter().rev().fold(init, |acc, x| f(x, acc)) }
+pub fn list_iter<F, T>(mut f: F, xs: Vec<T>) where F: FnMut(T) { for x in xs { f(x); } }
+pub fn list_iteri<F, T>(mut f: F, xs: Vec<T>) where F: FnMut(i64, T) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); } }
+pub fn list_sort<F, T>(mut cmp: F, mut xs: Vec<T>) -> Vec<T> where F: FnMut(&T, &T) -> i64 { xs.sort_by(|a, b| cmp(a, b).cmp(&0)); xs }
+pub fn list_nth<T: Clone>(xs: Vec<T>, n: i64) -> T { xs[n as usize].clone() }
+pub fn list_nth_opt<T: Clone>(xs: Vec<T>, n: i64) -> Option<T> { xs.get(n as usize).cloned() }
+pub fn list_hd<T: Clone>(xs: Vec<T>) -> T { xs[0].clone() }
+pub fn list_tl<T>(xs: Vec<T>) -> Vec<T> { xs.into_iter().skip(1).collect() }
+pub fn list_init<F, T>(n: i64, mut f: F) -> Vec<T> where F: FnMut(i64) -> T { (0..n).map(|i| f(i)).collect() }
+pub fn list_partition<F, T: Clone>(mut f: F, xs: Vec<T>) -> (Vec<T>, Vec<T>) where F: FnMut(T) -> bool { xs.into_iter().partition(|x| f(x.clone())) }
+pub fn str_sub(s: &str, start: i64, len: i64) -> String {
+    let bytes = s.as_bytes();
+    let a = (start.max(0) as usize).min(bytes.len());
+    let b = (a + len.max(0) as usize).min(bytes.len());
+    String::from_utf8_lossy(&bytes[a..b]).into_owned()
+}
+pub fn str_split_on_char(c: u8, s: &str) -> Vec<String> { s.split(c as char).map(|p| p.to_string()).collect() }
+pub fn str_make(n: i64, c: u8) -> String { std::iter::repeat(c as char).take(n.max(0) as usize).collect() }
+pub fn str_index_opt(s: &str, c: u8) -> Option<i64> { s.as_bytes().iter().position(|b| *b == c).map(|i| i as i64) }
+pub fn str_map<F>(mut f: F, s: &str) -> String where F: FnMut(u8) -> u8 { s.bytes().map(|b| f(b) as char).collect() }
+pub fn str_for_all<F>(mut f: F, s: &str) -> bool where F: FnMut(u8) -> bool { s.bytes().all(|b| f(b)) }
+pub fn str_exists<F>(mut f: F, s: &str) -> bool where F: FnMut(u8) -> bool { s.bytes().any(|b| f(b)) }
+pub fn cmp_i64<T: Ord>(a: &T, b: &T) -> i64 { match a.cmp(b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
+pub fn cmp_f64(a: f64, b: f64) -> i64 { if a < b { -1 } else if a > b { 1 } else { 0 } }
+pub fn option_fold<F, T, A>(opt: Option<T>, init: A, mut f: F) -> A where F: FnMut(A, T) -> A { match opt { Some(v) => f(init, v), None => init } }
+pub fn hashtbl_mem<K: Eq + std::hash::Hash, V>(t: &std::collections::HashMap<K, V>, k: &K) -> bool { t.contains_key(k) }
+pub fn hashtbl_find_opt<K: Eq + std::hash::Hash, V: Clone>(t: &std::collections::HashMap<K, V>, k: &K) -> Option<V> { t.get(k).cloned() }
+pub fn hashtbl_add<K: Eq + std::hash::Hash, V>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
+pub fn hashtbl_replace<K: Eq + std::hash::Hash, V>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
+pub fn hashtbl_remove<K: Eq + std::hash::Hash, V>(t: &mut std::collections::HashMap<K, V>, k: &K) { t.remove(k); }
+pub fn hashtbl_fold<F, K: Clone, V: Clone, A>(mut f: F, t: &std::collections::HashMap<K, V>, init: A) -> A where F: FnMut(K, V, A) -> A { t.iter().fold(init, |acc, (k, v)| f(k.clone(), v.clone(), acc)) }
+pub fn hashtbl_iter<F, K: Clone, V: Clone>(mut f: F, t: &std::collections::HashMap<K, V>) where F: FnMut(K, V) { for (k, v) in t { f(k.clone(), v.clone()); } }
+pub fn filename_basename(p: &str) -> String { std::path::Path::new(p).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| p.to_string()) }
+pub fn filename_dirname(p: &str) -> String { std::path::Path::new(p).parent().map(|s| if s.as_os_str().is_empty() { ".".to_string() } else { s.to_string_lossy().into_owned() }).unwrap_or_else(|| ".".to_string()) }
+pub fn filename_concat(a: &str, b: &str) -> String { std::path::Path::new(a).join(b).to_string_lossy().into_owned() }
+pub fn filename_quote(p: &str) -> String { format!("'{}'", p.replace('\'', "'\\''")) }
+pub fn filename_extension(p: &str) -> String { std::path::Path::new(p).extension().map(|s| format!(".{}", s.to_string_lossy())).unwrap_or_default() }
+pub fn filename_remove_extension(p: &str) -> String { let ext = filename_extension(p); if ext.is_empty() { p.to_string() } else { p[..p.len() - ext.len()].to_string() } }
+pub fn unix_gettimeofday() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
+pub fn sys_is_directory(p: &str) -> bool { match std::fs::metadata(p) { Ok(m) => m.is_dir(), Err(e) => panic!("Sys_error: {}: {}", p, e) } }
+pub fn sys_rename(a: &str, b: &str) { std::fs::rename(a, b).unwrap_or_else(|e| panic!("Sys_error: rename {} {}: {}", a, b, e)); }
+pub fn sys_remove(p: &str) { std::fs::remove_file(p).unwrap_or_else(|e| panic!("Sys_error: remove {}: {}", p, e)); }
+pub fn sys_command(cmd: &str) -> i64 { std::process::Command::new("sh").arg("-c").arg(cmd).status().map(|s| s.code().unwrap_or(-1) as i64).unwrap_or(-1) }
+pub fn sys_readdir(p: &str) -> Vec<String> { std::fs::read_dir(p).map(|rd| rd.filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned())).collect()).unwrap_or_default() }
+pub fn input_line(f: &mut std::fs::File) -> String {
+    use std::io::Read as _;
+    let mut out = Vec::new();
+    let mut buf = [0u8; 1];
+    loop {
+        match f.read(&mut buf) {
+            Ok(0) => break,
+            Ok(_) => { if buf[0] == b'\n' { break; } out.push(buf[0]); }
+            Err(e) => panic!("Sys_error: input_line: {}", e),
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+pub fn output_string(f: &mut std::fs::File, s: &str) {
+    use std::io::Write as _;
+    f.write_all(s.as_bytes()).unwrap_or_else(|e| panic!("Sys_error: output_string: {}", e));
+}
+
+// TUI component integration: one state machine composing the
+// already-aligned pieces, interface 1:1 opencode.
+// - Tui_live: turn lifecycle, streaming fold, spinner, two-stage
+// esc interrupt, permission footer (routes/session).
+// - Tui_input: prompt textarea editing, history, paste folding,
+// @// autocomplete (component/prompt).
+// - Tui_dialog: command palette and model/agent/session select
+// dialogs (component/command-palette and dialog components);
+// the theme list
+// (dialog-theme-list) is built here from Tui_themes.
+// - Tui_sidebar: session sidebar, vertical session tabs and the
+// composer tabs (routes/session/sidebar, session-tabs, composer).
+// - Tui_themes: theme registry/resolution; applying a theme fans
+// the resolved Tui_theme.t out to every component so no piece
+// renders with a stale theme.
+// Key routing follows the original layering: permission footer,
+// then dialog, then composer, then leader/global bindings, then
+// the prompt (autocomplete claims its keys before ctrl+p opens
+// the palette). Rendering composes columns tabs | content |
+// sidebar with the ui/layout.ts widths; a dialog takes the whole
+// screen, exactly as Tui_live renders it. Pure state/step/render;
+// the caller owns transport, session switching effects and the
+// terminal loop.
+pub enum DialogKind {
+    Palette,
+    Models,
+    Agents,
+    Sessions,
+    Themes,
+    Connect,
+    Variants,
+    Mcps,
+    Skills,
+    Settings,
+    Open,
+    Workspaces,
+    Experiments,
+    Stash,
+    Usage_select,
+    Timeline,
+    Fork,
+    Message_actions,
+    Diff_source,
+    Diff_base,
+    Queued_prompts,
+    Pending_steer,
+    Plugin_dialog,
+    Plugins_list,
+    Split_pick,
+    Automations,
+    Working_directory,
+}
+
+pub enum PanelKind {
+    Help,
+    Status,
+    Debug,
+    Usage,
+    Rename,
+    Mcp_detail,
+    Highlights,
+    Pair,
+    Update,
+    Image_preview,
+    Shell_output,
+    Error_details,
+    Usage_model,
+    Secret,
+    Go_upsell,
+    Go_upsell_connect,
+    Btw,
+    Btw_prompt,
+    Worktree_name,
+    Goal_panel,
+    Execute_panel,
+    Alert,
+    Export_options,
+    Export_result,
+    Workspace_changes,
+    Compact,
+    Diff,
+    Plugins,
+    Stats,
+    Terminal,
+    Open_new_worktree,
+    Automation_detail,
+    Icon_mean,
+    File_preview,
+    File_list,
+}
+
+// dialog-integration.tsx subviews: account management, method
+// selection, key/OAuth/command/external flows and form fields.
+// The executor (wiring/cli) performs the effects the actions
+// below request and feeds attempts/output/errors back through
+// the set_connect_* setters.
+pub struct ConnectPrompt {
+    pub cp_integration: String,
+    pub cp_title: String,
+    pub cp_error: Option<String>,
+    pub cp_text: String,
+    pub cp_cursor: i64,
+}
+
+pub struct ConnectForm {
+    pub cf_integration: String,
+    pub cf_method: String,
+    pub cf_title: String,
+    pub cf_fields: Vec<crate::auth_login::FormField>,
+    pub cf_answers: Vec<(String, crate::json::Json)>,
+    pub cf_done: Vec<String>,
+ // answered or skipped field keys
+    pub cf_selected: i64,
+    pub cf_editing: bool,
+    pub cf_text: String,
+    pub cf_cursor: i64,
+    pub cf_error: Option<String>,
+    pub cf_opened: bool,
+    pub cf_opening: bool,
+ // Opening link… transition in flight
+    pub cf_multi: Vec<String>,
+    pub cf_filter: String,
+ // DialogSelect search text for select fields
+    pub cf_scroll: Option<(i64, String, Vec<String>, bool, i64)>,
+}
+
+// wheel-scrolled select view offset (ui/select.rs scroll
+// box: the wheel scrolls the view, the selection stands),
+// keyed by the selection/filter/multi/opened it was
+// scrolled under, so keyboard/filter/toggle changes drop
+// it and the layout follows the selection again
+pub enum ConnectView {
+    Connect_accounts {
+        integration_id: String,
+        dialog: crate::tui_dialog::State,
+        deleting: Option<String>,
+    },
+    Connect_methods {
+        integration_id: String,
+        dialog: crate::tui_dialog::State,
+    },
+    Connect_key(ConnectPrompt),
+    Connect_oauth {
+        integration_id: String,
+        title: String,
+        attempt: Option<crate::connect::Attempt>,
+        message: String,
+    },
+    Connect_oauth_code(ConnectPrompt, crate::connect::Attempt),
+    Connect_oauth_paste(ConnectPrompt, crate::connect::Attempt),
+    Connect_command {
+        integration_id: String,
+        title: String,
+        output: String,
+        message: String,
+    },
+    Connect_rename_account {
+        integration_id: String,
+        credential_id: String,
+        text: String,
+        cursor: i64,
+    },
+    Connect_form(ConnectForm),
+}
+
+// component/prompt submit delivery (session/inbox.ts): Enter
+// steers -- admitted at once, promoted before the agent's next
+// model call even mid-work, shown as a pending row; leader+return
+// queues -- parked until the current work finishes, then one at
+// a time, shown in the queued dock above the composer.
+pub enum Delivery {
+    Steer,
+    Queue,
+}
+
+pub struct PendingPrompt {
+    pub pending_session_id: String,
+    pub pending_id: String,
+    pub pending_text: String,
+    pub pending_files: Vec<crate::tui_input::FileChip>,
+    pub pending_mentions: Vec<crate::tui_input::Mention>,
+    pub pending_delivery: Delivery,
+    pub pending_admitted_at: i64,
+}
+
+// Generic plugin split layout (dispatch_result layout): a
+// second session pane beside the live one. The live session
+// always owns the composer; the other pane is a live view of
+// the second session (transcript tail + running status,
+// refreshed on stream events and on the tick -- see
+// [split_refresh]), and focusing it swaps the two (the other
+// session activates, the outgoing one becomes the other
+// pane, still refreshing while it runs). Rendering --
+// geometry, separator, pane header, tail wrapping, frame
+// composition -- belongs to the plugin's layout renderer
+// process (layout.frontendRenderer); the host is a generic
+// frame client and keeps only session state/activation.
+pub enum SplitDirection {
+    Split_left,
+    Split_right,
+    Split_up,
+    Split_down,
+}
+
+pub struct SplitPane {
+    pub split_dir: SplitDirection,
+    pub other_id: String,
+    pub other_title: String,
+ // cached transcript tail of the other session, newest last;
+ // bounded (see [split_tail_line_cap]) so a long history
+ // never makes the pane a second full transcript
+    pub other_lines: Vec<String>,
+ // the other session object, kept so the pane renders
+ // through the same session renderer as the live pane
+ // (markdown/table/tool/composer/footer at pane width),
+ // not as raw text lines; None until first refresh loads
+ // it from the store
+    pub other_session: Option<crate::session::Session>,
+    pub other_running: bool,
+ // "Working... 12s" / "Waiting for permission" / "Queued",
+ // rendered with a spinner glyph while [other_running]
+    pub other_status: Option<String>,
+    pub other_frame: i64,
+ // spinner frame, from the refresh clock
+    pub other_refreshed_at: f64,
+    pub other_reloaded_at: f64,
+ // last store reload of the other
+    pub ratio: i64,
+ // main pane percent, 20..80, resize keys
+    pub scroll: i64,
+ // other pane lines scrolled up from bottom
+    pub renderer_path: Option<String>,
+ // plugin layout renderer executable, from the layout
+ // request that opened the split
+    pub maximized: bool,
+}
+
+// cxu Maximize pane: the live pane takes the whole frame,
+// the other pane (and its session) stays in the layout
+// until Restore pane
+// context/session-tabs.tsx ScrollAnchor: the part/group target
+// at the viewport top edge, its screen row (negative above the
+// viewport), and whether a message jump had blank navigation
+// slack rows below the transcript. Restoring by target+screenY
+// survives history growth, folds and width changes that an
+// absolute offset does not.
+pub struct ScrollAnchor {
+    pub anchor_target: crate::tui_message::AnchorTarget,
+    pub anchor_screen_y: i64,
+    pub anchor_slack: bool,
+}
+
+// dialogs/automations/mod.rs: the list snapshot plus the open
+// automation (detail replaces the list in the same frame)
+pub struct AutomationsView {
+    pub av_directory: String,
+    pub av_list: crate::tui_automations::ListState,
+    pub av_open: Option<String>,
+    pub av_scroll: i64,
+}
+
+pub enum AutomationAction {
+    Automation_toggle,
+    Automation_run,
+    Automation_delete,
+}
+
+pub struct State {
+    pub live: crate::tui_live::State,
+    pub input: crate::tui_input::State,
+    pub sidebar: crate::tui_sidebar::Sidebar,
+    pub tabs: crate::tui_sidebar::TabsState,
+    pub composer: crate::tui_sidebar::Composer,
+    pub dialog: Option<(DialogKind, crate::tui_dialog::State)>,
+    pub panel: Option<(PanelKind, crate::tui_dialogs::Panel)>,
+    pub variants: Vec<String>,
+    pub variant_current: Option<String>,
+    pub model_variants: Vec<(String, Vec<String>)>,
+    pub mcp_servers: Vec<crate::tui_dialogs::McpServer>,
+    pub plugin_failed: i64,
+    pub skills: crate::tui_dialogs::SkillLoad,
+    pub settings_stored: Box<dyn Fn(crate::tui_dialogs::Setting) -> Option<crate::tui_dialogs::SettingValue>>,
+    pub settings_current: Option<String>,
+ // DialogConfig current
+    pub themes_return_settings: bool,
+ // theme picker opened from Settings
+    pub form_prompt: Option<crate::form_present::View>,
+ // session that owns the pending form (data.session.form.list
+ // is per session): switching tabs hides it, returning
+ // re-shows it; it is never cleared by navigation
+    pub form_owner: Option<String>,
+ // session that was current when the permission ask was
+ // raised (routes/session/index.tsx permissions() is scoped
+ // to the route session plus descendants): switching tabs
+ // hides the footer, returning re-shows it, exactly like
+ // the form; the ask stays pending meanwhile
+    pub permission_owner: Option<String>,
+    pub usage_lines: Vec<String>,
+    pub usage_view: crate::tui_dialogs::UsageView,
+    pub usage_model: Option<crate::tui_dialogs::UsageModelDetail>,
+    pub debug_entries: Vec<crate::tui_dialogs::DebugEntry>,
+    pub candidates: crate::tui_input::Candidates,
+    pub commands: Vec<crate::tui_dialog::Command>,
+    pub models: Vec<crate::tui_dialog::ModelEntry>,
+ // model.json favorite/recent lists as decoded, duplicates
+ // included (dialogs/model.rs section() maps the lists
+ // themselves); None when the state was built by hand, in
+ // which case the entry ranks stand in
+    pub model_pref_lists: Option<(Vec<(String, String)>, Vec<(String, String)>)>,
+    pub agents: Vec<(String, Option<String>)>,
+    pub primary_agents: Vec<String>,
+ // local.rs primary(): mode is not Subagent, hidden
+ // included. agent() keeps a selected hidden primary in
+ // use (out of the picker/cycle list), and only an
+ // unknown/subagent selection falls back to the first
+ // listed agent -- the cycle landing and the agent
+ // dialog's current row both read that distinction
+    pub agent_colors: Vec<(String, Option<String>)>,
+ // context/local.tsx preferredSelection inputs: each agent's
+ // configured model (with variant) and the config model, the
+ // variant fallbacks behind the saved per-model preference
+    pub agent_models: Vec<(String, Option<crate::model_ref::ModelRef>)>,
+    pub config_model: Option<crate::model_ref::ModelRef>,
+    pub sessions: Vec<crate::tui_dialog::SessionEntry>,
+    pub session_all_projects: bool,
+    pub session_pinned: Vec<String>,
+    pub session_tabs_enabled: bool,
+    pub session_to_delete: Option<String>,
+    pub rename_target: Option<String>,
+    pub integrations: Vec<crate::connect::Integration>,
+    pub themes: crate::tui_themes::Registry,
+    pub theme_name: String,
+    pub theme_mode: crate::tui_theme::Mode,
+    pub theme_error: Option<String>,
+ // prompts admitted mid-turn (steer/queue), tagged with the
+ // session they were typed for: a switch must neither drop
+ // them nor run them against the wrong session's history
+    pub queued: Vec<PendingPrompt>,
+ // bracketed-paste chunks, reversed: cons per key event,
+ // one concat at Paste End -- string append per char was
+ // O(n^2) (user 2026-12-29: 20-40 line paste froze minutes)
+    pub paste_buffer: Vec<String>,
+    pub debug_copied: bool,
+    pub mcp_loading: Vec<String>,
+ // DialogMcp detail (DialogErrorDetails) open for this server:
+ // esc/esc-label returns to the MCP list, ctrl+c/backdrop
+ // close everything (dialog-mcp.tsx onBack)
+    pub mcp_detail: Option<String>,
+ // MCP list dialog snapshot while the detail is open
+ // (preserveSelection: filter/selection survive onBack)
+    pub mcp_return: Option<crate::tui_dialog::State>,
+    pub rename_text: String,
+    pub rename_cursor: i64,
+ // byte offset in rename_text
+    pub secret_name: String,
+    pub footer_hover: Option<i64>,
+    pub toast_hovered: bool,
+    pub toast: Option<String>,
+    pub screens: crate::tui_screens::Data,
+    pub toast_queue: crate::tui_screens::ToastQueue,
+    pub screen_scroll: i64,
+    pub transcript_offset: Option<i64>,
+    pub latest_hovered: bool,
+ // session-jump-to-latest hover
+    pub stuck_hovered: bool,
+ // sticky group header hover
+    pub transcript_hovered: Option<String>,
+ // transcript row hover: disclosure/compaction/turn-usage/
+ // notice key under pointer
+    pub queued_hovered: bool,
+ // QueuedPromptDock hover
+    pub indicator_hovered: Option<String>,
+ // info-bar icon hover
+ // routes/session scrollbox: None = sticky bottom, Some n =
+ // n lines from the transcript top (independent scroll state)
+    pub update_active: i64,
+    pub image_index: i64,
+    pub image_failed: bool,
+ // rich media (component/media/viewer.tsx + pip.tsx): the
+ // fullscreen viewer's gallery/playback and the floating pip.
+ // [media_viewer] distinguishes it from the legacy
+ // DialogImagePreview both sharing Image_preview. No video
+ // decoder in the cell renderer: position/playing are the
+ // transport state the keys and tick drive.
+    pub media_items: Vec<crate::tui_screens::MediaItem>,
+    pub media_viewer: bool,
+    pub media_info: bool,
+    pub media_keys: bool,
+    pub media_keys_scroll: i64,
+    pub media_osd: Option<(String, f64)>,
+ // message, expiry epoch
+    pub media_playing: bool,
+    pub media_position: f64,
+    pub media_duration: f64,
+    pub media_muted: bool,
+    pub media_volume: f64,
+    pub media_loop: bool,
+    pub media_zoom: f64,
+    pub pip_item: Option<crate::tui_screens::MediaItem>,
+    pub pip_playing: bool,
+    pub pip_position: f64,
+    pub pip_duration: f64,
+    pub pip_muted: bool,
+    pub pip_volume: f64,
+    pub pip_loop: bool,
+    pub pip_moved: Option<(i64, i64)>,
+    pub media_tick_at: f64,
+    pub shell_copied: Option<crate::tui_screens::ShellCopy>,
+ // DialogShellOutput target: (shell job id, last poll epoch);
+ // shell-tab.tsx select opens it, dialog-shell-output.tsx polls
+ // shell.get + shell.output every 1s while open
+    pub shell_job: Option<(String, f64)>,
+ // DialogShellOutput accumulation (dialog-shell-output.tsx
+ // load): (job id, byte cursor, shown output, omitted). Pages
+ // append at the cursor and the shown text tail-caps at
+ // PAGE_BYTES UTF-16 units, so output that grows while the
+ // dialog is open keeps more than the last PAGE_BYTES bytes
+ // when it is multibyte; re-reading the file tail each poll
+ // cut it back to a byte page.
+    pub shell_accum: Option<(String, i64, String, bool)>,
+    pub error_copied: bool,
+    pub stash_to_delete: Option<String>,
+    pub workspace_to_delete: Option<String>,
+    pub workspace_removing: Option<String>,
+    pub experiments_saving: bool,
+    pub connect_view: Option<ConnectView>,
+    pub connect_snapshot: Option<crate::connect::Snapshot>,
+ // dialogs/integration open_method's captured integration:
+ // the connected toast's name/before-ids baseline, taken
+ // when the method is picked, before its form
+    pub model_integration: Option<String>,
+ // DialogModel integrationID
+    pub provider_integrations: Vec<(String, String)>,
+ // every available provider id -> its integration id (the
+ // provider id itself when it has none): dialogs/model.rs
+ // serves() -- one integration can serve several providers
+ // whose ids need not equal the integration id, and a
+ // serving provider may list no models yet
+    pub model_discover_until: Option<f64>,
+ // dialog-model.tsx 10s discovering
+    pub models_loading: bool,
+ // lazy catalog / plugin transform re-apply still landing
+ // in the background: an empty model list reads Loading
+ // models… (the discovering empty view), never No items,
+ // while cached/free rows already listed stay listed
+    pub session_search_due: Option<f64>,
+ // dialog-session-list.tsx 150ms debounce
+ // command-palette.tsx matched resource: remote session.get
+ // for an id the local snapshot misses
+    pub palette_lookup: Option<(String, &'static str /* RT-TODO: polymorphic variant [`Loading | `Found of crate::tui_dialog::SessionEntry | `Missing] */)>,
+    pub palette_lookup_pending: bool,
+ // session-link.ts labelOf sync: entries loaded for mentioned
+ // ids the session list misses (None = missing, stays plain),
+ // ids with a sync in flight, and the queue render fills for
+ // the wiring loop to sync (data.session.sync)
+ // (sync dedupes in-flight and finished loads). The queue is
+ // a ref because rendering is pure and state copies share it.
+ // file-path click preview (user addition): the open file,
+ // its structured preview lines (already wrapped), and an
+ // optional note (truncation / web URL / refusal); the recent
+ // -files list for the keyboard entry
+    pub file_preview: Option<(String, Vec<String>, Option<String>)>,
+    pub file_list: Vec<String>,
+    pub image_preview_url: Option<String>,
+    pub session_link_known: Vec<(String, Option<crate::tui_dialog::SessionEntry>)>,
+    pub session_link_inflight: Vec<String>,
+    pub session_link_queue: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+ // util/scroll.ts: fractional wheel remainder + acceleration
+ // burst (last tick epoch, consecutive rapid ticks)
+    pub scroll_remainder: f64,
+    pub scroll_burst: Option<(f64, i64)>,
+ // feature dialogs (dialog-go-upsell, btw, goal, dialog-execute,
+ // dialog-alert, dialog-export-*, dialog-workspace-file-changes):
+ // caller-fed snapshots, app layer owns keys/actions
+    pub go_selected: String,
+    pub go_reset: Option<String>,
+    pub go_attempt: Option<crate::tui_screens::GoUpsellAttempt>,
+    pub go_connect_title: String,
+    pub go_resend: Option<(String, String)>,
+ // dialogs/go_upsell.rs finish(): the Go model picked
+ // (provider/model) and the restored prompt to resend
+ // (onSubscribe), consumed by the wiring tick
+    pub btw_question: String,
+    pub btw_answer: String,
+    pub btw_copied: bool,
+ // btw.tsx pending: in-flight /btw generates; the footer
+ // status slot shows the /btw spinner while > 0
+    pub btw_pending: i64,
+ // context/editor.ts store + prompt dismissed key: the editor
+ // selection attached to the composer (transport fills it,
+ // prompt.editor_context.clear dismisses it, the prompt footer
+ // file slot labels it)
+    pub editor_context: crate::editor_context::Store,
+    pub goal_view: Option<crate::tui_screens::GoalView>,
+    pub execute_view: Option<crate::tui_screens::ExecuteView>,
+    pub execute_copied: Option<crate::tui_screens::ExecuteCopy>,
+    pub alert_title: String,
+    pub alert_message: String,
+    pub export_options: crate::tui_screens::ExportOptions,
+    pub export_row: String,
+    pub export_path: String,
+    pub export_copied: bool,
+    pub workspace_changes: Vec<crate::tui_screens::WorkspaceFileChange>,
+    pub workspace_changes_active: String,
+    pub workspace_changes_confirm: (String, String),
+    pub message_target: Option<String>,
+ // feature-plugin surfaces (diff-viewer/plugins/stats/
+ // terminal-pane/home update slot)
+    pub fork_pending: bool,
+    pub diff_selected: Option<i64>,
+    pub diff_scroll: i64,
+    pub diff_reviewed: Vec<String>,
+    pub diff_tree: bool,
+    pub diff_single: bool,
+    pub diff_expanded: Vec<i64>,
+    pub diff_hunk: Option<(i64, i64, i64)>,
+    pub diff_view: String,
+    pub diff_help: bool,
+ // file-tree scrollbox offset / help dialog scroll offset
+    pub diff_tree_scroll: i64,
+    pub diff_help_scroll: i64,
+    pub diff_g_pending: bool,
+ // single-patch last file marked reviewed: mark_reviewed is a
+ // no-op on it until another file is selected (exhaustedFileIndex)
+    pub diff_exhausted: Option<i64>,
+ // DiffBaseDialog resource: debounced search phases
+    pub diff_base_status: &'static str /* RT-TODO: polymorphic variant [`Idle | `Loading | `Error] */,
+    pub diff_base_due: Option<(f64, String, bool)>,
+ // diffs plugin: in a session the viewer is a right-pane panel
+ // (docked, compact) unless diffs.fullscreen / forced narrow;
+ // on the home route it is the full-screen route. Focus is the
+ // panel's: docked keys only while focused.
+    pub diff_docked: bool,
+    pub diff_focused: bool,
+    pub diff_fullscreen_pref: bool,
+ // file_menu overlay: (file index, x, y) of its one row
+    pub diff_menu: Option<(i64, i64, i64)>,
+ // working-tree image previews by file (viewer.rs Preview)
+    pub diff_previews: Vec<(String, crate::tui_feature::DiffPreview)>,
+ // image enlarge opened from a diff card returns to the diff
+    pub diff_image_return: bool,
+ // dialog-open.tsx view: None = projects, Some id = worktrees
+ // subview; snapshot restores filter/selection on back
+    pub open_view_project: Option<String>,
+    pub open_snapshot: Option<(String, Option<String>)>,
+ // dialog-open.tsx creation snapshot: cancelCreation restores
+ // the worktrees view filter/selection taken at ctrl+n
+    pub open_creation_snapshot: Option<(String, Option<String>)>,
+    pub plugin_selected: i64,
+    pub plugin_show_internal: bool,
+    pub plugin_detail: Option<crate::tui_feature::PluginEntry>,
+    pub plugin_checking: bool,
+    pub plugin_updating: Vec<String>,
+    pub plugin_disabled: Vec<String>,
+    pub plugin_enabled: Vec<String>,
+    pub terminal_active: bool,
+ // frame right pane focus: keys/paste go to the pty only while
+ // the terminal pane holds focus (pane.focus.left/right)
+    pub terminal_focused: bool,
+    pub terminal_title: String,
+ // visible terminal id (session-terminals selectedTerminalID):
+ // the terminals tab preselects it
+    pub terminal_id: Option<String>,
+    pub terminal_screen: Option<crate::tui_feature::Vt>,
+    pub terminal_failure: Option<String>,
+    pub terminal_entries: Vec<(String, String)>,
+    pub update_dismissed: bool,
+    pub update_hovered: bool,
+ // component/migration-overlay.tsx: running progress chip
+    pub migration_progress: Option<crate::tui_screens::MigrationProgress>,
+ // component/startup-loading.tsx + app.tsx ready/label
+    pub startup_loading: crate::tui_screens::StartupLoading,
+    pub startup_ready: bool,
+    pub startup_label: String,
+ // component/reconnecting.tsx: Some managed while visible
+    pub reconnecting: Option<bool>,
+    pub workspace_changes_title: Option<String>,
+    pub workspace_changes_message: Option<String>,
+    pub mouse_press: Option<(i64, i64)>,
+ // util/selection.ts + opentui renderer selection: drag
+ // anchor/end cells, kept after release (copy never clears)
+    pub text_selection: Option<((i64, i64), (i64, i64))>,
+    pub text_selecting: bool,
+ // opentui multi-click: (time, x, y, count) of last press;
+ // count 2 = word behavior, 3 = line, then cycles. Kept
+ // across copy-on-select release (clearing it would reset
+ // multi-click history, util/selection.ts).
+    pub click_history: Option<(f64, i64, i64, i64)>,
+    pub sel_behavior: &'static str /* RT-TODO: polymorphic variant [`Cell | `Word | `Line] */,
+    pub sel_anchor_span: Option<((i64, i64), (i64, i64))>,
+ // selection clip column [lo, hi): transcript content column,
+ // or the full width on diff/dialog surfaces (opentui
+ // selection is renderer-global; only selectable=false
+ // renderables -- tabs/logo/media -- are excluded)
+    pub sel_clip: Option<(i64, i64)>,
+ // drag-selection edge autoscroll: (direction, pointer x,
+ // last step time); tick scrolls while pointer held beyond
+ // the transcript viewport edge
+    pub sel_autoscroll: Option<(i64, i64, f64)>,
+    pub scrollbar_drag: Option<i64>,
+ // transcript scrollbar thumb drag: grab offset within thumb
+    pub sidebar_drag: Option<i64>,
+ // sidebar scrollbox thumb drag: grab offset within thumb
+    pub perm_drag: Option<i64>,
+ // permission edit-diff scrollbox thumb drag: grab offset
+ // ui/dialog.tsx backdrop dismiss flag: captured at mouseDown
+ // (a live selection, or a press inside the dialog content);
+ // the matching mouseUp outside must not close the dialog
+    pub dialog_dismiss_blocked: bool,
+ // autocomplete.tsx scrollbox offset: wheel scrolls the view,
+ // syncSelectionWindow reconciles the selected row into it
+    pub autocomplete_offset: i64,
+ // prompt textarea scrollY: the first visual row shown in the
+ // maxHeight window. The textarea scrolls only enough to reveal
+ // the cursor (component/prompt/index.tsx reads input.scrollY
+ // for history previous/next), so moving up inside a long draft
+ // leaves the window where it was instead of pinning the cursor
+ // to its bottom row.
+    pub prompt_scroll: i64,
+ // prompt textarea mouse: press offset / word-or-line span
+ // being drag-extended in the composer editor
+    pub composer_press: Option<i64>,
+    pub composer_span: Option<(i64, i64)>,
+    pub tab_hovered: Option<String>,
+    pub tab_hover_y: i64,
+ // compact rail tooltip anchor row
+    pub tab_add_hovered: bool,
+    pub tab_search_hovered: bool,
+    pub tab_marquee_offset: i64,
+ // createMarquee (session-tabs.tsx): [tab_marquee_at] is the
+ // hover-enter time while waiting out MARQUEE_DELAY, then the
+ // last 80ms step; [tab_marquee_scrolling] marks the scroll
+ // proper and [tab_marquee_done] the finished cycle, which
+ // rests at offset 0 until another tab is entered. The
+ // leading fade tweens over 0.25s (jump when animations are
+ // off): from/target/start plus the tick-sampled value.
+    pub tab_marquee_at: f64,
+    pub tab_marquee_scrolling: bool,
+    pub tab_marquee_done: bool,
+    pub tab_marquee_leading: f64,
+    pub tab_marquee_leading_from: f64,
+    pub tab_marquee_leading_target: f64,
+    pub tab_marquee_leading_at: Option<f64>,
+ // session-tabs.tsx drag: dragging session, preview target
+ // index (ordered preview renders), didDrag suppresses click
+    pub tab_dragging: Option<String>,
+    pub tab_preview: Option<(String, i64)>,
+    pub tab_did_drag: bool,
+ // session-tabs.tsx MouseCloseHold: the held strip layout after
+ // a close-glyph click, its MOUSE_CLOSE_HOLD_MS (5s) expiry and
+ // the terminal width it was taken at (a resize releases it)
+    pub tab_close_hold: Option<(crate::tui_sidebar::MouseCloseHold, f64, i64)>,
+ // adaptiveSessionTabLayout previousStart: sticky visible
+ // window; vertical rail / right pane widths (ui/layout.ts
+ // clampSessionTabsWidth / clampSessionPaneWidth, drag
+ // handles in app.tsx / session-frame.tsx)
+    pub tab_window_start: i64,
+    pub tab_rail_width: i64,
+    pub pane_width: Option<i64>,
+ // cli-rs frame/mod.rs sidebar_rules: the sidebar handle's
+ // preferred width (None = the default 42), clamped to the
+ // room by clamp_sidebar_width at layout time.
+    pub sidebar_custom_width: Option<i64>,
+ // A sidebar handle drag under way: (hidden at the press,
+ // hidden now, preferred width at the press). The drag shows
+ // or hides the sidebar live past the collapse threshold;
+ // the release keeps what shows (frame/resize.rs finish).
+    pub sidebar_resize_drag: Option<(bool, bool, Option<i64>)>,
+ // routes/session/sidebar.rs floating: floated by a click on
+ // the footer indicator, an overlay at any width that no
+ // layout state records (the key docks or hides instead)
+    pub sidebar_floating: bool,
+ // frame/mod.rs layout storage, loaded at startup and written
+ // back on every commit: the vertical rail hidden by
+ // session.tabs.toggle or its handle drag (tabsHidden, with
+ // tabsHiddenHinted once the first hide said how to bring it
+ // back), the rail drag under way like the sidebar's, and the
+ // "sidebar" layout value the sidebar toggle last set, which
+ // overrides config session.sidebar until that config changes
+    pub tabs_hidden: bool,
+    pub tabs_hidden_hinted: bool,
+    pub tabs_resize_drag: Option<(bool, bool, i64)>,
+    pub layout_sidebar: Option<String>,
+    pub pane_resize_start: Option<i64>,
+    pub pane_resizing: Option<&'static str /* RT-TODO: polymorphic variant [`Tabs | `Pane | `Sidebar] */>,
+ // ui/pane-resize.ts: a no-move boundary click arms a 300ms
+ // window; a second press inside it resets to the default
+ // width. [pane_resize_moved] is the drag's moved flag. The
+ // sidebar handle never arms it: its click hides/shows.
+    pub pane_resize_click: Option<(&'static str /* RT-TODO: polymorphic variant [`Tabs | `Pane | `Sidebar] */, f64)>,
+    pub pane_resize_moved: bool,
+ // per-tab prompt draft, restored on tab switch
+    pub tab_drafts: Vec<(String, crate::tui_input::State)>,
+ // per-tab transcript scroll (context/session-tabs.tsx
+ // scrollAnchors): leaving a tab scrolled up and returning
+ // must land back at the same place, not sticky-bottom.
+ // None = following the bottom (no anchor saved).
+    pub tab_scroll: Vec<(String, Option<ScrollAnchor>)>,
+ // routes/session navigationMessage/navigationSlack: a message
+ // jump aligns its target at the viewport top, adding blank
+ // slack rows below the transcript when the tail is too short
+ // to scroll that far. Either one makes the reader away from
+ // the bottom and unsticks sticky scroll until cleared
+ // (manual transcript move, toBottom, resize, session switch).
+    pub navigation_message: Option<String>,
+    pub navigation_slack: i64,
+ // reactive other-tab attention (context/session-tabs.tsx
+ // status reads the event-fed data.session store): the wiring
+ // polls fresh idle/viewed/outcome for open tabs on the idle
+ // tick and merges them here, so a foreign completion lights
+ // the unread badge without a data refresh
+    pub tab_attention: Vec<(String, crate::session_view::Attention)>,
+ // compaction ids seen running on the last tick: one that
+ // completes and folds in place re-anchors like the fold
+ // effect (routes/session), without a reload
+    pub running_compactions: Vec<String>,
+ // per-session live turn state: sessions run concurrently
+ // (the original's server executions are per session), so
+ // switching away stashes the running turn's live fold and
+ // returning restores it instead of resetting to idle
+    pub live_by_session: Vec<(String, crate::tui_live::State)>,
+    pub plugin_panel_focused: bool,
+ // copy glyph at an assistant answer's end: (message id,
+ // check expiry) after a click copied its text
+    pub copy_icon_copied: Option<(String, f64)>,
+ // cxu Reply-with-quote: (author, quoted text) shown as a
+ // card above the composer, folded into the next ordinary
+ // prompt as a > quote block at send (Composer.submitComposer)
+    pub reply_target: Option<(String, String)>,
+ // cxu message context menu over a text selection:
+ // (x, y, selected text, hovered index) -- Copy selection /
+ // Reply with quote
+    pub reply_menu: Option<(i64, i64, String, Option<i64>)>,
+    pub tab_menu: Option<(i64, i64, Option<String>, Option<String>, Option<i64>)>,
+ // plugin tab context-menu entries: (title, command id)
+    pub plugin_menu_items: Vec<(String, String)>,
+    pub split: Option<SplitPane>,
+ // pending cxu-style split: direction chosen from the
+ // right-click menu, waiting for the Search conversations
+ // picker to choose the new pane's session. (direction,
+ // base session id, renderer path)
+    pub split_pick: Option<(SplitDirection, String, Option<String>)>,
+ // plugin split state file (layout request stateFile): the
+ // host writes the layout it actually applied back here, so
+ // the plugin's stored state can never claim a split the
+ // screen does not show. split_label is the pending pick
+ // toast, shown only when the pick really splits.
+    pub split_state_file: Option<String>,
+    pub split_label: Option<String>,
+    pub pending_steer_target: Option<String>,
+ // routes/session session.undo while running (interrupt, wait,
+ // then revert.stage) and prompt/index.tsx interrupt take-back
+ // (stage files:false, then commit): the revert lands when the
+ // interrupted drive settles, not at the keypress. (session id,
+ // message id, commit); an empty message id is the plain
+ // interrupt sentinel, so a repeated press while stopping does
+ // not arm a take-back the first press declined.
+    pub interrupt_revert: Option<(String, String, bool)>,
+    pub compaction_queued: Option<(String, Option<String>)>,
+    pub location_unavailable: Option<String>,
+    pub workspace_recovery: bool,
+ // routes/session Find (session-find experiment): the bar
+ // takes the prompt's place; [find_selected] is the match
+ // enter/shift+enter landed on (None = first), [find_found] is
+ // the message whose compaction summary Find holds open
+ // (foundMessage; a reader toggle clears it).
+    pub find_open: bool,
+    pub find_query: String,
+    pub find_cursor: i64,
+ // byte offset in find_query
+    pub find_selected: Option<crate::tui_find::Match>,
+    pub find_found: Option<String>,
+    pub automations: Option<AutomationsView>,
+ // dialogs/working_directory.rs: the path the menu acts on
+    pub working_directory_path: Option<String>,
+ // prompt/index.tsx pendingDirectory: home /cd target shown in
+ // the footer location label until the change settles
+    pub pending_directory: Option<String>,
+ // prompt/move.tsx destination: a worktree selection staged
+ // on the home route (selecting New there only stages it; the
+ // worktree is created by the next submit, getDirectory)
+    pub move_destination: Option<crate::worktree::Selection>,
+ // prompt/move.tsx progress: "Creating worktree" /
+ // "Creating session" / "Submitting prompt" while a staged
+ // or immediate selection is being created
+    pub move_progress: Option<String>,
+ // prompt/move.tsx creatingDots: 3 at create start, then
+ // (dots % 3) + 1 every second while creating; reset to 3
+ // when creating stops, so the footer dots cycle 3,1,2,3
+    pub move_progress_since: Option<f64>,
+ // prompt footer location hover (opens Working directory)
+    pub location_hovered: bool,
+ // execute.rs show_given: (title, label) over Execute_panel,
+ // escape returns to the automation detail
+    pub execute_given: Option<(String, String)>,
+ // DialogExecute over a transcript execute part: the part id,
+ // so the dialog follows the live part while it streams
+ // (dialog-execute.tsx reads the store object)
+    pub execute_part: Option<String>,
+}
+
+// A home submit carrying a staged move destination: the host
+// creates the selection, then [complete_staged_submit] replays
+// the entry in the fresh session (steer re-enters the Submit
+// path, queue re-enters prompt.queue); [history_before] is the
+// composer history before the entry was appended, since the
+// original records history only after getDirectory succeeds.
+pub struct StagedSubmit {
+    pub staged_selection: crate::worktree::Selection,
+    pub staged_entry: crate::tui_input::HistoryEntry,
+    pub staged_history_before: Vec<crate::tui_input::HistoryEntry>,
+    pub staged_delivery: &'static str /* RT-TODO: polymorphic variant [`Steer | `Queue] */,
+}

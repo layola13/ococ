@@ -1,0 +1,867 @@
+// Ported from lib/machine_link.ml (ococ 0.1.249).
+// Part p01 of machine_link::mux; split at declaration boundaries.
+use super::*;
+use super::super::*;
+use crate::{rt_stub_condition_wait, rt_stub_filename_open_temp_file, rt_stub_sys_chdir, rt_stub_sys_readdir, rt_stub_unix_chmod, rt_stub_unix_close, rt_stub_unix_connect, rt_stub_unix_environment, rt_stub_unix_error_message, rt_stub_unix_inet_addr_of_string, rt_stub_unix_mkdir, rt_stub_unix_pipe, rt_stub_unix_read, rt_stub_unix_rename, rt_stub_unix_rmdir, rt_stub_unix_set_close_on_exec, rt_stub_unix_shutdown, rt_stub_unix_socket, rt_stub_unix_unlink, rt_stub_unix_waitpid, rt_stub_unix_write};
+pub const header_len: i64 = 5;
+
+// RT-TODO: module-level value max_payload needs lazy static in compile phase.
+
+pub static max_payload: String = ((max_frame - min_frame) - header_len);
+
+pub const control_channel: i64 = 1;
+
+pub const max_control_message: i64 = ((16 * 1024) * 1024);
+
+pub const initial_control_credit: i64 = (256 * 1024);
+
+pub const default_control_credit: i64 = (512 * 1024);
+
+pub const default_bulk_credit: i64 = ((4 * 1024) * 1024);
+
+pub const per_channel_bulk_credit: i64 = (1024 * 1024);
+
+pub const relayed_bulk_credit: i64 = (256 * 1024);
+
+pub const relayed_per_channel_bulk_credit: i64 = (128 * 1024);
+
+pub const relayed_bulk_payload: i64 = (16 * 1024);
+
+pub const min_channel_window: i64 = (64 * 1024);
+
+pub const max_concurrent_channels: i64 = 256;
+
+pub const reset_tombstone_cap: i64 = 512;
+
+// RT-TODO: module-level value max_window needs lazy static in compile phase.
+
+pub static max_window: String = 0xffff_ffff;
+
+pub const max_reason_bytes: i64 = 512;
+
+pub mod kind {
+    use super::super::*;
+    use super::super::super::*;
+    pub const settings: i64 = 1;
+
+    pub const open_: i64 = 2;
+
+    pub const open_ack: i64 = 3;
+
+    pub const data: i64 = 4;
+
+    pub const window_update: i64 = 5;
+
+    pub const reset: i64 = 6;
+
+    pub const go_away: i64 = 7;
+
+}
+
+pub mod flag {
+    use super::super::*;
+    use super::super::super::*;
+    // RT-TODO: module-level value fin needs lazy static in compile phase.
+    pub static fin: String = 0x01;
+
+    // RT-TODO: module-level value msg_end needs lazy static in compile phase.
+    pub static msg_end: String = 0x02;
+
+}
+
+pub mod reset_code {
+    use super::super::*;
+    use super::super::super::*;
+    pub const cancel: i64 = 0;
+
+    pub const protocol_error: i64 = 1;
+
+    pub const flow_control: i64 = 2;
+
+    pub const unsupported: i64 = 3;
+
+    pub const io_error: i64 = 4;
+
+    pub const denied: i64 = 5;
+
+    pub const superseded: i64 = 6;
+
+}
+#[derive(Clone)]
+
+pub struct Budgets {
+    pub control: i64,
+    pub pty: i64,
+    pub mcp: i64,
+    pub bulk: i64,
+}
+
+// RT-TODO: module-level value default_budgets needs lazy static in compile phase.
+
+pub static default_budgets: String = Budgets { control: default_control_credit, pty: (512 * 1024), mcp: ((2 * 1024) * 1024), bulk: default_bulk_credit };
+
+// RT-TODO: module-level value workerd_budgets needs lazy static in compile phase.
+
+pub static workerd_budgets: String = Budgets { control: initial_control_credit, pty: (256 * 1024), mcp: (1024 * 1024), bulk: ((2 * 1024) * 1024) };
+
+#[derive(Clone)]
+
+pub struct Settings {
+    pub control_credit: i64,
+    pub max_bulk_payload: Option<i64>,
+    pub channels: Vec<String>,
+}
+#[derive(Clone)]
+
+pub enum OpenPayload {
+    Bulk_read { path: String, range: Option<(i64, i64)>, initial_credit: i64 },
+    Bulk_write { path: String, mode: String, initial_credit: i64 },
+}
+
+// RT-TODO: return type of open_kind to pin in compile phase.
+
+pub fn open_kind(_arg: String) {
+    match _arg {
+    Bulk_read(_) => { "bulk-read".to_string() },
+    Bulk_write(_) => { "bulk-write".to_string() }
+    }
+}
+
+// RT-TODO: return type of open_initial_credit to pin in compile phase.
+
+pub fn open_initial_credit(_arg: String) {
+    match _arg {
+    Bulk_read(Record /* RT-TODO record pattern type */ { initial_credit, .. }) => { initial_credit },
+    Bulk_write(Record /* RT-TODO record pattern type */ { initial_credit, .. }) => { initial_credit }
+    }
+}
+
+pub type FsErrorJson = crate::json::Json;
+#[derive(Clone)]
+
+pub enum OpenAck {
+    Ack_ok { initial_credit: i64, info: Option<crate::json::Json> },
+    Ack_error { code: i64, message: String, fs_error: Option<crate::json::Json> },
+}
+#[derive(Clone)]
+
+pub enum Frame {
+    Settings(Settings),
+    Open((i64, OpenPayload)),
+    Open_ack((i64, OpenAck)),
+    Data { channel: i64, fin: bool, msg_end: bool, payload: String },
+    Window_update((i64, i64)),
+    Reset((i64, i64, Option<String>)),
+    Go_away((i64, i64, Option<String>)),
+}
+#[derive(Clone)]
+
+pub enum FrameError {
+    Bad_frame,
+    Too_long,
+    Flow_control,
+}
+
+// RT-TODO: OCaml exception Channel_error of crate::{ code : int ; message : string ; fs_error : json::T option } -> Err(String)/panic in copy phase.
+
+pub const CHANNEL_ERROR_EXCEPTION: &str = "Channel_error";
+
+// RT-TODO: return type of channel_error to pin in compile phase.
+
+pub fn channel_error(code: i64, message: String) {
+    Channel_error(Record /* RT-TODO record type */ { code: code.clone(), message: message.clone(), fs_error: None })
+}
+
+pub fn is_uint32(v: String) -> bool {
+    ((v >= 0) && (v <= max_window))
+}
+
+pub fn is_reset_code(v: String) -> bool {
+    ((v >= 0) && (v <= 6))
+}
+
+pub fn settings_json(settings: String) -> crate::json::Json {
+    crate::json::Json::Object((list_append(vec![("version".to_string(), crate::json::Json::Number("1".to_string())), ("controlCredit".to_string(), crate::json::Json::Number((settings.control_credit.to_string())))], list_append((match settings.max_bulk_payload {
+    Some(value) => { vec![("maxBulkPayload".to_string(), crate::json::Json::Number((value.to_string())))] },
+    None => { Vec::new() }
+    }), vec![("channels".to_string(), crate::json::Json::Array((settings.channels.iter().cloned().map((|c| { crate::json::Json::String(c) })).collect::<Vec<_>>())))]) /* RT-TODO append helper */) /* RT-TODO append helper */))
+}
+
+pub fn open_json(_arg: String) -> crate::json::Json {
+    match _arg {
+    Bulk_read(Record /* RT-TODO record pattern type */ { path, range, initial_credit, .. }) => { crate::json::Json::Object((list_append(vec![("kind".to_string(), crate::json::Json::String("bulk-read".to_string())), ("path".to_string(), crate::json::Json::String(path))], list_append((match range {
+    Some((offset, length)) => { vec![("range".to_string(), crate::json::Json::Object(vec![("offset".to_string(), crate::json::Json::Number((offset.to_string()))), ("length".to_string(), crate::json::Json::Number((length.to_string())))]))] },
+    None => { Vec::new() }
+    }), vec![("initialCredit".to_string(), crate::json::Json::Number((initial_credit.to_string())))]) /* RT-TODO append helper */) /* RT-TODO append helper */)) },
+    Bulk_write(Record /* RT-TODO record pattern type */ { path, mode, initial_credit, .. }) => { crate::json::Json::Object(vec![("kind".to_string(), crate::json::Json::String("bulk-write".to_string())), ("path".to_string(), crate::json::Json::String(path)), ("mode".to_string(), crate::json::Json::String(mode)), ("initialCredit".to_string(), crate::json::Json::Number((initial_credit.to_string())))]) }
+    }
+}
+
+pub fn ack_json(_arg: String) -> crate::json::Json {
+    match _arg {
+    Ack_ok(Record /* RT-TODO record pattern type */ { initial_credit, info, .. }) => { crate::json::Json::Object((list_append(vec![("ok".to_string(), crate::json::Json::Bool(true)), ("initialCredit".to_string(), crate::json::Json::Number((initial_credit.to_string())))], (match info {
+    Some(info) => { vec![("info".to_string(), info)] },
+    None => { Vec::new() }
+    })) /* RT-TODO append helper */)) },
+    Ack_error(Record /* RT-TODO record pattern type */ { code, message, fs_error, .. }) => { crate::json::Json::Object((list_append(vec![("ok".to_string(), crate::json::Json::Bool(false)), ("code".to_string(), crate::json::Json::Number((code.to_string()))), ("message".to_string(), crate::json::Json::String(message))], (match fs_error {
+    Some(error) => { vec![("fsError".to_string(), error)] },
+    None => { Vec::new() }
+    })) /* RT-TODO append helper */)) }
+    }
+}
+
+// RT-TODO: return type of int_field to pin in compile phase.
+
+pub fn int_field(json: crate::json::Json, name: String) {
+    match crate::json::find(name, json) {
+    Some(value) => { crate::json::as_int(value) },
+    None => { None }
+    }
+}
+
+// RT-TODO: return type of parse_settings to pin in compile phase.
+
+pub fn parse_settings(json: crate::json::Json) {
+    match (int_field(json, "version".to_string()), int_field(json, "controlCredit".to_string()), crate::json::find("channels".to_string(), json)) {
+    (Some(1), Some(credit), Some(crate::json::Json::Array(channels))) if ((credit >= initial_control_credit) && (credit <= max_window)) => { let channels = channels.iter().cloned().filter_map((|_arg| match _arg {
+    crate::json::Json::String(s) => { Some(s) },
+    _ => { None }
+    })).collect::<Vec<_>>();
+    if ((channels.len() as i64) != ((match crate::json::find("channels".to_string(), json) {
+    Some(crate::json::Json::Array(l)) => { l },
+    _ => { Vec::new() }
+    }).len() as i64)) { None } else { let max_bulk_payload = int_field(json, "maxBulkPayload".to_string());
+    (match max_bulk_payload {
+    Some(value) if ((value < 1024) || (value > max_payload)) => { None },
+    _ => { Some(Settings { control_credit: credit, max_bulk_payload: max_bulk_payload.clone(), channels: channels.clone() }) }
+    }) } },
+    _ => { None }
+    }
+}
+
+// RT-TODO: return type of parse_open to pin in compile phase.
+
+pub fn parse_open(json: crate::json::Json) {
+    match (string_field(json, "kind".to_string()), string_field(json, "path".to_string()), int_field(json, "initialCredit".to_string())) {
+    (Some("bulk-read"), Some(path), Some(credit)) if is_uint32(credit) => { let range = match crate::json::find("range".to_string(), json) {
+    None => { Some(None) },
+    Some(range) => { (match (int_field(range, "offset".to_string()), int_field(range, "length".to_string())) {
+    (Some(offset), Some(length)) if ((offset >= 0) && (length >= 0)) => { Some((Some((offset, length)))) },
+    _ => { None }
+    }) }
+    };
+    (match range {
+    Some(range) => { Some((Bulk_read(Record /* RT-TODO record type */ { path: path.clone(), range: range.clone(), initial_credit: credit }))) },
+    None => { None }
+    }) },
+    (Some("bulk-write"), Some(path), Some(credit)) if is_uint32(credit) => { (match string_field(json, "mode".to_string()) {
+    Some(mode @ "write" | "append") => { Some((Bulk_write(Record /* RT-TODO record type */ { path: path.clone(), mode: mode.clone(), initial_credit: credit }))) },
+    _ => { None }
+    }) },
+    _ => { None }
+    }
+}
+
+// RT-TODO: return type of parse_ack to pin in compile phase.
+
+pub fn parse_ack(json: crate::json::Json) {
+    match crate::json::find("ok".to_string(), json) {
+    Some(crate::json::Json::Bool(true)) => { (match int_field(json, "initialCredit".to_string()) {
+    Some(credit) if is_uint32(credit) => { Some((Ack_ok(Record /* RT-TODO record type */ { initial_credit: credit, info: crate::json::find("info".to_string(), json) }))) },
+    _ => { None }
+    }) },
+    Some(crate::json::Json::Bool(false)) => { (match (int_field(json, "code".to_string()), string_field(json, "message".to_string())) {
+    (Some(code), Some(message)) if is_reset_code(code) => { Some((Ack_error(Record /* RT-TODO record type */ { code: code.clone(), message: message.clone(), fs_error: crate::json::find("fsError".to_string(), json) }))) },
+    _ => { None }
+    }) },
+    _ => { None }
+    }
+}
+
+// RT-TODO: return type of pack to pin in compile phase.
+
+pub fn pack(kind: String, flags: String, channel: String, payload: String) {
+    if (!(is_uint32(channel))) { Err(Bad_frame) } else { if ((payload.len() as i64) > max_payload) { Err(Too_long) } else { { let mut out = vec![0u8; ((header_len + (payload.len() as i64))) as usize];
+    {
+    out[0 as usize] = ((((((((kind & 0x0f)) << 4)) | ((flags & 0x0f)))) as u8));
+    for i in 0..=3 { out[((1 + i)) as usize] = ((((((channel >> ((((3 - i)) * 8)))) & 0xff)) as u8)); };
+    out[header_len as usize..(header_len + ((payload.len() as i64))) as usize].copy_from_slice(&payload.as_bytes()[0 as usize..(0 + ((payload.len() as i64))) as usize]);
+    Ok((String::from_utf8_lossy(&out).into_owned()))
+    } } } }
+}
+
+// RT-TODO: return type of truncate_reason to pin in compile phase.
+
+pub fn truncate_reason(_arg: String) {
+    match _arg {
+    None => { None },
+    Some("") => { None },
+    Some(reason) => { if ((reason.len() as i64) <= max_reason_bytes) { Some(reason) } else { { let end_ = Box::new(max_reason_bytes);
+    {
+    while (((*end_) > 0) && (((reason.as_bytes()[(*end_) as usize] as i64) & 0xc0) == 0x80)) { decr(end_); };
+    Some((reason[0 as usize..(0 + (*end_)) as usize].to_string()))
+    } } } }
+    }
+}
+
+// RT-TODO: return type of encode_reason to pin in compile phase.
+
+pub fn encode_reason(_arg: String) {
+    match _arg {
+    None => { Ok("".to_string()) },
+    Some("") => { Ok("".to_string()) },
+    Some(reason) => { if ((reason.len() as i64) > max_reason_bytes) { Err(Too_long) } else { Ok(reason) } }
+    }
+}
+
+pub fn is_mux_frame(plaintext: String) -> bool {
+    (((plaintext.len() as i64) >= header_len) && let kind = ((plaintext.as_bytes()[0 as usize] as i64) >> 4);
+    ((kind >= kind::settings) && (kind <= kind::go_away)))
+}
+
+// RT-TODO: return type of continues to pin in compile phase.
+
+pub fn continues(plaintext: String) {
+    if ((plaintext.len() as i64) < header_len) { true } else { let kind = ((plaintext.as_bytes()[0 as usize] as i64) >> 4);
+    let flags = ((plaintext.as_bytes()[0 as usize] as i64) & 0x0f);
+    let channel = ((((((plaintext.as_bytes()[1 as usize] as i64) << 24)) | (((plaintext.as_bytes()[2 as usize] as i64) << 16))) | (((plaintext.as_bytes()[3 as usize] as i64) << 8))) | (plaintext.as_bytes()[4 as usize] as i64));
+    (((kind == kind::data) && (channel == control_channel)) && ((flags & flag::msg_end) == 0)) }
+}
+
+// RT-TODO: return type of encode_frame to pin in compile phase.
+
+pub fn encode_frame(_arg: String) {
+    match _arg {
+    Settings(settings) => { pack(kind::settings, 0, 0, (crate::json::to_string((settings_json(settings))))) },
+    Open((channel, open_)) => { if (channel < 2) { Err(Bad_frame) } else { pack(kind::open_, 0, channel, (crate::json::to_string((open_json(open_))))) } },
+    Open_ack((channel, ack)) => { if (channel < 2) { Err(Bad_frame) } else { pack(kind::open_ack, 0, channel, (crate::json::to_string((ack_json(ack))))) } },
+    Data(Record /* RT-TODO record pattern type */ { channel, fin, msg_end, payload, .. }) => { if ((channel < 1) || (((channel == control_channel) && fin))) { Err(Bad_frame) } else { pack(kind::data, (((if fin { flag::fin } else { 0 }) | if msg_end { flag::msg_end } else { 0 })), channel, payload) } },
+    Window_update((channel, increment)) => { if (((channel < 1) || (!(is_uint32(increment)))) || (increment == 0)) { Err(Bad_frame) } else { { let mut payload = vec![0u8; 4 as usize];
+    {
+    for i in 0..=3 { payload[i as usize] = ((((((increment >> ((((3 - i)) * 8)))) & 0xff)) as u8)); };
+    pack(kind::window_update, 0, channel, (String::from_utf8_lossy(&payload).into_owned()))
+    } } } },
+    Reset((channel, code, reason)) => { if ((channel < 2) || (!(is_reset_code(code)))) { Err(Bad_frame) } else { (match encode_reason(reason) {
+    error @ Err(_) => { error },
+    Ok(reason) => { pack(kind::reset, 0, channel, ((std::iter::repeat(((code as u8)) as char).take(1 as usize).collect::<String>() + reason))) }
+    }) } },
+    Go_away((last, code, reason)) => { if ((!(is_uint32(last))) || (!(is_reset_code(code)))) { Err(Bad_frame) } else { (match encode_reason(reason) {
+    error @ Err(_) => { error },
+    Ok(reason) => { let mut payload = vec![0u8; ((5 + (reason.len() as i64))) as usize];
+    {
+    for i in 0..=3 { payload[i as usize] = ((((((last >> ((((3 - i)) * 8)))) & 0xff)) as u8)); };
+    payload[4 as usize] = ((code as u8));
+    payload[5 as usize..(5 + ((reason.len() as i64))) as usize].copy_from_slice(&reason.as_bytes()[0 as usize..(0 + ((reason.len() as i64))) as usize]);
+    pack(kind::go_away, 0, 0, (String::from_utf8_lossy(&payload).into_owned()))
+    } }
+    }) } }
+    }
+}
+
+// RT-TODO: return type of decode_frame to pin in compile phase.
+
+pub fn decode_frame(plaintext: String) {
+    let length = (plaintext.len() as i64);
+    if ((length < header_len) || (length > (header_len + max_payload))) { Err(Bad_frame) } else { let kind = ((plaintext.as_bytes()[0 as usize] as i64) >> 4);
+    let flags = ((plaintext.as_bytes()[0 as usize] as i64) & 0x0f);
+    let channel = ((((((plaintext.as_bytes()[1 as usize] as i64) << 24)) | (((plaintext.as_bytes()[2 as usize] as i64) << 16))) | (((plaintext.as_bytes()[3 as usize] as i64) << 8))) | (plaintext.as_bytes()[4 as usize] as i64));
+    let payload = plaintext[header_len as usize..(header_len + ((length - header_len))) as usize].to_string();
+    let parse_json = |parse| { match crate::json::parse(payload) {
+    Ok(json) => { (match parse(json) {
+    Some(value) => { Ok(value) },
+    None => { Err(Bad_frame) }
+    }) },
+    Err(_) => { Err(Bad_frame) }
+    } }; /* RT-TODO inner recursive fn -> closure */
+    if (kind == kind::settings) { if ((flags != 0) || (channel != 0)) { Err(Bad_frame) } else { match parse_json(parse_settings) {
+    Ok(settings) => { Ok((Settings(settings))) },
+    error @ Err(_) => { error }
+    } } } else { if (kind == kind::open_) { if ((flags != 0) || (channel < 2)) { Err(Bad_frame) } else { match parse_json(parse_open) {
+    Ok(open_) => { Ok((Open((channel, open_)))) },
+    error @ Err(_) => { error }
+    } } } else { if (kind == kind::open_ack) { if ((flags != 0) || (channel < 2)) { Err(Bad_frame) } else { match parse_json(parse_ack) {
+    Ok(ack) => { Ok((Open_ack((channel, ack)))) },
+    error @ Err(_) => { error }
+    } } } else { if (kind == kind::data) { if ((channel < 1) || ((flags & lnot(((flag::fin | flag::msg_end)))) != 0)) { Err(Bad_frame) } else { let fin = ((flags & flag::fin) != 0);
+    if ((channel == control_channel) && fin) { Err(Bad_frame) } else { Ok((Data(Record /* RT-TODO record type */ { channel: channel.clone(), fin: fin.clone(), msg_end: ((flags & flag::msg_end) != 0), payload: payload.clone() }))) } } } else { if (kind == kind::window_update) { if (((flags != 0) || (channel < 1)) || ((payload.len() as i64) != 4)) { Err(Bad_frame) } else { let increment = ((((((payload.as_bytes()[0 as usize] as i64) << 24)) | (((payload.as_bytes()[1 as usize] as i64) << 16))) | (((payload.as_bytes()[2 as usize] as i64) << 8))) | (payload.as_bytes()[3 as usize] as i64));
+    if (increment == 0) { Err(Bad_frame) } else { Ok((Window_update((channel, increment)))) } } } else { if (kind == kind::reset) { if ((((flags != 0) || (channel < 2)) || ((payload.len() as i64) < 1)) || (((payload.len() as i64) - 1) > max_reason_bytes)) { Err(Bad_frame) } else { let code = (payload.as_bytes()[0 as usize] as i64);
+    if (!(is_reset_code(code))) { Err(Bad_frame) } else { let reason = if ((payload.len() as i64) == 1) { None } else { Some((payload[1 as usize..(1 + (((payload.len() as i64) - 1))) as usize].to_string())) };
+    Ok((Reset((channel, code, reason)))) } } } else { if (kind == kind::go_away) { if ((((flags != 0) || (channel != 0)) || ((payload.len() as i64) < 5)) || (((payload.len() as i64) - 5) > max_reason_bytes)) { Err(Bad_frame) } else { let last = ((((((payload.as_bytes()[0 as usize] as i64) << 24)) | (((payload.as_bytes()[1 as usize] as i64) << 16))) | (((payload.as_bytes()[2 as usize] as i64) << 8))) | (payload.as_bytes()[3 as usize] as i64));
+    let code = (payload.as_bytes()[4 as usize] as i64);
+    if (!(is_reset_code(code))) { Err(Bad_frame) } else { let reason = if ((payload.len() as i64) == 5) { None } else { Some((payload[5 as usize..(5 + (((payload.len() as i64) - 5))) as usize].to_string())) };
+    Ok((Go_away((last, code, reason)))) } } } else { Err(Bad_frame) } } } } } } } }
+}
+
+// RT-TODO: return type of encode_bulk_write_outcome to pin in compile phase.
+
+pub fn encode_bulk_write_outcome(_arg: String) {
+    match _arg {
+    Ok(()) => { crate::json::to_string((crate::json::Json::Object(vec![("ok".to_string(), crate::json::Json::Bool(true))]))) },
+    Err(error) => { crate::json::to_string((crate::json::Json::Object(vec![("ok".to_string(), crate::json::Json::Bool(false)), ("error".to_string(), error)]))) }
+    }
+}
+
+// RT-TODO: return type of decode_bulk_write_outcome to pin in compile phase.
+
+pub fn decode_bulk_write_outcome(text: String) {
+    match crate::json::parse(text) {
+    Ok(json) => { (match crate::json::find("ok".to_string(), json) {
+    Some(crate::json::Json::Bool(true)) => { Some((Ok(()))) },
+    Some(crate::json::Json::Bool(false)) => { (match crate::json::find("error".to_string(), json) {
+    Some(error) => { Some((Err(error))) },
+    None => { None }
+    }) },
+    _ => { None }
+    }) },
+    Err(_) => { None }
+    }
+}
+
+#[derive(Clone)]
+
+pub struct ResumableState {
+    pub cs: i64,
+    pub cr: i64,
+    pub cc: i64,
+    pub cw: i64,
+    pub nc: i64,
+    pub lr: i64,
+    pub mb: i64,
+    pub ps: bool,
+}
+#[derive(Clone)]
+
+pub enum Role {
+    Home,
+    Worker,
+}
+
+// mux.ts ChannelClass: the local scheduling/budget class of a
+// dynamic channel. Only bulk opens exist on the wire; pty, mcp and
+// forward channels are opened locally with their class.
+#[derive(Clone)]
+
+pub enum ChannelClass {
+    Pty,
+    Mcp,
+    Forward,
+    Bulk,
+}
+
+// RT-TODO: return type of channel_class_name to pin in compile phase.
+
+pub fn channel_class_name(_arg: String) {
+    match _arg {
+    Pty => { "pty".to_string() },
+    Mcp => { "mcp".to_string() },
+    Forward => { "forward".to_string() },
+    Bulk => { "bulk".to_string() }
+    }
+}
+
+// RT-TODO: return type of class_of_open to pin in compile phase.
+
+pub fn class_of_open(_open: String) {
+    Bulk
+}
+
+// RT-TODO: return type of quantum_of_class to pin in compile phase.
+
+pub fn quantum_of_class(channel_class: String, relayed: bool) {
+    match channel_class {
+    Mcp => { (32 * 1024) },
+    Bulk => { if relayed { relayed_bulk_payload } else { max_payload } },
+    Pty | Forward => { (16 * 1024) }
+    }
+}
+
+#[derive(Clone)]
+
+pub struct Channel {
+    pub channel_id: i64,
+    pub ack: OpenAck,
+    pub session: Session,
+    pub state: ChannelState,
+}
+#[derive(Clone)]
+
+pub struct ChannelState {
+    pub cs_id: i64,
+    pub cs_class: ChannelClass,
+    pub recv_window: i64,
+    pub reserved: i64, // mutable in OCaml
+    pub send_credit: i64, // mutable in OCaml
+    pub send_window: i64, // mutable in OCaml
+    pub recv_credit: i64, // mutable in OCaml
+    pub consumed_since_update: i64, // mutable in OCaml
+    pub local_fin_queued: bool, // mutable in OCaml
+    pub local_fin_sent: bool, // mutable in OCaml
+    pub remote_fin: bool, // mutable in OCaml
+    pub cs_closed: bool, // mutable in OCaml
+    pub deficit: i64, // mutable in OCaml
+    pub outbound: std::collections::VecDeque<(String, std::sync::Arc<std::sync::Mutex<i64>>, bool)>,
+    pub outbound_bytes: i64, // mutable in OCaml
+    pub inbound: std::collections::VecDeque<String>,
+    pub inbound_error: Option<String>, // mutable in OCaml
+    pub ack_result: Option<Result<OpenAck, String>>, // mutable in OCaml
+    pub ack_waiting: bool, // mutable in OCaml
+}
+#[derive(Clone)]
+
+pub struct Incoming {
+    pub incoming_id: i64,
+    pub incoming_open: OpenPayload,
+    pub accept: std::sync::Arc<dyn Fn(i64, Option<crate::json::Json>) -> Option<Channel> + Send + Sync>,
+    pub reject: std::sync::Arc<dyn Fn(i64, String, Option<crate::json::Json>) -> () + Send + Sync>,
+}
+#[derive(Clone)]
+
+pub struct Session {
+    pub carrier: Carrier,
+    pub ciphers: Ciphers,
+    pub role: Role,
+    pub budgets: Budgets,
+    pub relayed: bool,
+    pub supported: Vec<String>,
+    pub on_control: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
+    pub on_open: Option<std::sync::Arc<dyn Fn(Incoming) -> () + Send + Sync>>,
+    pub on_close: std::sync::Arc<dyn Fn(()) -> () + Send + Sync>,
+    pub on_state_change: Option<std::sync::Arc<dyn Fn(()) -> () + Send + Sync>>,
+    pub mutex: std::sync::Arc<std::sync::Mutex<()>>,
+    pub condition: std::sync::Arc<std::sync::Condvar>,
+    pub closed: bool, // mutable in OCaml
+    pub peer_settings_received: bool, // mutable in OCaml
+    pub peer_max_bulk_payload: i64, // mutable in OCaml
+    pub next_channel_id: i64, // mutable in OCaml
+    pub last_remote_channel_id: i64, // mutable in OCaml
+    pub peer_go_away: Option<i64>, // mutable in OCaml
+    pub local_go_away: bool, // mutable in OCaml
+    pub pty_available: i64, // mutable in OCaml
+    pub mcp_available: i64, // mutable in OCaml
+    pub bulk_available: i64, // mutable in OCaml
+    pub control_send_credit: i64, // mutable in OCaml
+    pub control_recv_credit: i64, // mutable in OCaml
+    pub control_consumed: i64, // mutable in OCaml
+    pub control_window: i64,
+    pub control_outbound: std::collections::VecDeque<(String, std::sync::Arc<std::sync::Mutex<i64>>, bool)>,
+    pub control_pending_in: Vec<String>, // mutable in OCaml
+    pub control_pending_bytes: i64, // mutable in OCaml
+    pub tier0: std::collections::VecDeque<Frame>,
+    pub channels: std::collections::HashMap<i64, ChannelState>,
+    pub pending_incoming: std::collections::HashMap<i64, ()>,
+    pub tier2_order: Vec<i64>, // mutable in OCaml
+    pub tier3_order: Vec<i64>, // mutable in OCaml
+    pub tombstones: std::collections::HashMap<i64, ()>,
+    pub tombstone_order: Vec<i64>, // mutable in OCaml
+    pub listeners: Vec<std::sync::Arc<dyn Fn(i64) -> () + Send + Sync>>, // mutable in OCaml
+}
+
+// RT-TODO: return type of notify to pin in compile phase.
+
+pub fn notify(session: String) {
+    session.condition.notify_all()
+}
+
+// RT-TODO: return type of record_tombstone to pin in compile phase.
+
+pub fn record_tombstone(mut session: String, id: String) {
+    if (!(session.tombstones.contains_key(&id))) { { {
+    session.tombstones.insert(id, ());
+    session.tombstone_order = list_append(session.tombstone_order, vec![id]) /* RT-TODO append helper */;
+    if ((session.tombstone_order.len() as i64) > reset_tombstone_cap) { match session.tombstone_order {
+    [oldest, rest @ ..] => { session.tombstones.remove(&oldest);
+    session.tombstone_order = rest },
+    [] => { () }
+    } }
+    } } }
+}
+
+pub fn is_closed_channel(session: String, id: String) -> bool {
+    if session.tombstones.contains_key(&id) { true } else { if (((id < 2) || session.channels.contains_key(&id)) || session.pending_incoming.contains_key(&id)) { false } else { if (((id(mod_, 2) == 1)) == ((session.role == Home))) { (id < session.next_channel_id) } else { (id <= session.last_remote_channel_id) } } }
+}
+
+// RT-TODO: return type of notify_busy to pin in compile phase.
+
+pub fn notify_busy(session: String) {
+    let open_count = (session.channels.len() as i64);
+    for _x in session.listeners.iter().cloned() { (|listener| { match (|| -> Result<_, String> { Ok({ listener(open_count) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    } })(_x); }
+}
+
+// RT-TODO: return type of enqueue_tier0 to pin in compile phase.
+
+pub fn enqueue_tier0(session: String, frame: String) {
+    if (!session.closed) { { {
+    session.tier0.push_back(frame);
+    notify(session)
+    } } }
+}
+
+// mux.ts budgetKey: forward channels draw on the bulk budget.
+// RT-TODO: return type of budget_available to pin in compile phase.
+
+pub fn budget_available(session: String, _arg: String) {
+    match _arg {
+    Pty => { session.pty_available },
+    Mcp => { session.mcp_available },
+    Forward | Bulk => { session.bulk_available }
+    }
+}
+
+// RT-TODO: return type of budget_add to pin in compile phase.
+
+pub fn budget_add(mut session: String, channel_class: String, delta: String) {
+    match channel_class {
+    Pty => { session.pty_available = (session.pty_available + delta) },
+    Mcp => { session.mcp_available = (session.mcp_available + delta) },
+    Forward | Bulk => { session.bulk_available = (session.bulk_available + delta) }
+    }
+}
+
+// RT-TODO: return type of return_budget to pin in compile phase.
+
+pub fn return_budget(session: String, mut ch: String) {
+    if (ch.reserved != 0) { { {
+    budget_add(session, ch.cs_class, ch.reserved);
+    ch.reserved = 0;
+    notify(session)
+    } } }
+}
+
+// RT-TODO: return type of release_channel to pin in compile phase.
+
+pub fn release_channel(mut session: String, mut ch: String, error: String) {
+    if (!ch.cs_closed) { { {
+    ch.cs_closed = true;
+    record_tombstone(session, ch.cs_id);
+    session.channels.remove(&ch.cs_id);
+    session.tier2_order = session.tier2_order.iter().cloned().filter(|_x| (|id| { (id != ch.cs_id) })(_x.clone())).collect::<Vec<_>>();
+    session.tier3_order = session.tier3_order.iter().cloned().filter(|_x| (|id| { (id != ch.cs_id) })(_x.clone())).collect::<Vec<_>>();
+    return_budget(session, ch);
+    ch.outbound.clear();
+    ch.outbound_bytes = 0;
+    (match error {
+    Some(exn) => { if (ch.inbound_error == None) { ch.inbound_error = Some(exn) };
+    if (ch.ack_waiting && (ch.ack_result == None)) { ch.ack_result = Some((Err(exn))) } },
+    None => { () }
+    });
+    notify(session);
+    notify_busy(session)
+    } } }
+}
+
+// RT-TODO: return type of maybe_finalize to pin in compile phase.
+
+pub fn maybe_finalize(session: String, ch: String) {
+    if (ch.local_fin_sent && ch.remote_fin) { release_channel(session, ch, None) }
+}
+
+// RT-TODO: return type of close_session to pin in compile phase.
+
+pub fn close_session(mut session: String) {
+    {
+    let _guard = session.mutex.lock().unwrap();
+    let was_closed = session.closed;
+    {
+    if (!was_closed) { { {
+    session.closed = true;
+    let error = channel_error(reset_code::cancel, "Link closed".to_string());
+    {
+    for (_k, _v) in session.channels.iter() { (|_, ch| { release_channel(session, ch, (Some(error))) })(_k.clone(), _v.clone()); };
+    notify(session)
+    }
+    } } };
+    drop(_guard);
+    if (!was_closed) { (match (|| -> Result<_, String> { Ok({ session.on_close(()) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }) }
+    }
+    }
+}
+
+// RT-TODO: return type of send_control_window to pin in compile phase.
+
+pub fn send_control_window(mut session: String) {
+    if (session.closed || (session.control_consumed == 0)) { () } else { if ((session.control_consumed < (session.control_window / 2)) && (session.control_recv_credit >= max_payload)) { () } else { { let increment = session.control_consumed;
+    {
+    session.control_consumed = 0;
+    session.control_recv_credit = (session.control_recv_credit + increment);
+    enqueue_tier0(session, (Window_update((control_channel, increment))))
+    } } } }
+}
+
+// RT-TODO: return type of send_channel_window to pin in compile phase.
+
+pub fn send_channel_window(session: String, mut ch: String, consumed: String) {
+    if (((ch.cs_closed || ch.remote_fin) || (consumed <= 0)) || (ch.recv_window == 0)) { () } else { { {
+    ch.consumed_since_update = (ch.consumed_since_update + consumed);
+    if (ch.consumed_since_update >= (ch.recv_window / 2)) { { let increment = ch.consumed_since_update;
+    {
+    ch.consumed_since_update = 0;
+    ch.recv_credit = (ch.recv_credit + increment);
+    enqueue_tier0(session, (Window_update((ch.cs_id, increment))))
+    } } }
+    } } }
+}
+
+// RT-TODO: return type of per_channel_cap to pin in compile phase.
+
+pub fn per_channel_cap(session: String, channel_class: String, requested: String) {
+    match channel_class {
+    Bulk | Forward => { std::cmp::min(requested, (if session.relayed { relayed_per_channel_bulk_credit } else { std::cmp::min(per_channel_bulk_credit, (std::cmp::max(min_channel_window, ((session.budgets.bulk / 2))))) })) },
+    Pty | Mcp => { requested }
+    }
+}
+
+// Caller holds session.mutex; waits release it via Condition.
+// RT-TODO: return type of reserve_budget to pin in compile phase.
+
+pub fn reserve_budget(session: String, channel_class: String, mut requested: String) {
+    let requested = per_channel_cap(session, channel_class, requested);
+    let min_required = if (requested > 0) { std::cmp::min(requested, min_channel_window) } else { 0 };
+    let wait = |_unit| { if session.closed { panic!("{:?}", (channel_error(reset_code::cancel, "Link closed".to_string()))) /* RT-TODO raise */ } else { if ((session.peer_go_away != None) || session.local_go_away) { panic!("{:?}", (channel_error(reset_code::superseded, "Link superseded".to_string()))) /* RT-TODO raise */ } else { if (requested == 0) { 0 } else { if (budget_available(session, channel_class) >= min_required) { { let take = std::cmp::min(requested, (budget_available(session, channel_class)));
+    {
+    budget_add(session, channel_class, ((-take)));
+    take
+    } } } else { { {
+    rt_stub_condition_wait!(session.condition, session.mutex);
+    wait(())
+    } } } } } } }; /* RT-TODO inner recursive fn -> closure */
+    wait(())
+}
+
+// RT-TODO: return type of make_channel to pin in compile phase.
+
+pub fn make_channel(session: String, ch: String, ack: String) {
+    Channel { channel_id: ch.cs_id, ack: ack.clone(), session: session.clone(), state: ch }
+}
+
+// RT-TODO: return type of channel_send to pin in compile phase.
+
+pub fn channel_send(channel: String, msg_end: String /* ?(msg_end = false) */, bytes: String) {
+    let session = channel.session;
+    let mut ch = channel.state;
+    {
+    let _guard = session.mutex.lock().unwrap();
+    let result = match (|| -> Result<_, String> { Ok({ {
+    if (ch.cs_closed || ch.local_fin_queued) { panic!("{:?}", (channel_error(reset_code::cancel, "Channel closed for writing".to_string()))) /* RT-TODO raise */ };
+    if ((bytes != "".to_string()) || msg_end) { { {
+    ch.outbound.push_back((bytes, Box::new(0), msg_end));
+    ch.outbound_bytes = (ch.outbound_bytes + (bytes.len() as i64));
+    notify(session);
+    let high_water = std::cmp::max(ch.send_window, ((256 * 1024)));
+    {
+    while ((ch.outbound_bytes >= high_water) && (!ch.cs_closed)) { rt_stub_condition_wait!(session.condition, session.mutex); };
+    if (ch.cs_closed && (ch.outbound_bytes >= high_water)) { panic!("{:?}", (channel_error(reset_code::cancel, "Channel closed".to_string()))) /* RT-TODO raise */ }
+    }
+    } } };
+    Ok(())
+    } }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    exn => { Err(exn) }
+    }
+    };
+    {
+    drop(_guard);
+    match result {
+    Ok(()) => { () },
+    Err(exn) => { panic!("{:?}", exn) /* RT-TODO raise */ }
+    }
+    }
+    }
+}
+
+// RT-TODO: return type of channel_finish to pin in compile phase.
+
+pub fn channel_finish(channel: String) {
+    let session = channel.session;
+    let mut ch = channel.state;
+    {
+    let _guard = session.mutex.lock().unwrap();
+    let result = match (|| -> Result<_, String> { Ok({ {
+    if (!ch.local_fin_sent) { { {
+    if ch.cs_closed { panic!("{:?}", (channel_error(reset_code::cancel, "Channel closed before finish".to_string()))) /* RT-TODO raise */ };
+    ch.local_fin_queued = true;
+    notify(session);
+    while ((!ch.local_fin_sent) && (!ch.cs_closed)) { rt_stub_condition_wait!(session.condition, session.mutex); };
+    if (!ch.local_fin_sent) { panic!("{:?}", (channel_error(reset_code::cancel, "Channel closed before finish".to_string()))) /* RT-TODO raise */ }
+    } } };
+    Ok(())
+    } }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    exn => { Err(exn) }
+    }
+    };
+    {
+    drop(_guard);
+    match result {
+    Ok(()) => { () },
+    Err(exn) => { panic!("{:?}", exn) /* RT-TODO raise */ }
+    }
+    }
+    }
+}
+
+// RT-TODO: return type of channel_reset to pin in compile phase.
+
+pub fn channel_reset(channel: String, code: i64, mut reason: String) {
+    let session = channel.session;
+    let ch = channel.state;
+    {
+    let _guard = session.mutex.lock().unwrap();
+    if (!ch.cs_closed) { { let reason = truncate_reason(reason);
+    {
+    record_tombstone(session, ch.cs_id);
+    enqueue_tier0(session, (Reset((ch.cs_id, code, reason))));
+    release_channel(session, ch, (Some((channel_error(code, (match reason {
+    Some(reason) => { reason },
+    None => { "Channel reset".to_string() }
+    }))))))
+    } } };
+    drop(_guard)
+    }
+}
+
+// Next inbound chunk, None at remote FIN; raises Channel_error.
+// RT-TODO: return type of channel_receive to pin in compile phase.
+
+pub fn channel_receive(channel: String) {
+    let session = channel.session;
+    let ch = channel.state;
+    {
+    let _guard = session.mutex.lock().unwrap();
+    let wait = |_unit| { if (!(ch.inbound.is_empty())) { { let chunk = ch.inbound.pop_front().unwrap();
+    {
+    send_channel_window(session, ch, ((chunk.len() as i64)));
+    Some(chunk)
+    } } } else { if ch.remote_fin { None } else { match ch.inbound_error {
+    Some(exn) => { panic!("{:?}", exn) /* RT-TODO raise */ },
+    None => { rt_stub_condition_wait!(session.condition, session.mutex);
+    wait(()) }
+    } } } }; /* RT-TODO inner recursive fn -> closure */
+    let result = match (|| -> Result<_, String> { Ok({ Ok((wait(()))) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    exn => { Err(exn) }
+    }
+    };
+    {
+    drop(_guard);
+    match result {
+    Ok(value) => { value },
+    Err(exn) => { panic!("{:?}", exn) /* RT-TODO raise */ }
+    }
+    }
+    }
+}
+
+// RT-TODO: return type of channel_collect to pin in compile phase.

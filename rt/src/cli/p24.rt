@@ -1,0 +1,858 @@
+// Ported from lib/cli.ml (ococ 0.1.249), part 24.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+// RT-TODO: continuation of mini_live_terminal (scope fixed in compile loop)
+pub fn mini_live_terminal_cont1() -> RtAny {
+                    match renderer_frame with
+                    | Some _ -> settled
+                    | None -> rt_list_filteri (fun i _ -> i >= *printed) settled
+                  ;
+                  let live =
+                    match renderer_frame with
+                    | Some frame -> frame.crate::frontend_plugin::live
+                    | None ->
+                        fallback_entry_lines (crate::mini_live::live_entries state)
+                  ;
+                  let renderer_owns_footer =
+                    match (renderer, renderer_frame) with
+                    | Some renderer, Some _ ->
+                        (not (crate::mini_live::awaiting_blocker state))
+                        || renderer.crate::frontend_plugin::blockers
+                    | _ -> false
+                  ;
+                  let footer =
+                    match renderer_frame with
+                    | Some frame when renderer_owns_footer ->
+                        renderer_cursor =
+                          (frame.crate::frontend_plugin::cursor_row,
+                           frame.crate::frontend_plugin::cursor_col);
+                        frame.crate::frontend_plugin::footer
+                    | _ -> (
+                        match layout with
+                        | Some layout
+                          when not (crate::mini_live::awaiting_blocker state) ->
+                            let mini = state.crate::mini_live::mini ;
+                            let totals =
+                              crate::session::history mini.crate::mini::session
+                              |> rt_list_fold_left
+                                   (fun (acc : crate::message::tokens) message ->
+                                     match message with
+                                     | Message.Assistant
+                                         { tokens = Some t; _ } ->
+                                         {
+                                           crate::message::input =
+                                             acc.input + t.input;
+                                           output = acc.output + t.output;
+                                           reasoning =
+                                             acc.reasoning + t.reasoning;
+                                           cache_read =
+                                             acc.cache_read + t.cache_read;
+                                           cache_write =
+                                             acc.cache_write + t.cache_write;
+                                         }
+                                     | _ -> acc)
+                                   {
+                                     crate::message::input = 0.;
+                                     output = 0.;
+                                     reasoning = 0.;
+                                     cache_read = 0.;
+                                     cache_write = 0.;
+                                   }
+                            ;
+                            (if crate::mini_live::is_running state then
+                               [ crate::mini::pad width layout.crate::mini::working_label ]
+                             else [])
+                            @ [
+                                crate::mini::layout_composer_line ~width layout mini;
+                                crate::mini::layout_footer_line ~width layout
+                                  model: mini.crate::mini::model
+                                  provider: mini.crate::mini::provider
+                                  agent: mini.crate::mini::agent
+                                  directory: (rt_sys_getcwd ())
+                                  version: options.crate::mini::version
+                                  tokens: (crate::mini_live::format_tokens totals);
+                              ]
+                        | _ -> crate::mini_live::footer_lines ~width ~height state)
+                  ;
+                  let frame = live @ footer ;
+                  /* No trailing newline after the last frame line:
+                     printing it at the bottom row scrolls the screen,
+                     the parked-row math then lands one row off and
+                     every repaint leaves a copy of the footer info
+                     line in the scrollback.
+                     Lines are joined, stale lines below are erased
+                     with ED instead of newline-clearing. */
+                  if *frame_height > 0 && *parked_row > 0 then
+                    print! "\r\027[%dA" *parked_row
+                  else print_string "\r";
+                  let lines = fresh @ frame ;
+                  rt_list_iteri
+                    (fun i line ->
+                      if i > 0 then print_string "\r\n";
+                      print_string ("\r\027[2K" + line))
+                    lines;
+                  if lines = [] then print_string "\r\027[2K";
+                  print_string "\027[J";
+                  printed =
+                    (match renderer_frame with
+                     | Some _ -> *printed + rt_list_length settled
+                     | None -> rt_list_length settled);
+                  frame_height = rt_list_length frame;
+                  (match
+                     if renderer_owns_footer then Some *renderer_cursor
+                     else
+                       match layout with
+                       | Some layout
+                         when not (crate::mini_live::awaiting_blocker state) ->
+                           Some
+                             ( (if crate::mini_live::is_running state then 1 else 0),
+                               crate::mini::text_width layout.crate::mini::composer_prompt
+                               + crate::mini::text_width
+                                   state.crate::mini_live::mini.crate::mini::input )
+                       | _ -> crate::mini_live::footer_cursor ~width ~height state
+                   with
+                   | Some (row, col) ->
+                       let row = rt_list_length live + row ;
+                       parked_row = row;
+                       let up = rt_list_length frame - 1 - row ;
+                       if up > 0 then print! "\027[%dA" up;
+                       print_string "\r";
+                       if col > 0 then print! "\027[%dC" col
+                   | None ->
+                       parked_row = max 0 (rt_list_length frame - 1));
+                  flush stdout
+                };
+                rt_mutex_unlock paint_mutex
+              ;
+              /* Mid-turn admission into the session inbox, as the
+                 root TUI wires it: Enter steer promotes before the
+                 next model call, leader+return queue stays parked. */
+              crate::mini_live::set_pending_hooks
+                admit: (fun session_id (queued : crate::mini_service::queued_prompt) ->
+                  let json_of_message = function
+                    | Message.Null -> Json.Null
+                    | Message.Bool value -> Json.Bool value
+                    | Message.Int value -> Json.Number (string_of_int value)
+                    | Message.Float value ->
+                        Json.Number (format! "%g" value)
+                    | Message.String value -> Json.String value
+                    | Message.Array items ->
+                        Json.Array (rt_list_map json_of_message items)
+                    | Message.Object fields ->
+                        Json.Object
+                          (rt_list_map
+                             (fun (key, value) -> (key, json_of_message value))
+                             fields)
+                  ;
+                  let payload =
+                    Json.Object
+                      ([ ("text", Json.String queued.text) ]
+                      @
+                      match crate::prompt_attach::files_json queued.files with
+                      | Some files ->
+                          [ ("files", Json.Array (rt_list_map json_of_message files)) ]
+                      | None -> [])
+                  ;
+                  ignore
+                    (crate::session_deep::admit_at ctx.deep
+                       time_created: queued.admitted_at ~session_id
+                       id: queued.message_id kind: "user" ~payload
+                       delivery: 
+                         (match queued.delivery with
+                          | Mini_service.Steer -> "steer"
+                          | Mini_service.Queue -> "queue")
+                       admitted_after: 0))
+                update: (fun session_id inbox_id action ->
+                  match action with
+                  | Poly::Cancel ->
+                      crate::session_deep::cancel_inbox ctx.deep ~session_id ~inbox_id
+                  | Poly::Steer ->
+                      ignore
+                        (crate::session_deep::change_delivery ctx.deep ~session_id
+                           ~inbox_id delivery: "steer")
+                  | Poly::Queue ->
+                      ignore
+                        (crate::session_deep::change_delivery ctx.deep ~session_id
+                           ~inbox_id delivery: "queue"));
+              /* Catalog slash commands execute like session.command
+                 (footer.prompt.tsx parseSlashCommand), sharing the
+                 main TUI's server-command execution; the MCP
+                 registry builds lazily on first command so plain
+                 mini startup stays untouched. Register the live
+                 session first: after /new it is a draft the store
+                 has never seen, and template execution resolves it
+                 by id. */
+              let mini_mcp_registry = ref None ;
+              crate::mini_live::set_server_command_hook
+                (fun ~session ~name ~args ->
+                  match *tui_server_command_hook with
+                  | None -> None
+                  | Some execute ->
+                      ignore (crate::session_store::put ctx.store session);
+                      let directory =
+                        session.crate::session::location.crate::session::directory
+                      ;
+                      let registry =
+                        match *mini_mcp_registry with
+                        | Some registry -> registry
+                        | None ->
+                            let registry =
+                              crate::mcp_wiring::of_config
+                                refresh_send: mcp_refresh_send ~directory
+                                ~version
+                                managed: 
+                                  (crate::managed_policy::statements_of_entries
+                                     ctx.config_entries)
+                                apps: (flag_enabled ctx "mcp_apps")
+                                form_state: ctx.deep
+                                kv_db: 
+                                  (rt_option_map crate::store_wiring::db ctx.wired)
+                                workspace_id: None
+                                credentials: ctx.credentials
+                                identity_service: (identity_service_of ctx)
+                                identities: 
+                                  (crate::identity_wire::configured
+                                     (crate::cli_wire::entries_configs
+                                        ctx.config_entries))
+                                ctx.config
+                            ;
+                            mini_mcp_registry = Some registry;
+                            registry
+                      ;
+                      execute ctx ~directory mcp_registry: registry
+                        session_id: session.crate::session::id ~name ~args);
+              /* Subagent inspector tabs (stream-v2.subagent.ts): the
+                 current session's child family (BFS over parentID,
+                 capped at the tracker's 100) with the in-process
+                 subagent jobs supplying agent/description/status for
+                 children this process started; a child with no job
+                 reads running only while its drain is active, else
+                 completed, as the tracker's hydration reconcile
+                 does. Detail entries are the child's replayed
+                 transcript (80-message cap). The snapshot is cached
+                 for a second: the footer refreshes on tick/key and
+                 must not walk the store on every frame. */
+              let subagent_cache = ref (0., "", []) ;
+              crate::mini_live::set_subagent_hooks
+                tabs: (fun parent_id ->
+                  let now = rt_unix_gettimeofday () ;
+                  let cached_at, cached_parent, cached = *subagent_cache ;
+                  if cached_parent = parent_id && now - cached_at < 1. then
+                    cached
+                  else {
+                    let jobs =
+                      with_subagent_jobs (fun () ->
+                          rt_hashtbl_fold
+                            (fun child_id job acc ->
+                              (child_id, job) :: acc)
+                            subagent_jobs [])
+                    ;
+                    let job_of child_id = rt_list_assoc_opt child_id jobs ;
+                    let titlecase agent =
+                      if agent = "" then "Subagent"
+                      else
+                        rt_string_make 1 (rt_char_uppercase_ascii agent[0])
+                        + rt_string_sub agent 1 (rt_string_length agent - 1)
+                    ;
+                    let tab_of (child : crate::session::t) =
+                      let job = job_of child.id ;
+                      let agent =
+                        match job with
+                        | Some job -> job.agent
+                        | None -> rt_option_value child.agent default: ""
+                      ;
+                      let status =
+                        match job with
+                        | Some job ->
+                            crate::mini_service::subagent_status_of_string job.status
+                        | None ->
+                            if crate::session_execution::is_active child.id then
+                              Mini_service.Subagent_running
+                            else Mini_service.Subagent_completed
+                      ;
+                      ( {
+                          crate::mini_service::tab_session_id = child.id;
+                          tab_label = titlecase agent;
+                          tab_description =
+                            (match job with
+                             | Some job -> job.description
+                             | None -> "");
+                          tab_status = status;
+                          tab_title = child.title;
+                        },
+                        crate::mini::replay_entries
+                          {
+                            options with
+                            crate::mini::replay = true;
+                            replay_limit = Some 80;
+                          }
+                          child )
+                    ;
+                    let family queue seen acc =
+                      match queue with
+                      | [] -> rt_list_rev acc
+                      | owner :: rest ->
+                          if rt_list_length acc >= 100 then rt_list_rev acc
+                          else
+                            let children =
+                              crate::session_store::list ctx.store
+                                parent: (Session_store.Parent owner)
+                                limit: (100 - rt_list_length acc) ()
+                              |> rt_list_filter (fun (child : crate::session::t) ->
+                                     not (rt_list_mem child.id seen))
+                            ;
+                            family
+                              (rest
+                              @ rt_list_map
+                                  (fun (child : crate::session::t) -> child.id)
+                                  children)
+                              (seen
+                              @ rt_list_map
+                                  (fun (child : crate::session::t) -> child.id)
+                                  children)
+                              (rt_list_fold_left
+                                 (fun acc child -> tab_of child :: acc)
+                                 acc children)
+                    ;
+                    /* jobs whose child session is not in the store
+                       yet still get a tab, as the tracker admits a
+                       child from the tool metadata before hydration */
+                    let stored = family [ parent_id ] [ parent_id ] [] ;
+                    let stored_ids =
+                      rt_list_map
+                        (fun (tab, _) -> tab.crate::mini_service::tab_session_id)
+                        stored
+                    ;
+                    let extra =
+                      jobs
+                      |> rt_list_filter (fun (child_id, job) ->
+                             job.parent_id = parent_id
+                             && not (rt_list_mem child_id stored_ids))
+                      |> rt_list_map (fun (child_id, job) ->
+                             ( {
+                                 crate::mini_service::tab_session_id = child_id;
+                                 tab_label = titlecase job.agent;
+                                 tab_description = job.description;
+                                 tab_status =
+                                   crate::mini_service::subagent_status_of_string
+                                     job.status;
+                                 tab_title = None;
+                               },
+                               [] ))
+                    ;
+                    let tabs = stored @ extra ;
+                    subagent_cache = (now, parent_id, tabs);
+                    tabs
+                  })
+                interrupt: (fun child_id ->
+                  ignore (crate::session_execution::interrupt child_id));
+              let engine =
+                crate::mini_live::create_engine on_frame: paint_state ~shell
+                  on_settle: (persist_session ctx) transport
+                  (crate::mini_live::create ~options session)
+              ;
+              let paint_current () =
+                let seq, state = crate::mini_live::engine_snapshot engine ;
+                paint_state seq state
+              ;
+              let clear_and_repaint () =
+                rt_mutex_lock paint_mutex;
+                print_string "\027[H\027[2J";
+                printed = 0;
+                frame_height = 0;
+                parked_row = 0;
+                last_seq = -1;
+                rt_mutex_unlock paint_mutex;
+                paint_current ()
+              ;
+              let cycle_agent () =
+                let ids =
+                  crate::agent::list ctx.agents
+                  |> rt_list_filter (fun (agent : crate::agent::info) ->
+                         agent.mode != Agent.Subagent && not agent.hidden)
+                  |> rt_list_map (fun (agent : crate::agent::info) -> agent.id)
+                ;
+                match ids with
+                | [] -> ()
+                | _ ->
+                    crate::mini_live::engine_update engine (fun state ->
+                        let current = state.crate::mini_live::mini.crate::mini::agent ;
+                        let next = function
+                          | a :: b :: _ when a = current -> b
+                          | _ :: rest -> next rest
+                          | [] -> rt_list_hd ids
+                        ;
+                        {
+                          state with
+                          crate::mini_live::mini =
+                            { state.crate::mini_live::mini with crate::mini::agent = next ids };
+                        })
+              ;
+              /* Windows: console VT raw mode (Enter is CR, ctrl+c
+                 is a byte); POSIX: the exact termios transform. */
+              let term_mode =
+                crate::platform::terminal::create input_fd windows: Platform.Terminal.Raw_no_isig
+                  (fun original ->
+                    {
+                      original with
+                      rt_unix_c_icanon = false;
+                      c_echo = false;
+                      c_isig = false;
+                      c_ixon = false;
+                      c_icrnl = false;
+                      c_vmin = 1;
+                      c_vtime = 0;
+                    })
+              ;
+              let exit_now = ref false ;
+              let open_editor () =
+                if crate::mini_live::is_running (crate::mini_live::engine_state engine) then
+                  crate::mini_live::engine_update engine (fun state ->
+                      {
+                        state with
+                        crate::mini_live::mini =
+                          {
+                            state.crate::mini_live::mini with
+                            crate::mini::notice = "editor unavailable while running";
+                          };
+                      })
+                else {
+                  let editor =
+                    match rt_sys_getenv_opt "VISUAL" with
+                    | Some editor when editor != "" -> editor
+                    | _ -> (
+                        match rt_sys_getenv_opt "EDITOR" with
+                        | Some editor when editor != "" -> editor
+                        | _ -> "vi")
+                  ;
+                  let file = rt_filename_temp_file "opencode-mini" ".md" ;
+                  let draft =
+                    (crate::mini_live::engine_state engine).crate::mini_live::mini.crate::mini::input
+                  ;
+                  rt_mutex_lock paint_mutex;
+                  paint_suppressed = true;
+                  rt_mutex_unlock paint_mutex;
+                  (try
+                     let oc = open_out file ;
+                     output_string oc draft;
+                     close_out oc;
+                     print_string "\027[?2004l\027[?1004l";
+                     flush stdout;
+                     crate::platform::terminal::restore term_mode;
+                     let code =
+                       rt_sys_command (editor + " " + rt_filename_quote file)
+                     ;
+                     crate::platform::terminal::apply term_mode;
+                     print_string "\027[?2004h\027[?1004h";
+                     flush stdout;
+                     if code = 0 then {
+                       let ic = open_in file ;
+                       let text =
+                         really_input_string ic (in_channel_length ic)
+                       ;
+                       close_in ic;
+                       let text =
+                         if
+                           rt_string_length text > 0
+                           && text[rt_string_length text - 1] = '\n'
+                         then rt_string_sub text 0 (rt_string_length text - 1)
+                         else text
+                       ;
+                       crate::mini_live::engine_update engine (fun state ->
+                           {
+                             state with
+                             crate::mini_live::mini =
+                               {
+                                 state.crate::mini_live::mini with
+                                 crate::mini::input = text;
+                                 cursor =
+                                   rt_list_length (crate::mini::codepoints text);
+                               };
+                           })
+                     }
+                     else
+                       crate::mini_live::engine_update engine (fun state ->
+                           {
+                             state with
+                             crate::mini_live::mini =
+                               {
+                                 state.crate::mini_live::mini with
+                                 crate::mini::notice = "failed to open editor";
+                               };
+                           })
+                   with _ ->
+                     (try crate::platform::terminal::apply term_mode with _ -> ());
+                     print_string "\027[?2004h\027[?1004h";
+                     flush stdout;
+                     crate::mini_live::engine_update engine (fun state ->
+                         {
+                           state with
+                           crate::mini_live::mini =
+                             {
+                               state.crate::mini_live::mini with
+                               crate::mini::notice = "failed to open editor";
+                             };
+                         }));
+                  (try rt_sys_remove file with _ -> ());
+                  rt_mutex_lock paint_mutex;
+                  paint_suppressed = false;
+                  rt_mutex_unlock paint_mutex;
+                  clear_and_repaint ()
+                }
+              ;
+              /* Plugin frontend logic lives in the renderer process
+                 (slash parsing, dialogue-tool validation, notices,
+                 memory/status/help text). The host forwards the
+                 submitted line / tool call with a live state
+                 snapshot and executes the generic core action the
+                 plugin returns. */
+              let frontend_notice text =
+                crate::mini_live::engine_update engine (fun state ->
+                    let mini = state.crate::mini_live::mini ;
+                    {
+                      state with
+                      crate::mini_live::mini =
+                        {
+                          mini with
+                          crate::mini::input = "";
+                          cursor = 0;
+                          entries =
+                            mini.crate::mini::entries
+                            @ [ { crate::mini::kind = Mini.System; text; detail = "" } ];
+                        };
+                    })
+              ;
+              let frontend_error_notice text =
+                crate::mini_live::engine_update engine (fun state ->
+                    let mini = state.crate::mini_live::mini ;
+                    {
+                      state with
+                      crate::mini_live::mini =
+                        {
+                          mini with
+                          crate::mini::input = "";
+                          cursor = 0;
+                          entries =
+                            mini.crate::mini::entries
+                            @ [
+                                {
+                                  crate::mini::kind = Mini.Error_entry;
+                                  text;
+                                  detail = "";
+                                };
+                              ];
+                        };
+                    })
+              ;
+              let frontend_mini () =
+                (crate::mini_live::engine_state engine).crate::mini_live::mini
+              ;
+              /* One conversation, resumed on every start: clearing
+                 archives the old transcript and resets the same
+                 session in place. Reset requested mid-turn is
+                 applied once the turn settles. The notice text is
+                 the plugin's. */
+              let frontend_pending_reset = ref false ;
+              let frontend_pending_reset_notice = ref "" ;
+              let frontend_reset notice =
+                let mini = frontend_mini () ;
+                let session = mini.crate::mini::session ;
+                let archived = crate::session::archive_and_reset session ;
+                ignore (crate::session_store::put ctx.store archived);
+                persist_session ctx archived;
+                ignore (crate::session_store::put ctx.store session);
+                persist_session ctx session;
+                (match goal_of ctx with
+                 | Some goal ->
+                     ignore
+                       (crate::goal_wire::execute_outcome goal
+                          session_id: session.crate::session::id
+                          {
+                            crate::goal_wire::text = "clear";
+                            files = [];
+                            agents = [];
+                            skills = [];
+                            delivery = Session_runner.Steer;
+                          })
+                 | None -> ());
+                crate::mini_live::engine_update engine (fun state ->
+                    let m = state.crate::mini_live::mini ;
+                    {
+                      state with
+                      crate::mini_live::mini =
+                        {
+                          m with
+                          crate::mini::input = "";
+                          cursor = 0;
+                          first = true;
+                          entries =
+                            [
+                              {
+                                crate::mini::kind = Mini.System;
+                                text = notice;
+                                detail = "";
+                              };
+                            ];
+                          history = [];
+                          history_keys = [];
+                          history_parts_list = [];
+                          history_index = None;
+                          history_draft = "";
+                          history_draft_parts = crate::mini::empty_history_parts;
+                          draft_mentions = [];
+                          attachments = [];
+                        };
+                    });
+                clear_and_repaint ()
+              ;
+              let shell_text command =
+                let ic =
+                  rt_unix_open_process_in
+                    ("export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never; "
+                     + command + " </dev/null 2>&1 | head -c 4000")
+                ;
+                let buf = rt_buffer_create 1024 ;
+                (try
+                   while true do
+                     rt_buffer_add_string buf (input_line ic + "\n")
+                   done
+                 with End_of_file -> ());
+                ignore (rt_unix_close_process_in ic);
+                rt_string_trim (rt_buffer_contents buf)
+              ;
+              let live_models () =
+                crate::models_catalog::available_catalog getenv: rt_sys_getenv_opt
+                  connected_ids: ctx.connected_ids ctx.catalog
+                |> crate::models_catalog::available_models
+              ;
+              let live_agents () =
+                crate::agent::list ctx.agents
+                |> rt_list_filter (fun (agent : crate::agent::info) ->
+                       agent.mode != Agent.Subagent && not agent.hidden)
+              ;
+              /* mini catalog (footer.prompt.tsx catalog event +
+                 footer.command.tsx panels): slash commands, mention
+                 agents/references/files, model providers and the
+                 current model's variants. Built lazily and cached;
+                 the file walk is the main TUI's candidate walk,
+                 ranked per query like reference completion. */
+              crate::mini_live::set_completion_enabled (not plugin_frontend);
+              /* variants.rs context_limit for the mini statusline
+                 usage percent */
+              crate::mini_live::set_context_limit_hook (fun mini ->
+                  live_models ()
+                  |> rt_list_find_opt
+                       (fun (model : crate::models_catalog::model_info) ->
+                         model.provider_id = mini.crate::mini::provider
+                         && model.id = mini.crate::mini::model)
+                  |> rt_option_map
+                       (fun (model : crate::models_catalog::model_info) ->
+                         model.limit_context)
+                  |> rt_option_value default: 0
+                  |> fun limit -> if limit > 0 then Some limit else None);
+              let mini_catalog_cache = ref None ;
+              let mini_file_cache = ref None ;
+              crate::mini_live::set_catalog_hook (fun mini ->
+                  match *mini_catalog_cache with
+                  | Some catalog ->
+                      let variants =
+                        live_models ()
+                        |> rt_list_find_opt
+                             (fun (model : crate::models_catalog::model_info) ->
+                               model.provider_id = mini.crate::mini::provider
+                               && model.id = mini.crate::mini::model)
+                        |> rt_option_map (fun (model : crate::models_catalog::model_info) ->
+                               rt_list_map
+                                 (fun (variant : crate::models_catalog::variant) ->
+                                   variant.id)
+                                 model.variants)
+                        |> rt_option_value default: []
+                      ;
+                      { catalog with crate::mini_live::variants }
+                  | None ->
+                      let directory = options.crate::mini::directory ;
+                      let commands =
+                        crate::server_seed::commands_with
+                          plugin_commands: ctx.plugin_commands
+                          entries: ctx.config_entries
+                          mcp_prompts: 
+                            (match *mini_mcp_registry with
+                             | Some registry -> crate::mcp_wiring::prompts registry
+                             | None -> [])
+                          ctx.config
+                        |> rt_list_filter_map (fun command ->
+                               match crate::json::find "name" command with
+                               | Some (Json.String name) ->
+                                   Some
+                                     {
+                                       crate::mini_service::name;
+                                       description =
+                                         (match
+                                            crate::json::find "description" command
+                                          with
+                                          | Some (Json.String description) ->
+                                              Some description
+                                          | _ -> None);
+                                       source = None;
+                                     }
+                               | _ -> None)
+                      ;
+                      let paths = crate::platform::paths::current () ;
+                      let references =
+                        crate::server_seed::references ~directory
+                          home: paths.home repos: paths.repos
+                          ctx.config_entries
+                        |> rt_list_filter_map (fun item ->
+                               match
+                                 ( rt_option_bind (crate::json::find "name" item)
+                                     crate::json::as_string,
+                                   rt_option_bind (crate::json::find "path" item)
+                                     crate::json::as_string )
+                               with
+                               | Some name, Some path ->
+                                   let source = crate::json::find "source" item ;
+                                   let field key =
+                                     rt_option_bind source (fun source ->
+                                         rt_option_bind (crate::json::find key source)
+                                           crate::json::as_string)
+                                   ;
+                                   Some
+                                     {
+                                       crate::mini_service::name;
+                                       description = None;
+                                       source =
+                                         rt_option_value
+                                           (match field "type" with
+                                            | Some "git" ->
+                                                field "repository"
+                                            | _ -> field "path")
+                                           default: path;
+                                       path;
+                                     }
+                               | _ -> None)
+                      ;
+                      let providers =
+                        let snapshots =
+                          crate::models_catalog::available_catalog
+                            getenv: rt_sys_getenv_opt
+                            connected_ids: ctx.connected_ids ctx.catalog
+                        ;
+                        rt_list_map
+                          (fun (snapshot : crate::models_catalog::snapshot) ->
+                            {
+                              crate::mini_service::id = snapshot.provider.id;
+                              name = snapshot.provider.name;
+                              models =
+                                rt_list_map
+                                  (fun (model : crate::models_catalog::model_info) ->
+                                    {
+                                      crate::mini_service::id = model.id;
+                                      name = model.name;
+                                      cost_input =
+                                        crate::models_catalog::default_cost_input
+                                          model.cost;
+                                      status = model.status;
+                                      variants =
+                                        rt_list_map
+                                          (fun
+                                            (variant : crate::models_catalog::variant)
+                                          -> variant.id)
+                                          model.variants;
+                                    })
+                                  snapshot.models;
+                            })
+                          snapshots
+                      ;
+                      let find_files query =
+                        let candidates =
+                          match *mini_file_cache with
+                          | Some candidates -> candidates
+                          | None ->
+                              let candidates =
+                                crate::tui_wiring::file_candidates directory
+                              ;
+                              mini_file_cache = Some candidates;
+                              candidates
+                        ;
+                        crate::tui_input::rank_files query candidates
+                        |> rt_list_map
+                             (fun (option : crate::tui_input::completion_option) ->
+                               option.value)
+                      ;
+                      let catalog =
+                        {
+                          crate::mini_live::commands = Some commands;
+                          agents = crate::agent::list ctx.agents;
+                          references;
+                          providers = Some providers;
+                          variants = [];
+                          find_files;
+                        }
+                      ;
+                      mini_catalog_cache = Some catalog;
+                      catalog);
+              /* settings panel persistence: cli.json mini section,
+                 merged over the existing document */
+              let persist_mini_settings () =
+                let mini =
+                  (crate::mini_live::engine_state engine).crate::mini_live::mini
+                ;
+                let options = mini.crate::mini::options ;
+                let show value =
+                  Json.String (if value then "show" else "hide")
+                ;
+                let mini_fields =
+                  [
+                    ("thinking", show options.crate::mini::thinking_show);
+                    ("tools", show options.crate::mini::tools_show);
+                    ("shell_output", show options.crate::mini::shell_output_show);
+                    ("turn_summary", show options.crate::mini::turn_summary_show);
+                    ("footer", show options.crate::mini::footer_show);
+                    ("splash", show options.crate::mini::splash_show);
+                    ("work_spinner", Json.String options.crate::mini::work_spinner);
+                    ("mono", Json.Bool options.crate::mini::mono);
+                  ]
+                ;
+                let path =
+                  rt_filename_concat (crate::platform::paths::current ()).config
+                    "cli.json"
+                ;
+                let document =
+                  match
+                    (try
+                       let ic = open_in_bin path ;
+                       let text =
+                         really_input_string ic (in_channel_length ic)
+                       ;
+                       close_in ic;
+                       Some text
+                     with _ -> None)
+                  with
+                  | Some text -> (
+                      match crate::json::parse text with
+                      | Ok (Json.Object fields) -> fields
+                      | _ -> [])
+                  | None -> []
+                ;
+                let existing_mini =
+                  match rt_list_assoc_opt "mini" document with
+                  | Some (Json.Object fields) -> fields
+                  | _ -> []
+                ;
+                let merged_mini =
+                  rt_list_fold_left
+                    (fun acc (key, value) ->
+                      (key, value) :: rt_list_remove_assoc key acc)
+                    existing_mini mini_fields
+                  |> rt_list_rev
+                ;
+                let document =
+                  ("mini", Json.Object merged_mini)
+                  :: rt_list_remove_assoc "mini" document
+                  |> rt_list_rev
+                ;
+                (try
+                   let oc = open_out_bin path ;
+}

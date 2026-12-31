@@ -1,0 +1,221 @@
+// Ported from lib/ai_llm_request.ml (ococ 0.1.249)
+
+// LLM request constructors (opencode packages/ai test/llm.test.ts
+// and src/schema/messages.ts, read as text only): ergonomic input
+// normalizes into a plain request — system text parts, a user
+// message from the prompt, recursive tool namespaces, tool-choice
+// modes, and tool-result values typed by shape. Request options
+// stay separate from route/model defaults.
+
+pub enum ToolEntry {
+    Tool({ name : String; description : String; input_schema : crate::json::Json;Option<async_ : bool>; }),
+    Namespace({ name : String;Option<description : String>;Vec<tools : tool_entry>; }),
+}
+
+pub fn tool_entry_to_json() {
+ match /*RT-TODO function*/
+  Tool t =>
+      crate::json::object
+        ([
+           ("type", crate::json::string "tool");
+           ("name", crate::json::string t.name);
+           ("description", crate::json::string t.description);
+           ("inputSchema", t.input_schema);
+         ]
+        /*RT-TODO append*/ + (match t.async_ /*RT-TODO with*/
+           Some async_ => [ ("async", crate::json::bool async_) ]
+           None => Vec::new()))
+  Namespace ns =>
+      crate::json::object
+        ([
+           ("type", crate::json::string "namespace");
+           ("name", crate::json::string ns.name);
+         ]
+        /*RT-TODO append*/ + (match ns.description /*RT-TODO with*/
+           Some description => [ ("description", crate::json::string description) ]
+           None => Vec::new())
+        /*RT-TODO append*/ + [
+            ( "tools",
+              crate::json::array (crate::list::map tool_entry_to_json ns.tools) );
+          ])
+} // RT-TODO: value binding, call-site shape
+
+pub fn tool_entry_of_json<T0>(json: T0) {
+  match json /*RT-TODO with*/
+  crate::json::object fields => (
+      let field name = crate::list::assoc_opt name fields ;
+      match field "type" /*RT-TODO with*/
+      Some (crate::json::string "namespace") =>
+          let name =
+            match field "name" /*RT-TODO with*/ Some (crate::json::string n) -> n | _ -> ""
+          ;
+          let description =
+            match field "description" /*RT-TODO with*/
+            Some (crate::json::string d) => Some d
+            _: > None
+          ;
+          let tools =
+            match field "tools" /*RT-TODO with*/
+            Some (crate::json::array items) => crate::list::map tool_entry_of_json items
+            _: > Vec::new()
+          ;
+          Namespace { name; description; tools }
+      _: >
+          let name =
+            match field "name" /*RT-TODO with*/ Some (crate::json::string n) -> n | _ -> ""
+          ;
+          let description =
+            match field "description" /*RT-TODO with*/
+            Some (crate::json::string d) => d
+            _: > ""
+          ;
+          let input_schema =
+            crate::option::value (field "inputSchema") /*RT-TODO label*/ default: (crate::json::object Vec::new())
+          ;
+          let async_ =
+            match field "async" /*RT-TODO with*/
+            Some (crate::json::bool value) => Some value
+            _: > None
+          ;
+          Tool { name; description; input_schema; async_ })
+  _: >
+      Tool
+        {
+          name:  "";
+          description:  "";
+          input_schema:  crate::json::object Vec::new();
+          async_:  None;
+        }
+
+// GenerationOptions portable knobs, in schema field order.
+}
+
+pub fn generation_option_fields() {
+  [
+    "maxTokens";
+    "temperature";
+    "topP";
+    "topK";
+    "frequencyPenalty";
+    "presencePenalty";
+    "seed";
+    "stop";
+  ]
+} // RT-TODO: value binding, call-site shape
+
+pub enum ToolChoice {
+    Auto,
+    None_choice,
+    Required,
+    Tool_named(String),
+}
+
+pub fn tool_choice_of_string() {
+ match /*RT-TODO function*/
+  "auto" => Ok Auto
+  "none" => Ok None_choice
+  "required" => Ok Required
+  name: >
+      Err
+        (crate::printf::sprintf "force a tool with { type: \"tool\", name: %S }" name)
+} // RT-TODO: value binding, call-site shape
+
+pub fn tool_choice_to_json() {
+ match /*RT-TODO function*/
+  Auto => crate::json::object [ ("type", crate::json::string "auto") ]
+  None_choice => crate::json::object [ ("type", crate::json::string "none") ]
+  Required => crate::json::object [ ("type", crate::json::string "required") ]
+  Tool_named name =>
+      crate::json::object
+        [ ("type", crate::json::string "tool"); ("name", crate::json::string name) ]
+
+// ToolResultValue.make: strings are text unless typed json.
+} // RT-TODO: value binding, call-site shape
+
+pub fn tool_result_value<T0, T1>(result_type: T0, result: T1) {
+  let type_ =
+    match result_type /*RT-TODO with*/
+    Some type_ => type_
+    None => ( match result /*RT-TODO with*/ crate::json::string _ -> "text" | _ -> "json")
+  ;
+  crate::json::object [ ("type", crate::json::string type_); ("value", result) ]
+}
+
+pub fn tool_result_part<T0, T1, T2, T3>(id: T0, name: T1, result_type: T2, result: T3) {
+  crate::json::object
+    [
+      ("type", crate::json::string "tool-result");
+      ("id", crate::json::string id);
+      ("name", crate::json::string name);
+      ("result", tool_result_value ?result_type result);
+    ]
+}
+
+pub struct Message {
+    pub role: String,
+    pub content: crate::json::Vec<t>,
+}
+
+pub fn text_part<T0, T1>(cache: T0, text: T1) {
+  crate::json::object
+    ([ ("type", crate::json::string "text"); ("text", crate::json::string text) ]
+    /*RT-TODO append*/ + (match cache /*RT-TODO with*/
+       Some cache => [ ("cache", crate::json::object [ ("type", crate::json::string cache) ]) ]
+       None => Vec::new()))
+}
+
+pub fn user_message<T0>(text: T0) {
+ { role:  "user"; content:  [ text_part text ] }
+}
+
+pub fn assistant_message<T0>(text: T0) {
+ { role:  "assistant"; content:  [ text_part text ] }
+
+// Chronological system updates are their own messages, separate
+// from the initial system prompt.
+}
+
+pub fn system_message<T0>(parts: T0) {
+ { role:  "system"; content:  parts }
+}
+
+pub fn tool_message<T0>(parts: T0) {
+ { role:  "tool"; content:  parts }
+}
+
+pub struct Request {
+    pub model_id: String,
+    pub provider: String,
+    pub kind: String,
+    pub system: crate::json::Vec<t>,
+    pub messages: Vec<message>,
+    pub tools: Vec<tool_entry>,
+    pub tool_choice: Option<tool_choice>,
+    pub max_tokens: Option<i64>,
+    pub temperature: Option<f64>,
+    pub native: crate::json::Option<t>,
+    pub http: crate::json::Option<t>,
+    pub model_options: crate::json::Option<t>,
+    pub model_compatibility: crate::json::Option<t>,
+}
+
+pub fn make_request<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>(model_id: T0, provider: T1, system: T2, prompt: T3, arg4: T4 /*RT-TODO pattern ?(messages = [])*/, arg5: T5 /*RT-TODO pattern ?(tools = [])*/, tool_choice: T6, max_tokens: T7, temperature: T8, native: T9, http: T10, model_options: T11, model_compatibility: T12) {
+  {
+    model_id;
+    provider;
+    kind:  "language";
+    system: 
+      (match system /*RT-TODO with*/ Some text -> [ text_part text ] | None -> Vec::new());
+    messages: 
+      messages
+      /*RT-TODO append*/ + (match prompt /*RT-TODO with*/ Some text -> [ user_message text ] | None -> Vec::new());
+    tools;
+    tool_choice;
+    max_tokens;
+    temperature;
+    native;
+    http;
+    model_options;
+    model_compatibility;
+  }
+}

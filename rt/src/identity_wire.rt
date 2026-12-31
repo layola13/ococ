@@ -1,0 +1,243 @@
+// Ported from lib/identity_wire.ml (ococ 0.1.249)
+/* Identity wiring, mirroring opencode (read as plain text only):
+   - core/src/config/plugin/identity.ts: a provider naming an
+     identity offers only "Sign in with <identity>" (oidc) or no
+     methods (command); the identity has no entry of its own; the
+     provider's configured name wins; identity_status flag makes a
+     signed-out provider report needs_auth.
+   - core/src/identity.ts configured/providers/requestHeaders.
+   - core/src/mcp/index.ts register/credentialsOf: a remote server
+     naming an oidc identity registers the shared sign-in under
+     its mcp_ integration; a command/unknown identity registers
+     nothing; credentials live under the identity's integration.
+   - core/src/integration.ts offered: identity integrations offer
+     only the shared sign-in; shared connections are listed with
+     the identity name and its status.
+   Config.identities stays raw JSON (Config cannot depend on
+   Identity: Identity -> Mcp_remote -> Mcp -> Config); decoding
+   to Identity.info happens here, invalid entries dropped like
+   the schema decode. */
+
+/* Identity.configured over decoded config entries, lowest to
+   highest priority; later document replaces same ID. */
+pub fn configured(entries: Config.t list) {
+  list::fold_left
+    (fun acc entry ->
+      list::fold_left
+        (fun acc (id, raw) ->
+          match crate::identity::info_of_json raw {
+          Some info => (id, info) /*RT-TODO: cons ::*/ , list::remove_assoc id acc
+          None => acc)
+        acc
+        (option::value entry.crate::config::identities /*~*/default: []))
+    [] entries
+  /*RT-TODO: pipe |>*/ list::rev
+
+/* Identity.providers: provider id -> (identity id, config name);
+   later documents win. */
+}
+pub fn providers(entries: Config.t list) {
+  list::fold_left
+    (fun acc entry ->
+      list::fold_left
+        (fun acc (id, (provider : crate::config::provider)) ->
+          match provider.identity {
+          Some identity => 
+              (id, (identity, provider.name)) /*RT-TODO: cons ::*/ , list::remove_assoc id acc
+          None => acc)
+        acc
+        (option::value entry.crate::config::providers /*~*/default: []))
+    [] entries
+  /*RT-TODO: pipe |>*/ list::rev
+
+/* The token service fed from config entries. credentials: latest
+   saved credential for an integration id; save persists renewals. */
+}
+pub fn service(env: _, entries: _, credentials: _, save: _) {
+  crate::identity::create_service env /*~*/identities: (configured entries) credentials
+    save
+
+/* What a request to a provider naming identity sends: headers
+   with {identity:<id>} filled, plus bearer token unless a header
+   already carries that identity. */
+}
+pub fn provider_headers(service: Identity.service, identity: _, headers: _) {
+  match service.token identity {
+  Error _ as error => error
+  Ok token => (
+      match service.headers headers {
+      Error _ as error => error
+      Ok filled => 
+          Ok
+            (crate::identity::request_headers identity token
+               /*~*/headers: (option::value headers /*~*/default: [])
+               /*~*/filled: (option::value filled /*~*/default: [])))
+
+/* --- /connect sign-in registration (config/plugin/identity.ts
+   + integration.ts offered/shared connections) --- */
+
+
+/* Shared sign-in groups an integration offers (integration.ts
+   sharedSignIns): a provider naming an oidc identity lists that
+   identity's credentials first, with its status. */
+}
+pub fn shared_groups(entries: _, provider_id: _, __arg2: _ /*RT-TODO: pattern :*/, __arg3: _ /*RT-TODO: pattern Auth_models.shared_group*/, list: _) {
+  let mut identities = configured entries;
+  match list::assoc_opt provider_id (providers entries) {
+  Some (identity_id, _) => (
+      match list::assoc_opt identity_id identities {
+      Some (crate::identity::Oidc identity) => 
+          [
+            {
+              crate::auth_models::identity_name = identity.name;
+              shared_integration_id = crate::identity::integration_id identity_id;
+              status_of =
+                (|credential|
+                  option::map
+                    (fun (_status, message) ->
+                      { crate::auth_models::message; url = None })
+                    (crate::identity::sign_in_status identity credential));
+            };
+          ]
+      _ => [])
+  None => []
+
+}
+pub fn sign_in_method(id: _, identity: Identity.oidc, __arg2: _ /*RT-TODO: pattern :*/, __arg3: _ /*RT-TODO: pattern Auth_login.method_*/) {
+  crate::auth_login::OAuth_method
+    { id = "identity:" + id; label = "Sign in { // RT-TODO: with " + identity.name; form = None }
+
+/* Register identity sign-ins onto the integration list.
+   credentials: latest saved credential for an integration id.
+   required: identity_status flag. Providers whose identity is
+   not defined are left untouched (plugin skips them); command
+   identities offer no methods; oidc offers only the sign-in,
+   first. A saved identity credential shows as a connection
+   labelled by Identity.sign_in_label with its status; signed
+   out + required shows experimental needs_auth status. */
+}
+pub fn register_connect(entries: _, required: _, credentials: _, (credential_entries: Option<_>) {
+    fun _ -> []) integrations =
+  let mut identities = configured entries;
+  let mut refs = providers entries;
+  list::map
+    (fun (item : crate::connect::integration) ->
+      match list::assoc_opt item.id refs {
+      None => item
+      Some (identity_id, provider_name) => (
+          match list::assoc_opt identity_id identities {
+          None => item
+          Some (crate::identity::Command _) => 
+              { item { // RT-TODO: with methods = [] }
+          Some (crate::identity::Oidc identity) => 
+              let mut saved = credentials (crate::identity::integration_id identity_id);
+              let mut shared_entries = 
+                credential_entries (crate::identity::integration_id identity_id)
+              let mut connections = 
+                if shared_entries != [] {
+                  /* resolveConnections: shared credentials first,
+                     reversed from store order, real ids. */
+                  list::rev_map
+                    (fun (entry : crate::credential::entry) ->
+                      crate::auth_models::Credential_connection
+                        {
+                          id = entry.id;
+                          label =
+                            crate::identity::sign_in_label identity entry.value;
+                          method_name =
+                            crate::credential::method_name entry.value;
+                          status =
+                            option::map
+                              (fun (_status, message) ->
+                                { crate::auth_models::message; url = None })
+                              (crate::identity::sign_in_status identity entry.value);
+                          identity = Some identity.name;
+                        })
+                    shared_entries
+                  /*RT-TODO: list append @*/ + item.connections
+                } else {
+                  match saved {
+                  Some credential => 
+                      crate::auth_models::Credential_connection
+                        {
+                          id = crate::identity::integration_id identity_id;
+                          label = crate::identity::sign_in_label identity credential;
+                          method_name = "oauth";
+                          status =
+                            option::map
+                              (fun (_status, message) ->
+                                { crate::auth_models::message; url = None })
+                              (crate::identity::sign_in_status identity credential);
+                          identity = Some identity.name;
+                        }
+                      /*RT-TODO: cons ::*/ , item.connections
+                  None => item.connections
+              {
+                item { // RT-TODO: with
+                name = option::value provider_name /*~*/default: item.name;
+                methods = [ sign_in_method /*~*/id: identity_id identity ];
+                connections;
+                experimental_status =
+                  (if required && saved = None {
+                     Some
+                       {
+                         crate::auth_models::message =
+                           "Sign in { // RT-TODO: with " + identity.name;
+                         url = None;
+                       }
+                   } else { item.experimental_status);
+              }))
+    integrations
+
+/* --- MCP identity registration (mcp/index.ts) --- */
+
+/* Where a server's credentials live. */
+}
+pub fn mcp_credentials_integration(name: _, server: Mcp.server_config) {
+  match server {
+  crate::mcp::Remote remote => (
+      match remote.identity {
+      Some identity => Some (crate::identity::integration_id identity)
+      None => crate::mcp_wiring::server_integration_id name server)
+  crate::mcp::Local _ => None
+
+}
+pub struct McpRegistration {
+    pub integration_id: String,
+    pub method_: crate::auth_login::method_,
+    pub identity: Option<String>,
+}
+
+/* register(): identity server registers only for oidc (shared
+   sign-in); command/unknown identity registers nothing; plain
+   remote registers its own OAuth unless oauth disabled. */
+pub fn mcp_registration(entries: _, name: _, server: Mcp.server_config) {
+  match server {
+  crate::mcp::Local _ => None
+  crate::mcp::Remote remote => (
+      let mut integration_id = 
+        crate::mcp_wiring::integration_id name /*~*/url: remote.url
+      match remote.identity {
+      Some identity_id => (
+          match list::assoc_opt identity_id (configured entries) {
+          Some (crate::identity::Oidc identity) => 
+              Some
+                {
+                  integration_id;
+                  method_ = sign_in_method /*~*/id: identity_id identity;
+                  identity = Some identity_id;
+                }
+          _ => None)
+      None => 
+          if remote.oauth = crate::mcp::Oauth_disabled { None
+          } else {
+            Some
+              {
+                integration_id;
+                method_ =
+                  crate::auth_login::OAuth_method
+                    { id = integration_id; label = name; form = None };
+                identity = None;
+              })
+
+}

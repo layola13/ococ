@@ -1,0 +1,696 @@
+// Ported from lib/tool_web.ml (ococ 0.1.249)
+use crate::json::Json;
+use super::super::p01::*;
+use super::p03::*;
+use super::p04::*;
+
+pub const name: &str = "webfetch";
+
+pub const id: &str = "opencode.tool.webfetch";
+
+pub use false as codemode;
+
+// RT-TODO: global value as accessor fn (call sites add ())
+pub fn max_response_bytes() { ((5 * 1024) * 1024) }
+
+pub const default_timeout_seconds: f64 = 30.0;
+
+pub const max_timeout_seconds: f64 = 120.0;
+
+pub const max_redirects: i64 = 10;
+
+pub const description: &str = "Fetch content from an HTTP or HTTPS URL and return it as text, markdown, or HTML. Markdown is the default.\n\nUse a more targeted tool when one is available. This tool is read-only. Large text results may be replaced with a preview while the complete output is retained in managed storage.";
+
+#[derive(Clone, Debug)]
+pub enum Format { Text, Markdown, Html, }
+
+pub fn format_to_string(__arg: String /* RT-TODO: param type */) {
+    match __arg { Text => { "text" }, Markdown => { "markdown" }, Html => { "html" } }
+}
+
+pub fn format_of_string(__arg: String /* RT-TODO: param type */) {
+    match __arg {
+        "text" => { Some(Text) },
+        "markdown" => { Some(Markdown) },
+        "html" => { Some(Html) },
+        _ => { None }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Input { pub url: String, pub format: Format, pub timeout: Option<f64>, }
+
+pub fn default_input(mut url: String) { Input { url: url, format: Markdown, timeout: None } }
+
+#[derive(Clone, Debug)]
+pub struct Output { pub content_type: String, pub output: String, }
+
+#[derive(Clone, Debug)]
+pub struct Result { pub output: Output, pub content: String, pub metadata_content_type: String, }
+
+pub fn failure_message(mut input: Input) { string_cat("Unable to fetch ", input.url) }
+
+pub const url_parameter: &str = "The HTTP or HTTPS URL to fetch content from";
+
+pub const format_parameter: &str = "The format to return the content in. Defaults to markdown.";
+
+// RT-TODO: global value as accessor fn (call sites add ())
+pub fn timeout_parameter() { format!("Optional timeout in seconds (maximum: {})", (int_of_float(max_timeout_seconds))) }
+
+pub fn accept_header(__arg: String /* RT-TODO: param type */) {
+    match __arg {
+        Markdown => { "text/markdown;q=1.0, text/x-markdown;q=0.9, text/plain;q=0.8, text/html;q=0.7, */*;q=0.1" },
+        Text => { "text/plain;q=1.0, text/markdown;q=0.9, text/html;q=0.8, */*;q=0.1" },
+        Html => { "text/html;q=1.0, application/xhtml+xml;q=0.9, text/plain;q=0.8, text/markdown;q=0.7, */*;q=0.1" }
+    }
+}
+
+pub const user_agent: &str = "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OpenCode-User/1.0; +https://opencode.ai";
+
+pub fn headers(mut format: Format, mut agent: String) {
+    vec![("User-Agent", agent), ("Accept", accept_header(format)), ("Accept-Language", "en-US,en;q=0.9")]
+}
+
+// Rules match the URL as written, without the fragment.
+pub fn strip_fragment(mut url: String) {
+    match string_index_opt(url, '#') { Some(i) => { string_sub(url, 0, i) }, None => { url } }
+}
+
+pub fn scheme_of(mut url: String) {
+    match split_once(url, "://") { Some((scheme, _)) => { Some((string_lowercase_ascii(scheme))) }, None => { None } }
+}
+
+pub fn authority_of(mut url: String) {
+    match split_once(url, "://") {
+        None => { None },
+        Some((_, rest)) => {
+            let mut stop = list_fold_left(((|mut acc: String /* RT-TODO: param type */, mut sep: String| {
+                match string_index_opt(rest, sep) { Some(i) => { min_generic(acc, i) }, None => { acc } }
+            })), (string_length(rest)), vec!['/', '?', '#']);
+            Some((string_sub(rest, 0, stop)))
+        }
+    }
+}
+
+pub fn validate_url(mut url: String) {
+    let mut url = {
+        let mut buffer = buffer_create((string_length(url)));
+        string_iter(((|mut c: String /* RT-TODO: param type */| {
+            if (((c != '\t') && (c != '\n')) && (c != '\r')) { buffer_add_char(buffer, c); }
+        })), url);
+        trim((buffer_contents(buffer)))
+    };
+    match scheme_of(url) {
+        Some("http" | "https") => {
+            (match authority_of(url) {
+                Some(authority) if (authority != "") => {
+                    let mut userinfo = match string_rindex_opt(authority, '@') {
+                        Some(i) => { string_sub(authority, 0, i) },
+                        None => { "" }
+                    };
+                    let mut host = match string_rindex_opt(authority, '@') {
+                        Some(i) => { string_sub(authority, ((i + 1)), (((string_length(authority) - i) - 1))) },
+                        None => { authority }
+                    };
+                    if ((host == "") || string_contains(host, ' ')) { Error("Invalid URL") }
+                    else {
+                        if (match string_rindex_opt(host, ':') {
+                            Some(i) if (!(string_contains(host, ']'))) => {
+                                let mut port = string_sub(host, ((i + 1)), (((string_length(host) - i) - 1)));
+                                ((port != "") && (match int_of_string_opt(port) {
+                                    Some(value) => { (value > 65535) },
+                                    None => { true }
+                                }))
+                            },
+                            _ => { false }
+                        }) { Error("Invalid URL")
+                        }
+                        else { if (userinfo != "") { Error("URL must not include credentials") } else { Ok(()) } }
+                    }
+                },
+                _ => { Error("Invalid URL") }
+            })
+        },
+        Some(_) => { Error("URL must use http:// or https://") },
+        None => {
+            let mut has_scheme = match string_index_opt(url, ':') {
+                Some(colon) if (colon > 0) => {
+                    string_for_all(((|mut c: String /* RT-TODO: param type */| {
+                                                ((((((c >= 'a') && (c <= 'z'))) || (((c >= 'A') && (c <= 'Z')))) || (((c >= '0') && (c <= '9')))) || list_mem(c,
+                            vec!['+', '-', '.']))
+                    })), (string_sub(url, 0, colon)))
+                },
+                _ => { false }
+            };
+            if has_scheme { Error("URL must use http:// or https://") }
+            else { Error("Invalid URL") }
+        }
+    }
+}
+
+// WHATWG URL parsing (new URL): tabs/newlines are removed,
+// spaces percent-encode, the scheme is case-insensitive, and
+// only a non-empty username/password counts as credentials.
+// A scheme without // (mailto:, data:) still parses as a URL
+// in the original and fails the protocol check.
+pub fn timeout_text(mut timeout: String /* RT-TODO: param type */) {
+    if float_is_integer(timeout) { string_of_int((int_of_float(timeout))) }
+    else { string_of_float(timeout) }
+}
+
+// permission.assert metadata is the input itself: url as
+// written, format, and timeout as a number when present.
+pub fn metadata_of_input(mut input: Input, mut url: String) {
+    (list_append(vec![("url", url), ("format", format_to_string(input.format))], (match input.timeout {
+        Some(timeout) => { vec![("timeout", timeout_text(timeout))] },
+        None => { Vec::new() }
+        })), Json::Object((list_append(vec![("url", Json::String(url)), ("format", Json::String((format_to_string(input.format))))],
+        (match input.timeout {
+        Some(timeout) => { vec![("timeout", Json::Number((timeout_text(timeout))))] },
+        None => { Vec::new() }
+    })))))
+}
+
+pub fn permission_request(mut input: Input) {
+    let mut url = strip_fragment(input.url);
+    let mut (metadata, metadata_json) = metadata_of_input(input, input.url);
+    PermissionRequest {
+        action: name, resources: vec![url], save: crate::permission::site(url), metadata: metadata, metadata_json: Some(metadata_json)
+    }
+}
+
+// assertNotDenied for a redirect target carries the same input
+// metadata with the target URL (webfetch.ts check).
+pub fn redirect_request(mut input: Input, mut next: String /* RT-TODO: param type */) {
+    let mut (metadata, metadata_json) = metadata_of_input(input, next);
+    PermissionRequest {
+        action: name, resources: vec![next], save: Vec::new(), metadata: metadata, metadata_json: Some(metadata_json)
+    }
+}
+
+// Resolve a Location header against the current URL with WHATWG
+// URL semantics (the original's [new URL(location, url)] with the
+// hash cleared): tab/newline removal, backslashes as slashes for
+// special schemes, dot-segment removal (including %2e forms),
+// scheme/host lowercasing, default-port removal, empty-path slash,
+// and percent-encoding of spaces, controls, and non-ASCII bytes in
+// path and query.
+pub fn resolve_redirect(mut current: String /* RT-TODO: param type */, mut location: String) {
+    {
+        let mut clean = |mut text: String| {
+            let mut buffer = buffer_create((string_length(text)));
+            string_iter(((|mut c: String /* RT-TODO: param type */| {
+                if (((c != '\t') && (c != '\n')) && (c != '\r')) { buffer_add_char(buffer, c); }
+            })), text);
+            trim((buffer_contents(buffer)))
+        };
+        {
+            let mut encode = |mut text: String| {
+                {
+                    let mut buffer = buffer_create((string_length(text)));
+                    {
+                        string_iter(((|mut c: String /* RT-TODO: param type */| {
+                            {
+                                let mut code = char_code(c);
+                                if (((code <= 0x20) || (code > 0x7e)) || list_mem(c, vec!['"', '<', '>', '`', '^', '{', '}', '|'])) {
+                                    crate::printf::bprintf(buffer, "%%%02X", code)
+                                }
+                                else { buffer_add_char(buffer, c) }
+                            }
+                        })), text);
+                        buffer_contents(buffer)
+                    }
+                }
+            };
+            let mut remove_dot_segments = |mut path: String| {
+                let mut is_dot = |mut segment: String /* RT-TODO: param type */| {
+                    let mut lower = string_lowercase_ascii(segment);
+                    ((lower == ".") || (lower == "%2e"))
+                };
+                let mut is_dotdot = |mut segment: String /* RT-TODO: param type */| {
+                    let mut lower = string_lowercase_ascii(segment);
+                    ((((lower == "..") || (lower == ".%2e")) || (lower == "%2e.")) || (lower == "%2e%2e"))
+                };
+                let mut trailing = ((((ends_with(path, "/") || ends_with(path, "/.")) || ends_with(path, "/..")) || is_dot((filename_basename(path)))) || is_dotdot((filename_basename(path))));
+                let mut parts = string_split_on_char('/', path);
+                fn normalize(mut acc: String /* RT-TODO: param type */) {
+                    (|__arg: String /* RT-TODO: param type */| match __arg {
+                        [] => { list_rev(acc) },
+                        /* RT-TODO: cons pattern */ ["", rest @ ..] => { normalize(acc, rest) },
+                        /* RT-TODO: cons pattern */ [segment, rest @ ..] if is_dot(segment) => { normalize(acc, rest) },
+                        /* RT-TODO: cons pattern */ [segment, rest @ ..] if is_dotdot(segment) => {
+                            (match acc {
+                                /* RT-TODO: cons pattern */ [_, tail @ ..] => { normalize(tail, rest) },
+                                [] => { normalize(Vec::new(), rest) }
+                            })
+                        },
+                        /* RT-TODO: cons pattern */ [segment, rest @ ..] => { normalize((cons(segment, acc)), rest) }
+                    })
+                }
+                /* RT-TODO: local rec captures */;
+                let mut segments = normalize(Vec::new(), parts);
+                string_cat("/", string_cat(string_concat("/", segments), if (trailing && (segments != Vec::new())) { "/" }
+                else { "" }))
+            };
+            let mut parse_absolute = |mut url: String| {
+                match split_once(url, "://") {
+                    None => { None },
+                    Some((scheme, rest)) => {
+                        let mut (authority, tail) = {
+                            let mut stop = list_fold_left(((|mut acc: String /* RT-TODO: param type */, mut sep: String| {
+                                match string_index_opt(rest, sep) { Some(i) => { min_generic(acc, i) }, None => { acc } }
+                            })), (string_length(rest)), vec!['/', '?', '\\']);
+                            (string_sub(rest, 0, stop), string_sub(rest, stop, ((string_length(rest) - stop))))
+                        };
+                        let mut (path, query) = match string_index_opt(tail, '?') {
+                            Some(i) => {
+                                (string_sub(tail, 0, i), Some((string_sub(tail, ((i + 1)), (((string_length(tail) - i) - 1))))))
+                            },
+                            None => { (tail, None) }
+                        };
+                        Some((string_lowercase_ascii(scheme), authority, path, query))
+                    }
+                }
+            };
+            let mut normalize_authority = |mut scheme: String, mut authority: String| {
+                let mut (userinfo, hostport) = match string_rindex_opt(authority, '@') {
+                    Some(i) => {
+                                                (Some((string_sub(authority, 0, ((i + 1))))), string_sub(authority,
+                            ((i + 1)), (((string_length(authority) - i) - 1))))
+                    },
+                    None => { (None, authority) }
+                };
+                let mut hostport = if starts_with(hostport, "[") {
+                    match string_index_opt(hostport, ']') {
+                        Some(i) => {
+                                                        string_cat(string_lowercase_ascii((string_sub(hostport, 0, ((i + 1))))),
+                                string_sub(hostport, ((i + 1)), (((string_length(hostport) - i) - 1))))
+                        },
+                        None => { string_lowercase_ascii(hostport) }
+                    }
+                }
+                else {
+                    match string_rindex_opt(hostport, ':') {
+                        Some(i) => {
+                                                        string_cat(string_lowercase_ascii((string_sub(hostport, 0, i))),
+                                string_sub(hostport, i, ((string_length(hostport) - i))))
+                        },
+                        None => { string_lowercase_ascii(hostport) }
+                    }
+                };
+                let mut hostport = {
+                    let mut default_port = match scheme { "http" => { Some(":80") }, "https" => { Some(":443") }, _ => { None } };
+                    match default_port {
+                        Some(suffix) if ends_with(hostport, suffix) => {
+                            string_sub(hostport, 0, ((string_length(hostport) - string_length(suffix))))
+                        },
+                        _ => { hostport }
+                    }
+                };
+                string_cat(option_value(userinfo, ""), hostport)
+            };
+            let mut render = |mut scheme: String, mut authority: String, mut path: String, mut query: String| {
+                let mut path = {
+                    let mut path = string_map(((|mut c: String /* RT-TODO: param type */| {
+                        if (c == '\\') { '/' }
+                        else { c }
+                    })), path);
+                    if (path == "") { "/" }
+                    else { remove_dot_segments(path) }
+                };
+                                string_cat(scheme, string_cat("://", string_cat(normalize_authority(scheme, authority),
+                    string_cat(encode(path), match query {
+                    Some(query) => { string_cat("?", encode(query)) },
+                    None => { "" }
+                }))))
+            };
+            let mut location = strip_fragment((clean(location)));
+            let mut base = parse_absolute((strip_fragment((clean(current)))));
+            let mut scheme_of_location = {
+                let mut length = string_length(location);
+                fn scan(mut index: i64) {
+                    if (index >= length) { None }
+                    else {
+                        let mut c = string_get(location, index);
+                        if ((c == ':') && (index > 0)) { Some((string_lowercase_ascii((string_sub(location, 0, index))))) }
+                        else {
+                            if (((((c >= 'a') && (c <= 'z'))) || (((c >= 'A') && (c <= 'Z')))) || (((index > 0) && (((((c >= '0') && (c <= '9'))) || list_mem(c, vec!['+', '-', '.'])))))) {
+                                scan(((index + 1)))
+                            }
+                            else { None }
+                        }
+                    }
+                }
+                /* RT-TODO: local rec captures */;
+                scan(0)
+            };
+            match (scheme_of_location, base) {
+                (Some(scheme), _) if ((scheme == "http") || (scheme == "https")) => {
+                    ( {
+                                                let mut rest = string_sub(location, ((string_length(scheme) + 1)),
+                            (((string_length(location) - string_length(scheme)) - 1)));
+                        let mut rest = {
+                            fn strip_slashes(mut text: String) {
+                                if (starts_with(text, "/") || starts_with(text, "\\")) {
+                                    strip_slashes((string_sub(text, 1, ((string_length(text) - 1)))))
+                                }
+                                else { text }
+                            }
+                            /* RT-TODO: local rec captures */;
+                            strip_slashes(rest)
+                        };
+                        match parse_absolute((string_cat(scheme, string_cat("://", rest)))) {
+                            Some((scheme, authority, path, query)) => { render(scheme, authority, path, query) },
+                            None => { location }
+                        }
+                    })
+                },
+                (Some(_), _) => { location },
+                (None, Some((scheme, authority, base_path, base_query))) => {
+                    let mut location = string_map(((|mut c: String /* RT-TODO: param type */| {
+                        if (c == '\\') { '/' }
+                        else { c }
+                    })), location);
+                    if starts_with(location, "//") {
+                        match parse_absolute((string_cat(scheme, string_cat(":", location)))) {
+                            Some((scheme, authority, path, query)) => { render(scheme, authority, path, query) },
+                            None => { location }
+                        }
+                    }
+                    else {
+                        if (location == "") { render(scheme, authority, base_path, base_query) }
+                        else {
+                            if starts_with(location, "?") {
+                                render(scheme, authority, base_path, (Some((string_sub(location, 1, ((string_length(location) - 1)))))))
+                            }
+                            else {
+                                if starts_with(location, "/") {
+                                    let mut (path, query) = match string_index_opt(location, '?') {
+                                        Some(i) => {
+                                                                                        (string_sub(location,
+                                                0, i), Some((string_sub(location, ((i + 1)), (((string_length(location) - i) - 1))))))
+                                        },
+                                        None => { (location, None) }
+                                    };
+                                    render(scheme, authority, path, query)
+                                }
+                                else {
+                                    let mut (path, query) = match string_index_opt(location, '?') {
+                                        Some(i) => {
+                                                                                        (string_sub(location,
+                                                0, i), Some((string_sub(location, ((i + 1)), (((string_length(location) - i) - 1))))))
+                                        },
+                                        None => { (location, None) }
+                                    };
+                                    let mut directory = match string_rindex_opt(base_path, '/') {
+                                        Some(i) => { string_sub(base_path, 0, ((i + 1))) },
+                                        None => { "/" }
+                                    };
+                                    render(scheme, authority, (string_cat(directory, path)), query)
+                                }
+                            }
+                        }
+                    }
+                },
+                (None, None) => { location }
+            }
+        }
+    }
+}
+
+// scheme://authority/path?query, fragment already stripped
+// A scheme is ALPHA *( ALPHA / DIGIT / + / - / . ) followed by
+// ':'; a colon later in a relative path does not count.
+// Absolute special-scheme URL; slashes after the colon are
+// lenient in WHATWG parsing (https:example.com, https:/x).
+// Non-special scheme: returned as written; validate_url
+// rejects it with the original wording.
+// WHATWG URL normalization of the URL actually fetched (the
+// original's fetch parses it): tab/newline removal, leading and
+// trailing C0/space trim, lenient special-scheme slashes and
+// backslashes, host lowercasing, default-port removal,
+// dot-segment removal, and percent-encoding of spaces and
+// non-ASCII bytes in path/query. Permission resources keep the
+// URL as written; only the request uses this form.
+pub fn normalize_url(mut raw: String) {
+    let mut raw = strip_fragment(raw);
+    let mut cleaned = {
+        let mut buffer = buffer_create((string_length(raw)));
+        string_iter(((|mut c: String /* RT-TODO: param type */| {
+            if (((c != '\t') && (c != '\n')) && (c != '\r')) { buffer_add_char(buffer, c); }
+        })), raw);
+        {
+            let mut text = buffer_contents(buffer);
+            let mut start = 0;
+            {
+                while (((start).clone() /* deref */ < string_length(text)) && (char_code(string_get(text, (start).clone() /* deref */)) <= 0x20)) {
+                    incr_ref(start);
+                }
+            };
+            {
+                let mut stop = (string_length(text));
+                {
+                    while (((stop).clone() /* deref */ > (start).clone() /* deref */) && (char_code(string_get(text, ((stop).clone() /* deref */ - 1))) <= 0x20)) {
+                        decr_ref(stop);
+                    }
+                };
+                string_sub(text, (start).clone() /* deref */, (((stop).clone() /* deref */ - (start).clone() /* deref */)))
+            }
+        }
+    };
+    let mut lower = string_lowercase_ascii(cleaned);
+    let mut fix = |mut scheme: String| {
+        let mut prefix = string_cat(scheme, ":");
+        if string_starts_with(prefix, lower) {
+            let mut rest = string_sub(cleaned, (string_length(prefix)), ((string_length(cleaned) - string_length(prefix))));
+            let mut rest = string_map(((|mut c: String /* RT-TODO: param type */| { if (c == '\\') { '/' } else { c } })), rest);
+            fn strip_slashes(mut text: String) {
+                if string_starts_with("/", text) { strip_slashes((string_sub(text, 1, ((string_length(text) - 1))))) }
+                else { text }
+            }
+            /* RT-TODO: local rec captures */;
+            Some((string_cat(scheme, string_cat("://", strip_slashes(rest)))))
+        }
+        else { None }
+    };
+    let mut url = match fix("https") { Some(url) => { url }, None => { option_value((fix("http")), cleaned) } };
+    match scheme_of(url) { Some("http" | "https") => { resolve_redirect(url, "") }, _ => { url } }
+}
+
+// Rendering the URL against itself applies the redirect
+// resolver's WHATWG normalization to the base.
+// ---------- HTML conversion ----------
+pub const omitted_tags: &[&str] = &["script", "style", "noscript", "iframe", "object", "embed"];
+/* RT-TODO: was string list */
+
+pub fn extract_text_from_html(mut html: String) {
+    let mut buf = buffer_create((string_length(html)));
+    let mut skip = 0;
+    list_iter(((|__arg: String /* RT-TODO: param type */| match __arg {
+        Open_tag((tag, _, self_closing)) => {
+            if (((skip).clone() /* deref */ > 0) || list_mem(tag, omitted_tags)) { if (!self_closing) { incr_ref(skip); }; }
+        },
+        Close_tag(_) => { if ((skip).clone() /* deref */ > 0) { decr_ref(skip); } },
+        Html_text(text) => { if ((skip).clone() /* deref */ == 0) { buffer_add_string(buf, text); } }
+    })), (html_events(html)));
+    trim((buffer_contents(buf)))
+}
+
+// HTML to Markdown conversion, ported 1:1 from the original
+// packages/core/src/tool/html-markdown.ts state machine.
+pub const markdown_omitted: &[&str] = &["script", "style", "noscript", "iframe", "object", "embed", "meta", "link", "template"];
+/* RT-TODO: was string list */
+
+pub const markdown_blocks: &[&str] = &["address", "article", "aside", "details", "dialog", "div", "dl",
+    "fieldset", "figcaption", "figure", "footer", "form", "header", "main", "nav", "p", "section", "summary"];
+/* RT-TODO: was string list */
+
+// RT-TODO: global value as accessor fn (call sites add ())
+pub fn content_bytes() { (max_response_bytes - ((64 * 1024))) }
+
+pub fn is_js_space_at(mut s: String /* RT-TODO: param type */, mut i: i64) {
+    let mut c = string_get(s, i);
+    if ((((((c == ' ') || (c == '\t')) || (c == '\n')) || (c == '\x0b')) || (c == '\x0c')) || (c == '\r')) { 1 }
+    else {
+        if starts_with((string_sub(s, i, (min_generic(2, ((string_length(s) - i)))))), "\xc2\xa0") { 2 }
+        else {
+            if list_exists(((|mut seq: String /* RT-TODO: param type */| {
+                starts_with((string_sub(s, i, (min_generic(3, ((string_length(s) - i)))))), seq)
+                        })), vec!["\xe1\x9a\x80", "\xe2\x80\x80", "\xe2\x80\x81", "\xe2\x80\x82", "\xe2\x80\x83",
+                "\xe2\x80\x84", "\xe2\x80\x85", "\xe2\x80\x86", "\xe2\x80\x87", "\xe2\x80\x88", "\xe2\x80\x89",
+                "\xe2\x80\x8a", "\xe2\x80\xa8", "\xe2\x80\xa9", "\xe2\x80\xaf", "\xe2\x81\x9f", "\xe3\x80\x80",
+                "\xef\xbb\xbf"]) {
+                3
+            }
+            else { 0 }
+        }
+    }
+}
+
+// ASCII whitespace plus the common Unicode space separators, as
+// matched by JavaScript String.prototype.trim.
+pub fn trim_js(mut s: String /* RT-TODO: param type */) {
+    let mut len = string_length(s);
+    fn left(mut i: i64) {
+        if (i >= len) { i }
+        else { let mut width = is_js_space_at(s, i); if (width == 0) { i } else { left(((i + width))) } }
+    }
+    /* RT-TODO: local rec captures */;
+    let mut start = left(0);
+    fn right(mut i: i64) {
+        if (i <= start) { i }
+        else {
+            fn back(mut j: i64) {
+                if (j <= start) { start }
+                else {
+                    let mut c = char_code(string_get(s, (j - 1)));
+                    if ((c < 0x80) || (c >= 0xc0)) { (j - 1) }
+                    else { back(((j - 1))) }
+                }
+            }
+            /* RT-TODO: local rec captures */;
+            let mut j = back(i);
+            if (is_js_space_at(s, j) > 0) { right(j) }
+            else { i }
+        }
+    }
+    /* RT-TODO: local rec captures */;
+    let mut stop = right(len);
+    if (stop <= start) { "" }
+    else { string_sub(s, start, ((stop - start))) }
+}
+
+// find the start of the last code point
+pub fn replace_ws_runs(mut s: String /* RT-TODO: param type */, mut replacement: String /* RT-TODO: param type */) {
+    let mut buf = buffer_create((string_length(s)));
+    fn go(mut i: i64, mut in_run: String /* RT-TODO: param type */) {
+        if (i < string_length(s)) {
+            let mut c = string_get(s, i);
+            if ((((c == '\t') || (c == '\r')) || (c == '\n')) || (c == ' ')) {
+                if (!in_run) { buffer_add_string(buf, replacement); };
+                go(((i + 1)), true)
+            }
+            else { buffer_add_char(buf, c); go(((i + 1)), false) };
+        }
+    }
+    /* RT-TODO: local rec captures */;
+    go(0, false);
+    buffer_contents(buf)
+}
+
+// [\t\r\n ]+ -> replacement
+pub fn escape_with(mut s: String /* RT-TODO: param type */, mut chars: String /* RT-TODO: param type */) {
+    let mut buf = buffer_create(((string_length(s) + 8)));
+    let mut len = string_length(s);
+    let mut table = array_make(256, false);
+    list_iter(((|mut c: String /* RT-TODO: param type */| { table[(char_code(c)) as usize].clone() = true })), chars);
+    {
+        fn go(mut i: i64) {
+            if (i < len) {
+                if table[(char_code(string_get(s, i))) as usize].clone() {
+                    buffer_add_char(buf, '\\');
+                    buffer_add_char(buf, string_get(s, i));
+                    go(((i + 1)))
+                }
+                else {
+                    fn run_end(mut j: i64) {
+                        if ((j < len) && (!table[(char_code(string_get(s, j))) as usize].clone())) { run_end(((j + 1))) }
+                        else { j }
+                    }
+                    /* RT-TODO: local rec captures */;
+                    let mut j = run_end(i);
+                    buffer_add_substring(buf, s, i, ((j - i)));
+                    go(j)
+                };
+            }
+        }
+        /* RT-TODO: local rec captures */;
+        go(0);
+        buffer_contents(buf)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct MdLink { pub href: String, pub title: Option<String>, }
+
+#[derive(Clone, Debug)]
+pub struct MdMarker {
+    pub index: i64,
+    pub block: i64,
+    pub leading_space: bool,
+    pub previous: Option<MdMarker>,
+}
+
+#[derive(Clone, Debug)]
+pub struct MdCode { pub inline: bool, pub text: String, pub language: Option<String>, }
+
+#[derive(Clone, Debug)]
+pub struct MdList { pub ordered: bool, pub next: i64, pub previous: Option<MdList>, }
+
+#[derive(Clone, Debug)]
+pub struct MdItem { pub indent: String, pub previous: Option<MdItem>, }
+
+#[derive(Clone, Debug)]
+pub struct MdTable {
+    pub start: i64,
+    pub rows: std::sync::Mutex<Vec<Vec<String>>>,
+    pub row: Option<std::sync::Mutex<Vec<String>>>,
+    pub caption: Option<String>,
+    pub fallback: bool,
+    pub previous: Option<MdTable>,
+}
+
+#[derive(Clone, Debug)]
+pub struct MdDetails { pub open_: bool, pub summary: bool, pub previous: Option<MdDetails>, }
+
+#[derive(Clone, Debug)]
+pub struct MdFrame {
+    pub suppressed: bool,
+    pub link: Option<MdLink>,
+    pub suspended_link: Option<MdLink>,
+    pub marker: Option<MdMarker>,
+    pub code: Option<MdCode>,
+    pub link_code: Option<MdCode>,
+    pub resumed_code: Option<MdCode>,
+    pub list: Option<MdList>,
+    pub item: Option<MdItem>,
+    pub table: Option<MdTable>,
+    pub cell_start: Option<i64>,
+    pub caption_start: Option<i64>,
+    pub details: Option<MdDetails>,
+}
+
+pub fn new_frame(mut suppressed: String /* RT-TODO: param type */) {
+    MdFrame {
+                suppressed: suppressed, link: None, suspended_link: None, marker: None, code: None, link_code: None,
+            resumed_code: None, list: None, item: None, table: None, cell_start: None, caption_start: None,
+            details: None
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct MdChunk { pub text: String, pub raw: bool, }
+
+pub fn parse_int_js(mut value: String /* RT-TODO: param type */) {
+    let mut len = string_length(value);
+    fn skip(mut i: i64) {
+        if ((i < len) && (((((string_get(value, i) == ' ') || (string_get(value, i) == '\t')) || (string_get(value, i) == '\n')) || (string_get(value, i) == '\r')))) {
+            skip(((i + 1)))
+        }
+        else { i }
+    }
+    /* RT-TODO: local rec captures */;
+    let mut i = skip(0);
+    let mut (sign, i) = if ((i < len) && (string_get(value, i) == '-')) { ((-1), (i + 1)) }
+    else { if ((i < len) && (string_get(value, i) == '+')) { (1, (i + 1)) } else { (1, i) } };
+    fn digits(mut j: i64, mut acc: String /* RT-TODO: param type */) {
+        if (((j < len) && (string_get(value, j) >= '0')) && (string_get(value, j) <= '9')) {
+            digits(((j + 1)), (((((acc * 10)) + char_code(string_get(value, j))) - char_code('0'))))
+        }
+        else { (j, acc) }
+    }
+    /* RT-TODO: local rec captures */;
+    let mut (j, acc) = digits(i, 0);
+    if (j == i) { None }
+    else { Some(((sign * acc))) }
+}

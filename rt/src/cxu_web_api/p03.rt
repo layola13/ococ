@@ -1,0 +1,950 @@
+      let requested_id =
+        match str_field "providerId" json with
+        | Some id -> String.trim id
+        | None -> String.trim (str_field_default "id" "" json)
+      in
+      if
+        requested_id <> ""
+        && Cxu_web.find_provider requested_id <> None
+      then
+        Some
+          ( 409,
+            obj
+              [ ( "error",
+                  s ("Relay already exists: " ^ requested_id) ) ] )
+      else
+        match Cxu_web.build_relay_provider ~body:json ~existing:None with
+        | Error message -> Some (400, obj [ ("error", s message) ])
+        | Ok provider -> (
+            match
+              Cxu_web.save_provider ~provider
+                ~api_key:(str_field "apiKey" json) ~merge_into:None
+            with
+            | Error message -> Some (400, obj [ ("error", s message) ])
+            | Ok saved -> (
+                match Cxu_web.sync_relays () with
+                | Error message ->
+                    Some (400, obj [ ("error", s message) ])
+                | Ok () ->
+                    Some
+                      (201, data (Cxu_web.relay_settings_view saved)))))
+  | ("GET" | "PUT"), path
+    when starts_with "/api/codex/relay-settings/" path -> (
+      let provider_id =
+        String.sub path
+          (String.length "/api/codex/relay-settings/")
+          (String.length path
+          - String.length "/api/codex/relay-settings/")
+      in
+      match Cxu_web.find_provider provider_id with
+      | None -> Some (404, obj [ ("error", s "Relay not found") ])
+      | Some existing ->
+          if method_ = "GET" then
+            Some (200, data (Cxu_web.relay_settings_view existing))
+          else
+            let json = ws_body body in
+            let body_id = str_field_default "providerId" "" json in
+            if body_id <> "" && body_id <> provider_id then
+              Some
+                ( 400,
+                  obj
+                    [ ("error", s "providerId cannot be changed") ] )
+            else
+              match
+                Cxu_web.build_relay_provider ~body:json
+                  ~existing:(Some existing)
+              with
+              | Error message ->
+                  Some (400, obj [ ("error", s message) ])
+              | Ok provider -> (
+                  match
+                    Cxu_web.save_provider ~provider
+                      ~api_key:(str_field "apiKey" json) ~merge_into:None
+                  with
+                  | Error message ->
+                      Some (400, obj [ ("error", s message) ])
+                  | Ok saved -> (
+                      match Cxu_web.sync_relays () with
+                      | Error message ->
+                          Some (400, obj [ ("error", s message) ])
+                      | Ok () ->
+                          Some
+                            ( 200,
+                              data (Cxu_web.relay_settings_view saved) ))))
+  | "POST", "/api/codex/relay-settings/omniroute-free/import" ->
+      /* CodexUltraFree upstream sync is not implemented in the
+         ococ backend yet; say so explicitly instead of a bare
+         404 (never fake a successful import). */
+      Some
+        ( 501,
+          obj
+            [ ( "error",
+                s
+                  "CodexUltraFree sync is not implemented in the \
+                   ococ backend yet" ) ] )
+  | "GET", "/api/provider/details" -> (
+      match List.assoc_opt "providerId" query with
+      | None | Some "" ->
+          Some (400, obj [ ("error", s "providerId is required") ])
+      | Some provider_id -> (
+          match Cxu_web.find_provider provider_id with
+          | None -> Some (404, obj [ ("error", s "Relay not found") ])
+          | Some provider ->
+              Some
+                (200, data (Cxu_web.project_provider_public provider))))
+  | "GET", "/api/profile/export" ->
+      Some
+        ( 200,
+          Cxu_web.export_bundle
+            ~schema:"codex-react-ui.profile.v1"
+            ~includes_secrets:false ~profile:true )
+  | "GET", "/api/relay-config/export" ->
+      Some
+        ( 200,
+          Cxu_web.export_bundle
+            ~schema:"codex-react-ui.relay-config.v1"
+            ~includes_secrets:true ~profile:false )
+  | "GET", "/api/relay-backup/export" ->
+      Some
+        ( 200,
+          Cxu_web.export_bundle
+            ~schema:"codex-react-ui.relay-backup.v1"
+            ~includes_secrets:true ~profile:false )
+  | "POST",
+      ("/api/profile/import" | "/api/relay-config/import"
+      | "/api/relay-backup/import") -> (
+      let schema, require_secrets =
+        if path = "/api/profile/import" then
+          ("codex-react-ui.profile.v1", false)
+        else if path = "/api/relay-config/import" then
+          ("codex-react-ui.relay-config.v1", true)
+        else ("codex-react-ui.relay-backup.v1", true)
+      in
+      match
+        Cxu_web.import_bundle ~schema ~require_secrets body
+      with
+      | Error message -> Some (400, obj [ ("error", s message) ])
+      | Ok result -> (
+          match Cxu_web.sync_relays () with
+          | Error message -> Some (400, obj [ ("error", s message) ])
+          | Ok () -> Some (200, result)))
+  | "GET", path
+    when starts_with "/api/gateway/" path
+         || starts_with "/api/usage/" path
+         || path = "/api/thread-usage" -> (
+      let query_int name default =
+        match List.assoc_opt name query with
+        | Some text -> (
+            match int_of_string_opt text with
+            | Some value -> max 1 (min 366 value)
+            | None -> default)
+        | None -> default
+      in
+      let query_str name = List.assoc_opt name query in
+      /* session-history usage records: same messages the
+         TUI sidebar aggregates, price book applied per
+         step (manual > OpenRouter > catalog cost) */
+      let session_records session_id =
+        match
+          call dispatch ~method_:"GET"
+            ~path:("/api/session/" ^ session_id ^ "/message") ()
+        with
+        | Error _ -> []
+        | Ok json ->
+            let messages =
+              match json with
+              | Json.Array items -> items
+              | _ -> (
+                  match Json.find "data" json with
+                  | Some (Json.Array items) -> items
+                  | _ -> [])
+            in
+            let prices = Token_price.load_cached () in
+            List.filter_map
+              (fun message ->
+                if str_field "type" message <> Some "assistant" then
+                  None
+                else
+                  match Json.find "tokens" message with
+                  | None -> None
+                  | Some tokens ->
+                      let num name json =
+                        Option.value
+                          (Option.bind (Json.find name json)
+                             Json.as_float)
+                          ~default:0.
+                      in
+                      let cache =
+                        Option.value (Json.find "cache" tokens)
+                          ~default:(obj [])
+                      in
+                      let input = num "input" tokens in
+                      let output = num "output" tokens in
+                      let reasoning = num "reasoning" tokens in
+                      let cache_read = num "read" cache in
+                      let cache_write = num "write" cache in
+                      let model =
+                        Option.value (Json.find "model" message)
+                          ~default:(obj [])
+                      in
+                      let provider_id =
+                        str_field_default "providerID" "" model
+                      in
+                      let model_id = str_field_default "id" "" model in
+                      let key = provider_id ^ "/" ^ model_id in
+                      let catalog_cost = num "cost" message in
+                      let currency, amount =
+                        match Token_price.find_for_model prices key with
+                        | Some price ->
+                            ( price.Token_price.currency,
+                              Token_price.step_cost price ~input ~output
+                                ~reasoning ~cache_read ~cache_write )
+                        | None -> (Token_price.USD, catalog_cost)
+                      in
+                      let created =
+                        match Json.find "time" message with
+                        | Some time -> num "created" time
+                        | None -> 0.
+                      in
+                      Some
+                        ( created,
+                          obj
+                            [ ("ownerId", s "admin");
+                              ("threadId", s session_id);
+                              ( "turnId",
+                                s (str_field_default "id" "" message) );
+                              ( "requestId",
+                                s (str_field_default "id" "" message) );
+                              ("source", s "session");
+                              ("providerId", s provider_id);
+                              ("model", s model_id);
+                              ( "usage",
+                                obj
+                                  [ ( "inputTokens",
+                                      Json.Number
+                                        (Printf.sprintf "%g"
+                                           (input +. cache_read
+                                           +. cache_write)) );
+                                    ( "cachedInputTokens",
+                                      Json.Number
+                                        (Printf.sprintf "%g" cache_read) );
+                                    ( "cacheWriteInputTokens",
+                                      Json.Number
+                                        (Printf.sprintf "%g" cache_write) );
+                                    ( "outputTokens",
+                                      Json.Number
+                                        (Printf.sprintf "%g"
+                                           (output +. reasoning)) );
+                                    ( "reasoningOutputTokens",
+                                      Json.Number
+                                        (Printf.sprintf "%g" reasoning) );
+                                    ( "totalTokens",
+                                      Json.Number
+                                        (Printf.sprintf "%g"
+                                           (input +. cache_read
+                                           +. cache_write +. output
+                                           +. reasoning)) ) ] );
+                              ( "costUsd",
+                                Json.Number
+                                  (Printf.sprintf "%g"
+                                     (if currency = Token_price.USD
+                                      then amount
+                                      else 0.)) );
+                              ( "cost",
+                                Json.Number (Printf.sprintf "%g" amount) );
+                              ( "currency",
+                                s (Token_price.currency_code currency) );
+                              ( "createdAt",
+                                Json.Number
+                                  (Printf.sprintf "%g" created) );
+                              ( "updatedAt",
+                                Json.Number
+                                  (Printf.sprintf "%g" created) ) ] ))
+              messages
+      in
+      let all_records () =
+        match call dispatch ~method_:"GET" ~path:"/api/session" () with
+        | Error _ -> []
+        | Ok json ->
+            let sessions =
+              match json with
+              | Json.Array items -> items
+              | _ -> (
+                  match Json.find "data" json with
+                  | Some (Json.Array items) -> items
+                  | _ -> [])
+            in
+            sessions
+            |> List.concat_map (fun session ->
+                   match str_field "id" session with
+                   | Some id -> session_records id
+                   | None -> [])
+            |> List.sort (fun (a, _) (b, _) -> compare a b)
+      in
+      match path with
+      | "/api/gateway/overview" ->
+          Some
+            (200, data (Cxu_web.gateway_overview ~days:(query_int "days" 30)))
+      | "/api/gateway/by" ->
+          Some
+            ( 200,
+              data
+                (Json.Array
+                   (Cxu_web.gateway_by
+                      ~dimension:
+                        (Option.value (query_str "dimension")
+                           ~default:"provider")
+                      ~days:(query_int "days" 30)
+                      ~limit:(query_int "limit" 10))) )
+      | "/api/gateway/by-status" ->
+          Some
+            ( 200,
+              data
+                (Json.Array
+                   (Cxu_web.gateway_by_status
+                      ~days:(query_int "days" 30)
+                      ~limit:(query_int "limit" 20))) )
+      | "/api/gateway/health" ->
+          Some
+            ( 200,
+              data
+                (Json.Array
+                   (Cxu_web.gateway_health ~days:(query_int "days" 7)
+                      ~limit:(query_int "limit" 50))) )
+      | "/api/gateway/performance" ->
+          Some
+            ( 200,
+              data
+                (Json.Array
+                   (Cxu_web.gateway_performance
+                      ~dimension:
+                        (Option.value (query_str "dimension")
+                           ~default:"model")
+                      ~days:(query_int "days" 30)
+                      ~limit:(query_int "limit" 5))) )
+      | "/api/gateway/requests" ->
+          Some
+            ( 200,
+              data
+                (Cxu_web.gateway_requests
+                   ~limit:(query_int "limit" 50)
+                   ~offset:
+                     (match query_str "cursor" with
+                      | Some text ->
+                          Option.value (int_of_string_opt text)
+                            ~default:0
+                      | None -> 0)
+                   ~provider_id:(query_str "providerId")
+                   ~group_id:(query_str "groupId")
+                   ~model:(query_str "model")
+                   ~ok:
+                     (match query_str "ok" with
+                      | Some "true" -> Some true
+                      | Some "false" -> Some false
+                      | _ -> None)
+                   ~status:(query_str "status")) )
+      | "/api/gateway/tokens/summary" ->
+          Some (200, data (Cxu_web.gateway_tokens_summary ()))
+      | "/api/gateway/tokens/daily" ->
+          Some
+            ( 200,
+              data
+                (Json.Array
+                   (Cxu_web.gateway_tokens_daily
+                      ~days:(query_int "days" 30))) )
+      | "/api/gateway/tokens/by" ->
+          Some
+            ( 200,
+              data
+                (Json.Array
+                   (Cxu_web.gateway_tokens_by
+                      ~dimension:
+                        (Option.value (query_str "dimension")
+                           ~default:"provider")
+                      ~days:(query_int "days" 30)
+                      ~limit:(query_int "limit" 10))) )
+      | "/api/gateway/analytics" ->
+          let parse_day text end_of_day =
+            match text with
+            | Some text when String.length text = 10 -> (
+                match
+                  ( int_of_string_opt (String.sub text 0 4),
+                    int_of_string_opt (String.sub text 5 2),
+                    int_of_string_opt (String.sub text 8 2) )
+                with
+                | Some year, Some month, Some day ->
+                    let tm =
+                      { Unix.tm_sec = (if end_of_day then 59 else 0);
+                        tm_min = (if end_of_day then 59 else 0);
+                        tm_hour = (if end_of_day then 23 else 0);
+                        tm_mday = day; tm_mon = month - 1;
+                        tm_year = year - 1900; tm_wday = 0; tm_yday = 0;
+                        tm_isdst = false }
+                    in
+                    fst (Unix.mktime tm) *. 1000.
+                    +. if end_of_day then 999. else 0.
+                | _ -> Unix.gettimeofday () *. 1000.)
+            | _ -> Unix.gettimeofday () *. 1000.
+          in
+          let now_ms = Unix.gettimeofday () *. 1000. in
+          let end_ms =
+            match query_str "endDate" with
+            | Some _ as text -> parse_day text true
+            | None -> now_ms
+          in
+          let start_ms =
+            match query_str "startDate" with
+            | Some _ as text -> parse_day text false
+            | None -> now_ms -. (29. *. 86_400_000.)
+          in
+          Some
+            ( 200,
+              data
+                (Cxu_web.gateway_analytics
+                   ~mode:
+                     (Option.value (query_str "mode")
+                        ~default:"overview")
+                   ~dimension:
+                     (Option.value (query_str "dimension")
+                        ~default:"provider")
+                   ~start_ms ~end_ms
+                   ~provider_id:(query_str "providerId")
+                   ~group_id:(query_str "groupId")
+                   ~model:(query_str "model")
+                   ~limit:(query_int "limit" 10)) )
+      | "/api/thread-usage" -> (
+          match query_str "threadId" with
+          | None | Some "" ->
+              Some (400, obj [ ("error", s "threadId is required") ])
+          | Some thread_id ->
+              Some
+                ( 200,
+                  data
+                    (Json.Array
+                       (List.map snd (session_records thread_id))) ))
+      | "/api/usage/summary" ->
+          let days = query_int "days" 7 in
+          let records = all_records () in
+          let cutoff =
+            Unix.gettimeofday () *. 1000.
+            -. (float_of_int days *. 86_400_000.)
+          in
+          let window =
+            List.filter (fun (at, _) -> at >= cutoff) records
+          in
+          let debit_of record =
+            Option.value
+              (Option.bind (Json.find "costUsd" record) Json.as_float)
+              ~default:0.
+          in
+          let total_debit =
+            List.fold_left
+              (fun acc (_, record) -> acc +. debit_of record)
+              0. window
+          in
+          let today_start = Cxu_web.day_start_ms 0 in
+          let today_debit =
+            List.fold_left
+              (fun acc (at, record) ->
+                if at >= today_start then acc +. debit_of record
+                else acc)
+              0. window
+          in
+          let daily =
+            List.init days (fun index ->
+                let offset = days - 1 - index in
+                let start = Cxu_web.day_start_ms offset in
+                let stop = Cxu_web.day_start_ms (offset - 1) in
+                let debit =
+                  List.fold_left
+                    (fun acc (at, record) ->
+                      if at >= start && at < stop then
+                        acc +. debit_of record
+                      else acc)
+                    0. records
+                in
+                obj
+                  [ ("date", s (Cxu_web.date_of_ms start));
+                    ("debit", Json.Number (Printf.sprintf "%g" debit));
+                    ("credit", Json.Number "0") ])
+          in
+          let by_operation =
+            let table = Hashtbl.create 8 in
+            List.iter
+              (fun (_, record) ->
+                let operation =
+                  str_field_default "model" "unknown" record
+                in
+                let count, total =
+                  Option.value (Hashtbl.find_opt table operation)
+                    ~default:(0, 0.)
+                in
+                Hashtbl.replace table operation
+                  (count + 1, total +. debit_of record))
+              window;
+            Hashtbl.fold
+              (fun operation (count, total) acc ->
+                obj
+                  [ ("operation", s operation);
+                    ("count", Json.Number (string_of_int count));
+                    ("total", Json.Number (Printf.sprintf "%g" total)) ]
+                :: acc)
+              table []
+          in
+          Some
+            ( 200,
+              data
+                (obj
+                   [ ("balance", Json.Null);
+                     ( "totalDebit",
+                       Json.Number (Printf.sprintf "%g" total_debit) );
+                     ("totalCredit", Json.Number "0");
+                     ( "turnCount",
+                       Json.Number (string_of_int (List.length window)) );
+                     ( "todayDebit",
+                       Json.Number (Printf.sprintf "%g" today_debit) );
+                     ("daily", Json.Array daily);
+                     ("byOperation", Json.Array by_operation);
+                     ("topUsers", Json.Array []) ]) )
+      | "/api/usage/ledger" ->
+          let limit = query_int "limit" 80 in
+          let records = List.rev (all_records ()) in
+          Some
+            ( 200,
+              data
+                (Json.Array
+                   (records
+                   |> List.filteri (fun index _ -> index < limit)
+                   |> List.map (fun (at, record) ->
+                          obj
+                            [ ( "id",
+                                s (str_field_default "requestId" "" record) );
+                              ("userId", s "admin");
+                              ("operation", s "model");
+                              ( "amount",
+                                Json.Number
+                                  (Printf.sprintf "%g"
+                                     (-.
+                                       Option.value
+                                         (Option.bind
+                                            (Json.find "costUsd" record)
+                                            Json.as_float)
+                                         ~default:0.)) );
+                              ( "model",
+                                s (str_field_default "model" "" record) );
+                              ( "createdAt",
+                                Json.Number (Printf.sprintf "%g" at) ) ]))) )
+      | _ -> Some (404, obj [ ("error", s "unknown stats route") ]))
+  | "POST", "/api/gateway/reset" ->
+      let json = ws_body body in
+      if str_field "confirm" json <> Some "RESET" then
+        Some (400, obj [ ("error", s "confirm RESET is required") ])
+      else Some (200, data (Cxu_web.gateway_reset ()))
+  | "GET", _ ->
+      /* panel stubs: empty shapes, never 500 (docs list) */
+      Some (200, data (Json.Array []))
+  | _ -> None
+
+/* --- ococ event -> cxu notification translation --- */
+
+let turn_id_for state session_id =
+  match Hashtbl.find_opt state.turns session_id with
+  | Some turn_id -> turn_id
+  | None ->
+      let turn_id =
+        Printf.sprintf "turn-%s-%.0f" session_id (now_s () *. 1000.)
+      in
+      Hashtbl.replace state.turns session_id turn_id;
+      turn_id
+
+let notification method_ params =
+  obj
+    [ ("type", s "codex.notification");
+      ("message", obj [ ("method", s method_); ("params", params) ]) ]
+
+let accumulate state item_id delta =
+  let buffer =
+    match Hashtbl.find_opt state.item_text item_id with
+    | Some buffer -> buffer
+    | None ->
+        let buffer = Buffer.create 256 in
+        Hashtbl.replace state.item_text item_id buffer;
+        buffer
+  in
+  Buffer.add_string buffer delta;
+  Buffer.contents buffer
+
+let take_accumulated state item_id fallback =
+  match Hashtbl.find_opt state.item_text item_id with
+  | Some buffer ->
+      Hashtbl.remove state.item_text item_id;
+      let text = Buffer.contents buffer in
+      /* the ended event carries the full text; deltas are
+         only a fallback when it does not */
+      if fallback <> "" then fallback else text
+  | None -> fallback
+
+/* Returns envelope objects to send. Unknown event types
+   are dropped (the front-end reducer ignores them too). */
+let translate_event state event =
+  let type_ = str_field_default "type" "" event in
+  let data =
+    Option.value (Json.find "data" event) ~default:(obj [])
+  in
+  let session_id = str_field_default "sessionID" "" data in
+  if session_id = "" then []
+  else
+    let turn_id () = turn_id_for state session_id in
+    let base_params extra =
+      obj
+        ([ ("threadId", s session_id) ] @ extra)
+    in
+    match type_ with
+    | "session.execution.started" ->
+        [ notification "turn/started"
+            (base_params
+               [ ( "turn",
+                   obj
+                     [ ("id", s (turn_id ()));
+                       ("threadId", s session_id);
+                       ("status", s "inProgress");
+                       ("startedAt", num (now_s ())) ] ) ]) ]
+    | "session.execution.succeeded" ->
+        let id = turn_id () in
+        Hashtbl.remove state.turns session_id;
+        [ notification "turn/completed"
+            (base_params
+               [ ( "turn",
+                   obj
+                     [ ("id", s id);
+                       ("threadId", s session_id);
+                       ("status", s "completed");
+                       ("completedAt", num (now_s ())) ] ) ]) ]
+    | "session.execution.failed" ->
+        let id = turn_id () in
+        Hashtbl.remove state.turns session_id;
+        let message =
+          match Json.find "error" data with
+          | Some error ->
+              str_field_default "message" "turn failed" error
+          | None -> "turn failed"
+        in
+        [ notification "error"
+            (base_params
+               [ ("turnId", s id);
+                 ( "error",
+                   obj [ ("message", s message) ] );
+                 ("willRetry", Json.Bool false) ]);
+          notification "turn/completed"
+            (base_params
+               [ ( "turn",
+                   obj
+                     [ ("id", s id);
+                       ("threadId", s session_id);
+                       ("status", s "failed");
+                       ("completedAt", num (now_s ()));
+                       ( "error",
+                         obj [ ("message", s message) ] ) ] ) ]) ]
+    | "session.execution.interrupted" ->
+        let id = turn_id () in
+        Hashtbl.remove state.turns session_id;
+        [ notification "turn/interrupted"
+            (base_params
+               [ ( "turn",
+                   obj
+                     [ ("id", s id);
+                       ("threadId", s session_id);
+                       ("status", s "interrupted");
+                       ("completedAt", num (now_s ())) ] ) ]) ]
+    | "session.text.started" | "session.text.delta"
+    | "session.text.ended" | "session.reasoning.started"
+    | "session.reasoning.delta" | "session.reasoning.ended" ->
+        let reasoning =
+          starts_with "session.reasoning" type_
+        in
+        let message_id =
+          str_field_default "assistantMessageID" "" data
+        in
+        let ordinal =
+          match Json.find "ordinal" data with
+          | Some value -> (
+              match Json.as_int value with
+              | Some n -> n
+              | None -> 0)
+          | None -> 0
+        in
+        let item_id =
+          Printf.sprintf "%s:%s:%d" message_id
+            (if reasoning then "reasoning" else "text")
+            ordinal
+        in
+        let item_type =
+          if reasoning then "reasoning" else "agentMessage"
+        in
+        if ends_with_suffix type_ ".started" then
+          [ notification "item/started"
+              (base_params
+                 [ ("turnId", s (turn_id ()));
+                   ( "item",
+                     obj
+                       [ ("id", s item_id);
+                         ("type", s item_type);
+                         ("status", s "inProgress");
+                         ("text", s "") ] ) ]) ]
+        else if ends_with_suffix type_ ".delta" then
+          let delta = str_field_default "delta" "" data in
+          ignore (accumulate state item_id delta);
+          [ notification
+              (if reasoning then
+                 "item/reasoning/summaryTextDelta"
+               else "item/agentMessage/delta")
+              (base_params
+                 [ ("turnId", s (turn_id ()));
+                   ("itemId", s item_id);
+                   ("delta", s delta) ]) ]
+        else
+          let text =
+            take_accumulated state item_id
+              (str_field_default "text" "" data)
+          in
+          [ notification "item/completed"
+              (base_params
+                 [ ("turnId", s (turn_id ()));
+                   ( "item",
+                     obj
+                       [ ("id", s item_id);
+                         ("type", s item_type);
+                         ("status", s "completed");
+                         ("text", s text) ] ) ]) ]
+    | "session.tool.input.started" | "session.tool.called"
+    | "session.tool.success" | "session.tool.failed" ->
+        let item_id = str_field_default "id" "" data in
+        let name = str_field_default "name" "tool" data in
+        if type_ = "session.tool.input.started" then
+          [ notification "item/started"
+              (base_params
+                 [ ("turnId", s (turn_id ()));
+                   ( "item",
+                     obj
+                       [ ("id", s item_id);
+                         ("type", s (tool_item_type name));
+                         ("status", s "inProgress");
+                         ("tool", s name);
+                         ("name", s name) ] ) ]) ]
+        else if type_ = "session.tool.called" then
+          let input = Json.find "input" data in
+          [ notification "item/started"
+              (base_params
+                 [ ("turnId", s (turn_id ()));
+                   ( "item",
+                     obj
+                       ([ ("id", s item_id);
+                          ("type", s (tool_item_type name));
+                          ("status", s "inProgress");
+                          ("tool", s name);
+                          ("name", s name) ]
+                       @ opt_field "arguments" input
+                       @ (match
+                            Option.bind input
+                              (str_field "command")
+                          with
+                          | Some command ->
+                              [ ("command", s command) ]
+                          | None -> [])) ) ]) ]
+        else
+          let failed = type_ = "session.tool.failed" in
+          let output =
+            tool_output_text (Json.find "content" data)
+          in
+          [ notification "item/completed"
+              (base_params
+                 [ ("turnId", s (turn_id ()));
+                   ( "item",
+                     obj
+                       ([ ("id", s item_id);
+                          ("type", s (tool_item_type name));
+                          ( "status",
+                            s
+                              (if failed then "failed"
+                               else "completed") );
+                          ("tool", s name);
+                          ("name", s name) ]
+                       @ (if output <> "" then
+                            [ ("output", s output);
+                              ("aggregatedOutput", s output) ]
+                          else [])
+                       @ (match Json.find "error" data with
+                          | Some error ->
+                              [ ( "error",
+                                  obj
+                                    [ ( "message",
+                                        s
+                                          (str_field_default
+                                             "message"
+                                             "tool failed" error) )
+                                    ] ) ]
+                          | None -> [])) ) ]) ]
+    | "session.created" ->
+        [ notification "thread/started"
+            (obj
+               [ ( "thread",
+                   obj
+                     [ ("id", s session_id);
+                       ("status", s "idle");
+                       ("historyMode", s "legacy") ] ) ]) ]
+    | "session.renamed" ->
+        [ notification "thread/name/updated"
+            (base_params
+               [ ( "name",
+                   s (str_field_default "title" "" data) ) ]) ]
+    | "session.archived" ->
+        [ notification "thread/archived" (base_params []) ]
+    | "session.deleted" ->
+        [ notification "thread/deleted" (base_params []) ]
+    | "session.usage.updated" ->
+        [ notification "thread/tokenUsage/updated"
+            (base_params
+               [ ( "tokenUsage",
+                   obj
+                     (opt_field "tokens" (Json.find "tokens" data)
+                     @ opt_field "cost" (Json.find "cost" data)) )
+               ]) ]
+    | "session.compaction.started" ->
+        [ notification "item/started"
+            (base_params
+               [ ("turnId", s (turn_id ()));
+                 ( "item",
+                   obj
+                     [ ("id", s ("compaction-" ^ session_id));
+                       ("type", s "contextCompaction");
+                       ("status", s "inProgress") ] ) ]) ]
+    | "session.compaction.ended" ->
+        [ notification "item/completed"
+            (base_params
+               [ ("turnId", s (turn_id ()));
+                 ( "item",
+                   obj
+                     [ ("id", s ("compaction-" ^ session_id));
+                       ("type", s "contextCompaction");
+                       ("status", s "completed") ] ) ]) ]
+    | "session.retry.scheduled" ->
+        [ notification "error"
+            (base_params
+               [ ("turnId", s (turn_id ()));
+                 ( "error",
+                   obj
+                     [ ("message", s "retrying after upstream error") ]
+                 );
+                 ("willRetry", Json.Bool true) ]) ]
+    | _ -> []
+
+/* --- WS envelope --- */
+
+let engine_status_envelope () =
+  obj
+    [ ("type", s "engine.status");
+      ( "status",
+        obj [ ("phase", s "ready"); ("transport", s "ococ") ] ) ]
+
+/* Handle one client envelope; [send] queues one envelope
+   object back. RPC errors are rpc.error, never a dropped
+   connection. */
+let handle_ws_message dispatch state ~send text =
+  match Json.parse text with
+  | Error _ ->
+      send
+        (obj
+           [ ("type", s "server.error");
+             ("error", obj [ ("message", s "invalid JSON envelope") ]) ])
+  | Ok envelope -> (
+      match str_field "type" envelope with
+      | Some "rpc" ->
+          let id =
+            Option.value (Json.find "id" envelope) ~default:Json.Null
+          in
+          let method_ = str_field_default "method" "" envelope in
+          let params =
+            Option.value (Json.find "params" envelope)
+              ~default:(obj [])
+          in
+          (match rpc dispatch state ~method_ ~params with
+           | Ok result ->
+               send
+                 (obj
+                    [ ("type", s "rpc.result");
+                      ("id", id);
+                      ("result", result) ]);
+               if method_ = "thread/start" then
+                 (match Json.find "thread" result with
+                  | Some thread ->
+                      send
+                        (notification "thread/started"
+                           (obj [ ("thread", thread) ]))
+                  | None -> ())
+           | Error message ->
+               send
+                 (obj
+                    [ ("type", s "rpc.error");
+                      ("id", id);
+                      ( "error",
+                        obj
+                          [ ("code", Json.Number "-32000");
+                            ("message", s message) ] ) ]))
+      | Some "thread.watch" -> (
+          match str_field "threadId" envelope with
+          | Some thread_id ->
+              Hashtbl.replace state.watched thread_id ()
+          | None -> ())
+      | Some "thread.unwatch" -> (
+          match str_field "threadId" envelope with
+          | Some thread_id -> Hashtbl.remove state.watched thread_id
+          | None -> ())
+      | Some
+          ( "provider.save" | "provider.delete" | "provider.trash"
+          | "provider.restore" as kind ) ->
+          let id =
+            Option.value (Json.find "id" envelope) ~default:Json.Null
+          in
+          let fail message =
+            send
+              (obj
+                 [ ("type", s "server.error"); ("id", id);
+                   ("message", s message) ])
+          in
+          let synced reply =
+            match Cxu_web.sync_relays () with
+            | Ok () -> send reply
+            | Error message -> fail message
+          in
+          (match kind with
+           | "provider.save" -> (
+               let provider =
+                 Option.value (Json.find "provider" envelope)
+                   ~default:(obj [])
+               in
+               match
+                 Cxu_web.save_provider ~provider
+                   ~api_key:(str_field "apiKey" envelope)
+                   ~merge_into:(str_field "mergeIntoProviderId" envelope)
+               with
+               | Error message -> fail message
+               | Ok saved ->
+                   synced
+                     (obj
+                        [ ("type", s "provider.saved"); ("id", id);
+                          ( "provider",
+                            Cxu_web.project_provider_public saved ) ]))
+           | "provider.delete" -> (
+               let provider_id =
+                 str_field_default "providerId" "" envelope
+               in
+               match Cxu_web.delete_provider provider_id with
+               | Error message -> fail message
+               | Ok () ->
+                   synced
+                     (obj
+                        [ ("type", s "provider.deleted"); ("id", id);
+                          ("providerId", s provider_id) ]))
+           | "provider.trash" -> (
+               let provider_id =
+                 str_field_default "providerId" "" envelope

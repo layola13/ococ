@@ -1,0 +1,243 @@
+// Ported from lib/tui_slash.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+/* TUI slash command registry, 1:1 with opencode.
+   Evidence (original source read as plain text only):
+   - packages/tui/src/app.tsx appCommands: sessions/new/clear/open/
+     models/agents/usage/mcps/variants/connect/highlights/settings/
+     status/update/pair/restart/reload/debug/themes/help/exit.
+   - cli-rs tui/src/app.rs install_keys: automations
+     (automations.list, System; opens the automations dialog).
+   - packages/tui/src/component/prompt/index.tsx: cd/editor/skills/
+     worktrees (note plural; no /worktree).
+   - packages/tui/src/routes/session/index.tsx baseCommands (session
+     route only): rename/timeline/find/fork/compact/undo/redo/copy/
+     export.
+   - packages/tui/src/component/session-frame.tsx: terminal.
+   - feature-plugins: btw (prompt/btw.tsx), diff, plugins, stats.
+   - component/prompt/autocomplete.tsx commands(): display "/name",
+     description = description ?? title, aliases shown when matched,
+     argument commands insert "/name " instead of running, server
+     (custom/MCP/skill) commands are queueable and insert, all sorted
+     by display, display padded to max+2 including aliases.
+   - mini/footer.prompt.tsx slashOptions + mini/prompt.shared.ts
+     EXIT_COMMANDS: mini builtins editor/settings/new/compact/
+     exit/quit/q with their own descriptions; server commands first
+     (":mcp" suffix for MCP), builtins hidden from server list,
+     sorted by display. /fmt /form /permission exist only in
+     mini/demo.ts (demo mode), not in the real mini or TUI.
+   - /q /quit are aliases of /exit; /connect aliases login/auth.
+     The singular /model /agent /session /theme aliases are
+     retained on purpose and must not be deleted.
+   - Gating (keymap reachable commands only): highlights only
+     with release highlights, update only with an updater,
+     restart only with a restartable service, find only with
+     the session-find experiment, redo only with a staged
+     revert, terminal only while session terminals are
+     available.  */
+#[derive(Clone, Debug, PartialEq)]
+pub enum Context {
+    App,
+    Prompt,
+    Session,
+    Feature,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Command {
+    pub id: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub group: String,
+    pub name: String,
+    pub aliases: Vec<String>,
+    pub arguments: bool,
+    pub context: Context,
+    pub conditional: bool,
+}
+
+// only registered when its condition holds
+pub fn cmd(context: _, id: _, title: _, group: _, name: _, description: _, aliases: _, arguments: _, conditional: _) {
+    let aliases = aliases.unwrap_or(Vec::new());
+    let arguments = arguments.unwrap_or(false);
+    let conditional = conditional.unwrap_or(false);
+    Command { id, title, description, group, name, aliases, arguments, context, conditional }
+}
+
+pub fn registry() {
+    vec![(cmd)(App, vec!["resume", "continue", "session"], "session.list", "Switch session", "Session", "sessions"), (cmd)(App, "session.new", "New session", "Session", "new"), (cmd)(App, "session.clear", "Clear session", "Session", "clear"), (cmd)(App, vec!["projects", "project"], "open.menu", "Open session or project", "Session", "open"), (cmd)(App, "automations.list", "Automations", "System", "automations"), (cmd)(App, vec!["model"], "model.list", "Switch model", "Agent", "models"), (cmd)(App, vec!["agent"], "agent.list", "Switch agent", "Agent", "agents"), (cmd)(App, "usage.show", "View usage", "Agent", "usage"), (cmd)(App, "mcp.list", "MCP servers", "Agent", "mcps"), (cmd)(App, vec!["thinking", "effort"], "variant.list", "Switch model variant", "Agent", "variants"), (cmd)(App, vec!["login", "auth"], "provider.connect", "Connect an integration", "Integration", "connect"), (cmd)(App, true, "opencode.highlights", "Show release highlights", "System", "highlights"), (cmd)(App, "opencode.settings", "Open settings", "System", "settings"), (cmd)(App, "opencode.status", "View status", "System", "status"), (cmd)(App, true, "opencode.update", "Update OpenCode", "System", "update"), (cmd)(App, vec!["web"], "server.pair", "Pair device", "System", "pair"), (cmd)(App, true, "service.restart", "Restart service", "System", "restart"), (cmd)(App, "location.reload", "Reload configuration", "System", "reload"), (cmd)(App, "opencode.debug", "View debug info", "System", "debug"), (cmd)(App, vec!["theme"], "theme.switch", "Switch theme", "System", "themes"), (cmd)(App, "help.show", "Help", "System", "help"), (cmd)(App, vec!["quit", "q"], "app.exit", "Exit the app", "System", "exit"), (cmd)(Prompt, true, "session.cd", "Change working directory", "Session", "cd"), (cmd)(Prompt, "prompt.editor", "Open editor", "Session", "editor"), (cmd)(Prompt, "prompt.skills", "Skills", "Prompt", "skills"), (cmd)(Prompt, "Manage workspaces", "session.move", "Manage workspaces", "Session", "worktrees"), (cmd)(Session, true, "session.rename", "Rename session", "Session", "rename"), (cmd)(Session, "session.timeline", "Jump to message", "Session", "timeline"), (cmd)(Session, true, "session.find", "Find in session", "Session", "find"), (cmd)(Session, "session.fork", "Fork session", "Session", "fork"), (cmd)(Session, "session.compact", "Compact session", "Session", "compact"), (cmd)(Session, "session.undo", "Undo previous message", "Session", "undo"), (cmd)(Session, true, "session.redo", "Redo", "Session", "redo"), (cmd)(Session, "messages.copy", "Copy last assistant message", "Session", "copy"), (cmd)(Session, "session.export", "Export session transcript", "Session", "export"), (cmd)(Session, true, "session.terminal", "New terminal", "Session", "terminal"), (cmd)(Feature, true, "One-shot answer from the session's context without adding to the conversation", "session.aside", "Ask a side question", "Session", "btw"), (cmd)(Feature, "diff.open", "Open diff viewer", "VCS", "diff"), (cmd)(Feature, "plugins.list", "Plugins", "System", "plugins"), (cmd)(Feature, "stats.open", "Usage statistics", "System", "stats"), (cmd)(App, true, "Global memory on|off|status", "memory.toggle", "Global memory", "System", "memory"), (cmd)(App, true, "Show FPS on|off|status", "fps.toggle", "Show FPS", "System", "fps"), (cmd)(App, "Explain the info-bar icons", "icon.mean", "Icon meanings", "System", "icon-mean"), (cmd)(App, true, "Preview a file mentioned in the conversation", "file.preview", "Preview file", "System", "files"), (cmd)(Session, "Stop the other terminal driving this session", "session.kill-current", "Kill current session owner", "Session", "kill-currentsession")]
+}
+
+// app.tsx
+// component/prompt/index.tsx
+// routes/session/index.tsx, session route only
+// component/session-frame.tsx
+// feature-plugins
+// user addition 2026-12-23: no upstream /memory slash
+// user addition 2026-12-23: no upstream /fps slash
+// user addition 2026-12-28: info-bar icon legend
+/* user addition 2026-12-29: transcript file-path preview;
+       no argument lists recent files, an argument opens it  */
+/* user addition 2026-12-31: no upstream
+       /kill-currentsession; stop the other terminal driving
+       this session so this one can continue  */
+// Render-time translation of a registry entry.
+pub fn localized(c: _) {
+    { title: crate::i18n::tr(c.title), description: c.description.map(crate::i18n::tr), group: crate::i18n::tr(c.group), ..c.clone() }
+}
+
+pub fn resolve(name: _) {
+    registry.iter().cloned().find(|x| (|c| ((c.name == name) || c.aliases.contains(&name)))(x.clone()))
+}
+
+pub fn is_slash_name(name: _) {
+    ((resolve)(name) != None)
+}
+
+/* routes/session baseCommands register only on the session
+   route; the home prompt's autocomplete must not offer them
+   (they otherwise crowd /mo ranking: timeline/rename/compact
+   ahead of automation/btw/review).  */
+pub fn is_session_command_name(name: _) {
+    match (resolve)(name) {
+        Some(c) => (c.context == Session),
+        None => false,
+    }
+}
+
+/* autocomplete.tsx commands(): keymap slash commands + server
+   commands, sorted by display, padded to longest display/alias + 2.  */
+#[derive(Clone, Debug, PartialEq)]
+pub struct ServerCommand {
+    pub server_name: String,
+    pub server_description: Option<String>,
+}
+
+/* plugin/goal.ts ctx.command.transform: /goal is a server command,
+   always registered, queueable like other server commands.  */
+pub fn goal_server_command() {
+    ServerCommand { server_name: "goal", server_description: Some("keep working until an objective is met [pause|resume|clear]") }
+}
+
+/* External TUI plugin keymap commands with a slash entry
+   (plugin api keymap.layer): named commands only, description
+   falls back to title, arguments commands insert "/name ".  */
+#[derive(Clone, Debug, PartialEq)]
+pub struct PluginCommand {
+    pub plugin_id: String,
+    pub plugin_owner: Option<String>,
+    pub plugin_name: String,
+    pub plugin_aliases: Vec<String>,
+    pub plugin_description: Option<String>,
+    pub plugin_arguments: bool,
+}
+
+// keymap command id
+// owning TUI plugin
+/* builtin server commands (core plugin/command.ts init/review,
+   tool/plugin/automation.ts automation, plugin/goal.ts goal):
+   always registered, queueable like other server commands  */
+pub fn builtin_server_commands() {
+    vec![("goal", "keep working until an objective is met [pause|resume|clear]"), ("automation", "create an automation, or list, update, pause, resume and delete this project's automations"), ("review", "review changes [commit|branch|pr], defaults to uncommitted"), ("init", "guided AGENTS.md setup")]
+}
+
+pub fn is_builtin_server_command(name: _) {
+    builtin_server_commands.iter().any(|(k, _)| *k == name)
+}
+
+pub fn completion_options(_unit: (), server: _, plugin: _, in_session: _, goal_enabled: _, automation_enabled: _, highlights: _, update: _, restart: _, find: _, redo: _, terminal: _) -> Vec<crate::tui_input::CompletionOption> {
+    let server = server.unwrap_or(Vec::new());
+    let plugin = plugin.unwrap_or(Vec::new());
+    let in_session = in_session.unwrap_or(true);
+    let goal_enabled = goal_enabled.unwrap_or(true);
+    let automation_enabled = automation_enabled.unwrap_or(true);
+    let highlights = highlights.unwrap_or(false);
+    let update = update.unwrap_or(false);
+    let restart = restart.unwrap_or(false);
+    let find = find.unwrap_or(false);
+    let redo = redo.unwrap_or(false);
+    let terminal = terminal.unwrap_or(true);
+    {
+        fn enabled(c: _) {
+            (((c.context != Session) || in_session) && match c.name {
+                "highlights" => highlights,
+                "update" => update,
+                "restart" => restart,
+                "find" => find,
+                "redo" => redo,
+                "terminal" => terminal,
+                _ => true,
+            })
+        }
+        {
+            let builtin = registry.iter().cloned().filter(|x| (enabled)(x.clone())).collect::<Vec<_>>().iter().cloned().map(|c| crate::tui_input::completion_option(crate::tui_input::OCommand, format!("{}{}", "/", c.name), c.aliases, c.arguments, Some(crate::i18n::tr(c.description.unwrap_or(c.title))), c.name)).collect::<Vec<_>>();
+            {
+                let server = builtin_server_commands.iter().cloned().filter(|x| (|__p0| {
+                    let (name, _) = __p0;
+                    ((goal_enabled || (name != "goal")) && (automation_enabled || (name != "automation")))
+                })(x.clone())).collect::<Vec<_>>().iter().cloned().fold(server, |acc, x| (|acc, __p1| {
+                    let (name, description) = __p1;
+                    if acc.iter().cloned().any(|s| (s.server_name == name)) {
+                        acc
+                    } else {
+                        { let mut v = vec![ServerCommand { server_name: name, server_description: Some(description) }]; v.extend(acc); v }
+                    }
+                })(acc, x));
+                {
+                    let server_options = server.iter().cloned().map(|s| crate::tui_input::completion_option(crate::tui_input::OCommand, format!("{}{}", "/", s.server_name), true, s.server_description.map(crate::i18n::tr), s.server_name)).collect::<Vec<_>>();
+                    {
+                        let plugin_options = plugin.iter().cloned().map(|c| crate::tui_input::completion_option(crate::tui_input::OCommand, format!("{}{}", "/", c.plugin_name), c.plugin_aliases, c.plugin_arguments, c.plugin_id, c.plugin_owner, c.plugin_description, c.plugin_name)).collect::<Vec<_>>();
+                        {
+                            let all = { let mut v = { let mut v = builtin.clone(); v.extend({ let mut v = plugin_options.clone(); v.extend(server_options); v }); v }.clone(); v.sort_by(|a, b| match (|a, b| crate::fuzzy::locale_compare(a.display, b.display))(a.clone(), b.clone()) { n if n < 0 => std::cmp::Ordering::Less, 0 => std::cmp::Ordering::Equal, _ => std::cmp::Ordering::Greater }); v };
+                            {
+                                /* command_items: localeCompare order, displays padded to the
+       widest name or alias in UTF-16 units, plus two  */
+                                let max_len = all.iter().cloned().fold(0, |acc, x| (|acc, o| o.aliases.iter().cloned().fold(std::cmp::max(acc, crate::tui_input::utf16_length(o.display)), |acc, x| (|acc, alias| std::cmp::max(acc, (crate::tui_input::utf16_length(alias) + 1)))(acc, x)))(acc, x));
+                                all.iter().cloned().map(|o| { display: format!("{}{}", o.display, std::iter::repeat(b' ' as char).take((((max_len + 2) - crate::tui_input::utf16_length(o.display))) as usize).collect::<String>()), ..o.clone() }).collect::<Vec<_>>()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// mini/footer.prompt.tsx slashOptions
+#[derive(Clone, Debug, PartialEq)]
+pub struct MiniOption {
+    pub mini_name: String,
+    pub mini_display: String,
+    pub mini_description: String,
+}
+
+pub fn mini_builtins() {
+    vec![("editor", "compose in your external editor"), ("settings", "configure Mini transcript output"), ("new", "start a new session"), ("compact", "compact older session context to free space"), ("memory", "global memory on|off|status"), ("fps", "show FPS on|off|status"), ("exit", "close OpenCode"), ("quit", "close OpenCode"), ("q", "close OpenCode")]
+}
+
+pub fn mini_options(_unit: (), server: _) {
+    let server = server.unwrap_or(Vec::new());
+    {
+        let hidden = mini_builtins.iter().cloned().map(fst).collect::<Vec<_>>();
+        {
+            let server_options = server.iter().cloned().filter(|x| (|__p0| {
+                let (name, _, _) = __p0;
+                (!hidden.contains(&name))
+            })(x.clone())).collect::<Vec<_>>().iter().cloned().map(|__p0| {
+                let (name, description, source) = __p0;
+                MiniOption { mini_name: name, mini_display: format!("{}{}", "/", format!("{}{}", name, if (source == "mcp") {
+                    ":mcp"
+                } else {
+                    ""
+                })), mini_description: description }
+            }).collect::<Vec<_>>();
+            {
+                let builtins = mini_builtins.iter().cloned().map(|__p0| {
+                    let (name, description) = __p0;
+                    MiniOption { mini_name: name, mini_display: format!("{}{}", "/", name), mini_description: crate::i18n::tr(description) }
+                }).collect::<Vec<_>>();
+                { let mut v = { let mut v = server_options.clone(); v.extend(builtins); v }.clone(); v.sort_by(|a, b| match (|a, b| (a.mini_display).cmp(&b.mini_display) as i64)(a.clone(), b.clone()) { n if n < 0 => std::cmp::Ordering::Less, 0 => std::cmp::Ordering::Equal, _ => std::cmp::Ordering::Greater }); v }
+            }
+        }
+    }
+}

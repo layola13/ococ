@@ -1,0 +1,341 @@
+// Ported from sqrequest/sq_tls.ml (ococ 0.1.249), part 5:
+// connect budget/timeouts, Happy-Eyeballs race, direct connect.
+use super::p01::*;
+use super::p02::*;
+use super::p04::*;
+use std::cell::RefCell;
+use std::net::{SocketAddr, TcpStream};
+use std::rc::Rc;
+
+// Connect budget / phase timeouts. A blocking connect with no
+// timeout hangs for minutes when the first resolved address is
+// blackholed (e.g. an IPv6 route that drops SYNs, seen on
+// Colab): the kernel retransmits for ~2 minutes per address,
+// tried sequentially. Bun/undici race address families
+// (Happy Eyeballs) with a bounded connect timeout; do the
+// same: stagger attempts by 250ms, first success wins, total
+// budget 30s. Likewise a peer that accepts then never speaks
+// (proxy CONNECT / TLS handshake / response head) must not
+// block forever: sockets start with a 60s read/write phase
+// timeout, raised to the 900s chunk budget once the response
+// head is in (see sqrequest perform). Env overrides exist for
+// tests.
+pub fn env_ms(name: &str, default: f64) -> f64 {
+    match std::env::var(name).ok() {
+        Some(s) => match s.trim().parse::<i64>() {
+            Ok(n) if n > 0 => n as f64 / 1000.0,
+            _ => default,
+        },
+        None => default,
+    }
+}
+
+pub fn connect_budget_s() -> f64 {
+    env_ms("SQREQUEST_CONNECT_TIMEOUT_MS", 30.0)
+}
+
+pub fn phase_timeout_s() -> f64 {
+    env_ms("SQREQUEST_PHASE_TIMEOUT_MS", 60.0)
+}
+
+pub fn set_fd_timeouts(fd: &TcpStream, secs: f64) {
+    // OCaml win32unix passes a struct timeval to setsockopt, but
+    // Windows SO_RCVTIMEO/SO_SNDTIMEO expect a DWORD millisecond
+    // count: it reads tv_sec as milliseconds, so 60.0 became a
+    // 60ms timeout and every local request ETIMEDOUT (CI gate).
+    // Encode the millisecond count in the tv_sec field.
+    let value = crate::sq_platform::sockopt_timeout_value(secs);
+    let _ = unix_setsockopt_float(fd, "SO_RCVTIMEO", value);
+    let _ = unix_setsockopt_float(fd, "SO_SNDTIMEO", value);
+}
+
+// RT-STUB: Unix.setsockopt_float (SO_RCVTIMEO/SO_SNDTIMEO with
+// the platform-encoded value; std read/write timeouts take a
+// Duration and cannot carry the Win32 millisecond encoding).
+pub fn unix_setsockopt_float(
+    _fd: &TcpStream,
+    _opt: &str,
+    _value: f64,
+) -> TlsResult<()> {
+    panic!("RT-STUB: Unix.setsockopt_float")
+}
+
+// Unix error carried as (errno name, fn, arg), mirroring
+// Unix.Unix_error (err, fn, arg).
+#[derive(Clone)]
+pub struct UnixError {
+    pub err: String,
+    pub func: String,
+    pub arg: String,
+}
+
+pub fn unix_error_message(err: &str) -> String {
+    // Unix.error_message
+    match err {
+        "ECONNREFUSED" => "Connection refused".into(),
+        "ECONNRESET" => "Connection reset by peer".into(),
+        "ETIMEDOUT" => "Connection timed out".into(),
+        "EHOSTUNREACH" => "No route to host".into(),
+        "ENETUNREACH" => "Network is unreachable".into(),
+        "ENETDOWN" => "Network is down".into(),
+        other => other.to_string(),
+    }
+}
+
+// RT-STUB: Unix.socket + Unix.set_close_on_exec +
+// Unix.set_nonblock + Unix.connect (nonblocking connect;
+// std TcpStream::connect is blocking and connect_timeout is
+// per-address, neither gives the staggered race below).
+// Returns the socket plus Connected / Pending (EINPROGRESS |
+// EWOULDBLOCK | EAGAIN: Windows nonblocking connect reports
+// EWOULDBLOCK where POSIX reports EINPROGRESS; both mean the
+// attempt is pending and select-for-writable decides it) /
+// Failed (Unix_error, socket already closed).
+pub enum ConnectOutcome {
+    Connected,
+    Pending,
+    Failed(UnixError),
+}
+
+pub fn unix_socket_connect_nonblock(
+    _addr: SocketAddr,
+) -> (Option<TcpStream>, ConnectOutcome) {
+    panic!("RT-STUB: Unix.socket/connect nonblocking")
+}
+
+// RT-STUB: Unix.select [] pending pending wait (writable +
+// exceptional sets; EINTR retries in the caller).
+pub fn unix_select_writable(
+    _pending: &[TcpStream],
+    _wait: f64,
+) -> Result<(Vec<usize>, Vec<usize>), UnixError> {
+    panic!("RT-STUB: Unix.select")
+}
+
+// RT-STUB: Unix.getsockopt_error
+pub fn unix_getsockopt_error(_fd: &TcpStream) -> Option<String> {
+    panic!("RT-STUB: Unix.getsockopt_error")
+}
+
+// RT-STUB: Unix.clear_nonblock
+pub fn unix_clear_nonblock(_fd: &TcpStream) {
+    panic!("RT-STUB: Unix.clear_nonblock")
+}
+
+pub fn race_connect(
+    host: &str,
+    addrs: &[SocketAddr],
+) -> Result<TcpStream, String> {
+    let deadline = gettimeofday() + connect_budget_s();
+    let mut pending: Vec<TcpStream> = Vec::new();
+    let mut last_err: Option<UnixError> = None;
+    let mut addrs: Vec<SocketAddr> = addrs.to_vec();
+    let mut next_start: f64 = 0.0;
+    loop {
+        let now = gettimeofday();
+        if now >= deadline {
+            drop(pending);
+            return Err(unix_error_to_string(&UnixError {
+                err: "ETIMEDOUT".into(),
+                func: "connect".into(),
+                arg: host.to_string(),
+            }));
+        }
+        if !addrs.is_empty() && now >= next_start {
+            let ai_addr = addrs.remove(0);
+            let (fd, outcome) = unix_socket_connect_nonblock(ai_addr);
+            match outcome {
+                ConnectOutcome::Connected => {
+                    let fd = fd.expect("connected socket");
+                    drop(pending);
+                    unix_clear_nonblock(&fd);
+                    return Ok(fd);
+                }
+                ConnectOutcome::Pending => {
+                    pending.push(fd.expect("pending socket"));
+                    next_start = now + 0.25;
+                }
+                ConnectOutcome::Failed(e) => {
+                    last_err = Some(e);
+                    next_start = now;
+                }
+            }
+            continue;
+        }
+        if pending.is_empty() && addrs.is_empty() {
+            return match last_err {
+                Some(e) => Err(unix_error_to_string(&e)),
+                None => {
+                    fail(format!("sqrequest: cannot connect to {}", host))
+                }
+            };
+        } else if pending.is_empty() {
+            // Every started attempt failed fast; start the next
+            // address now instead of waiting out the stagger.
+            next_start = now;
+            continue;
+        }
+        let wait = {
+            let until_deadline = deadline - now;
+            if addrs.is_empty() {
+                until_deadline
+            } else {
+                until_deadline.min((next_start - now).max(0.0))
+            }
+        };
+        match unix_select_writable(&pending, wait) {
+            Err(e) if e.err == "EINTR" => continue,
+            Err(e) => return Err(unix_error_to_string(&e)),
+            Ok((writable, exceptional)) => {
+                // Windows reports a completed nonblocking connect
+                // in the exception set as well as writable;
+                // getsockopt_error below decides success/failure
+                // either way.
+                let mut ready: Vec<usize> = writable;
+                ready.extend(exceptional);
+                let mut winner: Option<usize> = None;
+                let mut failed: Vec<usize> = Vec::new();
+                for (idx, fd) in pending.iter().enumerate() {
+                    if ready.contains(&idx) {
+                        match unix_getsockopt_error(fd) {
+                            None => {
+                                if winner.is_none() {
+                                    winner = Some(idx);
+                                }
+                            }
+                            Some(err) => {
+                                last_err = Some(UnixError {
+                                    err,
+                                    func: "connect".into(),
+                                    arg: host.to_string(),
+                                });
+                                failed.push(idx);
+                            }
+                        }
+                    }
+                }
+                // close failed attempts (dropping the TcpStream)
+                let mut kept: Vec<TcpStream> = Vec::new();
+                let mut winner_fd: Option<TcpStream> = None;
+                for (idx, fd) in pending.into_iter().enumerate() {
+                    if Some(idx) == winner {
+                        winner_fd = Some(fd);
+                    } else if failed.contains(&idx) {
+                        drop(fd);
+                    } else {
+                        kept.push(fd);
+                    }
+                }
+                pending = kept;
+                if let Some(fd) = winner_fd {
+                    drop(pending);
+                    unix_clear_nonblock(&fd);
+                    return Ok(fd);
+                }
+            }
+        }
+    }
+}
+
+// OCaml connect/connect_over Unix_error arm:
+// code prefix (some errnos) ^ "sqrequest: " ^ error_message.
+// connect's arm also maps EAGAIN/EWOULDBLOCK to ETIMEDOUT.
+pub fn unix_error_to_string(e: &UnixError) -> String {
+    let prefix = match e.err.as_str() {
+        "ECONNREFUSED" => "ECONNREFUSED: ",
+        "ECONNRESET" => "ECONNRESET: ",
+        "ETIMEDOUT" | "EAGAIN" | "EWOULDBLOCK" => "ETIMEDOUT: ",
+        "EHOSTUNREACH" => "EHOSTUNREACH: ",
+        "ENETUNREACH" => "ENETUNREACH: ",
+        "ENETDOWN" => "ENETDOWN: ",
+        _ => "",
+    };
+    format!("{}sqrequest: {}", prefix, unix_error_message(&e.err))
+}
+
+pub fn io_error_to_string(e: &std::io::Error) -> String {
+    // Unix.read/write raising Unix_error, mapped as above.
+    let name = match e.kind() {
+        std::io::ErrorKind::ConnectionRefused => "ECONNREFUSED",
+        std::io::ErrorKind::ConnectionReset => "ECONNRESET",
+        std::io::ErrorKind::TimedOut => "ETIMEDOUT",
+        std::io::ErrorKind::WouldBlock => "EWOULDBLOCK",
+        _ => "",
+    };
+    if name.is_empty() {
+        format!("sqrequest: {}", e)
+    } else {
+        unix_error_to_string(&UnixError {
+            err: name.into(),
+            func: String::new(),
+            arg: String::new(),
+        })
+    }
+}
+
+// Direct TCP + TLS to [host:port].
+pub fn connect(host: &str, port: i64) -> Result<Conn, String> {
+    // Sq_dns.getaddrinfo; Unix_error -> ENOTFOUND fail.
+    let addrs = match crate::sq_dns::getaddrinfo(host, port) {
+        Ok(addrs) => addrs,
+        Err(_) => {
+            return fail(format!(
+                "ENOTFOUND: sqrequest: cannot resolve {}",
+                host
+            ))
+        }
+    };
+    if addrs.is_empty() {
+        return fail(format!(
+            "ENOTFOUND: sqrequest: cannot resolve {}",
+            host
+        ));
+    }
+    let fd = race_connect(host, &addrs)?;
+    set_fd_timeouts(&fd, phase_timeout_s());
+    let fd = Rc::new(fd);
+    let closed = Rc::new(RefCell::new(false));
+
+    let fd_read = fd.clone();
+    let raw_read = Box::new(
+        move |buf: &mut [u8], off: i64, len: i64| -> TlsResult<i64> {
+            use std::io::Read;
+            let mut stream: &TcpStream = &fd_read;
+            stream
+                .read(&mut buf[off as usize..(off + len) as usize])
+                .map(|n| n as i64)
+                .map_err(|e| io_error_to_string(&e))
+        },
+    );
+    let fd_write = fd.clone();
+    let raw_write_all = Box::new(move |s: &[u8]| -> TlsResult<()> {
+        use std::io::Write;
+        let mut stream: &TcpStream = &fd_write;
+        // OCaml: loop Unix.write until all bytes are out
+        // (a zero write would spin there; write_all errors).
+        stream
+            .write_all(s)
+            .map_err(|e| io_error_to_string(&e))
+    });
+    let fd_close = fd.clone();
+    let closed_close = closed.clone();
+    let raw_close = Box::new(move || {
+        if !*closed_close.borrow() {
+            *closed_close.borrow_mut() = true;
+            let _ = fd_close.shutdown(std::net::Shutdown::Both);
+        }
+    });
+    match connect_over(host, port, raw_read, raw_write_all, raw_close) {
+        Ok(mut c) => {
+            let fd_timeout = fd.clone();
+            c.set_read_timeout = Box::new(move |secs: f64| {
+                set_fd_timeouts(&fd_timeout, secs)
+            });
+            Ok(c)
+        }
+        Err(e) => Err(e),
+    }
+    // OCaml outer arms: Tls_error msg -> Error msg; Unix_error ->
+    // prefixed message (above, at the producers); Failure msg ->
+    // Error msg. All already String here.
+}

@@ -1,0 +1,85 @@
+               in
+               match Cxu_web.trash_provider provider_id with
+               | Error message -> fail message
+               | Ok _ ->
+                   synced
+                     (obj
+                        [ ("type", s "provider.trashed"); ("id", id);
+                          ("providerId", s provider_id) ]))
+           | _ -> (
+               let provider_id =
+                 str_field_default "providerId" "" envelope
+               in
+               match Cxu_web.restore_provider provider_id with
+               | Error message -> fail message
+               | Ok restored ->
+                   synced
+                     (obj
+                        [ ("type", s "provider.restored"); ("id", id);
+                          ( "provider",
+                            Cxu_web.project_provider_public restored ) ])))
+      | Some "provider.activate" ->
+          let id =
+            Option.value (Json.find "id" envelope) ~default:Json.Null
+          in
+          let provider_id =
+            str_field_default "providerId" "" envelope
+          in
+          send
+            (obj
+               [ ("type", s "provider.activated");
+                 ("id", id);
+                 ( "activation",
+                   obj
+                     ([ ("providerId", s provider_id);
+                        ("modelProvider", s provider_id);
+                        ("restartedAt", num (now_s ())) ]
+                     @ opt_str "model"
+                         (str_field "model" envelope)
+                     @ opt_str "groupId"
+                         (str_field "groupId" envelope)) ) ])
+      | Some "heartbeat.ping" ->
+          send
+            (obj
+               [ ("type", s "heartbeat.pong");
+                 ( "id",
+                   Option.value (Json.find "id" envelope)
+                     ~default:Json.Null );
+                 ( "sentAt",
+                   Option.value (Json.find "sentAt" envelope)
+                     ~default:Json.Null );
+                 ("receivedAt", num (now_s () *. 1000.)) ])
+      | Some "heartbeat.pong" -> ()
+      | Some "serverResponse" ->
+          /* permission/form server requests are not issued
+             by this stage; accept and drop */
+          ()
+      | Some other ->
+          send
+            (obj
+               [ ("type", s "server.error");
+                 ( "id",
+                   Option.value (Json.find "id" envelope)
+                     ~default:Json.Null );
+                 ("message", s ("unsupported envelope type: " ^ other));
+                 ( "error",
+                   obj
+                     [ ( "message",
+                         s ("unsupported envelope type: " ^ other) )
+                     ] ) ])
+      | None ->
+          send
+            (obj
+               [ ("type", s "server.error");
+                 ( "error",
+                   obj [ ("message", s "envelope type is required") ] )
+               ]))
+
+let heartbeat_envelope state =
+  state.heartbeat_seq <- state.heartbeat_seq + 1;
+  obj
+    [ ("type", s "heartbeat.ping");
+      ("id", Json.Number (string_of_int state.heartbeat_seq));
+      ("sentAt", num (now_s () *. 1000.)) ]
+
+}

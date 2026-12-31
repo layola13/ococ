@@ -1,0 +1,636 @@
+// Ported from lib/snapshot.ml (ococ 0.1.249)
+
+use super::p01::*;
+use std::sync::atomic::Ordering;
+
+pub fn capture(t: &mut Snapshot) -> Option<String> {
+    if !enabled(t) || too_broad(t) {
+        return None;
+    }
+    let (worktree, git_dir, common_dir) = discover(t)?;
+    let directory = real_path(&t.directory);
+    if !contains(&worktree, &directory) {
+        return None;
+    }
+    let store = setup_store(t, &worktree, &git_dir, &common_dir)?;
+    let scope = if directory == worktree {
+        ".".to_string()
+    } else {
+        directory[worktree.len() + 1..].to_string()
+    };
+    let count = counter.fetch_add(1, Ordering::SeqCst) + 1;
+    let index = concat(
+        &store,
+        &format!(
+            "index.opencode-{}-{}",
+            (std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(0.0)
+                * 1000.0) as i64,
+            count
+        ),
+    );
+    let store_index = concat(&store, "index");
+    if file_exists(&store_index) {
+        let _ = copy_file(&store_index, &index);
+    }
+    let env = vec![format!("GIT_INDEX_FILE={}", index)];
+    let git = |args: &[&str]| -> (i64, String, String) {
+        let mut full: Vec<&str> = vec!["--git-dir", &store, "--work-tree", &worktree];
+        full.extend_from_slice(args);
+        run_git(&env, None, Some(&worktree), &full)
+    };
+    let git_stdin = |stdin: &str, args: &[&str]| -> (i64, String, String) {
+        let mut full: Vec<&str> = vec!["--git-dir", &store, "--work-tree", &worktree];
+        full.extend_from_slice(args);
+        run_git(&env, Some(stdin), Some(&worktree), &full)
+    };
+    let finish = |result: Option<String>| -> Option<String> {
+        if result.is_some() {
+            let _ = std::fs::rename(&index, &store_index);
+        }
+        let _ = std::fs::remove_file(&index);
+        result
+    };
+    let exclude_from: Vec<String> = {
+        let candidate = concat(&concat(&common_dir, "info"), "exclude");
+        if file_exists(&candidate) {
+            vec![format!("--exclude-from={}", candidate)]
+        } else {
+            Vec::new()
+        }
+    };
+    let list = |args: &[&str]| -> Option<Vec<String>> {
+        let (code, stdout, _) = git(args);
+        if code == 0 {
+            Some(
+                nuls(&stdout)
+                    .into_iter()
+                    .map(|file| {
+                        if file.len() > 1 && file.ends_with('/') {
+                            file[..file.len() - 1].to_string()
+                        } else {
+                            file
+                        }
+                    })
+                    .collect(),
+            )
+        } else {
+            None
+        }
+    };
+    let literal_scope = format!(":(literal){}", scope);
+    let tracked = list(&[
+        "diff-files",
+        "--name-only",
+        "-z",
+        "--",
+        &literal_scope,
+    ]);
+    let mut untracked_args: Vec<&str> = vec!["ls-files", "--others"];
+    untracked_args.extend(exclude_from.iter().map(|s| s.as_str()));
+    untracked_args.extend_from_slice(&[
+        "--exclude-standard",
+        "-z",
+        "--",
+        &literal_scope,
+    ]);
+    let untracked = list(&untracked_args);
+    let (tracked, untracked) = match (tracked, untracked) {
+        (Some(tracked), Some(untracked)) => (tracked, untracked),
+        _ => return finish(None),
+    };
+    let mut candidates = tracked.clone();
+    candidates.extend(untracked.iter().cloned());
+    let excluded = ignored_paths(&worktree, &candidates);
+    let oversized = |file: &str| -> bool {
+        match std::fs::metadata(concat(&worktree, file)) {
+            Ok(stat) => stat.is_file() && stat.len() > 2 * 1024 * 1024,
+            Err(_) => false,
+        }
+    };
+    let skipped: Vec<String> = untracked
+        .iter()
+        .filter(|file| !excluded.contains(file) && oversized(file))
+        .cloned()
+        .collect();
+    let added: Vec<String> = candidates
+        .iter()
+        .filter(|file| !excluded.contains(file) && !skipped.contains(file))
+        .cloned()
+        .collect();
+    let removed: Vec<String> = tracked
+        .iter()
+        .filter(|file| excluded.contains(file))
+        .cloned()
+        .collect();
+    let embedded: Vec<String> = tracked
+        .iter()
+        .filter(|file| {
+            !excluded.contains(file)
+                && file_exists(&concat(&concat(&worktree, file), ".git"))
+        })
+        .cloned()
+        .collect();
+    let mut ok = true;
+    if !removed.is_empty() {
+        let stdin = format!("{}\0", removed.join("\0"));
+        let (code, _, _) = git_stdin(
+            &stdin,
+            &["update-index", "--force-remove", "-z", "--stdin"],
+        );
+        if code != 0 {
+            ok = false;
+        }
+    }
+    if ok && !added.is_empty() {
+        let mut paths = added.clone();
+        paths.extend(embedded.iter().cloned());
+        let stdin = format!("{}\0", paths.join("\0"));
+        let (code, _, _) = git_stdin(
+            &stdin,
+            &[
+                "update-index",
+                "--add",
+                "--remove",
+                "--replace",
+                "-z",
+                "--stdin",
+            ],
+        );
+        if code != 0 {
+            ok = false;
+        }
+    }
+    if !ok {
+        return finish(None);
+    }
+    let (code, stdout, _) = git(&["write-tree"]);
+    let tree = trim(&stdout);
+    if code == 0 && tree.len() >= 40 {
+        finish(Some(tree))
+    } else {
+        finish(None)
+    }
+}
+
+pub fn store_of(t: &mut Snapshot) -> Option<(String, String)> {
+    match discover(t) {
+        None => None,
+        Some((worktree, _, _)) => {
+            let store = git_directory(t, &worktree);
+            Some((worktree, store))
+        }
+    }
+}
+
+pub fn files(
+    t: &mut Snapshot,
+    from: &str,
+    to_: &str,
+) -> Result<Vec<String>, Error> {
+    match store_of(t) {
+        None => Err(error("files", "Project is not a Git repository")),
+        Some((worktree, store)) => {
+            let (code, stdout, stderr) = run_git(
+                &[],
+                None,
+                Some(&worktree),
+                &[
+                    "--git-dir",
+                    &store,
+                    "--work-tree",
+                    &worktree,
+                    "diff",
+                    "--name-only",
+                    "--no-renames",
+                    "-z",
+                    from,
+                    to_,
+                ],
+            );
+            if code != 0 {
+                let message = trim(&stderr);
+                Err(error(
+                    "files",
+                    if message != "" {
+                        &message
+                    } else {
+                        "snapshot diff failed"
+                    },
+                ))
+            } else {
+                let changed = nuls(&stdout);
+                if changed.is_empty() {
+                    Ok(Vec::new())
+                } else {
+                    let skipped = ignored_paths(&worktree, &changed);
+                    Ok(changed
+                        .into_iter()
+                        .filter(|file| !skipped.contains(file))
+                        .collect())
+                }
+            }
+        }
+    }
+}
+
+pub fn empty_patch(file: &str) -> String {
+    format!(
+        "Index: {}\n{}\n--- {}\n+++ {}\n",
+        file,
+        "=".repeat(67),
+        file,
+        file
+    )
+}
+
+// Split git diff output into per-file chunks keyed by the b/ path.
+pub fn chunks_by_file(text: &str) -> Vec<String> {
+    let mut starts: Vec<usize> = Vec::new();
+    let n = text.len();
+    let mut i = 0usize;
+    while i + 11 <= n {
+        if (i == 0 || text.as_bytes()[i - 1] == b'\n')
+            && &text.as_bytes()[i..i + 11] == b"diff --git "
+        {
+            starts.push(i);
+        }
+        i += 1;
+    }
+    starts
+        .iter()
+        .enumerate()
+        .map(|(index, start)| {
+            let finish = starts.get(index + 1).copied().unwrap_or(n);
+            String::from_utf8_lossy(&text.as_bytes()[*start..finish]).into_owned()
+        })
+        .collect()
+}
+
+pub fn file_of_chunk(chunk: &str) -> Option<String> {
+    // +++ b/<path> (or --- a/<path> for deletions)
+    let lines: Vec<&str> = chunk.split('\n').collect();
+    let pick = |prefix: &str| -> Option<String> {
+        lines.iter().find_map(|line| {
+            if line.len() > 4
+                && &line.as_bytes()[..4] == prefix.as_bytes()
+                && *line != format!("{}/dev/null", prefix)
+            {
+                let path = &line[4..];
+                let path = match path.find('\t') {
+                    Some(i) => &path[..i],
+                    None => path,
+                };
+                if path.len() > 2
+                    && (&path.as_bytes()[..2] == b"a/"
+                        || &path.as_bytes()[..2] == b"b/")
+                {
+                    Some(path[2..].to_string())
+                } else {
+                    Some(path.to_string())
+                }
+            } else {
+                None
+            }
+        })
+    };
+    match pick("+++ ") {
+        Some(found) => Some(found),
+        None => pick("--- "),
+    }
+}
+
+pub fn diff(
+    t: &mut Snapshot,
+    from: &str,
+    to_: &str,
+    context: Option<i64>,
+    paths: Option<&[String]>,
+) -> Result<Vec<crate::tool_edit::FileDiff>, Error> {
+    if let Some([]) = paths {
+        return Ok(Vec::new());
+    }
+    let (worktree, store) = match store_of(t) {
+        None => return Err(error("diff", "Project is not a Git repository")),
+        Some(pair) => pair,
+    };
+    let context = context.unwrap_or(3);
+    let mut args: Vec<&str> = vec!["--no-renames", from, to_, "--"];
+    if let Some(paths) = paths {
+        args.extend(paths.iter().map(|s| s.as_str()));
+    }
+    let git = |extra: &[&str]| -> (i64, String, String) {
+        let mut full: Vec<&str> = vec![
+            "--literal-pathspecs",
+            "--git-dir",
+            &store,
+            "--work-tree",
+            &worktree,
+        ];
+        full.extend_from_slice(extra);
+        run_git(&[], None, Some(&worktree), &full)
+    };
+    let mut names_args: Vec<&str> = vec!["diff", "--name-status", "-z"];
+    names_args.extend_from_slice(&args);
+    let (names_code, names, names_err) = git(&names_args);
+    if names_code != 0 {
+        let message = trim(&names_err);
+        return Err(error(
+            "diff",
+            if message != "" {
+                &message
+            } else {
+                "snapshot diff failed"
+            },
+        ));
+    }
+    let parts = nuls(&names);
+    let mut entries: Vec<(String, crate::tool_edit::Status)> = Vec::new();
+    let mut rest = parts.as_slice();
+    while rest.len() >= 2 {
+        let code = &rest[0];
+        let file = rest[1].clone();
+        let status = if code.starts_with('A') {
+            crate::tool_edit::Status::Added
+        } else if code.starts_with('D') {
+            crate::tool_edit::Status::Deleted
+        } else {
+            crate::tool_edit::Status::Modified
+        };
+        entries.push((file, status));
+        rest = &rest[2..];
+    }
+    if entries.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut numstat_args: Vec<&str> = vec!["diff", "--numstat", "-z"];
+    numstat_args.extend_from_slice(&args);
+    let (_, numbers, _) = git(&numstat_args);
+    let stats: Vec<(String, (i64, i64, bool))> = nuls(&numbers)
+        .iter()
+        .filter_map(|item| {
+            let fields: Vec<&str> = item.split('\t').collect();
+            if fields.len() >= 3 {
+                let additions = fields[0];
+                let deletions = fields[1];
+                let file = fields[2..].join("\t");
+                if additions == "-" || deletions == "-" {
+                    Some((file, (0, 0, true)))
+                } else {
+                    Some((
+                        file,
+                        (
+                            additions.parse::<i64>().unwrap_or(0),
+                            deletions.parse::<i64>().unwrap_or(0),
+                            false,
+                        ),
+                    ))
+                }
+            } else {
+                None
+            }
+        })
+        .collect();
+    let unified = format!("--unified={}", context);
+    let mut patch_args: Vec<&str> = vec![
+        "--literal-pathspecs",
+        "-c",
+        "core.quotepath=false",
+        "--git-dir",
+        &store,
+        "--work-tree",
+        &worktree,
+        "diff",
+        "--no-ext-diff",
+        &unified,
+    ];
+    patch_args.extend_from_slice(&args);
+    let (_, patch_text, _) = run_git(&[], None, Some(&worktree), &patch_args);
+    let chunks: Vec<(String, String)> = chunks_by_file(&patch_text)
+        .into_iter()
+        .filter_map(|chunk| file_of_chunk(&chunk).map(|file| (file, chunk)))
+        .collect();
+    let mut budget: i64 = 10_000_000;
+    let diffs: Vec<crate::tool_edit::FileDiff> = entries
+        .iter()
+        .map(|(file, status)| {
+            let (additions, deletions, binary) = stats
+                .iter()
+                .find(|(name, _)| name == file)
+                .map(|(_, value)| *value)
+                .unwrap_or((0, 0, false));
+            let patch = if binary {
+                String::new()
+            } else {
+                match chunks.iter().find(|(name, _)| name == file) {
+                    Some((_, chunk)) if (chunk.len() as i64) <= budget => {
+                        budget -= chunk.len() as i64;
+                        chunk.clone()
+                    }
+                    _ => empty_patch(file),
+                }
+            };
+            crate::tool_edit::FileDiff {
+                file: file.clone(),
+                patch,
+                additions,
+                deletions,
+                status: status.clone(),
+            }
+        })
+        .collect();
+    let entry_files: Vec<String> =
+        entries.iter().map(|(file, _)| file.clone()).collect();
+    let skipped = ignored_paths(&worktree, &entry_files);
+    Ok(diffs
+        .into_iter()
+        .filter(|diff| !skipped.contains(&diff.file))
+        .collect())
+}
+
+pub fn remove_recursive(path: &str) {
+    // Unix.lstat: symlinks are removed, not followed.
+    match std::fs::symlink_metadata(path) {
+        Err(_) => {}
+        Ok(stat) => {
+            if stat.is_dir() {
+                if let Ok(entries) = std::fs::read_dir(path) {
+                    for entry in entries.flatten() {
+                        let name = entry.file_name().to_string_lossy().into_owned();
+                        if name != "." && name != ".." {
+                            remove_recursive(&concat(path, &name));
+                        }
+                    }
+                }
+                let _ = std::fs::remove_dir(path);
+            } else {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+}
+
+pub fn restore(
+    t: &mut Snapshot,
+    files_map: &[(String, String)],
+) -> Result<(), Error> {
+    if !enabled(t) {
+        return Err(error("restore", "Snapshots are disabled"));
+    }
+    let (worktree, store) = match store_of(t) {
+        None => return Err(error("restore", "Project is not a Git repository")),
+        Some(pair) => pair,
+    };
+    let escape = files_map.iter().find(|(path, _)| {
+        let absolute = if is_relative(path) {
+            concat(&worktree, path)
+        } else {
+            path.clone()
+        };
+        // lexical normalize .. segments
+        let mut parts: Vec<&str> = Vec::new();
+        for part in absolute.split('/') {
+            match part {
+                "" | "." => {}
+                ".." => {
+                    // OCaml: .. on an empty accumulator is kept.
+                    if parts.pop().is_none() {
+                        parts.push("..");
+                    }
+                }
+                part => parts.push(part),
+            }
+        }
+        let normalized = format!("/{}", parts.join("/"));
+        !contains(&worktree, &normalized)
+    });
+    if let Some((path, _)) = escape {
+        return Err(error(
+            "restore",
+            &format!("Path escapes the project: {}", path),
+        ));
+    }
+    /* group by tree; ls-tree decides presence, checkout
+       restores bytes/mode/symlink, absent paths are removed */
+    // OCaml fold: new path consed onto its group, group moved to
+    // the front; group/path order below mirrors that exactly.
+    let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+    for (path, tree) in files_map {
+        match groups.iter().position(|(name, _)| name == tree) {
+            Some(index) => {
+                let (tree, mut paths) = groups.remove(index);
+                paths.insert(0, path.clone());
+                groups.insert(0, (tree, paths));
+            }
+            None => groups.insert(0, (tree.clone(), vec![path.clone()])),
+        }
+    }
+    let mut failure: Option<Error> = None;
+    for (tree, paths) in &groups {
+        if failure.is_some() {
+            break;
+        }
+        let literal_paths: Vec<String> =
+            paths.iter().map(|path| format!(":(literal){}", path)).collect();
+        let mut ls_args: Vec<&str> = vec![
+            "--git-dir",
+            &store,
+            "--work-tree",
+            &worktree,
+            "ls-tree",
+            "-z",
+            tree,
+            "--",
+        ];
+        ls_args.extend(literal_paths.iter().map(|s| s.as_str()));
+        let (code, stdout, stderr) = run_git(&[], None, Some(&worktree), &ls_args);
+        if code != 0 {
+            let message = trim(&stderr);
+            failure = Some(error(
+                "restore",
+                if message != "" {
+                    &message
+                } else {
+                    "snapshot restore failed"
+                },
+            ));
+            continue;
+        }
+        let present: Vec<String> = nuls(&stdout)
+            .iter()
+            .filter_map(|record| {
+                record
+                    .find('\t')
+                    .map(|i| record[i + 1..].to_string())
+            })
+            .collect();
+        let checkout: Vec<String> = paths
+            .iter()
+            .filter(|path| present.contains(path))
+            .cloned()
+            .collect();
+        if !checkout.is_empty() {
+            let count = counter.fetch_add(1, Ordering::SeqCst) + 1;
+            let index = concat(
+                &store,
+                &format!(
+                    "index.opencode-{}-{}",
+                    (std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs_f64())
+                        .unwrap_or(0.0)
+                        * 1000.0) as i64,
+                    count
+                ),
+            );
+            let stdin = format!(
+                "{}\0",
+                checkout
+                    .iter()
+                    .map(|path| format!(":(literal){}", path))
+                    .collect::<Vec<_>>()
+                    .join("\0")
+            );
+            let (code, _, stderr) = run_git(
+                &[format!("GIT_INDEX_FILE={}", index)],
+                Some(&stdin),
+                Some(&worktree),
+                &[
+                    "--git-dir",
+                    &store,
+                    "--work-tree",
+                    &worktree,
+                    "checkout",
+                    tree,
+                    "--pathspec-from-file=-",
+                    "--pathspec-file-nul",
+                ],
+            );
+            let _ = std::fs::remove_file(&index);
+            if code != 0 {
+                let message = trim(&stderr);
+                failure = Some(error(
+                    "restore",
+                    if message != "" {
+                        &message
+                    } else {
+                        "snapshot restore failed"
+                    },
+                ));
+            }
+        }
+        if failure.is_none() {
+            for path in paths {
+                if !present.contains(path) {
+                    remove_recursive(&concat(&worktree, path));
+                }
+            }
+        }
+    }
+    match failure {
+        Some(failure) => Err(failure),
+        None => Ok(()),
+    }
+}

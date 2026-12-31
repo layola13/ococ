@@ -1,0 +1,798 @@
+// Ported from lib/provider_media.ml (ococ 0.1.249)
+/* Media protocol shapes, aligned with opencode packages/ai/src/protocols
+   *-images / *-speech / *-transcription / *-embeddings / *-decisions
+   and protocols/utils/image-sizing.ts. Route identities, default base
+   URLs, paths, request-body lowering, image sizing, and response
+   decoding for the media kinds. Transport, auth, job polling, and
+   multipart upload execution stay with the caller; shapes here are
+   pure so they can be checked against the original unit tests
+   (test/image.test.ts, embedding.test.ts, decision.test.ts,
+   image-sizing.test.ts, api-media.test.ts, media-outcomes.test.ts). */
+
+use crate::json::Json;
+
+// RT-TODO: OCaml float_of_string_opt / int_of_string_opt accept
+// forms Rust parse rejects (underscores, hex floats, "inf"/"nan"
+// spellings); parse::<f64/i64> stands in throughout this module.
+// Printf "%g" is approximated by fmt_g (6 significant digits).
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Image,
+    Speech,
+    Transcription,
+    Embedding,
+    Decision,
+}
+
+pub fn kind_name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Image => "image",
+        Kind::Speech => "speech",
+        Kind::Transcription => "transcription",
+        Kind::Embedding => "embedding",
+        Kind::Decision => "decision",
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Route {
+    pub id: String,
+    pub name: String,
+    pub provider: String,
+    pub kind: Kind,
+    pub base_url: Option<String>,
+    pub path: String, // may contain {model} / {voice} placeholders
+    pub edit_path: Option<String>,
+    pub queued: bool, // job-polled routes
+    pub streaming: bool,
+}
+
+pub fn route(
+    base_url: Option<&str>,
+    edit_path: Option<&str>,
+    queued: bool,
+    streaming: bool,
+    id: &str,
+    name: &str,
+    provider: &str,
+    kind: Kind,
+    path: &str,
+) -> Route {
+    Route {
+        id: id.to_string(),
+        name: name.to_string(),
+        provider: provider.to_string(),
+        kind,
+        base_url: base_url.map(|s| s.to_string()),
+        path: path.to_string(),
+        edit_path: edit_path.map(|s| s.to_string()),
+        queued,
+        streaming,
+    }
+}
+
+pub const google_base: &str = "https://generativelanguage.googleapis.com/v1beta";
+pub const openai_base: &str = "https://api.openai.com/v1";
+
+pub fn routes() -> Vec<Route> {
+    use Kind::*;
+    // (base_url, edit_path, queued, streaming, id, name, provider, kind, path)
+    let table: Vec<(
+        Option<&str>,
+        Option<&str>,
+        bool,
+        bool,
+        &str,
+        &str,
+        &str,
+        Kind,
+        &str,
+    )> = vec![
+        (None, None, false, false, "alibaba-images", "Alibaba Images", "alibaba", Image, "/services/aigc/multimodal-generation/generation"),
+        (None, None, false, false, "cloudflare-workers-ai-images", "Cloudflare Workers AI", "cloudflare-workers-ai", Image, "/{model}"),
+        (Some(google_base), None, false, false, "google-images", "Google Images", "google", Image, "/models/{model}:generateContent"),
+        (Some(google_base), None, true, false, "interactions-images", "Google Interactions Images", "google", Image, "/interactions"),
+        (None, None, true, false, "interactions-images", "Google Interactions Images", "google-vertex", Image, "/interactions"),
+        (Some("https://aiplatform.googleapis.com/v1"), None, false, false, "google-images", "Google Images", "google-vertex", Image, "/publishers/google/models/{model}:generateContent"),
+        (Some(openai_base), Some("/images/edits"), false, true, "openai-images", "OpenAI Images", "openai", Image, "/images/generations"),
+        /* media-entrypoints.test.ts: OpenAI Images protocol hosted by
+           other providers; the package api id stays openai-images, the
+           provider picks the default base (openai-compatible/azure have
+           none: baseURL / resourceName settings supply it). */
+        (None, Some("/images/edits"), false, false, "openai-images", "OpenAI Images", "openai-compatible", Image, "/images/generations"),
+        (Some("https://openrouter.ai/api/v1"), Some("/images/edits"), false, false, "openai-images", "OpenAI Images", "openrouter", Image, "/images/generations"),
+        (Some("https://ai-gateway.vercel.sh/v1"), Some("/images/edits"), false, false, "openai-images", "OpenAI Images", "vercel-ai-gateway", Image, "/images/generations"),
+        (Some("https://inference.do-ai.run/v1"), Some("/images/edits"), false, false, "openai-images", "OpenAI Images", "digitalocean", Image, "/images/generations"),
+        (None, Some("/images/edits"), false, false, "openai-images", "OpenAI Images", "azure", Image, "/images/generations"),
+        (Some("https://api.deepinfra.com/v1/openai"), Some("/images/edits"), false, false, "openai-images", "OpenAI Images", "deepinfra", Image, "/images/generations"),
+        (Some("https://api.meta.ai/v1"), Some("/images/edits"), false, false, "meta-images", "Meta Images", "meta", Image, "/images/generations"),
+        (Some("https://api.minimax.io/v1"), None, false, false, "minimax-images", "MiniMax Images", "minimax", Image, "/image_generation"),
+        (Some("https://api.x.ai/v1"), Some("/images/edits"), false, false, "xai-images", "xAI Images", "xai", Image, "/images/generations"),
+        (Some("https://api.z.ai/api/paas/v4"), None, false, false, "zai-images", "Z.ai Images", "zai", Image, "/images/generations"),
+        (Some("https://api.cartesia.ai"), None, false, true, "cartesia-speech", "Cartesia", "cartesia", Speech, "/tts/bytes"),
+        (Some("https://api.deepgram.com"), None, false, false, "deepgram-speech", "Deepgram", "deepgram", Speech, "/v1/speak"),
+        (Some("https://api.elevenlabs.io"), None, false, true, "elevenlabs-speech", "ElevenLabs", "elevenlabs", Speech, "/v1/text-to-speech/{voice}"),
+        (Some(google_base), None, false, false, "google-speech", "Google Speech", "google", Speech, "/models/{model}:generateContent"),
+        (None, None, false, false, "google-speech", "Google Speech", "google-vertex", Speech, "/models/{model}:generateContent"),
+        (Some(openai_base), None, false, true, "openai-speech", "OpenAI Speech", "openai", Speech, "/audio/speech"),
+        (None, None, false, true, "openai-speech", "OpenAI Speech", "openai-compatible", Speech, "/audio/speech"),
+        (None, None, false, true, "openai-speech", "OpenAI Speech", "opencode", Speech, "/audio/speech"),
+        (Some("https://api.x.ai/v1"), None, false, false, "xai-speech", "xAI Speech", "xai", Speech, "/tts"),
+        (Some("https://api.assemblyai.com"), None, true, false, "assemblyai-transcription", "AssemblyAI", "assemblyai", Transcription, "/v2/transcript"),
+        (Some("https://api.deepgram.com"), None, false, false, "deepgram-transcription", "Deepgram", "deepgram", Transcription, "/v1/listen"),
+        (Some("https://api.elevenlabs.io"), None, false, false, "elevenlabs-transcription", "ElevenLabs Transcription", "elevenlabs", Transcription, "/v1/speech-to-text"),
+        (Some(google_base), None, false, false, "google-transcription", "Google Transcription", "google", Transcription, "/models/{model}:generateContent"),
+        (Some(openai_base), None, false, true, "openai-transcription", "OpenAI Transcription", "openai", Transcription, "/audio/transcriptions"),
+        (None, None, false, true, "openai-transcription", "OpenAI Transcription", "openai-compatible", Transcription, "/audio/transcriptions"),
+        (None, None, false, true, "openai-transcription", "OpenAI Transcription", "opencode", Transcription, "/audio/transcriptions"),
+        (Some(google_base), None, false, false, "google-embed-content", "Google embedContent", "google", Embedding, "/models/{model}:batchEmbedContents"),
+        (None, None, false, false, "google-vertex-embed-content", "Google Vertex embedContent", "google-vertex", Embedding, "/models/{model}:embedContent"),
+        (None, None, false, false, "google-vertex-predict-embeddings", "Google Vertex text embeddings", "google-vertex", Embedding, "/publishers/google/models/{model}:predict"),
+        (Some(openai_base), None, false, false, "openai-embeddings", "OpenAI Embeddings", "openai", Embedding, "/embeddings"),
+        (Some("https://api.cohere.com/v2"), None, false, false, "cohere-embed", "Cohere Embed", "cohere", Embedding, "/embed"),
+        (Some("https://openrouter.ai/api/v1"), None, false, false, "openrouter-embeddings", "OpenRouter Embeddings", "openrouter", Embedding, "/embeddings"),
+        (Some("https://ai-gateway.vercel.sh/v1"), None, false, false, "vercel-embeddings", "Vercel AI Gateway Embeddings", "vercel-ai-gateway", Embedding, "/embeddings"),
+        (None, None, false, false, "openai-embeddings", "OpenAI Embeddings", "openai-compatible", Embedding, "/embeddings"),
+        (Some("https://inference.do-ai.run/v1"), None, false, false, "openai-embeddings", "OpenAI Embeddings", "digitalocean", Embedding, "/embeddings"),
+        (Some("https://api.deepinfra.com/v1/openai"), None, false, false, "openai-embeddings", "OpenAI Embeddings", "deepinfra", Embedding, "/embeddings"),
+        (Some("https://api.fireworks.ai/inference/v1"), None, false, false, "openai-embeddings", "OpenAI Embeddings", "fireworks", Embedding, "/embeddings"),
+        (None, None, false, false, "openai-embeddings", "OpenAI Embeddings", "azure", Embedding, "/embeddings"),
+        (None, None, false, false, "openai-embeddings", "OpenAI Embeddings", "alibaba", Embedding, "/embeddings"),
+        (Some("https://api.cohere.ai/compatibility/v1"), None, false, false, "openai-embeddings", "OpenAI Embeddings", "cohere", Embedding, "/embeddings"),
+        (None, None, false, false, "cloudflare-run-decisions", "Cloudflare Run", "cloudflare-workers-ai", Decision, ""),
+        (None, None, false, false, "cloudflare-run-decisions", "Cloudflare Run", "cloudflare-ai-gateway", Decision, ""),
+        (Some("https://inference.do-ai.run/v1"), None, false, false, "system-one", "System One", "digitalocean", Decision, "/systemone"),
+        (None, None, false, false, "system-one", "System One", "opencode", Decision, "/systemone"),
+        (None, None, false, false, "system-one", "System One", "openai-compatible", Decision, "/systemone"),
+        (Some(google_base), None, false, false, "google-decisions", "Google Decisions", "google", Decision, "/decisions"),
+        (Some(openai_base), None, false, false, "openai-decisions", "OpenAI Decisions", "openai", Decision, "/decisions"),
+        (Some("https://api.typesafe.ai/v1"), None, false, false, "system-one", "System One", "typesafe-ai", Decision, "/systemone"),
+        (Some("https://inference.baseten.co/v1"), None, false, false, "baseten-system-one", "Baseten System One", "baseten", Decision, "/systemone"),
+        (Some("https://openrouter.ai/api/v1"), None, false, false, "system-one", "OpenRouter System One", "openrouter", Decision, "/systemone"),
+        (Some("https://ai-gateway.vercel.sh/v1"), None, false, false, "openai-decisions", "Vercel AI Gateway Decisions", "vercel-ai-gateway", Decision, "/decisions"),
+    ];
+    table
+        .into_iter()
+        .map(|(base_url, edit_path, queued, streaming, id, name, provider, kind, path)| {
+            route(base_url, edit_path, queued, streaming, id, name, provider, kind, path)
+        })
+        .collect()
+}
+
+pub fn find_route(id: &str) -> Option<Route> {
+    routes().into_iter().find(|r| r.id == id)
+}
+
+pub fn routes_of_kind(kind: Kind) -> Vec<Route> {
+    routes().into_iter().filter(|r| r.kind == kind).collect()
+}
+
+pub fn fill_path(template: &str, model: &str, voice: &str) -> String {
+    fn replace_all(s: &str, from: &str, repl: &str) -> String {
+        let lf = from.len();
+        let mut buf = String::with_capacity(s.len());
+        let mut i = 0usize;
+        while i < s.len() {
+            if i + lf <= s.len() && &s.as_bytes()[i..i + lf] == from.as_bytes() {
+                buf.push_str(repl);
+                i += lf;
+            } else {
+                buf.push(s.as_bytes()[i] as char);
+                i += 1;
+            }
+        }
+        buf
+    }
+    // RT-TODO: byte-wise copy mangles non-ASCII template/model/voice.
+    replace_all(&replace_all(template, "{model}", model), "{voice}", voice)
+}
+
+pub fn path_of(route: &Route, model: &str, voice: &str, edit: bool) -> String {
+    let template = match (edit, &route.edit_path) {
+        (true, Some(p)) => p.as_str(),
+        _ => route.path.as_str(),
+    };
+    fill_path(template, model, voice)
+}
+
+// ---------- errors ----------
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Error {
+    pub operation: String,
+    pub message: String,
+}
+
+/* route.unsupported (route/media-protocol.ts) carries the message
+   verbatim; callers include the route name as the original does. */
+pub fn unsupported<T>(_route: &Route, operation: &str, message: String) -> Result<T, Error> {
+    Err(Error {
+        operation: operation.to_string(),
+        message,
+    })
+}
+
+pub fn invalid<T>(_route: &Route, message: &str) -> Result<T, Error> {
+    Err(Error {
+        operation: "media.invalid".to_string(),
+        message: message.to_string(),
+    })
+}
+
+// ---------- JSON helpers ----------
+
+pub(crate) fn kv(key: &str, value: Option<Json>) -> (String, Option<Json>) {
+    (key.to_string(), value)
+}
+
+pub fn obj(fields: Vec<(String, Option<Json>)>) -> Json {
+    Json::Object(
+        fields
+            .into_iter()
+            .filter_map(|(k, v)| v.map(|v| (k, v)))
+            .collect(),
+    )
+}
+
+// OCaml `str` (renamed: str is the primitive type here).
+pub fn str_(s: &str) -> Option<Json> {
+    Some(Json::String(s.to_string()))
+}
+
+pub fn opt_str(s: &Option<String>) -> Option<Json> {
+    s.as_ref().map(|s| Json::String(s.clone()))
+}
+
+pub(crate) fn fmt_g(f: f64) -> String {
+    // Printf "%g": 6 significant digits, trailing zeros stripped,
+    // exponent form outside [1e-4, 1e6).
+    if f == 0.0 {
+        return if f.is_sign_negative() { "-0" } else { "0" }.to_string();
+    }
+    if !f.is_finite() {
+        return if f.is_nan() {
+            "nan".to_string()
+        } else if f > 0.0 {
+            "inf".to_string()
+        } else {
+            "-inf".to_string()
+        };
+    }
+    let exponent = f.abs().log10().floor() as i32;
+    if (-4..6).contains(&exponent) {
+        let decimals = (5 - exponent).max(0) as usize;
+        let text = format!("{:.*}", decimals, f);
+        let text = text.trim_end_matches('0').trim_end_matches('.');
+        text.to_string()
+    } else {
+        let text = format!("{:.5e}", f);
+        let (mantissa, exp) = text.split_once('e').unwrap();
+        let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
+        format!("{}e{:+03}", mantissa, exp.parse::<i32>().unwrap_or(0))
+    }
+}
+
+pub fn num(f: f64) -> Option<Json> {
+    Some(Json::Number(fmt_g(f)))
+}
+
+pub fn opt_num(f: Option<f64>) -> Option<Json> {
+    f.map(|f| Json::Number(fmt_g(f)))
+}
+
+pub fn int_(i: i64) -> Option<Json> {
+    Some(Json::Number(i.to_string()))
+}
+
+pub fn opt_int(i: Option<i64>) -> Option<Json> {
+    i.map(|i| Json::Number(i.to_string()))
+}
+
+pub fn bool_(b: bool) -> Option<Json> {
+    Some(Json::Bool(b))
+}
+
+pub(crate) fn assoc<'a>(fields: &'a [(String, Json)], key: &str) -> Option<&'a Json> {
+    fields
+        .iter()
+        .find(|(name, _)| name == key)
+        .map(|(_, value)| value)
+}
+
+pub(crate) fn find_str<'a>(json: &'a Json, key: &str) -> Option<&'a str> {
+    match crate::json::find(key, json) {
+        Some(Json::String(s)) => Some(s.as_str()),
+        _ => None,
+    }
+}
+
+/* mergeJsonRecords (schema/options.ts): later records win, nested
+   records merge recursively, arrays/primitives/null replace. */
+pub fn merge(base: Json, overlay: Json) -> Json {
+    match (base, overlay) {
+        (Json::Object(xs), Json::Object(ys)) => {
+            let mut acc = xs;
+            for (k, v) in ys {
+                match acc.iter().position(|(name, _)| *name == k) {
+                    Some(index) => {
+                        let existing = acc[index].1.clone();
+                        acc[index].1 = match (&existing, &v) {
+                            (Json::Object(_), Json::Object(_)) => merge(existing, v),
+                            _ => v,
+                        };
+                    }
+                    None => acc.push((k, v)),
+                }
+            }
+            Json::Object(acc)
+        }
+        (_, overlay @ Json::Object(_)) => overlay,
+        (base, _) => base,
+    }
+}
+
+pub fn merge_native(body: Json, native: Option<Json>) -> Json {
+    match native {
+        None => body,
+        Some(native) => merge(body, native),
+    }
+}
+
+// ---------- image sizing (utils/image-sizing.ts) ----------
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Size {
+    pub width: i64,
+    pub height: i64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Shape {
+    pub aspect: Option<String>,
+    pub resolution: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Limits {
+    pub multiple: i64,
+    pub min_edge: Option<i64>,
+    pub max_edge: Option<i64>,
+    pub min_pixels: Option<i64>,
+    pub max_pixels: Option<i64>,
+    pub max_ratio: Option<f64>,
+}
+
+pub fn limits(
+    min_edge: Option<i64>,
+    max_edge: Option<i64>,
+    min_pixels: Option<i64>,
+    max_pixels: Option<i64>,
+    max_ratio: Option<f64>,
+    multiple: i64,
+) -> Limits {
+    Limits {
+        multiple,
+        min_edge,
+        max_edge,
+        min_pixels,
+        max_pixels,
+        max_ratio,
+    }
+}
+
+pub fn is_requested(shape: &Shape) -> bool {
+    shape.aspect.is_some() || shape.resolution.is_some()
+}
+
+// 1K is 1, 2K is 2, 0.5K is 0.5; anything else is not a tier.
+pub fn tier(resolution: &str) -> Option<f64> {
+    let s = resolution.to_ascii_lowercase();
+    let n = s.len();
+    if n >= 2 && s.as_bytes()[n - 1] == b'k' {
+        s[..n - 1].parse::<f64>().ok()
+    } else {
+        None
+    }
+}
+
+pub fn aspect_ratio(shape: &Shape) -> f64 {
+    match &shape.aspect {
+        None => 1.0,
+        Some(aspect) => {
+            let parts: Vec<&str> = aspect.split(':').collect();
+            if parts.len() == 2 {
+                match (parts[0].parse::<f64>(), parts[1].parse::<f64>()) {
+                    (Ok(w), Ok(h)) if h != 0.0 => w / h,
+                    _ => 1.0,
+                }
+            } else {
+                1.0
+            }
+        }
+    }
+}
+
+pub fn target_pixels(shape: &Shape) -> f64 {
+    let t = match &shape.resolution {
+        None => 1.0,
+        Some(r) => tier(r).unwrap_or(1.0),
+    };
+    (t * 1024.0).powf(2.0)
+}
+
+pub fn fit(shape: &Shape, limits: &Limits) -> Size {
+    let max_ratio = limits.max_ratio.unwrap_or(f64::INFINITY);
+    let ratio = max_ratio.min((1.0 / max_ratio).max(aspect_ratio(shape)));
+    let area = target_pixels(shape);
+    let width = (area * ratio).sqrt();
+    let height = (area / ratio).sqrt();
+    let up = (limits.min_edge.unwrap_or(0) as f64 / width.min(height))
+        .max((limits.min_pixels.unwrap_or(0) as f64 / area).sqrt());
+    let scaled = 1.0f64.max(up);
+    let down = (limits.max_edge.unwrap_or(i64::MAX) as f64
+        / (width.max(height) * scaled))
+        .min((limits.max_pixels.unwrap_or(i64::MAX) as f64 / area).sqrt() / scaled);
+    // OCaml max_int is 2^62-1 on 64-bit; i64::MAX stands in (the
+    // quotient is huge either way, down stays > 1 when unbounded).
+    let round: fn(f64) -> f64 = if down <= 1.0 {
+        f64::floor
+    } else if up >= 1.0 {
+        f64::ceil
+    } else {
+        f64::round
+    };
+    let snap = |edge: f64| -> i64 {
+        limits.multiple.max(
+            round((edge * scaled * 1.0f64.min(down) / limits.multiple as f64 * 1e6).round() / 1e6)
+                as i64
+                * limits.multiple,
+        )
+    };
+    Size {
+        width: snap(width),
+        height: snap(height),
+    }
+}
+
+pub fn nearest(shape: &Shape, sizes: &[Size]) -> Option<Size> {
+    let ratio = aspect_ratio(shape).ln();
+    let area = target_pixels(shape).ln();
+    let distance = |size: &Size| -> (f64, f64) {
+        (
+            ((size.width as f64 / size.height as f64).ln() - ratio).abs(),
+            (((size.width * size.height) as f64).ln() - area).abs(),
+        )
+    };
+    match sizes.split_first() {
+        None => None,
+        Some((first, rest)) => Some(rest.iter().fold(*first, |best, size| {
+            let (sr, sa) = distance(size);
+            let (br, ba) = distance(&best);
+            if (sr - br).abs() > 1e-9 {
+                if sr < br {
+                    *size
+                } else {
+                    best
+                }
+            } else if sa < ba {
+                *size
+            } else {
+                best
+            }
+        })),
+    }
+}
+
+pub fn gcd(a: i64, b: i64) -> i64 {
+    if b == 0 {
+        a
+    } else {
+        gcd(b, a % b)
+    }
+}
+
+pub fn describe_size(size: &Size) -> String {
+    let d = gcd(size.width, size.height);
+    let w = size.width / d;
+    let h = size.height / d;
+    let ratio = if w <= 32 && h <= 32 {
+        format!("{}:{}", w, h)
+    } else {
+        format!("{:.2}:1", size.width as f64 / size.height as f64)
+    };
+    format!("{}x{} ({})", size.width, size.height, ratio)
+}
+
+/* A size more than 2% off the requested aspect or more than sqrt2
+   per edge off the requested tier misses. */
+pub fn exact(
+    route: &Route,
+    shape: &Shape,
+    limits: &Limits,
+) -> Result<Option<Size>, Error> {
+    if !is_requested(shape) {
+        return Ok(None);
+    }
+    let size = fit(shape, limits);
+    let aspect_missed = shape.aspect.is_some()
+        && ((size.width as f64 / size.height as f64) / aspect_ratio(shape))
+            .ln()
+            .abs()
+            > 0.02;
+    let resolution_missed = match &shape.resolution {
+        None => false,
+        Some(r) => match tier(r) {
+            None => true,
+            Some(t) => {
+                (((size.width * size.height) as f64).sqrt() / (t * 1024.0)).ln()
+                    / 2.0f64.ln()
+                .abs()
+                    > 0.5
+            }
+        },
+    };
+    if !(aspect_missed || resolution_missed) {
+        Ok(Some(size))
+    } else {
+        let requested = [shape.aspect.clone(), shape.resolution.clone()]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" at ");
+        unsupported(
+            route,
+            if shape.resolution.is_none() {
+                "media.aspect"
+            } else {
+                "media.resolution"
+            },
+            format!(
+                "{} can't render {}; the closest size it takes is {}. Change aspect or resolution, or set the size in native",
+                route.name,
+                requested,
+                describe_size(&size)
+            ),
+        )
+    }
+}
+
+// ---------- images ----------
+
+#[derive(Clone, Debug)]
+pub struct ImageRequest {
+    pub model: String,
+    pub prompt: String,
+    pub n: Option<i64>,
+    pub aspect: Option<String>,
+    pub resolution: Option<String>,
+    pub images: Vec<String>, // references: url / data: / file_id
+    pub mask: Option<String>,
+    pub native: Option<Json>,
+}
+
+pub fn image_request(
+    model: &str,
+    prompt: &str,
+    n: Option<i64>,
+    aspect: Option<String>,
+    resolution: Option<String>,
+    images: Option<Vec<String>>,
+    mask: Option<String>,
+    native: Option<Json>,
+) -> ImageRequest {
+    ImageRequest {
+        model: model.to_string(),
+        prompt: prompt.to_string(),
+        n,
+        aspect,
+        resolution,
+        images: images.unwrap_or_default(),
+        mask,
+        native,
+    }
+}
+
+pub fn shape_of(r: &ImageRequest) -> Shape {
+    Shape {
+        aspect: r.aspect.clone(),
+        resolution: r.resolution.clone(),
+    }
+}
+
+pub fn size_string(size: &Size) -> String {
+    format!("{}x{}", size.width, size.height)
+}
+
+pub fn native_fields(r: &ImageRequest) -> Vec<(String, Json)> {
+    match &r.native {
+        Some(Json::Object(fields)) => fields.clone(),
+        _ => Vec::new(),
+    }
+}
+
+pub fn native_has(r: &ImageRequest, key: &str) -> bool {
+    native_fields(r).iter().any(|(name, _)| name == key)
+}
+
+/* Typed native aliases lower to snake_case and are consumed; every
+   other native key passes through as written. A raw snake_case key
+   wins over its alias ({ output_format: alias, ...native }). */
+pub fn lower_native(r: &ImageRequest, aliases: &[(&str, &str)]) -> Option<Json> {
+    match &r.native {
+        Some(Json::Object(fields)) => Some(Json::Object(
+            fields
+                .iter()
+                .filter_map(|(k, v)| {
+                    match aliases.iter().find(|(alias, _)| alias == k) {
+                        Some((_, target))
+                            if fields.iter().any(|(name, _)| name == target) =>
+                        {
+                            None
+                        }
+                        Some((_, target)) => {
+                            Some((target.to_string(), v.clone()))
+                        }
+                        None => Some((k.clone(), v.clone())),
+                    }
+                })
+                .collect(),
+        )),
+        other => other.clone(),
+    }
+}
+
+/* Google/Z.ai/Interactions n guard; Z.ai rejects any n <> 1
+   ("returns"), the Google routes only n > 1 ("generates"). */
+pub fn one_per_request(
+    verb: Option<&str>,
+    any: Option<bool>,
+    route: &Route,
+    r: &ImageRequest,
+) -> Result<(), Error> {
+    let verb = verb.unwrap_or("generates");
+    let any = any.unwrap_or(false);
+    match r.n {
+        Some(n) if if any { n != 1 } else { n > 1 } => unsupported(
+            route,
+            "media.n",
+            format!(
+                "{} {} one image per request; call it once per image instead of n={}",
+                route.name, verb, n
+            ),
+        ),
+        _ => Ok(()),
+    }
+}
+
+/* OpenAI Images (protocols/openai-images.ts): fixed size lists for
+   dall-e/gpt-image-1/chatgpt-image, free limits for later gpt-image,
+   pass-through multiple for gateway models. JSON edits carry
+   images/mask references; inline bytes upload multipart (caller). */
+#[derive(Clone, Debug)]
+pub enum OpenaiSizes {
+    Fixed(Vec<Size>),
+    Limits(Limits),
+}
+
+pub fn openai_sizes(model: &str) -> OpenaiSizes {
+    let id = match model.rfind('/') {
+        Some(i) => &model[i + 1..],
+        None => model,
+    };
+    let starts = |prefix: &str| {
+        id.len() >= prefix.len() && &id.as_bytes()[..prefix.len()] == prefix.as_bytes()
+    };
+    if starts("dall-e-2") {
+        OpenaiSizes::Fixed(
+            [256, 512, 1024]
+                .iter()
+                .map(|e| Size {
+                    width: *e,
+                    height: *e,
+                })
+                .collect(),
+        )
+    } else if starts("dall-e-3") {
+        OpenaiSizes::Fixed(vec![
+            Size { width: 1024, height: 1024 },
+            Size { width: 1792, height: 1024 },
+            Size { width: 1024, height: 1792 },
+        ])
+    } else if starts("gpt-image-1") || starts("chatgpt-image") {
+        OpenaiSizes::Fixed(vec![
+            Size { width: 1024, height: 1024 },
+            Size { width: 1536, height: 1024 },
+            Size { width: 1024, height: 1536 },
+        ])
+    } else if starts("gpt-image-") {
+        OpenaiSizes::Limits(limits(
+            None,
+            Some(3840),
+            Some(655360),
+            Some(8294400),
+            Some(3.0),
+            16,
+        ))
+    } else {
+        OpenaiSizes::Limits(limits(None, None, None, None, None, 16))
+    }
+}
+
+pub fn openai_reference(value: &str) -> Json {
+    if value.len() > 4 && &value.as_bytes()[..5] == b"file_" {
+        obj(vec![kv("file_id", str_(value))])
+    } else {
+        obj(vec![kv("image_url", str_(value))])
+    }
+}
+
+/* Effective mask: the request field, else native.mask as a string
+   reference or an asset object ({data,mime} / {url} / {uri}). */
+pub fn image_mask(r: &ImageRequest) -> Option<String> {
+    match &r.mask {
+        Some(mask) => Some(mask.clone()),
+        None => match assoc(&native_fields(r), "mask") {
+            Some(Json::String(m)) => Some(m.clone()),
+            Some(asset @ Json::Object(_)) => {
+                match (
+                    crate::json::find("data", asset),
+                    crate::json::find("url", asset),
+                    crate::json::find("uri", asset),
+                ) {
+                    (Some(Json::String(data)), _, _) => {
+                        let mime = match (
+                            crate::json::find("mime", asset),
+                            crate::json::find("mediaType", asset),
+                        ) {
+                            (Some(Json::String(mime)), _) => mime.as_str(),
+                            (_, Some(Json::String(mime))) => mime.as_str(),
+                            _ => "image/png",
+                        };
+                        Some(format!("data:{};base64,{}", mime, data))
+                    }
+                    (_, Some(Json::String(url)), _) => Some(url.clone()),
+                    (_, _, Some(Json::String(uri))) => Some(uri.clone()),
+                    _ => None,
+                }
+            }
+            _ => None,
+        },
+    }
+}
+
+/* How input images travel (openai-images.ts OpenAIImageInput):
+   OpenRouter keeps edits on /images/generations as input_references
+   (providers/openrouter.ts); the ChatGPT backend (baseURL under
+   https://chatgpt.com/, providers/openai.ts) rejects multipart, so
+   edits go as JSON; every other host uploads owned bytes multipart
+   and sends references as JSON. */
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpenaiImageInput {
+    Edits,
+    JsonEdits,
+    References,
+}
+
+pub fn openai_image_input(provider: &str, base_url: Option<&str>) -> OpenaiImageInput {
+    if provider == "openrouter" {
+        OpenaiImageInput::References
+    } else if provider == "openai"
+        && match base_url {
+            Some(url) => {
+                let prefix = "https://chatgpt.com/";
+                url.len() >= prefix.len()
+                    && &url.as_bytes()[..prefix.len()] == prefix.as_bytes()
+            }
+            None => false,
+        }
+    {
+        OpenaiImageInput::JsonEdits
+    } else {
+        OpenaiImageInput::Edits
+    }
+}
+
+pub fn starts_with(prefix: &str, s: &str) -> bool {
+    s.len() >= prefix.len() && &s.as_bytes()[..prefix.len()] == prefix.as_bytes()
+}

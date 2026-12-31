@@ -1,0 +1,185 @@
+// Ported from lib/logging.ml (ococ 0.1.249)
+/* Logging.file (util/src/observability/logging.ts): local installs
+   log to a channel-specific file, others to opencode.log. */
+
+pub fn file((local: Option<_>) {
+    true) ?(channel = "local") () =
+  let mut log = (crate::platform::paths::current ()).log;
+  if *local { filename::concat log "opencode.log"
+  } else {
+    let mut sanitized = 
+      String::map
+        (|c|
+          if
+            (c >= b'a' && c <= b'z')
+            || (c >= b'A' && c <= b'Z')
+            || (c >= b'0' && c <= b'9')
+            || c = b'.' || c = b'_' || c = b'-'
+          { c
+          } else { b'-')
+        channel
+    filename::concat log ("opencode-" + sanitized + ".log")
+
+/* Console capture (opentui renderer.console): the renderer
+   intercepts console.* calls in-process and the app.console
+   overlay shows them. The OCaml equivalent is this log sink:
+   background log sites call [log] instead of writing stderr
+   (which would corrupt the TUI frame), entries ring-buffer
+   here, and the TUI wiring installs a sink feeding the console
+   overlay, seeding it with [recent] so lines logged before the
+   TUI mounted still show. Without a sink (serve/run), entries
+   still ring-buffer and also go to stderr, as before. */
+}
+pub type Level = Debug | Info | Warn | Error;
+
+pub fn level_name() {
+    function
+  Debug => "DEBUG"
+  Info => "INFO"
+  Warn => "WARN"
+  Error => "ERROR"
+
+}
+pub fn capacity() {
+    200
+}
+pub fn entries(__arg0: _ /*RT-TODO: pattern :*/, string: _, list: _, ref: _) {
+    ref []
+}
+pub fn sink(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (string -> unit)*/, option: _, ref: _) {
+    ref None
+}
+pub fn mutex() {
+    mutex::create ()
+
+}
+pub fn set_sink(value: _) {
+    mutex::lock mutex; sink = value; mutex::unlock mutex
+
+}
+pub fn recent() {
+  mutex::lock mutex;
+  let mut lines = *entries;
+  mutex::unlock mutex;
+  lines
+
+}
+pub fn log(level: _, message: _) {
+  let mut lines = 
+    String::split_on_char b'\n' message
+    /*RT-TODO: pipe |>*/ list::filter (|line| line != "")
+    /*RT-TODO: pipe |>*/ list::map (|line| level_name level + " " + line)
+  mutex::lock mutex;
+  let mut all = *entries /*RT-TODO: list append @*/ + lines;
+  let mut excess = list::length all - capacity;
+  entries =
+    (if excess <= 0 { all
+     } else {
+       let drop = |n| { match __arg { // RT-TODO: function };
+         [] => []
+         | _ /*RT-TODO: cons ::*/ , rest when n > 0 => drop (n - 1) rest
+         kept => kept
+       drop excess all);
+  let mut current_sink = *sink;
+  mutex::unlock mutex;
+  match current_sink {
+  Some feed => list::iter feed lines
+  None => 
+      list::iter (|line| eprint! "%s\n%!" line) lines
+
+}
+pub fn debug(message: _) {
+    log Debug message
+}
+pub fn info(message: _) {
+    log Info message
+}
+pub fn warn(message: _) {
+    log Warn message
+}
+pub fn error(message: _) {
+    log Error message
+
+/* Logging.trim (util observability/logging.ts): one shared log
+   file, compacted in place once past 50MB keeping roughly the
+   last 25MB from the next line boundary; mkdir lock so racing
+   processes skip, stale lock (>5min) broken for next round. */
+}
+pub fn log_max_bytes() {
+    50 * 1024 * 1024
+}
+pub fn log_keep_bytes() {
+    25 * 1024 * 1024
+
+/* LOG_TRIM_INTERVAL: fileLogger forks trim immediately and repeats
+   it spaced one hour for the life of the process. */
+}
+pub fn log_trim_interval_seconds() {
+    3600.
+
+}
+pub fn trim_due(last: _, now: _) {
+    now - last >= log_trim_interval_seconds
+
+}
+pub fn trim((max: Option<_>) {
+    log_max_bytes) ?(keep = log_keep_bytes) target =
+  let mut lock = target + ".trim";
+  let mut acquired = 
+    /*RT-TODO: try*/
+      unix::mkdir lock 0o755;
+      true
+    { // RT-TODO: with unix::Unix_error (unix::EEXIST, _, _) -> (
+      (/*RT-TODO: try*/
+         let mut info = unix::stat lock;
+         if unix::gettimeofday () - info.unix::st_mtime > 300. {
+           unix::rmdir lock
+       { // RT-TODO: with unix::Unix_error _ -> ());
+      false)
+  if acquired {
+    fun_mod::protect
+      /*~*/finally: (|| /*RT-TODO: try*/ unix::rmdir lock { // RT-TODO: with unix::Unix_error _ -> ())
+      (||
+        /*RT-TODO: try*/
+          let mut size = (unix::stat target).unix::st_size;
+          if size > max { {
+            let mut fd = unix::openfile target [ unix::O_RDWR ] 0;
+            fun_mod::protect
+              /*~*/finally: (|| unix::close fd)
+              (||
+                /* first byte after first newline at/after size-keep */
+                let mut from = if size > keep { size - keep } else { 0;
+                let mut chunk = Vec<u8>::create 65536;
+                let line_start = |cursor| {  };
+                  let mut _ = (unix::lseek fd cursor unix::SEEK_SET);
+                  match unix::read fd chunk 0 (Vec<u8>::length chunk) {
+                  0 => cursor
+                  n => (
+                      let find = |i| {  };
+                        if i >= n { None
+                        } else { if Vec<u8>::get chunk i = b'\n' { Some i
+                        } else { find (i + 1)
+                      match find 0 {
+                      Some i => cursor + i + 1
+                      None => line_start (cursor + n))
+                let mut start = line_start from;
+                let mut read_pos = ref start and write_pos = ref 0;
+                let copy = || {  };
+                  let mut _ = (unix::lseek fd *read_pos unix::SEEK_SET);
+                  match unix::read fd chunk 0 (Vec<u8>::length chunk) {
+                  0 => ()
+                  n => 
+                      read_pos = *read_pos + n;
+                      let mut _ = (unix::lseek fd *write_pos unix::SEEK_SET);
+                      let write_all = |off| {  };
+                        if off < n {
+                          write_all
+                            (off + unix::write fd chunk off (n - off))
+                      write_all 0;
+                      write_pos = *write_pos + n;
+                      copy ()
+                copy ();
+                unix::ftruncate fd *write_pos)
+}
+        { // RT-TODO: with unix::Unix_error _ -> ())
+

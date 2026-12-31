@@ -1,0 +1,333 @@
+// Ported from lib/port_owner.ml (ococ 0.1.249).
+// cli/src/services/port-owner.ts (2.6.6): best effort naming of
+// the process listening on a TCP port so a failed managed-service
+// bind can say who holds it, plus the Windows reserved-range and
+// remedy wording. Unix reads lsof + ps; the Windows parsers are
+// pure so their shapes stay locked on any platform.
+
+pub fn trim(text: &str) -> String {
+    text.trim().to_string()
+}
+
+pub fn split_ws(text: &str) -> Vec<String> {
+    text.split(' ')
+        .flat_map(|part| part.split('\t'))
+        .filter(|part| !part.is_empty())
+        .map(|part| part.to_string())
+        .collect()
+}
+
+pub fn digits(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|c| c.is_ascii_digit())
+}
+
+// lsof shows wildcard listeners as `*`; those also hold the port
+// for any specific address.
+pub fn matches(address: &str, hostname: Option<&str>) -> bool {
+    fn strip_brackets(host: &str) -> &str {
+        let bytes = host.as_bytes();
+        if bytes.len() >= 2 && bytes[0] == b'[' && bytes[bytes.len() - 1] == b']' {
+            &host[1..host.len() - 1]
+        } else {
+            host
+        }
+    }
+    match hostname {
+        None => true,
+        Some(hostname) => {
+            let host = strip_brackets(hostname);
+            address == "*"
+                || strip_brackets(address) == host
+                || (host == "localhost"
+                    && (address == "127.0.0.1" || address == "::1"))
+        }
+    }
+}
+
+// lsof -Fpn rows: p<pid> then n<address> lines.
+pub fn listeners(output: &str) -> Vec<(String, String)> {
+    let mut found: Vec<(String, String)> = Vec::new();
+    let mut pid: Option<String> = None;
+    for line in output.split('\n') {
+        if line.len() > 1 && line.starts_with('p') {
+            pid = Some(line[1..].to_string());
+        } else if line.len() > 1 && line.starts_with('n') {
+            if let Some(pid) = &pid {
+                let name = &line[1..];
+                let address = match name.rfind(':') {
+                    Some(i) => &name[..i],
+                    None => name,
+                };
+                found.push((pid.clone(), address.to_string()));
+            }
+        }
+    }
+    found
+}
+
+// netstat -ano rows are protocol, local address, foreign address,
+// state and PID. The state is localized, but a listening socket's
+// foreign port is always 0. Wildcard addresses become `*`, as
+// lsof prints them.
+pub fn windows_listeners(output: &str) -> Vec<(String, String, String)> {
+    output
+        .split('\n')
+        .filter_map(|line| {
+            let parts = split_ws(&trim(line));
+            if parts.len() < 5 || parts[0] != "TCP" {
+                return None;
+            }
+            let local = &parts[1];
+            let foreign = &parts[2];
+            let rest = &parts[3..];
+            let pid = &rest[rest.len() - 1];
+            if !foreign.ends_with(":0") || !digits(pid) {
+                return None;
+            }
+            let i = local.rfind(':')?;
+            let address = &local[..i];
+            let bytes = address.as_bytes();
+            let address = if bytes.len() >= 2
+                && bytes[0] == b'['
+                && bytes[bytes.len() - 1] == b']'
+            {
+                &address[1..address.len() - 1]
+            } else {
+                address
+            };
+            let address = if address == "0.0.0.0" || address == "::" {
+                "*"
+            } else {
+                address
+            };
+            Some((
+                pid.clone(),
+                local[i + 1..].to_string(),
+                address.to_string(),
+            ))
+        })
+        .collect()
+}
+
+// Windows refuses to bind a port in one of its excluded ranges
+// (Hyper-V, WinNAT, WSL), and Bun reports that as EADDRINUSE, so
+// a reserved port looks like one another process holds. Match
+// only the rows of numbers: netsh localizes its headings.
+// Returns the range, like "19405-19504".
+pub fn reserved_range(output: &str, port: i64) -> Option<String> {
+    output.split('\n').find_map(|line| {
+        let parts = split_ws(&trim(line));
+        let (start, finish) = match parts.as_slice() {
+            [start, finish] => (start, finish),
+            [start, finish, star] if star == "*" => (start, finish),
+            _ => return None,
+        };
+        if !(digits(start) && digits(finish)) {
+            return None;
+        }
+        let lo: i64 = start.parse().ok()?;
+        let hi: i64 = finish.parse().ok()?;
+        if lo <= port && port <= hi {
+            Some(if start == finish {
+                start.clone()
+            } else {
+                format!("{}-{}", start, finish)
+            })
+        } else {
+            None
+        }
+    })
+}
+
+pub const CONFIGURE_REMEDY: &str = "Configure another port with \
+    `opencode service set port <port>` and start the service again.";
+
+// What to do about a port the service can't bind. On Windows the
+// usual holder is an OpenCode server that stopped responding, so
+// a new service can't take it over; name the process to end,
+// since few users know about taskkill.
+// OCaml: remedy ?(platform = Platform.node_platform) owner
+pub fn remedy(platform: Option<&str>, owner: Option<&str>) -> String {
+    let platform = platform.unwrap_or(crate::platform::node_platform);
+    let holder: Option<(String, Option<String>)> = match owner {
+        Some(text) if text.starts_with("PID ") => {
+            let rest = &text[4..];
+            let (pid, image) = match rest.find(' ') {
+                Some(i) => {
+                    let pid = &rest[..i];
+                    let tail = &rest[i + 1..];
+                    let bytes = tail.as_bytes();
+                    let image = if bytes.len() >= 2
+                        && bytes[0] == b'('
+                        && bytes[bytes.len() - 1] == b')'
+                    {
+                        Some(tail[1..tail.len() - 1].to_string())
+                    } else {
+                        None
+                    };
+                    (pid.to_string(), image)
+                }
+                None => (rest.to_string(), None),
+            };
+            if digits(&pid) {
+                Some((pid, image))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    let image = holder.as_ref().and_then(|(_, image)| image.clone());
+    let opencode_image = |image: &str| {
+        let lower = image.to_ascii_lowercase();
+        lower.ends_with(".exe") && {
+            let stem = &lower[..lower.len() - 4];
+            stem == "bun" || stem.starts_with("opencode")
+        }
+    };
+    if platform != "win32"
+        || match &image {
+            Some(image) => !opencode_image(image),
+            None => false,
+        }
+    {
+        CONFIGURE_REMEDY.to_string()
+    } else {
+        let configure = "configure another port with \
+            `opencode service set port <port>`. Then start the \
+            service again.";
+        match &holder {
+            None => format!(
+                "If an OpenCode process stopped responding, end \
+                 opencode.exe, opencode-cli.exe or bun.exe in Task \
+                 Manager's Details tab, or {}",
+                configure
+            ),
+            Some((pid, image)) => {
+                let end_it = format!(
+                    "end it in Task Manager's Details tab or with \
+                     `taskkill /PID {} /F`",
+                    pid
+                );
+                // Without the image name (tasklist failed), the PID
+                // may or may not be OpenCode.
+                if image.is_none() || image.as_deref() == Some("bun.exe") {
+                    format!(
+                        "If it is an OpenCode process that stopped \
+                         responding, {}; otherwise {}",
+                        end_it, configure
+                    )
+                } else {
+                    format!(
+                        "It is likely an OpenCode process that stopped \
+                         responding: {}, or {}",
+                        end_it, configure
+                    )
+                }
+            }
+        }
+    }
+}
+
+// OCaml: Unix.pipe, Platform.Process.open_devnull,
+// Platform.Process.create_process_env with
+// Platform.Process.noninteractive_env (Unix.environment ()),
+// stdout and stderr both to the pipe, read at most 1 MiB, trim on
+// exit 0, "" on any failure.
+pub fn run_capture(argv: &[String]) -> String {
+    if argv.is_empty() {
+        return String::new();
+    }
+    // RT-TODO: exact crate::platform::process::noninteractive_env
+    // shape (env entries as "KEY=value" strings) from that port.
+    let env = crate::platform::process::noninteractive_env(
+        std::env::vars()
+            .map(|(key, value)| format!("{}={}", key, value))
+            .collect(),
+    );
+    let mut command = std::process::Command::new(&argv[0]);
+    command
+        .args(&argv[1..])
+        .env_clear()
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    for entry in &env {
+        if let Some((key, value)) = entry.split_once('=') {
+            command.env(key, value);
+        }
+    }
+    match command.output() {
+        Ok(output) if output.status.success() => {
+            // OCaml reads stdout+stderr merged, capped below 1 MiB
+            // in 4096-byte channel reads.
+            let mut buf = output.stdout;
+            buf.extend_from_slice(&output.stderr);
+            buf.truncate(1024 * 1024);
+            trim(&String::from_utf8_lossy(&buf))
+        }
+        _ => String::new(),
+    }
+}
+
+pub fn collapse_ws(text: &str) -> String {
+    split_ws(text).join(" ")
+}
+
+// describe: name the listener, "PID <pid> (<command>)" with the
+// command collapsed and capped at 200 chars, or bare "PID <pid>"
+// when ps has nothing.
+// OCaml: describe ?hostname port
+pub fn describe(hostname: Option<&str>, port: i64) -> Option<String> {
+    let output = run_capture(&[
+        "lsof".to_string(),
+        "-nP".to_string(),
+        format!("-iTCP:{}", port),
+        "-sTCP:LISTEN".to_string(),
+        "-Fpn".to_string(),
+    ]);
+    let (pid, _) = listeners(&output)
+        .into_iter()
+        .find(|(_, address)| matches(address, hostname))?;
+    let command = collapse_ws(&run_capture(&[
+        "ps".to_string(),
+        "-o".to_string(),
+        "command=".to_string(),
+        "-p".to_string(),
+        pid.clone(),
+    ]));
+    if command.is_empty() {
+        Some(format!("PID {}", pid))
+    } else {
+        let command = if command.len() > 200 {
+            format!("{}\u{2026}", &command[..199])
+        } else {
+            command
+        };
+        Some(format!("PID {} ({})", pid, command))
+    }
+}
+
+// server-process.ts bind failure wording.
+// OCaml: managed_message ~port ~hostname ?owner ?range ()
+pub fn managed_message(
+    port: i64,
+    hostname: &str,
+    owner: Option<&str>,
+    range: Option<&str>,
+) -> String {
+    match range {
+        Some(range) => format!(
+            "Managed service port {} on {} is in a range Windows \
+             reserves ({}). {}",
+            port, hostname, range, CONFIGURE_REMEDY
+        ),
+        None => format!(
+            "Managed service port {} on {} is already in use by {}. {}",
+            port,
+            hostname,
+            owner.unwrap_or("another process"),
+            remedy(None, owner)
+        ),
+    }
+}

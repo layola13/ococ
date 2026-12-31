@@ -1,0 +1,681 @@
+// Ported from sqrequest/sq_tls.ml (ococ 0.1.249), part 1:
+// wire helpers, key shares, PSK resumption, ClientHello.
+// sqrequest TLS client — pure OCaml, Bun-shaped ClientHello.
+// TLS 1.3 primary; TLS 1.2 ECDHE+AEAD fallback when the server
+// does not negotiate 1.3 (no CBC, no static RSA).
+// Replaces the Bun fetch host's TLS stack (0.1.13: no Bun installed).
+// Fingerprint shape measured from Bun 1.4.4 (docs/OCAML-FETCH.md,
+// docs/SQPROBE.md): 17 ciphers, extensions
+// 0,23,65281,10,11,35,16,5,13,18,51,45,43, groups 4588/29/23/24,
+// key_share X25519MLKEM768 + X25519, ALPN http/1.1 only.
+// Crypto primitives are bear's ocaml-sci components vendored beside
+// this file (bear_mlkem, bear_chacha, bear_tls_server for
+// SHA-2/X25519/AES-GCM/HKDF/X.509). Not constant-time throughout
+// (same posture as bear's cores); Finished/tag comparisons are
+// constant-time. Certificate verification is strict and fails
+// loudly: system CA bundle, serverAuth EKU, SAN hostname, validity,
+// CertificateVerify signature. No insecure mode.
+// PSK session resumption (RFC 8446 4.2.11, psk_dhe_ke only, no
+// early data): NewSessionTickets are kept in a bounded in-process
+// store keyed by host:port, single-use, so resumption happens on
+// the second connection to a host inside the resident sqrequest
+// host process. The first ClientHello is byte-shape unchanged;
+// a resumed hello appends pre_shared_key as the last extension.
+// Measured 2026-12-20 (pskparity, local TLS server capturing
+// ClientHello extensions): Bun 1.4.4 fetch does exactly the
+// same — hello 1 exts 0,23,65281,10,11,35,16,5,13,18,51,45,43,
+// hello 2/3 the same plus 41 last — so resumption is 1:1
+// fingerprint parity, not a deviation; disabling it would
+// deviate. SQREQUEST_PSK=0 disables offering and storing
+// tickets.
+//
+// OCaml binary strings map to Vec<u8> in this module (wire data,
+// not text); exception Tls_error of string maps per contract to
+// Result<_, String> with the verbatim message. [fail] is the
+// Err constructor at each raise site.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+pub type Bytes = Vec<u8>;
+pub type TlsResult<T> = Result<T, String>;
+
+pub fn fail<T>(msg: String) -> TlsResult<T> {
+    Err(msg)
+}
+
+// Sq_platform.Random.bytes
+pub fn sq_random_bytes(n: i64) -> Bytes {
+    crate::sq_platform::random::bytes(n)
+}
+
+pub fn random_bytes(n: i64) -> Bytes {
+    sq_random_bytes(n)
+}
+
+// ---------- wire helpers ----------
+
+pub fn cat(parts: &[&[u8]]) -> Bytes {
+    let mut out = Vec::new();
+    for p in parts {
+        out.extend_from_slice(p);
+    }
+    out
+}
+
+pub fn sub_bytes(s: &[u8], start: i64, len: i64) -> Bytes {
+    s[start as usize..(start + len) as usize].to_vec()
+}
+
+pub fn blen(s: &[u8]) -> i64 {
+    s.len() as i64
+}
+
+pub fn u16_bytes(n: i64) -> Bytes {
+    vec![((n >> 8) & 0xff) as u8, (n & 0xff) as u8]
+}
+
+pub fn u24(n: i64) -> Bytes {
+    vec![
+        ((n >> 16) & 0xff) as u8,
+        ((n >> 8) & 0xff) as u8,
+        (n & 0xff) as u8,
+    ]
+}
+
+pub fn u32_bytes(n: i64) -> Bytes {
+    vec![
+        ((n >> 24) & 0xff) as u8,
+        ((n >> 16) & 0xff) as u8,
+        ((n >> 8) & 0xff) as u8,
+        (n & 0xff) as u8,
+    ]
+}
+
+pub fn get32(s: &[u8], i: i64) -> i64 {
+    let i = i as usize;
+    ((s[i] as i64) << 24)
+        | ((s[i + 1] as i64) << 16)
+        | ((s[i + 2] as i64) << 8)
+        | (s[i + 3] as i64)
+}
+
+pub fn vec16(s: &[u8]) -> Bytes {
+    cat(&[&u16_bytes(blen(s)), s])
+}
+
+pub fn vec8(s: &[u8]) -> Bytes {
+    cat(&[&[blen(s) as u8], s])
+}
+
+pub fn list16(xs: &[i64]) -> Bytes {
+    let mut body = Vec::new();
+    for x in xs {
+        body.extend_from_slice(&u16_bytes(*x));
+    }
+    vec16(&body)
+}
+
+pub fn ext(ty: i64, body: &[u8]) -> Bytes {
+    cat(&[&u16_bytes(ty), &vec16(body)])
+}
+
+pub fn get16(s: &[u8], i: i64) -> i64 {
+    let i = i as usize;
+    ((s[i] as i64) << 8) | (s[i + 1] as i64)
+}
+
+pub fn get24(s: &[u8], i: i64) -> i64 {
+    let i = i as usize;
+    ((s[i] as i64) << 16) | ((s[i + 1] as i64) << 8) | (s[i + 2] as i64)
+}
+
+pub fn ct_equal(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        false
+    } else {
+        let mut acc: u8 = 0;
+        for i in 0..a.len() {
+            acc |= a[i] ^ b[i];
+        }
+        acc == 0
+    }
+}
+
+pub const BUN_CIPHERS: [i64; 17] = [
+    4865, 4866, 4867, 49195, 49199, 49196, 49200, 52393, 52392, 49161,
+    49171, 49162, 49172, 156, 157, 47, 53,
+];
+
+pub const BUN_GROUPS: [i64; 4] = [4588, 29, 23, 24];
+
+pub const BUN_SIGALGS: [i64; 11] = [
+    1027, 2052, 1025, 1283, 2053, 1281, 2054, 1537, 2055, 1539, 513,
+];
+
+// ---------- key shares ----------
+
+pub struct Share {
+    pub group: i64,
+    pub public: Bytes,
+    // server share payload -> shared secret
+    pub agree: Box<dyn Fn(&[u8]) -> TlsResult<Bytes>>,
+}
+
+pub fn x25519_base() -> Bytes {
+    let mut b = vec![0x09u8];
+    b.extend_from_slice(&[0u8; 31]);
+    b
+}
+
+pub fn make_x25519_share() -> Share {
+    let scalar = random_bytes(32);
+    let public =
+        crate::bear_tls_server::x25519(&scalar, &x25519_base());
+    Share {
+        group: 29,
+        public,
+        agree: Box::new(move |peer: &[u8]| {
+            if blen(peer) != 32 {
+                return fail("sqrequest: bad X25519 server share".into());
+            }
+            let ss = crate::bear_tls_server::x25519(&scalar, peer);
+            if ct_equal(&ss, &[0u8; 32]) {
+                return fail(
+                    "sqrequest: X25519 small-order peer key".into(),
+                );
+            }
+            Ok(ss)
+        }),
+    }
+}
+
+pub fn make_mlkem_share() -> Share {
+    let (ek, dk) = crate::bear_mlkem::keygen(
+        &random_bytes(32),
+        &random_bytes(32),
+    );
+    let x = make_x25519_share();
+    let public = cat(&[&ek, &x.public]);
+    Share {
+        group: 4588,
+        public,
+        agree: Box::new(move |peer: &[u8]| {
+            // server share: ML-KEM-768 ciphertext (1088) || X25519 (32);
+            // combiner per draft-ietf-tls-ecdhe-mlkem: ML-KEM secret
+            // first, then X25519 secret.
+            if blen(peer) != crate::bear_mlkem::CT_LEN + 32 {
+                return fail(
+                    "sqrequest: bad X25519MLKEM768 server share".into(),
+                );
+            }
+            let ct = sub_bytes(peer, 0, crate::bear_mlkem::CT_LEN);
+            let xpeer = sub_bytes(peer, crate::bear_mlkem::CT_LEN, 32);
+            // OCaml: Invalid_argument msg -> fail "...: %s"
+            let mlkem_ss = crate::bear_mlkem::decaps(&dk, &ct)
+                .map_err(|msg| {
+                    format!("sqrequest: ML-KEM decaps failed: {}", msg)
+                })?;
+            Ok(cat(&[&mlkem_ss, &(x.agree)(&xpeer)?]))
+        }),
+    }
+}
+
+pub fn make_p256_share() -> TlsResult<Share> {
+    match crate::bear_tls_server::ecdhe_p256_keypair(random_bytes) {
+        None => fail("sqrequest: P-256 keypair failed".into()),
+        Some((priv_key, public)) => Ok(Share {
+            group: 23,
+            public,
+            agree: Box::new(move |peer: &[u8]| {
+                match crate::bear_tls_server::ecdhe_p256_shared(
+                    &priv_key, peer,
+                ) {
+                    Some(ss) => Ok(ss),
+                    None => {
+                        fail("sqrequest: bad P-256 server share".into())
+                    }
+                }
+            }),
+        }),
+    }
+}
+
+pub fn make_p384_share() -> TlsResult<Share> {
+    match crate::bear_tls_server::ecdhe_p384_keypair(random_bytes) {
+        None => fail("sqrequest: P-384 keypair failed".into()),
+        Some((priv_key, public)) => Ok(Share {
+            group: 24,
+            public,
+            agree: Box::new(move |peer: &[u8]| {
+                match crate::bear_tls_server::ecdhe_p384_shared(
+                    &priv_key, peer,
+                ) {
+                    Some(ss) => Ok(ss),
+                    None => {
+                        fail("sqrequest: bad P-384 server share".into())
+                    }
+                }
+            }),
+        }),
+    }
+}
+
+pub fn make_share(group: i64) -> TlsResult<Share> {
+    match group {
+        4588 => Ok(make_mlkem_share()),
+        29 => Ok(make_x25519_share()),
+        23 => make_p256_share(),
+        24 => make_p384_share(),
+        g => fail(format!(
+            "sqrequest: unsupported key_share group {}",
+            g
+        )),
+    }
+}
+
+// ---------- PSK session resumption (RFC 8446 4.2.11) ----------
+
+pub fn psk_hash_len(cipher: i64) -> i64 {
+    if cipher == 0x1302 { 48 } else { 32 }
+}
+
+pub fn psk_hash(cipher: i64, s: &[u8]) -> Bytes {
+    if cipher == 0x1302 {
+        crate::bear_tls_server::sha384(s)
+    } else {
+        crate::bear_tls_server::sha256(s)
+    }
+}
+
+pub fn hmac(cipher: i64, key: &[u8], msg: &[u8]) -> Bytes {
+    let block: i64 = if cipher == 0x1302 { 128 } else { 64 };
+    let key: Bytes = if blen(key) > block {
+        psk_hash(cipher, key)
+    } else {
+        key.to_vec()
+    };
+    let mut key = key;
+    key.extend_from_slice(&vec![0u8; (block - blen(&key)) as usize]);
+    let xor_pad = |byte: u8| -> Bytes {
+        key.iter().map(|c| c ^ byte).collect()
+    };
+    psk_hash(
+        cipher,
+        &cat(&[
+            &xor_pad(0x5c),
+            &psk_hash(cipher, &cat(&[&xor_pad(0x36), msg])),
+        ]),
+    )
+}
+
+pub fn hkdf_extract(cipher: i64, salt: &[u8], ikm: &[u8]) -> Bytes {
+    let salt: Bytes = if salt.is_empty() {
+        vec![0u8; psk_hash_len(cipher) as usize]
+    } else {
+        salt.to_vec()
+    };
+    hmac(cipher, &salt, ikm)
+}
+
+pub fn derive_secret(
+    cipher: i64,
+    secret: &[u8],
+    label: &str,
+    transcript_hash: &[u8],
+) -> Bytes {
+    crate::bear_tls_server::hkdf_expand_label(
+        cipher,
+        secret,
+        label,
+        transcript_hash,
+        psk_hash_len(cipher),
+    )
+}
+
+#[derive(Clone)]
+pub struct Ticket {
+    pub t_identity: Bytes,
+    pub t_psk: Bytes,
+    pub t_cipher: i64,
+    pub t_age_add: i64,
+    pub t_lifetime: i64, // seconds, capped at 7 days per RFC
+    pub t_received: f64,
+}
+
+// Bounded store: at most 64 hosts, 4 tickets each, tickets at
+// most 8KB. Tickets are single-use (popped when offered).
+// (OCaml ticket_store Hashtbl + ticket_mutex; the Mutex here
+// guards the map itself.)
+pub static TICKET_STORE: Mutex<Option<HashMap<String, Vec<Ticket>>>> =
+    Mutex::new(None);
+
+pub fn gettimeofday() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+pub fn psk_enabled() -> bool {
+    std::env::var("SQREQUEST_PSK").ok().as_deref() != Some("0")
+}
+
+pub fn ticket_key(host: &str, port: i64) -> String {
+    format!("{}:{}", host, port)
+}
+
+pub fn store_ticket(host: &str, port: i64, t: Ticket) {
+    if psk_enabled() && blen(&t.t_identity) <= 8192 {
+        let mut guard = TICKET_STORE.lock().unwrap();
+        let store = guard.get_or_insert_with(|| HashMap::with_capacity(16));
+        let key = ticket_key(host, port);
+        match store.get(&key).cloned() {
+            Some(ts) => {
+                // t :: ts, capped at 4
+                let mut capped = vec![t];
+                capped.extend(ts);
+                capped.truncate(4);
+                store.insert(key, capped);
+            }
+            None => {
+                if store.len() >= 64 {
+                    // evict one arbitrary host to stay bounded
+                    let victim = store.keys().next().cloned();
+                    if let Some(k) = victim {
+                        store.remove(&k);
+                    }
+                }
+                store.insert(key, vec![t]);
+            }
+        }
+    }
+}
+
+// Pop the freshest unexpired ticket for [host:port], if any.
+pub fn take_ticket(host: &str, port: i64) -> Option<Ticket> {
+    if !psk_enabled() {
+        return None;
+    }
+    let mut guard = TICKET_STORE.lock().unwrap();
+    let store = guard.get_or_insert_with(|| HashMap::with_capacity(16));
+    let key = ticket_key(host, port);
+    let now = gettimeofday();
+    let fresh = |t: &Ticket| now - t.t_received < t.t_lifetime as f64;
+    match store.get(&key).cloned() {
+        None => None,
+        Some(ts) => {
+            let mut fresh_ts: Vec<Ticket> =
+                ts.into_iter().filter(|t| fresh(t)).collect();
+            if fresh_ts.is_empty() {
+                store.remove(&key);
+                None
+            } else {
+                let t = fresh_ts.remove(0);
+                if fresh_ts.is_empty() {
+                    store.remove(&key);
+                } else {
+                    store.insert(key, fresh_ts);
+                }
+                Some(t)
+            }
+        }
+    }
+}
+
+pub fn obfuscated_age(t: &Ticket) -> i64 {
+    let age_ms = ((gettimeofday() - t.t_received) * 1000.0) as i64;
+    (age_ms + t.t_age_add) & 0xffffffff
+}
+
+// Binder over the truncated ClientHello (RFC 8446 4.2.11.2):
+// [prefix] is the HRR transcript prefix (message_hash(CH1) || HRR)
+// or empty on the first hello.
+pub fn psk_binder(t: &Ticket, prefix: &[u8], truncated_ch: &[u8]) -> Bytes {
+    let cipher = t.t_cipher;
+    let early = hkdf_extract(cipher, b"", &t.t_psk);
+    let binder_key =
+        derive_secret(cipher, &early, "res binder", &psk_hash(cipher, b""));
+    let finished_key = crate::bear_tls_server::hkdf_expand_label(
+        cipher,
+        &binder_key,
+        "finished",
+        b"",
+        psk_hash_len(cipher),
+    );
+    hmac(
+        cipher,
+        &finished_key,
+        &psk_hash(cipher, &cat(&[prefix, truncated_ch])),
+    )
+}
+
+// Handshake keys with a PSK in the early secret; same schedule as
+// Bear_tls_server.derive_handshake_keys but Early Secret =
+// HKDF-Extract(0, PSK) instead of zeros.
+pub fn derive_handshake_keys_psk(
+    cipher: i64,
+    psk: &[u8],
+    shared: &[u8],
+    transcript_hash: &[u8],
+) -> crate::bear_tls_server::HandshakeKeys {
+    let empty_hash = psk_hash(cipher, b"");
+    let early = hkdf_extract(cipher, b"", psk);
+    let derived = derive_secret(cipher, &early, "derived", &empty_hash);
+    let handshake_secret = hkdf_extract(cipher, &derived, shared);
+    let client_hs_secret = derive_secret(
+        cipher,
+        &handshake_secret,
+        "c hs traffic",
+        transcript_hash,
+    );
+    let server_hs_secret = derive_secret(
+        cipher,
+        &handshake_secret,
+        "s hs traffic",
+        transcript_hash,
+    );
+    let key_iv = |secret: &[u8]| {
+        (
+            crate::bear_tls_server::hkdf_expand_label(
+                cipher,
+                secret,
+                "key",
+                b"",
+                match cipher {
+                    0x1301 => 16,
+                    _ => 32,
+                },
+            ),
+            crate::bear_tls_server::hkdf_expand_label(
+                cipher, secret, "iv", b"", 12,
+            ),
+        )
+    };
+    let (client_hs_key, client_hs_iv) = key_iv(&client_hs_secret);
+    let (server_hs_key, server_hs_iv) = key_iv(&server_hs_secret);
+    crate::bear_tls_server::HandshakeKeys {
+        handshake_secret,
+        client_hs_secret,
+        server_hs_secret,
+        client_hs_key,
+        client_hs_iv,
+        server_hs_key,
+        server_hs_iv,
+    }
+}
+
+pub fn master_secret_of(cipher: i64, handshake_secret: &[u8]) -> Bytes {
+    let derived = derive_secret(
+        cipher,
+        handshake_secret,
+        "derived",
+        &psk_hash(cipher, b""),
+    );
+    hkdf_extract(
+        cipher,
+        &derived,
+        &vec![0u8; psk_hash_len(cipher) as usize],
+    )
+}
+
+// Parse a NewSessionTicket handshake message and store it.
+// [resumption_master] is Derive-Secret(Master, "res master",
+// Transcript-Hash(CH..client Finished)) of this connection.
+// OCaml wraps the whole body in try ... with _ -> ().
+pub fn handle_new_session_ticket(
+    host: &str,
+    port: i64,
+    cipher: i64,
+    resumption_master: &[u8],
+    msg: &[u8],
+) {
+    let _ = handle_new_session_ticket_inner(
+        host,
+        port,
+        cipher,
+        resumption_master,
+        msg,
+    );
+}
+
+pub fn handle_new_session_ticket_inner(
+    host: &str,
+    port: i64,
+    cipher: i64,
+    resumption_master: &[u8],
+    msg: &[u8],
+) -> TlsResult<()> {
+    if blen(msg) < 4 {
+        return Ok(());
+    }
+    let body = sub_bytes(msg, 4, blen(msg) - 4);
+    if blen(&body) < 13 {
+        return Ok(());
+    }
+    let lifetime = std::cmp::min(get32(&body, 0), 604800);
+    let age_add = get32(&body, 4);
+    let nonce_len = body[8] as i64;
+    let pos = 9 + nonce_len;
+    if pos + 2 > blen(&body) {
+        return Ok(());
+    }
+    let nonce = sub_bytes(&body, 9, nonce_len);
+    let ticket_len = get16(&body, pos);
+    if pos + 2 + ticket_len > blen(&body) {
+        return Ok(());
+    }
+    let identity = sub_bytes(&body, pos + 2, ticket_len);
+    // extensions (early_data max size etc.) are ignored:
+    // we never send early data
+    let psk = crate::bear_tls_server::hkdf_expand_label(
+        cipher,
+        resumption_master,
+        "resumption",
+        &nonce,
+        psk_hash_len(cipher),
+    );
+    if lifetime > 0 && !identity.is_empty() {
+        store_ticket(
+            host,
+            port,
+            Ticket {
+                t_identity: identity,
+                t_psk: psk,
+                t_cipher: cipher,
+                t_age_add: age_add,
+                t_lifetime: lifetime,
+                t_received: gettimeofday(),
+            },
+        );
+    }
+    Ok(())
+}
+
+// ---------- ClientHello (Bun shape) ----------
+
+// Returns (message, truncated, client_random) where [truncated]
+// is the message
+// without the PSK binders list, for binder computation; equal to
+// the message when no PSK is offered. [psk] carries the ticket
+// and the binder to embed (zero placeholder while computing).
+pub fn build_client_hello(
+    host: &str,
+    shares: &[Share],
+    psk: Option<(&Ticket, &[u8])>,
+    session_id: &[u8],
+    cookie: Option<&[u8]>,
+) -> (Bytes, Bytes, Bytes) {
+    let is_ip = !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_digit() || c == '.' || c == ':');
+    let sni_ext: Bytes = if is_ip {
+        // BoringSSL omits SNI for IP literals; extension order of the
+        // remaining extensions is unchanged.
+        Vec::new()
+    } else {
+        ext(0, &vec16(&cat(&[&[0u8], &vec16(host.as_bytes())])))
+    };
+    let key_share = {
+        let mut body = Vec::new();
+        for s in shares {
+            body.extend_from_slice(&cat(&[
+                &u16_bytes(s.group),
+                &vec16(&s.public),
+            ]));
+        }
+        ext(51, &vec16(&body))
+    };
+    let mut extensions = cat(&[
+        &sni_ext,
+        &ext(23, b""),
+        &ext(65281, &[0u8]),
+        &ext(10, &list16(&BUN_GROUPS)),
+        &ext(11, &vec8(&[0u8])),
+        &ext(35, b""),
+        &ext(16, &vec16(&vec8(b"http/1.1"))),
+        &ext(5, &[0x01, 0, 0, 0, 0]),
+        &ext(13, &list16(&BUN_SIGALGS)),
+        &ext(18, b""),
+        &key_share,
+        &ext(45, &vec8(&[0x01])),
+        &ext(43, &vec8(&cat(&[&u16_bytes(772), &u16_bytes(771)]))),
+        // HelloRetryRequest cookie (RFC 8446 4.2.2): echoed
+        // verbatim (the vec16 payload from the HRR) in the
+        // second ClientHello; absent on the first, so the Bun
+        // hello shape is unchanged. pre_shared_key still goes
+        // last, after this.
+        &match cookie {
+            None => Vec::new(),
+            Some(data) => ext(44, data),
+        },
+    ]);
+    let client_random = random_bytes(32);
+    // pre_shared_key MUST be the last extension (RFC 8446 4.2.11)
+    let binders_len: i64 = match psk {
+        None => 0,
+        Some((t, binder)) => {
+            let identities =
+                vec16(&cat(&[&vec16(&t.t_identity), &u32_bytes(obfuscated_age(t))]));
+            let binders = vec16(&vec8(binder));
+            let binders_len = blen(&binders);
+            extensions = cat(&[
+                &extensions,
+                &ext(41, &cat(&[&identities, &binders])),
+            ]);
+            binders_len
+        }
+    };
+    let body = cat(&[
+        &u16_bytes(771),
+        &client_random,
+        &vec8(session_id),
+        &list16(&BUN_CIPHERS),
+        &vec8(&[0u8]),
+        &vec16(&extensions),
+    ]);
+    let msg = cat(&[&[0x01u8], &u24(blen(&body)), &body]);
+    let truncated = sub_bytes(&msg, 0, blen(&msg) - binders_len);
+    (msg, truncated, client_random)
+}

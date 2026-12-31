@@ -1,0 +1,734 @@
+// Ported from lib/aisdk_native.ml (ococ 0.1.249).
+// Part p01 of crate::aisdk_native; split at declaration boundaries.
+// RT-TODO: unannotated OCaml parameter/return types are generics or omitted for the compile phase.
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+// Shared translation helpers (OCaml stdlib semantics used by this module).
+pub fn str_concat(a: &str, b: &str) -> String { format!("{}{}", a, b) }
+pub fn vec_concat<T: Clone>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
+pub fn cmp_i64<T: Ord>(a: &T, b: &T) -> i64 { if a < b { -1 } else if a > b { 1 } else { 0 } }
+pub fn list_assoc_opt<K: PartialEq + Clone, V: Clone>(key: &K, list: &Vec<(K, V)>) -> Option<V> {
+    list.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+}
+pub fn list_remove_assoc<K: PartialEq + Clone, V: Clone>(key: &K, list: &Vec<(K, V)>) -> Vec<(K,
+    V)> {
+    list.iter().filter(|(k, _)| k != key).cloned().collect()
+}
+pub fn list_fold_left2<A: Clone, B: Clone, C, F: Fn(C, A, B) -> C>(f: F, init: C, xs: &Vec<A>, ys: &Vec<B>) -> C {
+    xs.iter().cloned().zip(ys.iter().cloned()).fold(init, |acc, (a, b)| f(acc, a, b))
+}
+pub fn sys_readdir(path: &str) -> Result<Vec<String>, String> {
+    let entries = std::fs::read_dir(path).map_err(|e| e.to_string())?;
+    let mut names = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|e| e.to_string())?;
+        names.push(entry.file_name().to_string_lossy().into_owned());
+    }
+    Ok(names)
+}
+pub fn unix_mkdir(path: &str, perm: i64) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::create_dir(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists { "EEXIST".to_string() } else { e.to_string() }
+    })?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(perm as u32)).map_err(|e| e.to_string())
+}
+pub fn unix_openfile(path: &str, flags: &Vec<String>, perm: i64) -> Result<std::fs::File, String> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let mut opts = std::fs::OpenOptions::new();
+    let has = |f: &str| flags.iter().any(|x| x == f);
+    if has("O_WRONLY") { opts.write(true); }
+    if has("O_RDWR") { opts.read(true).write(true); }
+    if !has("O_WRONLY") && !has("O_RDWR") { opts.read(true); }
+    if has("O_CREAT") { opts.create(true); }
+    if has("O_EXCL") { opts.create_new(true); }
+    if has("O_TRUNC") { opts.truncate(true); }
+    if has("O_APPEND") { opts.append(true); }
+    opts.mode(perm as u32);
+    opts.open(path).map_err(|e| e.to_string())
+}
+pub fn really_input_string(ic: &mut std::io::BufReader<std::fs::File>, n: i64) -> String {
+    use std::io::Read as _;
+    let mut buf = vec![0u8; n as usize];
+    ic.read_exact(&mut buf).expect("really_input_string");
+    String::from_utf8_lossy(&buf).into_owned()
+}
+pub fn string_escaped(s: &str) -> String {
+    // OCaml String.escaped: quote, backslash, \n \r \t, other
+    // non-printable bytes as \ddd.
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'"' => out.push_str("\\\""),
+            b'\\' => out.push_str("\\\\"),
+            b'\n' => out.push_str("\\n"),
+            b'\r' => out.push_str("\\r"),
+            b'\t' => out.push_str("\\t"),
+            0x20..=0x7e => out.push(b as char),
+            _ => out.push_str(&format!("\\{:03}", b)),
+        }
+    }
+    out
+}
+pub fn hashtbl_hash<T: std::hash::Hash>(x: &T) -> i64 {
+    // RT-TODO: OCaml Hashtbl.hash values differ; only equality grouping
+    // is observable at the call sites in this module.
+    use std::hash::Hasher as _;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    x.hash(&mut h);
+    (h.finish() & 0x3fff_ffff) as i64
+}
+pub fn unix_isatty(fd: i64) -> bool {
+    use std::io::IsTerminal as _;
+    match fd {
+        0 => std::io::stdin().is_terminal(),
+        1 => std::io::stdout().is_terminal(),
+        2 => std::io::stderr().is_terminal(),
+        // RT-TODO: Unix.isatty on a non-standard fd has no std equivalent.
+        _ => false,
+    }
+}
+pub fn unix_read(fd: i64, buf: &mut Vec<u8>, off: i64, len: i64) -> i64 {
+    use std::io::Read as _;
+    use std::os::unix::io::FromRawFd as _;
+    // Borrow the fd without taking ownership (ManuallyDrop).
+    let mut file = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(fd as i32) });
+    
+    let start = off as usize;
+    let end = start + len as usize;
+    match file.read(&mut buf[start..end]) {
+        Ok(n) => n as i64,
+        Err(e) => panic!("Unix.read: {}", e),
+    }
+}
+pub fn random_self_init() {
+    // RT-TODO: seed quality; OCaml Random.self_init seeds from entropy.
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0x9e3779b97f4a7c15);
+    RANDOM_STATE.store(seed | 1, std::sync::atomic::Ordering::Relaxed);
+}
+pub static RANDOM_STATE: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0x2545f4914f6cdd1d);
+pub fn random_int(bound: i64) -> i64 {
+    // xorshift64*; RT-TODO: not OCaml Random's algorithm or distribution
+    // quality, only the [0, bound) range is preserved.
+    let mut x = RANDOM_STATE.load(std::sync::atomic::Ordering::Relaxed);
+    if x == 0 { x = 0x2545f4914f6cdd1d; }
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    RANDOM_STATE.store(x, std::sync::atomic::Ordering::Relaxed);
+    let r = x.wrapping_mul(0x2545f4914f6cdd1d);
+    (r % (bound as u64)) as i64
+}
+pub fn input_line(ic: &mut std::io::BufReader<std::fs::File>) -> Result<String, String> {
+    use std::io::BufRead as _;
+    let mut line = String::new();
+    match ic.read_line(&mut line) {
+        Ok(0) => Err("End_of_file".to_string()),
+        Ok(_) => Ok(line.trim_end_matches(['\n', '\r']).to_string()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/* AISDKNative, aligned with opencode packages/core/src/aisdk-native.ts.
+
+   Pure-function port of the whole module: the aisdk: prefix helpers,
+   mergeOverlay/mergeHeaders, the package/host replacement tables,
+   native(), rewrite() (AI SDK package specifier -> native
+   @opencode/ai package, with Bedrock/OpenRouter settings translated
+   into settings/headers/body overlays), sdkSettings and
+   nativeOptions().
+
+   The original mutates its target in place; here [rewrite] returns a
+   new target and returns the input unchanged when the specifier is
+   absent or has no native replacement. Provider/model settings and
+   body are [Json.t] objects (the shape Models_catalog carries),
+   headers are string pairs, and a variant is exactly the
+   { id, settings?, headers?, body? } the original Target type
+   allows. [None] is JS [undefined] throughout; JSON has no
+   undefined, so a key present with [Json.Null] is a real value. */
+pub const aisdk_prefix: &str = "aisdk:";
+
+pub fn sap_ai_core_packages() {
+vec!["@jerome-benoit/sap-ai-provider-v2", "@jerome-benoit/sap-ai-provider"]
+}
+
+pub fn is_aisdk<T0>(__arg: T0) {
+match __arg { Some(value) => { value.starts_with(&aisdk_prefix) }, None => { false } }
+}
+
+pub fn aisdk<T0>(value: T0) {
+
+if is_aisdk((Some(value))) { value } else { str_concat(&aisdk_prefix,
+            &value) }
+}
+
+/* Native provider entrypoints can persist in user configuration
+   across the npm scope migration. */
+pub fn package_name<T0>(__arg: T0) {
+match __arg { Some(value) if value.starts_with(&"@opencode-ai/ai/") => { Some((str_concat(&"@opencode/",
+                        &value[((("@opencode-ai/".len() as i64)) as usize)..(((("@opencode-ai/".len() as i64)) + (((value.len() as i64) - ("@opencode-ai/".len() as i64)))) as usize)].to_string()))) },
+        Some(value) if is_aisdk((Some(value))) => { Some((value[(((aisdk_prefix.len() as i64)) as usize)..((((aisdk_prefix.len() as i64)) + (((value.len() as i64) - (aisdk_prefix.len() as i64)))) as usize)].to_string())) },
+        value => { value } }
+}
+
+/* --- record helpers (JS object semantics over assoc lists) --- */
+/* Object.fromEntries: a repeated key keeps its first position and
+   takes the last value. */
+pub fn dedupe<T0>(fields: T0) {
+
+fields.iter().cloned().fold(Vec::new(), |__acc, __x| ((|acc, (key, value)| {  if acc.iter().any(|(__k,
+                            _)| __k == &key) { acc.iter().cloned().map((|(other, existing)| {  if (other == key) { (other,
+                                value) } else { (other, existing) } })).collect::<Vec<_>>() } else { vec_concat(acc,
+                            vec![(key, value)]) } }))(__acc, __x))
+}
+
+pub fn fields_of<T0>(__arg: T0) {
+match __arg { crate::json::Json::Object(fields) => { dedupe(fields) }, _ => { Vec::new() } }
+}
+
+pub fn set_field<T0, T1>(fields: T0, key: String, value: T1) {
+
+if fields.iter().any(|(__k, _)| __k == &key) { fields.iter().cloned().map((|(other, existing)| {  if (other == key) { (other,
+                            value) } else { (other, existing) } })).collect::<Vec<_>>() } else { vec_concat(fields,
+            vec![(key, value)]) }
+}
+
+pub fn omit_fields<T0, T1>(fields: T0, keys: T1) {
+
+fields.iter().cloned().filter(|__x| ((|(key, _)| {  (!(keys.contains(&key))) }))(__x.clone())).collect::<Vec<_>>()
+}
+
+pub fn string_field<T0>(fields: T0, key: String) {
+
+match list_assoc_opt(&key, &fields) { Some(crate::json::Json::String(value)) => { Some(value) },
+        _ => { None } }
+}
+
+pub fn contains<T0>(haystack: T0, needle: String) {
+
+{ let length = (needle.len() as i64); { fn search(index: i64) {  (((index + length) <= (haystack.len() as i64)) && (((haystack[(index as usize)..((index + length) as usize)].to_string() == needle) || search(((index + 1)))))) } /*RT-TODO: recursive local fn captures*/ ((length == 0) || search(0)) } }
+}
+
+/* --- mergeOverlay / mergeHeaders --- */
+/* Records merge recursively, overlay wins; key order is base keys
+   first, then overlay-only keys (mergeRecord). A non-object side is
+   not a record the original could be handed; it counts as absent
+   only through [None], anything else is replaced wholesale. */
+pub fn merge_record<T0>(base: T0, overlay: Overlay) {
+
+{ let keys = vec_concat(base.iter().cloned().map(|__x| __x.0).collect::<Vec<_>>(), overlay.iter().cloned().filter_map((|(key,
+                        _)| {  if base.iter().any(|(__k, _)| __k == &key) { None } else { Some(key) } })).collect::<Vec<_>>());
+        keys.iter().cloned().map((|key: String| {  match (list_assoc_opt(&key, &base), list_assoc_opt(&key,
+                            &overlay)) { (Some(left), Some(crate::json::Json::Object(right))) => { (match left { crate::json::Json::Object(left) => { (key,
+                                crate::json::Json::Object((merge_record((dedupe(left)),
+                                (dedupe(right)))))) }, _ => { (key, crate::json::Json::Object(right)) } }) },
+                        (_, Some(right)) => { (key, right) }, (Some(left), None) => { (key, left) },
+                        (None, None) => { panic!("assert false") } } })).collect::<Vec<_>>() }
+}
+
+pub fn merge_overlay<T0>(base: T0, overlay: Overlay) {
+
+match (base, overlay) { (None, value) | (value, None) => { value }, (Some(crate::json::Json::Object(base)),
+            Some(crate::json::Json::Object(overlay))) => { Some((crate::json::Json::Object((merge_record((dedupe(base)),
+                                (dedupe(overlay))))))) }, (Some(_), Some(overlay)) => { Some(overlay) } }
+}
+
+/* Case-insensitive keys, overlay wins; the surviving entry keeps the
+   position of its first occurrence and the casing/value of its last
+   (the original's Map keyed by lowercased name). */
+pub fn merge_headers<T0>(base: T0, overlay: Overlay) {
+
+match (base, overlay) { (None, value) | (value, None) => { value }, (Some(base), Some(overlay)) => { { let merged = (vec_concat(base,
+                        overlay)).iter().cloned().fold(Vec::new(), |__acc, __x| ((|acc, (key, value)| {  { let lower = key.to_ascii_lowercase();
+                                if acc.iter().cloned().any((|(other, _)| {  (other.to_ascii_lowercase() == lower) })) { acc.iter().cloned().map((|(other,
+                                existing)| {  if (other.to_ascii_lowercase() == lower) { (key, value) } else { (other,
+                                existing) } })).collect::<Vec<_>>() } else { vec_concat(acc,
+                                vec![(key, value)]) } } }))(__acc, __x)); Some(merged) } } }
+}
+
+/* --- target / context shapes --- */
+#[derive(Clone)]
+pub enum Shape {
+Responses,
+Completions,
+}
+
+#[derive(Clone)]
+pub struct Context {
+pub provider_id: String,
+pub canonical: Option<String>,
+pub model_id: Option<String>,
+pub shape: Option<Shape>,
+}
+
+#[derive(Clone)]
+pub struct Variant {
+pub id: String,
+pub settings: Option<crate::json::Json>,
+pub headers: Option<Vec<(String, String)>>,
+pub body: Option<crate::json::Json>,
+}
+
+#[derive(Clone)]
+pub struct Target {
+pub package: Option<String>,
+pub settings: Option<crate::json::Json>,
+pub headers: Option<Vec<(String, String)>>,
+pub body: Option<crate::json::Json>,
+pub variants: Option<Vec<Variant>>,
+}
+
+#[derive(Clone)]
+pub struct RewriteInput {
+pub context: Context,
+pub specifier: Option<String>,
+pub builtins: Vec<String>,
+}
+
+/* --- replacement tables --- */
+pub fn packages() {
+vec![("@ai-sdk/amazon-bedrock", "@opencode/ai/providers/amazon-bedrock"), ("@ai-sdk/alibaba", "@opencode/ai/providers/alibaba/chat"),
+        ("@ai-sdk/anthropic", "@opencode/ai/providers/anthropic"), ("@ai-sdk/azure", "@opencode/ai/providers/azure/responses"),
+        ("@ai-sdk/cerebras", "@opencode/ai/providers/cerebras"), ("@ai-sdk/cohere", "@opencode/ai/providers/cohere"),
+        ("@ai-sdk/deepinfra", "@opencode/ai/providers/deepinfra"), ("@ai-sdk/google", "@opencode/ai/providers/google"),
+        ("@ai-sdk/google-vertex", "@opencode/ai/providers/google-vertex"), ("@ai-sdk/google-vertex/anthropic",
+            "@opencode/ai/providers/google-vertex/messages"), ("@ai-sdk/groq", "@opencode/ai/providers/groq"),
+        ("@ai-sdk/mistral", "@opencode/ai/providers/mistral"), ("@ai-sdk/openai", "@opencode/ai/providers/openai"),
+        ("@ai-sdk/openai-compatible", "@opencode/ai/providers/openai-compatible"), ("@ai-sdk/togetherai",
+            "@opencode/ai/providers/togetherai"), ("@ai-sdk/xai", "@opencode/ai/providers/xai"),
+        ("@ai-sdk/gateway", "@opencode/ai/providers/vercel-ai-gateway"), ("@openrouter/ai-sdk-provider",
+            "@opencode/ai/providers/openrouter"), ("ai-gateway-provider", "@opencode/ai/providers/cloudflare-ai-gateway"),
+        ("venice-ai-sdk-provider", "@opencode/ai/providers/venice")]
+}
+
+pub fn protocols(name: String) {
+
+vec![("@ai-sdk/openai-compatible", str_concat(&str_concat(&"@opencode/ai/providers/",
+                    &name), &"/chat")), ("@ai-sdk/anthropic", str_concat(&str_concat(&"@opencode/ai/providers/",
+                    &name), &"/messages")), ("@ai-sdk/openai", str_concat(&str_concat(&"@opencode/ai/providers/",
+                    &name), &"/responses"))]
+}
+
+pub fn hosts() {
+vec![("alibaba", protocols("alibaba")), ("alibaba-cn", protocols("alibaba")), ("alibaba-coding-plan",
+            protocols("alibaba")), ("alibaba-coding-plan-cn", protocols("alibaba")),
+        ("alibaba-token-plan", protocols("alibaba")), ("alibaba-token-plan-cn", protocols("alibaba")),
+        ("baseten", vec![("@ai-sdk/openai-compatible", "@opencode/ai/providers/baseten")]), ("cloudflare-ai-gateway",
+            vec![("@ai-sdk/anthropic", "@opencode/ai/providers/cloudflare-ai-gateway"), ("@ai-sdk/openai",
+                    "@opencode/ai/providers/cloudflare-ai-gateway"), ("@ai-sdk/openai-compatible",
+                    "@opencode/ai/providers/cloudflare-ai-gateway"), ("ai-gateway-provider", "@opencode/ai/providers/cloudflare-ai-gateway")]),
+        ("cohere", vec![("@ai-sdk/openai-compatible", "@opencode/ai/providers/cohere/chat")]), ("cloudflare-workers-ai",
+            vec![("@ai-sdk/openai-compatible", "@opencode/ai/providers/cloudflare-workers-ai")]),
+        ("deepseek", vec![("@ai-sdk/openai-compatible", "@opencode/ai/providers/deepseek")]), ("digitalocean",
+            vec![("@ai-sdk/openai-compatible", "@opencode/ai/providers/digitalocean")]), ("fireworks-ai",
+            vec![("@ai-sdk/openai-compatible", "@opencode/ai/providers/fireworks")]), ("google-vertex",
+            vec![("@ai-sdk/openai-compatible", "@opencode/ai/providers/google-vertex/chat"), ("@ai-sdk/mistral",
+                    "@opencode/ai/providers/google-vertex/mistral")]), ("kimi-for-coding", protocols("moonshot")),
+        ("meta", protocols("meta")), ("minimax", protocols("minimax")), ("minimax-cn",
+            protocols("minimax")), ("minimax-coding-plan", protocols("minimax")),
+        ("minimax-cn-coding-plan", protocols("minimax")), ("moonshotai", protocols("moonshot")),
+        ("moonshotai-cn", protocols("moonshot")), ("zai", vec![("@ai-sdk/openai-compatible",
+                    "@opencode/ai/providers/zai/chat")]), ("zai-coding-plan", protocols("zai-coding-plan")),
+        ("zhipuai", vec![("@ai-sdk/openai-compatible", "@opencode/ai/providers/zai/chat")]), ("zhipuai-coding-plan",
+            protocols("zai-coding-plan"))]
+}
+
+/* Old hyphenated Vertex entrypoints that stale configs may still name. */
+pub fn legacy_vertex() {
+vec![("@opencode/ai/providers/google-vertex-chat", "@opencode/ai/providers/google-vertex/chat"),
+        ("@opencode/ai/providers/google-vertex-responses", "@opencode/ai/providers/google-vertex/responses"),
+        ("@opencode/ai/providers/google-vertex-interactions", "@opencode/ai/providers/google-vertex/interactions"),
+        ("@opencode/ai/providers/google-vertex-mistral", "@opencode/ai/providers/google-vertex/mistral")]
+}
+
+pub fn azure_chat<T0>(context: Context, settings: T0) {
+
+((context.shape == Some(Shape::Completions)) || match settings { Some(settings) => { (crate::json::find("useCompletionUrls",
+                        settings) == Some((crate::json::Json::Bool(true)))) }, None => { false } })
+}
+
+/* Mantle serves Claude only through Anthropic Messages and GPT-OSS
+   only through Chat. */
+pub fn mantle<T0>(__arg: T0) {
+match __arg { None => { "@opencode/ai/providers/amazon-bedrock/mantle" }, Some(model_id) => { if contains(model_id,
+                "anthropic.") { "@opencode/ai/providers/amazon-bedrock/mantle/messages" } else { str_concat(&"@opencode/ai/providers/amazon-bedrock/mantle/",
+                    &if contains(model_id, "gpt-oss") { "chat" } else { "responses" }) } } }
+}
+
+/*RT-TODO: optional/default args: callers pass Option*/ pub fn native<T0, T1>(settings: Option<T0>,
+    context: Context, npm: T1) {
+
+{ let host = (list_assoc_opt(&context.provider_id, &hosts())).and_then((|table| {  list_assoc_opt(&npm,
+                        &table) })); match host { host @ Some(_) => { host }, None => { if (npm == "@ai-sdk/amazon-bedrock/mantle") { Some((mantle(context.model_id))) } else { if ((npm == "@ai-sdk/azure") && azure_chat(context,
+                            settings)) { Some("@opencode/ai/providers/azure/chat") } else { list_assoc_opt(&npm,
+                            &packages()) } } } } }
+}
+
+pub fn resolve<T0, T1, T2>(specifier: T0, input: T1, settings: T2) {
+
+{ let npm = (package_name((Some(specifier)))).unwrap_or(specifier); { let context = input.context;
+            { let host_table = list_assoc_opt(&context.provider_id, &hosts());
+                if ((is_aisdk((Some(specifier))) || packages().iter().any(|(__k,
+                                _)| __k == &npm)) || host_table.clone().map(|__x| __x.iter().any(|(__k,
+                                _)| __k == &npm)).unwrap_or(false)) { native(/*settings=*/settings,
+                        context, npm) } else { if ((npm == "@opencode/ai/providers/amazon-bedrock/mantle") || (npm == "@opencode/ai/providers/amazon-bedrock-mantle")) { Some((mantle(context.model_id))) } else { if legacy_vertex().iter().any(|(__k,
+                                _)| __k == &npm) { list_assoc_opt(&npm, &legacy_vertex()) } else { if ((((npm == "@opencode/ai/providers/azure") || (npm == "@opencode/ai/providers/azure/responses"))) && azure_chat(context,
+                                settings)) { Some("@opencode/ai/providers/azure/chat") } else { if input.builtins.contains(&npm) { Some(npm) } else { None } } } } } } } }
+}
+
+/* --- Legacy settings decoding ---
+
+   The original decodes settings through a lenient schema: known
+   fields with the wrong type drop to undefined, unknown fields pass
+   through. Nested structs keep only their declared fields
+   (additionalModelRequestFields is StructWithRest, so its unknown
+   fields pass through too). */
+pub fn lenient_string<T0>(fields: T0, key: String) {
+
+match list_assoc_opt(&key, &fields) { Some(value @ crate::json::Json::String(_)) => { Some(value) },
+        _ => { None } }
+}
+
+pub fn lenient_bool<T0>(fields: T0, key: String) {
+
+match list_assoc_opt(&key, &fields) { Some(value @ crate::json::Json::Bool(_)) => { Some(value) },
+        _ => { None } }
+}
+
+pub fn lenient_string_record<T0>(fields: T0, key: String) {
+
+match list_assoc_opt(&key, &fields) { Some(crate::json::Json::Object(entries)) if entries.iter().cloned().all((|(_,
+                    value)| {  match value { crate::json::Json::String(_) => { true }, _ => { false } } })) => { Some((crate::json::Json::Object((dedupe(entries))))) },
+        _ => { None } }
+}
+
+pub fn lenient_record<T0>(fields: T0, key: String) {
+
+match list_assoc_opt(&key, &fields) { Some(crate::json::Json::Object(entries)) => { Some((crate::json::Json::Object((dedupe(entries))))) },
+        _ => { None } }
+}
+
+pub fn lenient_string_array<T0>(fields: T0, key: String) {
+
+match list_assoc_opt(&key, &fields) { Some(crate::json::Json::Array(items)) if items.iter().cloned().all((|value| {  match value { crate::json::Json::String(_) => { true },
+                        _ => { false } } })) => { Some((crate::json::Json::Array(items))) }, _ => { None } }
+}
+
+pub fn decode_credentials<T0>(value: T0) {
+
+match value { crate::json::Json::Object(fields) => { { let fields = dedupe(fields); (match (lenient_string(fields,
+                            "accessKeyId"), lenient_string(fields, "secretAccessKey")) { (Some(_),
+                            Some(_)) => { { let kept = vec!["accessKeyId", "secretAccessKey", "sessionToken",
+                                "region"].iter().cloned().filter_map((|key: String| {  (lenient_string(fields,
+                                key)).map((|value| {  (key, value) })) })).collect::<Vec<_>>(); Some(/* Struct field order is declaration order in the original
+             only for constructed objects; a decoded record keeps the
+             input order of the surviving keys. */ (crate::json::Json::Object((fields.iter().cloned().filter_map((|(key,
+                                _)| {  list_assoc_opt(&key, &kept).map((|v| {  (key, v) })) })).collect::<Vec<_>>())))) } },
+                        _ => { None } }) } }, _ => { None } }
+}
+
+pub fn decode_reasoning_config<T0>(value: T0) {
+
+match value { crate::json::Json::Object(fields) => { { let fields = dedupe(fields); Some((crate::json::Json::Object((fields.iter().cloned().filter_map((|(key,
+                                _)| {  match key { "type" | "display" | "maxReasoningEffort" => { (lenient_string(fields,
+                                key)).map((|v| {  (key, v) })) }, "budgetTokens" => { (match list_assoc_opt(&key,
+                                &fields) { Some(value @ crate::json::Json::Number(_)) => { Some((key,
+                                value)) }, _ => { None } }) }, _ => { None } } })).collect::<Vec<_>>())))) } },
+        _ => { None } }
+}
+
+pub fn decode_additional_fields<T0>(value: T0) {
+
+match value { crate::json::Json::Object(fields) => { { let fields = dedupe(fields); Some((crate::json::Json::Object((fields.iter().cloned().filter_map((|(key,
+                                value)| {  match key { "anthropic_beta" => { (lenient_string_array(fields,
+                                key)).map((|v| {  (key, v) })) }, "output_config" | "reasoning" => { (lenient_record(fields,
+                                key)).map((|v| {  (key, v) })) }, _ => { Some((key, value)) } } })).collect::<Vec<_>>())))) } },
+        _ => { None } }
+}
+
+/* Decoded settings as an assoc list; a non-object settings value
+   decodes as the empty record, like decoding [{}]. */
+pub fn decode_settings<T0>(settings: T0) {
+
+{ let fields = fields_of(settings); fields.iter().cloned().filter_map((|(key, value)| {  { let keep = |decoded| {  decoded.map((|v| {  (key,
+                                v) })) }; match key { "apiKey" | "baseURL" | "bearerToken" | "endpoint" | "region" | "accessKeyId" | "secretAccessKey" | "sessionToken" | "serviceTier" | "appName" | "appUrl" => { keep((lenient_string(fields,
+                                key))) }, "headers" | "api_keys" => { keep((lenient_string_record(fields,
+                                key))) }, "extraBody" => { keep((lenient_record(fields,
+                                key))) }, "useCompletionUrls" => { keep((lenient_bool(fields,
+                                key))) }, "auth" => { (match value { crate::json::Json::String("bearer" | "sigv4") => { Some((key,
+                                value)) }, _ => { None } }) }, "credentials" => { keep((decode_credentials(value))) },
+                            "anthropicBeta" => { keep((lenient_string_array(fields, key))) },
+                            "reasoningConfig" => { keep((decode_reasoning_config(value))) },
+                            "additionalModelRequestFields" => { keep((decode_additional_fields(value))) },
+                            _ => { Some((key, value)) } } } })).collect::<Vec<_>>() }
+}
+
+pub fn headers_of_settings<T0>(fields: T0) {
+
+match list_assoc_opt(&"headers", &fields) { Some(crate::json::Json::Object(entries)) => { Some((entries.iter().cloned().filter_map((|(key,
+                                value)| {  match value { crate::json::Json::String(value) => { Some((key,
+                                value)) }, _ => { None } } })).collect::<Vec<_>>())) }, _ => { None } }
+}
+
+/* --- options translation (Bedrock / OpenRouter) --- */
+#[derive(Clone)]
+pub struct Overlay {
+pub overlay_settings: Vec<(String, crate::json::Json)>,
+pub overlay_headers: Option<Vec<(String, String)>>,
+pub overlay_body: Option<crate::json::Json>,
+}
+
+/* AI SDK spellings the native Bedrock packages do not read. */
+pub fn bedrock_keys() {
+vec!["bearerToken", "endpoint", "credentials", "credentialProvider", "accessKeyId", "secretAccessKey",
+        "sessionToken"]
+}
+
+/* Request settings Converse takes in the body; translated by
+   [bedrock_request]. */
+pub fn converse_keys() {
+vec!["additionalModelRequestFields", "reasoningConfig", "anthropicBeta", "serviceTier"]
+}
+
+pub fn replace_all<T0>(text: String, needle: String, replacement: T0) {
+
+{ let length = (needle.len() as i64); { let mut buffer = String::with_capacity(((text.len() as i64)) as usize);
+            { fn go(index: i64) {  if ((index + length) <= (text.len() as i64)) { if (text[(index as usize)..((index + length) as usize)].to_string() == needle) { { { { buffer.push_str(&replacement);
+                                }; go(((index + length))) } } } else { { { { buffer.push(text.as_bytes()[index as usize] as char);
+                                }; go(((index + 1))) } } } } else { { buffer.push_str(&text[(index as usize)..((index + (((text.len() as i64) - index))) as usize)]);
+                            } } } /*RT-TODO: recursive local fn captures*/ { go(0); buffer.clone() } } } }
+}
+
+pub fn bedrock_settings<T0, T1>(settings: T0, converse: T1) {
+
+{ let credentials_fields = match list_assoc_opt(&"credentials", &settings) { Some(crate::json::Json::Object(fields)) => { fields },
+            _ => { settings } }; { let region = match string_field(settings, "region") { region @ Some(_) => { region },
+                None => { string_field(credentials_fields, "region") } }; { let base_url = match string_field(settings,
+                    "baseURL") { base_url @ Some(_) => { base_url }, None => { string_field(settings,
+                            "endpoint") } }; { let kept = omit_fields(settings, (if converse { vec_concat(bedrock_keys(),
+                                converse_keys()) } else { bedrock_keys() })); { let kept = match base_url { None => { kept },
+                            Some(base_url) => { { let base_url = match region { None => { base_url },
+                                Some(region) => { replace_all(base_url, "${AWS_REGION}",
+                                region) } }; set_field(kept, "baseURL", (crate::json::Json::String(base_url))) } } };
+                        { let kept = match (string_field(settings, "apiKey"), string_field(settings,
+                                "bearerToken")) { (None, Some(bearer)) => { set_field(kept,
+                                "apiKey", (crate::json::Json::String(bearer))) }, _ => { kept } };
+                            match (string_field(credentials_fields, "accessKeyId"), string_field(credentials_fields,
+                                "secretAccessKey")) { (Some(access_key_id), Some(secret_access_key)) => { { let credentials = vec_concat(vec_concat((match region { Some(region) => { vec![("region",
+                                crate::json::Json::String(region))] }, None => { Vec::new() } }),
+                                vec![("accessKeyId", crate::json::Json::String(access_key_id)), ("secretAccessKey",
+                                crate::json::Json::String(secret_access_key))]), match string_field(credentials_fields,
+                                "sessionToken") { Some(session_token) => { vec![("sessionToken",
+                                crate::json::Json::String(session_token))] }, None => { Vec::new() } });
+                                set_field(kept, "credentials", (crate::json::Json::Object(credentials))) } },
+                                _ => { kept } } } } } } } }
+}
+
+/* Claude's enabled budget is a typed setting so the protocol can fit
+   it under the output limit. */
+pub fn bedrock_thinking<T0>(model_id: String, settings: T0) {
+
+match model_id { Some(model_id) if contains(model_id, "anthropic") => { (match list_assoc_opt(&"reasoningConfig",
+                    &settings) { Some(crate::json::Json::Object(reasoning)) if (string_field(reasoning,
+                            "type") == Some("enabled")) => { (match list_assoc_opt(&"budgetTokens",
+                                &reasoning) { Some(budget) => { Some((crate::json::Json::Object(vec![("type",
+                                crate::json::Json::String("enabled")), ("budgetTokens", budget)]))) },
+                                None => { None } }) }, _ => { None } }) }, _ => { None } }
+}
+
+pub fn bedrock_request<T0>(model_id: String, settings: T0) {
+
+{ let additional = match list_assoc_opt(&"additionalModelRequestFields", &settings) { Some(crate::json::Json::Object(fields)) => { fields },
+            _ => { Vec::new() } }; { let reasoning = match list_assoc_opt(&"reasoningConfig",
+                &settings) { Some(crate::json::Json::Object(fields)) => { fields }, _ => { Vec::new() } };
+            { let model_id = model_id.unwrap_or(""); { let anthropic = contains(model_id,
+                        "anthropic"); { let openai = contains(model_id, "openai."); { let harmony = /* gpt-oss (Harmony) takes the flat chat-completions
+     [reasoning_effort]; GPT-5.6+ take Responses-style
+     [reasoning.effort]. */ contains(model_id,
+                                "openai.gpt-oss"); { let effort = string_field(reasoning,
+                                "maxReasoningEffort"); { let reasoning_type = string_field(reasoning,
+                                "type"); { let budget = list_assoc_opt(&"budgetTokens",
+                                &reasoning); { let display = string_field(reasoning, "display");
+                                { let betas = match list_assoc_opt(&"anthropicBeta", &settings) { Some(crate::json::Json::Array(items)) => { items.iter().cloned().filter_map((|__arg| match __arg { crate::json::Json::String(value) => { Some(value) },
+                                _ => { None } })).collect::<Vec<_>>() }, _ => { Vec::new() } }; { let additional_strings = |key: String| {  match list_assoc_opt(&key,
+                                &additional) { Some(crate::json::Json::Array(items)) => { items },
+                                _ => { Vec::new() } } }; { let additional_record = |key: String| {  match list_assoc_opt(&key,
+                                &additional) { Some(crate::json::Json::Object(fields)) => { fields },
+                                _ => { Vec::new() } } }; { let overlay = vec_concat(vec_concat(vec_concat(vec_concat(vec_concat((if (betas == Vec::new()) { Vec::new() } else { vec![("anthropic_beta",
+                                crate::json::Json::Array((vec_concat(additional_strings("anthropic_beta"),
+                                betas.iter().cloned().map((|beta| {  crate::json::Json::String(beta) })).collect::<Vec<_>>()))))] }),
+                                (if (anthropic && (reasoning_type == Some("adaptive"))) { vec![("thinking",
+                                crate::json::Json::Object((vec_concat(vec![("type", crate::json::Json::String("adaptive"))],
+                                match display { Some(display) => { vec![("display", crate::json::Json::String(display))] },
+                                None => { Vec::new() } }))))] } else { Vec::new() })), (match (anthropic,
+                                effort) { (true, Some(effort)) => { vec![("output_config", crate::json::Json::Object((set_field((additional_record("output_config")),
+                                "effort", (crate::json::Json::String(effort))))))] }, _ => { Vec::new() } })),
+                                (match effort { Some(effort) if ((((!anthropic)) && openai) && harmony) => { vec![("reasoning_effort",
+                                crate::json::Json::String(effort))] }, _ => { Vec::new() } })), (match effort { Some(effort) if ((((!anthropic)) && openai) && (!harmony)) => { vec![("reasoning",
+                                crate::json::Json::Object((set_field((additional_record("reasoning")),
+                                "effort", (crate::json::Json::String(effort))))))] }, _ => { Vec::new() } })),
+                                match effort { Some(effort) if (((!anthropic)) && (!openai)) => { vec![("reasoningConfig",
+                                crate::json::Json::Object((vec_concat(vec_concat((match reasoning_type { None | Some("adaptive") => { Vec::new() },
+                                Some(reasoning_type) => { vec![("type", crate::json::Json::String(reasoning_type))] } }),
+                                (match budget { Some(budget) => { vec![("budgetTokens", budget)] },
+                                None => { Vec::new() } })), vec![("maxReasoningEffort", crate::json::Json::String(effort))]))))] },
+                                _ => { Vec::new() } }); { let fields = match merge_overlay((Some((crate::json::Json::Object(additional)))),
+                                (Some((crate::json::Json::Object(overlay))))) { Some(crate::json::Json::Object(fields)) => { fields },
+                                _ => { Vec::new() } }; { let body = vec_concat((if (fields == Vec::new()) { Vec::new() } else { vec![("additionalModelRequestFields",
+                                crate::json::Json::Object(fields))] }), match string_field(settings,
+                                "serviceTier") { Some(service_tier) => { vec![("serviceTier", crate::json::Json::Object(vec![("type",
+                                crate::json::Json::String(service_tier))]))] }, None => { Vec::new() } });
+                                if (body == Vec::new()) { None } else { Some((crate::json::Json::Object(body))) } } } } } } } } } } } } } } } } }
+}
+
+/* Constructor options the native OpenRouter package takes as headers,
+   plus [compatibility], which the native package would otherwise
+   forward to the request body. */
+pub fn openrouter_keys() {
+vec!["appName", "appUrl", "api_keys", "compatibility"]
+}
+
+pub fn openrouter_request<T0>(settings: T0) {
+
+{ let api_keys = match list_assoc_opt(&"api_keys", &settings) { Some(crate::json::Json::Object(entries)) if (entries != Vec::new()) => { Some((crate::json::to_string((crate::json::Json::Object(entries))))) },
+            _ => { None } }; { let base = vec_concat(vec_concat((match string_field(settings,
+                            "appName") { Some(app_name) => { vec![("X-OpenRouter-Title", app_name)] },
+                            None => { Vec::new() } }), (match string_field(settings, "appUrl") { Some(app_url) => { vec![("HTTP-Referer",
+                                app_url)] }, None => { Vec::new() } })), match api_keys { Some(api_keys) => { vec![("X-Provider-API-Keys",
+                                api_keys)] }, None => { Vec::new() } }); match merge_headers((Some(base)),
+                (headers_of_settings(settings))) { Some([_, headers @ _ @ ..] /*RT-TODO: cons pattern rest is slice*/) => { Some(headers) },
+                _ => { None } } } }
+}
+
+pub fn options<T0, T1>(replacement: T0, model_id: String, settings: T1) {
+
+{ let converse = ((replacement == "@opencode/ai/providers/amazon-bedrock") && (model_id != None));
+        { let kept = omit_fields(settings, (vec_concat(vec!["headers", "extraBody",
+                            "useCompletionUrls"], openrouter_keys()))); { let thinking = if converse { bedrock_thinking(model_id,
+                        settings) } else { None }; { let translated_settings = if replacement.starts_with(&"@opencode/ai/providers/amazon-bedrock") { bedrock_settings(kept,
+                            converse) } else { kept }; { let translated_settings = match thinking { Some(thinking) => { set_field(translated_settings,
+                                "thinking", thinking) }, None => { translated_settings } }; { let headers = headers_of_settings(settings);
+                            { let body = list_assoc_opt(&"extraBody", &settings); { let body = /* Later spreads win: a Bedrock request body replaces [extraBody],
+     OpenRouter headers replace the settings headers. */ if converse { match bedrock_request(model_id,
+                                settings) { bedrock_body @ Some(_) => { bedrock_body }, None => { body } } } else { body };
+                                { let headers = if (replacement == "@opencode/ai/providers/openrouter") { match openrouter_request(settings) { openrouter_headers @ Some(_) => { openrouter_headers },
+                                None => { headers } } } else { headers }; Overlay { overlay_settings: translated_settings,
+                                overlay_headers: headers, overlay_body: body } } } } } } } } } }
+}
+
+/* --- rewrite --- */
+pub fn rewrite<T0>(target: Target, input: T0) {
+
+match input.specifier { None => { target }, Some(specifier) => { ({ let settings = decode_settings((target.settings.unwrap_or((crate::json::Json::Object(Vec::new())))));
+                    match resolve(specifier, input, (Some((crate::json::Json::Object(settings))))) { None => { target },
+                        Some(replacement) => { { let translated = options(replacement, input.context.model_id,
+                                settings); { let package = if ((target.package != None) || (replacement != specifier)) { Some(replacement) } else { target.package };
+                                { let identity = /* Without [provider], the native compatible package reports
+             every AI SDK-mapped host as [openai-compatible]. */ if ((replacement == "@opencode/ai/providers/openai-compatible") && (!(input.builtins.contains(&specifier)))) { Some((input.context.canonical.unwrap_or(input.context.provider_id))) } else { None };
+                                { let settings = match target.settings { None => { None }, Some(_) => { { let fields = match identity { Some(provider) => { set_field(translated.overlay_settings,
+                                "provider", (crate::json::Json::String(provider))) }, None => { translated.overlay_settings } };
+                                Some((crate::json::Json::Object(fields))) } } }; { let variants = target.variants.map(|__x| __x.iter().cloned().map((|variant: Variant| {  { let overlay = options(replacement,
+                                input.context.model_id, (decode_settings((variant.settings.unwrap_or((crate::json::Json::Object(Vec::new())))))));
+                                Variant { id: variant.id, settings: (match variant.settings { None => { None },
+                                Some(_) => { Some((crate::json::Json::Object(overlay.overlay_settings))) } }),
+                                headers: merge_headers(overlay.overlay_headers, variant.headers),
+                                body: merge_overlay(overlay.overlay_body, variant.body) } } })).collect::<Vec<_>>());
+                                Target { package, settings, headers: merge_headers(translated.overlay_headers,
+                                target.headers), body: merge_overlay(translated.overlay_body,
+                                target.body), variants } } } } } } } } }) } }
+}
+
+/* --- nativeOptions / sdkSettings ---
+
+   AI SDK provider option names, as v1 configs carry them, and the
+   typed [native] options each becomes on a native package's API: a
+   name (often the same one), a function giving the options it can
+   become, or [null] for a setting only the AI SDK read. These names
+   are no API's wire fields, so whatever the API doesn't type is left
+   out: a native API would send it as written. A wire field ([store],
+   [user], [thinking], [safetySettings], ...) isn't listed and is sent
+   like any other key, except under [wire], which maps one onto a
+   typed option where the API has one. Amazon Bedrock and OpenRouter
+   constructor settings are translated by [rewrite] instead. */
+#[derive(Clone)]
+pub enum OptionMapping {
+Rename(String),
+Map(std::sync::Arc<dyn Fn(crate::json::Json) -> Vec<(String, crate::json::Json)> + Send + Sync>),
+    
+Wire(std::sync::Arc<dyn Fn(crate::json::Json) -> Vec<(String, crate::json::Json)> + Send + Sync>),
+    
+Sdk_only,
+}
+
+pub fn option_table() {
+vec![(/* OpenAI, Azure and the OpenAI-compatible hosts */ "reasoningEffort", OptionMapping::Rename("reasoningEffort")),
+        ("reasoningSummary", OptionMapping::Rename("reasoningSummary")), ("textVerbosity",
+            OptionMapping::Rename("textVerbosity")), ("parallelToolCalls", OptionMapping::Rename("parallelToolCalls")),
+        ("promptCacheKey", OptionMapping::Rename("promptCacheKey")), ("promptCacheRetention",
+            OptionMapping::Rename("promptCacheRetention")), ("safetyIdentifier", OptionMapping::Rename("safetyIdentifier")),
+        ("maxToolCalls", OptionMapping::Rename("maxToolCalls")), ("topLogprobs", OptionMapping::Rename("topLogprobs")),
+        ("previousResponseId", OptionMapping::Rename("previousResponseId")), ("maxCompletionTokens",
+            OptionMapping::Rename("maxCompletionTokens")), (/* A number of top log probabilities is Responses' [topLogprobs]. */ "logprobs",
+            OptionMapping::Wire((|__arg| match __arg { value @ crate::json::Json::Number(_) => { vec![("topLogprobs",
+                                value)] }, _ => { Vec::new() } }))), ("logitBias", OptionMapping::Sdk_only),
+        ("systemMessageMode", OptionMapping::Sdk_only), ("forceReasoning", OptionMapping::Sdk_only),
+        (/* Anthropic */ "effort", OptionMapping::Rename("effort")), ("cacheControl", OptionMapping::Rename("cacheControl")),
+        ("contextManagement", OptionMapping::Rename("contextManagement")), ("disableParallelToolUse",
+            OptionMapping::Map((|__arg| match __arg { crate::json::Json::Bool(value) => { vec![("parallelToolCalls",
+                                crate::json::Json::Bool(((!value))))] }, _ => { Vec::new() } }))),
+        ("sendReasoning", OptionMapping::Sdk_only), ("structuredOutputMode", OptionMapping::Sdk_only),
+        ("toolStreaming", OptionMapping::Sdk_only), (/* Google: Interactions spells Gemini's thinking config as a level
+       and a summary switch. */ "thinkingConfig",
+            OptionMapping::Wire((|value| {  vec_concat(vec_concat(vec![("thinkingConfig",
+                                value)], (match value { crate::json::Json::Object(fields) => { (match list_assoc_opt(&"thinkingLevel",
+                                &fields) { Some(level) => { vec![("thinkingLevel", level)] }, None => { Vec::new() } }) },
+                                _ => { Vec::new() } })), match value { crate::json::Json::Object(fields) => { (match list_assoc_opt(&"includeThoughts",
+                                &fields) { Some(crate::json::Json::Bool(included)) => { vec![("thinkingSummaries",
+                                crate::json::Json::String((if included { "auto" } else { "none" })))] },
+                                _ => { Vec::new() } }) }, _ => { Vec::new() } }) }))), ("threshold",
+            OptionMapping::Sdk_only), ("retrievalConfig", OptionMapping::Sdk_only),
+        (/* Mistral */ "safePrompt", OptionMapping::Rename("safePrompt")), ("documentImageLimit",
+            OptionMapping::Rename("documentImageLimit")), ("documentPageLimit", OptionMapping::Rename("documentPageLimit")),
+        (/* Groq: a parsed or hidden reasoning format is whether to include
+       reasoning. */ "reasoningFormat", OptionMapping::Map((|__arg| match __arg { crate::json::Json::String("parsed") => { vec![("includeReasoning",
+                                crate::json::Json::Bool(true))] }, crate::json::Json::String("hidden") => { vec![("includeReasoning",
+                                crate::json::Json::Bool(false))] }, _ => { Vec::new() } }))), (/* Alibaba */ "enableThinking",
+            OptionMapping::Rename("enableThinking")), ("thinkingBudget", OptionMapping::Rename("thinkingBudget")),
+        (/* xAI */ "searchParameters", OptionMapping::Sdk_only), (/* Applied by the model resolver: [extraBody] as the body overlay,
+       [includeUsage: false] as [streamUsage: false]. */ "extraBody",
+            OptionMapping::Sdk_only), ("includeUsage", OptionMapping::Sdk_only),
+        (/* Configured the AI SDK provider or call. */ "name", OptionMapping::Sdk_only),
+        ("strictJsonSchema", OptionMapping::Sdk_only), ("structuredOutputs", OptionMapping::Sdk_only),
+        ("supportsStructuredOutputs", OptionMapping::Sdk_only)]
+}
+
+/** AI SDK settings no native package reads, for every model type. */
+pub fn sdk_settings() {
+option_table().iter().cloned().filter_map((|(key, mapping)| {  match mapping { OptionMapping::Sdk_only => { Some(key) },
+                    _ => { None } } })).collect::<Vec<_>>()
+}
+
+/** A native language model's [native] options with AI SDK option
+    names mapped onto the typed options of its API ([typed], the
+    API's [nativeKeys]). */
+pub fn native_options<T0, T1>(native: T0, typed: T1) {
+
+{ let typed_options = |(key, value)| {  match list_assoc_opt(&key, &option_table()) { None | Some(OptionMapping::Sdk_only) => { Vec::new() },
+                Some(OptionMapping::Rename(name)) => { if typed.contains(&name) { vec![(name,
+                                value)] } else { Vec::new() } }, Some(OptionMapping::Map(mapping)) | Some(OptionMapping::Wire(mapping)) => { (mapping(value)).iter().cloned().filter(|__x| ((|(name,
+                                _)| {  typed.contains(&name) }))(__x.clone())).collect::<Vec<_>>() } } };
+        { let as_written = /* A key the table doesn't list, and a wire field the API has no
+     typed option for, are sent as written. */ native.iter().cloned().filter(|__x| ((|entry| {  match list_assoc_opt(&((entry).0),
+                                &option_table()) { None => { true }, Some(OptionMapping::Wire(_)) => { (typed_options(entry) == Vec::new()) },
+                                Some(_) => { false } } }))(__x.clone())).collect::<Vec<_>>(); { let direct = |entry| {  /* A name spelled as its typed option wins over one another name
+     maps to. */ match list_assoc_opt(&((entry).0),
+                        &option_table()) { Some(OptionMapping::Rename(_)) => { true },
+                        _ => { false } } }; dedupe((vec_concat(vec_concat((native.iter().cloned().filter(|__x| ((|e| {  (!(direct(e))) }))(__x.clone())).collect::<Vec<_>>()).iter().cloned().flat_map(typed_options).collect::<Vec<_>>(),
+                                (native.iter().cloned().filter(|__x| (direct)(__x.clone())).collect::<Vec<_>>()).iter().cloned().flat_map(typed_options).collect::<Vec<_>>()),
+                            as_written))) } } }
+}

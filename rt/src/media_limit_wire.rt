@@ -1,0 +1,216 @@
+// Ported from lib/media_limit_wire.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+/* MediaLimit wiring into the runner request path, aligned with
+   packages/core/src/session/model-request.ts (prepare applies
+   boundMedia(messages, mediaLimits?.bounds(session.id, model)))
+   and session/runner/{llm,step}.ts (recoverMedia: a MediaLimit /
+   PayloadTooLarge failure before any output records the learned
+   cap and retries with trimmed media, at most MAX_MEDIA_RECOVERIES
+   times; compaction clears the session's learned caps).
+
+   The OCaml history model carries user attachments as Prompt
+   FileAttachment JSON ({data, mime, source, name?}) in
+   Message.User.files and tool media as ToolFile content. This
+   module converts that history to the Media_limit message shape,
+   bounds it, and converts back: media the bound drops becomes the
+   original removed-note text (user text / tool text), media it
+   keeps is left untouched. Kept media still is not lowered into
+   provider parts by the current adapters; that gap is unchanged. */
+pub fn service() {
+crate::media_limit::make_service ()
+}
+pub fn max_media_recoveries() {
+4
+}
+pub fn route(provider_id: _, model_id: _, base_url: _) /* RT-TODO: labelled/optional params */ {
+crate::media_limit::route_key ~provider_id ~model_id
+    ~base_url:(if base_url = "" { None } else { Some base_url)
+
+/* ---------- history <-> Media_limit.message ---------- */
+}
+pub fn string_field(name: _, fields: _) {
+match list_assoc_opt name fields { /* RT-TODO: match arms/close */
+  Some (crate::message::String value) => Some value
+  _ => None
+
+/* One user attachment. Inline base64 counts toward the budget;
+   a uri source is remote and carries no local payload, matching
+   mediaBytes. The declared mime is classified by essence, as
+   mediaKind does. */
+}
+pub fn attachment_part() {
+match _arg { /* RT-TODO: function arms/close */
+  crate::message::Object fields
+    when (match list_assoc_opt "native" fields { /* RT-TODO: match arms/close */
+          Some (crate::message::Object native) => (
+              match list_assoc_opt "opencode" native { /* RT-TODO: match arms/close */
+              Some (crate::message::Object inner) =>                   list_mem_assoc "transcriptionPart" inner
+              _ => false)
+          _ => false) =>       /* Transcription parts are request-local and already
+         validated; boundMedia must not drop or note them. */
+      None
+  crate::message::Object fields => (
+      match string_field "mime" fields { /* RT-TODO: match arms/close */
+      None => None
+      Some mime =>           let source =
+            match string_field "data" fields { /* RT-TODO: match arms/close */
+            Some data => crate::media_limit::Base64 data
+            None => crate::media_limit::Remote;
+          Some
+            (crate::media_limit::Media
+               { mime; name: string_field "name" fields; source }))
+  _ => None
+}
+pub fn tool_content() {
+match _arg { /* RT-TODO: function arms/close */
+  crate::message::ToolText { text } => crate::media_limit::Tool_text text
+  crate::message::ToolFile { uri; mime; name } =>       crate::media_limit::Tool_file { uri; mime; name }
+}
+pub fn of_history(history: _) {
+list_map
+    (match _arg { /* RT-TODO: function arms/close */
+      crate::message::User { text; files; _ } =>           let media =
+            option_value files ~default:Vec::new()  /* RT-TODO: pipe */  list_filter_map attachment_part;
+          {
+            crate::media_limit::role = "user";
+            content =
+              (if text = "" { Vec::new() } else { [ crate::media_limit::Text text ]) + media;
+          }
+      crate::message::Synthetic { text; _ } =>           { crate::media_limit::role = "user"; content: [ crate::media_limit::Text text ] }
+      crate::message::System { text; _ } =>           { crate::media_limit::role = "system"; content: [ crate::media_limit::Text text ] }
+      crate::message::Assistant { content; _ } =>           let parts =
+            list_concat_map
+              (match _arg { /* RT-TODO: function arms/close */
+                crate::message::Text { text; _ } => [ crate::media_limit::Text text ]
+                crate::message::Tool
+                    {
+                      state = crate::message::Completed { content; _ };
+                      _;
+                    } =>                     [
+                      crate::media_limit::Tool_result
+                        (list_map tool_content content);
+                    ]
+                crate::message::Tool
+                    {
+                      state =
+                        crate::message::Err { content: Some content; _ };
+                      _;
+                    } =>                     [
+                      crate::media_limit::Tool_result
+                        (list_map tool_content content);
+                    ]
+                _ => Vec::new())
+              content;
+          { crate::media_limit::role = "assistant"; content: parts }
+      crate::message::Skill { text; _ } =>           { crate::media_limit::role = "user"; content: [ crate::media_limit::Text text ] }
+      crate::message::Shell { command; output; _ } =>           let text =
+            command
+            + (match output { /* RT-TODO: match arms/close */
+               Some o => "\n" + o.output
+               None => "");
+          { crate::media_limit::role = "user"; content: [ crate::media_limit::Text text ] }
+      crate::message::LocationSwitched { location; _ } =>           {
+            crate::media_limit::role = "user";
+            content =
+              [
+                crate::media_limit::Text
+                  ("The working directory has been changed to "
+                  + location.directory + ".");
+              ];
+          }
+      crate::message::AgentSelected _ | crate::message::ModelSelected _ | crate::message::Idle _
+      crate::message::Compaction _ =>           { crate::media_limit::role = "user"; content: Vec::new() })
+    history
+
+/* The removed notes are the only text the bound introduces, and
+   they all start with "[This "; match exactly those so ordinary
+   bracketed history text is never mistaken for a removal. */
+}
+pub fn is_removed_note(text: _) {
+let prefix = "[This ";
+  string_length text >= string_length prefix
+  && string_sub text 0 (string_length prefix) = prefix
+}
+pub fn removed_notes(bounded: _) {
+list_map
+    (|(message : crate::media_limit::message)|       list_concat_map
+        (match _arg { /* RT-TODO: function arms/close */
+          crate::media_limit::Text text when is_removed_note text => [ text ]
+          crate::media_limit::Tool_result content =>               list_filter_map
+                (match _arg { /* RT-TODO: function arms/close */
+                  crate::media_limit::Tool_text text when is_removed_note text =>                       Some text
+                  _ => None)
+                content
+          _ => Vec::new())
+        message.content)
+    bounded
+}
+pub fn append_notes(history: _, notes: _) {
+list_map2
+    (|message notes|       if notes = Vec::new() { message
+      } else {
+        let note = string_concat "\n\n" notes;
+        match message { /* RT-TODO: match arms/close */
+        crate::message::User user =>             crate::message::User
+              {
+                user with
+                text =
+                  (if user.text = "" { note
+                   } else { user.text + "\n\n" + note);
+                /* Dropped attachments must not be measured again on
+                   the retry; the bound already decided the newest
+                   ones stay, but this history copy is request-local,
+                   so clearing files only drops the note duplicates
+                   on re-prepare. Kept media lowering is unchanged. */
+                files = None;
+              }
+        crate::message::Synthetic synthetic =>             crate::message::Synthetic
+              { synthetic with text = synthetic.text + "\n\n" + note }
+        crate::message::Assistant assistant =>             crate::message::Assistant
+              {
+                assistant with
+                content =
+                  assistant.content
+                  + [ crate::message::Text { text: note; native: None } ];
+              }
+        other => other)
+    history notes
+
+/** Bounds [history] for one request: default image/audio-video
+    budgets plus the learned caps for (session, route), exactly
+    where model-request prepare applies boundMedia. Returns the
+    request-local history and the measured sent media (counts and
+    inline bytes of the bounded request) for failure recording. */
+}
+pub fn bound_history(session_id: _, route: _, history: _) /* RT-TODO: labelled/optional params */ {
+let messages = of_history history;
+  let overrides = crate::media_limit::bounds service ~session_id ~route;
+  let bounded = crate::media_limit::bound_media messages overrides;
+  let measured = crate::media_limit::measure_media bounded;
+  (append_notes history (removed_notes bounded), measured)
+}
+pub fn measure_history(history: _) {
+crate::media_limit::measure_media (of_history history)
+
+/** recoverMedia (runner/llm.ts): MediaLimit records the count
+    cap from the provider detail, PayloadTooLarge tightens the
+    byte budget. Returns true when the retry will send less. */
+}
+pub fn record_failure(session_id: _, route: _, problem: _, message: _, sent: _) /* RT-TODO: labelled/optional params */ {
+let counts, bytes = sent;
+  match problem { /* RT-TODO: match arms/close */
+  "media-limit" =>       crate::media_limit::record_count_failure service ~session_id ~route ~message
+        ~sent:counts
+  "payload-too-large" =>       crate::media_limit::record_payload_failure service ~session_id ~route
+        ~sent_bytes:bytes
+  _ => false
+}
+pub fn recoverable(problem: _) {
+problem = "media-limit" || problem = "payload-too-large"
+
+/** Compaction shrinks the history, so the session's learned caps
+    no longer apply (runner/llm.ts clearSession on compaction). */
+}
+pub fn clear_session(session_id: _) {
+crate::media_limit::clear_session service session_id
+}

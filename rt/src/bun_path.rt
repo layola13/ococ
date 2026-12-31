@@ -1,0 +1,101 @@
+// Ported from lib/bun_path.ml (ococ 0.1.249).
+// Locating a system [bun]. The original ships on Bun, so it never
+// looks; this build must not bundle it (user rule) and uses the
+// system one for provider requests (free gateway fingerprint),
+// codemode and the plugin host. PATH alone misses the common
+// installs: the official bun installer puts it in ~/.bun/bin and
+// only edits shell rc files, so non-login shells, systemd units
+// and GUI-launched processes often have a PATH without it while
+// bun is installed. Search PATH first, then the well-known
+// install locations.
+
+use std::os::unix::fs::PermissionsExt;
+
+// Filename.concat
+fn concat(dir: &str, name: &str) -> String {
+    if dir.ends_with('/') {
+        format!("{}{}", dir, name)
+    } else {
+        format!("{}/{}", dir, name)
+    }
+}
+
+pub fn executable(candidate: &str) -> Option<String> {
+    // Unix.access candidate [Unix.X_OK]
+    // RT-TODO: std has no access(2) X_OK check for the real uid;
+    // metadata + any execute bit is the closest faithful check.
+    match std::fs::metadata(candidate) {
+        Ok(meta) if meta.permissions().mode() & 0o111 != 0 => {
+            Some(candidate.to_string())
+        }
+        _ => None,
+    }
+}
+
+pub fn in_dirs(dirs: &[String], name: &str) -> Option<String> {
+    dirs.iter().find_map(|dir| {
+        let dir = if dir.is_empty() { "." } else { dir.as_str() };
+        executable(&concat(dir, name))
+    })
+}
+
+pub fn path_dirs(path: Option<&str>) -> Vec<String> {
+    match path {
+        None => Vec::new(),
+        Some(path) => path.split(':').map(|s| s.to_string()).collect(),
+    }
+}
+
+// Well-known bun install locations, in order: BUN_INSTALL (the
+// installer's own override), ~/.bun/bin (official installer),
+// ~/.local/bin, /usr/local/bin, Homebrew, ~/.opencode/bin (where
+// the original installer drops its binary; users often keep bun
+// beside it).
+// OCaml ?(getenv = Sys.getenv_opt): None selects std::env::var.
+pub fn common_dirs(getenv: Option<&dyn Fn(&str) -> Option<String>>) -> Vec<String> {
+    let getenv = |key: &str| match getenv {
+        Some(getenv) => getenv(key),
+        None => std::env::var(key).ok(),
+    };
+    let home = getenv("HOME");
+    let under = |suffix: &str| match &home {
+        Some(home) if !home.is_empty() => vec![concat(home, suffix)],
+        _ => Vec::new(),
+    };
+    let mut dirs = match getenv("BUN_INSTALL") {
+        Some(dir) if !dir.is_empty() => vec![concat(&dir, "bin")],
+        _ => Vec::new(),
+    };
+    dirs.extend(under(".bun/bin"));
+    dirs.extend(under(".local/bin"));
+    dirs.push("/usr/local/bin".to_string());
+    dirs.push("/opt/homebrew/bin".to_string());
+    dirs.extend(under(".opencode/bin"));
+    dirs
+}
+
+// OCaml ?path ?getenv ()
+pub fn find(
+    path: Option<&str>,
+    getenv: Option<&dyn Fn(&str) -> Option<String>>,
+) -> Option<String> {
+    let path_owned;
+    let path = match path {
+        Some(p) => Some(p),
+        None => {
+            path_owned = std::env::var("PATH").ok();
+            path_owned.as_deref()
+        }
+    };
+    match in_dirs(&path_dirs(path), "bun") {
+        Some(found) => Some(found),
+        None => in_dirs(&common_dirs(getenv), "bun"),
+    }
+}
+
+pub fn present(
+    path: Option<&str>,
+    getenv: Option<&dyn Fn(&str) -> Option<String>>,
+) -> bool {
+    find(path, getenv).is_some()
+}

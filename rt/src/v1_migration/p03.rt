@@ -1,0 +1,584 @@
+// Ported from lib/v1_migration.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+pub fn import_next_database(db: _, options: _, on_progress: _) {
+match next_path options { /* RT-TODO: match arms/close */
+  None => Ok ()
+  Some path => (
+      let /* RT-TODO: let* bind */ opened = open_next path;
+      match opened { /* RT-TODO: match arms/close */
+      None => Ok ()
+      Some source =>           fun::protect
+            ~finally:(|()| crate::sqlite_store::close source)
+            (|()|               let /* RT-TODO: let* bind */ compatible = is_next_database source;
+              if not compatible { {
+                options.on_warning
+                  (printf_sprintf "Skipped incompatible opencode-next.db: %s"
+                     path);
+                Ok ()
+              }
+              } else {
+                let /* RT-TODO: let* bind */ project_rows =
+                  select_next_rows source "project" next_project_columns;
+                let /* RT-TODO: let* bind */ session_rows =
+                  select_next_rows source "session" next_session_columns;
+                let projects =
+                  list_filter_map
+                    (|row|                       match row { /* RT-TODO: match arms/close */
+                      Some id  /* RT-TODO: cons */ +  _ => Some (id, row)
+                      _ => None)
+                    project_rows;
+                let /* RT-TODO: local rec fn */ loop index = match _arg { /* RT-TODO: function arms/close */
+                  Vec::new() => Ok ()
+                  row  /* RT-TODO: cons */ +  rest =>                       let get name =
+                        let /* RT-TODO: local rec fn */ find i = match _arg { /* RT-TODO: function arms/close */
+                          Vec::new() => None
+                          (column, _)  /* RT-TODO: cons */ +  _ when column = name =>                               list_nth_opt row i  /* RT-TODO: pipe */  option_join
+                          _  /* RT-TODO: cons */ +  tail => find (i + 1) tail;
+                        find 0 next_session_columns;
+                      let session_id = option_value (get "id") ~default:"";
+                      let project_id =
+                        option_value (get "project_id") ~default:"";
+                      let project = list_assoc_opt project_id projects;
+                      let effective_project =
+                        if project = None { global_project_id
+                        } else { project_id;
+                      if project = None {
+                        options.on_warning
+                          (printf_sprintf
+                             "Reassigned previous V2 session with missing \
+                              project: %s %s"
+                             session_id project_id);
+                      let /* RT-TODO: let* bind */ messages =
+                        query source
+                          [
+                            "id";
+                            "session_id";
+                            "type";
+                            "seq";
+                            "time_created";
+                            "time_updated";
+                            "data";
+                          ]
+                          ("FROM session_message WHERE session_id = "
+                          + crate::sqlite_store::sql_text session_id
+                          + " ORDER BY seq");
+                      let /* RT-TODO: let* bind */ () = exec db "BEGIN;";
+                      let finish result =
+                        match result { /* RT-TODO: match arms/close */
+                        Ok () =>                             let /* RT-TODO: let* bind */ () = exec db "COMMIT;";
+                            on_progress (index + 1);
+                            loop (index + 1) rest
+                        Err _ as error =>                             let _ = (exec db "ROLLBACK;");
+                            error;
+                      finish
+                        (let /* RT-TODO: let* bind */ () =
+                           match project { /* RT-TODO: match arms/close */
+                           None => Ok ()
+                           Some prow =>                                let pget name =
+                                 let /* RT-TODO: local rec fn */ find i = match _arg { /* RT-TODO: function arms/close */
+                                   Vec::new() => None
+                                   (column, _)  /* RT-TODO: cons */ +  _
+                                     when column = name =>                                        list_nth_opt prow i  /* RT-TODO: pipe */  option_join
+                                   _  /* RT-TODO: cons */ +  tail => find (i + 1) tail;
+                                 find 0 next_project_columns;
+                               exec db
+                                 (printf_sprintf
+                                    "INSERT OR IGNORE INTO project (id, \
+                                     worktree, vcs, name, icon_url, \
+                                     icon_url_override, icon_color, \
+                                     time_created, time_updated, \
+                                     time_initialized, time_active, \
+                                     sandboxes, commands) VALUES (%s, %s, \
+                                     %s, %s, %s, %s, %s, %s, %s, %s, %s, \
+                                     %s, %s);"
+                                    (sql_opt (pget "id"))
+                                    (sql_opt (pget "worktree"))
+                                    (sql_opt (pget "vcs"))
+                                    (sql_opt (pget "name"))
+                                    (sql_opt (pget "icon_url"))
+                                    (sql_opt (pget "icon_url_override"))
+                                    (sql_opt (pget "icon_color"))
+                                    (sql_opt (pget "time_created"))
+                                    (sql_opt (pget "time_updated"))
+                                    (sql_opt (pget "time_initialized"))
+                                    (sql_opt (pget "time_updated"))
+                                    (sql_opt (pget "sandboxes"))
+                                    (sql_opt (pget "commands")));
+                         let /* RT-TODO: let* bind */ existing =
+                           query_one db [ "id" ]
+                             ("FROM session_v2 WHERE id = "
+                             + crate::sqlite_store::sql_text session_id);
+                         if option_is_some existing { Ok ()
+                         } else {
+                           let columns =
+                             list_map fst next_session_columns;
+                           let values =
+                             list_map
+                               (|column|                                  if column = "project_id" {
+                                   crate::sqlite_store::sql_text effective_project
+                                 } else { sql_opt (get column))
+                               columns;
+                           let /* RT-TODO: let* bind */ () =
+                             exec db
+                               ("INSERT INTO session_v2 ("
+                               + string_concat ", " columns
+                               + ") VALUES ("
+                               + string_concat ", " values
+                               + ");");
+                           let /* RT-TODO: let* bind */ () =
+                             list_fold_left
+                               (|acc message|                                  let /* RT-TODO: let* bind */ () = acc;
+                                 match message { /* RT-TODO: match arms/close */
+                                 [
+                                     Some id;
+                                     Some sid;
+                                     Some type_;
+                                     Some seq;
+                                     Some created;
+                                     Some updated;
+                                     Some data;
+                                   ] =>                                      exec db
+                                       (printf_sprintf
+                                          "INSERT INTO session_message \
+                                           (id, session_id, type, seq, \
+                                           time_created, time_updated, \
+                                           data) VALUES (%s, %s, %s, %s, \
+                                           %s, %s, %s);"
+                                          (crate::sqlite_store::sql_text id)
+                                          (crate::sqlite_store::sql_text sid)
+                                          (crate::sqlite_store::sql_text type_)
+                                          seq created updated
+                                          (crate::sqlite_store::sql_text data))
+                                 _ => Ok ())
+                               (Ok ()) messages;
+                           let last_seq =
+                             match list_rev messages { /* RT-TODO: match arms/close */
+                             [ _; _; _; Some seq; _; _; _ ]  /* RT-TODO: cons */ +  _ =>                                  option_value (int_of_string_opt seq)
+                                   ~default:(-1)
+                             _ => -1;
+                           upsert_event_sequence db session_id last_seq
+                             ~only_raise:false);
+                loop 0 session_rows))
+
+/* --- run --- */
+}
+pub fn run(db: _, options: _) {
+let /* RT-TODO: let* bind */ state = read_state db;
+  if state = Some Completed_state { Ok Completed
+  } else {
+    let /* RT-TODO: let* bind */ legacy = has_legacy_sessions db;
+    if not legacy { Ok Completed
+    } else {
+      let now = options.now_ms ();
+      let root =
+        let dir = options.data_dir;
+        if starts_with "/" dir { "/" } else { filename_dirname dir;
+      let /* RT-TODO: let* bind */ () =
+        exec db
+          (printf_sprintf
+             "INSERT OR IGNORE INTO project (id, worktree, time_created, \
+              time_updated, time_active, sandboxes) VALUES (%s, %s, %d, %d, \
+              %d, '[]');"
+             (crate::sqlite_store::sql_text global_project_id)
+             (crate::sqlite_store::sql_text root) now now now);
+      let /* RT-TODO: let* bind */ () =
+        if state != None { Ok ()
+        } else {
+          let /* RT-TODO: let* bind */ () = exec db "BEGIN;";
+          let /* RT-TODO: local rec fn */ clear () =
+            let /* RT-TODO: let* bind */ () =
+              exec db
+                (printf_sprintf
+                   "DELETE FROM event WHERE rowid IN (SELECT rowid FROM \
+                    event LIMIT %d);"
+                   event_delete_batch_size);
+            let /* RT-TODO: let* bind */ row = query_one db [ "changes()" ] "";
+            let deleted = option_value (int_of_row row) ~default:0;
+            if deleted < event_delete_batch_size { Ok () } else { clear ();
+          match
+            let /* RT-TODO: let* bind */ () = clear ();
+            write_state db ~now (Sessions None)
+          with
+          Ok () => exec db "COMMIT;"
+          Err _ as error =>               let _ = (exec db "ROLLBACK;");
+              error;
+      let /* RT-TODO: let* bind */ api_messages = table_exists db "migration_v1_api_message";
+      let /* RT-TODO: let* bind */ source_total = count_next_sessions options;
+      let /* RT-TODO: let* bind */ legacy_total = count db "FROM session";
+      let cursor =
+        match state { /* RT-TODO: match arms/close */ Some (Sessions cursor) => cursor | _ => None;
+      let /* RT-TODO: let* bind */ migrated =
+        match cursor { /* RT-TODO: match arms/close */
+        None => Ok 0
+        Some cursor =>             count db
+              ("FROM session WHERE id >= " + crate::sqlite_store::sql_text cursor);
+      let denominator = source_total + legacy_total;
+      update_progress
+        {
+          label = "Migrating sessions";
+          numerator = Some migrated;
+          denominator = Some denominator;
+        };
+      let /* RT-TODO: let* bind */ () =
+        import_next_database db options (|completed|             update_progress
+              {
+                label = "Migrating sessions";
+                numerator = Some (migrated + completed);
+                denominator = Some denominator;
+              });
+      update_progress
+        {
+          label = "Migrating sessions";
+          numerator = Some (migrated + source_total);
+          denominator = Some denominator;
+        };
+      let /* RT-TODO: let* bind */ project_rows = query db [ "id"; "worktree" ] "FROM project";
+      let mut projects =
+          (list_filter_map
+             (match _arg { /* RT-TODO: function arms/close */
+               [ Some id; Some worktree ] => Some (id, worktree)
+               _ => None)
+             project_rows);
+      let mut directories = Vec::new();
+      let mut lookup_timed_out = false;
+      let /* RT-TODO: local rec fn */ loop () =
+        let /* RT-TODO: let* bind */ state = read_state db;
+        let cursor =
+          match state { /* RT-TODO: match arms/close */ Some (Sessions cursor) => cursor | _ => None;
+        let /* RT-TODO: let* bind */ next =
+          query_one db
+            [
+              "id";
+              "project_id";
+              "workspace_id";
+              "directory";
+              "path";
+              "time_updated";
+              "EXISTS (SELECT 1 FROM session_v2 WHERE session_v2.id = \
+               session.id)";
+            ]
+            ("FROM session"
+            + (match cursor { /* RT-TODO: match arms/close */
+               None => ""
+               Some cursor =>                    " WHERE id < " + crate::sqlite_store::sql_text cursor)
+            + " ORDER BY id DESC LIMIT 1");
+        match next { /* RT-TODO: match arms/close */
+        Some
+            [
+              Some id;
+              Some project_id;
+              workspace_id;
+              Some directory;
+              path;
+              Some time_updated;
+              Some imported;
+            ] =>             let effective_project =
+              if list_mem_assoc project_id projects { project_id
+              } else { global_project_id;
+            let directory' =
+              if directory = "" || stored_absolute_path directory != None { directory
+              } else {
+                option_value
+                  (stored_absolute_path
+                     (option_value
+                        (list_assoc_opt effective_project projects)
+                        ~default:root))
+                  ~default:"";
+            let unowned =
+              effective_project = global_project_id
+              && workspace_id = None && imported = "0"
+              && directory' = directory;
+            if
+              unowned && not lookup_timed_out
+              && not (list_mem_assoc directory directories)
+            then {
+              let resolved =
+                if directory = "" { None
+                } else { options.resolve_directory directory;
+              if resolved = None { {
+                lookup_timed_out = true;
+                options.on_warning
+                  (printf_sprintf
+                     "Stopped resolving V1 session directories after a \
+                      timeout: %s"
+                     directory)
+              };
+              directories = (directory, resolved)  /* RT-TODO: cons */ +  directories
+            };
+            let owner =
+              if unowned {
+                option_join (list_assoc_opt directory directories)
+              } else { None;
+            let /* RT-TODO: let* bind */ () = exec db "BEGIN;";
+            let work =
+              let /* RT-TODO: let* bind */ () = write_state db ~now:(options.now_ms ()) (Sessions (Some id));
+              if effective_project != project_id {
+                options.on_warning
+                  (printf_sprintf
+                     "Reassigned V1 session with missing project: %s %s" id
+                     project_id);
+              if directory' != directory {
+                options.on_warning
+                  (printf_sprintf
+                     "Replaced relative V1 session directory: %s %s -> %s"
+                     id directory directory');
+              let /* RT-TODO: let* bind */ () =
+                match owner { /* RT-TODO: match arms/close */
+                Some owner when not (list_mem_assoc owner.project_id projects) =>                     exec db
+                      (printf_sprintf
+                         "INSERT INTO project (id, worktree, vcs, \
+                          sandboxes, time_active) VALUES (%s, %s, %s, \
+                          '[]', %s) ON CONFLICT(id) DO NOTHING;"
+                         (crate::sqlite_store::sql_text owner.project_id)
+                         (crate::sqlite_store::sql_text owner.project_canonical)
+                         (sql_opt owner.project_vcs)
+                         time_updated)
+                _ => Ok ();
+              let owner_project =
+                match owner { /* RT-TODO: match arms/close */
+                Some owner => owner.project_id
+                None => effective_project;
+              let owner_path =
+                match owner { /* RT-TODO: match arms/close */ Some owner => Some owner.path | None => path;
+              let /* RT-TODO: let* bind */ () =
+                exec db
+                  (printf_sprintf
+                     "INSERT OR IGNORE INTO session_v2 (id, project_id, \
+                      workspace_id, parent_id, slug, directory, path, \
+                      title, version, share_url, summary_additions, \
+                      summary_deletions, summary_files, summary_diffs, \
+                      metadata, cost, tokens_input, tokens_output, \
+                      tokens_reasoning, tokens_cache_read, \
+                      tokens_cache_write, revert, permission, agent, \
+                      model, time_created, time_updated, \
+                      time_compacting, time_archived) SELECT id, %s, \
+                      workspace_id, parent_id, slug, %s, %s, title, \
+                      version, share_url, summary_additions, \
+                      summary_deletions, summary_files, summary_diffs, \
+                      metadata, cost, tokens_input, tokens_output, \
+                      tokens_reasoning, tokens_cache_read, \
+                      tokens_cache_write, revert, NULL, agent, model, \
+                      time_created, time_updated, time_compacting, \
+                      time_archived FROM session WHERE id = %s;"
+                     (crate::sqlite_store::sql_text owner_project)
+                     (crate::sqlite_store::sql_text directory')
+                     (sql_opt owner_path)
+                     (crate::sqlite_store::sql_text id));
+              let /* RT-TODO: let* bind */ copied =
+                query_one db
+                  [ "agent"; "model"; "time_updated" ]
+                  ("FROM session_v2 WHERE id = "
+                  + crate::sqlite_store::sql_text id);
+              match copied { /* RT-TODO: match arms/close */
+              None =>                   Err
+                    (crate::sqlite_store::Sqlite_error
+                       ("Failed to copy V1 session " + id))
+              Some [ agent; model; Some copied_updated ] =>                   let restore_api () =
+                    if not api_messages { Ok false
+                    } else {
+                      let /* RT-TODO: let* bind */ last =
+                        query_one db [ "seq" ]
+                          ("FROM migration_v1_api_message WHERE \
+                            session_id = "
+                          + crate::sqlite_store::sql_text id
+                          + " ORDER BY seq DESC LIMIT 1");
+                      match int_of_row last { /* RT-TODO: match arms/close */
+                      None => Ok false
+                      Some last_seq =>                           let /* RT-TODO: let* bind */ () =
+                            exec db
+                              (printf_sprintf
+                                 "INSERT INTO session_message (id, \
+                                  session_id, type, seq, time_created, \
+                                  time_updated, data) SELECT id, \
+                                  session_id, type, seq, time_created, \
+                                  time_updated, data FROM \
+                                  migration_v1_api_message WHERE \
+                                  session_id = %s ON CONFLICT DO NOTHING;"
+                                 (crate::sqlite_store::sql_text id));
+                          let /* RT-TODO: let* bind */ () =
+                            upsert_event_sequence db id last_seq
+                              ~only_raise:true;
+                          Ok true;
+                  let /* RT-TODO: let* bind */ restored = restore_api ();
+                  if restored { Ok ()
+                  } else {
+                    let /* RT-TODO: let* bind */ message_rows =
+                      query db
+                        [
+                          "id";
+                          "session_id";
+                          "time_created";
+                          "time_updated";
+                          "data";
+                        ]
+                        ("FROM message WHERE session_id = "
+                        + crate::sqlite_store::sql_text id);
+                    let /* RT-TODO: let* bind */ part_rows =
+                      query db
+                        [
+                          "id";
+                          "message_id";
+                          "session_id";
+                          "time_created";
+                          "time_updated";
+                          "data";
+                        ]
+                        ("FROM part WHERE session_id = "
+                        + crate::sqlite_store::sql_text id);
+                    let source_messages =
+                      list_filter_map
+                        (match _arg { /* RT-TODO: function arms/close */
+                          [
+                              Some mid;
+                              Some sid;
+                              Some created;
+                              Some updated;
+                              Some data;
+                            ] =>                               Some
+                                {
+                                  id = mid;
+                                  session_id = sid;
+                                  time_created =
+                                    option_value (int_of_string_opt created)
+                                      ~default:0;
+                                  time_updated =
+                                    option_value (int_of_string_opt updated)
+                                      ~default:0;
+                                  data;
+                                }
+                          _ => None)
+                        message_rows;
+                    let source_parts =
+                      list_filter_map
+                        (match _arg { /* RT-TODO: function arms/close */
+                          [
+                              Some pid;
+                              Some mid;
+                              Some sid;
+                              Some created;
+                              Some updated;
+                              Some data;
+                            ] =>                               Some
+                                {
+                                  part_id = pid;
+                                  message_id = mid;
+                                  part_session_id = sid;
+                                  part_time_created =
+                                    option_value (int_of_string_opt created)
+                                      ~default:0;
+                                  part_time_updated =
+                                    option_value (int_of_string_opt updated)
+                                      ~default:0;
+                                  part_data = data;
+                                }
+                          _ => None)
+                        part_rows;
+                    let model_json =
+                      option_bind model (|text|                           result_to_option (crate::json::parse text));
+                    let transformed =
+                      transform_session
+                        ~session:{ id; agent; model: model_json }
+                        ~messages:source_messages ~parts:source_parts;
+                    list_iter
+                      (|(warning : warning)|                         options.on_warning
+                          (printf_sprintf "Skipped V1 migration row: %s %s"
+                             warning.reason warning.session_id))
+                      transformed.warnings;
+                    let /* RT-TODO: let* bind */ () =
+                      exec db
+                        ("DELETE FROM session_message WHERE session_id = "
+                        + crate::sqlite_store::sql_text id + ";");
+                    let /* RT-TODO: let* bind */ () =
+                      list_fold_left
+                        (|acc (message : projected)|                           let /* RT-TODO: let* bind */ () = acc;
+                          exec db
+                            (printf_sprintf
+                               "INSERT INTO session_message (id, \
+                                session_id, type, seq, time_created, \
+                                time_updated, data) VALUES (%s, %s, %s, \
+                                %d, %d, %d, %s);"
+                               (crate::sqlite_store::sql_text message.id)
+                               (crate::sqlite_store::sql_text message.session_id)
+                               (crate::sqlite_store::sql_text message.type_)
+                               message.seq message.time_created
+                               message.time_updated
+                               (crate::sqlite_store::sql_text
+                                  (crate::json::to_string message.data))))
+                        (Ok ()) transformed.messages;
+                    let update = transformed.session;
+                    let /* RT-TODO: let* bind */ () =
+                      exec db
+                        (printf_sprintf
+                           "UPDATE session_v2 SET agent = %s, model = %s, \
+                            cost = %s, tokens_input = %s, tokens_output \
+                            = %s, tokens_reasoning = %s, \
+                            tokens_cache_read = %s, tokens_cache_write = \
+                            %s, revert = NULL, time_compacting = NULL, \
+                            time_updated = %s WHERE id = %s;"
+                           (sql_opt update.agent)
+                           (sql_opt
+                              (option_map crate::json::to_string update.model))
+                           (printf_sprintf "%.15g" update.cost)
+                           (printf_sprintf "%.15g" update.tokens_input)
+                           (printf_sprintf "%.15g" update.tokens_output)
+                           (printf_sprintf "%.15g" update.tokens_reasoning)
+                           (printf_sprintf "%.15g"
+                              update.tokens_cache_read)
+                           (printf_sprintf "%.15g"
+                              update.tokens_cache_write)
+                           copied_updated
+                           (crate::sqlite_store::sql_text id));
+                    upsert_event_sequence db id transformed.watermark
+                      ~only_raise:false
+              Some _ =>                   Err
+                    (crate::sqlite_store::Sqlite_error
+                       ("Failed to copy V1 session " + id));
+            (match work { /* RT-TODO: match arms/close */
+             Ok () =>                  let /* RT-TODO: let* bind */ () = exec db "COMMIT;";
+                 (match owner { /* RT-TODO: match arms/close */
+                  Some owner
+                    when not (list_mem_assoc owner.project_id projects) =>                       projects =
+                        (owner.project_id, owner.project_canonical)
+                         /* RT-TODO: cons */ +  projects
+                  _ => ());
+                 (match runtime_state { /* RT-TODO: match arms/close */
+                  `Running progress =>                       runtime_state =
+                        `Running
+                          {
+                            progress with
+                            numerator =
+                              Some
+                                (option_value progress.numerator ~default:0
+                                + 1);
+                          }
+                  _ => ());
+                 loop ()
+             Err _ as error =>                  let _ = (exec db "ROLLBACK;");
+                 error)
+        _ => Ok ();
+      let /* RT-TODO: let* bind */ () = loop ();
+      let /* RT-TODO: let* bind */ () = exec db "BEGIN;";
+      let finish =
+        let /* RT-TODO: let* bind */ () =
+          if api_messages {
+            exec db "DROP TABLE migration_v1_api_message;"
+          } else { Ok ();
+        write_state db ~now:(options.now_ms ()) Completed_state;
+      (match finish { /* RT-TODO: match arms/close */
+       Ok () =>            let /* RT-TODO: let* bind */ () = exec db "COMMIT;";
+           Ok Completed
+       Err _ as error =>            let _ = (exec db "ROLLBACK;");
+           error)
+
+/* layer: fork run at startup, recording runtime state. Synchronous
+   here; the caller decides when to invoke it. */
+}
+pub fn run_layer(db: _, options: _) {
+runtime_state =
+    `Running { label: "Clearing old events"; numerator: None; denominator: None };
+  match run db options { /* RT-TODO: match arms/close */
+  Ok _ as result =>       runtime_state = `Idle;
+      result
+  Err error =>       runtime_state = `Err (crate::sqlite_store::error_to_string error);
+      Err error
+}

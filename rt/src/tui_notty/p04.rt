@@ -1,0 +1,790 @@
+// Ported from lib/tui_notty.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+/* Parse one CSI sequence body (between ESC [ and the final
+   byte). Returns Some event for kitty forms, None to let
+   notty handle the raw bytes.  */
+pub fn parse_kitty_csi(body: _, final: _) -> Option<crate::notty::unescape::Event> {
+    {
+        let fields = body.split(b';' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().map(|field| field.split(b':' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().map(|part| if (part == "") {
+            0
+        } else {
+            (-1).unwrap_or((int_of_string_opt)(part))
+        }).collect::<Vec<_>>()).collect::<Vec<_>>();
+        {
+            fn field(index: _, sub: _) {
+                match fields.get((index) as usize).cloned() {
+                    Some(parts) => match parts.get((sub) as usize).cloned() {
+                        Some(n) => n,
+                        None => 0,
+                    },
+                    None => 0,
+                }
+            }
+            {
+                let event_type = (field)(1, 1);
+                if (event_type == 3) {
+                    Some((Key)(((ASCII)('\u{0}'), Vec::new())))
+                } else {
+                    if (final == b'u') {
+                        {
+                            // release: dropped by caller
+                            let codepoint = (field)(0, 0);
+                            {
+                                let mods = match (field)(1, 0) {
+                                    0 => 1,
+                                    n => n,
+                                };
+                                {
+                                    /* shifted codepoint (field 0 sub 1) wins for printable
+       shift keys when present  */
+                                    let codepoint = match (field)(0, 1) {
+                                        shifted if (((shifted > 0) && (codepoint >= 32)) && (codepoint < 127)) => shifted,
+                                        _ => codepoint,
+                                    };
+                                    (kitty_key_event)(codepoint, mods)
+                                }
+                            }
+                        }
+                    } else {
+                        if (vec![b'A', b'B', b'C', b'D', b'E', b'F', b'H', b'P', b'Q', b'R', b'S', b'Z'].contains(&final) && (body.contains(b':' as char) || ((field)(0, 0) == 1))) {
+                            {
+                                let mods = (kitty_mods)(match (field)(1, 0) {
+                                    0 => 1,
+                                    n => n,
+                                });
+                                {
+                                    let key = match final {
+                                        b'A' => Some((Arrow)(Up)),
+                                        b'B' => Some((Arrow)(Down)),
+                                        b'C' => Some((Arrow)(Right)),
+                                        b'D' => Some((Arrow)(Left)),
+                                        b'E' => None,
+                                        b'F' => Some(End),
+                                        b'H' => Some(Home),
+                                        b'P' => Some((Function)(1)),
+                                        b'Q' => Some((Function)(2)),
+                                        b'R' => Some((Function)(3)),
+                                        b'S' => Some((Function)(4)),
+                                        b'Z' => Some(Tab),
+                                        _ => None,
+                                    };
+                                    key.map(|key| (Key)((key, if ((final == b'Z') && (!mods.contains(&Shift))) {
+                                        { let mut v = vec![Shift]; v.extend(mods); v }
+                                    } else {
+                                        mods
+                                    })))
+                                }
+                            }
+                        } else {
+                            if ((final == b'~') && body.contains(b':' as char)) {
+                                {
+                                    let mods = (kitty_mods)(match (field)(1, 0) {
+                                        0 => 1,
+                                        n => n,
+                                    });
+                                    {
+                                        let key = match (field)(0, 0) {
+                                            2 => Some(Insert),
+                                            3 => Some(Delete),
+                                            5 => Some((Page)(Up)),
+                                            6 => Some((Page)(Down)),
+                                            7 => Some(Home),
+                                            8 => Some(End),
+                                            11 => Some((Function)(1)),
+                                            12 => Some((Function)(2)),
+                                            13 => Some((Function)(3)),
+                                            14 => Some((Function)(4)),
+                                            15 => Some((Function)(5)),
+                                            17 => Some((Function)(6)),
+                                            18 => Some((Function)(7)),
+                                            19 => Some((Function)(8)),
+                                            20 => Some((Function)(9)),
+                                            21 => Some((Function)(10)),
+                                            23 => Some((Function)(11)),
+                                            24 => Some((Function)(12)),
+                                            _ => None,
+                                        };
+                                        key.map(|key| (Key)((key, mods)))
+                                    }
+                                }
+                            } else {
+                                None
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn is_release_sentinel(__arg: _) {
+    match __arg {
+        Key(ASCII('\u{0}'), []) => true,
+        _ => false,
+    }
+}
+
+/* Incremental input decoder: kitty CSI sequences are extracted
+   from the byte stream, everything else feeds notty's
+   Unescape filter unchanged (mouse, paste, legacy keys).  */
+#[derive(Clone, Debug, PartialEq)]
+pub struct InputDecoder {
+    pub filter: crate::notty::unescape::Unescape,
+    pub pending: String,
+    pub queue_front: Vec<TermEvent>,
+    pub queue_back: Vec<TermEvent>,
+    pub pasting: bool,
+}
+
+/* Two-list queue: [queue_front] in arrival order,
+     [queue_back] reversed.  Enqueue/dequeue are O(1); the old
+     single list appended with [@] and hover replacement
+     walked the whole queue, so a motion/paste flood queued
+     behind a focus switch cost O(n^2) before the first key
+     behind it could step -- on every platform, not just
+     Windows.  */
+/* Inside bracketed paste (ESC[200~ .. ESC[201~): CRLF there
+     is pasted text, not an Enter key, and must not coalesce
+     below.  */
+pub fn create_input_decoder(_unit: ()) {
+    InputDecoder { filter: crate::notty::unescape::create(()), pending: "", queue_front: Vec::new(), queue_back: Vec::new(), pasting: false }
+}
+
+pub fn decoder_enqueue(decoder: _, event: _) {
+    { decoder.queue_back = { let mut v = vec![event]; v.extend(decoder.queue_back); v }; }
+}
+
+/* Any-event tracking (1003) floods motion reports; only the
+   latest hover position matters. Replace a trailing queued
+   Hover instead of appending, so a motion burst in one read
+   becomes one event.  The trailing event is the head of the
+   reversed back list during a burst, so this stays O(1).  */
+pub fn decoder_enqueue_hover(decoder: _, pos: _) {
+    match decoder.queue_back {
+        /* RT-TODO: cons pattern head/tail */ [Hover(_), ..] /* tail: rest */ => { decoder.queue_back = { let mut v = vec![(Hover)(pos)]; v.extend(rest); v }; },
+        _ => (decoder_enqueue)(decoder, (Hover)(pos)),
+    }
+}
+
+pub fn decoder_feed(decoder: _, bytes: _) {
+    {
+        let text = format!("{}{}", decoder.pending, bytes);
+        {
+            { decoder.pending = ""; };
+            {
+                /* One Enter key, one event: a Windows console that fell
+     back to cooked mode (child spawn / conhost reset, the
+     re-assert race) flushes the typed line on Enter as
+     CRLF in a single read -- run 52080689112 panel session
+     read "/cxu-replay\r\n" (13B) for the first slash. Notty
+     decodes CR and LF as two Enter events: the CR submits
+     the slash, the queued LF then reaches the plugin dialog
+     presenter, where event_key_string maps it to "return"
+     and dialog.select.submit selects the first row
+     ("(no relays yet)" -> replay_add chooser). The gate Esc
+     closed the chooser, replay looped back to its select,
+     and /cxu-git typed into that select's filter ("No
+     results found") for the whole 60s wait, while later
+     panels (raw mode restored, Enter = CR alone) passed.
+     Coalesce a same-read CRLF outside bracketed paste into
+     the single CR; a lone LF (ctrl+j) and CR CR (two Enter
+     presses) stay two distinct keys.  */
+                let text = if (!text.contains(b'\r' as char)) {
+                    text
+                } else {
+                    {
+                        let mut buf = String::with_capacity(((text.len() as i64)) as usize);
+                        {
+                            let n = (text.len() as i64);
+                            {
+                                fn starts_at(i: _, marker: _) {
+                                    {
+                                        let m = (marker.len() as i64);
+                                        (((i + m) <= n) && (text[(i) as usize..((i) + (m)) as usize].to_string() == marker))
+                                    }
+                                }
+                                {
+                                    fn go(i: _) {
+                                        if (i < n) {
+                                            if (starts_at)(i, "\u{1b}[200~") {
+                                                {
+                                                    { decoder.pasting = true; };
+                                                    {
+                                                        { buf.push_str(&"\u{1b}[200~"); };
+                                                        (go)((i + 6))
+                                                    }
+                                                }
+                                            } else {
+                                                if (starts_at)(i, "\u{1b}[201~") {
+                                                    {
+                                                        { decoder.pasting = false; };
+                                                        {
+                                                            { buf.push_str(&"\u{1b}[201~"); };
+                                                            (go)((i + 6))
+                                                        }
+                                                    }
+                                                } else {
+                                                    if (((text[(i) as usize] == b'\r') && ((i + 1) < n)) && (text[((i + 1)) as usize] == b'\n')) {
+                                                        {
+                                                            { buf.push(if decoder.pasting {
+                                                                b'\n'
+                                                            } else {
+                                                                b'\r'
+                                                            } as char); };
+                                                            (go)((i + 2))
+                                                        }
+                                                    } else {
+                                                        {
+                                                            { buf.push(text[(i) as usize] as char); };
+                                                            (go)((i + 1))
+                                                        }
+                                                    }
+                                                }
+                                            };
+                                        }
+                                    }
+                                    {
+                                        (go)(0);
+                                        buf.clone()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                };
+                {
+                    /* outside paste: one Enter (CR); inside paste
+               (Windows clipboard CRLF): one newline (LF) --
+               keeping both doubled every pasted line  */
+                    let n = (text.len() as i64);
+                    {
+                        let mut i = Box::new(0);
+                        {
+                            let mut plain_start = Box::new(0);
+                            {
+                                fn flush_plain(upto: _) {
+                                    if (upto > (*plain_start)) {
+                                        {
+                                            let chunk = text[((*plain_start)) as usize..(((*plain_start)) + ((upto - (*plain_start)))) as usize].to_string();
+                                            {
+                                                crate::notty::unescape::input(decoder.filter, chunk.as_bytes().to_vec(), 0, (chunk.len() as i64));
+                                                {
+                                                    /* drain immediately so plain and kitty events keep
+         their arrival order in one queue  */
+                                                    fn drain(_unit: ()) {
+                                                        match crate::notty::unescape::next(decoder.filter) {
+                                                            Await => (),
+                                                            End => (decoder_enqueue)(decoder, (Key)(((ASCII)('\u{4}'), vec![Ctrl]))),
+                                                            event @ crate::notty::unescape::event => {
+                                                                (decoder_enqueue)(decoder, event);
+                                                                (drain)(())
+                                                            },
+                                                        }
+                                                    }
+                                                    (drain)(())
+                                                }
+                                            }
+                                        };
+                                    }
+                                }
+                                {
+                                    while ((*i) < n) {
+                                        if (((text[((*i)) as usize] == '\u{1b}') && (((*i) + 1) < n)) && ((text[(((*i) + 1)) as usize] == b'P') || (text[(((*i) + 1)) as usize] == b'_'))) {
+                                            {
+                                                /* ESC ESC in one read is Alt+Escape (one event), as in the
+       original's input parser: the double-esc interrupt needs
+       two independent presses, so a same-read pair must not
+       arm+fire. Let notty decode the pair as meta-escape.  */
+                                                /* DCS (XTGETTCAP/XTVERSION replies) and APC (kitty
+         graphics reply), ST-terminated; consume so the reply
+         bytes never reach the key decoder. An unterminated
+         tail waits in pending for the rest of the reply.  */
+                                                let kind = text[(((*i) + 1)) as usize];
+                                                {
+                                                    fn find_st(j: _) {
+                                                        if ((j + 1) >= n) {
+                                                            None
+                                                        } else {
+                                                            if ((text[(j) as usize] == '\u{1b}') && (text[((j + 1)) as usize] == b'\\')) {
+                                                                Some(j)
+                                                            } else {
+                                                                (find_st)((j + 1))
+                                                            }
+                                                        }
+                                                    }
+                                                    match (find_st)(((*i) + 2)) {
+                                                        None => {
+                                                            (flush_plain)((*i));
+                                                            {
+                                                                { decoder.pending = text[((*i)) as usize..(((*i)) + ((n - (*i)))) as usize].to_string(); };
+                                                                {
+                                                                    { *plain_start = n; };
+                                                                    { *i = n; }
+                                                                }
+                                                            }
+                                                        },
+                                                        Some(stop) => {
+                                                            (flush_plain)((*i));
+                                                            {
+                                                                let body = text[(((*i) + 2)) as usize..((((*i) + 2)) + (((stop - (*i)) - 2))) as usize].to_string();
+                                                                if (kind == b'P') {
+                                                                    if (((body.len() as i64) > 2) && ((body[(0) as usize..((0) + (3)) as usize].to_string() == "1+r") || (body[(0) as usize..((0) + (3)) as usize].to_string() == "0+r"))) {
+                                                                        (note_xtgettcap)(body)
+                                                                    } else {
+                                                                        (note_xtversion)(body)
+                                                                    }
+                                                                } else {
+                                                                    {
+                                                                        if (((body.len() as i64) > 0) && (body[(0) as usize] == b'G')) {
+                                                                            {
+                                                                                { *kitty_graphics_reported = true; };
+                                                                                { *caps_answered = true; }
+                                                                            };
+                                                                        };
+                                                                        {
+                                                                            { *i = (stop + 2); };
+                                                                            { *plain_start = (*i); }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        },
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            if (((text[((*i)) as usize] == '\u{1b}') && (((*i) + 1) < n)) && (text[(((*i) + 1)) as usize] == b']')) {
+                                                {
+                                                    /* OSC replies (7501 program-status support, 10/11 colors):
+         BEL- or ST-terminated; consume so they never reach the key
+         decoder. An unterminated tail waits in pending.  */
+                                                    fn find_end(j: _) {
+                                                        if (j >= n) {
+                                                            None
+                                                        } else {
+                                                            if (text[(j) as usize] == '\u{7}') {
+                                                                Some(j, (j + 1))
+                                                            } else {
+                                                                if (((text[(j) as usize] == '\u{1b}') && ((j + 1) < n)) && (text[((j + 1)) as usize] == b'\\')) {
+                                                                    Some(j, (j + 2))
+                                                                } else {
+                                                                    (find_end)((j + 1))
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    match (find_end)(((*i) + 2)) {
+                                                        None => {
+                                                            (flush_plain)((*i));
+                                                            {
+                                                                { decoder.pending = text[((*i)) as usize..(((*i)) + ((n - (*i)))) as usize].to_string(); };
+                                                                {
+                                                                    { *plain_start = n; };
+                                                                    { *i = n; }
+                                                                }
+                                                            }
+                                                        },
+                                                        Some(stop, next) => {
+                                                            (flush_plain)((*i));
+                                                            {
+                                                                let body = text[(((*i) + 2)) as usize..((((*i) + 2)) + (((stop - (*i)) - 2))) as usize].to_string();
+                                                                {
+                                                                    if (((body.len() as i64) >= 5) && (body[(0) as usize..((0) + (5)) as usize].to_string() == "7501;")) {
+                                                                        { *program_status_reported = true; };
+                                                                    };
+                                                                    {
+                                                                        { *i = next; };
+                                                                        { *plain_start = (*i); }
+                                                                    }
+                                                                }
+                                                            }
+                                                        },
+                                                    }
+                                                }
+                                            } else {
+                                                if (((text[((*i)) as usize] == '\u{1b}') && (((*i) + 1) < n)) && (text[(((*i) + 1)) as usize] == b'[')) {
+                                                    {
+                                                        let mut j = Box::new(((*i) + 2));
+                                                        {
+                                                            while (((*j) < n) && (!((text[((*j)) as usize] >= b'@') && (text[((*j)) as usize] <= b'~')))) {
+                                                                { *j += 1; };
+                                                            };
+                                                            if ((*j) >= n) {
+                                                                {
+                                                                    (flush_plain)((*i));
+                                                                    {
+                                                                        { decoder.pending = text[((*i)) as usize..(((*i)) + ((n - (*i)))) as usize].to_string(); };
+                                                                        {
+                                                                            { *plain_start = n; };
+                                                                            { *i = n; }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            } else {
+                                                                {
+                                                                    let body = text[(((*i) + 2)) as usize..((((*i) + 2)) + ((((*j) - (*i)) - 2))) as usize].to_string();
+                                                                    {
+                                                                        /* Terminal capability replies to the startup query batch
+           (see caps_query): DECRPM mode reports and the DA1
+           terminator. Consume them here so they never reach the
+           key decoder as garbage input.  */
+                                                                        let is_caps_reply = {
+                                                                            let blen = (body.len() as i64);
+                                                                            if ((body == "") && ((text[((*j)) as usize] == b'I') || (text[((*j)) as usize] == b'O'))) {
+                                                                                {
+                                                                                    (note_terminal_focus)((text[((*j)) as usize] == b'I'));
+                                                                                    {
+                                                                                        if (text[((*j)) as usize] == b'I') {
+                                                                                            {
+                                                                                                { *focus_repaint_pending = true; };
+                                                                                                (reassert_terminal_modes)(())
+                                                                                            };
+                                                                                        };
+                                                                                        true
+                                                                                    }
+                                                                                }
+                                                                            } else {
+                                                                                if ((blen > 0) && (body[(0) as usize] == b'?')) {
+                                                                                    if (text[((*j)) as usize] == b'c') {
+                                                                                        {
+                                                                                            (note_caps_answered)(());
+                                                                                            true
+                                                                                        }
+                                                                                    } else {
+                                                                                        if (text[((*j)) as usize] == b'u') {
+                                                                                            {
+                                                                                                { *kitty_keyboard_flags = (int_of_string_opt)(body[(1) as usize..((1) + ((blen - 1))) as usize].to_string()); };
+                                                                                                {
+                                                                                                    { *caps_answered = true; };
+                                                                                                    true
+                                                                                                }
+                                                                                            }
+                                                                                        } else {
+                                                                                            if (text[((*j)) as usize] == b'n') {
+                                                                                                {
+                                                                                                    match body[(1) as usize..((1) + ((blen - 1))) as usize].to_string().split(b';' as char).map(|x| x.to_string()).collect::<Vec<_>>() {
+                                                                                                        // focus in/out (mode 1004)
+                                                                                                        // kitty keyboard flags reply CSI ? flags u
+                                                                                                        // color-scheme report CSI ?997;1/2 n
+                                                                                                        ["997", ps] => {
+                                                                                                            { *color_scheme_reported = (int_of_string_opt)(ps); };
+                                                                                                            match (color_scheme_mode)(()) {
+                                                                                                                Some(mode) => (decoder_enqueue)(decoder, (ColorScheme)(mode)),
+                                                                                                                None => (),
+                                                                                                            }
+                                                                                                        },
+                                                                                                        _ => (),
+                                                                                                    };
+                                                                                                    true
+                                                                                                }
+                                                                                            } else {
+                                                                                                if (((text[((*j)) as usize] == b'y') && (blen > 1)) && (body[((blen - 1)) as usize] == b'$')) {
+                                                                                                    {
+                                                                                                        match body[(1) as usize..((1) + ((blen - 2))) as usize].to_string().split(b';' as char).map(|x| x.to_string()).collect::<Vec<_>>() {
+                                                                                                            [mode, ps] => match ((int_of_string_opt)(mode), (int_of_string_opt)(ps)) {
+                                                                                                                /* 0 = not recognized, 1/2 = set/reset,
+                     3/4 = permanently set/reset  */
+                                                                                                                (Some(mode), Some(ps)) => (note_caps_mode)(mode, ps),
+                                                                                                                _ => (note_caps_answered)(()),
+                                                                                                            },
+                                                                                                            _ => (note_caps_answered)(()),
+                                                                                                        };
+                                                                                                        true
+                                                                                                    }
+                                                                                                } else {
+                                                                                                    false
+                                                                                                }
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                } else {
+                                                                                    false
+                                                                                }
+                                                                            }
+                                                                        };
+                                                                        if is_caps_reply {
+                                                                            {
+                                                                                (flush_plain)((*i));
+                                                                                {
+                                                                                    { *i = ((*j) + 1); };
+                                                                                    { *plain_start = (*i); }
+                                                                                }
+                                                                            }
+                                                                        } else {
+                                                                            if ((((body.len() as i64) > 0) && (body[(0) as usize] == b'<')) && ((text[((*j)) as usize] == b'M') || (text[((*j)) as usize] == b'm'))) {
+                                                                                {
+                                                                                    /* SGR mouse: notty drops no-button motion (button 35),
+             which is exactly the hover move opentui reports.
+             Map it to Hover, NOT Drag: Drag means a button is
+             held, and conflating them made plain mouse movement
+             after a click start a text selection (stale press
+             anchor) and repaint per motion report. Other
+             buttons keep notty decoding.  */
+                                                                                    let fields = body[(1) as usize..((1) + (((body.len() as i64) - 1))) as usize].to_string().split(b';' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().map(int_of_string_opt).collect::<Vec<_>>();
+                                                                                    match fields {
+                                                                                        [Some(button), Some(x), Some(y)] if ((((button & 32) != 0) && ((button & 3) == 3)) && ((button & 64) == 0)) => {
+                                                                                            (flush_plain)((*i));
+                                                                                            {
+                                                                                                (decoder_enqueue_hover)(decoder, ((x - 1), (y - 1)));
+                                                                                                {
+                                                                                                    { *i = ((*j) + 1); };
+                                                                                                    { *plain_start = (*i); }
+                                                                                                }
+                                                                                            }
+                                                                                        },
+                                                                                        _ => { *i = ((*j) + 1); },
+                                                                                    }
+                                                                                }
+                                                                            } else {
+                                                                                match (parse_kitty_csi)(body, text[((*j)) as usize]) {
+                                                                                    Some(event) => {
+                                                                                        (flush_plain)((*i));
+                                                                                        {
+                                                                                            if (!(is_release_sentinel)(event)) {
+                                                                                                (decoder_enqueue)(decoder, event);
+                                                                                            };
+                                                                                            {
+                                                                                                { *i = ((*j) + 1); };
+                                                                                                { *plain_start = (*i); }
+                                                                                            }
+                                                                                        }
+                                                                                    },
+                                                                                    None => { *i = ((*j) + 1); },
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                } else {
+                                                    { *i += 1; }
+                                                }
+                                            }
+                                        };
+                                    };
+                                    {
+                                        (flush_plain)(n);
+                                        if (((n > 0) && (text[((n - 1)) as usize] == '\u{1b}')) && (decoder.pending == "")) {
+                                            ();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* a lone trailing ESC may be the start of a kitty sequence
+     split across reads; hold it briefly via pending only when
+     it is the whole tail and more bytes may follow — notty
+     would otherwise emit Escape immediately. Legacy alt keys
+     arrive in one read, so only hold a single trailing ESC.  */
+pub fn decoder_next(decoder: _) {
+    {
+        match decoder.queue_front {
+            [] => {
+                { decoder.queue_front = { let mut v = decoder.queue_back.clone(); v.reverse(); v }; };
+                { decoder.queue_back = Vec::new(); }
+            },
+            /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: _ */ => (),
+        };
+        match decoder.queue_front {
+            /* RT-TODO: cons pattern head/tail */ [event, ..] /* tail: rest */ => {
+                { decoder.queue_front = rest; };
+                Some(event)
+            },
+            [] => match crate::notty::unescape::next(decoder.filter) {
+                Await => None,
+                End => Some((Key)(((ASCII)('\u{4}'), vec![Ctrl]))),
+                event @ crate::notty::unescape::event => Some(event),
+            },
+        }
+    }
+}
+
+pub fn decoder_pending(decoder: _) {
+    (((decoder.queue_front != Vec::new()) || (decoder.queue_back != Vec::new())) || crate::notty::unescape::pending(decoder.filter))
+}
+
+/* Push kitty progressive-enhancement flags (disambiguate +
+   report event types) on term creation, pop on release.
+   Terminals without support ignore both.  */
+pub const kitty_push: &str = "\u{1b}[>3u";
+
+pub const kitty_pop: &str = "\u{1b}[<u";
+
+pub fn write_stdout(text: _) {
+    /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
+        let bytes = text.as_bytes().to_vec();
+        { let _ = stub_unix_write(crate::unix::stdout, bytes, 0, (bytes.len() as i64)); }
+    }) })() {
+        Ok(__v) => __v,
+        Err(__exn) => match __exn {
+            crate::unix::Unix_error(_) => (),
+        },
+    }
+}
+
+/* Blocking event reader over stdin with SIGWINCH resize,
+   replacing Notty_unix.Term.event so kitty sequences survive.
+
+   Resize must register through Term.Winch.add, never
+   Sys.set_signal: Term.create installs its own SIGWINCH handler
+   that updates the terminal machine's size (Term.size and the
+   render dimension), and replacing the global handler silently
+   freezes both at the startup size, so the TUI never follows
+   the window. Winch.add chains into notty's handler table, so
+   the term size updates and this reader is notified with the
+   fresh winsize in the same delivery.  */
+#[derive(Clone, Debug, PartialEq)]
+pub struct InputReader {
+    pub decoder: InputDecoder,
+    pub resized: bool,
+    pub pending_size: Option<(i64, i64)>,
+    pub last_size: (i64, i64),
+    pub unwinch: Option<fn(()) -> ()>,
+    pub exceptional_streak: i64,
+}
+
+/* Consecutive exceptional-only select returns (Windows
+     non-byte console records discarded, nothing readable):
+     the anti-spin guard in reader_event.  */
+pub fn create_input_reader(term: _) {
+    {
+        let reader = InputReader { decoder: (create_input_decoder)(()), resized: false, pending_size: None, last_size: crate::notty_unix::term::size(term), unwinch: None, exceptional_streak: 0 };
+        {
+            /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
+                let Revert(revert) = crate::notty_unix::term::winch::add(crate::unix::stdout, |size| {
+                    { reader.pending_size = Some(size); };
+                    { reader.resized = true; }
+                });
+                { reader.unwinch = Some(revert); }
+            }) })() {
+                Ok(__v) => __v,
+                Err(__exn) => match __exn {
+                    _ => (),
+                },
+            };
+            {
+                (write_stdout)(format!("{}{}", kitty_push, caps_query));
+                reader
+            }
+        }
+    }
+}
+
+pub fn release_input_reader(reader: _) {
+    {
+        match reader.unwinch {
+            Some(revert) => {
+                { reader.unwinch = None; };
+                /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok((revert)(())) })() {
+                    Ok(__v) => __v,
+                    Err(__exn) => match __exn {
+                        _ => (),
+                    },
+                }
+            },
+            None => (),
+        };
+        (write_stdout)(kitty_pop)
+    }
+}
+
+/* Current tty size straight from the kernel, falling back to
+   the term's tracked size. Polled as a safety net so a resize
+   is still picked up on the idle timeout even if a SIGWINCH
+   delivery was coalesced or missed.  */
+pub fn current_size(term: _) {
+    match crate::notty_unix::winsize(crate::unix::stdout) {
+        Some(size) => size,
+        None => crate::notty_unix::term::size(term),
+    }
+}
+
+/* Consume a pending resize: [Some (`Resize size)] when the
+   size actually changed since the last one reported.  */
+pub fn take_resize(reader: _, term: _) -> Option<TermEvent> {
+    {
+        let size = match reader.pending_size {
+            Some(size) => size,
+            None => (current_size)(term),
+        };
+        {
+            { reader.resized = false; };
+            {
+                { reader.pending_size = None; };
+                if (size != reader.last_size) {
+                    {
+                        { reader.last_size = size; };
+                        Some((Resize)(size))
+                    }
+                } else {
+                    None
+                }
+            }
+        }
+    }
+}
+
+/* Legacy conhost focus-in: the console stub discards the
+   FOCUS_EVENT_RECORD and flags it; consume the flag here so
+   the mode re-assert + repaint happen even when no key
+   follows the refocus.  VT terminals take the CSI I path in
+   the decoder instead.  */
+pub fn check_console_focus(_unit: ()) {
+    if (crate::platform::is_windows && crate::platform::process::console_take_focus_in(())) {
+        {
+            (note_terminal_focus)(true);
+            {
+                { *focus_repaint_pending = true; };
+                (reassert_terminal_modes)(())
+            }
+        };
+    }
+}
+
+pub fn stdin_readable_now(_unit: ()) {
+    /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(if crate::platform::is_windows {
+        crate::platform::process::console_available(crate::unix::stdin)
+    } else {
+        match crate::platform::process::select(vec![crate::unix::stdin], Vec::new(), Vec::new(), 0.0) {
+            /* Windows: PeekConsoleInput directly (no select probe
+       exception per poll); POSIX: zero-timeout select.  */
+            ([], _, _) => false,
+            _ => true,
+        }
+    }) })() {
+        Ok(__v) => __v,
+        Err(__exn) => match __exn {
+            crate::unix::Unix_error(_) => false,
+        },
+    }
+}
+
+pub fn reader_pending(reader: _) {
+    {
+        (reassert_console_raw_mode)(());
+        {
+            /* idle poll (mid-turn): same throttled Windows raw-mode
+     re-assert, before the readable probe -- in cooked mode
+     a queued key is not readable until Enter flushes it.  */
+            let pending = ((((decoder_pending)(reader.decoder) || reader.resized) || match crate::notty_unix::winsize(crate::unix::stdout) {
+                Some(size) => (size != reader.last_size),
+                None => false,
+            }) || (stdin_readable_now)(()));
+            {
+                (check_console_focus)(());
+                pending
+            }
+        }
+    }
+}

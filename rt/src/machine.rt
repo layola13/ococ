@@ -1,0 +1,615 @@
+// Ported from lib/machine.ml (ococ 0.1.249).
+// RT-TODO: parameter/return types not annotated in OCaml are inferred
+//   approximately in this copy phase; pin exact types in compile phase.
+// RT-TODO: list helpers to move to a shared runtime module in compile phase.
+pub fn cons<T>(head: T, mut tail: Vec<T>) -> Vec<T> { tail.insert(0, head); tail }
+pub fn list_append<T>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
+// --- RT-STUBs: no std equivalent in copy phase; loud panic, never fake success. ---
+// RT-STUB: Unix.WEXITED
+pub const Unix_WEXITED: &str = "RT-STUB Unix.WEXITED";
+// RT-STUB: Unix.WSIGNALED
+pub const Unix_WSIGNALED: &str = "RT-STUB Unix.WSIGNALED";
+// RT-STUB: Unix.WSTOPPED
+pub const Unix_WSTOPPED: &str = "RT-STUB Unix.WSTOPPED";
+// RT-STUB: Unix.localtime
+macro_rules! rt_stub_unix_localtime { ($($a:expr),*) => { panic!("RT-STUB Unix.localtime") } }
+// Machine commands (cli machine add/list/remove/update), aligned
+// with packages/cli/src/commands/handlers/machine/{common,add,list,
+// remove,update}.ts. The CLI is a client of the background service:
+// ensureMachineClient refuses --standalone and a disabled service,
+// then talks to experimental.machine.* on the resolved server
+// (protocol groups/machine.ts, schema/machine.ts).
+pub const link_path: &str = "/api/experimental/machine/link";
+
+// --- schema/machine.ts shapes ---
+#[derive(Clone)]
+pub enum Refusal {
+    Protocol_mismatch { worker: i64, server: i64 },
+    Protocol_error,
+}
+#[derive(Clone)]
+pub struct Connection {
+    pub kind: String,
+    pub route_path: Option<String>,
+    pub rtt: Option<f64>,
+}
+#[derive(Clone)]
+pub enum Status {
+    Unpaired,
+    Offline,
+    Online { os: String, arch: String, version: Option<String>, connection: Option<Connection> },
+    Incompatible(Refusal),
+}
+#[derive(Clone)]
+pub struct Info {
+    pub id: String,
+    pub status: Status,
+}
+#[derive(Clone)]
+pub enum Reach {
+    Url(String),
+    Iroh,
+}
+#[derive(Clone)]
+pub struct Invite {
+    pub name: String,
+    pub join: String,
+    pub expires: i64,
+    pub reach: Option<Vec<Reach>>,
+}
+#[derive(Clone)]
+pub struct UpdateResult {
+    pub machine: String,
+    pub version: String,
+    pub state: String,
+    pub running_processes: Option<i64>,
+    pub active_forwards: Option<i64>,
+}
+// TaggedError envelope {_tag, message, ...fields}.
+#[derive(Clone)]
+pub struct ApiError {
+    pub tag: String,
+    pub message: String,
+    pub kind: Option<String>,
+    pub resource: Option<String>,
+    pub machine: Option<String>,
+}
+// RT-TODO: return type of plain_error to pin in compile phase.
+pub fn plain_error(message: String) {
+    ApiError { tag: "".to_string(), message: message.clone(), kind: None, resource: None, machine: None }
+}
+
+// RT-TODO: return type of status_type to pin in compile phase.
+pub fn status_type(_arg: String) {
+    match _arg {
+    Unpaired => { "unpaired".to_string() },
+    Offline => { "offline".to_string() },
+    Online(_) => { "online".to_string() },
+    Incompatible(_) => { "incompatible".to_string() }
+    }
+}
+
+// --- decoding ---
+// RT-TODO: return type of string_field to pin in compile phase.
+pub fn string_field(json: crate::json::Json, key: String) {
+    match crate::json::find(key, json) {
+    Some(crate::json::Json::String(s)) => { Some(s) },
+    _ => { None }
+    }
+}
+
+// RT-TODO: return type of int_field to pin in compile phase.
+pub fn int_field(json: crate::json::Json, key: String) {
+    match crate::json::find(key, json) {
+    Some(value) => { crate::json::as_int(value) },
+    None => { None }
+    }
+}
+
+// RT-TODO: return type of decode_refusal to pin in compile phase.
+pub fn decode_refusal(json: crate::json::Json) {
+    match string_field(json, "type".to_string()) {
+    Some("protocol-mismatch") => { Some((Protocol_mismatch(Record /* RT-TODO record type */ { worker: (int_field(json, "worker".to_string())).clone().unwrap_or_else(|| 0), server: (int_field(json, "server".to_string())).clone().unwrap_or_else(|| 0) }))) },
+    Some("protocol-error") => { Some(Protocol_error) },
+    _ => { None }
+    }
+}
+
+// RT-TODO: return type of decode_connection to pin in compile phase.
+pub fn decode_connection(json: crate::json::Json) {
+    match string_field(json, "type".to_string()) {
+    Some(kind) => { let route = crate::json::find("route".to_string(), json);
+    Some(Connection { kind: kind.clone(), route_path: (match route {
+    Some(route) => { string_field(route, "path".to_string()) },
+    None => { None }
+    }), rtt: (match route {
+    Some(route) => { (match crate::json::find("rtt".to_string(), route) {
+    Some(value) => { crate::json::as_float(value) },
+    None => { None }
+    }) },
+    None => { None }
+    }) }) },
+    None => { None }
+    }
+}
+
+// RT-TODO: return type of decode_status to pin in compile phase.
+pub fn decode_status(json: crate::json::Json) {
+    match string_field(json, "type".to_string()) {
+    Some("unpaired") => { Some(Unpaired) },
+    Some("offline") => { Some(Offline) },
+    Some("online") => { Some((Online(Record /* RT-TODO record type */ { os: (string_field(json, "os".to_string())).clone().unwrap_or_else(|| "".to_string()), arch: (string_field(json, "arch".to_string())).clone().unwrap_or_else(|| "".to_string()), version: string_field(json, "version".to_string()), connection: (match crate::json::find("connection".to_string(), json) {
+    Some(value) => { decode_connection(value) },
+    None => { None }
+    }) }))) },
+    Some("incompatible") => { (match crate::json::find("reason".to_string(), json) {
+    Some(reason) => { (match decode_refusal(reason) {
+    Some(refusal) => { Some((Incompatible(refusal))) },
+    None => { None }
+    }) },
+    None => { None }
+    }) },
+    _ => { None }
+    }
+}
+
+// RT-TODO: return type of decode_info to pin in compile phase.
+pub fn decode_info(json: crate::json::Json) {
+    match (string_field(json, "id".to_string()), crate::json::find("status".to_string(), json)) {
+    (Some(id), Some(status)) => { (match decode_status(status) {
+    Some(status) => { Some(Info { id: id.clone(), status: status.clone() }) },
+    None => { None }
+    }) },
+    _ => { None }
+    }
+}
+
+// RT-TODO: return type of decode_reach to pin in compile phase.
+pub fn decode_reach(json: crate::json::Json) {
+    match string_field(json, "type".to_string()) {
+    Some("url") => { (match string_field(json, "url".to_string()) {
+    Some(url) => { Some((Url(url))) },
+    None => { None }
+    }) },
+    Some("iroh") => { Some(Iroh) },
+    _ => { None }
+    }
+}
+
+// RT-TODO: return type of decode_invite to pin in compile phase.
+pub fn decode_invite(json: crate::json::Json) {
+    match (string_field(json, "name".to_string()), string_field(json, "join".to_string()), int_field(json, "expires".to_string())) {
+    (Some(name), Some(join), Some(expires)) => { let reach = match crate::json::find("reach".to_string(), json) {
+    Some(crate::json::Json::Array(items)) => { Some((items.iter().cloned().filter_map(decode_reach).collect::<Vec<_>>())) },
+    _ => { None }
+    };
+    Some(Invite { name: name.clone(), join: join.clone(), expires: expires.clone(), reach: reach.clone() }) },
+    _ => { None }
+    }
+}
+
+// RT-TODO: return type of decode_update_result to pin in compile phase.
+pub fn decode_update_result(json: crate::json::Json) {
+    match (string_field(json, "machine".to_string()), string_field(json, "version".to_string()), string_field(json, "state".to_string())) {
+    (Some(machine), Some(version), Some(state)) => { Some(UpdateResult { machine: machine.clone(), version: version.clone(), state: state.clone(), running_processes: int_field(json, "runningProcesses".to_string()), active_forwards: int_field(json, "activeForwards".to_string()) }) },
+    _ => { None }
+    }
+}
+
+// RT-TODO: return type of decode_error to pin in compile phase.
+pub fn decode_error(status: i64, body: String) {
+    match crate::json::parse(body) {
+    Ok(json) => { (match string_field(json, "_tag".to_string()) {
+    Some(tag) => { ApiError { tag: tag.clone(), message: (string_field(json, "message".to_string())).clone().unwrap_or_else(|| (format!("HTTP {}", status))), kind: string_field(json, "kind".to_string()), resource: string_field(json, "resource".to_string()), machine: string_field(json, "machine".to_string()) } },
+    None => { plain_error((match string_field(json, "message".to_string()) {
+    Some(message) => { message },
+    None => { format!("HTTP {}", status) }
+    })) }
+    }) },
+    Err(_) => { plain_error((format!("HTTP {}", status))) }
+    }
+}
+
+// --- formatting (common.ts) ---
+// RT-TODO: return type of pad_end to pin in compile phase.
+pub fn pad_end(width: i64, s: String) {
+    if ((s.len() as i64) >= width) { s } else { (s + std::iter::repeat(b' ' as char).take(((width - (s.len() as i64))) as usize).collect::<String>()) }
+}
+
+// RT-TODO: return type of format_details to pin in compile phase.
+pub fn format_details(_arg: String) {
+    match _arg {
+    Online(Record /* RT-TODO record pattern type */ { os, arch, version, connection, .. }) => { let carrier = match connection {
+    None => { None },
+    Some(connection) => { let parts = list_append(vec![Some(connection.kind)], (if (connection.kind == "iroh".to_string()) { vec![connection.route_path, connection.rtt.clone().map((|rtt| { format!("{}ms", (((rtt.round()) as i64))) }))] } else { Vec::new() })) /* RT-TODO append helper */;
+    Some(((parts.iter().cloned().filter_map((|_x| _x)).collect::<Vec<_>>()).join(&" ".to_string()))) }
+    };
+    let parts = list_append(vec![Some((((os + "/".to_string()) + arch)))], vec![version.clone().map((|v| { ("v".to_string() + v) })), carrier]) /* RT-TODO append helper */;
+    Some(((parts.iter().cloned().filter_map((|_x| _x)).collect::<Vec<_>>()).join(&"  ".to_string()))) },
+    Incompatible(Protocol_error) => { Some("worker sent a first message this server can't read; update opencode-worker on that machine".to_string()) },
+    Incompatible(Protocol_mismatch(Record /* RT-TODO record pattern type */ { worker, server, .. })) => { let update = if (worker < server) { "update opencode-worker on that machine".to_string() } else { "update OpenCode on this server".to_string() };
+    Some((format!("worker speaks protocol {}, this server needs {}; {}", worker, server, update))) },
+    Unpaired | Offline => { None }
+    }
+}
+
+// RT-TODO: return type of format_list to pin in compile phase.
+pub fn format_list(machines: String) {
+    match machines {
+    [] => { "No machines added.".to_string() },
+    _ => { let name_width = machines.iter().cloned().fold(0, |_acc, _x| (|acc, m| { std::cmp::max(acc, ((m.id.len() as i64))) })(_acc, _x));
+    let status_width = machines.iter().cloned().fold(0, |_acc, _x| (|acc, m| { std::cmp::max(acc, (((status_type(m.status)).len() as i64))) })(_acc, _x));
+    machines.iter().cloned().map((|machine| { match format_details(machine.status) {
+    None => { format!("{}  {}", (pad_end(name_width, machine.id)), (status_type(machine.status))) },
+    Some(details) => { format!("{}  {}  {}", (pad_end(name_width, machine.id)), (pad_end(status_width, (status_type(machine.status)))), details) }
+    } })).collect::<Vec<_>>().join(&"\n".to_string()) }
+    }
+}
+
+// RT-TODO: return type of format_expiry to pin in compile phase.
+pub fn format_expiry(expires: i64 /* ~expires */, now: i64 /* ~now */) {
+    let remaining = std::cmp::max(0, ((expires - now)));
+    let minutes = (((((remaining as f64) / 60_000.0)).round()) as i64);
+    let time = rt_stub_unix_localtime!((((expires as f64) / 1000.0)));
+    let at = format!("{:02}:{:02}", time.Unix.tm_hour, time.Unix.tm_min);
+    if (minutes == 0) { format!("Expires in less than a minute (at {}).", at) } else { format!("Expires in {} {} (at {}).", minutes, (if (minutes == 1) { "minute".to_string() } else { "minutes".to_string() }), at) }
+}
+
+// RT-TODO: return type of url_hostname to pin in compile phase.
+pub fn url_hostname(url: String) {
+    match crate::service::split_url(url) {
+    Some((_, authority, _)) => { let authority = match authority.rfind(b'@' as char).map(|_i| _i as i64) {
+    Some(i) => { authority[((i + 1)) as usize..(((i + 1)) + ((((authority.len() as i64) - i) - 1))) as usize].to_string() },
+    None => { authority }
+    };
+    if (((authority.len() as i64) > 0) && (authority.as_bytes()[0 as usize] == b'[')) { match authority.find(b']' as char).map(|_i| _i as i64) {
+    Some(i) => { authority[0 as usize..(0 + ((i + 1))) as usize].to_string() },
+    None => { authority }
+    } } else { (match authority.rfind(b':' as char).map(|_i| _i as i64) {
+    Some(i) => { authority[0 as usize..(0 + i) as usize].to_string() },
+    None => { authority }
+    }) } },
+    None => { "".to_string() }
+    }
+}
+
+// RT-TODO: return type of format_add to pin in compile phase.
+pub fn format_add(name: String /* ~name */, join: String /* ~join */, expires: i64 /* ~expires */, reach: String /* ~reach */, tty: bool /* ~tty */, now: i64 /* ~now */) {
+    if (!tty) { (join + "\n".to_string()) } else { let addresses = match reach {
+    [] => { vec!["  (none)".to_string()] },
+    _ => { reach.iter().cloned().map((|_arg| match _arg {
+    Url(url) => { ("  ".to_string() + url) },
+    Iroh => { "  iroh".to_string() }
+    })).collect::<Vec<_>>() }
+    };
+    let access = if reach.iter().cloned().any(|_x| (|_arg| match _arg {
+    Iroh => { true },
+    Url(_) => { false }
+    })(_x)) { "Works from any network.".to_string() } else { if reach.iter().cloned().any(|_x| (|_arg| match _arg {
+    Url(url) => { (!(crate::service::is_loopback((url_hostname(url))))) },
+    Iroh => { false }
+    })(_x)) { "Works from computers that can reach one of these addresses.".to_string() } else { "Only works on this computer. Pass --url with an address other computers can reach.".to_string() } };
+    ((list_append(vec![format!("Machine: {}", name), format_expiry(expires, now), "".to_string(), join, "".to_string(), access, "Addresses:".to_string()], addresses) /* RT-TODO append helper */).join(&"\n".to_string()) + "\n".to_string()) }
+}
+
+// RT-TODO: return type of json_string to pin in compile phase.
+pub fn json_string(s: String) {
+    crate::json::to_string((crate::json::Json::String(s)))
+}
+
+// RT-TODO: return type of format_error to pin in compile phase.
+pub fn format_error(name: Option<String> /* ?name */, error: String) {
+    match error.tag {
+    "ForbiddenError" => { "Machines are experimental and disabled on this server. Turn them on with OPENCODE_FLAGS=machines or experimental.machines: true in your config.".to_string() },
+    "InvalidRequestError" if (error.kind == Some("invalid_name".to_string())) => { let label = match name {
+    None => { "That name".to_string() },
+    Some(name) => { json_string(name) }
+    };
+    format!("{} is not a valid machine name. Use lowercase letters, digits, and hyphens, starting with a letter, 2 to 63 characters, and not \"local\".", label) },
+    "MachineNotFoundError" => { let target = match name {
+    Some(name) => { name },
+    None => { error.machine.clone().unwrap_or_else(|| "".to_string()) }
+    };
+    format!("No machine named {}.", (json_string(target))) },
+    "ConflictError" => { let target = match name {
+    Some(_) => { name },
+    None => { error.resource }
+    };
+    let label = match target {
+    None => { "This machine".to_string() },
+    Some(target) => { format!("Machine {}", (json_string(target))) }
+    };
+    format!("{} is already paired. Pass --replace to issue a new join string; once the new computer joins, the computer currently paired stops being able to connect.", label) },
+    _ => { error.message }
+    }
+}
+
+// RT-TODO: return type of plural to pin in compile phase.
+pub fn plural(count: i64, noun: String) {
+    format!("{} {}{}", count, noun, (if (count == 1) { "".to_string() } else { "s".to_string() }))
+}
+
+// RT-TODO: return type of format_update to pin in compile phase.
+pub fn format_update(result: String) {
+    match result.state {
+    "up-to-date" => { format!("{} already runs worker {}.", result.machine, result.version) },
+    "downloading" => { format!("{} is downloading worker {}.", result.machine, result.version) },
+    "draining" => { format!("{} has worker {} ready and restarts once {} and {} finish.", result.machine, result.version, (plural((result.running_processes.clone().unwrap_or_else(|| 0)), "running command".to_string())), (plural((result.active_forwards.clone().unwrap_or_else(|| 0)), "port forward".to_string()))) },
+    "restarting" => { format!("{} is restarting on worker {}.", result.machine, result.version) },
+    _ => { result.machine }
+    }
+}
+
+// RT-TODO: return type of format_update_error to pin in compile phase.
+pub fn format_update_error(name: Option<String> /* ?name */, error: String) {
+    match error.tag {
+    "ConflictError" | "ServiceUnavailableError" => { error.message },
+    "InvalidRequestError" if (error.kind == Some("invalid_version".to_string())) => { error.message },
+    _ => { format_error(name, error) }
+    }
+}
+
+// machineReach: link URL per server URL, ws/wss, non-loopback first,
+// deduplicated.
+// RT-TODO: return type of machine_reach to pin in compile phase.
+pub fn machine_reach(urls: String) {
+    let parsed = urls.iter().cloned().filter_map((|raw| { match crate::service::split_url(raw) {
+    Some((scheme, authority, _)) if (authority != "".to_string()) => { let ws_scheme = if (scheme == "https".to_string()) { "wss".to_string() } else { "ws".to_string() };
+    let href = format!("{}://{}{}", ws_scheme, authority, link_path);
+    Some((href, crate::service::is_loopback((url_hostname(raw))))) },
+    _ => { None }
+    } })).collect::<Vec<_>>();
+    let ordered = list_append(parsed.iter().cloned().filter(|_x| (|(_, loopback)| { (!loopback) })(_x.clone())).collect::<Vec<_>>(), parsed.iter().cloned().filter(|_x| (|(_, loopback)| { loopback })(_x.clone())).collect::<Vec<_>>()) /* RT-TODO append helper */;
+    let mut seen = Box::new(Vec::new());
+    ordered.iter().cloned().filter_map((|(href, _)| { if (*seen).contains(&href) { None } else { { {
+    *seen = cons(href, (*seen)) /* RT-TODO cons helper */;
+    Some((Url(href)))
+    } } } })).collect::<Vec<_>>()
+}
+
+// --- client ---
+#[derive(Clone)]
+pub struct Client {
+    pub request: std::sync::Arc<dyn Fn(String, String, Option<crate::json::Json>) -> Result<(i64, String), ApiError> + Send + Sync>,
+}
+// RT-TODO: return type of data_of to pin in compile phase.
+pub fn data_of(body: String) {
+    match crate::json::parse(body) {
+    Ok(json) => { crate::json::find("data".to_string(), json) },
+    Err(_) => { None }
+    }
+}
+
+// RT-TODO: return type of call to pin in compile phase.
+pub fn call(client: Client, method_name: String /* ~method_name */, path: String /* ~path */, body: String /* ~body */, decode: std::sync::Arc<dyn Fn(String) -> String + Send + Sync>) {
+    match client.request(method_name, path, body) {
+    error @ Err(_) => { error },
+    Ok((status, response_body)) => { if ((status >= 200) && (status < 300)) { match decode(response_body) {
+    Some(value) => { Ok(value) },
+    None => { Err((plain_error((format!("Server returned an unexpected machine response (HTTP {})", status))))) }
+    } } else { Err((decode_error(status, response_body))) } }
+    }
+}
+
+// RT-TODO: return type of list to pin in compile phase.
+pub fn list(client: Client) {
+    call(client, "GET".to_string(), "/api/experimental/machine".to_string(), None((|body| { match data_of(body) {
+    Some(crate::json::Json::Array(items)) => { Some((items.iter().cloned().filter_map(decode_info).collect::<Vec<_>>())) },
+    _ => { None }
+    } })))
+}
+
+// RT-TODO: return type of info_urls to pin in compile phase.
+pub fn info_urls(client: Client) {
+    call(client, "GET".to_string(), "/api/info".to_string(), None((|body| { match crate::json::parse(body) {
+    Ok(json) => { (match crate::json::find("urls".to_string(), json) {
+    Some(crate::json::Json::Array(items)) => { Some((items.iter().cloned().filter_map((|_arg| match _arg {
+    crate::json::Json::String(s) => { Some(s) },
+    _ => { None }
+    })).collect::<Vec<_>>())) },
+    _ => { Some(Vec::new()) }
+    }) },
+    Err(_) => { None }
+    } })))
+}
+
+// RT-TODO: return type of add to pin in compile phase.
+pub fn add(client: Client, name: String /* ~name */, reach: String /* ~reach */, replace: bool /* ~replace */) {
+    let reach_json = crate::json::Json::Array((reach.iter().cloned().map((|_arg| match _arg {
+    Url(url) => { crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("url".to_string())), ("url".to_string(), crate::json::Json::String(url))]) },
+    Iroh => { crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("iroh".to_string()))]) }
+    })).collect::<Vec<_>>()));
+    let fields = list_append(vec![("name".to_string(), crate::json::Json::String(name)), ("reach".to_string(), reach_json)], (if replace { vec![("replace".to_string(), crate::json::Json::Bool(true))] } else { Vec::new() })) /* RT-TODO append helper */;
+    call(client, "POST".to_string(), "/api/experimental/machine".to_string(), (Some((crate::json::Json::Object(fields)))), (|body| { match data_of(body) {
+    Some(data) => { decode_invite(data) },
+    None => { None }
+    } }))
+}
+
+// RT-TODO: return type of percent_encode to pin in compile phase.
+pub fn percent_encode(s: String) {
+    let mut buf = String::with_capacity(((s.len() as i64)) as usize);
+    {
+    for _c in s.bytes() { (|c| { match c {
+    b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => { buf.push(c as char) },
+    c => { buf.push_str(&(format!("%{:02}", ((c as i64))))) }
+    } })(_c); };
+    buf.clone()
+    }
+}
+
+// RT-TODO: return type of remove to pin in compile phase.
+pub fn remove(client: Client, name: String /* ~name */) {
+    match client.request("DELETE".to_string(), (("/api/experimental/machine/".to_string() + percent_encode(name))), None) {
+    error @ Err(_) => { error },
+    Ok((status, body)) => { if ((status >= 200) && (status < 300)) { Ok(()) } else { Err((decode_error(status, body))) } }
+    }
+}
+
+// RT-TODO: return type of update to pin in compile phase.
+pub fn update(client: Client, name: String /* ~name */, version: String /* ~version */, force: bool /* ~force */) {
+    let fields = list_append((match version {
+    Some(version) => { vec![("version".to_string(), crate::json::Json::String(version))] },
+    None => { Vec::new() }
+    }), vec![("mode".to_string(), crate::json::Json::String((if force { "force".to_string() } else { "drain".to_string() })))]) /* RT-TODO append helper */;
+    call(client, "POST".to_string(), ((("/api/experimental/machine/".to_string() + percent_encode(name)) + "/update".to_string())), (Some((crate::json::Json::Object(fields)))), (|body| { match data_of(body) {
+    Some(data) => { decode_update_result(data) },
+    None => { None }
+    } }))
+}
+
+// --- update flow (update.ts runMachineUpdate) ---
+#[derive(Clone)]
+pub struct Output {
+    pub stdout: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
+    pub stderr: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
+}
+// RT-TODO: return type of skip_reason to pin in compile phase.
+pub fn skip_reason(status: i64) {
+    match status {
+    Incompatible(_) => { ("incompatible, ".to_string() + (format_details(status)).clone().unwrap_or_else(|| "".to_string())) },
+    _ => { status_type(status) }
+    }
+}
+
+// RT-TODO: return type of describe_now to pin in compile phase.
+pub fn describe_now(_arg: String) {
+    match _arg {
+    None => { "".to_string() },
+    Some(Online(UpdateResult { version: Some(version), .. })) => { ("; it runs ".to_string() + version) },
+    Some(Online(_)) => { "; it is online".to_string() },
+    Some(status) => { ("; it is ".to_string() + status_type(status)) }
+    }
+}
+
+// Polls every two seconds, at most 45 attempts (90s).
+// RT-TODO: return type of reconnect to pin in compile phase.
+pub fn reconnect(client: Client, mut pending: String /* ~pending */, output: Output /* ~output */, interval_ms: i64 /* ~interval_ms */, attempts: i64 /* ~attempts */, sleep: std::sync::Arc<dyn Fn(String) -> String + Send + Sync> /* ~sleep */) {
+    let mut pending = Box::new(pending);
+    let mut refused = Box::new(false);
+    let mut last = Box::new(Vec::new());
+    let attempt = Box::new(0);
+    let mut failure = Box::new(None);
+    {
+    while ((((*attempt) < attempts) && ((*pending) != Vec::new())) && ((*failure) == None)) { {
+    if ((*attempt) > 0) { sleep(interval_ms) };
+    (match list(client) {
+    Err(error) => { *failure = Some(error) },
+    Ok(machines) => { for _x in machines.iter().cloned() { (|machine| { match (*pending).iter().find(|(_k, _)| *_k == machine.id).map(|(_, _v)| _v.clone()) {
+    None => { () },
+    Some(version) => { *last = cons((machine.id, machine.status), (*last).iter().cloned().filter(|(_k, _)| *_k != machine.id).collect::<Vec<_>>()) /* RT-TODO cons helper */;
+    match machine.status {
+    Online(UpdateResult { version: Some(current), .. }) if (current == version) => { output.stdout((format!("{} is online on worker {}.", machine.id, version)));
+    *pending = (*pending).iter().cloned().filter(|(_k, _)| *_k != machine.id).collect::<Vec<_>>() },
+    Incompatible(_) => { output.stderr((format!("{} came back incompatible: {}.", machine.id, ((format_details(machine.status)).clone().unwrap_or_else(|| "".to_string())))));
+    *refused = true;
+    *pending = (*pending).iter().cloned().filter(|(_k, _)| *_k != machine.id).collect::<Vec<_>>() },
+    _ => { () }
+    } }
+    } })(_x); } }
+    });
+    incr(attempt)
+    }; };
+    match (*failure) {
+    Some(error) => { Err(error) },
+    None => { let seconds = ((((((interval_ms as f64) / 1000.0) * (attempts as f64))).round()) as i64);
+    {
+    for _x in (*pending).iter().cloned() { (|(name, version)| { output.stderr((format!("Timed out after {}s waiting for {} to come back on worker {}{}.", seconds, name, version, (describe_now(((*last).iter().find(|(_k, _)| *_k == name).map(|(_, _v)| _v.clone()))))))) })(_x); };
+    Ok((((*refused) || ((*pending) != Vec::new()))))
+    } }
+    }
+    }
+}
+
+// RT-TODO: return type of run_update to pin in compile phase.
+pub fn run_update(client: Client, name: String /* ~name */, all: bool /* ~all */, version: String /* ~version */, force: bool /* ~force */, wait: String /* ~wait */, output: Output /* ~output */, interval_ms: i64 /* ?(interval_ms = 2_000) */, attempts: i64 /* ?(attempts = 45) */, sleep: std::sync::Arc<dyn Fn(String) -> String + Send + Sync> /* ?(sleep = fun ms -> ignore ( Platform . Process . select [ ] [ ] [ ] ( float_of_int ms /. 1000.0 ) )) */, _unit: ()) {
+    let targets = match (name, all) {
+    (Some(_), true) => { Err((plain_error("Pass a machine name or --all, not both.".to_string()))) },
+    (Some(name), false) => { Ok(vec![name]) },
+    (None, false) => { Err((plain_error("Pass a machine name, or --all to update every online machine.".to_string()))) },
+    (None, true) => { (match list(client) {
+    error @ Err(_) => { error },
+    Ok(machines) => { for _x in machines.iter().cloned() { (|machine| { if (status_type(machine.status) != "online".to_string()) { output.stdout((format!("Skipping {}: {}.", machine.id, (skip_reason(machine.status))))) } })(_x); };
+    let online = machines.iter().cloned().filter(|_x| (|m| { (status_type(m.status) == "online".to_string()) })(_x.clone())).collect::<Vec<_>>().iter().cloned().map((|m| { m.id })).collect::<Vec<_>>();
+    {
+    if (online == Vec::new()) { output.stdout("No online machines to update.".to_string()) };
+    Ok(online)
+    } }
+    }) }
+    };
+    match targets {
+    error @ Err(_) => { error },
+    Ok(targets) => { let results = targets.iter().cloned().map((|name| { match update(client, name, version, force) {
+    Ok(result) => { output.stdout((format_update(result)));
+    Some(result) },
+    Err(error) => { output.stderr((format_update_error(name, error)));
+    None }
+    } })).collect::<Vec<_>>();
+    let updated = results.iter().cloned().filter_map((|_x| _x)).collect::<Vec<_>>();
+    let failed = ((updated.len() as i64) < (targets.len() as i64));
+    if (!wait) { Ok(failed) } else { let pending = updated.iter().cloned().filter(|_x| (|result| { (result.state != "up-to-date".to_string()) })(_x.clone())).collect::<Vec<_>>().iter().cloned().map((|result| { (result.machine, result.version) })).collect::<Vec<_>>();
+    (match reconnect(client, pending, output, interval_ms, attempts, sleep) {
+    error @ Err(_) => { error },
+    Ok(reconnect_failed) => { Ok(((reconnect_failed || failed))) }
+    }) } }
+    }
+}
+
+// --- real HTTP client over Http_engine (sqrequest, curl
+// fallback; headers via stdin/config pipe, never argv) ---
+// Split a curl -i response, skipping interim 1xx and proxy CONNECT
+// header blocks.
+// RT-TODO: return type of split_response to pin in compile phase.
+pub fn split_response(raw: String) {
+    let find_header_end = |i| { if (((i + 4) <= (raw.len() as i64)) && (raw[i as usize..(i + 4) as usize].to_string() == "\r\n\r\n".to_string())) { Some((i, 4)) } else { if (((i + 2) <= (raw.len() as i64)) && (raw[i as usize..(i + 2) as usize].to_string() == "\n\n".to_string())) { Some((i, 2)) } else { if (i < (raw.len() as i64)) { find_header_end(((i + 1))) } else { None } } } }; /* RT-TODO inner recursive fn -> closure */
+    let go = |raw| { match find_header_end(0) {
+    None => { None },
+    Some((index, sep)) => { let head = raw[0 as usize..(0 + index) as usize].to_string();
+    let body = raw[((index + sep)) as usize..(((index + sep)) + ((((raw.len() as i64) - index) - sep))) as usize].to_string();
+    let lines = head.split(b'\n' as char).map(|_s| _s.to_string()).collect::<Vec<_>>().iter().cloned().map((|_s: String| _s.trim().to_string())).collect::<Vec<_>>();
+    (match lines {
+    [status_line, _ @ ..] => { (match status_line.split(b' ' as char).map(|_s| _s.to_string()).collect::<Vec<_>>() {
+    [_, [code, _ @ ..] @ ..] => { (match int_of_string_opt(code) {
+    Some(code) if ((code >= 100) && (code < 200)) => { go(body) },
+    Some(200) if |s| { let needle = "connection established".to_string();
+    let contains = |i| { (((i + (needle.len() as i64)) <= (s.len() as i64)) && (((s[i as usize..(i + ((needle.len() as i64))) as usize].to_string() == needle) || contains(((i + 1)))))) }; /* RT-TODO inner recursive fn -> closure */
+    contains(0) }(status_line.to_lowercase()) => { go(body) },
+    Some(code) => { Some((code, body)) },
+    None => { None }
+    }) },
+    _ => { None }
+    }) },
+    [] => { None }
+    }) }
+    } }; /* RT-TODO inner recursive fn -> closure */
+    go(raw)
+}
+
+// RT-TODO: return type of http_client to pin in compile phase.
+pub fn http_client(endpoint: String /* ~endpoint */) {
+    let base = let url = endpoint.Service.url;
+    let strip = |s| { if (((s.len() as i64) > 0) && (s.as_bytes()[((s.len() as i64) - 1) as usize] == b'/')) { strip((s[0 as usize..(0 + (((s.len() as i64) - 1))) as usize].to_string())) } else { s } }; /* RT-TODO inner recursive fn -> closure */
+    strip(url);
+    Client { request: (|method_name, path, body| { let url = (base + path);
+    let headers = list_append(crate::service::auth_headers(endpoint), list_append(vec![("accept".to_string(), "application/json".to_string())], (match body {
+    Some(_) => { vec![("content-type".to_string(), "application/json".to_string())] },
+    None => { Vec::new() }
+    })) /* RT-TODO append helper */) /* RT-TODO append helper */;
+    let body_text = match body {
+    Some(json) => { crate::json::to_string(json) },
+    None => { "".to_string() }
+    };
+    let curl_argv = |config| { vec!["curl".to_string(), "-sS".to_string(), "-i".to_string(), "-X".to_string(), method_name, "-K".to_string(), config, "--data-binary".to_string(), "@-".to_string(), url] }; /* RT-TODO inner recursive fn -> closure */
+    match crate::http_engine::request(method_name, url, headers, (Some(body_text)), 0, curl_argv, ()) {
+    Err(message) => { Err((plain_error(message))) },
+    Ok(collected) => { (match collected.status {
+    Unix_WEXITED(0) => { (match split_response(collected.raw) {
+    Some(response) => { Ok(response) },
+    None => { Err((plain_error("Invalid HTTP response from server".to_string()))) }
+    }) },
+    Unix_WEXITED(code) => { let stderr_text = collected.stderr.trim().to_string();
+    Err((plain_error((if (stderr_text == "".to_string()) { format!("curl exited with code {}", code) } else { stderr_text })))) },
+    Unix_WSIGNALED(_) | Unix_WSTOPPED(_) => { Err((plain_error("Connection lost while reading the response".to_string()))) }
+    }) }
+    } }) }
+}

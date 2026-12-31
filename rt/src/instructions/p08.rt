@@ -1,0 +1,495 @@
+// Ported from lib/instructions.ml (ococ 0.1.249) — part 8:
+// list_update + skill/reference/mcp guidance sources.
+use super::p01::*;
+use super::p02::*;
+use super::p07::*;
+use crate::json::Json;
+
+// listUpdate: added/changed/removed deltas, or the full list restated
+// when no entry differs.
+pub fn list_update<T: Clone>(
+    key: &dyn Fn(&T) -> String,
+    changed: &dyn Fn(&T, &T) -> bool,
+    entries: &dyn Fn(&[T]) -> Vec<String>,
+    render: &dyn Fn(&[T]) -> String,
+    replaced: &str,
+    added_text: &str,
+    changed_text: &str,
+    removed_text: &dyn Fn(&str) -> String,
+    previous: &[T],
+    current: &[T],
+) -> String {
+    let diff = diff_by_key(previous, current, key, changed);
+    if diff.added.is_empty()
+        && diff.changed_entries.is_empty()
+        && diff.removed_entries.is_empty()
+    {
+        format!("{}\n{}", replaced, render(current))
+    } else {
+        let mut lines: Vec<String> = Vec::new();
+        if !diff.added.is_empty() {
+            lines.push(added_text.to_string());
+            lines.extend(entries(&diff.added));
+        }
+        if !diff.changed_entries.is_empty() {
+            lines.push(changed_text.to_string());
+            let after: Vec<T> = diff
+                .changed_entries
+                .iter()
+                .map(|(_, after)| after.clone())
+                .collect();
+            lines.extend(entries(&after));
+        }
+        if !diff.removed_entries.is_empty() {
+            let ids = diff
+                .removed_entries
+                .iter()
+                .map(key)
+                .collect::<Vec<_>>()
+                .join(", ");
+            lines.push(removed_text(&ids));
+        }
+        lines.join("\n")
+    }
+}
+
+// --- skill guidance source (skill/instructions.ts) ---
+
+#[derive(Clone, Debug)]
+pub struct SkillSummary {
+    pub summary_id: String,
+    pub summary_name: String,
+    pub summary_description: String,
+}
+
+pub fn guidance_summaries(
+    policy: &crate::permission::Policy,
+    skills: &[Skill],
+) -> Vec<SkillSummary> {
+    let mut summaries: Vec<SkillSummary> = available(policy, skills)
+        .iter()
+        .filter_map(|skill| match &skill.description {
+            Some(description) if skill.autoinvoke != Some(false) => {
+                Some(SkillSummary {
+                    summary_id: skill.id.clone(),
+                    summary_name: skill.name.clone(),
+                    summary_description: description.clone(),
+                })
+            }
+            _ => None,
+        })
+        .collect();
+    summaries.sort_by(|a, b| a.summary_id.cmp(&b.summary_id));
+    summaries
+}
+
+pub fn guidance_entries(summaries: &[SkillSummary]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for summary in summaries {
+        lines.push("  <skill>".to_string());
+        lines.push(format!("    <id>{}</id>", summary.summary_id));
+        lines.push(format!("    <name>{}</name>", summary.summary_name));
+        lines.push(format!(
+            "    <description>{}</description>",
+            summary.summary_description
+        ));
+        lines.push("  </skill>".to_string());
+    }
+    lines
+}
+
+pub fn render_guidance_summaries(summaries: &[SkillSummary]) -> String {
+    let mut lines = vec![
+        "Skills provide specialized instructions and workflows for specific tasks.".to_string(),
+        "Use the skill tool to load a skill when a task matches its description.".to_string(),
+        "The user may also invoke a skill directly. When that happens, its instructions appear in the conversation as a <skill_content> block, the same shape the skill tool returns. A skill that is already present this way does not need to be invoked again.".to_string(),
+    ];
+    if summaries.is_empty() {
+        lines.push("No skills are currently available.".to_string());
+    } else {
+        lines.push("<available_skills>".to_string());
+        lines.extend(guidance_entries(summaries));
+        lines.push("</available_skills>".to_string());
+    }
+    lines.join("\n")
+}
+
+pub fn render_guidance_update(
+    previous: &[SkillSummary],
+    current: &[SkillSummary],
+) -> String {
+    list_update(
+        &|summary: &SkillSummary| summary.summary_id.clone(),
+        &|before: &SkillSummary, after: &SkillSummary| {
+            before.summary_name != after.summary_name
+                || before.summary_description != after.summary_description
+        },
+        &guidance_entries,
+        &render_guidance_summaries,
+        "The available skills have changed. This list supersedes the previous available skills list.",
+        "New skills are available in addition to those previously listed:",
+        "The following skills have changed. Each entry replaces the previously listed skill with the same ID:",
+        &|ids| {
+            format!(
+                "The following skill IDs are no longer available and must not be used: {}.",
+                ids
+            )
+        },
+        previous,
+        current,
+    )
+}
+
+pub fn summary_to_json(summary: &SkillSummary) -> Json {
+    Json::Object(vec![
+        ("id".to_string(), Json::String(summary.summary_id.clone())),
+        ("name".to_string(), Json::String(summary.summary_name.clone())),
+        (
+            "description".to_string(),
+            Json::String(summary.summary_description.clone()),
+        ),
+    ])
+}
+
+pub fn summary_of_json(value: &Json) -> Option<SkillSummary> {
+    let summary_id = crate::json::find("id", value)
+        .and_then(|v| crate::json::as_string(v))?;
+    let summary_name = crate::json::find("name", value)
+        .and_then(|v| crate::json::as_string(v))?;
+    let summary_description = crate::json::find("description", value)
+        .and_then(|v| crate::json::as_string(v))?;
+    Some(SkillSummary { summary_id, summary_name, summary_description })
+}
+
+// An empty available list is an observed removal, so initial guidance
+// is omitted entirely rather than rendering the empty list.
+pub fn guidance_source(
+    policy: &crate::permission::Policy,
+    skills: &[Skill],
+) -> InstructionSource {
+    let summaries = guidance_summaries(policy, skills);
+    make_source(
+        "core/skill-guidance",
+        Box::new(|summaries: &Vec<SkillSummary>| {
+            Json::Array(summaries.iter().map(summary_to_json).collect())
+        }),
+        Box::new(|value: &Json| match value {
+            Json::Array(items) => {
+                let decoded: Vec<Option<SkillSummary>> =
+                    items.iter().map(summary_of_json).collect();
+                if decoded.iter().all(|item| item.is_some()) {
+                    Some(decoded.into_iter().filter_map(|item| item).collect())
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }),
+        Box::new(move || {
+            if summaries.is_empty() {
+                ObservedInput::Input_removed
+            } else {
+                ObservedInput::Input_value(summaries.clone())
+            }
+        }),
+        Box::new(|summaries: &Vec<SkillSummary>| {
+            render_guidance_summaries(summaries)
+        }),
+        Box::new(|previous: &Vec<SkillSummary>, current: &Vec<SkillSummary>| {
+            Some(render_guidance_update(previous, current))
+        }),
+        Some(Box::new(|_: &Vec<SkillSummary>| {
+            Some(guidance_removed_text.to_string())
+        })),
+    )
+}
+
+// --- reference guidance source (reference/instructions.ts) ---
+
+#[derive(Clone, Debug)]
+pub struct ReferenceSummary {
+    pub reference_name: String,
+    pub reference_path: String,
+    pub reference_description: Option<String>,
+}
+
+pub fn reference_summaries(
+    references: &[crate::reference::Info],
+) -> Vec<ReferenceSummary> {
+    let mut summaries: Vec<ReferenceSummary> = references
+        .iter()
+        .filter_map(|reference| match &reference.description {
+            None => None,
+            Some(_) => Some(ReferenceSummary {
+                reference_name: reference.name.clone(),
+                reference_path: reference.path.clone(),
+                reference_description: reference.description.clone(),
+            }),
+        })
+        .collect();
+    summaries.sort_by(|a, b| a.reference_name.cmp(&b.reference_name));
+    summaries
+}
+
+pub fn reference_entries(summaries: &[ReferenceSummary]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for summary in summaries {
+        lines.push("  <reference>".to_string());
+        lines.push(format!("    <name>{}</name>", summary.reference_name));
+        lines.push(format!("    <path>{}</path>", summary.reference_path));
+        if let Some(description) = &summary.reference_description {
+            lines.push(format!("    <description>{}</description>", description));
+        }
+        lines.push("  </reference>".to_string());
+    }
+    lines
+}
+
+pub fn render_reference_summaries(summaries: &[ReferenceSummary]) -> String {
+    let mut lines = vec![
+        "Project references provide additional directories that can be accessed when relevant.".to_string(),
+        "<available_references>".to_string(),
+    ];
+    lines.extend(reference_entries(summaries));
+    lines.push("</available_references>".to_string());
+    lines.join("\n")
+}
+
+pub fn render_reference_update(
+    previous: &[ReferenceSummary],
+    current: &[ReferenceSummary],
+) -> String {
+    list_update(
+        &|summary: &ReferenceSummary| summary.reference_name.clone(),
+        &|before: &ReferenceSummary, after: &ReferenceSummary| {
+            before.reference_path != after.reference_path
+                || before.reference_description != after.reference_description
+        },
+        &reference_entries,
+        &render_reference_summaries,
+        "The available project references have changed. This list supersedes the previous reference list.",
+        "New project references are available in addition to those previously listed:",
+        "The following project references have changed. Each entry replaces the previously listed reference with the same name:",
+        &|names| {
+            format!(
+                "The following project references are no longer available and must not be used: {}.",
+                names
+            )
+        },
+        previous,
+        current,
+    )
+}
+
+pub fn reference_summary_to_json(summary: &ReferenceSummary) -> Json {
+    let mut fields = vec![
+        ("name".to_string(), Json::String(summary.reference_name.clone())),
+        ("path".to_string(), Json::String(summary.reference_path.clone())),
+    ];
+    if let Some(description) = &summary.reference_description {
+        fields.push(("description".to_string(), Json::String(description.clone())));
+    }
+    Json::Object(fields)
+}
+
+pub fn reference_summary_of_json(value: &Json) -> Option<ReferenceSummary> {
+    let reference_name = crate::json::find("name", value)
+        .and_then(|v| crate::json::as_string(v))?;
+    let reference_path = crate::json::find("path", value)
+        .and_then(|v| crate::json::as_string(v))?;
+    Some(ReferenceSummary {
+        reference_name,
+        reference_path,
+        reference_description: crate::json::find("description", value)
+            .and_then(|v| crate::json::as_string(v)),
+    })
+}
+
+pub fn reference_guidance_source(
+    references: &[crate::reference::Info],
+) -> InstructionSource {
+    let summaries = reference_summaries(references);
+    make_source(
+        "core/reference-guidance",
+        Box::new(|summaries: &Vec<ReferenceSummary>| {
+            Json::Array(summaries.iter().map(reference_summary_to_json).collect())
+        }),
+        Box::new(|value: &Json| match value {
+            Json::Array(items) => {
+                let decoded: Vec<Option<ReferenceSummary>> =
+                    items.iter().map(reference_summary_of_json).collect();
+                if decoded.iter().all(|item| item.is_some()) {
+                    Some(decoded.into_iter().filter_map(|item| item).collect())
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }),
+        Box::new(move || {
+            if summaries.is_empty() {
+                ObservedInput::Input_removed
+            } else {
+                ObservedInput::Input_value(summaries.clone())
+            }
+        }),
+        Box::new(|summaries: &Vec<ReferenceSummary>| {
+            render_reference_summaries(summaries)
+        }),
+        Box::new(
+            |previous: &Vec<ReferenceSummary>, current: &Vec<ReferenceSummary>| {
+                Some(render_reference_update(previous, current))
+            },
+        ),
+        Some(Box::new(|_: &Vec<ReferenceSummary>| {
+            Some(
+                "Project reference guidance is no longer available. Do not use previously listed references."
+                    .to_string(),
+            )
+        })),
+    )
+}
+
+// --- MCP server guidance source (mcp/instructions.ts) ---
+
+#[derive(Clone, Debug)]
+pub struct McpSummary {
+    pub mcp_server: String,
+    pub mcp_instructions: String,
+    // [Some false] when the server's tools are direct in the snapshot;
+    // absent when they are reached through [execute].
+    pub mcp_codemode: Option<bool>,
+}
+
+// tool/runtime.ts normalizedName, as Mcp.namespace computes it;
+// duplicated here because Mcp_skill already depends on this module.
+pub fn mcp_namespace(server: &str) -> String {
+    server
+        .bytes()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == b'_' || c == b'-' {
+                c as char
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+pub fn mcp_entries(summaries: &[McpSummary]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for summary in summaries {
+        lines.push(format!("  <server name=\"{}\">", summary.mcp_server));
+        if summary.mcp_codemode != Some(false) {
+            lines.push(format!(
+                "    Use tools from this server through `execute` under `tools[{}]`.",
+                crate::json::to_string(&Json::String(mcp_namespace(
+                    &summary.mcp_server
+                )))
+            ));
+        }
+        for line in summary.mcp_instructions.split('\n') {
+            lines.push(format!("    {}", line));
+        }
+        lines.push("  </server>".to_string());
+    }
+    lines
+}
+
+pub fn render_mcp_summaries(summaries: &[McpSummary]) -> String {
+    let mut lines = vec!["<mcp_instructions>".to_string()];
+    lines.extend(mcp_entries(summaries));
+    lines.push("</mcp_instructions>".to_string());
+    lines.join("\n")
+}
+
+pub fn render_mcp_update(previous: &[McpSummary], current: &[McpSummary]) -> String {
+    list_update(
+        &|summary: &McpSummary| summary.mcp_server.clone(),
+        &|before: &McpSummary, after: &McpSummary| {
+            before.mcp_instructions != after.mcp_instructions
+                || before.mcp_codemode != after.mcp_codemode
+        },
+        &mcp_entries,
+        &render_mcp_summaries,
+        "The available MCP server instructions have changed. This list supersedes the previous one.",
+        "New MCP server instructions are available in addition to those previously listed:",
+        "The following MCP server instructions have changed. Each entry replaces the previously listed server with the same name:",
+        &|names| {
+            format!(
+                "Instructions for the following MCP servers are no longer available: {}.",
+                names
+            )
+        },
+        previous,
+        current,
+    )
+}
+
+pub fn mcp_summary_to_json(summary: &McpSummary) -> Json {
+    let mut fields = vec![
+        ("server".to_string(), Json::String(summary.mcp_server.clone())),
+        (
+            "instructions".to_string(),
+            Json::String(summary.mcp_instructions.clone()),
+        ),
+    ];
+    if summary.mcp_codemode == Some(false) {
+        fields.push(("codemode".to_string(), Json::Bool(false)));
+    }
+    Json::Object(fields)
+}
+
+pub fn mcp_summary_of_json(value: &Json) -> Option<McpSummary> {
+    let mcp_server = crate::json::find("server", value)
+        .and_then(|v| crate::json::as_string(v))?;
+    let mcp_instructions = crate::json::find("instructions", value)
+        .and_then(|v| crate::json::as_string(v))?;
+    Some(McpSummary {
+        mcp_server,
+        mcp_instructions,
+        mcp_codemode: match crate::json::find("codemode", value) {
+            Some(Json::Bool(false)) => Some(false),
+            _ => None,
+        },
+    })
+}
+
+// Summaries sorted by server, as the original load sorts them; an
+// empty visible list is an observed removal.
+pub fn mcp_guidance_source(summaries: &[McpSummary]) -> InstructionSource {
+    let mut summaries = summaries.to_vec();
+    summaries.sort_by(|a, b| a.mcp_server.cmp(&b.mcp_server));
+    make_source(
+        "core/mcp-guidance",
+        Box::new(|summaries: &Vec<McpSummary>| {
+            Json::Array(summaries.iter().map(mcp_summary_to_json).collect())
+        }),
+        Box::new(|value: &Json| match value {
+            Json::Array(items) => {
+                let decoded: Vec<Option<McpSummary>> =
+                    items.iter().map(mcp_summary_of_json).collect();
+                if decoded.iter().all(|item| item.is_some()) {
+                    Some(decoded.into_iter().filter_map(|item| item).collect())
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        }),
+        Box::new(move || {
+            if summaries.is_empty() {
+                ObservedInput::Input_removed
+            } else {
+                ObservedInput::Input_value(summaries.clone())
+            }
+        }),
+        Box::new(|summaries: &Vec<McpSummary>| render_mcp_summaries(summaries)),
+        Box::new(|previous: &Vec<McpSummary>, current: &Vec<McpSummary>| {
+            Some(render_mcp_update(previous, current))
+        }),
+        Some(Box::new(|_: &Vec<McpSummary>| {
+            Some("MCP server instructions are no longer available.".to_string())
+        })),
+    )
+}

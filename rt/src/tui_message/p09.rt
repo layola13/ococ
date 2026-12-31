@@ -1,0 +1,350 @@
+// Ported from lib/tui_message.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+/* RT-TODO: continuation of markdown_lines, reconnect in compile loop */
+pub fn markdown_lines_cont2() {
+                            (list_rev_append rendered acc))
+                         tl
+                   _ =>                        go None false
+                         (keep_para (list_length rendered))
+                         (list_rev_append rendered acc) rest))
+        None when mode = Rendered && quote_strip line != None =>             /* blockquote: inner blocks parse as markdown (heading,
+               list, fence, nested quote), soft lines reflow, a
+               lazy paragraph line continues the quote */
+            let /* RT-TODO: local rec fn */ collect inner = match _arg { /* RT-TODO: function arms/close */
+              next  /* RT-TODO: cons */ +  tl => (
+                  match quote_strip next { /* RT-TODO: match arms/close */
+                  Some stripped =>                       collect ((stripped, true)  /* RT-TODO: cons */ +  inner) tl
+                  None
+                    when is_para_continuation_ctx next tl
+                         && inner_open_para
+                              (map_tail fst (list_rev inner)) =>                       collect ((next, false)  /* RT-TODO: cons */ +  inner) tl
+                  None => (list_rev inner, next  /* RT-TODO: cons */ +  tl))
+              Vec::new() => (list_rev inner, Vec::new());
+            let first =
+              match quote_strip line { /* RT-TODO: match arms/close */ Some v => v | None => line;
+            let inner, remaining = collect [ (first, true) ] rest;
+            let /* RT-TODO: local rec fn */ drop_blank = match _arg { /* RT-TODO: function arms/close */
+              (l, _)  /* RT-TODO: cons */ +  tl when trim l = "" => drop_blank tl
+              l => l;
+            let inner =
+              drop_blank inner  /* RT-TODO: pipe */  list_rev  /* RT-TODO: pipe */  drop_blank  /* RT-TODO: pipe */  list_rev;
+            let rendered =
+              if inner = Vec::new() { [ styled ~color md.block_quote "│ " ]
+              } else {
+                let chunks = dedent_chunks ~in_list:false inner;
+                let last_chunk = list_length chunks - 1;
+                chunks
+                > concat_map_tail (|chunk|                        markdown_lines ~color ~theme ~mode
+                         ?session_label ~session_link_targets ?file_link
+                         ~file_link_targets ~refs
+                         ~fg:md.block_quote ~italic:true
+                         ~at_eof:
+                           (at_eof && remaining = Vec::new()
+                           && chunk == list_nth chunks last_chunk)
+                         ~width:(max 1 (width - 2))
+                         (string_concat "\n" chunk))
+                > map_tail (|l|                        styled ~color md.block_quote "│ " + l);
+            go None false None (list_rev_append rendered acc) remaining
+        None
+          when mode = Rendered && setext_level line != None
+               && last_para != None && not prev_blank => (
+            /* a lone "-" under a paragraph is its setext
+               underline, not an empty bullet item interrupting
+               it (empty items cannot interrupt a paragraph) */
+            match (setext_level line, last_para) { /* RT-TODO: match arms/close */
+            Some level, Some (para_source, para_count, refs_after) =>                 go None false None
+                  (setext_replace level para_source para_count
+                     refs_after acc)
+                  rest
+            _ => go None false None acc rest)
+        None
+          when list_block_content line rest != None =>             let indent, kind, content_indent, inner, remaining =
+              match list_block_content line rest { /* RT-TODO: match arms/close */
+              Some v => v
+              None => (0, `Bullet '-', 2, [ (line, true) ], rest);
+            let marker =
+              match kind { /* RT-TODO: match arms/close */
+              `Bullet c => string_make 1 c + " "
+              `Number label => label + " ";
+            let rendered =
+              let chunks = dedent_chunks ~in_list:true inner;
+              let last_chunk = list_length chunks - 1;
+              chunks
+              > concat_map_tail (|chunk|                      markdown_lines ~color ~theme ~mode ?session_label
+                       ~session_link_targets ?file_link ~file_link_targets
+                       ~refs
+                       ~fg:base_fg ~italic
+                       ~at_eof:
+                         (at_eof && remaining = Vec::new()
+                         && chunk == list_nth chunks last_chunk)
+                       ~width:(max 1 (width - content_indent))
+                       (string_concat "\n" chunk))
+              > mapi_tail (|i l|                      if i = 0 {
+                       string_make indent ' '
+                       + styled ~color md.list_item marker
+                       + l
+                     } } else { if l = "" { ""
+                     } else { string_make content_indent ' ' + l);
+            go None false None (list_rev_append rendered acc) remaining
+        None
+          when mode = Rendered && list_item line != None
+               /* a spaced thematic break ("- - -" / "* * *") is a
+                  rule, not a list item swallowing the next line;
+                  list_block_content already guards this, the
+                  continuation branch must too */
+               && not (is_hr line)
+               && (match rest { /* RT-TODO: match arms/close */
+                   next  /* RT-TODO: cons */ +  next_rest =>                        trim next != "" && list_item next = None
+                       && heading_level next = None && not (is_hr next)
+                       && fence_open next = None
+                       && quote_strip next = None
+                       && (leading_spaces next
+                           >= (match list_item_full line { /* RT-TODO: match arms/close */
+                               Some (_, _, _, content_indent, _) =>                                    content_indent
+                               None => 2)
+                          || is_para_line_ctx next next_rest)
+                   Vec::new() => false) =>             /* list item continuation: indented or lazy lines join
+               the item paragraph and wrap under the marker */
+            let indent, kind, item, content_indent =
+              match list_item_full line { /* RT-TODO: match arms/close */
+              Some (indent, kind, item, content_indent, _) =>                   (indent, kind, item, content_indent)
+              None => (0, `Bullet '-', line, 2);
+            let /* RT-TODO: local rec fn */ collect parts = match _arg { /* RT-TODO: function arms/close */
+              next  /* RT-TODO: cons */ +  tl
+                when trim next != "" && list_item next = None
+                     && heading_level next = None && not (is_hr next)
+                     && fence_open next = None
+                     && quote_strip next = None
+                     && setext_level next = None
+                     && (leading_spaces next >= content_indent
+                        || is_para_line_ctx next tl) =>                   collect
+                    ((trim next, hard_break next,
+                      trailing_backslash_odd next)
+                      /* RT-TODO: cons */ +  parts)
+                    tl
+              remaining => (list_rev parts, remaining);
+            let parts, remaining =
+              collect
+                [ (item, hard_break line, trailing_backslash_odd line) ]
+                rest;
+            /* soft breaks join with a space, hard breaks with
+               the '\n' sentinel render_list_item splits on, so
+               an emphasis/code/link span crossing the break
+               still parses as one span */
+            let joined =
+              let buf = buffer_create 64;
+              let last = list_length parts - 1;
+              let raw_joined =
+                string_concat "\n"
+                  (map_tail (|(text, _, _)| trim text) parts);
+              let mut offset = 0;
+              list_iteri
+                (|i (text, hard, backslash)|                   let text = trim text;
+                  let len = string_length text;
+                  let text =
+                    if
+                      hard && backslash && i < last
+                      && not
+                           (in_code_span_at raw_joined
+                              (offset + len - 1))
+                    then
+                      trim (string_sub text 0 (len - 1))
+                    } else { text;
+                  offset = offset + len + 1;
+                  if text != "" { {
+                    if buffer_length buf > 0 {
+                      buffer_add_char buf
+                        (match list_nth parts (i - 1) { /* RT-TODO: match arms/close */
+                         _, prev_hard, _ when prev_hard => '\n'
+                         _ => '\001');
+                    buffer_add_string buf text
+                  })
+                parts;
+              buffer_contents buf;
+            go None false None
+              (list_rev_append (render_list_item indent kind joined) acc)
+              remaining
+        None
+          when mode = Rendered && is_para_line_ctx line rest
+               && not (prev_blank && starts_with "    " line)
+               && not (is_table_start line rest)
+               &&
+               (match rest { /* RT-TODO: match arms/close */
+                next  /* RT-TODO: cons */ +  next_rest =>                     is_para_continuation_ctx next next_rest
+                    && not (is_table_start next next_rest)
+                Vec::new() => false) =>             let /* RT-TODO: local rec fn */ collect acc = match _arg { /* RT-TODO: function arms/close */
+              next  /* RT-TODO: cons */ +  next_rest
+                when is_para_continuation_ctx next next_rest
+                     && not (is_table_start next next_rest) =>                   collect (next  /* RT-TODO: cons */ +  acc) next_rest
+              remaining => (list_rev acc, remaining);
+            let para_lines, remaining = collect [ line ] rest;
+            let rendered, para_text =
+              render_paragraph
+                ~para_at_eof:(at_eof && remaining = Vec::new())
+                para_lines;
+            go None false
+              (Some (para_text, list_length rendered, 0))
+              (list_rev_append rendered acc) remaining
+        None => (
+            /* GFM table: header row + delimiter row, each at
+               most 3 spaces indented (see is_table_start) */
+            let table =
+              if leading_spaces line <= 3 && contains line "|" {
+                match rest { /* RT-TODO: match arms/close */
+                delim  /* RT-TODO: cons */ +  _ when leading_spaces delim <= 3 => (
+                    match table_delimiter delim { /* RT-TODO: match arms/close */
+                    Some aligns
+                      when list_length (split_table_row line)
+                           = list_length aligns =>                         Some aligns
+                    _ => None)
+                _ => None
+              } else { None;
+            match table { /* RT-TODO: match arms/close */
+            Some aligns =>                 let /* RT-TODO: local rec fn */ collect rows = match _arg { /* RT-TODO: function arms/close */
+                  row  /* RT-TODO: cons */ +  tl
+                    when trim row != "" && fence_open row = None
+                         && heading_level row = None && not (is_hr row)
+                         && list_item row = None
+                         && quote_strip row = None
+                         && html_block_start row = None =>                       collect (split_table_row row  /* RT-TODO: cons */ +  rows) tl
+                  remaining => (list_rev rows, remaining);
+                let rows, remaining =
+                  match rest { /* RT-TODO: match arms/close */
+                  _delim  /* RT-TODO: cons */ +  tl => collect Vec::new() tl
+                  Vec::new() => (Vec::new(), Vec::new());
+                let rendered =
+                  render_table ?file_link ~file_link_targets ~refs
+                    ~color ~theme ~mode ~base_fg ~width
+                    (split_table_row line) aligns rows;
+                go None false None (list_rev_append rendered acc) remaining
+            None => (
+                match (setext_level line, last_para) { /* RT-TODO: match arms/close */
+                Some level, Some (para_source, para_count, refs_after)
+                  when mode = Rendered && not prev_blank =>                     /* replace the paragraph rendering with a heading */
+                    go None false None
+                      (setext_replace level para_source para_count
+                         refs_after acc)
+                      rest
+                Some _, Some _ when mode = Source && not prev_blank =>                     /* conceal=false keeps the underline verbatim:
+                       a "---" setext underline is not a thematic
+                       break and a lone "-" is not a list item, just
+                       as "===" already showed as typed */
+                    go None false None
+                      (list_rev_append (verbatim_wrap_lines line) acc)
+                      rest
+                _ =>                     go_line prev_blank acc line rest)))
+  and go_line prev_blank acc line rest =
+    let cache_key =
+      key_prefix
+      + (if prev_blank { "b|" } else { "0|")
+      + (if at_eof && rest = Vec::new() { "e|" } else { "m|")
+      + session_label_key line + file_link_key line + refs_key_for line
+      + "|" + line;
+    match cache_find markdown_line_cache cache_key { /* RT-TODO: match arms/close */
+    Some entry when entry.ml_theme == theme =>         /* cached entry's fence flag: a fence opener line renders
+           to [] / source line and flips state; reconstruct it */
+        let fence = fence_open line;
+        let blank = trim line = "";
+        let para =
+          if
+            fence = None && not blank && heading_level line = None
+            && not (is_hr line) && list_item line = None
+            && not (starts_with ">" (trim line))
+          then Some (trim line, list_length entry.ml_lines, 0)
+          } else { None;
+        go fence blank para (list_rev_append entry.ml_lines acc) rest
+    _ =>         let finish fence blank para rendered =
+          if string_length line <= 1024 && fence = None {
+            cache_put markdown_line_cache cache_key
+              { ml_theme: theme; ml_lines: rendered; ml_fence: false };
+          go fence blank para (list_rev_append rendered acc) rest;
+        let t = trim line;
+        match fence_open line { /* RT-TODO: match arms/close */
+        Some f =>             finish (Some f) false None
+              (match mode { /* RT-TODO: match arms/close */
+               Rendered => Vec::new()
+               Source => verbatim_wrap_lines ~fg:md.code line)
+        None =>             if t = "" { finish None true None [ "" ]
+            } else {
+              match heading_level line { /* RT-TODO: match arms/close */
+              Some (level, heading) =>                   finish None false None
+                    (heading_lines ~source_line:line ~refs level heading)
+              None =>                   if is_hr line {
+                    /* thematic break spans the full width in the
+                       base text color (fixture U.4c) */
+                    finish None false None
+                      [
+                        styled ~color base_fg
+                          (string_concat ""
+                             (list_init width (|_| "─")));
+                      ]
+                  } } else { if starts_with ">" t {
+                    let /* RT-TODO: local rec fn */ levels s =
+                      if starts_with ">" s {
+                        let inner =
+                          trim (string_sub s 1 (string_length s - 1));
+                        let depth, text = levels inner;
+                        (depth + 1, text)
+                      } else { (0, s);
+                    let depth, inner = levels t;
+                    let prefix =
+                      string_concat ""
+                        (list_init depth (|_| "│ "));
+                    let shown =
+                      match mode { /* RT-TODO: match arms/close */
+                      Rendered =>                           inline_markdown ~italic_base:true ~refs
+                            ?session_label ~session_link_targets
+                            ?file_link ~file_link_targets ~color ~theme
+                            ~mode ~base_fg:md.block_quote inner
+                      Source =>                           inline_markdown ~italic_base:true ~refs
+                            ?session_label ~session_link_targets
+                            ?file_link ~file_link_targets ~color ~theme
+                            ~mode ~base_fg:md.block_quote t;
+                    let avail = max 1 (width - crate::tui::text_width prefix);
+                    let wrapped = wrap_styled avail shown;
+                    finish None false None
+                      (map_tail
+                         (|l|                            styled ~color md.block_quote prefix + l)
+                         wrapped)
+                  } else {
+                    match list_item line { /* RT-TODO: match arms/close */
+                    Some (indent, kind, item) =>                         finish None false None
+                          (render_list_item indent kind item)
+                    None =>                         if
+                          prev_blank && starts_with "    " line
+                          && t != ""
+                        then
+                          /* indented code block */
+                          finish None false None
+                            (code_wrap_lines
+                               (string_sub line 4
+                                  (string_length line - 4)))
+                        } else {
+                          let line =
+                            /* hard break: the unescaped trailing
+                               backslash of an odd run before a
+                               newline is concealed, escaped pairs
+                               stay literal, and so does a lone
+                               backslash at the end of the text */
+                            let len = string_length line;
+                            if
+                              mode = Rendered
+                              && trailing_backslash_odd line
+                              && not (at_eof && rest = Vec::new())
+                            then string_sub line 0 (len - 1)
+                            } else { line;
+                          let rendered =
+                            wrap_styled width
+                              (inline_markdown ~italic_base:italic ~refs
+                                 ?session_label ~session_link_targets
+                                 ?file_link ~file_link_targets ~color ~theme
+                                 ~mode ~base_fg line);
+                          finish None false
+                            (Some (t, list_length rendered, 0))
+                            rendered;
+  go None true None Vec::new() lines
+
+/* --- diff (component/patch-diff.tsx, Edit view rules) --- */
+}
+
+}

@@ -1,0 +1,458 @@
+// Ported from lib/tool_edit.ml (ococ 0.1.249).
+// Part p02 of crate::tool_edit; split at declaration boundaries.
+// RT-TODO: unannotated OCaml parameter/return types are generics or omitted for the compile phase.
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+pub fn edit_request<T0>(target: super::Target, preview: T0) {
+
+super::PermissionRequest { action: "edit", resources: vec![target.resource], save: vec!["*"], files: preview.map((|diff| {  vec![diff] })),
+        metadata: None }
+}
+
+pub fn permission_requests<T0, T1>(cwd: T0, path: String, preview: T1) {
+
+{ let target = super::resolve_target(/*cwd=*/cwd, path); super::vec_concat((match super::external_request(target) { Some(r) => { vec![r] },
+                    None => { Vec::new() } }), vec![edit_request(target, preview)]) }
+}
+
+pub fn denied<T0>(request: T0) {
+
+Error((super::str_concat(&"Permission denied: ", &request.action)))
+}
+
+/* ---------- filesystem ---------- */
+pub fn read_whole(path: String) {
+
+{ let ic = std::io::BufReader::new(std::fs::File::open(&path).expect("open_in_bin")); { let mut buf = String::with_capacity(8192 as usize);
+            { (match (|| -> Result<_, String> { Ok(while true { { use std::io::Read as _; let mut __chunk = vec![0u8;
+                                8192 as usize]; let __n = ic.read(&mut __chunk).expect("Buffer.add_channel");
+                                if __n == 0 { return Err("End_of_file".to_string()); } buf.push_str(&String::from_utf8_lossy(&__chunk[..__n]));
+                                }; }) })() { Ok(__v) => __v, Err(__e) => match __e { End_of_file => { () },
+                            _ => return Err(__e) } } /*RT-TODO: try/exception*/); { drop(ic); };
+                buf.clone() } } }
+}
+
+pub fn mkdir_p<T0>(dir: T0) {
+
+if (((dir == "") || (dir == ".")) || (dir == "/")) { () } else { if std::path::Path::new(&dir).exists() { () } else { ({ mkdir_p((crate::tool_read::dirname(dir)));
+                    super::unix_mkdir(&dir, 0o755).expect("Unix.mkdir") }) } }
+}
+
+pub fn write_whole(path: String, content: String) {
+
+{ mkdir_p((crate::tool_read::dirname(path))); { let oc = std::fs::File::create(&path).expect("open_out_bin");
+            { { use std::io::Write as _; oc.write_all(content.as_bytes()).expect("output_string");
+                    }; { drop(oc); } } } }
+}
+
+/* FileMutation.writeTextPreservingBom */
+pub fn commit_text(target: super::Target, content: String) {
+
+{ let (next_bom, next_text) = super::split_bom(content); { let (current_bom, existed) = match std::fs::metadata(&target.absolute).expect("Unix.stat") { Err("Unix_error" /*RT-TODO: Unix error/flag as string*/(_)) => { (false,
+                        false) }, Ok(stat) => { if (stat.st_kind != true /*S_REG*/) { (false,
+                            true) } else { { let bytes = read_whole(target.absolute); (super::starts_with(bytes,
+                                super::bom_bytes), true) } } } }; { let bom = (current_bom || next_bom);
+                { write_whole(target.absolute, (super::join_bom(next_text, bom))); (existed,
+                        bom) } } } }
+}
+
+/* FileWrite.commit: write, run the formatter, then sync the BOM
+   back to the written file's BOM (FileMutation.syncTextBom).
+   Returns (existed, formatted text when a formatter succeeded). */
+pub fn commit_formatted<T0>(target: super::Target, content: String, format_file: T0) {
+
+{ let (existed, bom) = commit_text(target, content); if (!(format_file(target.absolute))) { (existed,
+                None) } else { { let (current_bom, text) = super::split_bom((read_whole(target.absolute)));
+                { if (current_bom != bom) { write_whole(target.absolute, (super::join_bom(text,
+                                bom))); }; (existed, Some(text)) } } } }
+}
+
+/* ---------- edit matching (edit.ts) ---------- */
+#[derive(Clone)]
+pub struct Match {
+pub start: i64,
+pub end_: i64,
+}
+
+pub fn find_occurrences<T0>(content: String, search: T0) {
+
+if (search == "") { Vec::new() } else { { let n = (content.len() as i64); let m = (search.len() as i64);
+            { fn go<T0>(i: i64, acc: T0) {  if ((i + m) > n) { { let mut __v = acc.clone(); __v.reverse();
+                            __v } } else { if (content[(i as usize)..((i + m) as usize)].to_string() == search) { go(((i + m)),
+                                ({ let mut __v = vec![Match { start: i, end_: (i + m) }];
+                                __v.extend(acc); __v })) } else { go(((i + 1)), acc) } } } /*RT-TODO: recursive local fn captures*/ go(0,
+                    Vec::new()) } } }
+}
+
+/* normalizeForMatch: typographic quotes, dashes and spaces fold to
+   ASCII, one code point to one character. */
+pub fn normalize_codepoint<T0>(cp: T0) {
+
+match cp { 0x2018 | 0x2019 | 0x201A | 0x201B => { Some(b'\'') }, 0x201C | 0x201D | 0x201E | 0x201F => { Some(b'"') }, 0x2010 | 0x2011 | 0x2012 | 0x2013 | 0x2014 | 0x2015 | 0x2212 => { Some(b'-') }, 0x00A0 | 0x2002 | 0x2003 | 0x2004 | 0x2005 | 0x2006 | 0x2007 | 0x2008 | 0x2009 | 0x200A | 0x202F | 0x205F | 0x3000 => { Some(b' ') }, _ => { None } }
+}
+
+pub fn normalize_for_match<T0>(s: T0) {
+
+{ let mut buf = String::with_capacity(((s.len() as i64)) as usize); { { for __x in super::codepoints(s).iter().cloned() { ((|(cp,
+                                offset, len)| {  match normalize_codepoint(cp) { Some(c) => { { buf.push(c as char);
+                                } }, None => { { buf.push_str(&s[(offset as usize)..((offset + len) as usize)]);
+                                } } } }))(__x); } }; buf.clone() } }
+}
+
+/* Unicode tier: compare normalized code-point sequences so byte
+   offsets map back into the view exactly. */
+pub fn find_unicode_occurrences<T0>(content: String, search: T0) {
+
+{ let view = |__x| __x(super::codepoints(content).iter().cloned().map((|(cp, offset, len)| {  ((match normalize_codepoint(cp) { Some(c) => { std::iter::repeat(c as char).take(1 as usize).collect::<String>() },
+                                None => { content[(offset as usize)..((offset + len) as usize)].to_string() } }),
+                            offset, len) })).collect::<Vec<_>>()); { let needle = |__x| __x(super::codepoints(search).iter().cloned().map((|(cp,
+                            offset, len)| {  match normalize_codepoint(cp) { Some(c) => { std::iter::repeat(c as char).take(1 as usize).collect::<String>() },
+                                None => { search[(offset as usize)..((offset + len) as usize)].to_string() } } })).collect::<Vec<_>>());
+            { let nv = (view.len() as i64); let nn = (needle.len() as i64); if (nn == 0) { Vec::new() } else { { fn go<T0>(i: i64,
+                            acc: T0) {  if ((i + nn) > nv) { { let mut __v = acc.clone(); __v.reverse();
+                                __v } } else { { fn matches(j: i64) {  ((j >= nn) || (((fst3(view[(i + j) as usize]) == needle[j as usize]) && matches(((j + 1)))))) } /*RT-TODO: recursive local fn captures*/ fn fst3<T0>((a,
+                                _, _): T0) {  a } /*RT-TODO: recursive local fn captures*/ if matches(0) { { let (_,
+                                start, _) = view[i as usize]; { let (_, last_offset, last_len) = view[((i + nn) - 1) as usize];
+                                go(((i + nn)), ({ let mut __v = vec![Match { start, end_: (last_offset + last_len) }];
+                                __v.extend(acc); __v })) } } } else { go(((i + 1)), acc) } } } } /*RT-TODO: recursive local fn captures*/ go(0,
+                            Vec::new()) } } } } }
+}
+
+/* Trailing-whitespace tier: whole lines compared after trimEnd and
+   typographic normalization. */
+pub fn find_line_occurrences<T0>(content: String, search: T0) {
+
+{ let trailing_newline = (((search.len() as i64) > 0) && (search.as_bytes()[((search.len() as i64) - 1) as usize] == b'\n'));
+        { let expected = { let lines = search.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>();
+                if trailing_newline { match { let mut __v = lines.clone(); __v.reverse(); __v } { [_,
+                            rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { { let mut __v = rest.clone();
+                                __v.reverse(); __v } }, [] => { Vec::new() } } } else { lines } };
+            if (expected == Vec::new()) { Vec::new() } else { { let lines = { fn go<T0, T1>(start: T0,
+                            acc: T1) {  if (start >= (content.len() as i64)) { { let mut __v = acc.clone();
+                                __v.reverse(); __v } } else { match content[(start as usize)..].find(b'\n' as char).map(|__i| start + __i as i64) { Some(i) => { { let text = content[(start as usize)..((start + ((i - start))) as usize)].to_string();
+                                { let content_end = (i - (if (((text.len() as i64) > 0) && (text.as_bytes()[((text.len() as i64) - 1) as usize] == b'\r')) { 1 } else { 0 }));
+                                go(((i + 1)), ({ let mut __v = vec![(start, (i + 1), text, content_end,
+                                true)]; __v.extend(acc); __v })) } } }, None => { { let text = content[(start as usize)..((start + (((content.len() as i64) - start))) as usize)].to_string();
+                                { let content_end = ((content.len() as i64) - (if (((text.len() as i64) > 0) && (text.as_bytes()[((text.len() as i64) - 1) as usize] == b'\r')) { 1 } else { 0 }));
+                                { let mut __v = ({ let mut __v = vec![(start, (content.len() as i64),
+                                text, content_end, false)]; __v.extend(acc); __v }).clone(); __v.reverse();
+                                __v } } } } } } } /*RT-TODO: recursive local fn captures*/ |__x| __x(go(0,
+                                Vec::new())) }; { let expected = expected; { let ne = (expected.len() as i64);
+                            let nl = (lines.len() as i64); { let mut candidates = Vec::new(); { for index in (0)..=((nl - ne)) { { let mut ok = true;
+                                { for j in (0)..=((ne - 1)) { { let (_, _, text, _, _) = lines[(index + j) as usize];
+                                if (normalize_for_match((super::trim_end(text))) != normalize_for_match((super::trim_end(expected[j as usize])))) { { ok = false;
+                                }; } }; }; if ok.clone() { ({ let (start, _, _, _, _) = lines[index as usize];
+                                { let (_, last_end, _, last_content_end, last_newline) = lines[((index + ne) - 1) as usize];
+                                if (((!trailing_newline)) || last_newline) { { candidates = { let mut __v = vec![Match { start,
+                                end_: (if trailing_newline { last_end } else { last_content_end }) }];
+                                __v.extend(candidates.clone()); __v }; }; } } }); } } }; }; { let mut __v = candidates.clone().clone();
+                                __v.reverse(); __v }.iter().cloned().fold(Vec::new(), |__acc, __x| ((|acc,
+                                candidate| {  if acc.iter().cloned().any((|m: i64| {  ((m.end_ > candidate.start) && (m.start < candidate.end_)) })) { acc } else { super::vec_concat(acc,
+                                vec![candidate]) } }))(__acc, __x)) } } } } } } } }
+}
+
+pub fn has_bare_lf(text: String) {
+
+{ fn go(i: i64) {  match text[(i as usize)..].find(b'\n' as char).map(|__i| i + __i as i64) { None => { false },
+                Some(index) => { if ((index == 0) || (text.as_bytes()[(index - 1) as usize] != b'\r')) { true } else { go(((index + 1))) } } } } /*RT-TODO: recursive local fn captures*/ go(0) }
+}
+
+pub fn line_ending<T0>(text: String, fallback: T0) {
+
+if (!(text.contains(b'\r' as char))) { if text.contains(b'\n' as char) { "\n" } else { fallback } } else { { let crlf_count = super::count_occurrences(text,
+                "\r\n"); if (crlf_count == 0) { if text.contains(b'\n' as char) { "\n" } else { fallback } } else { { let lf_count = (super::count_occurrences(text,
+                            "\n") - crlf_count); if (crlf_count == lf_count) { fallback } else { if (crlf_count > lf_count) { "\r\n" } else { "\n" } } } } } }
+}
+
+pub fn align_lines<T0, T1>(before: T0, after: T1) {
+
+{ let before = before; let after = after; { let nb = (before.len() as i64); let na = (after.len() as i64);
+            { let width = (na + 1); { let table = vec![0; ((((nb + 1)) * width)) as usize]; { for i in ((0)..=((nb - 1))).rev() { for j in ((0)..=((na - 1))).rev() { { table[((i * width) + j) as usize] = if (before[i as usize] == after[j as usize]) { (table[(((((i + 1)) * width) + j) + 1) as usize] + 1) } else { std::cmp::max(table[((((i + 1)) * width) + j) as usize],
+                                table[(((i * width) + j) + 1) as usize]) }; }; }; }; { let result = vec![None;
+                                na as usize]; { let mut gap_before = Vec::new(); let mut gap_after = Vec::new();
+                                { let flush = || {  { { for (__i, __x) in ({ let mut __v = gap_after.clone().clone();
+                                __v.reverse(); __v }).iter().cloned().enumerate() { ((|k: i64, j: i64| {  { result[j as usize] = (match ({ let mut __v = gap_before.clone().clone();
+                                __v.reverse(); __v }).get(k as usize).cloned() { Some(i) => { Some(i) },
+                                None => { None } }); } }))(__i as i64, __x); } }; { gap_before = Vec::new();
+                                }; { gap_after = Vec::new(); } } }; { let mut i = 0; let mut j = 0;
+                                { while ((i.clone() < nb) && (j.clone() < na)) { if (before[i.clone() as usize] == after[j.clone() as usize]) { ({ flush();
+                                { result[j.clone() as usize] = Some(i.clone()); }; { i += 1; }; { j += 1;
+                                } }) } else { if (table[((((i.clone() + 1)) * width) + j.clone()) as usize] >= table[(((i.clone() * width) + j.clone()) + 1) as usize]) { ({ { gap_before = { let mut __v = vec![i.clone()];
+                                __v.extend(gap_before.clone()); __v }; }; { i += 1; } }) } else { ({ { gap_after = { let mut __v = vec![j.clone()];
+                                __v.extend(gap_after.clone()); __v }; }; { j += 1; } }) } }; }; while (i.clone() < nb) { { { gap_before = { let mut __v = vec![i.clone()];
+                                __v.extend(gap_before.clone()); __v }; }; { i += 1; } }; }; while (j.clone() < na) { { { gap_after = { let mut __v = vec![j.clone()];
+                                __v.extend(gap_after.clone()); __v }; }; { j += 1; } }; }; flush();
+                                result } } } } } } } } } }
+}
+
+pub fn with_region_endings<T0, T1, T2>(region: T0, replacement: T1, fallback: T2) {
+
+if (!(replacement.contains(b'\n' as char))) { replacement } else { if (!(region.contains(b'\n' as char))) { if (fallback == "\n") { replacement } else { super::replace_all(replacement,
+                    /*from=*/"\n", /*to_=*/fallback) } } else { if ((fallback == "\n") && (super::count_occurrences(region,
+                        "\r\n") == 0)) { replacement } else { if ((fallback == "\r\n") && (!(has_bare_lf(region)))) { super::replace_all(replacement,
+                        /*from=*/"\n", /*to_=*/"\r\n") } else { { let before = super::replace_all(region,
+                            /*from=*/"\r\n", /*to_=*/"\n").split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>();
+                        { let endings = { fn go<T0>(i: i64, acc: T0) {  match region[(i as usize)..].find(b'\n' as char).map(|__i| i + __i as i64) { None => { { let mut __v = acc.clone();
+                                __v.reverse(); __v } }, Some(index) => { { let ending = if ((index > 0) && (region.as_bytes()[(index - 1) as usize] == b'\r')) { "\r\n" } else { "\n" };
+                                go(((index + 1)), ({ let mut __v = vec![ending]; __v.extend(acc);
+                                __v })) } } } } /*RT-TODO: recursive local fn captures*/ |__x| __x(go(0,
+                                Vec::new())) }; { let after = replacement.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>();
+                                { let key = |line| {  normalize_for_match((super::trim_end(line))) };
+                                { let source = align_lines((before.iter().cloned().map(key).collect::<Vec<_>>()),
+                                (after.iter().cloned().map(key).collect::<Vec<_>>())); after.iter().cloned().enumerate().map(|(__i,
+                                __x)| ((|index: i64, line| {  if (index == ((after.len() as i64) - 1)) { line } else { { let ending = match source[index as usize] { Some(i) if (i < (endings.len() as i64)) => { endings[i as usize] },
+                                _ => { fallback } }; super::str_concat(&line, &ending) } } }))(__i as i64,
+                                __x)).collect::<Vec<_>>().join(&"") } } } } } } } } }
+}
+
+/* matchView: match against the LF view, map offsets back to source. */
+pub fn match_view<T0, T1, T2>(source: T0, old_string: T1, new_string: T2) {
+
+{ let has_cr = source.contains(b'\r' as char); { let view = if has_cr { super::replace_all(source,
+                    /*from=*/"\r\n", /*to_=*/"\n") } else { source }; { let search = super::replace_all(old_string,
+                    /*from=*/"\r\n", /*to_=*/"\n"); { let replacement = super::replace_all(new_string,
+                        /*from=*/"\r\n", /*to_=*/"\n"); { let exact = find_occurrences(view,
+                            search); { let unicode = if (exact != Vec::new()) { Vec::new() } else { find_unicode_occurrences(view,
+                                search) }; { let trailing = if ((exact != Vec::new()) || (unicode != Vec::new())) { Vec::new() } else { find_line_occurrences(view,
+                                search) }; { let found = if (exact != Vec::new()) { exact } else { if (unicode != Vec::new()) { unicode } else { trailing } };
+                                if (!has_cr) { (found, |_| {  replacement }) } else { { let removed = { fn go<T0>(i: i64,
+                                index: i64, acc: T0) {  match source[(i as usize)..].find(b'\r' as char).map(|__i| i + __i as i64) { Some(pos) if (((pos + 1) < (source.len() as i64)) && (source.as_bytes()[(pos + 1) as usize] == b'\n')) => { go(((pos + 2)),
+                                ((index + 1)), ({ let mut __v = vec![((pos - index))]; __v.extend(acc);
+                                __v })) }, Some(pos) => { go(((pos + 1)), index, acc) }, None => { { let mut __v = acc.clone();
+                                __v.reverse(); __v } } } } /*RT-TODO: recursive local fn captures*/ go(0,
+                                0, Vec::new()) }; { let count_before = |offset: i64| {  removed.iter().cloned().fold(0,
+                                |__acc, __x| ((|acc, pos| {  if (pos < offset) { (acc + 1) } else { acc } }))(__acc,
+                                __x)) }; { let matches = found.iter().cloned().map((|m: i64| {  Match { start: (m.start + count_before(m.start)),
+                                end_: (m.end_ + count_before(m.end_)) } })).collect::<Vec<_>>();
+                                { let file_ending = line_ending(source, "\n"); (matches,
+                                |m: i64| {  { let region = source[(m.start as usize)..((m.start + ((m.end_ - m.start))) as usize)].to_string();
+                                with_region_endings(region, replacement, (line_ending(region,
+                                file_ending))) } }) } } } } } } } } } } } } }
+}
+
+pub const hint_lines: i64 = 12;
+
+pub const hint_line_length: i64 = 200;
+
+pub fn miss_hint<T0, T1, T2>(source: T0, old_string: T1, new_string: T2) {
+
+{ let view = super::replace_all(source, /*from=*/"\r\n", /*to_=*/"\n"); { let replacement = super::replace_all(new_string,
+                /*from=*/"\r\n", /*to_=*/"\n"); if ((((super::codepoints((super::trim(replacement)))).len() as i64) >= 20) && (super::count_occurrences((normalize_for_match(view)),
+                        (normalize_for_match(replacement))) > 0)) { Some("newString is already in the file, so this edit may already be applied.") } else { { let key = |line| {  { let normalized = normalize_for_match(line);
+                            { let mut buf = String::with_capacity(((normalized.len() as i64)) as usize);
+                                { let mut last_space = true; { { for __c in normalized.bytes() { ((|c| {  if (((c == b' ') || (c == b'\t')) || (c == b'\r')) { ({ if (!last_space.clone()) { { buf.push(b' ' as char);
+                                }; }; { last_space = true; } }) } else { ({ { buf.push(c as char);
+                                }; { last_space = false; } }) } }))(__c); } }; super::trim((buf.clone())) } } } } };
+                    { let distinct = |line| {  super::codepoints(line).iter().cloned().any((|(cp,
+                                _, _)| {  ((((((cp >= (b'a' as i64)) && (cp <= (b'z' as i64)))) || (((cp >= (b'A' as i64)) && (cp <= (b'Z' as i64))))) || (((cp >= (b'0' as i64)) && (cp <= (b'9' as i64))))) || (cp > 127)) })) };
+                        { let lines = |__x| __x(view.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>());
+                            { let search = |__x| __x(super::replace_all(old_string, /*from=*/"\r\n",
+                                /*to_=*/"\n").split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>());
+                                { let positions = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::with_capacity(64 as usize)));
+                                { { for (__i, __x) in lines.iter().cloned().enumerate() { ((|index: i64,
+                                line| {  { let value = key(line); if distinct(value) { { positions.lock().unwrap().insert(value,
+                                ({ let mut __v = vec![index]; __v.extend((positions.lock().unwrap().get(&value).cloned()).unwrap_or(Vec::new()));
+                                __v })); }; } } }))(__i as i64, __x); } }; { let votes = std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::with_capacity(16 as usize)));
+                                { let mut wanted = 0; { { for (__i, __x) in search.iter().cloned().enumerate() { ((|offset: i64,
+                                line| {  { let value = key(line); if distinct(value) { ({ { wanted += 1;
+                                }; { for __x in ((positions.lock().unwrap().get(&value).cloned()).unwrap_or(Vec::new())).iter().cloned() { ((|index: i64| {  { let start = (index - offset);
+                                { votes.lock().unwrap().insert(start, (((votes.lock().unwrap().get(&start).cloned()).unwrap_or(0) + 1)));
+                                } } }))(__x); } } }); } } }))(__i as i64, __x); } }; { let (best_start,
+                                best_count) = votes.lock().unwrap().iter().fold((0, 0), |__acc, (__k,
+                                __val)| ((|start, count: i64, (best_start, best_count)| {  if (count > best_count) { (start,
+                                count) } else { (best_start, best_count) } }))(__k.clone(), __val.clone(),
+                                __acc)); if ((best_count == 0) || ((best_count * 2) < wanted.clone())) { None } else { { let matched = |__x| __x.clone(search).iter().cloned().enumerate().map(|(__i,
+                                __x)| ((|offset: i64, line| {  (offset, line) }))(__i as i64, __x)).collect::<Vec<_>>().iter().cloned().filter_map((|(offset,
+                                line)| {  { let value = key(line); { let index = (best_start + offset);
+                                if ((((value != "") && (index >= 0)) && (index < (lines.len() as i64))) && (key(lines[index as usize]) == value)) { Some(index) } else { None } } } })).collect::<Vec<_>>();
+                                match matched { [] => { None }, [from, _ @ ..] /*RT-TODO: cons pattern rest is slice*/ => { { let last = matched.iter().cloned().fold(from,
+                                |__acc, __x| (|__a, __b| std::cmp::max(__a, __b))(__acc, __x)); { let upto = std::cmp::min(((last + 1)),
+                                ((from + hint_lines))); { let shown = (0..((upto - from))).map(|__i| ((|i: i64| {  { let index = (from + i);
+                                { let line = lines[index as usize]; { let shown_line = { let cps = super::codepoints(line);
+                                if ((cps.len() as i64) > hint_line_length) { { let cut = match cps.get(hint_line_length as usize).cloned() { Some((_,
+                                start, _)) => { start }, None => { (line.len() as i64) } }; super::str_concat(&line[(0 as usize)..((0 + cut) as usize)].to_string(),
+                                &"…") } } else { line } }; format!("{}: {}", ((index + 1)), shown_line) } } } }))(__i)).collect::<Vec<_>>();
+                                Some((super::str_concat(&"The closest lines in the file:\n", &shown.join(&"\n")))) } } } } } } } } } } } } } } } } } } } }
+}
+
+/* ---------- edit tool ---------- */
+pub mod edit {
+pub const name: &str = "edit";
+pub const id: &str = "opencode.tool.edit";
+pub const permission_action: &str = "edit";
+pub const codemode: bool = false;
+pub const codemode_description: &str = "Edit a file by replacing `oldString` with `newString` (must differ). Preserve exact indentation without line-number prefixes. Use `\\n` for line breaks; existing LF/CRLF endings are preserved unless `oldString` and `newString` differ only in `\\r`. `oldString` must match once unless `replaceAll` is true; add context to disambiguate.";
+    
+pub const description: &str = "Edit the contents of a file by finding and replacing exact text. When editing text from Read output, preserve the exact indentation (tabs or spaces) and omit the line-number prefix, such as `1: `. Never include the prefix in oldString or newString. Write line breaks as \\n; the file's existing CRLF or LF line endings are matched and preserved. To change line endings themselves, make oldString and newString differ only in \\r; that edit applies to the exact bytes. If there is no exact match, the edit retries while ignoring typographic quote, dash, and space variants, then trailing whitespace on each line. The edit fails if oldString is not found. By default, oldString must identify a UNIQUE location. Multiple matches FAIL unless replaceAll is true. Add more surrounding context to disambiguate, or set replaceAll to true to replace every occurrence. Use replaceAll when the change should apply to every occurrence, such as renaming a variable.";
+    
+#[derive(Clone)]
+pub struct Input {
+pub path: String,
+pub old_string: String,
+pub new_string: String,
+pub replace_all: bool,
+}
+#[derive(Clone)]
+pub struct Result {
+pub output: String,
+pub resource: String,
+pub replacements: i64,
+pub diff: super::FileDiff,
+}
+pub fn permission_requests<T0>(cwd: T0, input: Input) {
+
+permission_requests(/*cwd=*/cwd, input.path, None)
+}
+/* [authorize] receives each permission request in order (external
+     directory, then edit with the diff preview) and returns whether it
+     is allowed, mirroring FileWrite.target/authorize. [allows_read]
+     gates the miss hint, which discloses file contents. */
+/*RT-TODO: optional/default args: callers pass Option*/ pub fn execute_locked<T0, T1, T2, T3>(cwd: T0,
+        authorize: T1, allows_read: Option<T2>, format_file: Option<T3>, input: Input) {
+let allows_read = allows_read.unwrap_or(false); let format_file = format_file.unwrap_or(|_| {  false });
+        
+if (input.old_string == input.new_string) { Error("No changes to apply: oldString and newString are identical.") } else { if (input.old_string == "") { Error("oldString must not be empty. Use write to create or overwrite a file.") } else { { let target = super::resolve_target(/*cwd=*/cwd,
+                        input.path); { let external_ok = match super::external_request(target) { None => { Ok() },
+                            Some(request) => { if authorize(request) { Ok() } else { denied(request) } } };
+                        match external_ok { Error(message) => { Error(message) }, Ok(()) => { ({ let read_result = match std::fs::metadata(&target.absolute).expect("Unix.stat") { Err("Unix_error" /*RT-TODO: Unix error/flag as string*/(("ENOENT" /*RT-TODO: Unix error/flag as string*/ | "ENOTDIR" /*RT-TODO: Unix error/flag as string*/,
+                                _, _))) => { Error((super::str_concat(&"File not found: ", &input.path))) },
+                                Err("Unix_error" /*RT-TODO: Unix error/flag as string*/(_)) => { Error((super::str_concat(&"Unable to edit ",
+                                &input.path))) }, Ok(stat) => { (match stat.st_kind { "S_DIR" /*RT-TODO: Unix error/flag as string*/ => { Error((super::str_concat(&"Path is a directory, not a file: ",
+                                &input.path))) }, "S_REG" /*RT-TODO: Unix error/flag as string*/ => { (match match (|| -> Result<_,
+                                String> { Ok(Ok((read_whole(target.absolute)))) })() { Ok(__v) => __v,
+                                Err(__e) => match __e { "Unix_error" /*RT-TODO: Unix error/flag as string*/(("ENOENT" /*RT-TODO: Unix error/flag as string*/ | "ENOTDIR" /*RT-TODO: Unix error/flag as string*/,
+                                _, _)) => { Error((super::str_concat(&"File not found: ", &input.path))) },
+                                "Unix_error" /*RT-TODO: Unix error/flag as string*/(_) | Sys_error(_) => { Error((super::str_concat(&"Unable to edit ",
+                                &input.path))) }, _ => return Err(__e) } } /*RT-TODO: try/exception*/ { Error(message) => { Error(message) },
+                                Ok(bytes) => { if (!(super::is_valid_utf8(bytes))) { Error((format!("Unable to edit {}: file is not valid UTF-8. It was left unchanged because rewriting it as text would replace every byte that is not UTF-8 with U+FFFD; change it with a tool that preserves its bytes, or convert it to UTF-8 first",
+                                input.path))) } else { Ok((super::split_bom(bytes))) } } }) },
+                                _ => { Error((super::str_concat(&"Unable to edit ", &input.path))) } }) } };
+                                match read_result { Error(message) => { Error(message) }, Ok((_bom,
+                                source)) => { ({ let endings_only = (super::replace_all(input.old_string,
+                                /*from=*/"\r", /*to_=*/"") == super::replace_all(input.new_string,
+                                /*from=*/"\r", /*to_=*/"")); { let (matches, replace) = if endings_only { (find_occurrences(source,
+                                input.old_string), |_| {  input.new_string }) } else { match_view(source,
+                                input.old_string, input.new_string) }; { let replacements = (matches.len() as i64);
+                                { let selected = if input.replace_all { matches } else { match matches { [first,
+                                _ @ ..] /*RT-TODO: cons pattern rest is slice*/ => { vec![first] },
+                                [] => { Vec::new() } } }; { let replaced = { let mut buf = String::with_capacity(((source.len() as i64)) as usize);
+                                { let mut cursor = 0; { { for __x in selected.iter().cloned() { ((|m: i64| {  { { buf.push_str(&source[(cursor.clone() as usize)..((cursor.clone() + ((m.start - cursor.clone()))) as usize)]);
+                                }; { buf.push_str(&(replace(m))); }; { cursor = m.end_; } } }))(__x);
+                                } }; { buf.push_str(&source[(cursor.clone() as usize)..((cursor.clone() + (((source.len() as i64) - cursor.clone()))) as usize)]);
+                                }; buf.clone() } } }; { let preview = if ((replacements > 0) && (((replacements == 1) || input.replace_all))) { Some((super::file_diff(target.resource,
+                                source, replaced))) } else { None }; { let request = edit_request(target,
+                                preview); if (!(authorize(request))) { denied(request) } else { if (replacements == 0) { { let hint = if allows_read { miss_hint(source,
+                                input.old_string, input.new_string) } else { None }; Error((format!("Could not find oldString in {}. It must match exactly, including whitespace and indentation.{}",
+                                input.path, (match hint { Some(hint) => { super::str_concat(&"\n\n",
+                                &hint) }, None => { "" } })))) } } else { if ((replacements > 1) && (!input.replace_all)) { Error((format!("Found {} matches for oldString, but expected exactly one. Add more surrounding context to make oldString unique, or set replaceAll to true to replace every occurrence.",
+                                replacements))) } else { if (replaced == source) { Error((if endings_only { format!("No changes to apply: {} already has those line endings.",
+                                input.path) } else { format!("No changes to apply: the edit leaves {} unchanged. Line endings follow the file; to change them, write \\r explicitly in oldString or newString.",
+                                input.path) })) } else { match (match (|| -> Result<_, String> { Ok({ let (_existed,
+                                formatted) = commit_formatted(target, replaced, format_file);
+                                { let final_ = /* edit.ts rereads disk bytes when no formatter
+                        succeeded: a formatter may have modified the
+                        file and still returned false. */ match formatted { Some(text) => { text },
+                                None => { ((super::split_bom((read_whole(target.absolute))))).1 } };
+                                Ok(final_) } }) })() { Ok(__v) => __v, Err(__e) => match __e { "Unix_error" /*RT-TODO: Unix error/flag as string*/(_) | Sys_error(_) => { Error((super::str_concat(&"Unable to edit ",
+                                &input.path))) }, _ => return Err(__e) } } /*RT-TODO: try/exception*/) { Error(message) => { Error(message) },
+                                Ok(final_) => { { let diff = match preview { Some(diff) if (final_ == replaced) => { diff },
+                                _ => { super::file_diff(target.resource, source, final_) } }; Ok(/*RT-TODO: record type*/ Record { output: format!("Edited {} ({} replacement{})",
+                                target.resource, replacements, (if (replacements == 1) { "" } else { "s" })),
+                                resource: target.resource, replacements, diff }) } } } } } } } } } } } } } }) } } }) } } } } } }
+}
+/* file-mutation.ts: the whole read-modify-write holds the
+     process-global per-file lock. */
+/*RT-TODO: optional/default args: callers pass Option*/ pub fn execute<T0, T1, T2, T3>(cwd: T0, authorize: T1,
+        allows_read: Option<T2>, format_file: Option<T3>, input: Input) {
+
+{ let target = super::resolve_target(/*cwd=*/cwd, input.path); crate::file_mutation::with_path(target.absolute,
+                (|| {  execute_locked(/*cwd=*/cwd, /*authorize=*/authorize, /*allows_read=*/allows_read,
+                            /*format_file=*/format_file, input) })) }
+}
+}
+
+/* ---------- write tool ---------- */
+pub mod write {
+pub const name: &str = "write";
+pub const id: &str = "opencode.tool.write";
+pub const permission_action: &str = "edit";
+pub const codemode: bool = false;
+pub const codemode_description: &str = "Create a new file or overwrite an existing file on the local filesystem, creating missing parent directories automatically. Prefer `edit` for partial changes to existing files.";
+    
+pub const description: &str = "Writes a file to the local filesystem, overwriting if one exists.\n\nMissing parent directories are created automatically.\n\nUse this tool to create new files or overwrite existing files. For partial changes, use the edit tool instead.";
+    
+#[derive(Clone)]
+pub struct Input {
+pub path: String,
+pub content: String,
+}
+#[derive(Clone)]
+pub struct Result {
+pub output: String,
+pub resource: String,
+pub existed: bool,
+pub diff: super::FileDiff,
+}
+pub fn permission_requests<T0>(cwd: T0, input: Input) {
+
+permission_requests(/*cwd=*/cwd, input.path, None)
+}
+/*RT-TODO: optional/default args: callers pass Option*/ pub fn execute_locked<T0, T1, T2>(cwd: T0,
+        authorize: T1, format_file: Option<T2>, input: Input) {
+let format_file = format_file.unwrap_or(|_| {  false });
+{ let target = super::resolve_target(/*cwd=*/cwd, input.path); { let external_ok = match super::external_request(target) { None => { Ok() },
+                    Some(request) => { if authorize(request) { Ok() } else { denied(request) } } };
+                match external_ok { Error(message) => { Error(message) }, Ok(()) => { ({ let current = match std::fs::metadata(&target.absolute).expect("Unix.stat") { Err("Unix_error" /*RT-TODO: Unix error/flag as string*/(("ENOENT" /*RT-TODO: Unix error/flag as string*/ | "ENOTDIR" /*RT-TODO: Unix error/flag as string*/,
+                                _, _))) => { Ok(/* readOptionalText: NotFound is no current file; the
+                 commit then fails on the missing parent. */ None) },
+                                Err("Unix_error" /*RT-TODO: Unix error/flag as string*/(_)) => { Error((super::str_concat(&"Unable to write ",
+                                &input.path))) }, Ok(stat) => { (match stat.st_kind { "S_REG" /*RT-TODO: Unix error/flag as string*/ => { (match match (|| -> Result<_,
+                                String> { Ok(Ok((Some((read_whole(target.absolute)))))) })() { Ok(__v) => __v,
+                                Err(__e) => match __e { "Unix_error" /*RT-TODO: Unix error/flag as string*/(("ENOENT" /*RT-TODO: Unix error/flag as string*/ | "ENOTDIR" /*RT-TODO: Unix error/flag as string*/,
+                                _, _)) => { Ok(None) }, "Unix_error" /*RT-TODO: Unix error/flag as string*/(_) | Sys_error(_) => { Error((super::str_concat(&"Unable to write ",
+                                &input.path))) }, _ => return Err(__e) } } /*RT-TODO: try/exception*/ { Error(message) => { Error(message) },
+                                Ok(None) => { Ok(None) }, Ok(Some(bytes)) => { { let (_, text) = /* Bom.decodeBytes: lossy UTF-8 for the diff
+                         preview, BOM split off. */ super::split_bom((crate::tool_read::utf8_lossy(bytes)));
+                                Ok((Some(text))) } } }) }, _ => { Error((super::str_concat(&"Unable to write ",
+                                &input.path))) } }) } }; match current { Error(message) => { Error(message) },
+                                Ok(current) => { ({ let (_, next_text) = super::split_bom(input.content);
+                                { let diff = super::file_diff(/*status=*/(match current { Some(_) => { super::Status::Modified },
+                                None => { super::Status::Added } }), target.resource, (current.unwrap_or("")),
+                                next_text); { let request = edit_request(target, (Some(diff)));
+                                if (!(authorize(request))) { denied(request) } else { match (match (|| -> Result<_,
+                                String> { Ok(Ok((commit_formatted(target, input.content,
+                                format_file)))) })() { Ok(__v) => __v, Err(__e) => match __e { "Unix_error" /*RT-TODO: Unix error/flag as string*/(_) | Sys_error(_) => { Error((super::str_concat(&"Unable to write ",
+                                &input.path))) }, _ => return Err(__e) } } /*RT-TODO: try/exception*/) { Error(message) => { Error(message) },
+                                Ok((existed, formatted)) => { { let diff = match formatted { Some(text) if (text != next_text) => { super::file_diff(/*status=*/(match current { Some(_) => { super::Status::Modified },
+                                None => { super::Status::Added } }), target.resource, (current.unwrap_or("")),
+                                text) }, _ => { diff } }; Ok(/*RT-TODO: record type*/ Record { output: format!("{} file successfully: {}",
+                                (if existed { "Wrote" } else { "Created" }), target.resource), resource: target.resource,
+                                existed, diff }) } } } } } } }) } } }) } } } }
+}
+/*RT-TODO: optional/default args: callers pass Option*/ pub fn execute<T0, T1, T2>(cwd: T0, authorize: T1,
+        format_file: Option<T2>, input: Input) {
+
+{ let target = super::resolve_target(/*cwd=*/cwd, input.path); crate::file_mutation::with_path(target.absolute,
+                (|| {  execute_locked(/*cwd=*/cwd, /*authorize=*/authorize, /*format_file=*/format_file,
+                            input) })) }
+}
+}
+
+/* ---------- patch tool identity ---------- */
+pub mod patch {
+pub const name: &str = "patch";
+pub const id: &str = "opencode.tool.patch";
+pub const permission_action: &str = "edit";
+pub const codemode: bool = false;
+pub const codemode_description: &str = "Apply multi-file edits inside `*** Begin Patch` ... `*** End Patch`. Start each operation with `*** Add File: <path>` (every content line prefixed with `+`), `*** Delete File: <path>`, or `*** Update File: <path>` (optional `*** Move to: <path>`, then `@@ [context]` hunks with space/`-`/`+` line prefixes).";
+    
+#[derive(Clone)]
+pub struct Input {
+pub patch_text: String,
+}
+/* Structured output is intentionally empty in the original; model
+     content lists A/D/M per file; application lives in
+     tool_patch.ml. */
+pub type Output = ();
+}

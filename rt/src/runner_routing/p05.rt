@@ -1,0 +1,335 @@
+// Ported from lib/runner_routing.ml (ococ 0.1.249)
+// datetime_now, prepare_extended, prepare_inner, continued from
+// p04 at a declaration boundary. body_of failwith (Err) is
+// re-raised as Err(String) here; prepare() in p06 maps it to
+// provider.invalid-request, matching the OCaml Failure catch.
+
+use super::p01::*;
+use super::p04::body_of;
+use crate::provider_transport as transport;
+use crate::runner_provider as rp;
+use crate::session_runner::ProviderError;
+
+pub fn datetime_now() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    let days = secs.div_euclid(86400);
+    let tod = secs.rem_euclid(86400);
+    // Civil-from-days (Howard Hinnant's algorithm), UTC.
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { y + 1 } else { y };
+    format!(
+        "{:04}{:02}{:02}T{:02}{:02}{:02}Z",
+        year,
+        month,
+        day,
+        tod / 3600,
+        (tod % 3600) / 60,
+        tod % 60
+    )
+}
+
+pub fn prepare_extended(
+    config: &Config,
+    request: &Request,
+    resolved: Resolved,
+) -> Result<(Resolved, transport::Request), String> {
+    let request = rp::optimize_system(config, request, &resolved.model);
+    // model-request.ts prepare: unsupportedParts, then boundMedia
+    // with learned caps.
+    let history = crate::media_lowering::unsupported_history(
+        &resolved.model.capabilities.input,
+        Some(&resolved.model.provider_id),
+        Some(match resolved.route {
+            Route::OpenaiResponses
+            | Route::VertexResponses
+            | Route::BedrockMantleResponses
+            | Route::AlibabaResponses
+            | Route::MetaResponses
+            | Route::VeniceResponses
+            | Route::CloudflareGatewayResponses => "responses",
+            Route::Gemini | Route::VertexGemini => "generate-content",
+            Route::GoogleInteractions | Route::VertexInteractions => {
+                "interactions"
+            }
+            Route::BedrockConverse => "converse",
+            Route::BedrockMantleChat
+            | Route::VertexMistral
+            | Route::VeniceChat
+            | Route::CloudflareWorkersChat
+            | Route::CloudflareGatewayChat => "chat-completions",
+            Route::VertexMessages
+            | Route::BedrockMantleMessages
+            | Route::MetaMessages
+            | Route::CloudflareGatewayMessages => "messages",
+        }),
+        &request.history,
+    );
+    let (history, _sent) = crate::media_limit_wire::bound_history(
+        &request.session_id,
+        &crate::media_limit_wire::route(
+            &resolved.model.provider_id,
+            &resolved.model.model_id,
+            &resolved.base_url,
+        ),
+        history,
+    );
+    let mut request = request;
+    request.history = history;
+    let body = crate::provider_openai::json_to_string(&body_of(
+        config,
+        &request,
+        &resolved,
+    )?);
+    let user_headers =
+        // Native Cloudflare passthrough auth replaces caller auth
+        // headers; keyless caller headers stay untouched.
+        match &resolved.auth {
+            transport::Auth::ApiKey { header, .. }
+                if header.to_ascii_lowercase() == "cf-aig-authorization" =>
+            {
+                resolved
+                    .headers
+                    .iter()
+                    .filter(|(name, _)| {
+                        !["authorization", "x-api-key", "cf-aig-authorization"]
+                            .contains(&name.to_ascii_lowercase().as_str())
+                    })
+                    .cloned()
+                    .collect()
+            }
+            _ => resolved.headers.clone(),
+        };
+    let headers = rp::merge_header_options(vec![
+        match resolved.route {
+            Route::VertexMessages
+            | Route::BedrockMantleMessages
+            | Route::CloudflareGatewayMessages => {
+                Some(crate::provider_anthropic::headers())
+            }
+            _ => None,
+        },
+        Some(resolved.route_headers.clone()),
+        Some(user_headers),
+        Some(rp::session_headers(config, &request)),
+    ]);
+    // Explicit http.encoding on a SigV4 route: compress first and
+    // sign the compressed bytes with content-encoding in the signed
+    // headers, so the payload hash matches what is sent.
+    let bedrock_route = matches!(
+        resolved.route,
+        Route::BedrockConverse
+            | Route::BedrockMantleResponses
+            | Route::BedrockMantleChat
+            | Route::BedrockMantleMessages
+    );
+    let sigv4 = bedrock_route
+        && matches!(
+            resolved.bedrock_auth,
+            Some(crate::provider_bedrock::AuthPlan::Sigv4Auth(_))
+        );
+    let requested_encoding = rp::encoding_of(
+        config,
+        &resolved.settings,
+        &resolved.model.provider_id,
+        &resolved.base_url,
+    );
+    let (body, headers, precompressed) = if sigv4 {
+        match crate::ai_core::request_encoding::compress(
+            &body,
+            requested_encoding.clone(),
+        ) {
+            Some((encoding, compressed)) => {
+                // (content-encoding, ...) :: headers in OCaml.
+                let mut all = vec![(
+                    "content-encoding".to_string(),
+                    crate::ai_core::request_encoding::to_string(&encoding),
+                )];
+                all.extend(headers.iter().cloned());
+                (compressed, all, true)
+            }
+            None => (body, headers, false),
+        }
+    } else {
+        (body, headers, false)
+    };
+    let (headers, auth) = if bedrock_route {
+        match &resolved.bedrock_auth {
+            Some(crate::provider_bedrock::AuthPlan::BearerAuth(token)) => {
+                (headers, transport::openai_auth(token))
+            }
+            Some(crate::provider_bedrock::AuthPlan::Sigv4Auth(
+                credentials,
+            )) => {
+                let mut sign_headers = vec![(
+                    "content-type".to_string(),
+                    "application/json".to_string(),
+                )];
+                sign_headers.extend(headers.iter().cloned());
+                (
+                    crate::provider_bedrock::sign_request(
+                        if resolved.route == Route::BedrockConverse {
+                            "bedrock"
+                        } else {
+                            "bedrock-mantle"
+                        },
+                        &resolved.url,
+                        sign_headers,
+                        &body,
+                        credentials,
+                        &datetime_now(),
+                    ),
+                    transport::Auth::NoAuth,
+                )
+            }
+            Some(crate::provider_bedrock::AuthPlan::DefaultChain { .. }) => {
+                (headers, transport::Auth::NoAuth)
+            }
+            None => (headers, resolved.auth.clone()),
+        }
+    } else if matches!(
+        resolved.route,
+        Route::VertexGemini
+            | Route::VertexMessages
+            | Route::VertexMistral
+            | Route::VertexResponses
+            | Route::VertexInteractions
+    ) {
+        match &resolved.vertex_auth {
+            Some(plan) => (
+                rp::merge_header_options(vec![
+                    Some(headers),
+                    Some(crate::provider_bedrock::vertex::auth_headers(plan)),
+                ]),
+                transport::Auth::NoAuth,
+            ),
+            None => (headers, resolved.auth.clone()),
+        }
+    } else {
+        (headers, resolved.auth.clone())
+    };
+    let encoding = if precompressed {
+        None
+    } else {
+        requested_encoding
+    };
+    let (headers, auth) = rp::gateway_header_move(
+        config,
+        &resolved.snapshot,
+        &resolved.package,
+        &resolved.settings,
+        headers,
+        auth,
+    );
+    let transport_request = transport::make_request(
+        &resolved.url,
+        &body,
+        headers,
+        auth,
+        resolved.timeouts.clone(),
+        &config.curl_path,
+        "POST",
+        "application/json",
+        encoding,
+        true,
+    );
+    Ok((resolved, transport_request))
+}
+
+pub fn prepare_inner(
+    config: &Config,
+    request: &Request,
+) -> Result<Prepared, ProviderError> {
+    let extended = match select_model(config, request) {
+        Ok((snapshot, model, _)) => match rp::package_of(&snapshot, &model) {
+            Some(package) => {
+                route_of_package_model(&package, &model.model_id).is_some()
+            }
+            None => false,
+        },
+        Err(_) => false,
+    };
+    if !extended {
+        return match rp::prepare(config, request) {
+            Ok((resolved, transport_request)) => {
+                Ok(Prepared::Legacy(resolved, transport_request))
+            }
+            Err(error) => Err(error),
+        };
+    }
+    let mut resolved = super::p02::resolve(config, request)?;
+    // Credential-chain plans that cannot produce auth fail here
+    // instead of sending an unauthenticated request.
+    if let Some(crate::provider_bedrock::AuthPlan::DefaultChain {
+        region,
+        profile,
+    }) = &resolved.bedrock_auth
+    {
+        match crate::credential_chain::aws_default_chain(
+            &config.getenv,
+            region,
+            profile.as_deref(),
+        ) {
+            Some(credentials) => {
+                resolved.bedrock_auth =
+                    Some(crate::provider_bedrock::AuthPlan::Sigv4Auth(
+                        credentials,
+                    ));
+            }
+            None => {
+                return Err(auth_error(
+                    "AWS default credential chain failed: could not load credentials from any providers",
+                ));
+            }
+        }
+    }
+    if matches!(
+        resolved.vertex_auth,
+        Some(
+            crate::provider_bedrock::vertex::AuthPlan::ApplicationDefaultCredentials
+        )
+    ) {
+        match crate::credential_chain::google_adc_token(&config.getenv) {
+            Some(token) => {
+                resolved.vertex_auth = Some(
+                    crate::provider_bedrock::vertex::AuthPlan::OAuthBearer(
+                        token,
+                    ),
+                );
+            }
+            None => {
+                return Err(auth_error(
+                    "Google Vertex application default credentials are not available; configure accessToken or apiKey",
+                ));
+            }
+        }
+    }
+    // body_of failwith surfaces as Err(String); prepare() maps it.
+    match prepare_extended(config, request, resolved) {
+        Ok((resolved, transport_request)) => {
+            Ok(Prepared::Extended(resolved, transport_request))
+        }
+        Err(message) => Err(rp::make_provider_error(
+            None,
+            None,
+            false,
+            "provider.invalid-request",
+            &message,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )),
+    }
+}

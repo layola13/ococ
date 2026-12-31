@@ -1,0 +1,369 @@
+// Ported from lib/tui_find.ml (ococ 0.1.249)
+// routes/session/find.ts (2.6.6): plain case-insensitive text
+// over the loaded prompts, assistant text parts and compaction
+// summaries -- not reasoning or tool output. Counts are what
+// markdown shows (find-view.tsx useFindHighlight reports the
+// shown count back): a query that only matches concealed
+// markup (fence info strings, markers) does not count, text
+// the source splits but the render joins does, and rendering
+// decorations the reader sees -- list bullets, the visible
+// link target in "label (url)" -- are shown text and count.
+// The app layer supplies the shown count per markdown part;
+// a part with no shown count (user prompt, source mode) counts
+// its source. Matching is the original's giu regex: Unicode
+// simple case folding per code point (Unicode_norm.case_fold),
+// so ß matches ẞ but not "ss" and İ matches only itself.
+
+// RT-TODO: Message variant/field shapes assumed from lib/message.ml
+// (CompactionStatus, AssistantContent names follow contract PascalCase);
+// shown callback is &dyn Fn(&Part) -> Option<i64> for OCaml ?shown.
+use crate::message::Message;
+
+#[derive(Clone, Debug)]
+pub struct Part {
+    pub message_id: String,
+    pub part_id: String,
+    pub text: String,
+    pub markdown: bool, // rendered through markdown (assistant/compaction)
+}
+
+#[derive(Clone, Debug)]
+pub struct Match {
+    pub message_id: String,
+    pub part_id: String,
+    pub occurrence: i64,
+}
+
+// JS String.prototype.trim: Unicode white space, not just
+// ASCII (findParts/findPattern trim with it). Byte offsets of
+// the kept span are preserved; invalid bytes decode as U+FFFD
+// and are kept.
+pub fn trim(text: &str) -> String {
+    let n = text.len() as i64;
+    fn first(text: &str, n: i64, i: i64) -> i64 {
+        if i >= n {
+            n
+        } else {
+            let (cp, step) = crate::tui_util::decode(text, i);
+            if crate::fuzzy::is_js_whitespace(cp) {
+                first(text, n, i + step)
+            } else {
+                i
+            }
+        }
+    }
+    let start = first(text, n, 0);
+    fn last(text: &str, n: i64, i: i64, stop: i64) -> i64 {
+        if i >= n {
+            stop
+        } else {
+            let (cp, step) = crate::tui_util::decode(text, i);
+            last(
+                text,
+                n,
+                i + step,
+                if crate::fuzzy::is_js_whitespace(cp) {
+                    stop
+                } else {
+                    i + step
+                },
+            )
+        }
+    }
+    let stop = last(text, n, start, start);
+    if start == 0 && stop == n {
+        text.to_string()
+    } else {
+        text[start as usize..stop as usize].to_string()
+    }
+}
+
+// findParts: user prompt and compaction summary are the
+// "message" part; assistant text parts are "text:<ordinal>"
+// (rows.ts partID scheme). Compaction text is the trimmed
+// summary, or the error of a failed compaction that was not
+// cancelled (CompactionMessage renders exactly that).
+pub fn parts_of_messages(messages: Vec<Message>) -> Vec<Part> {
+    // findParts walks the session rows, and rows.ts
+    // reduceSessionRows moves a running compaction after every
+    // non-pending message, so its summary is searched in that
+    // position, not where it was admitted.
+    let messages = {
+        let running = |message: &Message| match message {
+            Message::Compaction { status, .. } => matches!(
+                status,
+                crate::message::CompactionStatus::Compaction_running { .. }
+            ),
+            _ => false,
+        };
+        fn ordered(
+            running: &dyn Fn(&Message) -> bool,
+            seen: bool,
+            messages: &[Message],
+        ) -> bool {
+            match messages.split_first() {
+                None => true,
+                Some((message, rest)) => {
+                    if running(message) {
+                        ordered(running, true, rest)
+                    } else {
+                        !seen && ordered(running, seen, rest)
+                    }
+                }
+            }
+        }
+        if ordered(&running, false, &messages) {
+            messages
+        } else {
+            let mut rest: Vec<Message> = Vec::new();
+            let mut pending: Vec<Message> = Vec::new();
+            for message in messages {
+                if running(&message) {
+                    pending.push(message);
+                } else {
+                    rest.push(message);
+                }
+            }
+            // List.rev_append rest (List.rev pending): both were
+            // cons-built then reversed, i.e. original order kept.
+            rest.extend(pending);
+            rest
+        }
+    };
+    let mut out: Vec<Part> = Vec::new();
+    for message in &messages {
+        match message {
+            Message::User { base, text, .. } => {
+                if !text.is_empty() {
+                    out.push(Part {
+                        message_id: base.id.clone(),
+                        part_id: "message".to_string(),
+                        text: text.clone(),
+                        markdown: false,
+                    });
+                }
+            }
+            Message::Compaction { base, status, .. } => {
+                // find.ts findParts: status !== "failed" searches the
+                // summary, so a running compaction's partial summary
+                // (which CompactionMessage streams on screen) is
+                // searchable too; cli-rs find.rs excludes it, but the
+                // TS TUI is the shipped surface (par444).  A failure
+                // searches its error unless it was cancelled.
+                let text = trim(&match status {
+                    crate::message::CompactionStatus::Compaction_running {
+                        summary,
+                    } => summary.clone(),
+                    crate::message::CompactionStatus::Compaction_completed {
+                        summary,
+                        ..
+                    } => summary.clone(),
+                    crate::message::CompactionStatus::Compaction_failed {
+                        error,
+                        ..
+                    } => {
+                        if error.type_ == "aborted" {
+                            String::new()
+                        } else {
+                            error.message.clone()
+                        }
+                    }
+                });
+                if !text.is_empty() {
+                    out.push(Part {
+                        message_id: base.id.clone(),
+                        part_id: "message".to_string(),
+                        text,
+                        markdown: true,
+                    });
+                }
+            }
+            Message::Assistant { base, content, .. } => {
+                let mut ordinal: i64 = 0;
+                let mut parts: Vec<Part> = Vec::new();
+                for part in content {
+                    if let crate::message::AssistantContent::Text { text, .. } = part {
+                        // find.rs: a text part that trims to nothing
+                        // is not a searchable part (its ordinal still
+                        // counts for the parts after it)
+                        let text = trim(text);
+                        if !text.is_empty() {
+                            parts.push(Part {
+                                message_id: base.id.clone(),
+                                part_id: format!("text:{}", ordinal),
+                                text,
+                                markdown: true,
+                            });
+                        }
+                        ordinal += 1;
+                    }
+                }
+                out.extend(parts);
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+// findPattern: surrounding whitespace ignored, empty query is no
+// pattern. Returns the normalized needle so queries differing
+// only in case/whitespace compare equal and keep the current
+// match (searchFind): each code point is lowercased
+// (Unicode_norm.lowercase_simple), except a character whose
+// lowercase form is longer stays as typed -- İ stays İ and
+// the i flag folds case. This is
+// pattern identity, not folding: Σ and ς normalize differently
+// (σ vs ς) even though they match the same text.
+pub fn pattern(query: &str) -> Option<String> {
+    let text = trim(query);
+    if text.is_empty() {
+        None
+    } else {
+        let mut buf = String::with_capacity(text.len());
+        for cp in crate::fuzzy::codepoints(&text) {
+            crate::fuzzy::encode_cp(
+                &mut buf,
+                crate::unicode_norm::lowercase_simple(cp),
+            );
+        }
+        Some(buf)
+    }
+}
+
+// findRanges: non-overlapping occurrences, byte offsets.
+// Code points compare by Unicode simple case folding, the
+// giu regex semantics: the needle is already lowercased by
+// [pattern], the text is not, and both sides fold.
+pub fn ranges(text: &str, needle: &Option<String>) -> Vec<(i64, i64)> {
+    match needle {
+        None => Vec::new(),
+        Some(needle) => {
+            let needle: Vec<i64> = crate::fuzzy::codepoints(needle)
+                .into_iter()
+                .map(crate::unicode_norm::case_fold)
+                .collect();
+            let m = needle.len() as i64;
+            if m == 0 {
+                return Vec::new();
+            }
+            // decoded text: folded code point + byte span
+            let mut cells: Vec<(i64, i64, i64)> = Vec::new();
+            let mut i: i64 = 0;
+            while i < text.len() as i64 {
+                let (cp, step) = crate::tui_util::decode(text, i);
+                cells.push((crate::unicode_norm::case_fold(cp), i, i + step));
+                i += step;
+            }
+            let n = cells.len() as i64;
+            if m > n {
+                return Vec::new();
+            }
+            let matches_at = |i: i64| -> bool {
+                let mut j: i64 = 0;
+                loop {
+                    if j == m {
+                        return true;
+                    }
+                    let (cp, _, _) = cells[(i + j) as usize];
+                    if cp != needle[j as usize] {
+                        return false;
+                    }
+                    j += 1;
+                }
+            };
+            let mut acc: Vec<(i64, i64)> = Vec::new();
+            let mut i: i64 = 0;
+            loop {
+                if i + m > n {
+                    return acc;
+                } else if matches_at(i) {
+                    let (_, start, _) = cells[i as usize];
+                    let (_, _, stop) = cells[(i + m - 1) as usize];
+                    acc.push((start, stop));
+                    i += m;
+                } else {
+                    i += 1;
+                }
+            }
+        }
+    }
+}
+
+pub fn count_in(text: &str, needle: &Option<String>) -> i64 {
+    ranges(text, needle).len() as i64
+}
+
+// findMatches: every part's occurrences in transcript order, as
+// many as [shown] says it displays; a part that has not
+// reported a shown count counts its source.
+pub fn matches_of_parts(
+    shown: &dyn Fn(&Part) -> Option<i64>,
+    parts: &[Part],
+    needle: &Option<String>,
+) -> Vec<Match> {
+    match needle {
+        None => Vec::new(),
+        Some(_) => {
+            let mut out: Vec<Match> = Vec::new();
+            for part in parts {
+                let count = match shown(part) {
+                    Some(count) => count.max(0),
+                    None => ranges(&part.text, needle).len() as i64,
+                };
+                for occurrence in 0..count {
+                    out.push(Match {
+                        message_id: part.message_id.clone(),
+                        part_id: part.part_id.clone(),
+                        occurrence,
+                    });
+                }
+            }
+            out
+        }
+    }
+}
+
+pub fn matches(
+    shown: Option<&dyn Fn(&Part) -> Option<i64>>,
+    messages: Vec<Message>,
+    query: &str,
+) -> Vec<Match> {
+    let default_shown = |_: &Part| None;
+    let shown: &dyn Fn(&Part) -> Option<i64> = match shown {
+        Some(f) => f,
+        None => &default_shown,
+    };
+    matches_of_parts(shown, &parts_of_messages(messages), &pattern(query))
+}
+
+pub fn same_match(a: &Option<Match>, b: &Option<Match>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            a.message_id == b.message_id
+                && a.part_id == b.part_id
+                && a.occurrence == b.occurrence
+        }
+        _ => false,
+    }
+}
+
+// Per-message match totals (CompactionMessage's "N matches"
+// badge reads ctx.find.matches(messageID)).
+pub fn counts(matches: &[Match]) -> Vec<(String, i64)> {
+    let mut acc: Vec<(String, i64)> = Vec::new();
+    for m in matches {
+        match acc.iter().find(|(id, _)| *id == m.message_id) {
+            Some((_, n)) => {
+                let n = *n;
+                for entry in acc.iter_mut() {
+                    if entry.0 == m.message_id {
+                        entry.1 = n + 1;
+                    }
+                }
+            }
+            None => acc.push((m.message_id.clone(), 1)),
+        }
+    }
+    acc
+}

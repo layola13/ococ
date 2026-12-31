@@ -1,0 +1,654 @@
+// Ported from lib/turn.ml (ococ 0.1.249).
+// Part p01 of crate::turn; split at declaration boundaries.
+// RT-TODO: unannotated OCaml parameter/return types are generics or omitted for the compile phase.
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+// Shared translation helpers (OCaml stdlib semantics used by this module).
+pub fn str_concat(a: &str, b: &str) -> String { format!("{}{}", a, b) }
+pub fn vec_concat<T: Clone>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
+pub fn cmp_i64<T: Ord>(a: &T, b: &T) -> i64 { if a < b { -1 } else if a > b { 1 } else { 0 } }
+pub fn list_assoc_opt<K: PartialEq + Clone, V: Clone>(key: &K, list: &Vec<(K, V)>) -> Option<V> {
+    list.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+}
+pub fn list_remove_assoc<K: PartialEq + Clone, V: Clone>(key: &K, list: &Vec<(K, V)>) -> Vec<(K,
+    V)> {
+    list.iter().filter(|(k, _)| k != key).cloned().collect()
+}
+pub fn list_fold_left2<A: Clone, B: Clone, C, F: Fn(C, A, B) -> C>(f: F, init: C, xs: &Vec<A>, ys: &Vec<B>) -> C {
+    xs.iter().cloned().zip(ys.iter().cloned()).fold(init, |acc, (a, b)| f(acc, a, b))
+}
+pub fn sys_readdir(path: &str) -> Result<Vec<String>, String> {
+    let entries = std::fs::read_dir(path).map_err(|e| e.to_string())?;
+    let mut names = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|e| e.to_string())?;
+        names.push(entry.file_name().to_string_lossy().into_owned());
+    }
+    Ok(names)
+}
+pub fn unix_mkdir(path: &str, perm: i64) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::create_dir(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists { "EEXIST".to_string() } else { e.to_string() }
+    })?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(perm as u32)).map_err(|e| e.to_string())
+}
+pub fn unix_openfile(path: &str, flags: &Vec<String>, perm: i64) -> Result<std::fs::File, String> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let mut opts = std::fs::OpenOptions::new();
+    let has = |f: &str| flags.iter().any(|x| x == f);
+    if has("O_WRONLY") { opts.write(true); }
+    if has("O_RDWR") { opts.read(true).write(true); }
+    if !has("O_WRONLY") && !has("O_RDWR") { opts.read(true); }
+    if has("O_CREAT") { opts.create(true); }
+    if has("O_EXCL") { opts.create_new(true); }
+    if has("O_TRUNC") { opts.truncate(true); }
+    if has("O_APPEND") { opts.append(true); }
+    opts.mode(perm as u32);
+    opts.open(path).map_err(|e| e.to_string())
+}
+pub fn really_input_string(ic: &mut std::io::BufReader<std::fs::File>, n: i64) -> String {
+    use std::io::Read as _;
+    let mut buf = vec![0u8; n as usize];
+    ic.read_exact(&mut buf).expect("really_input_string");
+    String::from_utf8_lossy(&buf).into_owned()
+}
+pub fn string_escaped(s: &str) -> String {
+    // OCaml String.escaped: quote, backslash, \n \r \t, other
+    // non-printable bytes as \ddd.
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'"' => out.push_str("\\\""),
+            b'\\' => out.push_str("\\\\"),
+            b'\n' => out.push_str("\\n"),
+            b'\r' => out.push_str("\\r"),
+            b'\t' => out.push_str("\\t"),
+            0x20..=0x7e => out.push(b as char),
+            _ => out.push_str(&format!("\\{:03}", b)),
+        }
+    }
+    out
+}
+pub fn hashtbl_hash<T: std::hash::Hash>(x: &T) -> i64 {
+    // RT-TODO: OCaml Hashtbl.hash values differ; only equality grouping
+    // is observable at the call sites in this module.
+    use std::hash::Hasher as _;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    x.hash(&mut h);
+    (h.finish() & 0x3fff_ffff) as i64
+}
+pub fn unix_isatty(fd: i64) -> bool {
+    use std::io::IsTerminal as _;
+    match fd {
+        0 => std::io::stdin().is_terminal(),
+        1 => std::io::stdout().is_terminal(),
+        2 => std::io::stderr().is_terminal(),
+        // RT-TODO: Unix.isatty on a non-standard fd has no std equivalent.
+        _ => false,
+    }
+}
+pub fn unix_read(fd: i64, buf: &mut Vec<u8>, off: i64, len: i64) -> i64 {
+    use std::io::Read as _;
+    use std::os::unix::io::FromRawFd as _;
+    // Borrow the fd without taking ownership (ManuallyDrop).
+    let mut file = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(fd as i32) });
+    
+    let start = off as usize;
+    let end = start + len as usize;
+    match file.read(&mut buf[start..end]) {
+        Ok(n) => n as i64,
+        Err(e) => panic!("Unix.read: {}", e),
+    }
+}
+pub fn random_self_init() {
+    // RT-TODO: seed quality; OCaml Random.self_init seeds from entropy.
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0x9e3779b97f4a7c15);
+    RANDOM_STATE.store(seed | 1, std::sync::atomic::Ordering::Relaxed);
+}
+pub static RANDOM_STATE: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0x2545f4914f6cdd1d);
+pub fn random_int(bound: i64) -> i64 {
+    // xorshift64*; RT-TODO: not OCaml Random's algorithm or distribution
+    // quality, only the [0, bound) range is preserved.
+    let mut x = RANDOM_STATE.load(std::sync::atomic::Ordering::Relaxed);
+    if x == 0 { x = 0x2545f4914f6cdd1d; }
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    RANDOM_STATE.store(x, std::sync::atomic::Ordering::Relaxed);
+    let r = x.wrapping_mul(0x2545f4914f6cdd1d);
+    (r % (bound as u64)) as i64
+}
+pub fn input_line(ic: &mut std::io::BufReader<std::fs::File>) -> Result<String, String> {
+    use std::io::BufRead as _;
+    let mut line = String::new();
+    match ic.read_line(&mut line) {
+        Ok(0) => Err("End_of_file".to_string()),
+        Ok(_) => Ok(line.trim_end_matches(['\n', '\r']).to_string()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/* One streaming turn: provider-neutral stream events folded into
+   assistant content. Event names and fields align with opencode
+   packages/ai/src/schema/events.ts (StreamEvent), finish reasons with
+   packages/schema/src/llm.ts, usage with AI.Usage, and the fold with
+   ResponseFold in events.ts plus core session runner semantics
+   (publish-stream-event.ts) and SessionUsage.tokens. */
+#[derive(Clone)]
+pub enum FinishReason {
+Stop,
+Length,
+Tool_calls,
+Content_filter,
+Error,
+Unknown,
+}
+
+pub fn finish_reason_to_string<T0>(__arg: T0) {
+match __arg { FinishReason::Stop => { "stop" }, FinishReason::Length => { "length" },
+        FinishReason::Tool_calls => { "tool-calls" }, FinishReason::Content_filter => { "content-filter" },
+        Error => { "error" }, FinishReason::Unknown => { "unknown" } }
+}
+
+pub fn finish_reason_of_string<T0>(__arg: T0) {
+match __arg { "stop" => { FinishReason::Stop }, "length" => { FinishReason::Length },
+        "tool-calls" => { FinishReason::Tool_calls }, "content-filter" => { FinishReason::Content_filter },
+        "error" => { Error }, _ => { FinishReason::Unknown } }
+}
+
+#[derive(Clone)]
+pub struct FinishDetails {
+pub reason: FinishReason,
+pub detail: Option<String>,
+pub raw: Option<String>,
+}
+
+/* AI.Usage, provider-reported fields only. */
+#[derive(Clone)]
+pub struct Usage {
+pub contextTokens: Option<f64>,
+pub inputTokens: Option<f64>,
+pub outputTokens: Option<f64>,
+pub nonCachedInputTokens: Option<f64>,
+pub cacheReadInputTokens: Option<f64>,
+pub cacheWriteInputTokens: Option<f64>,
+pub reasoningTokens: Option<f64>,
+pub totalTokens: Option<f64>,
+pub cost_usd: Option<f64>,
+pub cost_source: Option<String>,
+}
+
+/* reportedBilling: a finite non-negative usage.cost is the
+   provider-reported charge; otherwise Copilot's
+   copilot_usage.total_nano_aiu / 1e11. */
+pub fn reported_billing<T0, T1>(cost: T0, copilot_nano_aiu: T1) {
+
+match cost { Some(cost) if (cost.is_finite() && (cost >= 0.0)) => { (Some(cost), Some("provider")) },
+        _ => { (match copilot_nano_aiu { Some(nano) if (nano.is_finite() && (nano >= 0.0)) => { (Some(((nano / 1e11))),
+                            Some("provider")) }, _ => { (None, None) } }) } }
+}
+
+pub fn empty_usage() {
+Usage { contextTokens: None, inputTokens: None, outputTokens: None, nonCachedInputTokens: None,
+        cacheReadInputTokens: None, cacheWriteInputTokens: None, reasoningTokens: None, totalTokens: None,
+        cost_usd: None, cost_source: None }
+}
+
+pub type Native = Option<Vec<(String, crate::message::Json)>>;
+
+/* CompactionPart (ai schema/messages.ts): exactly one typed
+   representation — encrypted checkpoint or summary text (null
+   summary means the provider failed to produce one). */
+#[derive(Clone)]
+pub enum CompactionRepresentation {
+Encrypted(String),
+Summary(Option<String>),
+}
+
+#[derive(Clone)]
+pub enum Event {
+Step_start { index: i64 },
+Text_start { id: String, native: Native },
+Text_delta { id: String, text: String, native: Native },
+Text_end { id: String, text: Option<String>, native: Native },
+Reasoning_start { id: String, native: Native },
+Reasoning_delta { id: String, text: String, native: Native },
+Reasoning_end { id: String, text: Option<String>, native: Native },
+Tool_input_start { id: String, name: String, namespace: Option<String>, providerExecuted: Option<bool>,
+        native: Native },
+Tool_input_delta { id: String, name: String, namespace: Option<String>, text: String },
+Tool_input_end { id: String, name: String, namespace: Option<String>, native: Native },
+    
+Tool_input_error { id: String, name: String, namespace: Option<String>, raw: String },
+Tool_call { id: String, name: String, namespace: Option<String>, input: crate::message::Json, providerExecuted: Option<bool>,
+        native: Native },
+Tool_result { id: String, name: String, namespace: Option<String>, result: crate::message::Json,
+        providerExecuted: Option<bool>, native: Native, metadata: Option<Vec<(String, crate::message::Json)>> },
+    
+Tool_progress { id: String, metadata: Vec<(String, crate::message::Json)> },
+Step_finish { index: i64, finish: FinishDetails, usage: Option<Usage>, native: Native },
+    
+Finish { finish: FinishDetails, usage: Option<Usage>, native: Native },
+    
+Compaction { provider: String, id: Option<String>, representation: CompactionRepresentation },
+    
+Raw(crate::message::Json),
+}
+
+/* route/client.ts rawFrame: JSON text frames are parsed; non-JSON
+   sentinels such as [DONE] stay strings. includeRaw emits the raw
+   frame before the events parsed from it. */
+pub fn raw_of_payload<T0>(payload: T0) {
+
+/* session.tool.success/failed metadata (files/toolCalls/...);
+         provider-executed results carry none. */ /* session.tool.progress: a running call's metadata replaces the
+     last (codemode execute publishes toolCalls/files as it runs). */ match crate::stream::json::parse_opt(payload) { Some(json) => { Raw(json) },
+        None => { Raw((crate::message::Json::String(payload))) } }
+}
+
+pub fn with_raw<T0, T1, T2>(include_raw: T0, payload: T1, __arg: T2) {
+
+match __arg { Ok(events) if include_raw => { Ok(({ let mut __v = vec![raw_of_payload(payload)];
+                        __v.extend(events); __v })) }, result => { result } }
+}
+
+pub fn event_type<T0>(__arg: T0) {
+match __arg { Step_start(_) => { "step-start" }, Text_start(_) => { "text-start" }, Text_delta(_) => { "text-delta" },
+        Text_end(_) => { "text-end" }, Reasoning_start(_) => { "reasoning-start" }, Reasoning_delta(_) => { "reasoning-delta" },
+        Reasoning_end(_) => { "reasoning-end" }, Tool_input_start(_) => { "tool-input-start" }, Tool_input_delta(_) => { "tool-input-delta" },
+        Tool_input_end(_) => { "tool-input-end" }, Tool_input_error(_) => { "tool-input-error" },
+        Tool_call(_) => { "tool-call" }, Tool_result(_) => { "tool-result" }, Tool_progress(_) => { "tool-progress" },
+        Step_finish(_) => { "step-finish" }, Finish(_) => { "finish" }, Compaction(_) => { "compaction" },
+        Raw(_) => { "raw" } }
+}
+
+/* --- decode one JSON payload into an event --- */
+pub fn field<T0>(name: String, __arg: T0) {
+
+match __arg { crate::message::Json::Object(fields) => { list_assoc_opt(&name, &fields) },
+        _ => { None } }
+}
+
+pub fn string_field<T0>(name: String, json: T0) {
+
+match field(name, json) { Some(crate::message::Json::String(s)) => { Some(s) }, _ => { None } }
+}
+
+pub fn float_field<T0>(name: String, json: T0) {
+
+match field(name, json) { Some(crate::message::Json::Int(i)) => { Some(((i as f64))) },
+        Some(crate::message::Json::Float(f)) => { Some(f) }, _ => { None } }
+}
+
+pub fn int_field<T0>(name: String, json: T0) {
+
+match field(name, json) { Some(crate::message::Json::Int(i)) => { Some(i) }, Some(crate::message::Json::Float(f)) => { Some(((f as i64))) },
+        _ => { None } }
+}
+
+pub fn bool_field<T0>(name: String, json: T0) {
+
+match field(name, json) { Some(crate::message::Json::Bool(b)) => { Some(b) }, _ => { None } }
+}
+
+pub fn native_field<T0>(json: T0) {
+
+match field("native", json) { Some(crate::message::Json::Object(fields)) => { Some(fields) },
+        _ => { None } }
+}
+
+pub fn usage_of_json<T0>(json: T0) {
+
+{ let cost = field("cost", json); Usage { contextTokens: float_field("contextTokens",
+                json), inputTokens: float_field("inputTokens", json), outputTokens: float_field("outputTokens",
+                json), nonCachedInputTokens: float_field("nonCachedInputTokens", json),
+            cacheReadInputTokens: float_field("cacheReadInputTokens", json), cacheWriteInputTokens: float_field("cacheWriteInputTokens",
+                json), reasoningTokens: float_field("reasoningTokens", json), totalTokens: float_field("totalTokens",
+                json), cost_usd: (match cost { Some(c) => { float_field("usd", c) }, None => { None } }),
+            cost_source: (match cost { Some(c) => { string_field("source", c) }, None => { None } }) } }
+}
+
+pub fn finish_of_json<T0>(json: T0) {
+
+FinishDetails { reason: finish_reason_of_string(((string_field("reason",
+                        json)).unwrap_or("unknown"))), detail: string_field("detail", json),
+        raw: string_field("raw", json) }
+}
+
+pub fn decode<T0>(json: T0) {
+
+{ let id = || {  (string_field("id", json)).unwrap_or("") }; { let name = || {  (string_field("name",
+                        json)).unwrap_or("") }; { let text = || {  (string_field("text",
+                            json)).unwrap_or("") }; match string_field("type", json) { Some("step-start") => { Some((Step_start(/*RT-TODO: record type*/ Record { index: (int_field("index",
+                                json)).unwrap_or(0) }))) }, Some("text-start") => { Some((Text_start(Event { id: id(),
+                                native: native_field(json) }))) }, Some("text-delta") => { Some((Text_delta(Event { id: id(),
+                                text: text(), native: native_field(json) }))) }, Some("text-end") => { Some((Text_end(Event { id: id(),
+                                text: string_field("text", json), native: native_field(json) }))) },
+                    Some("reasoning-start") => { Some((Reasoning_start(Event { id: id(),
+                                native: native_field(json) }))) }, Some("reasoning-delta") => { Some((Reasoning_delta(Event { id: id(),
+                                text: text(), native: native_field(json) }))) }, Some("reasoning-end") => { Some((Reasoning_end(Event { id: id(),
+                                text: string_field("text", json), native: native_field(json) }))) },
+                    Some("tool-input-start") => { Some((Tool_input_start(Event { id: id(),
+                                name: name(), namespace: string_field("namespace", json),
+                                providerExecuted: bool_field("providerExecuted", json),
+                                native: native_field(json) }))) }, Some("tool-input-delta") => { Some((Tool_input_delta(Event { id: id(),
+                                name: name(), namespace: string_field("namespace", json),
+                                text: text() }))) }, Some("tool-input-end") => { Some((Tool_input_end(Event { id: id(),
+                                name: name(), namespace: string_field("namespace", json),
+                                native: native_field(json) }))) }, Some("tool-input-error") => { Some((Tool_input_error(Event { id: id(),
+                                name: name(), namespace: string_field("namespace", json),
+                                raw: (string_field("raw", json)).unwrap_or("") }))) }, Some("tool-call") => { Some((Tool_call(Event { id: id(),
+                                name: name(), namespace: string_field("namespace", json),
+                                input: (field("input", json)).unwrap_or(crate::message::Json::Null),
+                                providerExecuted: bool_field("providerExecuted", json),
+                                native: native_field(json) }))) }, Some("tool-result") => { Some((Tool_result(Event { id: id(),
+                                name: name(), namespace: string_field("namespace", json),
+                                result: (field("result", json)).unwrap_or(crate::message::Json::Null),
+                                providerExecuted: bool_field("providerExecuted", json),
+                                native: native_field(json), metadata: (match field("metadata",
+                                json) { Some(crate::message::Json::Object(fields)) => { Some(fields) },
+                                _ => { None } }) }))) }, Some("tool-progress") => { Some((Tool_progress(Event { id: id(),
+                                metadata: (match field("metadata", json) { Some(crate::message::Json::Object(fields)) => { fields },
+                                _ => { Vec::new() } }) }))) }, Some("step-finish") => { Some((Step_finish(Event { index: (int_field("index",
+                                json)).unwrap_or(0), finish: finish_of_json(json), usage: (field("usage",
+                                json)).map(usage_of_json), native: native_field(json) }))) },
+                    Some("finish") => { Some((Finish(Event { finish: finish_of_json(json),
+                                usage: (field("usage", json)).map(usage_of_json),
+                                native: native_field(json) }))) }, Some("compaction") => { (match string_field("provider",
+                                json) { None => { None }, Some(provider) => { ({ let id = string_field("id",
+                                json); match (field("encrypted", json), field("text",
+                                json)) { (Some(crate::message::Json::String(encrypted)), None) => { Some((Compaction(Event { provider,
+                                id, representation: CompactionRepresentation::Encrypted(encrypted) }))) },
+                                (None, Some(crate::message::Json::String(text))) => { Some((Compaction(Event { provider,
+                                id, representation: CompactionRepresentation::Summary((Some(text))) }))) },
+                                (None, Some(crate::message::Json::Null)) => { Some((Compaction(Event { provider,
+                                id, representation: CompactionRepresentation::Summary(None) }))) },
+                                _ => { None } } }) } }) }, Some("raw") => { Some((Raw(((field("data",
+                                json)).unwrap_or(crate::message::Json::Null))))) }, _ => { None } } } } }
+}
+
+/* --- fold events into assistant content (ResponseFold) --- */
+#[derive(Clone)]
+pub enum SlotKind {
+Text_slot,
+Reasoning_slot,
+}
+
+#[derive(Clone)]
+pub struct Slot {
+pub kind: SlotKind,
+/* Delta accumulation is O(1) per delta (Buffer append),
+     never O(accumulated): xhigh reasoning arrives as tens of
+     thousands of small deltas, and the old chunks @ [text]
+     list append made each delta O(chunks) -- quadratic over
+     the step (user 2026-12-29: incremental must be O(1)).
+     [cached_text] memoizes Buffer.contents so repeated
+     content folds within one frame share one copy. */
+pub buffer: crate::buffer::Buffer,
+pub cached_text: Option<String>,
+pub final_: Option<String>,
+pub native: Native,
+pub time_created: Option<i64>,
+pub time_completed: Option<i64>,
+}
+
+#[derive(Clone)]
+pub enum Entry {
+Slot(Slot),
+Content(crate::message::AssistantContent),
+}
+
+#[derive(Clone)]
+pub struct State {
+pub entries: Vec<Entry>,
+pub text_slots: std::collections::HashMap<String, Slot>,
+pub reasoning_slots: std::collections::HashMap<String, Slot>,
+pub tools: std::collections::HashMap<String, i64>,
+pub invalid: Vec<(String, String, String)>,
+pub output: bool,
+pub usage: Option<Usage>,
+pub terminal: Option<FinishDetails>,
+pub time_first_token: Option<i64>,
+pub time_streamed: Option<i64>,
+pub tool_input_text: std::collections::HashMap<String, crate::buffer::Buffer>,
+}
+
+pub fn empty() {
+
+State { entries: Vec::new(), text_slots: std::collections::HashMap::with_capacity(4 as usize),
+        reasoning_slots: std::collections::HashMap::with_capacity(4 as usize), tools: std::collections::HashMap::with_capacity(4 as usize),
+        invalid: Vec::new(), output: false, usage: None, terminal: None, time_first_token: None,
+        time_streamed: None, tool_input_text: std::collections::HashMap::with_capacity(4 as usize) }
+}
+
+pub fn ensure_slot<T0, T1>(state: State, kind: T0, id: T1, native: Native) {
+
+{ let table = match kind { SlotKind::Text_slot => { state.text_slots }, SlotKind::Reasoning_slot => { state.reasoning_slots } };
+        match table.lock().unwrap().get(&id).cloned() { Some(slot) => { slot }, None => { { let slot = Slot { kind,
+                        buffer: String::with_capacity(256 as usize), cached_text: None, final_: Some(""),
+                        native, time_created: Some((crate::message::now_ms())), time_completed: None };
+                    { { state.entries = vec_concat(state.entries, vec![Entry::Slot(slot)]);
+                            }; { table.lock().unwrap().insert(id, slot); }; slot } } } } }
+}
+
+pub fn reduce_delta<T0, T1>(state: State, kind: T0, id: T1, text: String, native: Native) {
+
+{ let slot = ensure_slot(state, kind, id, native); { if (text != "") { { { (match slot.final_ { Some(existing) if (existing != "") => { { { slot.buffer.push_str(&existing);
+                                }; { slot.final_ = None; } } }, Some(_) => { { slot.final_ = None;
+                                } }, None => { () } }); { slot.buffer.push_str(&text); }; { slot.cached_text = None;
+                            } } }; }; if (native != None) { { slot.native = native; }; } } }
+}
+
+pub fn reduce_end<T0, T1>(state: State, kind: T0, id: T1, text: String, native: Native) {
+
+{ let table = match kind { SlotKind::Text_slot => { state.text_slots }, SlotKind::Reasoning_slot => { state.reasoning_slots } };
+        { let slot = match text { Some(_) => { Some((ensure_slot(state, kind, id, native))) },
+                None => { table.lock().unwrap().get(&id).cloned() } }; match slot { None => { () },
+                Some(slot) => { { (match text { Some(final_) => { { { slot.buffer.clear(); }; { slot.cached_text = None;
+                                }; { slot.final_ = Some(final_); } } }, None => { () } }); if (native != None) { { slot.native = native;
+                                }; }; { slot.time_completed = Some((crate::message::now_ms())); } } } } } }
+}
+
+pub fn slot_text(slot: Slot) {
+
+match slot.final_ { Some(text) => { text }, None => { (match slot.cached_text { Some(text) => { text },
+                    None => { { let text = slot.buffer.clone(); { { slot.cached_text = Some(text);
+                                }; text } } } }) } }
+}
+
+pub fn input_record<T0>(__arg: T0) {
+match __arg { crate::message::Json::Object(fields) => { fields }, _ => { Vec::new() } }
+}
+
+pub fn upsert_tool<T0>(state: State, id: T0, content: String) {
+
+match state.tools.lock().unwrap().get(&id).cloned() { Some(index) => { { state.entries = state.entries.iter().cloned().enumerate().map(|(__i,
+                        __x)| ((|i: i64, entry: Entry| {  if (i == index) { Entry::Content(content) } else { entry } }))(__i as i64,
+                        __x)).collect::<Vec<_>>(); } }, None => { { { state.tools.lock().unwrap().insert(id,
+                        ((state.entries.len() as i64))); }; { state.entries = vec_concat(state.entries,
+                        vec![Entry::Content(content)]); } } } }
+}
+
+pub fn tool_content<T0, T1>(id: T0, name: String, executed: T1, native: Native, state: State) {
+
+crate::message::Json::Tool { id, name, executed, native, state, time_created: crate::message::now_ms(),
+        time_ran: None, time_completed: None }
+}
+
+pub fn json_text<T0>(value: T0) {
+
+{ let convert = |__arg| match __arg { crate::message::Json::Null => { crate::json::Json::Null },
+            crate::message::Json::Bool(value) => { crate::json::Json::Bool(value) }, crate::message::Json::Int(value) => { crate::json::Json::Number((value.to_string())) },
+            crate::message::Json::Float(value) => { crate::json::Json::Number((format!("{}", value))) },
+            crate::message::Json::String(value) => { crate::json::Json::String(value) }, crate::message::Json::Array(values) => { crate::json::Json::Array((values.iter().cloned().map(convert).collect::<Vec<_>>())) },
+            crate::message::Json::Object(fields) => { crate::json::Json::Object((fields.iter().cloned().map((|(k,
+                                v)| {  (k, convert(v)) })).collect::<Vec<_>>())) } }; crate::json::to_string((convert(value))) }
+}
+
+/* A new provider step after a terminal finish starts a fresh
+   assistant message (runner/llm.ts: each step settles its own
+   message; the caller persists the previous step). Content,
+   usage and finish reset so the fold holds only the current
+   step; a Step_start inside one response (no finish yet) is
+   a no-op. */
+pub fn reset_step(state: State) {
+
+{ { state.entries = Vec::new(); }; { state.text_slots.lock().unwrap().clear(); }; { state.reasoning_slots.lock().unwrap().clear();
+            }; { state.tools.lock().unwrap().clear(); }; { state.tool_input_text.lock().unwrap().clear();
+            }; { state.invalid = Vec::new(); }; { state.output = false; }; { state.usage = None;
+            }; { state.terminal = None; }; { state.time_first_token = None; }; { state.time_streamed = None;
+            } }
+}
+
+pub fn reduce(state: State, event: Event) {
+
+{ (match event { Text_delta({ text, .. }) | Reasoning_delta({ text, .. }) | Tool_input_delta({ text,
+                        .. }) if ((text != "") && (state.time_first_token == None)) => { { state.time_first_token = Some((crate::message::now_ms()));
+                        } }, Step_finish(_) | Finish(_) => { { state.time_streamed = Some((crate::message::now_ms()));
+                        } }, _ => { () } }); (match event { Raw(_) => { () }, Step_start(_) => { if (state.terminal != None) { reset_step(state);
+                        } }, _ => { { state.output = true; } } }); (match event { Raw(_) | Step_start(_) => { () },
+                Text_start({ id, native }) => { { let _ = (ensure_slot(state, SlotKind::Text_slot,
+                                id, native)); } }, Text_delta({ id, text, native }) => { reduce_delta(state,
+                        SlotKind::Text_slot, id, text, native) }, Text_end({ id, text, native }) => { reduce_end(state,
+                        SlotKind::Text_slot, id, text, native) }, Reasoning_start({ id,
+                        native }) => { { let _ = (ensure_slot(state, SlotKind::Reasoning_slot,
+                                id, native)); } }, Reasoning_delta({ id, text, native }) => { reduce_delta(state,
+                        SlotKind::Reasoning_slot, id, text, native) }, Reasoning_end({ id,
+                        text, native }) => { reduce_end(state, SlotKind::Reasoning_slot,
+                        id, text, native) }, Tool_input_start({ id, name, providerExecuted, native,
+                        .. }) => { { { state.tool_input_text.lock().unwrap().insert(id, (String::with_capacity(64 as usize)));
+                            }; upsert_tool(state, id, (tool_content(/*id=*/id,
+                                /*name=*/name, /*executed=*/providerExecuted, /*native=*/native,
+                                /*state=*/(crate::message::Json::Streaming { input: "" })))) } },
+                Tool_input_delta({ id, name, text, .. }) => { { let buffer = match state.tool_input_text.lock().unwrap().get(&id).cloned() { Some(buffer) => { buffer },
+                            None => { { let mut buffer = String::with_capacity(64 as usize); { { state.tool_input_text.lock().unwrap().insert(id,
+                                buffer); }; buffer } } } }; { { buffer.push_str(&text); }; upsert_tool(state,
+                                id, (tool_content(/*id=*/id, /*name=*/name, /*executed=*/None,
+                                /*native=*/None, /*state=*/(crate::message::Json::Streaming { input: buffer.clone() })))) } } },
+                Tool_input_end(_) => { () }, Tool_input_error({ id, name, raw, .. }) => { { state.invalid = vec_concat(state.invalid,
+                            vec![(id, name, raw)]); } }, Tool_call({ id, name, input, providerExecuted,
+                        native, .. }) => { upsert_tool(state, id, (tool_content(/*id=*/id,
+                                /*name=*/name, /*executed=*/providerExecuted, /*native=*/native,
+                                /*state=*/(crate::message::Json::Running { input: input_record(input),
+                                metadata: Vec::new(), data: None })))) }, Tool_result({ id, name,
+                        result, providerExecuted, native, metadata, .. }) => { { let (prior_input,
+                            prior_native) = /* publish-stream-event.ts: the result replaces the running
+          call's state, keeping its input; a JSON result is stored
+          as JSON text under the $opencodeJsonResult native marker
+          so hosted items replay verbatim. */ match state.tools.lock().unwrap().get(&id).cloned() { Some(index) => { (match state.entries.get(index as usize).cloned() { Some(Entry::Content(crate::message::Json::Tool({ state: crate::message::Json::Running({ input,
+                                .. }), native, .. }))) => { (input, native) }, _ => { (Vec::new(),
+                                None) } }) }, None => { (Vec::new(), None) } }; { let native = match native { Some(_) => { native },
+                                None => { prior_native } }; { let error_state = |message: String,
+                                content: String| {  crate::message::Json::Error(/*RT-TODO: record type*/ Record { input: prior_input,
+                                error: /*RT-TODO: record type*/ crate::message::Record { type_: "tool.execution",
+                                message, status: None, retryAfterMs: None, response_body: None },
+                                content, metadata: None }) }; { let completed = |content: String| {  crate::message::Json::Completed { input: prior_input,
+                                content, metadata } }; { let (native, tool_state) = match result { crate::message::Json::Object(fields) if (list_assoc_opt(&"type",
+                                &fields) == Some((crate::message::Json::String("error")))) => { { let message = match list_assoc_opt(&"value",
+                                &fields) { Some(crate::message::Json::String(s)) => { s }, Some(value) => { json_text(value) },
+                                None => { "" } }; (native, error_state(message, None)) } }, crate::message::Json::Object(fields) if (list_assoc_opt(&"type",
+                                &fields) == Some((crate::message::Json::String("json")))) => { { let value = (list_assoc_opt(&"value",
+                                &fields)).unwrap_or(crate::message::Json::Null); { let native = Some(({ let mut __v = vec![("$opencodeJsonResult",
+                                crate::message::Json::Bool(true))]; __v.extend(native.unwrap_or(Vec::new()));
+                                __v })); (native, completed(vec![crate::message::Json::ToolText { text: json_text(value) }])) } } },
+                                crate::message::Json::Object(fields) if (list_assoc_opt(&"type",
+                                &fields) == Some((crate::message::Json::String("content")))) => { { let items = match list_assoc_opt(&"value",
+                                &fields) { Some(crate::message::Json::Array(items)) => { items },
+                                _ => { Vec::new() } }; { let content = items.iter().cloned().filter_map((|__arg| match __arg { crate::message::Json::Object(item) => { (match list_assoc_opt(&"type",
+                                &item) { Some(crate::message::Json::String("text")) => { (match list_assoc_opt(&"text",
+                                &item) { Some(crate::message::Json::String(text)) => { Some((crate::message::Json::ToolText { text })) },
+                                _ => { None } }) }, Some(crate::message::Json::String("file")) => { (match (list_assoc_opt(&"uri",
+                                &item), list_assoc_opt(&"mime", &item)) { (Some(crate::message::Json::String(uri)),
+                                Some(crate::message::Json::String(mime))) => { Some((crate::message::Json::ToolFile { uri,
+                                mime, name: None })) }, _ => { None } }) }, _ => { None } }) }, _ => { None } })).collect::<Vec<_>>();
+                                (native, completed(content)) } } }, crate::message::Json::String(text) => { (native,
+                                completed(vec![crate::message::Json::ToolText { text }])) }, _ => { (native,
+                                completed(Vec::new())) } }; upsert_tool(state, id, (tool_content(/*id=*/id,
+                                /*name=*/name, /*executed=*/providerExecuted, /*native=*/native,
+                                /*state=*/tool_state))) } } } } } }, Tool_progress({ id, metadata }) => { (match /* publish-stream-event progress: only a called, unsettled
+          tool takes progress; its running state metadata is
+          replaced wholesale. */ state.tools.lock().unwrap().get(&id).cloned() { Some(index) => { (match state.entries.get(index as usize).cloned() { Some(Entry::Content(crate::message::Json::Tool(tool @ { state: crate::message::Json::Running(running),
+                                .. }))) => { { state.entries = state.entries.iter().cloned().enumerate().map(|(__i,
+                                __x)| ((|i: i64, entry: Entry| {  if (i == index) { Entry::Content((crate::message::Json::Tool { state: crate::message::Json::Running { metadata,
+                                ..running.clone() }, ..tool.clone() })) } else { entry } }))(__i as i64,
+                                __x)).collect::<Vec<_>>(); } }, _ => { () } }) }, None => { () } }) },
+                Compaction(_) => { () }, Step_finish({ finish, usage, .. }) => { { if (usage != None) { { state.usage = usage;
+                                }; }; { state.terminal = Some(finish); } } }, Finish({ finish, usage,
+                        .. }) => { { if (usage != None) { { state.usage = usage; }; }; { state.terminal = Some(finish);
+                            } } } }); state }
+}
+
+pub fn content(state: State) {
+
+state.entries.iter().cloned().map((|__arg| match __arg { Entry::Slot(slot) => { (match slot.kind { SlotKind::Text_slot => { crate::message::Json::Text { text: slot_text(slot),
+                                native: slot.native } }, SlotKind::Reasoning_slot => { crate::message::Json::Reasoning { text: slot_text(slot),
+                                native: slot.native, time_created: slot.time_created, time_completed: slot.time_completed } } }) },
+                Entry::Content(content) => { content } })).collect::<Vec<_>>()
+}
+
+pub fn text(state: State) {
+
+content(state).iter().cloned().filter_map((|__arg| match __arg { crate::message::Json::Text(t) => { Some(t.text) },
+                _ => { None } })).collect::<Vec<_>>().join(&"")
+}
+
+/* SessionUsage.tokens: non-cached input, visible output
+   (output minus reasoning, clamped), reasoning, cache read/write;
+   missing or non-finite values become 0, negatives clamp to 0. */
+pub fn tokens_of_usage(usage: Usage) {
+
+{ let safe = |__arg| match __arg { Some(value) if value.is_finite() => { std::cmp::max(0.0, value) },
+            _ => { 0.0 } }; { let visible_output = match usage { None => { 0.0 }, Some(u) => { std::cmp::max(0.0,
+                        ((u.outputTokens.unwrap_or(0.0) - u.reasoningTokens.unwrap_or(0.0)))) } };
+            /*RT-TODO: record type*/ crate::message::Record { input: safe((usage.and_then((|u| {  u.nonCachedInputTokens })))),
+                output: safe((Some(visible_output))), reasoning: safe((usage.and_then((|u| {  u.reasoningTokens })))),
+                cache_read: safe((usage.and_then((|u| {  u.cacheReadInputTokens })))), cache_write: safe((usage.and_then((|u| {  u.cacheWriteInputTokens })))) } } }
+}
+
+#[derive(Clone)]
+pub struct Result {
+pub content: Vec<crate::message::AssistantContent>,
+pub usage: Option<Usage>,
+pub tokens: crate::message::Tokens,
+pub finish: FinishDetails,
+pub invalid: Vec<(String, String, String)>,
+pub time_first_token: Option<i64>,
+pub time_streamed: Option<i64>,
+}
+
+/* ResponseFold.complete / loop collect: only after terminal finish.
+   The loop error text is from packages/ai/src/loop.ts. */
+pub fn complete(state: State) {
+
+match state.terminal { None => { crate::stdlib::Error("The stream ended without a finish event.") },
+        Some(finish) => { Ok(Result { content: content(state), usage: state.usage,
+                    tokens: tokens_of_usage(state.usage), finish, invalid: state.invalid,
+                    time_first_token: state.time_first_token, time_streamed: (match state.time_streamed { streamed @ Some(_) => { streamed },
+                            None => { Some((crate::message::now_ms())) } }) }) } }
+}
+
+pub fn partial_text(state: State) {
+
+if state.output { Some((text(state))) } else { None }
+}
+
+pub fn fold<T0>(events: T0) {
+
+events.iter().cloned().fold((empty()), |__acc, __x| (reduce)(__acc, __x))
+}
+
+/* Decode an SSE body of provider-neutral event JSON payloads and fold
+   it into one turn result. Unknown event types are tolerated and
+   ignored, matching the original forward-compatibility rule. */
+/*RT-TODO: optional/default args: callers pass Option*/ pub fn of_sse<T0, T1>(include_done: Option<T0>,
+    body: T1) {
+
+{ let payloads = crate::stream::parse_all(/*include_done=*/include_done, body); { let events = payloads.iter().cloned().filter_map((|payload| {  match crate::stream::json::parse_opt(payload) { Some(json) => { decode(json) },
+                            None => { None } } })).collect::<Vec<_>>(); complete((fold(events))) } }
+}

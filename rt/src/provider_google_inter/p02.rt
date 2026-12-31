@@ -1,0 +1,883 @@
+// Ported from lib/provider_google_inter.ml (ococ 0.1.249) (part p02)
+// Copy phase: no compile/run/proof. OCaml-inferred types are
+// marked RtTodo; compile phase replaces them with real types.
+// Labelled/optional OCaml args are positionalised in OCaml order;
+// cross-module call sites may need None padding for omitted optionals.
+// RT-TODO categories in this module (counts): cons-pattern x23, ctor-owning-type x83, hashtbl-order x2, nested-fn-capture x15, param-type x92, record-type-ambiguous x12, return-type x64, try-exception-identity x3, value-as-fn x1
+use super::p01::*;
+use super::p03::*;
+
+pub fn create_google_parser(
+    metadata_key: Option<super::RtTodo>, route: Option<super::RtTodo>, include_raw: Option<super::RtTodo>
+) -> super::RtTodo {
+    let metadata_key = metadata_key.unwrap_or_else(|| "google");
+    let route = route.unwrap_or_else(|| "google/interactions");
+    let include_raw = include_raw.unwrap_or_else(|| false);
+    GoogleParser {
+        route,
+        metadata_key,
+        include_raw,
+        hop: 0,
+        has_tool_calls: false,
+        usage: None,
+        continued_usage: Vec::new(),
+        steps: std::collections::HashMap::with_capacity((4) as usize),
+        tools: std::collections::HashMap::with_capacity((4) as usize),
+        finished: false,
+    }
+}
+
+pub fn block_id(
+    parser: super::RtTodo, index: super::RtTodo
+) -> super::RtTodo { if parser.hop == 0 { (index).to_string() } else { format!("{}:{}", parser.hop, index) } }
+
+pub fn signature_native(parser: super::RtTodo, step: super::RtTodo) -> super::RtTodo {
+    Some(vec![((parser.metadata_key, obj(vec![(("interactionSignature", match string_field("signature", step) {
+        Some(signature) => str(signature),
+        None => crate::message::Null,
+    }))])))])
+}
+
+pub use crate::provider_openai::sum_tokens;
+
+// mapUsage: first hop input retained, output/reasoning summed,
+// re-billed totals kept in native metadata.
+pub fn map_google_usage(parser: super::RtTodo, usage: super::RtTodo) -> super::RtTodo {
+    let continued = parser.continued_usage;
+    if (usage == None) && super::p01::rt_for_all((|hop| hop == None), continued) {
+        None
+    } else {
+        let hops = super::p01::rt_append(continued, vec![usage]);
+        let first = match continued {
+            [] => usage,
+            [first, _ @ ..] => first,
+        };
+        fn get(name: super::RtTodo) -> super::RtTodo {
+            |__rt_arg| match __rt_arg {
+                None => None,
+                Some(json) => float_field(name, json),
+            }
+        }
+        fn sum(name: super::RtTodo) -> super::RtTodo {
+            sum_tokens((super::p01::rt_map((get(name)), hops)))
+        }
+        let input = get("total_input_tokens", first);
+        let cached = get("total_cached_tokens", first);
+        let reasoning = sum("total_thought_tokens");
+        let text = sum("total_output_tokens");
+        let output = if continued != Vec::new() {
+            sum_tokens(vec![text, reasoning])
+        } else {
+            match text {
+                None => None,
+                Some(text) => Some((text + (reasoning).unwrap_or(0.0))),
+            }
+        };
+        let non_cached = match ((input, cached)) {
+            (Some(input), Some(cached)) => Some(((0.0).max((input - cached)))),
+            (Some(input), None) => Some(input),
+            (None, _) => None,
+        };
+        let total = if continued != Vec::new() { sum_tokens(vec![input, output]) } else { get("total_tokens", usage) };
+        let native_usage = if continued == Vec::new() {
+            (usage).unwrap_or((obj(Vec::new())))
+        } else {
+            obj((super::p01::rt_append(super::p01::rt_filter_map((|(name, value)| (value).map((|v| ((name, crate::message::Float(v)))))), vec![(("total_input_tokens", sum("total_input_tokens"))), (("total_cached_tokens", sum("total_cached_tokens"))), (("total_output_tokens", text)), (("total_thought_tokens", reasoning)), (("total_tokens", sum("total_tokens")))]), vec![(("requests", crate::message::Int(((hops).len() as i64))))])))
+        };
+        Some((({ let mut __rt = crate::turn::empty_usage.clone(); __rt.contextTokens = {
+            match get("raw_prompt_token", first) {
+            raw @ Some(_) => raw,
+            None => input,
+        }
+        }; __rt.inputTokens = input; __rt.outputTokens = output; __rt.nonCachedInputTokens = non_cached; __rt.cacheReadInputTokens = cached; __rt.reasoningTokens = reasoning; __rt.totalTokens = total; __rt }, Some(vec![((parser.metadata_key, native_usage))]))))
+    }
+}
+
+pub const recoverable_codes: &[&str] = &[
+    "MALFORMED_FUNCTION_CALL", "MALFORMED_TOOL_CALL", "UNEXPECTED_TOOL_CALL", "MALFORMED_RESPONSE"
+];
+
+pub const invalid_output_codes: &[&str] = &["MISSING_THOUGHT_SIGNATURE", "TOO_MANY_TOOL_CALLS", "NO_IMAGE"];
+
+pub fn normalize_code(code: super::RtTodo) -> super::RtTodo {
+    (code).map((|code| super::p01::rt_string_map((|c| if c == b'-' { b'_' } else { c }), (((code).trim().to_string())).to_ascii_uppercase())))
+}
+
+pub fn failure_reason(route: super::RtTodo, code: super::RtTodo, message: super::RtTodo, body: super::RtTodo) -> super::RtTodo {
+    let normalized = normalize_code(code);
+    match normalized {
+        Some(code) if super::p01::rt_mem(code, recoverable_codes) => {
+            make_error("Provider", message, Some("incomplete-stream"), None, Some(code), None, None, Some(body), None, None)
+        }
+        Some(code) if super::p01::rt_mem(code, invalid_output_codes) => {
+            make_error(
+                "InvalidOutput", message, Some("invalid-output"), None, Some(code), None, Some(route), Some(body), None, None
+            )
+        }
+        Some(code) if (code == "CONTENT_BLOCKED") || crate::provider_gemini::content_filtered((Some(code))) => {
+            make_error("ContentFilter", message, Some("content-policy"), None, Some(code), None, None, Some(body), None, None)
+        }
+        _ => classify_failure(message, None, code, None, Some(body)),
+    }
+}
+
+pub fn finish_tool(parser: super::RtTodo, index: super::RtTodo) -> super::RtTodo {
+    match (parser.tools).get(&index).cloned() {
+        None => Ok(Vec::new()),
+        Some((id, name, buffer, native)) => {
+            { (parser.tools).remove(&index); };
+            let raw = (buffer).clone();
+            let parsed = if (raw).trim().to_string() == "" { Some((obj(Vec::new()))) } else { crate::stream::json::parse_opt(raw) };
+            {
+                match parsed {
+                Some(input) => {
+                    Ok(vec![crate::turn::Tool_call {
+                        id,
+                        name,
+                        namespace: None,
+                        input,
+                        providerExecuted: None,
+                        native,
+                    }, crate::turn::Tool_input_end {
+                        id,
+                        name,
+                        namespace: None,
+                        native,
+                    }])
+                }
+                None => {
+                    Ok(vec![crate::turn::Tool_input_error {
+                        id,
+                        name,
+                        namespace: None,
+                        raw,
+                    }, crate::turn::Tool_input_end {
+                        id,
+                        name,
+                        namespace: None,
+                        native,
+                    }])
+                }
+            }
+            }
+        }
+    }
+}
+
+pub fn finish_all_tools(parser: super::RtTodo) -> super::RtTodo {
+    let indexes = super::p01::rt_sort(
+        compare, super::p01::rt_hashtbl_fold((|index, _, acc| super::p01::rt_cons(index, acc)), parser.tools, Vec::new())
+    );
+    super::p01::rt_concat_map((|index| match finish_tool(parser, index) {
+        Ok(events) => events,
+        Error(_) => Vec::new(),
+    }), indexes)
+}
+
+// NextRequest hop boundary: close open blocks/tools, retain usage.
+pub fn google_next_request(mut parser: super::RtTodo) -> super::RtTodo {
+    let mut events = Box::new((finish_all_tools(parser)));
+    let indexes = super::p01::rt_sort(
+        compare, super::p01::rt_hashtbl_fold((|index, _, acc| super::p01::rt_cons(index, acc)), parser.steps, Vec::new())
+    );
+    super::p01::rt_iter((|index| {
+        let step = (parser.steps).get(&index).cloned().expect("Not_found");
+        match string_field("type", step) {
+            Some("thought") => {
+                *events = super::p01::rt_append(
+                    *events,
+                    vec![crate::turn::Reasoning_end { id: block_id(parser, index), text: None, native: signature_native(parser, step) }]
+                )
+            }
+            Some("model_output") => {
+                *events = super::p01::rt_append(
+                    *events, vec![crate::turn::Text_end { id: block_id(parser, index), text: None, native: None }]
+                )
+            }
+            _ => (),
+        }
+    }), indexes);
+    parser.hop = parser.hop + 1;
+    (parser.steps).clear();
+    parser.continued_usage = super::p01::rt_append(parser.continued_usage, vec![parser.usage]);
+    parser.usage = None;
+    *events
+}
+
+pub fn google_step_inner(mut parser: super::RtTodo, payload: super::RtTodo) -> super::RtTodo {
+    match crate::stream::json::parse_opt(payload) {
+        None => Error((event_error(google_adapter, (format!("Invalid {} stream event", parser.route)), payload))),
+        Some(json) => {
+            {
+                match string_field("event_type", json) {
+                Some("step.start") => {
+                    {
+                        {
+                        let index = ((int_field("index", json))).unwrap_or(0);
+                        let step = ((field("step", json))).unwrap_or((obj(Vec::new())));
+                        let id = block_id(parser, index);
+                        match string_field("type", step) {
+                            Some("thought") => {
+                                { (parser.steps).insert(index, step); };
+                                let events = vec![crate::turn::Reasoning_start { id, native: signature_native(parser, step) }];
+                                let summary = match field("summary", step) {
+                                    Some(crate::message::Array(parts)) => parts,
+                                    _ => Vec::new(),
+                                };
+                                Ok((super::p01::rt_append(events, super::p01::rt_filter_map((|part| ((string_field("text", part))).map((|text| crate::turn::Reasoning_delta { id, text, native: None }))), summary))))
+                            }
+                            Some("model_output") => {
+                                {
+                                    {
+                                    let content = match field("content", step) {
+                                        Some(crate::message::Array(parts)) => parts,
+                                        _ => Vec::new(),
+                                    };
+                                    let unsupported = super::p01::rt_find_opt(
+                                        (|part| string_field("type", part) != Some("text")), content
+                                    );
+                                    match unsupported {
+                                        Some(part) => {
+                                            Error((event_error(google_adapter, (format!("Unsupported Interactions output: {}", (((string_field("type", part))).unwrap_or("")))), (json_to_string(step)))))
+                                        }
+                                        None => {
+                                            { (parser.steps).insert(index, step); };
+                                            Ok((super::p01::rt_cons(crate::turn::Text_start { id, native: None }, super::p01::rt_filter_map((|part| match string_field("text", part) {
+                                                Some(text) if text != "" => Some((crate::turn::Text_delta { id, text, native: None })),
+                                                _ => None,
+                                            }), content))))
+                                        }
+                                    }
+                                }
+                                }
+                            }
+                            Some("function_call") => {
+                                {
+                                    match ((string_field("id", step), string_field("name", step))) {
+                                    (Some(call_id), Some(name)) => {
+                                        { (parser.steps).insert(index, step); };
+                                        parser.has_tool_calls = true;
+                                        let mut buffer = String::with_capacity((64) as usize);
+                                        {
+                                            match field("arguments", step) {
+                                            Some(arguments @ crate::message::Object([_, _ @ ..])) => (buffer).push_str(&(json_to_string(arguments))),
+                                            _ => (),
+                                        }
+                                        };
+                                        let native = signature_native(parser, step);
+                                        { (parser.tools).insert(index, ((call_id, name, buffer, native))); };
+                                        Ok(vec![crate::turn::Tool_input_start {
+                                            id: call_id,
+                                            name,
+                                            namespace: None,
+                                            providerExecuted: None,
+                                            native,
+                                        }])
+                                    }
+                                    _ => Error((event_error(google_adapter, "Interactions function call lacks id or name", (json_to_string(step))))),
+                                }
+                                }
+                            }
+                            Some(other) => Error((event_error(google_adapter, (format!("Unsupported Interactions step: {}", other)), (json_to_string(step))))),
+                            None => Error((event_error(google_adapter, "Unsupported Interactions step: ", (json_to_string(step))))),
+                        }
+                    }
+                    }
+                }
+                Some("step.delta") => {
+                    {
+                        {
+                        let index = ((int_field("index", json))).unwrap_or(0);
+                        let delta = ((field("delta", json))).unwrap_or((obj(Vec::new())));
+                        match (parser.steps).get(&index).cloned() {
+                            None => Error((event_error(google_adapter, "Interactions delta without step.start", (json_to_string(delta))))),
+                            Some(step) => {
+                                {
+                                    {
+                                    let step_type = string_field("type", step);
+                                    match ((string_field("type", delta), step_type)) {
+                                        (Some("text"), Some("model_output")) => {
+                                            Ok(vec![crate::turn::Text_delta { id: block_id(parser, index), text: ((string_field("text", delta))).unwrap_or(""), native: None }])
+                                        }
+                                        (Some("text_annotation_delta"), Some("model_output")) => Ok(Vec::new()),
+                                        (Some("thought_summary"), Some("thought")) => {
+                                            let text = match field("content", delta) {
+                                                Some(content) => ((string_field("text", content))).unwrap_or(""),
+                                                None => "",
+                                            };
+                                            Ok(vec![crate::turn::Reasoning_delta { id: block_id(parser, index), text, native: None }])
+                                        }
+                                        (Some("thought_signature"), _) => {
+                                            let signature = string_field("signature", delta);
+                                            let next = match step {
+                                                crate::message::Object(fields) => {
+                                                    obj((super::p01::rt_append(super::p01::rt_filter((|(k, _)| k != "signature"), fields), opt_field("signature", ((signature).map(str)), Vec::new()))))
+                                                }
+                                                other => other,
+                                            };
+                                            { (parser.steps).insert(index, next); };
+                                            {
+                                                match (parser.tools).get(&index).cloned() {
+                                                Some((id, name, buffer, _)) => { (parser.tools).insert(index, ((id, name, buffer, signature_native(parser, next)))); },
+                                                None => (),
+                                            }
+                                            };
+                                            Ok(Vec::new())
+                                        }
+                                        (Some("arguments_delta"), Some("function_call")) => {
+                                            {
+                                                match (parser.tools).get(&index).cloned() {
+                                                None => Error((event_error(google_adapter, "Interactions arguments without function call", (json_to_string(delta))))),
+                                                Some((id, name, buffer, _)) => {
+                                                    let text = ((string_field("arguments", delta))).unwrap_or("");
+                                                    (buffer).push_str(&text);
+                                                    Ok(vec![crate::turn::Tool_input_delta {
+                                                        id,
+                                                        name,
+                                                        namespace: None,
+                                                        text,
+                                                    }])
+                                                }
+                                            }
+                                            }
+                                        }
+                                        (Some(other), _) => {
+                                            Error((event_error(google_adapter, (format!("Unsupported Interactions delta: {}", other)), (json_to_string(delta)))))
+                                        }
+                                        (
+                                            None, _
+                                        ) => Error((event_error(google_adapter, "Unsupported Interactions delta: ", (json_to_string(delta))))),
+                                    }
+                                }
+                                }
+                            }
+                        }
+                    }
+                    }
+                }
+                Some("step.stop") => {
+                    {
+                        {
+                        let index = ((int_field("index", json))).unwrap_or(0);
+                        match (parser.steps).get(&index).cloned() {
+                            None => Error((event_error(google_adapter, "Interactions step.stop without step.start", payload))),
+                            Some(step) => {
+                                {
+                                    match string_field("type", step) {
+                                    Some("thought") => {
+                                        Ok(vec![crate::turn::Reasoning_end { id: block_id(parser, index), text: None, native: signature_native(parser, step) }])
+                                    }
+                                    Some("model_output") => Ok(vec![crate::turn::Text_end { id: block_id(parser, index), text: None, native: None }]),
+                                    _ => finish_tool(parser, index),
+                                }
+                                }
+                            }
+                        }
+                    }
+                    }
+                }
+                Some("interaction.status_update") => {
+                    {
+                        match field("usage", json) {
+                        Some(usage) => parser.usage = Some(usage),
+                        None => (),
+                    }
+                    };
+                    Ok(Vec::new())
+                }
+                Some("interaction.created") => Ok(Vec::new()),
+                Some("error") => {
+                    {
+                        {
+                        let detail = field("error", json);
+                        let (code, message) = match detail {
+                            Some(crate::message::String(text)) => ((None, text)),
+                            Some(detail) => {
+                                let code = match string_field("code", detail) {
+                                    code @ Some(_) => code,
+                                    None => string_field("error_type", detail),
+                                };
+                                let message = match string_field("message", detail) {
+                                    Some(message) if (message).trim().to_string() != "" => message,
+                                    _ => "Google Interactions stream error",
+                                };
+                                ((code, message))
+                            }
+                            None => ((None, "Google Interactions stream error")),
+                        };
+                        Error((failure_reason(parser.route, code, message, payload)))
+                    }
+                    }
+                }
+                Some("interaction.completed") => {
+                    {
+                        {
+                        let interaction = ((field("interaction", json))).unwrap_or((obj(Vec::new())));
+                        let status = ((string_field("status", interaction))).unwrap_or("");
+                        if status == continuation_status {
+                            {
+                                {
+                                    match field("usage", interaction) {
+                                    Some(usage) => parser.usage = Some(usage),
+                                    None => (),
+                                }
+                                };
+                                Ok(Vec::new())
+                            }
+                        } else if (status == "failed") || (status == "cancelled") {
+                            let errors = match field("errors", interaction) {
+                                Some(crate::message::Array(errors)) => errors,
+                                _ => Vec::new(),
+                            };
+                            let messages = super::p01::rt_filter_map((|e| match string_field("message", e) {
+                                Some(message) if (message).trim().to_string() != "" => Some(message),
+                                _ => None,
+                            }), errors);
+                            let coded = super::p01::rt_find_opt((|e| string_field("code", e) != None), errors);
+                            let code = (coded).and_then((|e| string_field("code", e)));
+                            let message = if messages == Vec::new() { format!("{}{}", "Google Interactions ", status) } else { (messages).join("\n") };
+                            Error((failure_reason(parser.route, code, message, payload)))
+                        } else if !(super::p01::rt_mem(status, vec!["completed", "requires_action", "incomplete"])) {
+                            Error((event_error(google_adapter, (format!("Unexpected terminal Interactions status: {}", status)), payload)))
+                        } else {
+                            let events = finish_all_tools(parser);
+                            let reason = if (status == "requires_action") || ((status == "completed") &&
+                                parser.has_tool_calls) {
+                                crate::turn::Tool_calls
+                            } else if status == "incomplete" { crate::turn::Length } else { crate::turn::Stop };
+                            let usage_json = match field("usage", interaction) {
+                                usage @ Some(_) => usage,
+                                None => parser.usage,
+                            };
+                            let (usage, _native_usage) = match map_google_usage(parser, usage_json) {
+                                Some((usage, native)) => ((Some(usage), native)),
+                                None => ((None, None)),
+                            };
+                            parser.finished = true;
+                            Ok((super::p01::rt_append(events, vec![crate::turn::Finish {
+                                finish: crate::turn::FinishDetails { reason, detail: None, raw: Some(status) },
+                                usage,
+                                native: Some(vec![((parser.metadata_key, obj(vec![(("interactionId", match string_field("id", interaction) {
+                                    Some(id) => str(id),
+                                    None => crate::message::Null,
+                                }))])))]),
+                            }])))
+                        }
+                    }
+                    }
+                }
+                Some(_unknown) => Ok(Vec::new()),
+                // unknown event types are ignored
+                None => Error((event_error(google_adapter, (format!("Invalid {} stream event", parser.route)), payload))),
+            }
+            }
+        }
+    }
+}
+
+// Whole SSE body; premature EOF before a terminal completed event is
+// an incomplete stream (route check in the original).
+pub fn google_step(
+    parser: super::RtTodo, payload: super::RtTodo
+) -> super::RtTodo { crate::turn::with_raw(parser.include_raw, payload, (google_step_inner(parser, payload))) }
+
+pub fn google_parse_sse(
+    metadata_key: Option<super::RtTodo>, route: Option<super::RtTodo>, include_raw: Option<super::RtTodo>, body: super::RtTodo
+) -> super::RtTodo {
+    match super::p01::rt_try(|| {
+        {
+            {
+            let parser = create_google_parser(metadata_key, route, include_raw);
+            let payloads = crate::stream::parse_all(body);
+            fn go(acc: super::RtTodo) -> super::RtTodo {
+                |__rt_arg| match __rt_arg {
+                    [] => {
+                        if parser.finished {
+                            Ok(((acc).into_iter().rev().collect::<Vec<_>>()))
+                        } else {
+                            Error((make_error("Provider", "The provider response ended unexpectedly.", Some("incomplete-stream"), None, None, None, None, None, None, None)))
+                        }
+                    }
+                    [payload, rest @ ..] => {
+                        {
+                            match google_step(parser, payload) {
+                            Ok(events) => go((super::p01::rt_rev_append(events, acc)), rest),
+                            Error(e) => Error(e),
+                        }
+                        }
+                    }
+                }
+            }
+            go(Vec::new(), payloads)
+        }
+        }
+    }) {
+        Ok(__rt_value) => __rt_value,
+        Err(_) => { /* RT-TODO: OCaml exception pattern crate::stream::Framing_error(message) */
+            Error((make_error("InvalidOutput", message, Some("invalid-output"), None, None, None, None, None, None, None)))
+        }
+    }
+}
+
+// --- Google continuation transport (decision state machine) ---
+#[derive(Clone, Debug)]
+pub enum HopResult {
+    Frames(Vec<String>),
+    Disconnect((Vec<String>, String)),
+    Http_error((i64, String)),
+}
+// frames, network error message
+
+// status, body
+#[derive(Clone, Debug)]
+pub struct ContinuationOutcome {
+    pub events: Vec<crate::turn::Event>,
+    pub bodies: Vec<crate::message::Json>,
+}
+
+// Mirrors transport.execute: checkpoint token tracking, content since
+// token, pending tools, reconnect budget without progress, stored
+// owner continuation, HTTP errors never resume. [send] is injected so
+// tests script hops without network.
+pub fn google_run_continuation(
+    metadata_key: Option<super::RtTodo>, route: Option<super::RtTodo>, send: super::RtTodo, request: super::RtTodo
+) -> super::RtTodo {
+    match google_body(request) {
+        Error(e) => Error(e),
+        Ok(initial_body) => {
+            let parser = create_google_parser(metadata_key, route, None);
+            let mut bodies = Box::new(Vec::new());
+            let mut events = Box::new(Vec::new());
+            fn emit(new_events: super::RtTodo) {
+                *events = super::p01::rt_append(*events, new_events)
+            }
+            fn run(
+                body: super::RtTodo, resume_token: super::RtTodo, reconnects: super::RtTodo, last_error: super::RtTodo
+            ) -> super::RtTodo {
+                *bodies = super::p01::rt_append(*bodies, vec![body]);
+                let (frames, dropped) = match send(body) {
+                    Frames(frames) => ((frames, None)),
+                    Disconnect((frames, message)) => ((frames, Some(message))),
+                    Http_error((status, response_body)) => {
+                        let message = match crate::stream::json::parse_opt(response_body) {
+                            Some(json) => {
+                                {
+                                    match field("error", json) {
+                                    Some(detail) => ((string_field("message", detail))).unwrap_or("Google Interactions request failed"),
+                                    None => "Google Interactions request failed",
+                                }
+                                }
+                            }
+                            None => "Google Interactions request failed",
+                        };
+                        raise((Failure((format!("{}{}", (status).to_string(), (format!("{}{}", "\n", (format!("{}{}", message, (format!("{}{}", "\n", response_body)))))))))))
+                    }
+                };
+                let mut token = Box::new(resume_token);
+                let mut owner = Box::new(None);
+                let mut status = Box::new(None);
+                let mut content_since_token = Box::new(false);
+                let mut terminal = Box::new(false);
+                let mut pending_tools = Box::new(Vec::new());
+                let mut step_error = Box::new(None);
+                super::p01::rt_iter((|frame| if (*step_error == None) && !(*terminal) {
+                    match crate::stream::json::parse_opt(frame) {
+                        None => *step_error = Some((event_error(google_adapter, (format!("Invalid {} stream event", parser.route)), frame))),
+                        Some(json) => {
+                            {
+                                {
+                                {
+                                    match string_field("event_type", json) {
+                                    Some("interaction.created") => {
+                                        *owner = {
+                                            match field("interaction", json) {
+                                            Some(interaction) => string_field("id", interaction),
+                                            None => None,
+                                        }
+                                        }
+                                    }
+                                    Some("interaction.status_update") => {
+                                        *status = string_field("status", json);
+                                        {
+                                            match string_field("interaction_id", json) {
+                                            id @ Some(_) => *owner = id,
+                                            None => (),
+                                        }
+                                        };
+                                        {
+                                            match string_field("continuation_token", json) {
+                                            Some(next) if Some(next) != *token => {
+                                                *token = Some(next); *content_since_token = false
+                                            }
+                                            _ => (),
+                                        }
+                                        }
+                                    }
+                                    Some("interaction.completed") => {
+                                        *terminal = true;
+                                        let interaction = ((field("interaction", json))).unwrap_or((obj(Vec::new())));
+                                        *status = string_field("status", interaction);
+                                        {
+                                            match string_field("id", interaction) {
+                                            id @ Some(_) => *owner = id,
+                                            None => (),
+                                        }
+                                        };
+                                        {
+                                            match string_field("continuation_token", interaction) {
+                                            Some(next) => { *token = Some(next); *content_since_token = false }
+                                            None => (),
+                                        }
+                                        }
+                                    }
+                                    Some("step.start") => {
+                                        let index = ((int_field("index", json))).unwrap_or(0);
+                                        let step = ((field("step", json))).unwrap_or((obj(Vec::new())));
+                                        if string_field("type", step) == Some("function_call") {
+                                            *pending_tools = super::p01::rt_cons(index, *pending_tools)
+                                        };
+                                        if ((super::p01::rt_mem(index, *pending_tools) || {
+                                            match field("content", step) {
+                                            Some(crate::message::Array([_, _ @ ..])) => true,
+                                            _ => false,
+                                        }
+                                        }) || {
+                                            match field("summary", step) {
+                                            Some(crate::message::Array([_, _ @ ..])) => true,
+                                            _ => false,
+                                        }
+                                        }) || (string_field("signature", step) != None) {
+                                            *content_since_token = true
+                                        }
+                                    }
+                                    Some("step.delta") => *content_since_token = true,
+                                    Some("step.stop") => {
+                                        let index = ((int_field("index", json))).unwrap_or(0);
+                                        if super::p01::rt_mem(index, *pending_tools) {
+                                            {
+                                                *pending_tools = super::p01::rt_filter((|i| i != index), *pending_tools);
+                                                *content_since_token = true
+                                            }
+                                        }
+                                    }
+                                    _ => (),
+                                }
+                                };
+                                match google_step(parser, frame) {
+                                    Ok(new_events) => emit(new_events),
+                                    Error(e) => *step_error = Some(e),
+                                }
+                            }
+                            }
+                        }
+                    }
+                }), frames);
+                match *step_error {
+                    Some(e) => Error(e),
+                    None => {
+                        let needs_continuation = *status == Some(continuation_status);
+                        let resumable = needs_continuation || (!(*terminal) &&
+                            ((*status == None) || (*status == Some("in_progress"))));
+                        let new_token = *token != resume_token;
+                        if ((((*token != None) && resumable) && !(*content_since_token)) &&
+                            (*terminal || (*pending_tools == Vec::new()))) && ((!needs_continuation) || new_token) {
+                            let reconnects = if new_token { 0 } else { reconnects + 1 };
+                            let last_error = match dropped {
+                                dropped @ Some(_) => dropped,
+                                None => if new_token { None } else { last_error },
+                            };
+                            if reconnects > max_stream_reconnects_without_progress {
+                                match last_error {
+                                    None => {
+                                        Error((make_error("Provider", "The provider response ended unexpectedly.", Some("incomplete-stream"), None, None, None, None, None, None, None)))
+                                    }
+                                    Some(message) => Error((make_error("Provider", message, Some("incomplete-stream"), None, None, None, None, None, None, None))),
+                                }
+                            } else {
+                                {
+                                    emit((google_next_request(parser)));
+                                    let token_value = (*token).expect("Invalid_argument: Option.get");
+                                    let stored = field("store", initial_body) == Some((crate::message::Bool(true)));
+                                    let next_body = match initial_body {
+                                        crate::message::Object(fields) => {
+                                            let fields = super::p01::rt_filter(
+                                                (|(k, _)| (k != "continuation_token") && !((stored && (*owner != None)) &&
+                                                    ((k == "input") || (k == "previous_interaction_id")))),
+                                                fields
+                                            );
+                                            let fields = super::p01::rt_append(
+                                                fields, vec![(("continuation_token", str(token_value)))]
+                                            );
+                                            let fields = if stored {
+                                                match *owner {
+                                                    Some(owner) => super::p01::rt_append(
+                                                        fields, vec![(("previous_interaction_id", str(owner)))]
+                                                    ),
+                                                    None => fields,
+                                                }
+                                            } else {
+                                                fields
+                                            };
+                                            obj(fields)
+                                        }
+                                        other => other,
+                                    };
+                                    run(next_body, *token, reconnects, last_error)
+                                }
+                            }
+                        } else if dropped != None {
+                            Error((make_error("Provider", ((dropped).expect("Invalid_argument: Option.get")), Some("network"), None, None, None, None, None, None, None)))
+                        } else if (*terminal && needs_continuation) && (*token == None) {
+                            Error((event_error(parser.route, "Google Interactions continued without a token", "")))
+                        } else if parser.finished {
+                            Ok { events: *events, bodies: *bodies }
+                        } else {
+                            Error((make_error("Provider", "The provider response ended unexpectedly.", Some("incomplete-stream"), None, None, None, None, None, None, None)))
+                        }
+                    }
+                }
+            }
+            {
+                match super::p01::rt_try(|| {
+                run(initial_body, None, 0, None)
+            }) {
+                Ok(__rt_value) => __rt_value,
+                Err(_) => { /* RT-TODO: OCaml exception pattern Failure(encoded) */
+                    {
+                        match (encoded).split((b'\n') as char).map(|s| s.to_string()).collect::<Vec<_>>() {
+                        [status, [message, rest @ ..] @ ..] => {
+                            Error((classify_failure(message, Some(((status).parse::<i64>().expect("Failure: int_of_string"))), None, None, Some(((rest).join("\n"))))))
+                        }
+                        _ => Error((make_error("Provider", encoded, Some("unknown"), None, None, None, None, None, None, None))),
+                    }
+                    }
+                }
+            }
+            }
+        }
+    }
+}
+
+// --- xAI Responses ---
+#[derive(Clone, Debug)]
+pub struct XaiRequest {
+    pub base: crate::provider_responses::Request,
+    pub top_k: Option<i64>,
+    pub min_p: Option<f64>,
+    pub context_management: bool,
+    pub hosted_replay: Vec<crate::message::Json>,
+}
+// native.contextManagement present
+// pre-lowered input items
+
+pub fn default_xai_request(model: super::RtTodo, messages: super::RtTodo) -> super::RtTodo {
+    XaiRequest {
+        base: {
+            let mut __rt = (crate::provider_responses::default_request("xai", model, messages)).clone();
+            __rt.options = {
+                let mut __rt = crate::provider_responses::default_options.clone(); __rt.store = Some(false);
+                __rt.include_ = Some(vec!["reasoning.encrypted_content"]); __rt
+            };
+            __rt
+        },
+        top_k: None,
+        min_p: None,
+        context_management: false,
+        hosted_replay: Vec::new(),
+    }
+}
+
+// restoreHostedToolItem + shared hosted vocabulary: x_search_call and
+// image_generation_call restore verbatim; web_search_call is shared;
+// anything else (e.g. OpenAI computer_call) falls back to a user
+// message carrying the JSON text.
+pub fn xai_restore_hosted_item(item: super::RtTodo) -> super::RtTodo {
+    match string_field("type", item) {
+        Some("x_search_call" | "image_generation_call" | "web_search_call") if string_field("id", item) != None => Some(item),
+        _ => None,
+    }
+}
+
+pub fn xai_lower_hosted_replay(items: super::RtTodo) -> super::RtTodo {
+    super::p01::rt_map((|item| match xai_restore_hosted_item(item) {
+        Some(item) => item,
+        None => {
+            obj(vec![(("type", str("message"))), (("role", str("user"))), (("content", crate::message::Array(vec![obj(vec![(("type", str("input_text"))), (("text", str((json_to_string(item)))))])])))])
+        }
+    }), items)
+}
+
+// lowerMedia: video becomes input_file by URL or data URL.
+pub fn xai_lower_media(asset: Media) -> super::RtTodo {
+    if asset.kind != "video" {
+        None
+    } else {
+        let filename = (asset.filename).unwrap_or("file");
+        match asset.uri {
+            Some(url) => Some((obj(vec![(("type", str("input_file"))), (("filename", str(filename))), (("file_url", str(url)))]))),
+            None => {
+                (asset.data).map((|data| obj(vec![(("type", str("input_file"))), (("filename", str(filename))), (("file_data", str((format!("{}{}", "data:", (format!("{}{}", asset.media_type, (format!("{}{}", ";base64,", data)))))))))])))
+            }
+        }
+    }
+}
+
+pub fn xai_body(request: super::RtTodo) -> super::RtTodo {
+    if request.context_management {
+        Error((make_error("UnsupportedOperation", "xAI requires explicit compaction through ai.compact; automatic context management is not supported", Some("unsupported-operation"), None, None, None, None, None, None, None)))
+    } else {
+        // Penalties are unsupported and dropped; top_k/min_p are xAI's.
+        let base = {
+            let mut __rt = request.base.clone(); __rt.presence_penalty = None; __rt.frequency_penalty = None;
+            __rt.context_management = Vec::new(); __rt
+        };
+        match crate::provider_responses::body(base) {
+            crate::message::Object(fields) => {
+                let fields = super::p01::rt_filter((|(k, _)| (k != "presence_penalty") && (k != "frequency_penalty")), fields);
+                let fields = match request.hosted_replay {
+                    [] => fields,
+                    replay => {
+                        super::p01::rt_map((|(k, v)| if k == "input" {
+                            match v {
+                                crate::message::Array(items) => ((k, crate::message::Array((super::p01::rt_append(xai_lower_hosted_replay(replay), items))))),
+                                _ => ((k, v)),
+                            }
+                        } else {
+                            ((k, v))
+                        }), fields)
+                    }
+                };
+                let fields = opt_field("top_k", ((request.top_k).map((|v| crate::message::Int(v)))), fields);
+                let fields = opt_field("min_p", ((request.min_p).map((|v| crate::message::Float(v)))), fields);
+                Ok((obj(fields)))
+            }
+            other => Ok(other),
+        }
+    }
+}
+
+// Hosted tool stream items: x_search_call / image_generation_call
+// surface as provider-executed tool call + result.
+pub fn xai_hosted_tool(item: super::RtTodo) -> super::RtTodo {
+    match string_field("type", item) {
+        Some("x_search_call") => Some((("x_search", ((field("action", item))).unwrap_or((obj(Vec::new())))))),
+        Some("image_generation_call") => Some((("image_generation", obj(Vec::new())))),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct XaiParser {
+    pub inner: crate::provider_responses::Parser,
+    pub include_raw: bool,
+    pub output_items: std::collections::HashMap<i64, String>,
+}
+
+pub fn create_xai_parser(include_raw: Option<super::RtTodo>) -> super::RtTodo {
+    let include_raw = include_raw.unwrap_or_else(|| false);
+    XaiParser {
+        inner: crate::provider_responses::create_parser(xai_metadata_key), include_raw,
+        output_items: std::collections::HashMap::with_capacity((4) as usize)
+    }
+}
+

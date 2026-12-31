@@ -1,0 +1,393 @@
+// Ported from lib/tool_hooks.ml (ococ 0.1.249)
+// Websearch module, part 2 (assembled in tool_hooks.rt index).
+
+use super::p01::{split_lines, trim};
+use super::p03::*;
+use crate::json::Json;
+use std::rc::Rc;
+
+// ---------- provider HTTP execution (plugin/websearch) ----------
+
+// POST JSON transport: (status, headers, body). Headers carry
+// credentials, so the host implementation keeps them out of argv
+// (curl config on stdin).
+// OCaml: type transport = url:string -> accept:string ->
+//   headers:(string*string) list -> body:Json.t ->
+//   (int * (string*string) list * string, string) result
+pub type Transport = Rc<
+    dyn Fn(
+        &str,
+        &str,
+        &[(String, String)],
+        &Json,
+    ) -> Result<(i64, Vec<(String, String)>, String), String>,
+>;
+
+pub fn max_response_bytes() -> i64 {
+    256 * 1024
+}
+
+pub fn header_value(
+    headers: &[(String, String)],
+    name: &str,
+) -> Option<String> {
+    headers.iter().find_map(|(key, value)| {
+        if key.to_ascii_lowercase() == name {
+            Some(value.clone())
+        } else {
+            None
+        }
+    })
+}
+
+// OCaml: make_result ~url ?title ?content ?published ()
+pub fn make_result(
+    url: String,
+    title: Option<String>,
+    content: Option<String>,
+    published: Option<f64>,
+) -> SearchResult {
+    SearchResult { url, title, content, published }
+}
+
+pub fn non_empty(value: Option<String>) -> Option<String> {
+    match value {
+        Some(text) if text != "" => Some(text),
+        _ => None,
+    }
+}
+
+// WebSearchMcp.extractResult: a JSON-RPC message with an id and
+// no method, bare or inside SSE frames.
+pub fn extract_result(
+    body: &str,
+) -> Option<Result<Json, String>> {
+    let parse = |payload: &str| -> Option<Result<Json, String>> {
+        let payload = trim(payload);
+        if payload == "" || !payload.starts_with('{') {
+            None
+        } else {
+            match crate::json::parse(payload) {
+                Err(_) => None,
+                Ok(message @ Json::Object(ref fields)) => {
+                    if !fields.iter().any(|(k, _)| k == "id")
+                        || fields.iter().any(|(k, _)| k == "method")
+                    {
+                        None
+                    } else {
+                        match fields
+                            .iter()
+                            .find(|(k, _)| k == "error")
+                            .map(|(_, v)| v)
+                        {
+                            Some(Json::Object(error_fields)) => {
+                                let message = match error_fields
+                                    .iter()
+                                    .find(|(k, _)| k == "message")
+                                    .map(|(_, v)| v)
+                                {
+                                    Some(Json::String(message)) => {
+                                        message.clone()
+                                    }
+                                    _ => {
+                                        "MCP request failed".to_string()
+                                    }
+                                };
+                                Some(Err(message))
+                            }
+                            _ => match crate::json::find("result", &message)
+                            {
+                                Some(result) => Some(Ok(result)),
+                                None => None,
+                            },
+                        }
+                    }
+                }
+                Ok(_) => None,
+            }
+        }
+    };
+    match parse(body) {
+        Some(found) => Some(found),
+        None => split_lines(body).into_iter().find_map(|line| {
+            let line = trim(&line).to_string();
+            if line.len() > 5 && &line[..5] == "data:" {
+                parse(&line[5..])
+            } else {
+                None
+            }
+        }),
+    }
+}
+
+// WebSearchMcp.call: tools/call, isError -> ToolError.
+// OCaml: mcp_call transport ~url ~tool ~arguments ~headers
+pub fn mcp_call(
+    transport: &Transport,
+    url: &str,
+    tool: &str,
+    arguments: Json,
+    headers: &[(String, String)],
+) -> Result<Option<Json>, ExecuteError> {
+    let body = Json::Object(vec![
+        ("jsonrpc".to_string(), Json::String("2.0".to_string())),
+        ("id".to_string(), Json::Number("1".to_string())),
+        ("method".to_string(), Json::String("tools/call".to_string())),
+        (
+            "params".to_string(),
+            Json::Object(vec![
+                ("name".to_string(), Json::String(tool.to_string())),
+                ("arguments".to_string(), arguments),
+            ]),
+        ),
+    ]);
+    match transport(
+        url,
+        "application/json, text/event-stream",
+        headers,
+        &body,
+    ) {
+        Err(message) => {
+            Err(execute_error(None, None, None, message))
+        }
+        Ok((status, response_headers, response_body)) => {
+            if status < 200 || status >= 300 {
+                Err(execute_error(
+                    Some(status),
+                    header_value(&response_headers, "retry-after"),
+                    None,
+                    format!("{} request failed (HTTP {})", tool, status),
+                ))
+            } else if response_body.len() as i64 > max_response_bytes() {
+                Err(execute_error(
+                    None,
+                    None,
+                    None,
+                    format!(
+                        "{} response exceeded {} bytes",
+                        tool,
+                        max_response_bytes()
+                    ),
+                ))
+            } else {
+                match extract_result(&response_body) {
+                    None => Ok(None),
+                    Some(Err(message)) => {
+                        Err(execute_error(None, None, None, message))
+                    }
+                    Some(Ok(result)) => {
+                        let is_error = crate::json::find("isError", &result)
+                            == Some(Json::Bool(true));
+                        if is_error {
+                            let texts: Vec<String> =
+                                match crate::json::find("content", &result)
+                                {
+                                    Some(Json::Array(items)) => items
+                                        .iter()
+                                        .filter_map(|item| {
+                                            match crate::json::find(
+                                                "text", item,
+                                            ) {
+                                                Some(Json::String(text))
+                                                    if text != "" =>
+                                                {
+                                                    Some(text)
+                                                }
+                                                _ => None,
+                                            }
+                                        })
+                                        .collect(),
+                                    _ => Vec::new(),
+                                };
+                            let message = if texts.is_empty() {
+                                format!("{} returned an error", tool)
+                            } else {
+                                texts.join("\n")
+                            };
+                            Err(execute_error(
+                                None,
+                                None,
+                                Some(message.clone()),
+                                message,
+                            ))
+                        } else {
+                            Ok(Some(result))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn text_content(result: &Json) -> Option<String> {
+    match crate::json::find("content", result) {
+        Some(Json::Array(items)) => items.iter().find_map(|item| {
+            match crate::json::find("text", item) {
+                Some(Json::String(text)) if text != "" => Some(text),
+                _ => None,
+            }
+        }),
+        _ => None,
+    }
+}
+
+pub fn field_line(block: &str, name: &str) -> Option<String> {
+    split_lines(block).into_iter().find_map(|line| {
+        let prefix = format!("{}:", name);
+        if line.len() >= prefix.len()
+            && &line[..prefix.len()] == prefix.as_str()
+        {
+            Some(trim(&line[prefix.len()..]).to_string())
+        } else {
+            None
+        }
+    })
+}
+
+// exa.ts parseResults.
+pub fn parse_exa_results(text: &str) -> Vec<SearchResult> {
+    fn split_blocks(acc: Vec<String>, rest: &str) -> Vec<String> {
+        let needle = "\n\n---\n\n";
+        match rest.find(needle) {
+            None => {
+                let mut acc = acc;
+                acc.push(rest.to_string());
+                acc
+            }
+            Some(i) => {
+                let mut acc = acc;
+                acc.push(rest[..i].to_string());
+                split_blocks(acc, &rest[i + needle.len()..])
+            }
+        }
+    }
+    split_blocks(Vec::new(), text)
+        .into_iter()
+        .filter_map(|block| {
+            match field_line(&block, "URL") {
+                None => None,
+                Some(url) if url == "" => None,
+                Some(url) => {
+                    let title = match field_line(&block, "Title") {
+                        Some(title) if title != "N/A" => {
+                            non_empty(Some(title))
+                        }
+                        _ => None,
+                    };
+                    let published = match field_line(&block, "Published") {
+                        Some(text) if text != "N/A" => {
+                            parse_date_ms(&text)
+                        }
+                        _ => None,
+                    };
+                    let content = {
+                        let lines = split_lines(&block);
+                        fn find(lines: &[String]) -> Option<String> {
+                            match lines.split_first() {
+                                None => None,
+                                Some((line, rest)) => {
+                                    let line = trim(line);
+                                    if line == "Highlights:"
+                                        || line == "Text:"
+                                    {
+                                        Some(
+                                            trim(&rest.join("\n"))
+                                                .to_string(),
+                                        )
+                                    } else if line.len() > 11
+                                        && &line[..11] == "Highlights:"
+                                    {
+                                        Some(
+                                            trim(&format!(
+                                                "{}\n{}",
+                                                &line[11..],
+                                                rest.join("\n")
+                                            ))
+                                            .to_string(),
+                                        )
+                                    } else if line.len() > 5
+                                        && &line[..5] == "Text:"
+                                    {
+                                        Some(
+                                            trim(&format!(
+                                                "{}\n{}",
+                                                &line[5..],
+                                                rest.join("\n")
+                                            ))
+                                            .to_string(),
+                                        )
+                                    } else {
+                                        find(rest)
+                                    }
+                                }
+                            }
+                        }
+                        non_empty(find(&lines))
+                    };
+                    Some(make_result(url, title, content, published))
+                }
+            }
+        })
+        .collect()
+}
+
+pub fn json_string_field(
+    fields: &[(String, Json)],
+    name: &str,
+) -> Option<String> {
+    match fields.iter().find(|(k, _)| k == name).map(|(_, v)| v) {
+        Some(Json::String(value)) => Some(value.clone()),
+        _ => None,
+    }
+}
+
+// Strict provider response validation (the Effect schemas in
+// plugin/websearch/*.ts): a required string field must be a
+// string, an optional one string-or-null-or-absent.
+pub fn strict_string(
+    fields: &[(String, Json)],
+    name: &str,
+) -> Option<String> {
+    match fields.iter().find(|(k, _)| k == name).map(|(_, v)| v) {
+        Some(Json::String(value)) => Some(value.clone()),
+        _ => None,
+    }
+}
+
+pub fn strict_optional_string(
+    fields: &[(String, Json)],
+    name: &str,
+) -> Option<Option<String>> {
+    match fields.iter().find(|(k, _)| k == name).map(|(_, v)| v) {
+        None | Some(Json::Null) => Some(None),
+        Some(Json::String(value)) => Some(Some(value.clone())),
+        Some(_) => None,
+    }
+}
+
+// WebSearchMcp.TextOutput: content is an array of
+// {type: "text", text: string}.
+pub fn strict_text_content(result: &Json) -> Option<Option<String>> {
+    match crate::json::find("content", result) {
+        Some(Json::Array(items)) => {
+            let valid = items.iter().all(|item| match item {
+                Json::Object(fields) => {
+                    fields
+                        .iter()
+                        .find(|(k, _)| k == "type")
+                        .map(|(_, v)| v.clone())
+                        == Some(Json::String("text".to_string()))
+                        && strict_string(fields, "text").is_some()
+                }
+                _ => false,
+            });
+            if valid {
+                Some(text_content(result))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}

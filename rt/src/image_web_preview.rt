@@ -1,0 +1,262 @@
+// Ported from lib/image_web_preview.ml (ococ 0.1.249)
+// Web-container image preview layer (user addition, not in the
+// original v2.6.6: no web command, no Cloud Shell detection
+// there). Terminals that live in a browser (Google Cloud Shell)
+// cannot do Kitty/Sixel and halfblock is poor; when detected,
+// preview reuses the existing serve/Web UI port (web-ui.ts
+// shape: non-/api paths serve the shell) with a gallery route
+// instead of starting a second service. The Cloud Shell proxy
+// URL is https://<port>-<WEB_HOST> per Google's web preview
+// docs; ports must be 2000-65000.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Container {
+    Cloud_shell { web_host: String },
+    Codespaces { domain: String },
+    Gitpod,
+    No_container,
+}
+
+pub fn container_of_env(getenv: &dyn Fn(&str) -> Option<String>) -> Container {
+    let get = |name: &str| getenv(name).unwrap_or_default();
+    let web_host = get("WEB_HOST");
+    if (get("CLOUD_SHELL") == "true"
+        || get("GOOGLE_CLOUD_SHELL") != ""
+        || get("DEVSHELL_PROJECT_ID") != "")
+        && web_host != ""
+    {
+        Container::Cloud_shell { web_host }
+    } else if get("CODESPACES") == "true"
+        && get("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN") != ""
+    {
+        Container::Codespaces {
+            domain: get("GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN"),
+        }
+    } else if get("GITPOD_WORKSPACE_ID") != "" {
+        Container::Gitpod
+    } else {
+        Container::No_container
+    }
+}
+
+pub fn container() -> Container {
+    container_of_env(&|name| std::env::var(name).ok())
+}
+
+pub fn is_web_container() -> bool {
+    container() != Container::No_container
+}
+
+// Public URL for a serve port in this container, if any.
+pub fn preview_url(port: i64, path: &str) -> Option<String> {
+    match container() {
+        Container::Cloud_shell { web_host } => {
+            if port < 2000 || port > 65000 {
+                None
+            } else {
+                Some(format!("https://{}-{}{}", port, web_host, path))
+            }
+        }
+        Container::Codespaces { domain } => {
+            let name = std::env::var("CODESPACE_NAME").unwrap_or_default();
+            if name == "" {
+                None
+            } else {
+                Some(format!("https://{}-{}.{}{}", name, port, domain, path))
+            }
+        }
+        Container::Gitpod | Container::No_container => None,
+    }
+}
+
+// ---------- gallery registry ----------
+// Only explicitly registered files are served, under a random
+// per-preview token; registration is dropped when the preview
+// closes. Paths are never taken from the request.
+
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub token: String,
+    pub files: Vec<String>,
+}
+
+pub static registry: Mutex<HashMap<String, Entry>> = Mutex::new(HashMap::new());
+pub static counter: Mutex<i64> = Mutex::new(0);
+
+pub fn random_token() -> String {
+    // OCaml: Random.State.make_self_init, 24 chars from the alphabet
+    // below. std has no RNG; seed a xorshift from /dev/urandom when
+    // readable, else time+pid.
+    // RT-TODO: index distribution differs from Random.State.int 36
+    // (modulo reduction); token shape/alphabet/length are preserved.
+    let mut state: u64 = 0;
+    if let Ok(bytes) = std::fs::read("/dev/urandom") {
+        for b in bytes.iter().take(8) {
+            state = (state << 8) | (*b as u64);
+        }
+    }
+    if state == 0 {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0);
+        state = nanos ^ ((std::process::id() as u64) << 32) ^ 0x9e3779b97f4a7c15;
+    }
+    let alphabet = b"abcdefghijklmnopqrstuvwxyz0123456789";
+    let mut out = String::with_capacity(24);
+    for _ in 0..24 {
+        // xorshift64*
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        let value = state.wrapping_mul(0x2545f4914f6cdd1d);
+        out.push(alphabet[(value % 36) as usize] as char);
+    }
+    out
+}
+
+pub fn register(files: Vec<String>) -> (String, String) {
+    let id = {
+        let mut counter = counter.lock().unwrap();
+        *counter += 1;
+        format!("p{}", *counter)
+    };
+    let token = random_token();
+    registry.lock().unwrap().insert(
+        id.clone(),
+        Entry {
+            token: token.clone(),
+            files,
+        },
+    );
+    (id, token)
+}
+
+pub fn unregister(id: &str) {
+    registry.lock().unwrap().remove(id);
+}
+
+pub fn gallery_path(id: &str, token: &str) -> String {
+    format!("/image-preview/{}?token={}", id, token)
+}
+
+pub fn mime_of(path: &str) -> &'static str {
+    let lower = path.to_ascii_lowercase();
+    let ends = |suffix: &str| lower.ends_with(suffix);
+    if ends(".png") {
+        "image/png"
+    } else if ends(".jpg") || ends(".jpeg") {
+        "image/jpeg"
+    } else if ends(".gif") {
+        "image/gif"
+    } else if ends(".webp") {
+        "image/webp"
+    } else if ends(".bmp") {
+        "image/bmp"
+    } else if ends(".svg") {
+        "image/svg+xml"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+pub fn html_escape(s: &str) -> String {
+    // OCaml iterates bytes and copies non-special bytes verbatim.
+    let mut buffer: Vec<u8> = Vec::with_capacity(s.len());
+    for c in s.bytes() {
+        match c {
+            b'&' => buffer.extend_from_slice(b"&amp;"),
+            b'<' => buffer.extend_from_slice(b"&lt;"),
+            b'>' => buffer.extend_from_slice(b"&gt;"),
+            b'"' => buffer.extend_from_slice(b"&quot;"),
+            _ => buffer.push(c),
+        }
+    }
+    String::from_utf8_lossy(&buffer).into_owned()
+}
+
+pub fn gallery_html(id: &str, entry: &Entry) -> String {
+    let items: Vec<String> = entry
+        .files
+        .iter()
+        .enumerate()
+        .map(|(i, path)| {
+            let base = std::path::Path::new(path)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.clone());
+            format!(
+                "<figure><img src=\"/image-preview/{}/{}?token={}\" alt=\"{}\"><figcaption>{}</figcaption></figure>",
+                id,
+                i,
+                entry.token,
+                html_escape(&base),
+                html_escape(&base)
+            )
+        })
+        .collect();
+    format!(
+        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Image preview</title><style>body{{background:#111;color:#ddd;font-family:sans-serif;margin:16px}}figure{{margin:0 0 24px}}img{{max-width:100%;height:auto;cursor:zoom-in}}img.zoom{{max-width:none;cursor:zoom-out}}figcaption{{margin-top:6px;font-size:13px;color:#999}}</style></head><body>{}<script>document.querySelectorAll('img').forEach(i=>i.onclick=()=>i.classList.toggle('zoom'))</script></body></html>",
+        items.join("\n")
+    )
+}
+
+// Route handler for the serve Web UI port. [path] is the
+// normalized pathname, [query] the raw query string. Returns
+// (status, content_type, body) or None when not our route.
+// RT-TODO: body is String per the OCaml shape; image bytes are read
+// lossily here, compile phase may need Vec<u8> body.
+pub fn handle(path: &str, query: &str) -> Option<(i64, String, String)> {
+    let prefix = "/image-preview/";
+    if path.len() <= prefix.len() || &path[..prefix.len()] != prefix {
+        return None;
+    }
+    let rest = &path[prefix.len()..];
+    let parts: Vec<&str> = rest.split('/').collect();
+    let token: Option<String> = query.split('&').find_map(|pair| {
+        let fields: Vec<&str> = pair.split('=').collect();
+        match fields.as_slice() {
+            ["token", value] => Some(value.to_string()),
+            _ => None,
+        }
+    });
+    match parts.as_slice() {
+        [id] => {
+            let entry = registry.lock().unwrap().get(*id).cloned();
+            match (entry, &token) {
+                (Some(entry), Some(t)) if *t == entry.token => Some((
+                    200,
+                    "text/html; charset=utf-8".to_string(),
+                    gallery_html(id, &entry),
+                )),
+                _ => Some((403, "text/plain".to_string(), "forbidden".to_string())),
+            }
+        }
+        [id, index] => {
+            let entry = registry.lock().unwrap().get(*id).cloned();
+            let parsed: Option<i64> = index.parse().ok();
+            match (entry, &token, parsed) {
+                (Some(entry), Some(t), Some(i))
+                    if *t == entry.token && i >= 0 && (i as usize) < entry.files.len() =>
+                {
+                    let file = entry.files[i as usize].clone();
+                    match std::fs::read(&file) {
+                        Ok(bytes) => Some((
+                            200,
+                            mime_of(&file).to_string(),
+                            String::from_utf8_lossy(&bytes).into_owned(),
+                        )),
+                        Err(_) => {
+                            Some((404, "text/plain".to_string(), "not found".to_string()))
+                        }
+                    }
+                }
+                _ => Some((403, "text/plain".to_string(), "forbidden".to_string())),
+            }
+        }
+        _ => Some((404, "text/plain".to_string(), "not found".to_string())),
+    }
+}

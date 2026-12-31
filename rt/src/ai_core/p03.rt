@@ -1,0 +1,593 @@
+// Ported from lib/ai_core.ml (ococ 0.1.249)
+use super::p01::*;
+use crate::json::Json;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::cell::RefCell;
+
+// --- tool history normalization (tool-history.ts) ---
+
+#[derive(Clone, Debug)]
+pub struct HistoryToolResult {
+    pub id: String,
+    pub name: String,
+    pub namespace: Option<String>,
+    pub provider_executed: bool,
+    pub result: Json,
+}
+
+#[derive(Clone, Debug)]
+pub enum HistoryPart {
+    HistoryText(String),
+    HistoryToolCall {
+        id: String,
+        name: String,
+        namespace: Option<String>,
+        provider_executed: bool,
+    },
+    HistoryToolResult(HistoryToolResult),
+    HistoryFile(Json),
+}
+
+#[derive(Clone, Debug)]
+pub struct HistoryMessage {
+    pub role: String,
+    pub content: Vec<HistoryPart>,
+}
+
+pub fn normalize_tool_history(
+    messages: &[HistoryMessage],
+) -> Vec<HistoryMessage> {
+    let mut normalized: Vec<HistoryMessage> = Vec::new();
+    let mut pending: Vec<(String, String, Option<String>)> = Vec::new();
+    let mut held: Vec<HistoryMessage> = Vec::new();
+    for message in messages {
+        if message.role == "user" || message.role == "assistant" {
+            append_missing(&mut normalized, &mut pending, &mut held);
+        }
+        if message.role == "tool" {
+            let content: Vec<HistoryPart> = message
+                .content
+                .iter()
+                .map(|part| normalize_result(part, &mut pending))
+                .collect();
+            if !content.is_empty() {
+                normalized.push(HistoryMessage {
+                    role: message.role.clone(),
+                    content,
+                });
+            }
+            release_held(&mut normalized, &pending, &mut held);
+        } else if message.role == "system" && !pending.is_empty() {
+            held.push(message.clone());
+        } else {
+            normalized.push(message.clone());
+            if message.role == "assistant" {
+                for part in &message.content {
+                    if let HistoryPart::HistoryToolCall {
+                        id,
+                        name,
+                        namespace,
+                        provider_executed,
+                    } = part
+                    {
+                        if !provider_executed {
+                            pending.retain(|(pid, _, _)| pid != id);
+                            pending.push((
+                                id.clone(),
+                                name.clone(),
+                                namespace.clone(),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    append_missing(&mut normalized, &mut pending, &mut held);
+    normalized
+}
+
+fn release_held(
+    normalized: &mut Vec<HistoryMessage>,
+    pending: &[(String, String, Option<String>)],
+    held: &mut Vec<HistoryMessage>,
+) {
+    if pending.is_empty() {
+        normalized.extend(held.drain(..));
+    }
+}
+
+fn append_missing(
+    normalized: &mut Vec<HistoryMessage>,
+    pending: &mut Vec<(String, String, Option<String>)>,
+    held: &mut Vec<HistoryMessage>,
+) {
+    if !pending.is_empty() {
+        normalized.push(HistoryMessage {
+            role: "tool".to_string(),
+            content: pending
+                .iter()
+                .map(|(id, name, namespace)| {
+                    HistoryPart::HistoryToolResult(HistoryToolResult {
+                        id: id.clone(),
+                        name: name.clone(),
+                        namespace: namespace.clone(),
+                        provider_executed: false,
+                        result: tool_result_value(
+                            Some("error"),
+                            Json::String("Tool result missing".to_string()),
+                        ),
+                    })
+                })
+                .collect(),
+        });
+    }
+    pending.clear();
+    release_held(normalized, pending, held);
+}
+
+fn normalize_result(
+    part: &HistoryPart,
+    pending: &mut Vec<(String, String, Option<String>)>,
+) -> HistoryPart {
+    match part {
+        HistoryPart::HistoryToolResult(r) if !r.provider_executed => {
+            let call = pending
+                .iter()
+                .find(|(id, _, _)| *id == r.id)
+                .cloned();
+            if call.is_some() {
+                pending.retain(|(id, _, _)| *id != r.id);
+            }
+            let mut named = r.clone();
+            if let Some((_, name, namespace)) = &call {
+                if named.name != *name || named.namespace != *namespace {
+                    named.name = name.clone();
+                    named.namespace = namespace.clone();
+                }
+            }
+            let result = match &named.result {
+                Json::Object(fields) => {
+                    let get = |k: &str| {
+                        fields
+                            .iter()
+                            .find(|(key, _)| key == k)
+                            .map(|(_, v)| v.clone())
+                    };
+                    match (get("type"), get("value")) {
+                        (Some(Json::String(t)), Some(Json::String(v)))
+                            if t == "text" && v == "" =>
+                        {
+                            tool_result_value(
+                                Some("text"),
+                                Json::String("(no tool output)".to_string()),
+                            )
+                        }
+                        (Some(Json::String(t)), Some(Json::String(v)))
+                            if t == "error" && v == "" =>
+                        {
+                            tool_result_value(
+                                Some("error"),
+                                Json::String("(no tool output)".to_string()),
+                            )
+                        }
+                        (Some(Json::String(t)), None) if t == "json" => {
+                            tool_result_value(
+                                Some("text"),
+                                Json::String("(no tool output)".to_string()),
+                            )
+                        }
+                        (Some(Json::String(t)), Some(Json::Array(items)))
+                            if t == "content" =>
+                        {
+                            let kept: Vec<Json> = items
+                                .iter()
+                                .filter(|item| match item {
+                                    Json::Object(part) => {
+                                        let getp = |k: &str| {
+                                            part.iter()
+                                                .find(|(key, _)| key == k)
+                                                .map(|(_, v)| v.clone())
+                                        };
+                                        !(getp("type")
+                                            == Some(Json::String(
+                                                "text".to_string(),
+                                            ))
+                                            && getp("text")
+                                                == Some(Json::String(
+                                                    "".to_string(),
+                                                )))
+                                    }
+                                    _ => true,
+                                })
+                                .cloned()
+                                .collect();
+                            if kept.is_empty() {
+                                tool_result_value(
+                                    Some("text"),
+                                    Json::String(
+                                        "(no tool output)".to_string(),
+                                    ),
+                                )
+                            } else if kept.len() == items.len() {
+                                named.result.clone()
+                            } else {
+                                tool_result_value(
+                                    Some("content"),
+                                    Json::Array(kept),
+                                )
+                            }
+                        }
+                        _ => named.result.clone(),
+                    }
+                }
+                _ => named.result.clone(),
+            };
+            named.result = result;
+            HistoryPart::HistoryToolResult(named)
+        }
+        part => part.clone(),
+    }
+}
+
+// --- ResponseFold (schema/events.ts) ---
+// Distinct from Turn.fold, which is the core session fold and keeps
+// streaming tool entries; the ai fold only appends a tool call once
+// the completed tool-call event arrives.
+
+#[derive(Clone, Debug)]
+pub struct FoldToolCall {
+    pub id: String,
+    pub name: String,
+    pub namespace: Option<String>,
+    pub input: crate::message::Json,
+    pub provider_executed: Option<bool>,
+    pub native: crate::turn::Native,
+}
+
+#[derive(Clone, Debug)]
+pub struct FoldToolResult {
+    pub id: String,
+    pub name: String,
+    pub namespace: Option<String>,
+    pub result: crate::message::Json,
+    pub provider_executed: Option<bool>,
+    pub native: crate::turn::Native,
+}
+
+#[derive(Clone, Debug)]
+pub enum FoldContent {
+    FoldText { text: String, native: crate::turn::Native },
+    FoldReasoning { text: String, native: crate::turn::Native },
+    FoldToolCall(FoldToolCall),
+    FoldToolResult(FoldToolResult),
+    FoldCompaction {
+        provider: String,
+        id: Option<String>,
+        representation: crate::turn::CompactionRepresentation,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FoldSlotKind {
+    Text,
+    Reasoning,
+}
+
+#[derive(Clone, Debug)]
+pub struct FoldSlot {
+    pub kind: FoldSlotKind,
+    pub chunks: Vec<String>,
+    pub final_text: Option<String>,
+    pub native: crate::turn::Native,
+}
+
+#[derive(Clone, Debug)]
+pub enum FoldEntry {
+    FoldSlot(Rc<RefCell<FoldSlot>>),
+    FoldContent(FoldContent),
+}
+
+pub struct FoldState {
+    pub entries: Vec<FoldEntry>,
+    pub text_slots: HashMap<String, Rc<RefCell<FoldSlot>>>,
+    pub reasoning_slots: HashMap<String, Rc<RefCell<FoldSlot>>>,
+    pub invalid: Vec<(String, String, String)>,
+    pub usage: Option<crate::turn::Usage>,
+    pub finish: Option<crate::turn::FinishDetails>,
+    pub events: Vec<crate::turn::Event>,
+}
+
+pub fn fold_empty() -> FoldState {
+    FoldState {
+        entries: Vec::new(),
+        text_slots: HashMap::new(),
+        reasoning_slots: HashMap::new(),
+        invalid: Vec::new(),
+        usage: None,
+        finish: None,
+        events: Vec::new(),
+    }
+}
+
+pub fn fold_ensure_slot(
+    state: &mut FoldState,
+    kind: FoldSlotKind,
+    id: &str,
+    native: crate::turn::Native,
+) -> Rc<RefCell<FoldSlot>> {
+    let existing = match kind {
+        FoldSlotKind::Text => state.text_slots.get(id).cloned(),
+        FoldSlotKind::Reasoning => state.reasoning_slots.get(id).cloned(),
+    };
+    match existing {
+        Some(slot) => slot,
+        None => {
+            let slot = Rc::new(RefCell::new(FoldSlot {
+                kind,
+                chunks: Vec::new(),
+                final_text: Some("".to_string()),
+                native,
+            }));
+            state.entries.push(FoldEntry::FoldSlot(slot.clone()));
+            match kind {
+                FoldSlotKind::Text => {
+                    state.text_slots.insert(id.to_string(), slot.clone());
+                }
+                FoldSlotKind::Reasoning => {
+                    state
+                        .reasoning_slots
+                        .insert(id.to_string(), slot.clone());
+                }
+            }
+            slot
+        }
+    }
+}
+
+pub fn fold_delta(
+    state: &mut FoldState,
+    kind: FoldSlotKind,
+    id: &str,
+    text: &str,
+    native: crate::turn::Native,
+) {
+    let slot = fold_ensure_slot(state, kind, id, native.clone());
+    let mut slot = slot.borrow_mut();
+    if text != "" {
+        match &slot.final_text {
+            Some(existing) if existing != "" => {
+                let existing = existing.clone();
+                slot.chunks.insert(0, existing);
+                slot.final_text = None;
+            }
+            Some(_) => slot.final_text = None,
+            None => {}
+        }
+        slot.chunks.insert(0, text.to_string());
+    }
+    if native.is_some() {
+        slot.native = native;
+    }
+}
+
+pub fn fold_end(
+    state: &mut FoldState,
+    kind: FoldSlotKind,
+    id: &str,
+    text: Option<String>,
+    native: crate::turn::Native,
+) {
+    let slot = match &text {
+        Some(_) => Some(fold_ensure_slot(state, kind, id, native.clone())),
+        None => match kind {
+            FoldSlotKind::Text => state.text_slots.get(id).cloned(),
+            FoldSlotKind::Reasoning => {
+                state.reasoning_slots.get(id).cloned()
+            }
+        },
+    };
+    if let Some(slot) = slot {
+        let mut slot = slot.borrow_mut();
+        if let Some(final_text) = text {
+            slot.chunks = Vec::new();
+            slot.final_text = Some(final_text);
+        }
+        if native.is_some() {
+            slot.native = native;
+        }
+    }
+}
+
+pub fn fold_slot_text(slot: &FoldSlot) -> String {
+    match &slot.final_text {
+        Some(text) => text.clone(),
+        None => slot
+            .chunks
+            .iter()
+            .rev()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(""),
+    }
+}
+
+pub fn fold_reduce<'a>(
+    state: &'a mut FoldState,
+    event: crate::turn::Event,
+) -> &'a mut FoldState {
+    use crate::turn::Event;
+    state.events.insert(0, event.clone());
+    match event {
+        Event::TextStart { id, native } => {
+            let _ = fold_ensure_slot(state, FoldSlotKind::Text, &id, native);
+        }
+        Event::TextDelta { id, text, native } => {
+            fold_delta(state, FoldSlotKind::Text, &id, &text, native);
+        }
+        Event::TextEnd { id, text, native } => {
+            fold_end(state, FoldSlotKind::Text, &id, text, native);
+        }
+        Event::ReasoningStart { id, native } => {
+            let _ =
+                fold_ensure_slot(state, FoldSlotKind::Reasoning, &id, native);
+        }
+        Event::ReasoningDelta { id, text, native } => {
+            fold_delta(state, FoldSlotKind::Reasoning, &id, &text, native);
+        }
+        Event::ReasoningEnd { id, text, native } => {
+            fold_end(state, FoldSlotKind::Reasoning, &id, text, native);
+        }
+        Event::ToolInputError { id, name, raw, .. } => {
+            state.invalid.push((id, name, raw));
+        }
+        Event::ToolCall {
+            id,
+            name,
+            namespace,
+            input,
+            providerExecuted,
+            native,
+        } => {
+            state.entries.push(FoldEntry::FoldContent(
+                FoldContent::FoldToolCall(FoldToolCall {
+                    id,
+                    name,
+                    namespace,
+                    input,
+                    provider_executed: providerExecuted,
+                    native,
+                }),
+            ));
+        }
+        Event::ToolResult {
+            id,
+            name,
+            namespace,
+            result,
+            providerExecuted,
+            native,
+            ..
+        } => {
+            state.entries.push(FoldEntry::FoldContent(
+                FoldContent::FoldToolResult(FoldToolResult {
+                    id,
+                    name,
+                    namespace,
+                    result,
+                    provider_executed: providerExecuted,
+                    native,
+                }),
+            ));
+        }
+        Event::StepFinish { usage, .. } => {
+            if usage.is_some() {
+                state.usage = usage;
+            }
+        }
+        Event::Finish { finish, usage, .. } => {
+            if usage.is_some() {
+                state.usage = usage;
+            }
+            state.finish = Some(finish);
+        }
+        Event::Compaction { provider, id, representation } => {
+            state.entries.push(FoldEntry::FoldContent(
+                FoldContent::FoldCompaction { provider, id, representation },
+            ));
+        }
+        Event::StepStart { .. }
+        | Event::ToolInputStart { .. }
+        | Event::ToolInputDelta { .. }
+        | Event::ToolInputEnd { .. }
+        | Event::ToolProgress { .. }
+        | Event::Raw(_) => {}
+    }
+    state
+}
+
+pub fn fold_content(state: &FoldState) -> Vec<FoldContent> {
+    state
+        .entries
+        .iter()
+        .map(|entry| match entry {
+            FoldEntry::FoldSlot(slot) => {
+                let slot = slot.borrow();
+                match slot.kind {
+                    FoldSlotKind::Text => FoldContent::FoldText {
+                        text: fold_slot_text(&slot),
+                        native: slot.native.clone(),
+                    },
+                    FoldSlotKind::Reasoning => FoldContent::FoldReasoning {
+                        text: fold_slot_text(&slot),
+                        native: slot.native.clone(),
+                    },
+                }
+            }
+            FoldEntry::FoldContent(content) => content.clone(),
+        })
+        .collect()
+}
+
+pub fn fold_text(state: &FoldState) -> String {
+    fold_content(state)
+        .into_iter()
+        .filter_map(|content| match content {
+            FoldContent::FoldText { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("")
+}
+
+pub fn fold_reasoning(state: &FoldState) -> String {
+    fold_content(state)
+        .into_iter()
+        .filter_map(|content| match content {
+            FoldContent::FoldReasoning { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("")
+}
+
+pub fn fold_tool_calls(state: &FoldState) -> Vec<FoldToolCall> {
+    fold_content(state)
+        .into_iter()
+        .filter_map(|content| match content {
+            FoldContent::FoldToolCall(call) => Some(call),
+            _ => None,
+        })
+        .collect()
+}
+
+#[derive(Clone, Debug)]
+pub struct FoldResponse {
+    pub content: Vec<FoldContent>,
+    pub text: String,
+    pub reasoning: String,
+    pub finish: crate::turn::FinishDetails,
+    pub usage: Option<crate::turn::Usage>,
+    pub events: Vec<crate::turn::Event>,
+}
+
+pub fn fold_complete(state: &FoldState) -> Option<FoldResponse> {
+    match &state.finish {
+        None => None,
+        Some(finish) => Some(FoldResponse {
+            content: fold_content(state),
+            text: fold_text(state),
+            reasoning: fold_reasoning(state),
+            finish: finish.clone(),
+            usage: state.usage.clone(),
+            // OCaml events ref is newest-first; List.rev restores
+            // arrival order. Here insert(0) keeps the same shape.
+            events: state.events.iter().rev().cloned().collect(),
+        }),
+    }
+}
+
+pub fn fold_partial(state: &FoldState) -> String {
+    fold_text(state)
+}

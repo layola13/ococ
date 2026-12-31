@@ -1,0 +1,390 @@
+// Ported from lib/cli.ml (ococ 0.1.249), part 27.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+/* Credential changes during the session (connect/delete) must
+   reach the model catalog immediately: connected() syncs
+   integration/model/provider in the original. */
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application, object
+pub fn refresh_connected(ctx: RtAny) -> RtAny {
+      /* wired credential writes replace the store object; ctx held
+         the load-time snapshot, so new sign-ins were invisible */
+      (match ctx.wired with
+       | Some wired -> ctx.credentials <- crate::store_wiring::credentials wired
+       | None -> ());
+      ctx.connected_ids <-
+        rt_list_sort_uniq rt_string_compare
+          (rt_list_map
+             (fun (entry : crate::credential::entry) -> entry.integration_id)
+             (crate::credential::all ctx.credentials));
+      ctx.connected <- rt_list_mem crate::free_models::provider_id ctx.connected_ids;
+      /* the load-time free transform disabled paid opencode models
+         while signed out; signing in/out mid-session flips them */
+      ctx.catalog <-
+        if ctx.connected then
+          rt_list_map
+            (fun (snapshot : crate::models_catalog::snapshot) ->
+              if snapshot.provider.id = crate::free_models::provider_id then
+                {
+                  snapshot with
+                  models =
+                    rt_list_map
+                      (fun (model : crate::models_catalog::model_info) ->
+                        { model with enabled = true })
+                      snapshot.models;
+                }
+              else snapshot)
+            ctx.catalog
+        else
+          crate::free_models::prepare getenv: rt_sys_getenv_opt connected: false
+            ctx.catalog
+}
+
+/* ServerConnection.resolve failure shape (services/server-connection.ts
+   connectError + Cause.pretty), shared by api/reload handlers;
+   chunk/definition frames differ per handler file. */
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn server_connection_error(arg0: RtAny /* pattern: handler_frames = true */, handler: RtAny, chunk: RtAny, resolve_at: RtAny, definition_at: RtAny, message: RtAny) -> RtAny {
+      let frames =
+        format!
+          "\n    at cli.server-connection.resolve (/$bunfs/root/%s:%s)\n    at cli.server-connection.resolve (definition) (/$bunfs/root/chunk-11a2388v.js:2:471)"
+          chunk resolve_at
+        +
+        if handler_frames then
+          format!
+            "\n    at cli.%s (/$bunfs/root/chunk-q3t3fa98.js:7:24446)\n    at cli.%s (definition) (/$bunfs/root/%s:%s)"
+            handler handler chunk definition_at
+        else ""
+      ;
+      if message = "--server and --standalone cannot be combined" then
+        Handler_pretty
+          ( Fail,
+            "Error: " + message
+            + "\n    at <anonymous> (/$bunfs/root/chunk-11a2388v.js:2:651)"
+            + frames )
+      else if rt_string_starts_with prefix: "Could not reach server at " message then
+        let detail =
+          "ECONNREFUSED: Unable to connect. Is the computer able to access the url?"
+        ;
+        Handler_pretty
+          ( Fail,
+            "Error: "
+            + (if
+                 rt_string_length message >= rt_string_length detail
+                 && rt_string_sub message
+                      (rt_string_length message - rt_string_length detail)
+                      (rt_string_length detail)
+                    = detail
+               then message
+               else message + ": " + detail)
+            + frames
+            + " {\n  [cause]: ClientError: Transport: " + detail
+            + "\n      at <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1067)\n      at async <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1315) {\n    [cause]: TypeError: "
+            + detail
+            + "\n        at async <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1031)\n        at async <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1315)\n  }\n}" )
+      else
+        /* health/unauthorized/version classes (401 included): the
+           resolve message carries the client reason after the colon
+           and the encoded cause after \x00 (service.ml). */
+        let headline, cause =
+          match rt_string_index_opt message '\x00' with
+          | Some i ->
+              ( rt_string_sub message 0 i,
+                Some
+                  (rt_string_sub message (i + 1)
+                     (rt_string_length message - i - 1)) )
+          | None -> (message, None)
+        ;
+        let cause_text =
+          match cause with
+          | Some encoded -> (
+              match rt_string_split_on_char '\x01' encoded with
+              | [ text; status ] ->
+                  /* UnexpectedStatus */
+                  "ClientError: "
+                  + rt_string_sub text 13 (rt_string_length text - 13)
+                  + "\n      at <anonymous> \
+                     (/$bunfs/root/chunk-yskkk1tv.js:2:1215) {\n    \
+                     [cause]: Error: {\"status\":" + status + "}\n  }"
+              | _ ->
+                  if
+                    rt_string_starts_with
+                      prefix: "ClientError: UnsupportedContentType" encoded
+                  then
+                    encoded
+                    + "\n      at v \
+                       (/$bunfs/root/chunk-yskkk1tv.js:13:41698)\n      \
+                       at async <anonymous> \
+                       (/$bunfs/root/chunk-yskkk1tv.js:2:1164)"
+                  else
+                    encoded
+                    ^ "\n      at k \
+                       (/$bunfs/root/chunk-yskkk1tv.js:13:41998)\n      \
+                       at <anonymous> \
+                       (/$bunfs/root/chunk-yskkk1tv.js:2:1156)")
+          | None ->
+              let reason =
+                match String.index_opt headline ':' with
+                | Some i when String.starts_with ~prefix:"Server at " headline
+                  ->
+                    String.sub headline (i + 1)
+                      (String.length headline - i - 1)
+                    |> String.trim
+                | _ -> headline
+              in
+              "ClientError: " ^ reason
+              ^ "\n      at <anonymous> \
+                 (/$bunfs/root/chunk-yskkk1tv.js:2:1067)\n      at async \
+                 <anonymous> (/$bunfs/root/chunk-yskkk1tv.js:2:1315)"
+        in
+        Handler_pretty
+          (Fail, "Error: " ^ headline ^ frames ^ " {\n  [cause]: " ^ cause_text ^ "\n}")
+}
+
+/* Explicit --server for one-shot commands (models/session/auth/
+   stats/mcp/plugin): resolve the connection like the original
+   handlers (server-connection.ts) and talk to its HTTP API
+   instead of silently reading local state. [None] means no
+   explicit --server: the local path runs as before. */
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn explicit_server_endpoint(parsed: RtAny) -> RtAny {
+      match value_of parsed "--server" with
+      | None -> Ok None
+      | Some url -> (
+          if has_bool parsed "--standalone" then
+            Error "--server and --standalone cannot be combined"
+          else
+            match
+              crate::service::resolve_connection (crate::platform::paths::current ())
+                server: 
+                  (match crate::service::infer_server_url url with
+                   | Ok inferred -> inferred
+                   | Error _ -> url)
+                standalone: false autostart: false mismatch: Poly::Ignore ~version ()
+            with
+            | Ok connection -> Ok (Some (crate::service::connection_endpoint connection))
+            | Error message -> Error message)
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
+pub fn remote_request(endpoint: RtAny, method_: RtAny, path: RtAny, body: RtAny) -> RtAny {
+      let base =
+        let url = endpoint.crate::service::url ;
+        if rt_string_length url > 0 && url[rt_string_length url - 1] = '/' then
+          rt_string_sub url 0 (rt_string_length url - 1)
+        else url
+      ;
+      let headers =
+        crate::service::auth_headers endpoint
+        @ [ ("content-type", "application/json");
+            ("x-opencode-directory", rt_sys_getcwd ()) ]
+      ;
+      let curl_argv _config =
+        [ "curl"; "-sS"; "-i"; "--max-time"; "30"; "-X"; method_ ]
+        @ rt_list_concat_map
+            (fun (name, value) -> [ "-H"; name + ": " + value ])
+            headers
+        @ (match body with Some _ -> [ "--data-binary"; "@-" ] | None -> [])
+        @ [ base + path ]
+      ;
+      match
+        crate::http_engine::request ~method_ url: (base + path) ~headers ~body
+          redirects: 0 ~curl_argv
+          deadline: (rt_unix_gettimeofday () + 30.0)
+          ()
+      with
+      | Error _ -> None
+      | Ok collected -> (
+          match crate::http_engine::split_head collected.raw with
+          | Some (code, _headers, text) -> Some (code, text)
+          | None -> None)
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn remote_data(endpoint: RtAny, method_: RtAny, path: RtAny, body: RtAny) -> RtAny {
+      match remote_request endpoint ~method_ path body with
+      | Some (code, text) when code >= 200 && code < 300 -> (
+          if rt_string_trim text = "" then Ok Json.Null
+          else
+            match crate::json::parse text with
+            | Ok json ->
+                Ok (match crate::json::find "data" json with Some data -> data | None -> json)
+            | Error _ -> Error "Invalid response from server")
+      | Some (code, text) -> (
+          match crate::json::parse text with
+          | Ok json -> (
+              match crate::json::find "message" json with
+              | Some (Json.String message) -> Error message
+              | _ -> Error (format! "HTTP %d" code))
+          | Error _ -> Error (format! "HTTP %d" code))
+      | None -> Error "Could not reach server"
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn remote_location_query(_unit: ()) -> RtAny {
+      let encode value =
+        let buf = rt_buffer_create (rt_string_length value) ;
+        rt_string_iter
+          (fun c ->
+            match c with
+            | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_' | '.' | '~' ->
+                rt_buffer_add_char buf c
+            | c -> crate::printf::bprintf buf "%%%02X" (rt_char_code c))
+          value;
+        rt_buffer_contents buf
+      ;
+      "directory=" + encode (rt_sys_getcwd ())
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn remote_string(json: RtAny, name: RtAny) -> RtAny {
+      match crate::json::find name json with Some (Json.String v) -> Some v | _ -> None
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn remote_int(json: RtAny, name: RtAny) -> RtAny {
+      match crate::json::find name json with
+      | Some (Json.Number raw) -> int_of_string_opt raw
+      | _ -> None
+}
+
+/* dialogs/automations/mod.rs client calls, in-process against
+   the same handler the HTTP server mounts: list for the active
+   directory, pause/resume/run/delete by id. Run executes inline
+   server-side, so callers run these on a thread. */
+// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
+pub fn automation_request(automations_enabled: RtAny, operation: RtAny, arg2: RtAny /* pattern: query = [] */, arg3: RtAny /* pattern: params = [] */, _unit: ()) -> RtAny {
+      /* tool_namespace_wire ensure_server_flags: the gate follows
+         config on every call */
+      let state = crate::server_gap::default_state ;
+      let existing =
+        match state.crate::server_gap::flags with
+        | Json.Object fields -> fields
+        | _ -> []
+      ;
+      state.crate::server_gap::flags <-
+        Json.Object
+          (("automations", Json.Bool automations_enabled)
+           :: rt_list_remove_assoc "automations" existing);
+      match
+        rt_list_find_opt
+          (fun (route : crate::protocol::route) -> route.operation = operation)
+          crate::protocol::routes
+      with
+      | None -> Error ("Unknown operation: " + operation)
+      | Some route -> (
+          let request : crate::http_server::request =
+            {
+              method_ = route.method_;
+              path = route.path;
+              query;
+              headers = [];
+              body = "";
+            }
+          ;
+          match
+            crate::server_gap::handler crate::server_gap::default_state request route params
+          with
+          | None -> Error "Automations unavailable"
+          | Some response ->
+              if response.status >= 200 && response.status < 300 then
+                if response.body = "" then Ok None
+                else
+                  match crate::json::parse response.body with
+                  | Ok json -> Ok (crate::json::find "data" json)
+                  | Error error -> Error (crate::json::error_to_string error)
+              else
+                let message =
+                  match crate::json::parse response.body with
+                  | Ok json -> (
+                      match crate::json::find "message" json with
+                      | Some (Json.String message) -> message
+                      | _ -> response.body)
+                  | Error _ -> response.body
+                ;
+                Error message)
+}
+
+// RT-TODO: compile-loop fix: function pattern match, labelled arguments, list append, match arms/application
+pub fn generate_for_session(ctx: RtAny, session_id: RtAny, prompt: RtAny, payload: RtAny) -> RtAny {
+      /* handlers/session.ts session.generate: the v2.5.1 payload is
+         {prompt} only; excess keys (model/history/system/output/files/
+         skills) are stripped by decode, never read here. Errors map to
+         ServiceUnavailableError with error.message verbatim, so the
+         raw provider message wins over session-error wording. */
+      ignore payload;
+      match crate::session_store::get ctx.store session_id with
+      | None -> Error ("Session not found: " + session_id)
+      | Some session -> (
+          let agent_id =
+            rt_option_value session.agent default: (default_agent_id ctx)
+          ;
+          match crate::agent::resolve ctx.agents (Some agent_id) with
+          | None -> Error (format! "Agent not found: %S" agent_id)
+          | Some agent ->
+              let model =
+                match session.model with
+                | Some model -> model
+                | None -> (
+                    match default_model_ref ctx with
+                    | Some model -> model
+                    | None ->
+                        { crate::message::id = ""; providerID = ""; variant = None })
+              ;
+              let request : crate::session_runner::request =
+                {
+                  session_id;
+                  agent;
+                  model;
+                  step = 1;
+                  attempt = 1;
+                  last_step = false;
+                  system =
+                    system_parts_for
+                  directory: (session_directory session) ~session ctx agent;
+                  history =
+                    crate::compaction::window_history (crate::session::history session)
+                    @ [ crate::message::user prompt ];
+                }
+              ;
+              let text = rt_buffer_create 256 ;
+              let usage = ref None ;
+              match
+                crate::runner_routing::stream
+                  on_event: (function
+                    | Turn.Text_delta { text = delta; _ } ->
+                        rt_buffer_add_string text delta
+                    | Turn.Step_finish { usage = step_usage; _ }
+                    | Turn.Finish { usage = step_usage; _ } ->
+                        if step_usage != None then usage = step_usage
+                    | _ -> ())
+                  (runner_config ~session tools: [] kind: "generate" ctx) request
+              with
+              | Error error ->
+                  Error
+                    (rt_option_value error.crate::session_runner::raw_message
+                       default: error.crate::session_runner::error.message)
+              | Ok _ ->
+                  let tokens = crate::turn::tokens_of_usage *usage ;
+                  let number value = Json.Number (format! "%g" value) ;
+                  Ok
+                    (Json.Object
+                       [
+                         ("text", Json.String (rt_buffer_contents text));
+                         ( "tokens",
+                           Json.Object
+                             [
+                               ("input", number tokens.input);
+                               ("output", number tokens.output);
+                               ("reasoning", number tokens.reasoning);
+                               ( "cache",
+                                 Json.Object
+                                   [
+                                     ("read", number tokens.cache_read);
+                                     ("write", number tokens.cache_write);
+                                   ] );
+                             ] );
+                         ("cost", Json.Number "0");
+                       ]))
+}

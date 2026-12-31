@@ -1,0 +1,831 @@
+// Ported from lib/provider_responses.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+/* OpenAI Responses protocol adapter, aligned with opencode
+   packages/ai/src/protocols/openai-responses.ts (adapter id
+   "openai-responses", DEFAULT_BASE_URL, PATH) on top of the
+   provider-neutral baseline in protocols/open-responses.ts (request
+   lowering, stream parser state machine, finish/usage mapping,
+   errorDetail/providerFailure) and protocols/utils/
+   open-responses-options.ts. Error classification reuses the core
+   cases of packages/ai/src/provider-error.ts via Provider_openai. */
+pub fn adapter() {
+"openai-responses"
+}
+pub fn name() {
+"OpenAI Responses"
+}
+pub fn default_base_url() {
+"https://api.openai.com/v1"
+}
+pub fn path() {
+"/responses"
+}
+pub type Tool = crate::provider_openai::tool;
+pub type ToolCall = crate::provider_openai::tool_call;
+pub type Message = crate::provider_openai::message;
+pub type ToolChoice = crate::provider_openai::tool_choice;
+pub type Error = crate::provider_openai::error
+
+/* OpenResponsesOptions: every field optional, malformed options are
+   dropped one at a time by the caller-side decoder; here they arrive
+   already typed. */;
+pub struct Options {
+    pub store: Option<bool>,
+    pub metadata: (String , String) Option<list>,
+    pub safety_identifier: Option<String>,
+    pub include_obfuscation: Option<bool>,
+    pub top_logprobs: Option<i64>,
+    pub reasoning_effort: Option<String>,
+    pub reasoning_summary: Option<String>,
+    pub include_: Vec<String> option,
+    pub text_verbosity: Option<String>,
+    pub service_tier: Option<String>,
+    pub truncation: Option<String>,
+    pub allowed_tools: (String , Vec<String>) option,
+    /* RT-TODO: field /* mode, tool names */
+  max_tool_calls : int option */
+    pub parallel_tool_calls: Option<bool>,
+}
+pub fn default_options() {
+{
+    store = None;
+    metadata = None;
+    safety_identifier = None;
+    include_obfuscation = None;
+    top_logprobs = None;
+    reasoning_effort = None;
+    reasoning_summary = None;
+    include_ = None;
+    text_verbosity = None;
+    service_tier = None;
+    truncation = None;
+    allowed_tools = None;
+    max_tool_calls = None;
+    parallel_tool_calls = None;
+  }
+}
+pub struct Request {
+    pub provider: String,
+    pub model: String,
+    pub system: Vec<String>,
+    pub messages: Vec<message>,
+    pub tools: Vec<tool>,
+    pub tool_choice: Option<tool_choice>,
+    pub max_output_tokens: Option<i64>,
+    pub temperature: Option<f64>,
+    pub top_p: Option<f64>,
+    pub presence_penalty: Option<f64>,
+    pub frequency_penalty: Option<f64>,
+    pub prompt_cache_key: Option<String>,
+    /* RT-TODO: field /* OpenAI extension: reasoning.mode/context and
+     context_management compaction entries. */
+  reasoning_mode : string option */
+    pub reasoning_context: Option<String>,
+    /* RT-TODO: field /* experimental.persistentReasoning deadline: replaces effort,
+     adds hosted clock tool (openai-responses.ts fromRequest). */
+  persistent_deadline : string option */
+    pub context_management: i64 Vec<option>,
+    /* RT-TODO: field /* Hosted tool declarations ({type: web_search|image_generation|...})
+     ride top-level tools beside function tools. */
+  hosted_tools : Message.json list */
+    /* RT-TODO: field /* Provider-executed hosted items replayed verbatim in input. */
+  hosted_items : Message.json list */
+    /* RT-TODO: field /* Adapter nativeTool key (open-responses ProviderAdapter):
+     Some "openai"/"alibaba"/"meta" reads native.<key> as the
+     hosted declaration; None is the generic Open Responses
+     adapter, which rejects provider-native tools. */
+  native_tool_key : string option */
+    /* RT-TODO: field /* capabilities.tools.freeform formats the model accepts
+     (openai-freeform.ts tools(request)); empty: freeform tools
+     go out as JSON tools. */
+  freeform_formats : string list */
+    /* RT-TODO: field /* capabilities.tools.updates kinds + whether this route is
+     the OpenAI-extension Responses encoding (openai/azure/
+     opencode/cloudflare) that declares tools in place via a
+     leading additional_tools item. Generic open-responses
+     routes fold. */
+  tool_updates : string list */
+    pub tool_update_extension: bool,
+    pub options: options,
+}
+pub fn default_request(provider: _, model: _, messages: _) /* RT-TODO: labelled/optional params */ {
+{
+    provider;
+    model;
+    system = Vec::new();
+    messages;
+    tools = Vec::new();
+    tool_choice = None;
+    max_output_tokens = None;
+    temperature = None;
+    top_p = None;
+    presence_penalty = None;
+    frequency_penalty = None;
+    prompt_cache_key = None;
+    reasoning_mode = None;
+    reasoning_context = None;
+    persistent_deadline = None;
+    context_management = Vec::new();
+    hosted_tools = Vec::new();
+    hosted_items = Vec::new();
+    native_tool_key =
+      (match provider { /* RT-TODO: match arms/close */
+       "alibaba" => Some "alibaba"
+       "meta" => Some "meta"
+       _ => Some "openai");
+    freeform_formats = Vec::new();
+    tool_updates = Vec::new();
+    tool_update_extension = false;
+    options = default_options;
+  }
+
+/* --- JSON helpers over Message.json --- */
+}
+pub fn obj() {
+crate::provider_openai::obj
+}
+pub fn str() {
+crate::provider_openai::str
+}
+pub fn opt_field() {
+crate::provider_openai::opt_field
+}
+pub fn field() {
+crate::provider_openai::field
+}
+pub fn string_field() {
+crate::provider_openai::string_field
+}
+pub fn float_field() {
+crate::provider_openai::float_field
+}
+pub fn int_field() {
+crate::provider_openai::int_field
+}
+pub fn json_to_string() {
+crate::provider_openai::json_to_string
+}
+pub fn classify() {
+crate::provider_openai::classify
+
+/* Message.json <-> Json.t for Ai_freeform (same shape). */
+}
+pub fn json_of_message() {
+match _arg { /* RT-TODO: function arms/close */
+  crate::message::Null => crate::json::Null
+  crate::message::Bool b => crate::json::Bool b
+  crate::message::Int i => crate::json::Number (string_of_int i)
+  crate::message::Float f => crate::json::Number (printf_sprintf "%g" f)
+  crate::message::String s => crate::json::String s
+  crate::message::Array items => crate::json::Array (list_map json_of_message items)
+  crate::message::Object fields =>       crate::json::Object (list_map (|(k, v)| (k, json_of_message v)) fields)
+}
+pub fn message_of_json() {
+match _arg { /* RT-TODO: function arms/close */
+  crate::json::Null => crate::message::Null
+  crate::json::Bool b => crate::message::Bool b
+  crate::json::Number n => (
+      match int_of_string_opt n { /* RT-TODO: match arms/close */
+      Some i => crate::message::Int i
+      None => crate::message::Float (option_value (float_of_string_opt n) ~default:0.))
+  crate::json::String s => crate::message::String s
+  crate::json::Array items => crate::message::Array (list_map message_of_json items)
+  crate::json::Object fields =>       crate::message::Object (list_map (|(k, v)| (k, message_of_json v)) fields)
+
+/* OpenAIFreeform.tools(request): custom tools in this request by
+   flattened name. */
+}
+pub fn custom_tools(tools: _, formats: _) {
+list_filter_map
+    (|(tool : tool)|       option_map
+        (|custom| (tool.name, custom))
+        (crate::ai_freeform::resolve
+           {
+             crate::ai_freeform::name = tool.name;
+             description = tool.description;
+             input_schema = json_of_message tool.input_schema;
+             freeform = tool.freeform;
+             native = tool.native != None;
+           }
+           formats))
+    tools
+}
+pub fn opt_string_field(name: _, value: _, fields: _) {
+opt_field name (option_map str value) fields
+}
+pub fn opt_int_field(name: _, value: _, fields: _) {
+opt_field name (option_map (|i| crate::message::Int i) value) fields
+}
+pub fn opt_float_field(name: _, value: _, fields: _) {
+opt_field name (option_map (|f| crate::message::Float f) value) fields
+}
+pub fn opt_bool_field(name: _, value: _, fields: _) {
+opt_field name (option_map (|b| crate::message::Bool b) value) fields
+
+/* --- request lowering (lowerConversation / lowerMessages) --- */
+
+/* The system prompt leads input as a developer message; GPT-6.2
+   models never cache top-level instructions. */
+}
+pub fn lower_system(system: _) {
+let text = string_concat "\n" system;
+  if text = "" { Vec::new()
+  } else {
+    [
+      obj
+        [
+          ("type", str "message");
+          ("role", str "developer");
+          ("content", str text);
+        ];
+    ]
+
+
+/* lowerMedia (open-responses.ts): detail reads
+   part.native[metadataKey].detail (metadataKey defaults to the
+   provider id); a malformed detail is an InvalidRequest, never
+   silently discarded. Images default detail "auto"; files carry
+   detail only when set. */
+}
+pub fn lower_media_part(provider: _, native: _, asset: _) /* RT-TODO: labelled/optional params */ {
+let detail =
+    match native { /* RT-TODO: match arms/close */
+    Some (crate::message::Object records) => (
+        match list_assoc_opt provider records { /* RT-TODO: match arms/close */
+        Some (crate::message::Object fields) => (
+            match list_assoc_opt "detail" fields { /* RT-TODO: match arms/close */
+            None => None
+            Some (crate::message::String detail) => Some detail
+            Some _ =>                 return Err(/* RT-TODO: failwith */
+                  "InvalidRequest: image detail must be a string")
+        _ => None)
+    _ => None;
+  let media_type = crate::mime::essence asset.media_type;
+  let starts prefix =
+    string_length media_type >= string_length prefix
+    && string_sub media_type 0 (string_length prefix) = prefix;
+  let url_or_data () =
+    match asset.source { /* RT-TODO: match arms/close */
+    crate::ai_core::Media.Url { url; _ } => url
+    _ => (
+        match crate::ai_core::Media.inline asset { /* RT-TODO: match arms/close */
+        Some (_, _, data_url) => data_url
+        None =>             return Err(/* RT-TODO: failwith */
+              "OpenAI Responses requires inline media (bytes or base64);                ref sources must be materialized first");
+  if starts "image/" {
+    obj
+      [
+        ("type", str "input_image");
+        ("image_url", str (url_or_data ()));
+        ("detail", str (option_value detail ~default:"auto"));
+      ]
+  } } else { if starts "video/" {
+    /* openai-responses.ts lowerMedia: same-provider Files API
+       ref goes as input_video_reference for video_read. */
+    match asset.source { /* RT-TODO: match arms/close */
+    crate::ai_core::Media.Ref { provider: ref_provider; id; _ }
+      when ref_provider = provider =>         obj
+          [
+            ("type", str "input_video_reference");
+            ("execution", str "server");
+            ("file_id", str id);
+          ]
+    _ =>         obj
+          [ ("type", str "input_video"); ("video_url", str (url_or_data ())) ]
+  } } else { if starts "audio/" {
+    obj [ ("type", str "input_audio"); ("audio_url", str (url_or_data ())) ]
+  } else {
+    match asset.source { /* RT-TODO: match arms/close */
+    crate::ai_core::Media.Url { url; _ } =>         obj
+          ([ ("type", str "input_file"); ("file_url", str url) ]
+           + opt_field "detail" (option_map str detail) Vec::new())
+    _ => (
+        match crate::ai_core::Media.inline asset { /* RT-TODO: match arms/close */
+        Some (_, _, data_url) =>             obj
+              ([ ("type", str "input_file");
+                 ( "filename",
+                   str
+                     (option_value filename
+                        ~default:
+                          (if media_type = "application/pdf" {
+                             "document.pdf"
+                           } else { "file")) ) ]
+               + opt_field "detail" (option_map str detail) Vec::new()
+               + [ ("file_data", str data_url) ])
+        None =>             return Err(/* RT-TODO: failwith */
+              "OpenAI Responses requires inline media (bytes or base64);                ref sources must be materialized first")
+}
+pub fn lower_content_part(provider: _) /* RT-TODO: labelled/optional params */ {
+match _arg { /* RT-TODO: function arms/close */
+  crate::ai_core::Content_part.Text text =>       obj [ ("type", str "input_text"); ("text", str text) ]
+  crate::ai_core::Content_part.Media { asset; filename; native } =>       lower_media_part ~provider ?native asset filename
+}
+pub fn lower_message(provider: _, custom: _, call_names: _) /* RT-TODO: labelled/optional params */ {
+match _arg { /* RT-TODO: function arms/close */
+  crate::provider_openai::System text | crate::provider_openai::System_update text =>       [
+        obj
+          [
+            ("type", str "message");
+            ("role", str "developer");
+            ("content", str text);
+          ];
+      ]
+  crate::provider_openai::User text =>       if text = "" { Vec::new()
+      } else {
+        [
+          obj
+            [
+              ("type", str "message");
+              ("role", str "user");
+              ( "content",
+                crate::message::Array
+                  [ obj [ ("type", str "input_text"); ("text", str text) ] ] );
+            ];
+        ]
+  crate::provider_openai::Assistant
+      { text; reasoning; reasoning_parts; tool_calls } =>       /* open-responses.ts lowerReasoning: replay only parts whose
+         native metadata belongs to this route; valid itemId and
+         encrypted_content (string or null) survive, empty text
+         with encrypted still replays, same id merges summary and
+         a later string encrypted wins. Direct callers with no
+         parts keep the legacy single-item shape. */
+      let reasoning_items =
+        if reasoning_parts = Vec::new() {
+          match reasoning { /* RT-TODO: match arms/close */
+          Some text when text != "" =>               [
+                obj
+                  [
+                    ("type", str "reasoning");
+                    ( "summary",
+                      crate::message::Array
+                        [
+                          obj
+                            [
+                              ("type", str "summary_text");
+                              ("text", str text);
+                            ];
+                        ] );
+                    ("encrypted_content", crate::message::Null);
+                  ];
+              ]
+          _ => Vec::new()
+        } else {
+          let lowered =
+            list_filter_map
+              (|(text, native)|                 let metadata =
+                  match native { /* RT-TODO: match arms/close */
+                  Some entries => list_assoc_opt provider entries
+                  None => None;
+                match metadata { /* RT-TODO: match arms/close */
+                Some (crate::message::Object _ as metadata) =>                     let id =
+                      match string_field "itemId" metadata { /* RT-TODO: match arms/close */
+                      Some id => (
+                          match string_index_opt id '_' { /* RT-TODO: match arms/close */
+                          Some sep
+                            when sep > 0
+                                 && sep < string_length id - 1 =>                               Some id
+                          _ => None)
+                      None => None;
+                    let encrypted =
+                      match field "reasoningEncryptedContent" metadata { /* RT-TODO: match arms/close */
+                      Some (crate::message::String _ as value) => Some value
+                      Some crate::message::Null => Some crate::message::Null
+                      _ => None;
+                    if text = "" && encrypted = None { None
+                    } } else { if
+                      text = ""
+                      && encrypted = Some crate::message::Null
+                    then None
+                    } else { Some (id, text, encrypted)
+                _ => None)
+              reasoning_parts;
+          let merged =
+            list_fold_left
+              (|acc (id, text, encrypted)|                 match id { /* RT-TODO: match arms/close */
+                Some id
+                  when list_exists
+                         (|(existing, _, _)| existing = Some id)
+                         acc =>                     list_map
+                      (|(existing, texts, old_encrypted)|                         if existing = Some id {
+                          ( existing,
+                            texts + [ text ],
+                            match encrypted { /* RT-TODO: match arms/close */
+                            Some (crate::message::String _) => encrypted
+                            _ => old_encrypted )
+                        } else { (existing, texts, old_encrypted))
+                      acc
+                _ => acc + [ (id, [ text ], encrypted) ])
+              Vec::new() lowered;
+          list_map
+            (|(id, texts, encrypted)|               obj
+                ([ ("type", str "reasoning") ]
+                + opt_field "id" (option_map str id) Vec::new()
+                + [
+                    ( "summary",
+                      crate::message::Array
+                        (list_filter_map
+                           (|text|                              if text = "" { None
+                             } else {
+                               Some
+                                 (obj
+                                    [
+                                      ("type", str "summary_text");
+                                      ("text", str text);
+                                    ]))
+                           texts) );
+                  ]
+                + opt_field "encrypted_content" encrypted Vec::new()))
+            merged;
+      let text_items =
+        if text = "" { Vec::new()
+        } else {
+          [
+            obj
+              [
+                ("type", str "message");
+                ("role", str "assistant");
+                ("status", str "completed");
+                ( "content",
+                  crate::message::Array
+                    [
+                      obj
+                        [ ("type", str "output_text"); ("text", str text) ];
+                    ] );
+              ];
+          ];
+      let call_items =
+        list_map
+          (|(call : tool_call)|             /* lowerToolCall: a call replays as the type its tool
+               is declared with now; custom calls carry raw text
+               with the saved @options header from native metadata;
+               the item id survives only when the type is unchanged
+               (keepsItemID). */
+            let custom = list_assoc_opt call.name custom;
+            let native_meta =
+              match call.native { /* RT-TODO: match arms/close */
+              None => None
+              Some entries =>                   list_find_map
+                    (|(_, value)|                       match value { /* RT-TODO: match arms/close */
+                      crate::message::Object _ => Some value
+                      _ => None)
+                    entries;
+            let arrived_custom =
+              match native_meta { /* RT-TODO: match arms/close */
+              Some meta => field "custom" meta = Some (crate::message::Bool true)
+              None => false;
+            let item_id =
+              if arrived_custom != (custom != None) { None
+              } else {
+                match native_meta { /* RT-TODO: match arms/close */
+                Some meta => (
+                    match string_field "itemId" meta { /* RT-TODO: match arms/close */
+                    Some id => (
+                        match string_index_opt id '_' { /* RT-TODO: match arms/close */
+                        Some sep
+                          when sep > 0 && sep < string_length id - 1 =>                             Some id
+                        _ => None)
+                    None => None)
+                None => None;
+            let id_field =
+              match item_id { /* RT-TODO: match arms/close */
+              Some id => [ ("id", str id) ]
+              None => Vec::new();
+            match custom { /* RT-TODO: match arms/close */
+            Some custom =>                 obj
+                  ([ ("type", str "custom_tool_call") ]
+                  + id_field
+                  + [
+                      ("call_id", str call.id);
+                      ("name", str call.name);
+                      ( "input",
+                        str
+                          (crate::ai_freeform::to_raw custom
+                             (json_of_message call.input)
+                             (crate::provider_openai::native_header call.native)) );
+                      ("status", str "completed");
+                    ])
+            None =>                 obj
+                  ([ ("type", str "function_call") ]
+                  + id_field
+                  + [
+                      ("call_id", str call.id);
+                      ("name", str call.name);
+                      ("arguments", str (json_to_string call.input));
+                      ("status", str "completed");
+                    ]))
+          tool_calls;
+      reasoning_items + text_items + call_items
+  crate::provider_openai::Assistant_compaction
+      { provider: part_provider; id; encrypted; _ } =>       /* open-responses.ts: the encrypted checkpoint replays as a
+         compaction input item, only to its originating provider
+         and API. */
+      (match encrypted { /* RT-TODO: match arms/close */
+       Some encrypted when part_provider = provider =>            [ obj
+               ((("type", str "compaction")
+                  /* RT-TODO: cons */ +  opt_field "id" (option_map str id) Vec::new())
+                + [ ("encrypted_content", str encrypted) ]) ]
+       _ =>            return Err(/* RT-TODO: failwith */
+             "Compaction state must be replayed to its originating \
+              provider and API")
+  crate::provider_openai::Assistant_content parts =>       /* open-responses.ts: Responses has no assistant-authored image
+         item; generated media replays as user input, text flushes
+         as assistant output_text around it. */
+      let /* RT-TODO: local rec fn */ go text_acc acc = match _arg { /* RT-TODO: function arms/close */
+        Vec::new() =>             let acc =
+              if text_acc = Vec::new() { acc
+              } else {
+                acc
+                + [
+                    obj
+                      [
+                        ("type", str "message");
+                        ("role", str "assistant");
+                        ("status", str "completed");
+                        ( "content",
+                          crate::message::Array
+                            [
+                              obj
+                                [
+                                  ("type", str "output_text");
+                                  ( "text",
+                                    str
+                                      (string_concat ""
+                                         (list_rev text_acc)) );
+                                ];
+                            ] );
+                      ];
+                  ];
+            acc
+        crate::ai_core::Content_part.Text text  /* RT-TODO: cons */ +  rest =>             go (text  /* RT-TODO: cons */ +  text_acc) acc rest
+        (crate::ai_core::Content_part.Media _ as part)  /* RT-TODO: cons */ +  rest =>             let acc = go text_acc acc Vec::new();
+            go Vec::new()
+              (acc
+              + [
+                  obj
+                    [
+                      ("type", str "message");
+                      ("role", str "user");
+                      ( "content",
+                        crate::message::Array [ lower_content_part ~provider part ] );
+                    ];
+                ])
+              rest;
+      go Vec::new() Vec::new() parts
+  crate::provider_openai::User_content parts =>       if parts = Vec::new() { Vec::new()
+      } else {
+        [
+          obj
+            [
+              ("type", str "message");
+              ("role", str "user");
+              ( "content",
+                crate::message::Array (list_map (lower_content_part ~provider) parts) );
+            ];
+        ]
+  crate::provider_openai::Assistant_hosted items =>       /* Verbatim replay at the history position the runner placed
+         them (open-responses.ts lowerConversation). */
+      items
+  crate::provider_openai::Effort_update effort =>       /* open-responses.ts: configuration_update, default effort
+         medium; consecutive updates coalesce in body. */
+      [
+        obj
+          [
+            ("type", str "configuration_update");
+            ( "reasoning",
+              obj
+                [
+                  ( "effort",
+                    str (option_value effort ~default:"medium") );
+                ] );
+          ];
+      ]
+  crate::provider_openai::Tool_result { id; content } =>       [
+        obj
+          [
+            ( "type",
+              str
+                (match list_assoc_opt id call_names { /* RT-TODO: match arms/close */
+                 Some name when list_mem_assoc name custom =>                      "custom_tool_call_output"
+                 _ => "function_call_output") );
+            ("call_id", str id);
+            ("output", str content);
+          ];
+      ]
+  crate::provider_openai::Tool_result_content { id; content } =>       [
+        obj
+          [
+            ( "type",
+              str
+                (match list_assoc_opt id call_names { /* RT-TODO: match arms/close */
+                 Some name when list_mem_assoc name custom =>                      "custom_tool_call_output"
+                 _ => "function_call_output") );
+            ("call_id", str id);
+            ( "output",
+              crate::message::Array (list_map (lower_content_part ~provider) content) );
+          ];
+      ]
+
+/* lowerTool: function tools carry strict:false; the common tool
+   definition does not express Responses strict-schema policy. */
+/* lowerCustomTool: type custom, grammar format or text. */
+}
+pub fn lower_custom_tool(tool: _) {
+obj
+    ([
+       ("type", str "custom");
+       ("name", str tool.name);
+       ("description", str (crate::ai_freeform::description
+                              {
+                                crate::ai_freeform::name = tool.name;
+                                description = tool.description;
+                                input_schema = json_of_message tool.input_schema;
+                                freeform = tool.freeform;
+                                native = tool.native != None;
+                              }
+                              custom));
+       ( "format",
+         match crate::ai_freeform::grammar custom { /* RT-TODO: match arms/close */
+         Some (syntax, definition) =>              obj
+               [
+                 ("type", str "grammar");
+                 ("syntax", str syntax);
+                 ("definition", str definition);
+               ]
+         None => obj [ ("type", str "text") ] );
+     ]
+    + if tool.async_ = Some true { [ ("async", crate::message::Bool true) ] } else { Vec::new())
+
+/* Hosted tool declaration validation (openai-responses.ts):
+   image_generation options and video_read execution. */
+}
+pub fn validate_hosted_tool(tool: _) {
+match string_field "type" tool { /* RT-TODO: match arms/close */
+  Some "image_generation" =>       let invalid =
+        let check name values =
+          match field name tool { /* RT-TODO: match arms/close */
+          None => false
+          Some (crate::message::String value) => not (list_mem value values)
+          Some _ => true;
+        check "action" [ "auto"; "generate"; "edit" ]
+        || check "background" [ "auto"; "opaque"; "transparent" ]
+        || check "input_fidelity" [ "low"; "high" ]
+        || check "output_format" [ "png"; "jpeg"; "webp" ]
+        || check "quality" [ "auto"; "low"; "medium"; "high" ]
+        || (match field "output_compression" tool { /* RT-TODO: match arms/close */
+            None => false
+            Some (crate::message::Int value) => value < 0 || value > 100
+            Some _ => true)
+        || (match field "partial_images" tool { /* RT-TODO: match arms/close */
+            None => false
+            Some (crate::message::Int value) => value < 0
+            Some _ => true)
+        || (match field "size" tool { /* RT-TODO: match arms/close */
+            None => false
+            Some (crate::message::String "auto") => false
+            Some (crate::message::String size) => (
+                match string_split_on_char 'x' size { /* RT-TODO: match arms/close */
+                [ width; height ] => (
+                    match (int_of_string_opt width, int_of_string_opt height) { /* RT-TODO: match arms/close */
+                    Some width, Some height => width <= 0 || height <= 0
+                    _ => true)
+                _ => true)
+            Some _ => true);
+      if invalid {
+        return Err(/* RT-TODO: failwith */ "OpenAI Responses image generation tool options are invalid"
+  Some "video_read" => (
+      match field "execution" tool { /* RT-TODO: match arms/close */
+      None | Some (crate::message::String "server") => ()
+      Some _ =>           return Err(/* RT-TODO: failwith */
+            "OpenAI Responses video_read tool supports only server execution")
+  _ => ()
+
+/* providers/openai.ts videoRead(): OpenAI's hosted video_read tool
+   definition. Empty input schema; the native declaration lowers to
+   {type: video_read, execution: server} on the OpenAI protocol and
+   rejects on generic Open Responses routes. Config surfaces that
+   declare hostedTools entries ({type: video_read, execution:
+   server}) reach the same wire shape through hosted_tools. */
+}
+pub fn video_read_tool() {
+{
+    name = "video_read";
+    description =
+      "Read metadata, frames and audio from referenced videos using \
+       OpenAI's hosted video_read tool.";
+    input_schema =
+      obj
+        [
+          ("type", str "object");
+          ("properties", obj Vec::new());
+          ("additionalProperties", crate::message::Bool false);
+        ];
+    async_ = None;
+    native =
+      Some
+        (obj
+           [
+             ( "openai",
+               obj
+                 [
+                   ("type", str "video_read");
+                   ("execution", str "server");
+                 ] );
+           ]);
+    freeform = None;
+  }
+}
+pub fn lower_tool(provider: _, native_tool_key: _, custom: _, tool: _) /* RT-TODO: labelled/optional params */ {
+let key =
+    match native_tool_key { /* RT-TODO: match arms/close */
+    Some key => key
+    None => (
+        match provider { /* RT-TODO: match arms/close */
+        "alibaba" => Some "alibaba"
+        "meta" => Some "meta"
+        _ => Some "openai");
+  let protocol_name =
+    match key { /* RT-TODO: match arms/close */
+    Some "alibaba" => "Alibaba Responses"
+    Some "meta" => "Meta Responses"
+    Some _ => "OpenAI Responses"
+    None => "Open Responses";
+  match custom { /* RT-TODO: match arms/close */
+  Some custom => lower_custom_tool tool custom
+  None => (
+      match tool.native { /* RT-TODO: match arms/close */
+  Some (crate::message::Object fields) => (
+      /* Hosted declaration: native.<adapter key> is the wire tool
+         (alibaba-responses/meta-responses nativeTool, openai
+         native.openai); no key or a generic Open Responses
+         adapter rejects it (open-responses lowerTool). */
+      match key { /* RT-TODO: match arms/close */
+      None =>           return Err(/* RT-TODO: failwith */
+            (printf_sprintf "%s does not support provider-native tool %s"
+               protocol_name tool.name)
+      Some key => (
+          match list_assoc_opt key fields { /* RT-TODO: match arms/close */
+          Some (crate::message::Object _ as native) => (
+              match key { /* RT-TODO: match arms/close */
+              "alibaba" => (
+                  match string_field "type" native { /* RT-TODO: match arms/close */
+                  Some ("web_search" | "web_extractor" | "code_interpreter") =>                       native
+                  _ =>                       return Err(/* RT-TODO: failwith */
+                        "Alibaba Responses native tool type must be \
+                         web_search, web_extractor, or code_interpreter")
+              "meta" => (
+                  match string_field "type" native { /* RT-TODO: match arms/close */
+                  Some ("web_search" | "image_generation") => native
+                  _ =>                       return Err(/* RT-TODO: failwith */
+                        "Meta Responses native tool type must be web_search \
+                         or image_generation")
+              _ =>                   validate_hosted_tool native;
+                  native)
+          _ =>               return Err(/* RT-TODO: failwith */
+                (printf_sprintf "%s does not support provider-native tool %s"
+                   protocol_name tool.name)))
+  Some _ =>       return Err(/* RT-TODO: failwith */
+        (printf_sprintf "%s does not support provider-native tool %s"
+           protocol_name tool.name)
+  None =>       obj
+        ([
+           ("type", str "function");
+           ("name", str tool.name);
+           ("description", str tool.description);
+           ("parameters", tool.input_schema);
+           ("strict", crate::message::Bool false);
+         ]
+        +         /* asyncFlag: only async:true is emitted. */
+        if tool.async_ = Some true { [ ("async", crate::message::Bool true) ]
+        } else { Vec::new()))
+}
+pub fn lower_tool_choice(custom: _) /* RT-TODO: labelled/optional params */ {
+match _arg { /* RT-TODO: function arms/close */
+  crate::provider_openai::Auto => str "auto"
+  crate::provider_openai::None_choice => str "none"
+  crate::provider_openai::Required => str "required"
+  crate::provider_openai::Function name =>       /* namedTool: custom when the tool goes out custom. */
+      obj
+        [
+          ("type", str (if list_mem_assoc name custom { "custom" } else { "function"));
+          ("name", str name);
+        ]
+
+/* Persistent timing items filtered while persistent reasoning is
+   off (openai-responses.ts PERSISTENT_ITEMS). */
+}
+pub fn persistent_timing_types() {
+[
+    "reasoning_deadline";
+    "current_time_reminder";
+    "clock_call";
+    "clock_call_output";
+  ]
+}
+pub fn is_persistent_timing_item(item: _) {
+match string_field "type" item { /* RT-TODO: match arms/close */
+  Some type_ => list_mem type_ persistent_timing_types
+  None => false
+
+/* lowerGeneration + OpenAI extension fields. Undefined options are
+   omitted, matching the original object construction. */
+}

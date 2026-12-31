@@ -1,0 +1,672 @@
+// Ported from lib/runner_routing.ml (ococ 0.1.249)
+// credential_id_of, history lowering and request-construction
+// helpers, continued from p02 at a declaration boundary.
+//
+// OCaml failwith sites (reject_compaction, hosted-tool and body
+// validation) map per contract to Result<_, String> with the
+// verbatim message; prepare() turns them into
+// provider.invalid-request, as the OCaml Failure catch does.
+
+use super::p01::*;
+use super::p02::resolve;
+use crate::json::Json;
+use crate::message::{AssistantContent, Json as MessageJson, Message};
+use crate::runner_provider as rp;
+
+// model-resolver.ts Resolved.credentialID: the active
+// connection's credential id when the connection is a stored
+// credential; env/configured/keyless/identity resolutions carry
+// none. Resolving here mirrors prepare() reading the connection
+// on every resolve.
+pub fn credential_id_of(config: &Config, request: &Request) -> Option<String> {
+    match resolve(config, request) {
+        Ok(resolved) => resolved.credential_id, Err(_) => None, }
+}
+
+// ---------- history lowering ----------
+
+pub fn tool_names(request: &Request) -> Vec<(String, String)> {
+    let mut names = Vec::new();
+    for message in crate::compaction::window_history(&request.history) {
+        if let Message::Assistant { content, .. } = message {
+            for part in content {
+                if let AssistantContent::Tool { id, name, .. } = part {
+                    names.push((id.clone(), name.clone()));
+                }
+            }
+        }
+    }
+    names
+}
+
+fn local_tool_names( content: &[AssistantContent], ) -> Vec<(String, String)> {
+    content
+        .iter()
+        .filter_map(|part| match part {
+            AssistantContent::Tool { id, name, .. } => {
+                Some((id.clone(), name.clone()))
+            }
+            _ => None, })
+        .collect()
+}
+
+fn assoc(name: &str, pairs: &[(String, String)]) -> Option<String> {
+    pairs
+        .iter()
+        .find(|(k, _)| k == name)
+        .map(|(_, v)| v.clone())
+}
+
+pub fn gemini_messages( paths: Option<&crate::media_lowering::AttachmentPaths>, request: &Request,
+) -> Result<Vec<crate::provider_gemini::Message>, String> {
+    let names = tool_names(request);
+    let mut out = Vec::new();
+    for message in crate::compaction::window_history(&request.history) {
+        match message {
+            Message::User { .. } => match rp::user_parts(paths, message) {
+                Some(parts) => {
+                    out.push(crate::provider_gemini::Message::UserContent(parts))
+                }
+                None => {
+                    let text = rp::user_text(message);
+                    if !text.is_empty() {
+                        out.push(crate::provider_gemini::Message::User(text));
+                    }
+                }
+            }, Message::Synthetic { text, .. } => {
+                out.push(crate::provider_gemini::Message::User(text.clone()))
+            }
+            Message::LocationSwitched { .. }
+            | Message::Skill { .. }
+            | Message::Shell { .. } => {
+                if let Some(text) = crate::message::llm_user_text(message) {
+                    out.push(crate::provider_gemini::Message::User(text));
+                }
+            }
+            Message::System { text, .. } => {
+                out.push(crate::provider_gemini::Message::System(text.clone()))
+            }
+            Message::Assistant { content, model, .. } => {
+                rp::reject_compaction("Gemini", content)?;
+                let (text, reasoning, signature, calls, results) = rp::assistant_parts(false, content);
+                // Foreign/unsigned reasoning does not replay as a
+                // thought signature after a model switch.
+                let (reasoning, signature) = match signature {
+                    Some(signature)
+                        if !signature.is_empty()
+                            && model.providerID == request.model.providerID => {
+                        (reasoning, Some(signature))
+                    }
+                    _ => (None, None), };
+                let local_names = local_tool_names(content);
+                if !(text.is_empty() && reasoning.is_none() && calls.is_empty()) {
+                    out.push(crate::provider_gemini::Message::Assistant( crate::provider_gemini::AssistantMessage {
+                            text, text_signature: None, reasoning, reasoning_signature: signature, tool_calls: calls
+                                .iter()
+                                .map(|call| {
+                                    crate::provider_gemini::ToolCall {
+                                        id: call.id.clone(), name: call.name.clone(), input: call.input.clone(),
+                                        signature: None, }
+                                })
+                                .collect(), }, ));
+                }
+                for (id, content, _is_error, parts) in results {
+                    let name = assoc(&id, &local_names)
+                        .or_else(|| assoc(&id, &names))
+                        .unwrap_or_else(|| id.clone());
+                    match parts {
+                        Some(parts) => out.push( crate::provider_gemini::Message::ToolResultContent {
+                                id, name, content: parts, }, ), None => out.push(
+                            crate::provider_gemini::Message::ToolResult {
+                                id, name, content, }, ), }
+                }
+            }
+            Message::AgentSelected { .. }
+            | Message::ModelSelected { .. }
+            | Message::Idle { .. }
+            | Message::Compaction { .. } => {}
+        }
+    }
+    Ok(out)
+}
+
+pub fn bedrock_messages( paths: Option<&crate::media_lowering::AttachmentPaths>, request: &Request,
+) -> Result<Vec<crate::provider_bedrock::Message>, String> {
+    let mut out = Vec::new();
+    for message in crate::compaction::window_history(&request.history) {
+        match message {
+            Message::User { .. } => match rp::user_parts(paths, message) {
+                Some(parts) => {
+                    out.push(crate::provider_bedrock::Message::UserContent(parts))
+                }
+                None => {
+                    let text = rp::user_text(message);
+                    if !text.is_empty() {
+                        out.push(crate::provider_bedrock::Message::User(text));
+                    }
+                }
+            }, Message::Synthetic { text, .. } => {
+                out.push(crate::provider_bedrock::Message::User(text.clone()))
+            }
+            Message::LocationSwitched { .. }
+            | Message::Skill { .. }
+            | Message::Shell { .. } => {
+                if let Some(text) = crate::message::llm_user_text(message) {
+                    out.push(crate::provider_bedrock::Message::User(text));
+                }
+            }
+            Message::System { text, .. } => {
+                out.push(crate::provider_bedrock::Message::System(text.clone()))
+            }
+            Message::Assistant { content, model, .. } => {
+                rp::reject_compaction("Bedrock Converse", content)?;
+                let (text, reasoning, signature, calls, results) = rp::assistant_parts(false, content);
+                let (reasoning, signature) = match signature {
+                    Some(signature)
+                        if !signature.is_empty()
+                            && model.providerID == request.model.providerID => {
+                        (reasoning, Some(signature))
+                    }
+                    _ => (None, None), };
+                if !(text.is_empty() && reasoning.is_none() && calls.is_empty()) {
+                    out.push(crate::provider_bedrock::Message::Assistant( crate::provider_bedrock::AssistantMessage {
+                            text, reasoning, signature, redacted: None, tool_calls: calls, }, ));
+                }
+                for (id, content, is_error, parts) in results {
+                    match parts {
+                        Some(parts) => out.push( crate::provider_bedrock::Message::ToolResultContent {
+                                id, content: parts, is_error, }, ), None => out.push(
+                            crate::provider_bedrock::Message::ToolResult {
+                                id, content, json: None, is_error, }, ), }
+                }
+            }
+            Message::AgentSelected { .. }
+            | Message::ModelSelected { .. }
+            | Message::Idle { .. }
+            | Message::Compaction { .. } => {}
+        }
+    }
+    Ok(out)
+}
+
+pub fn native_field( native: &Option<Vec<(String, MessageJson)>>, key: &str, field: &str, ) -> Option<MessageJson> {
+    match native {
+        Some(fields) => match fields.iter().find(|(k, _)| k == key) {
+            Some((_, MessageJson::Object(inner))) => inner
+                .iter()
+                .find(|(k, _)| k == field)
+                .map(|(_, v)| v.clone()), _ => None, }, None => None, }
+}
+
+pub fn native_string( native: &Option<Vec<(String, MessageJson)>>, key: &str, field: &str, ) -> Option<String> {
+    match native_field(native, key, field) {
+        Some(MessageJson::String(value)) => Some(value), _ => None, }
+}
+
+pub fn affinity_of(config: &Config, request: &Request) -> String {
+    match &config.parent_session_id {
+        Some(parent) => parent.clone(), None => match &config.fork_session_id {
+            Some(fork) => fork.clone(), None => request.session_id.clone(), }, }
+}
+
+pub fn google_messages( paths: Option<&crate::media_lowering::AttachmentPaths>, metadata_key: &str, request: &Request,
+) -> Result<Vec<crate::provider_google_inter::Message>, String> {
+    use crate::provider_google_inter as gi;
+    let names = tool_names(request);
+    let mut out = Vec::new();
+    for message in crate::compaction::window_history(&request.history) {
+        match message {
+            Message::User { .. } => match rp::user_parts(paths, message) {
+                Some(parts) => out.push(gi::user_of_canonical(parts)), None => {
+                    let text = rp::user_text(message);
+                    if !text.is_empty() {
+                        out.push(gi::user_text(&text));
+                    }
+                }
+            }, Message::Synthetic { text, .. } => out.push(gi::user_text(text)), Message::LocationSwitched { .. }
+            | Message::Skill { .. }
+            | Message::Shell { .. } => {
+                if let Some(text) = crate::message::llm_user_text(message) {
+                    out.push(gi::user_text(&text));
+                }
+            }
+            Message::System { text, .. } => out.push(gi::system_text(text)), Message::Assistant { content, .. } => {
+                rp::reject_compaction("Google Interactions", content)?;
+                let parts: Vec<gi::Part> = content
+                    .iter()
+                    .filter_map(|part| match part {
+                        AssistantContent::Text { text, .. } => {
+                            if text.is_empty() {
+                                None
+                            } else {
+                                Some(gi::Part::TextPart(text.clone()))
+                            }
+                        }
+                        AssistantContent::Reasoning { text, native, .. } => {
+                            Some(gi::Part::ReasoningPart {
+                                text: text.clone(), signature: native_string( native, metadata_key,
+                                    "interactionSignature", ), })
+                        }
+                        AssistantContent::Tool {
+                            id, name, executed, native, state, ..
+                        } if *executed != Some(true) => {
+                            Some(gi::Part::ToolCallPart {
+                                id: id.clone(), name: name.clone(), input: rp::tool_input_of_state(state),
+                                signature: native_string( native, metadata_key, "interactionSignature", ), })
+                        }
+                        _ => None, })
+                    .collect();
+                let local_names = local_tool_names(content);
+                let results: Vec<_> = content
+                    .iter()
+                    .filter_map(|part| rp::tool_result_of_content(false, part))
+                    .collect();
+                if !parts.is_empty() {
+                    out.push(gi::Message::Assistant(parts));
+                }
+                for (id, text, is_error, media_parts) in results {
+                    let name = assoc(&id, &local_names)
+                        .or_else(|| assoc(&id, &names))
+                        .unwrap_or_else(|| id.clone());
+                    let result = match media_parts {
+                        Some(parts) => gi::ToolResult::ContentResult( parts
+                                .iter()
+                                .map(|part| match part {
+                                    crate::ai_core::content_part::ContentPart::Text(text) => {
+                                        gi::Content::TextContent(text.clone())
+                                    }
+                                    crate::ai_core::content_part::ContentPart::Media {
+                                        asset, filename, ..
+                                    } => gi::Content::MediaContent( gi::media_of_asset( filename.as_deref(), asset, ),
+                                    ), })
+                                .collect(), ), None => {
+                            if is_error {
+                                gi::ToolResult::ErrorResult(text)
+                            } else {
+                                gi::ToolResult::TextResult(text)
+                            }
+                        }
+                    };
+                    out.push(gi::Message::Tool(vec![gi::Part::ToolResultPart {
+                        id, name, result, provider_executed: false, native_item: None, }]));
+                }
+            }
+            Message::AgentSelected { .. }
+            | Message::ModelSelected { .. }
+            | Message::Idle { .. }
+            | Message::Compaction { .. } => {}
+        }
+    }
+    Ok(out)
+}
+
+pub fn venice_messages( paths: Option<&crate::media_lowering::AttachmentPaths>, request: &Request,
+) -> Result<Vec<crate::provider_zai_venice::VeniceMessage>, String> {
+    use crate::provider_openai::Message as ChatMessage;
+    use crate::provider_zai_venice::VeniceMessage;
+    let mut out = Vec::new();
+    let system_parts: Vec<&String> = request.system.iter().filter(|text| !text.is_empty()).collect();
+    if !system_parts.is_empty() {
+        out.push(VeniceMessage::ChatMessage(ChatMessage::System( system_parts
+                .iter()
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>()
+                .join("\n"), )));
+    }
+    for message in crate::compaction::window_history(&request.history) {
+        match message {
+            Message::User { .. } => match rp::user_parts(paths, message) {
+                Some(parts) => out.push(VeniceMessage::ChatMessage( ChatMessage::UserContent(parts), )), None => {
+                    let text = rp::user_text(message);
+                    if !text.is_empty() {
+                        out.push(VeniceMessage::ChatMessage( ChatMessage::User(text), ));
+                    }
+                }
+            }, Message::Synthetic { text, .. } => out.push(
+                VeniceMessage::ChatMessage(ChatMessage::User(text.clone())), ), Message::LocationSwitched { .. }
+            | Message::Skill { .. }
+            | Message::Shell { .. } => {
+                if let Some(text) = crate::message::llm_user_text(message) {
+                    out.push(VeniceMessage::ChatMessage(ChatMessage::User(text)));
+                }
+            }
+            Message::System { text, .. } => out.push( VeniceMessage::ChatMessage(ChatMessage::SystemUpdate(
+                    text.clone(), )), ), Message::Assistant { content, .. } => {
+                rp::reject_compaction("Venice Chat", content)?;
+                let (text, reasoning, _signature, calls, results) = rp::assistant_parts(false, content);
+                let first_native = |field: &str| {
+                    content.iter().find_map(|part| match part {
+                        AssistantContent::Text { native, .. }
+                        | AssistantContent::Reasoning { native, .. }
+                        | AssistantContent::Tool { native, .. } => {
+                            native_field(native, "venice", field)
+                        }
+                        _ => None, })
+                };
+                let encrypted = match first_native("encryptedReasoningContent") {
+                    Some(MessageJson::String(value)) => Some(value), _ => None, };
+                let details = first_native("reasoningDetails");
+                let message_signature = match first_native("messageThoughtSignature") {
+                        Some(MessageJson::String(value)) => Some(value), _ => None, };
+                let tool_signatures: Vec<(String, Option<String>)> = content
+                    .iter()
+                    .filter_map(|part| match part {
+                        AssistantContent::Tool { id, native, .. } => Some(( id.clone(),
+                            native_string(native, "venice", "thoughtSignature"), )), _ => None, })
+                    .collect();
+                out.push(VeniceMessage::Assistant( crate::provider_zai_venice::AssistantMessage {
+                        text, reasoning, encrypted_reasoning: encrypted, reasoning_details: details,
+                        message_signature, tool_calls: calls
+                            .into_iter()
+                            .map(|call| {
+                                let signature = tool_signatures
+                                    .iter()
+                                    .find(|(id, _)| id == &call.id)
+                                    .and_then(|(_, sig)| sig.clone());
+                                (call, signature)
+                            })
+                            .collect(), }, ));
+                for (id, text, _is_error, parts) in results {
+                    out.push(VeniceMessage::ChatMessage(match parts {
+                        Some(parts) => ChatMessage::ToolResultContent {
+                            id, content: parts, }, None => ChatMessage::ToolResult { id, content: text }, }));
+                }
+            }
+            Message::AgentSelected { .. }
+            | Message::ModelSelected { .. }
+            | Message::Idle { .. }
+            | Message::Compaction { .. } => {}
+        }
+    }
+    Ok(out)
+}
+
+// Cloudflare Chat replay: requireAssistantContent turns a null
+// assistant content into "", and reasoning_details / the observed
+// reasoning field replay from native metadata (openai-chat.ts).
+pub fn cloudflare_chat_body( provider_id: &str, require_content: bool, request: &Request, body: MessageJson,
+) -> MessageJson {
+    let mut replay: Vec<( Option<MessageJson>, Option<String>, Option<String>, )> = Vec::new();
+    for message in crate::compaction::window_history(&request.history) {
+        if let Message::Assistant { content, .. } = message {
+            let find = |field: &str| {
+                content.iter().find_map(|part| match part {
+                    AssistantContent::Reasoning { native, .. } => {
+                        native_field(native, provider_id, field)
+                    }
+                    _ => None, })
+            };
+            let find_string = |field: &str| {
+                content.iter().find_map(|part| match part {
+                    AssistantContent::Reasoning { native, .. } => {
+                        native_string(native, provider_id, field)
+                    }
+                    _ => None, })
+            };
+            let details = find("reasoningDetails");
+            let field = find_string("reasoningField");
+            let opaque = find_string("reasoningOpaque");
+            if details.is_some() || field.is_some() || opaque.is_some() {
+                replay.push((details, field, opaque));
+            }
+        }
+    }
+    let mut queue = replay.into_iter();
+    match body {
+        MessageJson::Object(fields) => {
+            let messages = fields
+                .iter()
+                .find(|(k, _)| k == "messages")
+                .map(|(_, v)| v.clone());
+            match messages {
+                Some(MessageJson::Array(messages)) => {
+                    let messages = messages
+                        .into_iter()
+                        .map(|message| match message {
+                            MessageJson::Object(mut mfields)
+                                if mfields.iter().any(|(k, v)| {
+                                    k == "role"
+                                        && *v
+                                            == MessageJson::String( "assistant".to_string(), )
+                                }) => {
+                                let content = mfields
+                                    .iter()
+                                    .find(|(k, _)| k == "content")
+                                    .map(|(_, v)| v.clone());
+                                if require_content
+                                    && (content == Some(MessageJson::Null)
+                                        || content.is_none())
+                                {
+                                    mfields.retain(|(k, _)| k != "content");
+                                    mfields.insert( 0, ( "content".to_string(), MessageJson::String(String::new()), ),
+                                    );
+                                }
+                                if let Some((details, field, opaque)) = queue.next()
+                                {
+                                    if let Some(details) = details {
+                                        mfields
+                                            .retain(|(k, _)| k != "reasoning_details");
+                                        mfields.insert( 0, ("reasoning_details".to_string(), details), );
+                                    }
+                                    if let (Some(field), Some(opaque)) = (field, opaque)
+                                    {
+                                        mfields.retain(|(k, _)| k != &field);
+                                        mfields.insert( 0, (field, MessageJson::String(opaque)), );
+                                    }
+                                }
+                                MessageJson::Object(mfields)
+                            }
+                            other => other, })
+                        .collect();
+                    let mut fields: Vec<(String, MessageJson)> = fields
+                        .into_iter()
+                        .filter(|(k, _)| k != "messages")
+                        .collect();
+                    fields.insert( 0, ("messages".to_string(), MessageJson::Array(messages)), );
+                    MessageJson::Object(fields)
+                }
+                _ => MessageJson::Object(fields), }
+        }
+        body => body, }
+}
+
+// ---------- request construction ----------
+
+pub fn remove_fields(names: &[&str], body: MessageJson) -> MessageJson {
+    match body {
+        MessageJson::Object(fields) => MessageJson::Object( fields
+                .into_iter()
+                .filter(|(name, _)| !names.contains(&name.as_str()))
+                .collect(), ), body => body, }
+}
+
+pub fn set_field( name: &str, value: MessageJson, body: MessageJson, ) -> MessageJson {
+    match remove_fields(&[name], body) {
+        MessageJson::Object(mut fields) => {
+            fields.push((name.to_string(), value));
+            MessageJson::Object(fields)
+        }
+        body => body, }
+}
+
+pub fn effort_of( resolved: &Resolved, settings: &Option<Json>, overlay: &Option<Json>, ) -> Option<String> {
+    match rp::generation_string( &["reasoningEffort", "reasoning_effort", "effort"], settings, overlay, ) {
+        Some(value) => Some(value), None => match &resolved.variant {
+            Some(variant)
+                if [
+                    "none", "minimal", "low", "medium", "high", "xhigh", "max", ]
+                .contains(&variant.id.as_str()) => {
+                Some(variant.id.clone())
+            }
+            _ => None, }, }
+}
+
+// Hosted tool declarations from settings/body: a hostedTools array,
+// or tools entries whose type is not function.
+pub fn hosted_declarations( settings: &Option<Json>, overlay: &Option<Json>, ) -> Vec<MessageJson> {
+    let from = |json: &Option<Json>| -> Vec<MessageJson> {
+        match rp::json_field("hostedTools", json) {
+            Some(Json::Array(items)) => items
+                .iter()
+                .map(|item| rp::message_json_of_json(item))
+                .collect(), _ => match rp::json_field("tools", json) {
+                Some(Json::Array(items)) => items
+                    .iter()
+                    .filter(|item| {
+                        rp::json_string_field("type", &Some((*item).clone()))
+                            != Some("function".to_string())
+                    })
+                    .map(|item| rp::message_json_of_json(item))
+                    .collect(), _ => Vec::new(), }, }
+    };
+    match from(overlay) {
+        hosted if !hosted.is_empty() => hosted, _ => from(settings), }
+}
+
+pub fn strip_hosted_overlay(overlay: Option<Json>) -> Option<Json> {
+    match overlay {
+        Some(Json::Object(fields)) => Some(Json::Object( fields
+                .into_iter()
+                .filter(|(name, _)| name != "hostedTools")
+                .map(|(name, value)| {
+                    if name == "tools" {
+                        match value {
+                            Json::Array(items) => ( name, Json::Array( items
+                                        .into_iter()
+                                        .filter(|item| {
+                                            rp::json_string_field( "type", &Some(item.clone()), ) == Some(
+                                                "function".to_string(), )
+                                        })
+                                        .collect(), ), ), _ => (name, value), }
+                    } else {
+                        (name, value)
+                    }
+                })
+                .collect(), )), other => other, }
+}
+
+// plugin/verbosity.ts hook: known OpenAI Responses models default
+// textVerbosity low unless options/settings/variant set it.
+pub fn text_verbosity_of( resolved: &Resolved, settings: &Option<Json>, overlay: &Option<Json>, ) -> Option<String> {
+    match rp::generation_string(&["textVerbosity", "verbosity"], settings, overlay)
+    {
+        Some(value) => Some(value), None => crate::verbosity::default( &resolved.package, &resolved.model.model_id,
+            overlay, settings, &resolved
+                .variant
+                .as_ref()
+                .and_then(|v| v.settings.clone()), ), }
+}
+
+pub fn venice_options_of( settings: &Option<Json>, overlay: &Option<Json>,
+) -> crate::provider_zai_venice::VeniceOptions {
+    use crate::provider_zai_venice as venice;
+    let native = rp::native_json( settings, overlay, &venice::venice_native_keys(), );
+    let field = |name: &str| crate::provider_openai::field(name, &native);
+    let string = |name: &str| crate::provider_openai::string_field(name, &native);
+    let bool_ = |name: &str| match field(name) {
+        Some(MessageJson::Bool(value)) => Some(value), _ => None, };
+    let int = |name: &str| match field(name) {
+        Some(MessageJson::Int(value)) => Some(value), _ => None, };
+    let float = |name: &str| match field(name) {
+        Some(MessageJson::Float(value)) => Some(value), Some(MessageJson::Int(value)) => Some(value as f64),
+        _ => None, };
+    let parameters = match field("veniceParameters") {
+        Some(params @ MessageJson::Object(_)) => {
+            let pstring = |name: &str| {
+                crate::provider_openai::string_field(name, &params)
+            };
+            let pbool = |name: &str| {
+                match crate::provider_openai::field(name, &params) {
+                    Some(MessageJson::Bool(value)) => Some(value), _ => None, }
+            };
+            venice::VeniceParameters {
+                enable_web_search: pstring("enableWebSearch")
+                    .or_else(|| pstring("enable_web_search")), enable_web_scraping: pbool("enableWebScraping")
+                    .or_else(|| pbool("enable_web_scraping")), enable_web_citations: pbool("enableWebCitations")
+                    .or_else(|| pbool("enable_web_citations")), enable_x_search: pbool("enableXSearch")
+                    .or_else(|| pbool("enable_x_search")), strip_thinking_response: pbool("stripThinkingResponse")
+                    .or_else(|| pbool("strip_thinking_response")), disable_thinking: pbool("disableThinking")
+                    .or_else(|| pbool("disable_thinking")), include_venice_system_prompt: pbool(
+                    "includeVeniceSystemPrompt", )
+                .or_else(|| pbool("include_venice_system_prompt")), character_slug: pstring("characterSlug")
+                    .or_else(|| pstring("character_slug")), include_search_results_in_stream: pbool(
+                    "includeSearchResultsInStream", )
+                .or_else(|| pbool("include_search_results_in_stream")), return_search_results_as_documents: pbool(
+                    "returnSearchResultsAsDocuments", )
+                .or_else(|| pbool("return_search_results_as_documents")), }
+        }
+        _ => venice::empty_venice_parameters(), };
+    let reasoning = match field("reasoning") {
+        Some(value @ MessageJson::Object(_)) => Some(venice::VeniceReasoning {
+            effort: crate::provider_openai::string_field("effort", &value),
+            enabled: match crate::provider_openai::field("enabled", &value) {
+                Some(MessageJson::Bool(enabled)) => Some(enabled), _ => None, },
+            summary: crate::provider_openai::string_field("summary", &value), }), _ => None, };
+    venice::VeniceOptions {
+        reasoning_effort: string("reasoningEffort"), reasoning, parameters,
+        prompt_cache_key: string("promptCacheKey"), prompt_cache_retention: string("promptCacheRetention"),
+        parallel_tool_calls: bool_("parallelToolCalls"), max_completion_tokens: int("maxCompletionTokens"),
+        max_tokens: int("maxTokens"), min_p: float("minP"), repetition_penalty: float("repetitionPenalty"),
+        stop_token_ids: match field("stopTokenIds") {
+            Some(MessageJson::Array(values)) => Some( values
+                    .iter()
+                    .filter_map(|value| match value {
+                        MessageJson::Int(value) => Some(*value), _ => None, })
+                    .collect(), ), _ => None, }, logprobs: bool_("logprobs"), top_logprobs: int("topLogprobs"),
+        max_temp: float("maxTemp"), min_temp: float("minTemp"), response_format: field("responseFormat"),
+        user: string("user"), }
+}
+
+pub fn google_options_of( config: &Config, resolved: &Resolved, settings: &Option<Json>, overlay: &Option<Json>,
+) -> crate::provider_google_inter::GoogleOptions {
+    let safety = {
+        let from = |json: &Option<Json>| -> Option<Vec<(String, String)>> {
+            match rp::json_field("safetySettings", json) {
+                Some(Json::Array(items)) => Some( items
+                        .iter()
+                        .filter_map(|item| {
+                            match ( rp::json_string_field( "category", &Some(item.clone()), ), rp::json_string_field(
+                                    "threshold", &Some(item.clone()), ), ) {
+                                (Some(category), Some(threshold)) => {
+                                    Some((category, threshold))
+                                }
+                                _ => None, }
+                        })
+                        .collect(), ), Some(Json::Object(fields)) => Some( fields
+                        .into_iter()
+                        .filter_map(|(category, value)| match value {
+                            Json::String(threshold) => {
+                                Some((category, threshold))
+                            }
+                            _ => None, })
+                        .collect(), ), _ => None, }
+        };
+        match from(overlay) {
+            Some(value) => Some(value), None => from(settings), }
+    };
+    crate::provider_google_inter::GoogleOptions {
+        previous_interaction_id: rp::generation_string( &["previousInteractionId"], settings, overlay, ),
+        store: rp::first_some(vec![
+            rp::json_bool_field("store", overlay), rp::json_bool_field("store", settings), ]),
+        thinking_level: match rp::generation_string( &["thinkingLevel"], settings, overlay, ) {
+            Some(level) => Some(level), None => match effort_of(resolved, settings, overlay) {
+                Some(level)
+                    if ["minimal", "low", "medium", "high"]
+                        .contains(&level.as_str()) => {
+                    Some(level)
+                }
+                _ => None, }, }, thinking_summaries: rp::generation_string( &["thinkingSummaries"], settings, overlay,
+        ), service_tier: rp::generation_string(&["serviceTier"], settings, overlay),
+        // Native safety injection (transcription) wins over any
+        // configured safetySettings on interactions.
+        safety_settings: match &config.native_safety {
+            Some(native) => Some(native.clone()), None => safety, }, }
+}
+
+pub fn strip_overlay_keys( overlay: Option<Json>, keys: &[String], ) -> Option<Json> {
+    match overlay {
+        Some(Json::Object(fields)) => Some(Json::Object( fields
+                .into_iter()
+                .filter(|(name, _)| !keys.contains(name))
+                .collect(), )), other => other, }
+}

@@ -1,0 +1,394 @@
+pub fn zai_messages(model: _, support: _, _supports: _) {
+  let mut id = String::lowercase_ascii (model_id model);
+  let mut forced = 
+    list::exists (contains id) [ "glm-5.3"; "glm-5-3"; "glm-5p3" ]
+  match support {
+  Effort values => 
+      efforts
+        (option::value values
+           /*~*/default: (if forced { [ "low"; "high"; "max" ] } else { [ "high"; "max" ]))
+        (|effort|
+          merge_overlay
+            (thinking
+               (if effort = "none" || effort = "minimal" { "disabled"
+                } else { "enabled")
+               [])
+            (settings_overlay [ ("effort", str effort) ]))
+  Toggle => 
+      if forced { [] } else { toggle (thinking "disabled" []) (thinking "enabled" [])
+  Budget_tokens _ => []
+
+}
+pub fn gemini(model: _, support: _, _supports: _) {
+  let config = |fields| {  };
+    settings_overlay [ ("thinkingConfig", crate::json::Object fields) ]
+  match support {
+  Effort values => 
+      efforts (option::value values /*~*/default: efforts_default) (|effort|
+          config [ ("includeThoughts", bool true); ("thinkingLevel", str effort) ])
+  Toggle => 
+      toggle
+        (config [ ("includeThoughts", bool false); ("thinkingBudget", i64 0) ])
+        (config [ ("includeThoughts", bool true); ("thinkingBudget", i64 (-1)) ])
+  Budget_tokens { min; max } => 
+      budgets model min max
+        (|tokens|
+          config [ ("includeThoughts", bool true); ("thinkingBudget", i64 tokens) ])
+        None
+
+}
+pub fn openrouter(model: _, support: _, _supports: _) {
+  match support {
+  Effort values => 
+      efforts (option::value values /*~*/default: efforts_default) (|effort|
+          settings_overlay [ ("reasoning", crate::json::Object [ ("effort", str effort) ]) ])
+  Toggle => toggle (reasoning_enabled false) (reasoning_enabled true)
+  Budget_tokens { min; max } => 
+      budgets model min max
+        (|tokens|
+          settings_overlay
+            [ ("reasoning", crate::json::Object [ ("max_tokens", i64 tokens) ]) ])
+        None
+
+}
+pub fn bedrock_converse(model: _, support: _, _supports: _) {
+  let mut id = model_id model;
+  let mut claude = contains id "anthropic";
+  let fields = |fields| {  };
+    body_overlay [ ("additionalModelRequestFields", crate::json::Object fields) ]
+  match support {
+  Effort values => 
+      efforts (option::value values /*~*/default: efforts_default) (|effort|
+          if claude {
+            fields
+              ((if (claude_info model).manual { []
+                } else { [ ("thinking", adaptive_thinking) ])
+              /*RT-TODO: list append @*/ + [ ("output_config", crate::json::Object [ ("effort", str effort) ]) ])
+          } else { if contains id "openai.gpt-oss" {
+            fields [ ("reasoning_effort", str effort) ]
+          } else { if contains id "openai." || contains id "xai." {
+            fields [ ("reasoning", crate::json::Object [ ("effort", str effort) ]) ]
+          } else {
+            fields
+              [
+                ( "reasoningConfig",
+                  crate::json::Object
+                    [ ("type", str "enabled"); ("maxReasoningEffort", str effort) ] );
+              ])
+  Toggle => 
+      if claude {
+        toggle
+          (fields [ ("thinking", crate::json::Object [ ("type", str "disabled") ]) ])
+          (fields [ ("thinking", adaptive_thinking) ])
+      } else {
+        toggle
+          (fields [ ("reasoningConfig", crate::json::Object [ ("type", str "disabled") ]) ])
+          (fields [ ("reasoningConfig", crate::json::Object [ ("type", str "enabled") ]) ])
+  Budget_tokens { min; max } => 
+      budgets model min max
+        (if claude { thinking_budget
+         } else {
+           |tokens|
+             fields
+               [
+                 ( "reasoningConfig",
+                   crate::json::Object
+                     [ ("type", str "enabled"); ("budgetTokens", i64 tokens) ] );
+               ])
+        (Some (if claude { anthropic_output_token_max } else { model.limit_output))
+
+}
+pub fn cohere(model: _, support: _, _supports: _) {
+  match support {
+  Effort _ => []
+  Toggle => toggle (thinking "disabled" []) (thinking "enabled" [])
+  Budget_tokens { min; max } => 
+      budgets model min max
+        (|tokens| thinking "enabled" [ ("tokenBudget", i64 tokens) ])
+        None
+
+}
+pub fn vercel_chat(model: _, support: _, supports: _) {
+  match support {
+  Effort _ => openai_chat model support supports
+  Toggle => toggle (thinking "disabled" []) (thinking "adaptive" [])
+  Budget_tokens { min; max } => 
+      budgets model min max thinking_budget
+        (Some
+           (if starts_with (model_id model) "alibaba/" {
+              alibaba_thinking_budget_max
+            } else { model.limit_output))
+
+and vercel_messages model support supports =
+  if starts_with (model_id model) "anthropic/" {
+    anthropic_messages model support supports
+  } else { vercel_chat model support supports
+
+}
+pub fn vercel_gateway(model: _, support: _, supports: _) {
+  let mut id = model_id model;
+  if starts_with id "openai/gpt-" { openai_responses model support supports
+  } else { if starts_with id "spacexai/grok-" { open_responses model support supports
+  } else { vercel_messages model support supports
+
+}
+pub fn vercel_responses(model: _, support: _, supports: _) {
+  if starts_with (model_id model) "openai/gpt-" {
+    openai_responses model support supports
+  } else { open_responses model support supports
+
+}
+pub fn sap_ai_core(model: _, support: _, _supports: _) {
+  let mut id = model_id model;
+  let sap = |fields| { settings_overlay [ ("modelParams", crate::json::Object fields) ] in };
+  match support {
+  Effort values => 
+      efforts (option::value values /*~*/default: efforts_default) (|effort|
+          if contains id "anthropic" {
+            sap
+              [
+                ( "additionalModelRequestFields",
+                  crate::json::Object
+                    ((if (claude_info model).manual { []
+                      } else { [ ("thinking", adaptive_thinking) ])
+                    /*RT-TODO: list append @*/ + [ ("output_config", crate::json::Object [ ("effort", str effort) ]) ]) );
+              ]
+          } else { if contains id "gemini" {
+            sap
+              [
+                ( "thinkingConfig",
+                  crate::json::Object
+                    [ ("includeThoughts", bool true); ("thinkingLevel", str effort) ] );
+              ]
+          } else { if contains id "amazon--nova" {
+            sap
+              [
+                ( "additionalModelRequestFields",
+                  crate::json::Object
+                    [ ("output_config", crate::json::Object [ ("effort", str effort) ]) ] );
+              ]
+          } else { sap [ ("reasoning_effort", str effort) ])
+  Toggle => 
+      if contains id "gemini" {
+        toggle
+          (sap
+             [
+               ( "thinkingConfig",
+                 crate::json::Object
+                   [ ("includeThoughts", bool false); ("thinkingBudget", i64 0) ] );
+             ])
+          (sap
+             [
+               ( "thinkingConfig",
+                 crate::json::Object
+                   [ ("includeThoughts", bool true); ("thinkingBudget", i64 (-1)) ] );
+             ])
+      } else { if contains id "cohere" {
+        toggle
+          (sap [ ("thinking", crate::json::Object [ ("type", str "disabled") ]) ])
+          (sap [ ("thinking", crate::json::Object [ ("type", str "enabled") ]) ])
+      } else { if contains id "amazon--nova" {
+        toggle
+          (sap
+             [
+               ( "additionalModelRequestFields",
+                 crate::json::Object
+                   [ ("thinking", crate::json::Object [ ("type", str "disabled") ]) ] );
+             ])
+          (sap
+             [
+               ( "additionalModelRequestFields",
+                 crate::json::Object
+                   [ ("thinking", crate::json::Object [ ("type", str "enabled") ]) ] );
+             ])
+      } else { if contains id "anthropic" {
+        toggle
+          (sap
+             [
+               ( "additionalModelRequestFields",
+                 crate::json::Object
+                   [ ("thinking", crate::json::Object [ ("type", str "disabled") ]) ] );
+             ])
+          (sap
+             [
+               ( "additionalModelRequestFields",
+                 crate::json::Object [ ("thinking", adaptive_thinking) ] );
+             ])
+      } else { []
+  Budget_tokens { min; max } => 
+      if contains id "anthropic" {
+        budgets model min max
+          (|tokens|
+            sap
+              [
+                ( "additionalModelRequestFields",
+                  crate::json::Object
+                    [
+                      ( "thinking",
+                        crate::json::Object
+                          [ ("type", str "enabled"); ("budget_tokens", i64 tokens) ] );
+                    ] );
+              ])
+          (Some anthropic_output_token_max)
+      } else { if contains id "gemini" {
+        budgets model min max
+          (|tokens|
+            sap
+              [
+                ( "thinkingConfig",
+                  crate::json::Object
+                    [ ("includeThoughts", bool true); ("thinkingBudget", i64 tokens) ] );
+              ])
+          None
+      } else { if contains id "cohere" {
+        budgets model min max
+          (|tokens|
+            sap
+              [
+                ( "thinking",
+                  crate::json::Object
+                    [ ("type", str "enabled"); ("token_budget", i64 tokens) ] );
+              ])
+          None
+      } else { []
+
+/* gitlab-ai-provider adaptive thinking carries the effort inline. */
+}
+pub fn gitlab_anthropic(model: _, support: _, supports: _) {
+  let mut info = claude_info model;
+  let adaptive = |effort| { thinking "adaptive" [ ("effort", str effort) ] in };
+  match support {
+  Effort values => 
+      if info.manual {
+        gitlab_anthropic model (Budget_tokens { min = Some 1024; max = None }) supports
+      } else {
+        let mut defaults = 
+          if info.major = 4 && info.minor = 6 { efforts_default /*RT-TODO: list append @*/ + [ "max" ]
+          } else { efforts_default /*RT-TODO: list append @*/ + [ "xhigh"; "max" ]
+        efforts (option::value values /*~*/default: defaults) (|effort|
+            if effort = "none" { thinking "disabled" [] } else { adaptive effort)
+  Toggle => 
+      if info.always { []
+      } else {
+        let mut enabled = 
+          if info.manual { manual_thinking model } else { Some (adaptive "high")
+        (match enabled {
+         None => []
+         Some enabled => toggle (thinking "disabled" []) enabled)
+  Budget_tokens { min; max } => 
+      budgets model min max thinking_budget (Some anthropic_output_token_max)
+
+}
+pub fn gitlab(model: _, support: _, supports: _) {
+  let mut id = String::lowercase_ascii (model_id model);
+  if starts_with id "duo-workflow" { []
+  } else { if (claude_info model).family != None {
+    gitlab_anthropic model support supports
+  } else { if contains id "gpt" || contains id "codex" {
+    openai_chat model support supports
+  } else { []
+
+/* Default variant protocol by @opencode/ai API name. */
+}
+pub fn api_protocols() {
+  [
+    ("chat-completions", openai_chat);
+    ("responses", openai_responses);
+    ("messages", anthropic_messages);
+    ("generate-content", gemini);
+    ("google-images", gemini);
+    ("interactions", google_interactions);
+    ("interactions-images", google_interactions_images);
+    ("mistral-chat", openai_chat);
+    ("converse", bedrock_converse);
+    ("cohere-chat", cohere);
+  ]
+
+/* Provider-specific reasoning dialects. */
+}
+pub fn provider_api_protocols() {
+  [
+    ("alibaba:chat-completions", alibaba_chat);
+    ("alibaba:messages", alibaba_messages);
+    ("baseten:chat-completions", baseten_chat);
+    ("cloudflare-ai-gateway:chat-completions", cloudflare_ai_gateway);
+    ("cloudflare-workers-ai:chat-completions", workers_ai_chat);
+    ("deepinfra:chat-completions", deepinfra_chat);
+    ("deepseek:chat-completions", deepseek_chat);
+    ("digitalocean:responses", open_responses);
+    ("google-vertex:chat-completions", vertex_chat);
+    ("google-vertex:responses", open_responses);
+    ("minimax:messages", minimax_messages);
+    ("moonshotai:chat-completions", moonshot_chat);
+    ("moonshotai:messages", moonshot_messages);
+    ("openai-compatible:chat-completions", openai_compatible);
+    ("openai-compatible:responses", open_responses);
+    ("openrouter:chat-completions", openrouter);
+    ("openrouter:responses", open_responses);
+    ("venice:chat-completions", venice_chat);
+    ("venice:responses", open_responses);
+    ("vercel-ai-gateway:chat-completions", vercel_chat);
+    ("vercel-ai-gateway:messages", vercel_messages);
+    ("vercel-ai-gateway:responses", vercel_responses);
+    ("xai:responses", open_responses);
+    ("zai:chat-completions", zai_chat);
+    ("zai-coding-plan:chat-completions", zai_chat);
+    ("zai-coding-plan:messages", zai_messages);
+  ]
+
+}
+pub fn aisdk(name: _) {
+  if starts_with name "aisdk:" { name } else { "aisdk:" + name
+
+}
+pub fn aisdk_protocols() {
+  [
+    (aisdk "venice-ai-sdk-provider", venice_chat);
+    (aisdk "@ai-sdk/gateway", vercel_gateway);
+    (aisdk "@jerome-benoit/sap-ai-provider-v2", sap_ai_core);
+    (aisdk "@jerome-benoit/sap-ai-provider", sap_ai_core);
+    (aisdk "gitlab-ai-provider", gitlab);
+  ]
+
+}
+pub fn protocol_for(specifier: _) {
+  /* Multi-API root entrypoints whose dispatch differs. */
+  if specifier = "@opencode/ai/providers/vercel-ai-gateway" {
+    Some vercel_gateway
+  } else { if specifier = "@opencode/ai/providers/opencode" { None
+  } else {
+    match crate::provider_packages::get specifier {
+    Some spec => 
+        let mut key = spec.provider + ":" + spec.api;
+        (match list::assoc_opt key provider_api_protocols {
+         Some _ as found => found
+         None => list::assoc_opt spec.api api_protocols)
+    None => list::assoc_opt specifier aisdk_protocols
+
+}
+pub fn resolve((supports: Option<_>) {
+    [ Effort None ]) model =
+  match option::bind model.package protocol_for {
+  None => []
+  Some protocol => 
+      let mut toggle_variants = 
+        if list::mem Toggle supports { protocol model Toggle supports } else { []
+      let mut effort = 
+        list::find_opt (function Effort _ -> true | _ -> false) supports
+      let mut budget = 
+        list::find_opt (function Budget_tokens _ -> true | _ -> false) supports
+      let mut main = 
+        match (effort, budget) {
+        Some support, _ => protocol model support supports
+        None, Some support => protocol model support supports
+        None, None => toggle_variants
+      let mut variants = 
+        list::filter (|v| v.id = "none") toggle_variants /*RT-TODO: list append @*/ + main
+      let dedupe = |seen| { match __arg { // RT-TODO: function };
+        [] => []
+        | v /*RT-TODO: cons ::*/ , rest ->
+            if list::mem v.id seen { dedupe seen rest
+            } else { v /*RT-TODO: cons ::*/ , dedupe (v.id /*RT-TODO: cons ::*/ , seen) rest
+      dedupe [] variants
+
+}

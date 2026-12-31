@@ -1,0 +1,707 @@
+// Ported from lib/tui_wiring.ml (ococ 0.1.249) — part 05 of 14,
+// source lines 3068-9688 (fragment of run; stitch with neighbouring parts in compile phase).
+// Copy phase: script-assisted OCaml -> Rattle transliteration;
+// RT-TODO marks untranslatable shapes for the compile/fix loop.
+use super::*;
+
+// lib/tui_wiring.ml:3068-9688
+// Drop-in for Tui_live.run: same transport, same non-tty line
+// mode, but the tty loop drives Tui_app (dialogs, sidebar, tabs,
+// composer, input editing, themes) instead of the bare shell.
+// [initial_prompt] is (text, auto_submit) from Startup_target:
+// the startup prompt fills the first composer; auto-submit fires
+// once a model is selected and the composer still holds the exact
+// text (home.tsx / session index.tsx startup effects), while a
+// --continue that resolved to home leaves it unsent.
+pub fn run(mut agent: Option<String> /* RT-TODO: param type */, mut model: Option<String> /* RT-TODO: param type */,
+    mut provider: Option<String> /* RT-TODO: param type */, mut variant: Option<String> /* RT-TODO: param type */,
+    mut directory: Option<String> /* RT-TODO: param type */, mut color_enabled: Option<bool>, mut auto: Option<bool>,
+    mut data: Option<Data>, mut hooks: Option<Hooks>, mut initial_prompt: Option<(String, bool)>, mut transport: String /* RT-TODO: param type */,
+    mut session: crate::session::Session) { let mut auto = auto.unwrap_or(false);
+    let mut data = data.unwrap_or(empty_data()); let mut hooks = hooks.unwrap_or(default_hooks());
+    { crate::tui_app::set_pending_hooks(hooks.on_pending_admit, hooks.on_pending_update);
+        crate::tui_app::set_claim_hooks(hooks.on_turn_started, hooks.on_turn_released, hooks.on_reload_session);
+        /* terminal settlement releases the durable claim; shutdown/crash never reaches it, preserving the
+           claim for resume on next start */
+        { let mut directory = match directory { Some(d) => {
+                    d
+                }, None => { sys_getcwd()
+                }
+            }; if (!(unix_isatty(0i64 /* Unix.stdin fd */))) {
+                { { let mut state = (create_state(agent, model, provider, variant, color_enabled, auto, (option_map(fst_pair,
+                            initial_prompt)), directory, data, session));
+                        { (match initial_prompt { Some((text, true)) => {
+                                        { let mut (next, action) = crate::tui_app::submit_prompt((state).clone() /* deref */,
+                                            text); { state = next; (match action {
+                                            crate::tui_app::TuiApp::Submit(prompt) => {
+                                            { let mut (next, _) = crate::tui_app::drive(hooks.on_turn_settled,
+                                            transport, (state).clone() /* deref */, prompt); state = next
+                                            }
+                                            }, _ => { ()
+                                            }
+                                            })
+                                            }
+                                        }
+                                    }, _ => { ()
+                                    }
+                                }); { fn lines(_unit: ()) {
+                                    match input_line_stub(0i64) {
+                                        _ /* RT-TODO: exception pattern End_of_file */ => {
+                                        0
+                                        }, line => { { let mut text = string_trim(line);
+                                        if (text == "") { lines(())
+                                        }  else { { let mut (next, action) =
+                                        /* same admission as the tty loop: slash commands dispatch
+                                           (session.clear/new switch the live session) and prompts are
+                                           admitted to the CURRENT session, never the startup-captured one */
+                                        crate::tui_app::submit_prompt((state).clone() /* deref */, text);
+                                        { state = next; match action {
+                                        crate::tui_app::TuiApp::Exit => {
+                                        0
+                                        }, crate::tui_app::TuiApp::Submit(prompt) => {
+                                        { let mut (next, _) = crate::tui_app::drive(hooks.on_turn_settled,
+                                            transport, (state).clone() /* deref */, prompt);
+                                        { state = next; lines(())
+                                        }
+                                        }
+                                        }, crate::tui_app::TuiApp::Activate_session(session_id) => {
+                                        ({ (match hooks.on_activate_session((state).clone() /* deref */, session_id) {
+                                            Some(session) => {
+                                            state = crate::tui_app::switch_session((state).clone() /* deref */,
+                                            session)
+                                            }, None => { state = crate::tui_app::activation_failed((state).clone() /* deref */,
+                                            session_id)
+                                            }
+                                            }); lines(())
+                                            })
+                                        }, crate::tui_app::TuiApp::Command(command) => {
+                                        if hooks.on_command(command) {
+                                        lines(())
+                                        }  else { 0
+                                        }
+                                        }, crate::tui_app::TuiApp::Cd_directory(directory) => {
+                                        (match hooks.on_cd_directory((state).clone() /* deref */, directory) {
+                                            Ok(session) => {
+                                            { state = crate::tui_app::switch_session((state).clone() /* deref */,
+                                            session); lines(())
+                                            }
+                                            }, Error(_) => {
+                                            lines(())
+                                            }
+                                            })
+                                        }, crate::tui_app::TuiApp::Directory_recent_remove(directory) => {
+                                        { hooks.on_directory_recent_remove(directory);
+                                        lines(())
+                                        }
+                                        }, _ => { lines(())
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                    }
+                                }
+                                /* RT-TODO: local rec captures */;
+                                lines(())
+                            }
+                        }
+                    }
+                }
+            }  else { { { list_iter(crate::tui_app::console_log, (
+                            /* renderer.console capture: seed the overlay with lines logged before mount,
+                               then feed live log entries into it instead of stderr (which would corrupt
+                               the frame) */
+                            crate::logging::recent(()))); crate::logging::set_sink((Some(crate::tui_app::console_log)));
+                        crate::debug_log::log("tui run: creating term");
+                        { let mut term = (crate::tui_notty::create_term(data.screens.mouse_enabled, ()));
+                            { let mut (width, height) = crate::notty_unix::term::size((term).clone() /* deref */);
+                                { crate::debug_log::logf("tui run: term size %dx%d stdin_tty=%b stdout_tty=%b",
+                                        width, height, (unix_isatty(0i64 /* Unix.stdin fd */)), (unix_isatty(1i64 /* Unix.stdout fd */)));
+                                    { let mut state = (create_state(width, height, agent, model, provider,
+                                            variant, color_enabled, auto, (option_map(fst_pair, initial_prompt)),
+                                            directory, data, session));
+                                        { let mut prev_input_empty =
+                                        /* Full redraw on the frames where stale cells are most visible
+                                           (placeholder replaced by typed text, submit entering the
+                                           transcript, resize): notty diffing alone can leave ghost
+                                           placeholder text on terminals that mishandle its sequences. */
+                                        ref_new(true); { let mut prev_size = (width, height);
+                                        { let mut frame_diff = crate::tui_notty::create_frame_diff(());
+                                        { let mut graphics_shown = false;
+                                        { let mut draw_mutex =
+                                        /* Spinner animation runs on a 40ms ticker: the knight-rider
+                                           blocks (ui/spinner.ts interval 40) advance every tick, braille
+                                           frames (spinner-frames.ts 80ms) every other tick */
+                                        /* runs on a ticker thread while a turn drives synchronously, so
+                                           the glyph keeps moving between stream events; draw is
+                                           mutex-guarded against the drive thread's on_render. Streaming
+                                           renders are throttled to ~60fps (opentui frame coalescing): at
+                                           100 tok/s a 30fps cap merged 3-4 tokens per frame and the
+                                           typewriter effect read as chunky; frames cost ~0.1ms since the
+                                           width-table fix, so 60fps keeps per-token growth visible
+                                           without repaint churn. Forced draws always paint. */
+                                        mutex_create(); { let mut last_draw_at = 0.0;
+                                        { let mut fps_ema = 0.0;
+                                        { let mut last_stats_at = 0.0;
+                                        { let mut write_blocked_until = 0.0;
+                                        { let mut last_drawn_state =
+                                        /* Last state actually painted. The streaming ticker calls draw
+                                           every 16ms and the idle loop on every animation wake;
+                                           re-rendering an unchanged state (full transcript cache walk +
+                                           notty frame) saturated slow machines (Cloud Shell) and starved
+                                           input/stream threads through the runtime lock, reading as a
+                                           freeze at low fps. An unchanged state paints nothing new: skip
+                                           the render. The console overlay changes without a state change,
+                                           so it bypasses; the fps label is quantized to 4Hz below, so it
+                                           no longer forces a full re-render of an unchanged state at
+                                           frame cadence (the overlay was measuring its own load: 40fps at
+                                           8ms on a long session, user 2026-12-29). Cleared when the frame
+                                           diff is invalidated outside draw (terminal resume). */
+                                        ref_new(None); { let mut last_full_repaint_at =
+                                        /* Self-heal for diff desync: if the terminal cleared itself
+                                           (web-terminal paste/SSE reconnect, resize the app never saw)
+                                           prev_rows still claims the transcript is painted and only
+                                           changed composer/sidebar rows repaint -- waterfall black,
+                                           composer alive (user screenshot 2026-12-30). A full repaint
+                                           every few seconds of drawing bounds that to seconds; the row
+                                           diff makes the steady-state cost one frame. */
+                                        ref_new(0.0); { let mut draw_locked = | mut force: Option<String> /* RT-TODO: param type */,
+                                        (): () | { let mut force = force.unwrap_or(
+                                            /* Caller holds draw_mutex. [force] bypasses the 60fps stream
+                                               throttle only; a full Term.refresh (whole-screen repaint)
+                                               happens solely on the placeholder<->typed transition, not
+                                               on every spinner tick. */
+                                            false); if
+                                        /* Unfocused (mode 1004 reported focus-out): painting a hidden
+                                           terminal only queues frames the terminal must chew through on
+                                           refocus, which reads as lag after switching back -- every
+                                           platform, web terminals worst. Skip paint until focus-in (which
+                                           flags a full repaint) or a key/mouse/paste proves focus. State
+                                           still steps. */
+                                        ((crate::tui_notty::terminal_focused_value(()) == Some(false)) || (unix_gettimeofday() <(write_blocked_until).clone() /* deref */)) {
+                                        ()
+                                        }  else { { if crate::tui_notty::take_focus_repaint(()) {
+                                        { { { crate::tui_notty::invalidate_frame(frame_diff);
+                                        last_drawn_state = None
+                                        }
+                                        }; { let mut now = unix_gettimeofday();
+                                        if ((now -(last_full_repaint_at).clone() /* deref */) >= 5.0) {
+                                        { { { last_full_repaint_at = now;
+                                        crate::tui_notty::invalidate_frame(frame_diff);
+                                        last_drawn_state = None
+                                        }
+                                        }; if (((match (last_drawn_state).clone() /* deref */ {
+                                            Some(drawn) => {
+                                            (drawn == (state).clone() /* deref */)
+                                            }, None => { false
+                                            }
+                                            }) && (!(crate::tui_app::console_is_open(())))) && (!((crate::tui_app::debug_fps_is_enabled(()) && ((now -(last_stats_at).clone() /* deref */) >= 0.25))))) {
+                                        ()
+                                        }  else { if (((!force)) && ((now -(last_draw_at).clone() /* deref */) <0.008)) {
+                                        ()
+                                        }  else { { { last_drawn_state = Some((state).clone() /* deref */);
+                                        { let mut interval = (now -(last_draw_at).clone() /* deref */);
+                                        { last_draw_at = now;
+                                        { let mut t0 = unix_gettimeofday();
+                                        { let mut size =
+                                        /* Row-diff frame in one synchronized write; Term.image is a
+                                           whole-screen repaint whose per-row erase-to-EOL shows as ghost
+                                           bands on VTE (native Ubuntu) and drags fps down at wide sizes,
+                                           while Windows Terminal/WSL hides it. */
+                                        (crate::tui_app::width((state).clone() /* deref */), crate::tui_app::height((state).clone() /* deref */));
+                                        { let mut empty = ((state.input.text).clone() /* deref */ == "");
+                                        if ((empty != (prev_input_empty).clone() /* deref */) || (size != (prev_size).clone() /* deref */)) {
+                                        { crate::tui_notty::invalidate_frame(frame_diff);
+                                        prev_input_empty = empty;
+                                        prev_size = size; {
+                                        let mut t_img = unix_gettimeofday();
+                                        { let mut img = crate::tui_app::image_of_state((state).clone() /* deref */);
+                                        { timing_log("frame.image", t_img);
+                                        { let mut t_diff = unix_gettimeofday();
+                                        { let mut out = crate::tui_notty::diff_frame_output(Some((crate::tui_app::cursor_style_param((state).clone() /* deref */))),
+                                            frame_diff, (fst_pair(size)), (snd_pair(size)), img, (crate::tui_app::cursor_of_state((state).clone() /* deref */)));
+                                        { timing_log("frame.diff", t_diff);
+                                        { let mut t_write = unix_gettimeofday();
+                                        { let mut wrote = crate::tui_notty::write_frame(out);
+                                        { timing_log("frame.write", t_write);
+                                        if (!wrote) { { { {
+                                        crate::tui_notty::invalidate_frame(frame_diff);
+                                        /* truncated frame: prev_rows already committed to it, so force a
+                                           full repaint of the same state next draw. Nonblocking stdout
+                                           (WSL/ConPTY selection pause): back off 100ms instead of
+                                           full-repaint churn against a full pipe; state keeps stepping
+                                           meanwhile. */
+                                        last_drawn_state = None;
+                                        write_blocked_until = (unix_gettimeofday() + 0.1)
+                                        }
+                                        }; (/* Kitty/Sixel image preview rides over the cell frame; the Kitty image is deleted when the preview closes. */ match crate::tui_app::graphics_overlay((state).clone() /* deref */) {
+                                            Some(escape) => {
+                                            { output_string_fd(1i64, escape); flush_fd(1i64); graphics_shown = true
+                                            }
+                                            }, None => { if (graphics_shown).clone() /* deref */ {
+                                            { { output_string_fd(1i64, (crate::tui_graphics::kitty_delete(crate::tui_pixel::kitty_image_id))); flush_fd(1i64); graphics_shown = false
+                                            }
+                                            };
+                                            }
+                                            }
+                                            }); { let mut frame_ms = (((unix_gettimeofday() - t0)) *1000.0);
+                                        { timing_log((format!("frame.miss{}.dyn{}.bytes{}.wrote{}", (crate::tui_message::dbg_miss).clone() /* deref */,
+                                            (crate::tui_message::dbg_dynamic).clone() /* deref */, (string_length(out)),
+                                            wrote)), t0); crate::tui_message::dbg_miss = 0;
+                                        crate::tui_message::dbg_dynamic = 0;
+                                        if (frame_ms> 20.0) {
+                                        { { { let mut (n, b, _) = crate::tui_message::cache_stats(crate::tui_message::message_cache);
+                                        { timing_log((format!("{.3f} draw miss={} dyn={} missb={} cache={}/{}",
+                                            t0, (crate::tui_message::dbg_miss).clone() /* deref */, (crate::tui_message::dbg_dynamic).clone() /* deref */,
+                                            (crate::tui_message::dbg_miss_bytes).clone() /* deref */, n, b)),
+                                            t0); crate::tui_message::dbg_miss = 0;
+                                        crate::tui_message::dbg_dynamic = 0;
+                                        crate::tui_message::dbg_miss_bytes = 0
+                                        }
+                                        }
+                                        }; if
+                                        /* FPS overlay measures frame cadence while frames are being
+                                           produced; an idle poll gap (500ms home-screen wait) is not a
+                                           2fps render rate and must not drag the average down -- frame_ms
+                                           beside it is the render cost */
+                                        ((interval> 0.0) && (interval<0.25)) {
+                                        { { { let mut fps = (1.0 / interval);
+                                        fps_ema = if ((fps_ema).clone() /* deref */ == 0.0) {
+                                        fps
+                                        }  else { ((((fps_ema).clone() /* deref */ *0.8)) + ((fps *0.2)))
+                                        }
+                                        }
+                                        }; if (frame_ms> 30.0) {
+                                        { crate::debug_log::logf("slow input draw ms=%.0f", frame_ms);
+                                        if /* label quantized to 4Hz: a per-frame label change defeated the unchanged-state skip above */ ((now -(last_stats_at).clone() /* deref */) >= 0.25) {
+                                        { { last_stats_at = now;
+                                        crate::tui_app::set_frame_stats((fps_ema(frame_ms)).clone() /* deref */)
+                                        }
+                                        };
+                                        }
+                                        };
+                                        }
+                                        };
+                                        }
+                                        };
+                                        }
+                                        }
+                                        }
+                                        };
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        };
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        };
+                                        }
+                                        }
+                                        };
+                                        }
+                                        }
+                                        }
+                                        }; { let mut draw = | mut force: Option<String> /* RT-TODO: param type */,
+                                        (): () | { {
+                                        /* draw_mutex only: since upstream b43c007 the drive registry has
+                                           its own leaf mutex, so the render path no longer takes the
+                                           state lock (the old ABBA was ticker: state -> draw_mutex vs
+                                           draw: draw_mutex -> state). Wrapping the whole render in the
+                                           state lock would only serialize state updates behind a frame. */
+                                        mutex_lock(draw_mutex);
+                                        fun_protect(((| (): () | {
+                                            mutex_unlock(draw_mutex)
+                                            })), ((| (): () | {
+                                            draw_locked(force, ())
+                                            })))
+                                        }
+                                        }; { crate::debug_log::log("tui run: creating input reader");
+                                        { let mut reader = (crate::tui_notty::create_input_reader((term).clone() /* deref */));
+                                        { crate::debug_log::log("tui run: input reader ready");
+                                        { let mut drive_queue =
+                                        /* Drive ui endpoint (simulation/frontend): when OPENCODE_DRIVE is
+                                           set the TUI also serves the ui websocket; actions inject
+                                           terminal events into this loop, capture/state/snapshot read the
+                                           live frame. */
+                                        ref_new(Vec::new());
+                                        { let mut drive_mutex = mutex_create();
+                                        { let mut drive_consumed = false;
+                                        { let mut drive_active = false;
+                                        { let mut drive_enqueue = | mut events: String /* RT-TODO: param type */ | {
+                                        { mutex_lock(drive_mutex);
+                                        drive_queue = list_append((drive_queue).clone() /* deref */, events);
+                                        mutex_unlock(drive_mutex);
+                                        { let mut deadline = (unix_gettimeofday() + 10.0);
+                                        { fn wait(_unit: ()) {
+                                        { mutex_lock(drive_mutex);
+                                        { let mut done_ = (((drive_queue).clone() /* deref */ == Vec::new()) && (drive_consumed).clone() /* deref */);
+                                        { mutex_unlock(drive_mutex);
+                                        if (done_ || (unix_gettimeofday()> deadline)) {
+                                        ()
+                                        }  else { { { thread_delay(0.01);
+                                        wait(())
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        /* RT-TODO: local rec captures */;
+                                        { wait(()); mutex_lock(drive_mutex);
+                                        drive_consumed = false;
+                                        mutex_unlock(drive_mutex)
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }; { let mut drive_frame_lines = | (): () | {
+                                        crate::tui_app::render_lines(true, (crate::tui_app::width((state).clone() /* deref */)),
+                                            (crate::tui_app::height((state).clone() /* deref */)), (state).clone() /* deref */)
+                                        }; { let mut drive_spans = | mut line: String /* RT-TODO: param type */ | {
+                                        { let mut fg = /* ANSI SGR -> CapturedSpan {text, fg, bg, attributes, width} */ ref_new(None);
+                                        let mut bg = None; let mut attrs = Vec::new();
+                                        { let mut spans = Vec::new();
+                                        { let mut text = buffer_create(64);
+                                        { let mut flush = | (): () | {
+                                        if (buffer_length(text)> 0) {
+                                        { { let mut value = buffer_contents(text);
+                                        { buffer_clear(text);
+                                        spans = cons(Json::Object((list_append(vec![("text", Json::String(value)),
+                                            ("attributes", Json::Number((string_of_int((list_length((attrs).clone() /* deref */)))))),
+                                            ("width", Json::Number((string_of_int((crate::tui_util::string_width(value))))))],
+                                            list_append((match (fg).clone() /* deref */ {
+                                            Some(value) => {
+                                            vec![("fg", Json::String(value))]
+                                            }, None => { Vec::new()
+                                            }
+                                            }), match (bg).clone() /* deref */ {
+                                            Some(value) => {
+                                            vec![("bg", Json::String(value))]
+                                            }, None => { Vec::new()
+                                            }
+                                            })))), (spans).clone() /* deref */)
+                                        }
+                                        }
+                                        };
+                                        }
+                                        }; { let mut i = 0;
+                                        { let mut n = string_length(line);
+                                        { { while ((i).clone() /* deref */ <n) {
+                                        if (((string_get(line, (i).clone() /* deref */) == ' \ x1b ') && (((i).clone() /* deref */ + 1) <n)) && (string_get(line,
+                                            ((i).clone() /* deref */ + 1)) == '[')) {
+                                        { { flush_stub(());
+                                        { let mut j = (((i).clone() /* deref */ + 2));
+                                        { { while (((j).clone() /* deref */ <n) && (!(((string_get(line, (j).clone() /* deref */) >= '@') && (string_get(line,
+                                            (j).clone() /* deref */) <= '~'))))) {
+                                        incr_ref(j);
+                                        }
+                                        }; if (((j).clone() /* deref */ <n) && (string_get(line, (j).clone() /* deref */) == 'm')) {
+                                        { { { let mut params = list_map(((| mut part: String /* RT-TODO: param type */ | {
+                                            option_value((int_of_string_opt(part)), 0)
+                                            })), string_split_on_char(';', string_sub(line, (((i).clone() /* deref */ + 2)),
+                                            ((((j).clone() /* deref */ -(i).clone() /* deref */) -2)))));
+                                        { let mut apply = (| __arg | match __arg {
+                                            [] => { ()
+                                            }, /* RT-TODO: cons pattern */ [0, rest @ ..] => {
+                                            { fg = None; bg = None; attrs = Vec::new(); apply(rest)
+                                            }
+                                            }, /* RT-TODO: cons pattern */ [/* RT-TODO: cons pattern */ [/* RT-TODO: cons pattern */ [/* RT-TODO: cons pattern */ [/* RT-TODO: cons pattern */ [38,
+                                            2 @ ..], r @ ..], g @ ..], b @ ..], rest @ ..] => {
+                                            { fg = Some((format!("#{02x}{02x}{02x}", r, g, b))); apply(rest)
+                                            }
+                                            }, /* RT-TODO: cons pattern */ [/* RT-TODO: cons pattern */ [/* RT-TODO: cons pattern */ [/* RT-TODO: cons pattern */ [/* RT-TODO: cons pattern */ [48,
+                                            2 @ ..], r @ ..], g @ ..], b @ ..], rest @ ..] => {
+                                            { bg = Some((format!("#{02x}{02x}{02x}", r, g, b))); apply(rest)
+                                            }
+                                            }, /* RT-TODO: cons pattern */ [code, rest @ ..] => {
+                                            { attrs = cons(code, (attrs).clone() /* deref */); apply(rest)
+                                            }
+                                            }
+                                            }); apply(params)
+                                        }
+                                        }
+                                        }; i = ((j).clone() /* deref */ + 1)
+                                        };
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }  else { { { buffer_add_char(text, string_get(line, (i).clone() /* deref */));
+                                        incr_ref(i)
+                                        }
+                                        }
+                                        };
+                                        }
+                                        }; flush_stub(()); Json::Array((list_rev((spans).clone() /* deref */)))
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }; { let mut drive_state = | (): () | {
+                                        { let mut width = crate::tui_app::width((state).clone() /* deref */);
+                                        let mut height = crate::tui_app::height((state).clone() /* deref */);
+                                        { let mut cursor = crate::tui_app::cursor_of_state((state).clone() /* deref */);
+                                        { let mut editor = Json::Object(vec![("num", Json::Number("1")), ("x",
+                                            Json::Number("0")), ("y", Json::Number((string_of_int((match cursor {
+                                            Some((_, y)) => {
+                                            y
+                                            }, None => { (height -1)
+                                            }
+                                            }))))), ("width", Json::Number((string_of_int(width)))), ("height",
+                                            Json::Number("1")), ("focusable", Json::Bool(true)), ("focused",
+                                            Json::Bool(true)), ("clickable", Json::Bool(true)), ("editor",
+                                            Json::Bool(true))]);
+                                        Json::Object(vec![("focused", Json::Object(vec![("renderable", Json::Number("1")),
+                                            ("editor", Json::Bool(true))])), ("elements", Json::Array(vec![editor]))])
+                                        }
+                                        }
+                                        }
+                                        }; { let mut drive_harness = crate::drive_ui::Harness {
+                                        capture: ((| (): () | {
+                                            Json::Object(vec![("cols", Json::Number((string_of_int((crate::tui_app::width((state).clone() /* deref */)))))),
+                                            ("rows", Json::Number((string_of_int((crate::tui_app::height((state).clone() /* deref */)))))),
+                                            ("cursor", Json::Array((match crate::tui_app::cursor_of_state((state).clone() /* deref */) {
+                                            Some((x, y)) => {
+                                            vec![Json::Number((string_of_int(x))), Json::Number((string_of_int(y)))]
+                                            }, None => { vec![Json::Number("0"), Json::Number("0")]
+                                            }
+                                            }))), ("lines", Json::Array((list_map(drive_spans, (drive_frame_lines(()))))))])
+                                            })), state: drive_state, snapshot: ((| (): () | {
+                                            Json::Object(vec![("format", Json::String("opencode-ui-snapshot-v1")),
+                                            ("nodes", Json::Array((if crate::tui_live::awaiting_permission((state.live).clone() /* deref */) {
+                                            vec![Json::Object(vec![("id", Json::String("session.permission")),
+                                            ("element", Json::Number("2")), ("role", Json::String("dialog")),
+                                            ("label", Json::String("Permission required")), ("actions", Json::Array(vec![Json::String("click")]))])]
+                                            }  else { Vec::new()
+                                            })))])
+                                            })), matches: ((| mut text: String /* RT-TODO: param type */ | {
+                                            list_exists(((| mut line: String /* RT-TODO: param type */ | {
+                                            { let mut plain = crate::tui_util::strip_ansi(line); {
+                                            fn contains(mut i: String /* RT-TODO: param type */) {
+                                            (((i + string_length(text)) <= string_length(plain)) && (((string_sub(plain,
+                                            i, (string_length(text))) == text) || contains(((i + 1))))))
+                                            }
+                                            /* RT-TODO: local rec captures */; ((text == "") || contains(0))
+                                            }
+                                            }
+                                            })), (drive_frame_lines(())))
+                                            })), execute: ((| mut method_: String /* RT-TODO: param type */,
+                                            mut params: String /* RT-TODO: param type */ | {
+                                            { let mut field = | mut name: String /* RT-TODO: param type */ | {
+                                            match crate::json::find(name, params) {
+                                            Some(Json::String(value)) => {
+                                            value
+                                            }, _ => { ""
+                                            }
+                                            }
+                                            }; { let mut int_field = | mut name: String /* RT-TODO: param type */ | {
+                                            match crate::json::find(name, params) {
+                                            Some(Json::Number(raw)) => {
+                                            option_value((int_of_string_opt(raw)), 0)
+                                            }, _ => { 0
+                                            }
+                                            }
+                                            }; { let mut key_events = | mut text: String /* RT-TODO: param type */ | {
+                                            { let mut events = Vec::new(); {
+                                            let mut i = 0; {
+                                            { while ((i).clone() /* deref */ <string_length(text)) {
+                                            { let mut (codepoint, len) = crate::tui_util::decode(text, (i).clone() /* deref */); {
+                                            events = cons(Key((Uchar((crate::uchar::of_int(codepoint))), Vec::new())),
+                                            (events).clone() /* deref */); i = ((i).clone() /* deref */ + len)
+                                            }
+                                            };
+                                            }
+                                            }; list_rev((events).clone() /* deref */)
+                                            }
+                                            }
+                                            }
+                                            }; { let mut width = crate::tui_app::width((state).clone() /* deref */); let mut height = crate::tui_app::height((state).clone() /* deref */); match method_ {
+                                            "ui.type" => { {
+                                            drive_enqueue((key_events((field("text"))))); Ok((drive_state(())))
+                                            }
+                                            }, "ui.enter" => {
+                                            { drive_enqueue(vec![Key((Enter, Vec::new()))]); Ok((drive_state(())))
+                                            }
+                                            }, "ui.press" => {
+                                            ({ let mut key = string_lowercase_ascii((field("key"))); {
+                                            let mut event = match key {
+                                            "enter" | "return" => {
+                                            Some((Key((Enter, Vec::new()))))
+                                            }, "escape" | "esc" => {
+                                            Some((Key((Escape, Vec::new()))))
+                                            }, "tab" => { Some((Key((Tab, Vec::new()))))
+                                            }, "backspace" => {
+                                            Some((Key((Backspace, Vec::new()))))
+                                            }, "up" => { Some((Key((Arrow(Up), Vec::new()))))
+                                            }, "down" => { Some((Key((Arrow(Down), Vec::new()))))
+                                            }, "left" => { Some((Key((Arrow(Left), Vec::new()))))
+                                            }, "right" => {
+                                            Some((Key((Arrow(Right), Vec::new()))))
+                                            }, _ => { None
+                                            }
+                                            }; match event {
+                                            Some(event) => {
+                                            { drive_enqueue(vec![event]); Ok((drive_state(())))
+                                            }
+                                            }, None => { { drive_enqueue((key_events((field("key"))))); Ok((drive_state(())))
+                                            }
+                                            }
+                                            }
+                                            }
+                                            })
+                                            }, "ui.arrow" => {
+                                            { let mut direction = match string_lowercase_ascii((field("direction"))) {
+                                            "up" => { Up
+                                            }, "down" => { Down
+                                            }, "left" => { Left
+                                            }, _ => { Right
+                                            }
+                                            }; { drive_enqueue(vec![Key((Arrow(direction), Vec::new()))]); Ok((drive_state(())))
+                                            }
+                                            }
+                                            }, "ui.resize" => {
+                                            { let mut cols = int_field("cols"); let mut rows = int_field("rows"); if ((cols <= 0) || (rows <= 0)) {
+                                            Error("resize cols and rows must be positive integers")
+                                            }  else { { { drive_enqueue(vec![Resize((cols, rows))]); Ok((drive_state(())))
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }, "ui.mouse" => {
+                                            { let mut x = int_field("x"); let mut y = int_field("y"); if ((((x<0) || (y<0)) || (x >= width)) || (y >= height)) {
+                                            Error("mouse position must be within the terminal viewport")
+                                            }  else { { { drive_enqueue(vec![Mouse((Press(Left), (x, y), Vec::new())),
+                                            Mouse((Release, (x, y), Vec::new()))]); Ok((drive_state(())))
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }, "ui.click" => {
+                                            (match crate::json::find("target", params) {
+                                            Some(Json::Number(raw)) if (int_of_string_opt(raw) == Some(1)) =>
+                                            { { let mut x = int_field("x"); let mut y = int_field("y"); if ((((x<0) || (y<0)) || (x >= width)) || (y >= height)) {
+                                            Error("click position must be within the target element")
+                                            }  else { { { drive_enqueue(vec![Mouse((Press(Left), (x, y), Vec::new())),
+                                            Mouse((Release, (x, y), Vec::new()))]); Ok((drive_state(())))
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }, Some(Json::String(id)) => {
+                                            Error((string_cat("semantic click target is stale or unavailable: ",
+                                            id)))
+                                            }, Some(Json::Number(raw)) => {
+                                            Error((string_cat("click target is stale or unavailable: ", raw)))
+                                            }, _ => { Error("click target is stale or unavailable: ")
+                                            }
+                                            })
+                                            }, "ui.focus" => {
+                                            (match crate::json::find("target", params) {
+                                            Some(Json::Number(raw)) if (int_of_string_opt(raw) == Some(1)) =>
+                                            { Ok((drive_state(())))
+                                            }, Some(Json::Number(raw)) => {
+                                            Error((string_cat("click target is stale or unavailable: ", raw)))
+                                            }, _ => { Ok((drive_state(())))
+                                            }
+                                            })
+                                            }, other => { Error((string_cat("Unknown simulation method: ",
+                                            other)))
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }))
+                                        }; { (match sys_getenv_opt("OPENCODE_DRIVE") {
+                                            Some(value) if ((value != "") && (value != "0")) => {
+                                            (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            { let mut manifest = match crate::drive_manifest::resolve(()) {
+                                            Ok(manifest) => {
+                                            manifest
+                                            }, Error(_) => {
+                                            panic!("{}", "drive manifest") /* RT-TODO: exception->Result */
+                                            }
+                                            }; { let mut server = crate::drive_ui::start(manifest.ui, "2.6.6",
+                                            drive_harness); {
+                                            drive_active = true; eprint!("opencode drive ui websocket: {}\n%!",
+                                            (crate::drive_ui::url(server)))
+                                            }
+                                            }
+                                            }
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            ()
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: _ -> () */)
+                                            }, _ => { ()
+                                            }
+                                            }); { let mut pty_registry = /* embedded terminal pane: pty registry + output buffer fed into the app VT screen on the loop tick */ crate::pty::make_registry(directory,
+                                            ()); { let mut running_terminal_entries = | (): () | {
+                                        /* terminals-tab.tsx rows: foregroundProcess ?? title */ list_map(((| mut i: crate::pty::Info | {
+                                            (i.id, option_value((crate::pty::foreground_process_of(pty_registry,
+                                            i.id)), i.title))
+                                            })), list_filter(((| mut i: crate::pty::Info | {
+                                            (i.status == "running")
+                                            })), crate::pty::list(pty_registry)))
+                                        }; { let mut pty_output = buffer_create(8192);
+                                        { let mut pty_current = None;
+                                        { let mut pty_attachments = hashtbl_create(4);
+                                        { let mut program_visited =
+                                        /* OSC 7501 program status (context/program-status.ts +
+                                           session-tabs.tsx): root summary + per-session records for tabs
+                                           visited in this terminal. Done/error report unread results only
+                                           under the terminal-results experiment. */
+                                        ref_new(Vec::new());
+                                        { let mut program_sent = Vec::new();
+                                        { let mut program_queried = false;
+                                        { let mut program_last_sync = 0.0;
+                                        { let mut program_mutex =
+                                        /* sync runs on the idle loop and on the drive ticker (a turn
+                                           drives synchronously, so working/blocked transitions would
+                                           otherwise wait for settle) */
+                                        mutex_create(); { let mut write_program = | mut records: String /* RT-TODO: param type */ | {
+                                        if (records != Vec::new()) {
+                                        { { mutex_lock(draw_mutex);
+                                        fun_protect(((| (): () | {
+                                            mutex_unlock(draw_mutex)
+                                            })), ((| (): () | {
+                                            list_iter(((| mut record: String /* RT-TODO: param type */ | {
+                                            crate::tui_notty::write_stdout((crate::tui_program_status::encode(record)))
+                                            })), records)
+                                            })))
+                                        }
+                                        };
+                                        }
+                                        }; { let mut window_title_sent =
+                                        /* app.tsx terminal title: the window title follows the route
+                                           (home / session title) while terminal.title is on (default
+                                           true); turning it off leaves the last title standing, as the
+                                           original effect returns early. Sync rides the idle loop and the
+                                           drive ticker (a generated title lands mid-turn); only a changed
+                                           title is sent. */
+                                        ref_new(None); { let mut write_window_title = | mut escape: String /* RT-TODO: param type */ | {
+                                        { mutex_lock(draw_mutex);
+                                        fun_protect(((| (): () | {

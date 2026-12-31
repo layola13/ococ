@@ -1,0 +1,17 @@
+// Ported from lib/connect.ml (ococ 0.1.249).
+pub mod p01;
+pub mod p02;
+pub mod p03;
+pub mod p04;
+pub mod p05;
+pub mod p06;
+pub use p01::*;
+pub use p02::*;
+pub use p03::*;
+pub use p04::*;
+pub use p05::*;
+pub use p06::*;
+// OCaml compare: negative/zero/positive.
+pub fn compare<T: PartialOrd>(a: T, b: T) -> i64 {
+    if a < b { -1 } else if a > b { 1 } else { 0 }
+}

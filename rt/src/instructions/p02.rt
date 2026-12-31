@@ -1,0 +1,990 @@
+// Ported from lib/instructions.ml (ococ 0.1.249) — part 2:
+// frontmatter YAML scalar resolution (unquote/number/timestamp/tags).
+use super::p01::*;
+use std::collections::HashMap;
+
+// --- frontmatter (gray-matter YAML subset, config/markdown.ts) ---
+// Valid YAML flow collections parse as collections; a leading bracketed
+// or braced tag with trailing text, and unquoted-colon values, recover
+// as plain strings (the sanitize fallback); unclosed or mismatched
+// flow collections are unparseable.
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum YamlValue {
+    YString(String),
+    YDate(String),
+    YBool(bool),
+    YNumber(f64),
+    YNull,
+    YList(Vec<YamlValue>),
+    YMap(Vec<(String, YamlValue)>),
+    YOther,
+    YInvalid,
+}
+pub fn trim(text: &str) -> &str {
+    text.trim_matches(|c| c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\x0c')
+}
+fn add_utf8(buffer: &mut Vec<u8>, code: u32) {
+    if code < 0x80 {
+        buffer.push(code as u8);
+    } else if code < 0x800 {
+        buffer.push((0xc0 | (code >> 6)) as u8);
+        buffer.push((0x80 | (code & 0x3f)) as u8);
+    } else if code < 0x10000 {
+        buffer.push((0xe0 | (code >> 12)) as u8);
+        buffer.push((0x80 | ((code >> 6) & 0x3f)) as u8);
+        buffer.push((0x80 | (code & 0x3f)) as u8);
+    } else {
+        buffer.push((0xf0 | (code >> 18)) as u8);
+        buffer.push((0x80 | ((code >> 12) & 0x3f)) as u8);
+        buffer.push((0x80 | ((code >> 6) & 0x3f)) as u8);
+        buffer.push((0x80 | (code & 0x3f)) as u8);
+    }
+}
+pub fn yaml_unquote(value: &str) -> Option<String> {
+    let bytes = value.as_bytes();
+    if value.len() >= 2 && bytes[0] == b'"' && bytes[value.len() - 1] == b'"' {
+        // YAML double-quoted escapes; an unknown or malformed escape is
+        // a parse error (None here, YInvalid in yaml_scalar).
+        let inner = &value[1..value.len() - 1];
+        let inner_b = inner.as_bytes();
+        let length = inner.len();
+        let mut buffer: Vec<u8> = Vec::with_capacity(length);
+        let hex_value = |count: usize, index: usize| -> Option<u32> {
+            if index + count > length {
+                return None;
+            }
+            let mut acc: u32 = 0;
+            for offset in 0..count {
+                let c = inner_b[index + offset];
+                let digit = match c {
+                    b'0'..=b'9' => (c - 48) as i64,
+                    b'a'..=b'f' => (c - 87) as i64,
+                    b'A'..=b'F' => (c - 55) as i64,
+                    _ => -1,
+                };
+                if digit < 0 {
+                    return None;
+                }
+                acc = acc * 16 + digit as u32;
+            }
+            Some(acc)
+        };
+        let mut index = 0;
+        while index < length {
+            if inner_b[index] != b'\\' {
+                buffer.push(inner_b[index]);
+                index += 1;
+                continue;
+            }
+            if index + 1 >= length {
+                return None;
+            }
+            match inner_b[index + 1] {
+                b'0' => buffer.push(0),
+                b'a' => buffer.push(7),
+                b'b' => buffer.push(8),
+                b't' | b'\t' => buffer.push(b'\t'),
+                b'n' => buffer.push(b'\n'),
+                b'v' => buffer.push(11),
+                b'f' => buffer.push(12),
+                b'r' => buffer.push(b'\r'),
+                b'e' => buffer.push(27),
+                b' ' => buffer.push(b' '),
+                b'"' => buffer.push(b'"'),
+                b'/' => buffer.push(b'/'),
+                b'\\' => buffer.push(b'\\'),
+                b'N' => add_utf8(&mut buffer, 0x85),
+                b'_' => add_utf8(&mut buffer, 0xa0),
+                b'L' => add_utf8(&mut buffer, 0x2028),
+                b'P' => add_utf8(&mut buffer, 0x2029),
+                b'x' => match hex_value(2, index + 2) {
+                    Some(code) => {
+                        add_utf8(&mut buffer, code);
+                        index += 4;
+                        continue;
+                    }
+                    None => return None,
+                },
+                b'u' => match hex_value(4, index + 2) {
+                    Some(code) => {
+                        add_utf8(&mut buffer, code);
+                        index += 6;
+                        continue;
+                    }
+                    None => return None,
+                },
+                b'U' => match hex_value(8, index + 2) {
+                    Some(code) if code <= 0x10ffff => {
+                        add_utf8(&mut buffer, code);
+                        index += 10;
+                        continue;
+                    }
+                    _ => return None,
+                },
+                _ => return None,
+            }
+            index += 2;
+        }
+        Some(String::from_utf8_lossy(&buffer).into_owned())
+    } else if value.len() >= 2 && bytes[0] == b'\'' && bytes[value.len() - 1] == b'\'' {
+        let inner = &value[1..value.len() - 1];
+        let inner_b = inner.as_bytes();
+        let mut buffer: Vec<u8> = Vec::with_capacity(inner.len());
+        let mut index = 0;
+        while index < inner.len() {
+            if inner_b[index] == b'\''
+                && index + 1 < inner.len()
+                && inner_b[index + 1] == b'\''
+            {
+                buffer.push(b'\'');
+                index += 2;
+            } else {
+                buffer.push(inner_b[index]);
+                index += 1;
+            }
+        }
+        Some(String::from_utf8_lossy(&buffer).into_owned())
+    } else {
+        None
+    }
+}
+// js-yaml (gray-matter's parser) plain-scalar resolution: YAML 1.2
+// core booleans (yes/no/on/off/y/n stay strings, par160 dual-serve),
+// nulls, hex/octal/binary/sexagesimal numbers, .inf/.nan,
+// underscores, and timestamps (which js-yaml returns as Dates, here
+// their ISO string form). Anchors/aliases are scoped to one document;
+// [parse_markdown] resets the table.
+pub static yaml_anchors: std::sync::Mutex<HashMap<String, YamlValue>> =
+    std::sync::Mutex::new(HashMap::new());
+
+pub fn yaml_is_digit(c: u8) -> bool {
+    c.is_ascii_digit()
+}
+fn sexagesimal_group(part: &str) -> bool {
+    // [0-5]?[0-9]
+    let b = part.as_bytes();
+    (part.len() == 1 && yaml_is_digit(b[0]))
+        || (part.len() == 2 && (b'0'..=b'5').contains(&b[0]) && yaml_is_digit(b[1]))
+}
+pub fn yaml_number(raw: &str) -> Option<f64> {
+    let text: String = raw.chars().filter(|c| *c != '_').collect();
+    let (sign, body): (f64, &str) = if text.len() > 1 && text.starts_with('-') {
+        (-1.0, &text[1..])
+    } else if text.len() > 1 && text.starts_with('+') {
+        (1.0, &text[1..])
+    } else {
+        (1.0, &text)
+    };
+    let digits_ok = |base: u32, body: &str| -> bool {
+        !body.is_empty()
+            && body.bytes().all(|c| {
+                yaml_is_digit(c)
+                    || (base == 16 && (c.is_ascii_lowercase() && c <= b'f' || c.is_ascii_uppercase() && c <= b'F'))
+            })
+            && body
+                .bytes()
+                .all(|c| !yaml_is_digit(c) || (c - 48) as u32 < base)
+    };
+    let of_base = |base: u32, body: &str| -> Option<f64> {
+        if digits_ok(base, body) {
+            Some(
+                sign * body.bytes().fold(0.0f64, |acc, c| {
+                    let digit = if yaml_is_digit(c) {
+                        c - 48
+                    } else if c >= b'a' {
+                        c - 87
+                    } else {
+                        c - 55
+                    };
+                    acc * base as f64 + digit as f64
+                }),
+            )
+        } else {
+            None
+        }
+    };
+    let starts = |prefix: &str| body.len() > prefix.len() && body.starts_with(prefix);
+    if body == ".inf" || body == ".Inf" || body == ".INF" {
+        Some(sign * f64::INFINITY)
+    } else if starts("0x") {
+        of_base(16, &body[2..])
+    } else if starts("0b") {
+        of_base(2, &body[2..])
+    } else if body.len() > 1 && body.starts_with('0') && body.bytes().all(yaml_is_digit) {
+        of_base(8, body)
+    } else if body.contains(':') {
+        // Sexagesimal, validated on the raw text (underscores belong
+        // only to the first group and the fraction): the int type's
+        // form is [-+]?[1-9][0-9_]*(:[0-5]?[0-9])+, the float
+        // type's [-+]?[0-9][0-9_]*(:[0-5]?[0-9])+\.[0-9_]*, so
+        // each base-60 group after the first is below 60 and a
+        // zero first group needs the fraction dot. 1:60, 1:99,
+        // 1:2:60, 1:60.5 and 0:30 resolve as neither and stay
+        // plain strings untagged; an explicit !!int tag on them
+        // is the par730 explicit-tag error (par739).
+        let raw_body = if raw.len() > 1 && (raw.starts_with('-') || raw.starts_with('+')) {
+            &raw[1..]
+        } else {
+            raw
+        };
+        let parts: Vec<&str> = raw_body.split(':').collect();
+        if parts.len() < 2 {
+            return None;
+        }
+        let first = parts[0];
+        let groups = &parts[1..];
+        let last = groups[groups.len() - 1];
+        let middle = &groups[..groups.len() - 1];
+        // The last group may carry the fraction: group, dot,
+        // then digits/underscores (possibly none).
+        let (last_group, fraction) = match last.find('.') {
+            Some(dot) => (&last[..dot], &last[dot + 1..]),
+            None => (last, ""),
+        };
+        let has_fraction = last.contains('.');
+        if !first.is_empty()
+            && yaml_is_digit(first.as_bytes()[0])
+            && (has_fraction || first.as_bytes()[0] != b'0')
+            && first.bytes().all(|c| yaml_is_digit(c) || c == b'_')
+            && middle.iter().all(|g| sexagesimal_group(g))
+            && sexagesimal_group(last_group)
+            && fraction.bytes().all(|c| yaml_is_digit(c) || c == b'_')
+            && !raw.ends_with('_')
+        {
+            let strip = |part: &str| part.replace('_', "");
+            let mut acc: f64 = strip(first).parse().unwrap();
+            for part in middle {
+                acc = acc * 60.0 + part.parse::<f64>().unwrap();
+            }
+            let last_value: f64 = if has_fraction {
+                format!("{}.{}", strip(last_group), strip(fraction))
+                    .parse()
+                    .unwrap()
+            } else {
+                last_group.parse().unwrap()
+            };
+            Some(sign * (acc * 60.0 + last_value))
+        } else {
+            None
+        }
+    } else {
+        match text.parse::<f64>() {
+            Ok(number)
+                if text.bytes().any(|c| yaml_is_digit(c) || c == b'.')
+                    && text.bytes().all(|c| {
+                        yaml_is_digit(c)
+                            || matches!(c, b'.' | b'-' | b'+' | b'e' | b'E')
+                    }) =>
+            {
+                Some(number)
+            }
+            _ => None,
+        }
+    }
+}
+// The js-yaml !!float type resolves decimal float text only:
+// no 0x/0b prefix, and a leading zero is decimal, not octal, so
+// !!float 010 constructs 10 and !!float 0x10 / !!float 0b101 do
+// not resolve at all (par733). .nan resolves here too. Its
+// sexagesimal form is [-+]?[0-9][0-9_]*(:[0-5]?[0-9])+\.[0-9_]*:
+// the fraction dot is required and each base-60 group after
+// the first is below 60, so !!float 1:30 and !!float 1:60.5 do
+// not resolve, even though yaml_number's sexagesimal branch
+// (the int type's form, which the untagged scalar uses)
+// constructs 1:30 (par738/par739). The remaining forms (.inf,
+// exponent) are the ones yaml_number already constructs.
+pub fn yaml_float_number(raw: &str) -> Option<f64> {
+    let text: String = raw.chars().filter(|c| *c != '_').collect();
+    let body = if text.len() > 1 && (text.starts_with('-') || text.starts_with('+')) {
+        &text[1..]
+    } else {
+        &text
+    };
+    if [".nan", ".NaN", ".NAN"].contains(&text.as_str()) {
+        Some(f64::NAN)
+    } else if body.len() > 2 && (body.starts_with("0x") || body.starts_with("0b")) {
+        None
+    } else if raw.contains(':') {
+        // Sexagesimal float, validated on the raw text: underscores
+        // belong only to the first group and the fraction.
+        let (sign, body): (f64, &str) = if raw.len() > 1 && raw.starts_with('-') {
+            (-1.0, &raw[1..])
+        } else if raw.len() > 1 && raw.starts_with('+') {
+            (1.0, &raw[1..])
+        } else {
+            (1.0, raw)
+        };
+        let parts: Vec<&str> = body.split(':').collect();
+        if parts.len() < 2 {
+            return None;
+        }
+        let first = parts[0];
+        let middle = &parts[1..parts.len() - 1];
+        let last = parts[parts.len() - 1];
+        // The last group carries the fraction: group, dot, then
+        // digits/underscores (possibly none).
+        let (last_group, fraction) = match last.find('.') {
+            Some(dot) => (&last[..dot], &last[dot + 1..]),
+            None => (last, ""),
+        };
+        if last.contains('.')
+            && !first.is_empty()
+            && yaml_is_digit(first.as_bytes()[0])
+            && first.bytes().all(|c| yaml_is_digit(c) || c == b'_')
+            && middle.iter().all(|g| sexagesimal_group(g))
+            && sexagesimal_group(last_group)
+            && fraction.bytes().all(|c| yaml_is_digit(c) || c == b'_')
+            && !raw.ends_with('_')
+        {
+            let strip = |part: &str| part.replace('_', "");
+            let mut acc: f64 = strip(first).parse().unwrap();
+            for part in middle {
+                acc = acc * 60.0 + part.parse::<f64>().unwrap();
+            }
+            let last_value: f64 = format!("{}.{}", strip(last_group), strip(fraction))
+                .parse()
+                .unwrap();
+            Some(sign * (acc * 60.0 + last_value))
+        } else {
+            None
+        }
+    } else if !body.is_empty() && body.bytes().all(yaml_is_digit) {
+        text.parse::<f64>().ok()
+    } else {
+        yaml_number(raw)
+    }
+}
+// js-yaml 3.x type/timestamp (gray-matter's parser, config/
+// markdown.ts): a bare YYYY-MM-DD (two-digit month/day) or
+// YYYY-M-D[Tt or spaces]H:MM:SS[.fraction][spaces Z|+H[:MM]|-H[:MM]]
+// with one-or-two-digit month/day/hour and timezone hour. The
+// value is a Date built with Date.UTC, so a missing timezone is
+// UTC, an explicit offset is subtracted, the fraction truncates
+// to milliseconds, out-of-range fields roll over (month 13 is
+// next January, hour 25 is tomorrow 01:00), and a year of 0-99
+// lands in 1900-1999. Serialized here as the Date's ISO string,
+// which is how it surfaces in JSON. Anything else is not a
+// timestamp and stays a plain string.
+pub fn yaml_timestamp(raw: &str) -> Option<String> {
+    let length = raw.len();
+    let bytes = raw.as_bytes();
+    let digit_at = |i: usize| i < length && yaml_is_digit(bytes[i]);
+    let number_at = |i: usize, count: usize| -> i64 {
+        raw[i..i + count].parse().unwrap()
+    };
+    // Civil date <-> ordinal (Howard Hinnant's algorithms), ordinal
+    // 0 = 1970-01-01, matching Date.UTC(...)/86_400_000.
+    fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+        let y = if m <= 2 { y - 1 } else { y };
+        let era = if y >= 0 { y } else { y - 399 } / 400;
+        let yoe = y - era * 400;
+        let mp = (m + 9) % 12;
+        let doy = (153 * mp + 2) / 5 + d - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        era * 146097 + doe - 719468
+    }
+    fn civil_from_days(z: i64) -> (i64, i64, i64) {
+        let z = z + 719468;
+        let era = if z >= 0 { z } else { z - 146096 } / 146097;
+        let doe = z - era * 146097;
+        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+        let y = yoe + era * 400;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let d = doy - (153 * mp + 2) / 5 + 1;
+        let m = if mp < 10 { mp + 3 } else { mp - 9 };
+        (if m <= 2 { y + 1 } else { y }, m, d)
+    }
+    fn floor_div(a: i64, b: i64) -> i64 {
+        if a >= 0 { a / b } else { -((-a + b - 1) / b) }
+    }
+    fn iso(
+        year: i64, month: i64, day: i64, hour: i64, minute: i64,
+        second: i64, millis: i64, offset_minutes: i64,
+    ) -> String {
+        let year = if year <= 99 { year + 1900 } else { year };
+        let months = year * 12 + month - 1;
+        let year = floor_div(months, 12);
+        let month = months - year * 12 + 1;
+        let days = days_from_civil(year, month, 1) + day - 1;
+        let epoch_ms = (((days * 24 + hour) * 60 + minute) * 60 + second) * 1000
+            + millis
+            - offset_minutes * 60_000;
+        let days = floor_div(epoch_ms, 86_400_000);
+        let rest = epoch_ms - days * 86_400_000;
+        let (year, month, day) = civil_from_days(days);
+        let year_text = if (0..=9999).contains(&year) {
+            format!("{:04}", year)
+        } else {
+            format!("{:+07}", year)
+        };
+        format!(
+            "{}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+            year_text,
+            month,
+            day,
+            rest / 3_600_000,
+            rest % 3_600_000 / 60_000,
+            rest % 60_000 / 1000,
+            rest % 1000
+        )
+    }
+    // One-or-two-digit field at [i]: (value, next index).
+    let field = |i: usize| -> Option<(i64, usize)> {
+        if !digit_at(i) {
+            None
+        } else if digit_at(i + 1) {
+            Some((number_at(i, 2), i + 2))
+        } else {
+            Some((number_at(i, 1), i + 1))
+        }
+    };
+    let fixed2 = |i: usize| -> Option<(i64, usize)> {
+        if digit_at(i) && digit_at(i + 1) {
+            Some((number_at(i, 2), i + 2))
+        } else {
+            None
+        }
+    };
+    let expect = |i: usize, ch: u8| -> Option<usize> {
+        if i < length && bytes[i] == ch { Some(i + 1) } else { None }
+    };
+    if !(digit_at(0) && digit_at(1) && digit_at(2) && digit_at(3)
+        && length > 4 && bytes[4] == b'-')
+    {
+        return None;
+    }
+    let year = number_at(0, 4);
+    // Date-only form: month and day are exactly two digits.
+    if length == 10 {
+        if let (Some((month, _)), Some(_), Some((day, _))) =
+            (fixed2(5), expect(7, b'-'), fixed2(8))
+        {
+            return Some(iso(year, month, day, 0, 0, 0, 0, 0));
+        }
+    }
+    let (month, i) = field(5)?;
+    let i = expect(i, b'-')?;
+    let (day, i) = field(i)?;
+    // Separator: T, t, or a run of spaces/tabs.
+    let i = if i < length && (bytes[i] == b'T' || bytes[i] == b't') {
+        i + 1
+    } else if i < length && (bytes[i] == b' ' || bytes[i] == b'\t') {
+        let mut j = i;
+        while j < length && (bytes[j] == b' ' || bytes[j] == b'\t') {
+            j += 1;
+        }
+        j
+    } else {
+        return None;
+    };
+    let (hour, i) = field(i)?;
+    let i = expect(i, b':')?;
+    let (minute, i) = fixed2(i)?;
+    let i = expect(i, b':')?;
+    let (second, i) = fixed2(i)?;
+    // Fraction: a dot and any run of digits (possibly empty),
+    // truncated/right-padded to milliseconds.
+    let (millis, i) = if i < length && bytes[i] == b'.' {
+        let mut stop = i + 1;
+        while digit_at(stop) {
+            stop += 1;
+        }
+        let digits = &raw[i + 1..stop];
+        let padded = if digits.len() >= 3 {
+            digits[..3].to_string()
+        } else {
+            format!("{}{}", digits, "0".repeat(3 - digits.len()))
+        };
+        (padded.parse::<i64>().unwrap(), stop)
+    } else {
+        (0, i)
+    };
+    // Optional timezone after optional spaces/tabs: Z, or a
+    // signed one-or-two-digit hour with optional :MM.
+    let mut i = i;
+    while i < length && (bytes[i] == b' ' || bytes[i] == b'\t') {
+        i += 1;
+    }
+    if i == length {
+        Some(iso(year, month, day, hour, minute, second, millis, 0))
+    } else if bytes[i] == b'Z' && i + 1 == length {
+        Some(iso(year, month, day, hour, minute, second, millis, 0))
+    } else if bytes[i] == b'+' || bytes[i] == b'-' {
+        let sign = if bytes[i] == b'-' { -1 } else { 1 };
+        let (tz_hour, i) = field(i + 1)?;
+        let (tz_minute, i) = if i < length && bytes[i] == b':' {
+            match fixed2(i + 1) {
+                Some((minute, next)) => (minute, next),
+                None => (-1, i),
+            }
+        } else {
+            (0, i)
+        };
+        if tz_minute >= 0 && i == length {
+            Some(iso(
+                year, month, day, hour, minute, second, millis,
+                sign * (tz_hour * 60 + tz_minute),
+            ))
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+}
+pub fn yaml_resolve_plain(raw: &str) -> YamlValue {
+    if raw.is_empty() || raw == "~" || ["null", "Null", "NULL"].contains(&raw) {
+        YamlValue::YNull
+    } else if ["true", "True", "TRUE"].contains(&raw) {
+        YamlValue::YBool(true)
+    } else if ["false", "False", "FALSE"].contains(&raw) {
+        YamlValue::YBool(false)
+    } else if [".nan", ".NaN", ".NAN"].contains(&raw) {
+        YamlValue::YNumber(f64::NAN)
+    } else {
+        match yaml_timestamp(raw) {
+            Some(iso) => YamlValue::YDate(iso),
+            None => match yaml_number(raw) {
+                Some(number) => YamlValue::YNumber(number),
+                None => YamlValue::YString(raw.to_string()),
+            },
+        }
+    }
+}
+// Split a leading anchor (&name) or tag (!!str, !custom) off a value.
+// Returns the anchor, the tag, and the remaining text.
+pub fn yaml_split_prefix(raw: &str) -> (Option<String>, Option<String>, String) {
+    let mut anchor: Option<String> = None;
+    let mut tag: Option<String> = None;
+    let mut text = raw.to_string();
+    loop {
+        let trimmed = trim(&text).to_string();
+        text = trimmed;
+        if text.is_empty() || !(text.starts_with('&') || text.starts_with('!')) {
+            return (anchor, tag, text);
+        }
+        let bytes = text.as_bytes();
+        let stop = if text.len() > 2 && bytes[1] == b'<' {
+            // Verbatim tag !<...>: commas belong to the tag.
+            let mut i = 2;
+            while i < text.len() && bytes[i] != b'>' {
+                i += 1;
+            }
+            if i < text.len() { i + 1 } else { i }
+        } else {
+            let mut i = 1;
+            while i < text.len()
+                && !matches!(bytes[i], b' ' | b'\t' | b'\n' | b'[' | b'{' | b',' | b']')
+            {
+                i += 1;
+            }
+            i
+        };
+        let token = text[..stop].to_string();
+        let rest = trim(&text[stop..]).to_string();
+        if text.starts_with('&') {
+            anchor = Some(token[1..].to_string());
+        } else {
+            tag = Some(token);
+        }
+        text = rest;
+    }
+}
+// A mapping key that is an alias node: with a tag or anchor
+// property it is js-yaml's "alias node should not have any
+// properties" parse error; bare, it renders as the aliased
+// scalar, and an undefined name errors. [None] is the error;
+// a non-scalar aliased key keeps its literal text (residual:
+// js-yaml coerces it with String()). Other keys pass through
+// unchanged (par743).
+pub fn yaml_alias_key(text: &str) -> Option<String> {
+    let (anchor, tag, bare) = yaml_split_prefix(text);
+    if bare.is_empty() || !bare.starts_with('*') {
+        Some(text.to_string())
+    } else if anchor.is_some() || tag.is_some() {
+        None
+    } else {
+        let name = trim(&bare[1..]).to_string();
+        let found = yaml_anchors.lock().unwrap().get(&name).cloned();
+        match found {
+            Some(YamlValue::YString(value)) => Some(value),
+            Some(YamlValue::YBool(value)) => Some(value.to_string()),
+            Some(YamlValue::YNumber(value)) => Some(number_text(value)),
+            Some(_) => Some(text.to_string()),
+            None => None,
+        }
+    }
+}
+// OCaml: if Float.is_integer n then string_of_int (int_of_float n)
+// else Printf "%g" n. RT-TODO: %g spelling vs Rust Display.
+pub fn number_text(value: f64) -> String {
+    if value.fract() == 0.0 && value.is_finite() {
+        format!("{}", value as i64)
+    } else {
+        format!("{}", value)
+    }
+}
+pub fn yaml_verbatim_known(token: &str) -> bool {
+    let prefix = "!<tag:yaml.org,2002:";
+    token.len() > prefix.len()
+        && token.starts_with(prefix)
+        && token.ends_with('>')
+        && [
+            "str", "int", "float", "bool", "null", "timestamp", "binary", "seq",
+            "map", "set", "omap", "pairs",
+        ]
+        .contains(&&token[prefix.len()..token.len() - 1])
+}
+// A known verbatim tag normalizes to its !! shorthand.
+pub fn yaml_normalize_tag(tag: Option<String>) -> Option<String> {
+    match tag {
+        Some(token) if yaml_verbatim_known(&token) => {
+            let prefix = "!<tag:yaml.org,2002:";
+            Some(format!("!!{}", &token[prefix.len()..token.len() - 1]))
+        }
+        other => other,
+    }
+}
+// The js-yaml !!binary type resolves only canonical base64:
+// groups of four alphabet characters, the last group optionally
+// two characters and "==" or three and "=", with line breaks
+// (only) removed first; an empty node resolves as an empty
+// Buffer. Anything else is the explicit-tag parse error of
+// par730, not a Buffer of whatever text was given (par731).
+pub fn yaml_binary_resolves(text: &str) -> bool {
+    let text: String = text.chars().filter(|c| *c != '\n' && *c != '\r').collect();
+    let length = text.len();
+    let alphabet = |c: u8| c.is_ascii_alphanumeric() || c == b'+' || c == b'/';
+    if length % 4 != 0 {
+        return false;
+    }
+    let padding = if length >= 2 && &text[length - 2..] == "==" {
+        2
+    } else if length >= 1 && text.ends_with('=') {
+        1
+    } else {
+        0
+    };
+    text.as_bytes()[..length - padding]
+        .iter()
+        .all(|c| alphabet(*c))
+}
+pub fn yaml_apply_tag(tag: Option<&str>, value: YamlValue) -> YamlValue {
+    let tag = yaml_normalize_tag(tag.map(|t| t.to_string()));
+    let tag = tag.as_deref();
+    let scalar_tag = matches!(
+        tag,
+        Some("!!str" | "!!int" | "!!float" | "!!bool" | "!!null" | "!!timestamp" | "!!binary")
+    );
+    // The js-yaml loader rejects a node whose kind does not
+    // match the explicit tag's kind, so a scalar tag on a
+    // sequence/mapping node is a parse error (par729). The
+    // markdown.ts sanitize recovery for a top-level line
+    // whose value contains a colon lives in parse_value.
+    if scalar_tag && matches!(value, YamlValue::YList(_) | YamlValue::YMap(_)) {
+        return YamlValue::YInvalid;
+    }
+    match (tag, value) {
+        // The non-specific tag ! resolves by node kind: a scalar is a
+        // string, a sequence/mapping keeps its kind (par730). The
+        // scalar paths keep the raw text in yaml_scalar, like !!str;
+        // here (flow items, block nodes) the parsed value is rendered.
+        (Some("!"), v @ (YamlValue::YList(_) | YamlValue::YMap(_))) => v,
+        (Some("!!str" | "!<tag:yaml.org,2002:str>" | "!"), v @ YamlValue::YString(_)) => v,
+        (Some("!!str" | "!<tag:yaml.org,2002:str>" | "!"), YamlValue::YBool(b)) => {
+            YamlValue::YString(b.to_string())
+        }
+        (Some("!!str" | "!<tag:yaml.org,2002:str>" | "!"), YamlValue::YNumber(n)) => {
+            YamlValue::YString(number_text(n))
+        }
+        (Some("!!str" | "!<tag:yaml.org,2002:str>" | "!"), YamlValue::YNull) => {
+            YamlValue::YString("null".to_string())
+        }
+        (Some("!!str" | "!<tag:yaml.org,2002:str>" | "!"), YamlValue::YDate(iso)) => {
+            YamlValue::YString(iso)
+        }
+        // An explicit scalar tag whose type cannot resolve the scalar
+        // text is a js-yaml parse error ("cannot resolve a node with
+        // !<...> explicit tag"), whatever other type the text would
+        // resolve as untagged (par730): !!null hello, !!int true,
+        // !!bool 1 and an empty !!int node all error, they do not keep
+        // the untagged value. markdown.ts sanitize recovery for a
+        // top-level line whose value contains a colon lives in
+        // parse_value.
+        (Some(tag @ ("!!int" | "!!float")), YamlValue::YString(text)) => {
+            // !!float resolves on the float type's own text rules
+            // (par733), not yaml_number's hex/binary/octal forms.
+            let resolved = if tag == "!!float" {
+                yaml_float_number(&text)
+            } else {
+                yaml_number(&text)
+            };
+            match resolved {
+                Some(number)
+                    if tag == "!!float"
+                        || (number.is_finite()
+                            && number.fract() == 0.0
+                            && !text.contains('.')
+                            && !(text.bytes().any(|c| c == b'e' || c == b'E')
+                                && !(text.len() > 2
+                                    && (text.starts_with("0x")
+                                        || text.starts_with("-0x")
+                                        || text.starts_with("+0x"))))) =>
+                {
+                    YamlValue::YNumber(number)
+                }
+                _ => YamlValue::YInvalid,
+            }
+        }
+        // Plain, quoted and block scalar text reaches the YString
+        // branch above (par732/par733 route plain !!int/!!float text
+        // there); a YNumber here is parse_value re-applying the
+        // tag to the already-resolved scalar (an alias node under
+        // a tag never reaches here, par743).
+        (Some(tag @ ("!!int" | "!!float")), v @ YamlValue::YNumber(number)) => {
+            if tag == "!!float" || (number.is_finite() && number.fract() == 0.0) {
+                v
+            } else {
+                YamlValue::YInvalid
+            }
+        }
+        (Some("!!int" | "!!float"), _) => YamlValue::YInvalid,
+        (Some("!!bool"), v @ YamlValue::YBool(_)) => v,
+        (Some("!!bool"), YamlValue::YString(text)) => match yaml_resolve_plain(&text) {
+            v @ YamlValue::YBool(_) => v,
+            _ => YamlValue::YInvalid,
+        },
+        (Some("!!bool"), _) => YamlValue::YInvalid,
+        (Some("!!null"), YamlValue::YNull) => YamlValue::YNull,
+        (Some("!!null"), YamlValue::YString(text)) => {
+            // js-yaml's resolveYamlNull accepts an empty node (the
+            // YNull above) and otherwise only "~", "null", "Null"
+            // and "NULL" as scalar text: an empty string, quoted or
+            // from an empty block scalar, is not null text and fails
+            // the explicit-tag resolve (par735).
+            if ["~", "null", "Null", "NULL"].contains(&text.as_str()) {
+                YamlValue::YNull
+            } else {
+                YamlValue::YInvalid
+            }
+        }
+        (Some("!!null"), _) => YamlValue::YInvalid,
+        (Some("!!binary"), YamlValue::YString(text)) => {
+            // js-yaml returns a Buffer, never a string (par171), and
+            // only for text the binary type resolves (par731): a
+            // block scalar or a quoted string that is not
+            // canonical base64 is a parse error. The plain/quoted
+            // scalar paths check the raw text in yaml_scalar, since
+            // the parsed value has already lost it (false, 0012, ~).
+            if yaml_binary_resolves(&text) {
+                YamlValue::YOther
+            } else {
+                YamlValue::YInvalid
+            }
+        }
+        (Some("!!binary"), YamlValue::YNull | YamlValue::YOther) => {
+            // An empty node is an empty Buffer; YOther is the value
+            // yaml_scalar already resolved, re-applied by parse_value.
+            YamlValue::YOther
+        }
+        (Some("!!binary"), YamlValue::YBool(b)) => {
+            // A bool reaches here already parsed, re-applied by
+            // parse_value: true is four base64 characters, false
+            // is five.
+            if yaml_binary_resolves(&b.to_string()) {
+                YamlValue::YOther
+            } else {
+                YamlValue::YInvalid
+            }
+        }
+        (Some("!!binary"), YamlValue::YNumber(number)) => {
+            if yaml_binary_resolves(&number_text(number)) {
+                YamlValue::YOther
+            } else {
+                YamlValue::YInvalid
+            }
+        }
+        (Some("!!binary"), _) => YamlValue::YInvalid,
+        (Some("!!timestamp"), v @ YamlValue::YDate(_)) => v,
+        (Some("!!timestamp"), YamlValue::YString(text)) => {
+            // An explicit tag constructs the Date even from a quoted
+            // scalar; text the timestamp type cannot resolve is a
+            // js-yaml parse error.
+            match yaml_timestamp(&text) {
+                Some(iso) => YamlValue::YDate(iso),
+                None => YamlValue::YInvalid,
+            }
+        }
+        (Some("!!timestamp"), _) => YamlValue::YInvalid,
+        // Collection tags (js-yaml type/seq,map,set,omap,pairs in the
+        // default schema gray-matter loads with): resolve runs on the
+        // constructed data, whatever node kind carried the tag, and a
+        // failed resolve is a parse error. An empty (null) node
+        // constructs the empty collection; seq keeps only arrays, map
+        // keeps any object (an array or Date included), set keeps an
+        // object whose values are all null, and omap/pairs keep an
+        // array of single-key mappings (omap also rejects a repeated
+        // key, pairs allows it). par728: set/omap/pairs used to drop
+        // to YOther (JSON null) and an empty seq/map node errored.
+        (Some("!!seq"), YamlValue::YNull) => YamlValue::YList(Vec::new()),
+        (Some("!!seq"), v @ YamlValue::YList(_)) => v,
+        (Some("!!seq"), _) => YamlValue::YInvalid,
+        (Some("!!map"), YamlValue::YNull) => YamlValue::YMap(Vec::new()),
+        (Some("!!map"), v @ (YamlValue::YMap(_) | YamlValue::YList(_) | YamlValue::YDate(_))) => v,
+        (Some("!!map"), _) => YamlValue::YInvalid,
+        (Some("!!set"), YamlValue::YNull) => YamlValue::YMap(Vec::new()),
+        (Some("!!set"), v @ YamlValue::YMap(_)) => {
+            let ok = match &v {
+                YamlValue::YMap(entries) => {
+                    entries.iter().all(|(_, e)| *e == YamlValue::YNull)
+                }
+                _ => unreachable!(),
+            };
+            if ok { v } else { YamlValue::YInvalid }
+        }
+        (Some("!!set"), v @ YamlValue::YList(_)) => {
+            // An array is an object whose keys are its indices.
+            let ok = match &v {
+                YamlValue::YList(items) => {
+                    items.iter().all(|e| *e == YamlValue::YNull)
+                }
+                _ => unreachable!(),
+            };
+            if ok { v } else { YamlValue::YInvalid }
+        }
+        (Some("!!set"), v @ YamlValue::YDate(_)) => {
+            // A Date has no own keys, so the all-null check passes.
+            v
+        }
+        (Some("!!set"), _) => YamlValue::YInvalid,
+        (Some("!!omap" | "!!pairs"), YamlValue::YNull) => YamlValue::YList(Vec::new()),
+        (Some(tag @ ("!!omap" | "!!pairs")), v @ YamlValue::YList(_)) => {
+            let keys: Vec<Option<String>> = match &v {
+                YamlValue::YList(items) => items
+                    .iter()
+                    .map(|item| match item {
+                        YamlValue::YMap(entries) if entries.len() == 1 => {
+                            Some(entries[0].0.clone())
+                        }
+                        _ => None,
+                    })
+                    .collect(),
+                _ => unreachable!(),
+            };
+            if keys.iter().any(|k| k.is_none()) {
+                YamlValue::YInvalid
+            } else if tag == "!!omap" && {
+                let mut uniq: Vec<String> =
+                    keys.iter().filter_map(|k| k.clone()).collect();
+                uniq.sort();
+                uniq.dedup();
+                uniq.len() != keys.len()
+            } {
+                YamlValue::YInvalid
+            } else {
+                v
+            }
+        }
+        (Some("!!omap" | "!!pairs"), _) => YamlValue::YInvalid,
+        (Some("!!str" | "!<tag:yaml.org,2002:str>" | "!"), v) => v,
+        (Some(_), _) => {
+            // An unknown tag is a js-yaml parse error (par160 dual-serve);
+            // an unknown verbatim tag recovers as a literal string in
+            // yaml_scalar before reaching here (par171).
+            YamlValue::YInvalid
+        }
+        (None, v) => v,
+    }
+}
+// Plain scalars may not start with a reserved indicator (@, `, %),
+// a flow indicator (, ] }), or a comment (#, which makes the value
+// null); a lone - or ? (or - / ? followed by a space) is not a
+// plain scalar either. js-yaml errors on all of these (par171).
+pub fn yaml_plain_invalid(raw: &str) -> bool {
+    !raw.is_empty()
+        && (matches!(raw.as_bytes()[0], b'@' | b'`' | b'%' | b',' | b']' | b'}')
+            || raw == "-"
+            || raw == "?"
+            || raw.starts_with("- ")
+            || raw.starts_with("? "))
+}
+// js-yaml rejects non-printable characters in plain and block
+// scalars (and plain keys): the YAML printable set is tab, LF, CR,
+// 0x20-0x7E, NEL, 0xA0-0xD7FF, 0xE000-0xFFFD and
+// 0x10000-0x10FFFF. Quoted scalars and comments may carry them, and
+// invalid UTF-8 bytes decode lossily to U+FFFD before parsing, so
+// they never reject (par193 dual-serve).
+pub fn yaml_nonprintable(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let length = text.len();
+    let continuation = |index: usize| {
+        index < length && bytes[index] >= 0x80 && bytes[index] < 0xc0
+    };
+    let mut index = 0;
+    while index < length {
+        let first = bytes[index];
+        if first < 0x80 {
+            let printable = first == 0x09
+                || first == 0x0a
+                || first == 0x0d
+                || (0x20..=0x7e).contains(&first);
+            if !printable {
+                return true;
+            }
+            index += 1;
+            continue;
+        }
+        let decoded: Option<(u32, usize)> =
+            if (0xc2..=0xdf).contains(&first) && continuation(index + 1) {
+                Some((
+                    (((first & 0x1f) as u32) << 6)
+                        | ((bytes[index + 1] & 0x3f) as u32),
+                    2,
+                ))
+            } else if (0xe0..=0xef).contains(&first)
+                && continuation(index + 1)
+                && continuation(index + 2)
+            {
+                let code = (((first & 0x0f) as u32) << 12)
+                    | (((bytes[index + 1] & 0x3f) as u32) << 6)
+                    | ((bytes[index + 2] & 0x3f) as u32);
+                if code >= 0x800 && !(0xd800..=0xdfff).contains(&code) {
+                    Some((code, 3))
+                } else {
+                    None
+                }
+            } else if (0xf0..=0xf4).contains(&first)
+                && continuation(index + 1)
+                && continuation(index + 2)
+                && continuation(index + 3)
+            {
+                let code = (((first & 0x07) as u32) << 18)
+                    | (((bytes[index + 1] & 0x3f) as u32) << 12)
+                    | (((bytes[index + 2] & 0x3f) as u32) << 6)
+                    | ((bytes[index + 3] & 0x3f) as u32);
+                if (0x10000..=0x10ffff).contains(&code) {
+                    Some((code, 4))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+        match decoded {
+            None => index += 1,
+            Some((code, width)) => {
+                let printable = code == 0x85
+                    || (0xa0..=0xd7ff).contains(&code)
+                    || (0xe000..=0xfffd).contains(&code)
+                    || code >= 0x10000;
+                if !printable {
+                    return true;
+                }
+                index += width;
+            }
+        }
+    }
+    false
+}

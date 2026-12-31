@@ -1,0 +1,206 @@
+// Ported from lib/config_discovery.ml (ococ 0.1.249)
+/* Config discovery mirrors opencode
+   packages/core/src/config/discovery.ts (Linux paths). */
+
+pub fn names() {
+    [ "opencode.json"; "opencode.jsonc" ]
+
+}
+pub struct Sources {
+    pub system: (String * bool) option,
+    pub global: Option<String>,
+    pub explicit: Option<String>,
+    pub direct: Vec<String>,
+    pub project: (String * bool) list,
+    pub claude: Vec<String>,
+    pub agents: Vec<String>,
+}
+
+pub fn join() {
+    crate::platform::paths::join
+
+}
+pub fn is_dir(path: _) {
+    try sys::is_directory path with Sys_error _ -> false
+
+}
+pub fn exists(path: _) {
+    sys::file_exists path
+
+}
+pub fn normalize(path: _) {
+  let mut absolute = 
+    if String::length path > 0 && path[0] = b'/' { path
+    } else { join (sys::getcwd ()) path
+  let mut parts = String::split_on_char b'/' absolute;
+  let go = |acc| { match __arg { // RT-TODO: function };
+    [] => list::rev acc
+    | "" /*RT-TODO: cons ::*/ , rest | "." /*RT-TODO: cons ::*/ , rest => go acc rest
+    | ".." /*RT-TODO: cons ::*/ , rest => (
+        match acc with _ /*RT-TODO: cons ::*/ , tail -> go tail rest | [] -> go [] rest)
+    | part /*RT-TODO: cons ::*/ , rest => go (part /*RT-TODO: cons ::*/ , acc) rest
+  "/" + String::concat "/" (go [] parts)
+
+}
+pub fn resolve(path: _) {
+  /*RT-TODO: try*/ unix::realpath path { // RT-TODO: with unix::Unix_error _ -> normalize path
+
+/* Node path.normalize (POSIX): "." and empty segments collapse,
+   ".." pops a normal segment, leading ".." survives on relative
+   paths and is dropped at the root; empty becomes ".". */
+}
+pub fn node_normalize(path: _) {
+  let mut absolute = String::length path > 0 && path[0] = b'/';
+  let mut parts = String::split_on_char b'/' path;
+  let go = |acc| { match __arg { // RT-TODO: function };
+    [] => list::rev acc
+    | "" /*RT-TODO: cons ::*/ , rest | "." /*RT-TODO: cons ::*/ , rest => go acc rest
+    | ".." /*RT-TODO: cons ::*/ , rest => (
+        match acc {
+        | ".." /*RT-TODO: cons ::*/ , _ => go (".." /*RT-TODO: cons ::*/ , acc) rest
+        | _ /*RT-TODO: cons ::*/ , tail => go tail rest
+        [] => if absolute { go [] rest } else { go [ ".." ] rest)
+    | part /*RT-TODO: cons ::*/ , rest => go (part /*RT-TODO: cons ::*/ , acc) rest
+  match go [] parts {
+  [] => if absolute { "/" } else { "."
+  segments => 
+      (if absolute { "/" } else { "") + String::concat "/" segments
+
+/* Node path.dirname on an already-normalized path. */
+}
+pub fn node_dirname(dir: _) {
+  if dir = "/" { "/"
+  } else {
+    match String::rindex_opt dir b'/' {
+    None => "."
+    Some 0 => "/"
+    Some i => String::sub dir 0 i
+
+/* Node path.join: concatenation, then normalize. */
+}
+pub fn node_join(dir: _, name: _) {
+    node_normalize (dir + "/" + name)
+
+/* Directories from [start] up to the root, nearest first, matching
+   FSUtil.up with targets ["."]: the start is normalized lexically
+   (a relative start stays relative, so "." walks to itself and
+   ".." walks through "."), then path.dirname until fixed point. */
+}
+pub fn directories_up(start: _) {
+  let go = |dir, acc| {  };
+    let mut acc = dir /*RT-TODO: cons ::*/ , acc;
+    let mut up = node_dirname dir;
+    if up = dir { list::rev acc } else { go up acc
+  go (node_normalize start) []
+
+}
+pub fn dedup(list: _) {
+  let mut seen = hashtbl::create 16;
+  list::filter
+    (|item|
+      if hashtbl::mem seen item { false
+      } else { {
+        hashtbl::add seen item ();
+        true
+      })
+    list
+
+}
+pub fn system_directory() {
+    "/etc/opencode"
+
+}
+pub fn discover((global_enabled: Option<_>) {
+    true) ?(project_enabled = true)
+    ?(claude_enabled = true) ?explicit ~(paths : crate::platform::paths::t) start () =
+  let mut global_directory = paths.config;
+  let mut global_claude = join paths.home ".claude";
+  let mut global_agents = join paths.home ".agents";
+  let mut config_directories = [ system_directory; global_directory ];
+  let mut global_roots = 
+    list::map resolve (config_directories /*RT-TODO: list append @*/ + [ global_claude; global_agents ])
+  let mut global_files = 
+    list::concat_map
+      (|dir| list::map (|name| resolve (join dir name)) names)
+      config_directories
+  let mut current = resolve start;
+  let mut directories = 
+    if *project_enabled { []
+    } else { if
+      list::mem current
+        (list::map resolve config_directories)
+    { [ node_normalize start ]
+    } else { directories_up start
+  /* Candidate order per directory in the original:
+     .claude, .agents, .opencode, then names reversed. */
+  let mut candidates = 
+    [ ".claude"; ".agents"; ".opencode" ] /*RT-TODO: list append @*/ + list::rev names
+  let mut discovered = 
+    list::concat_map
+      (|dir|
+        list::map
+          (|name|
+            let mut item = node_join dir name;
+            (item, resolve item, !(exists item)))
+          candidates)
+      directories
+  let mut visible_entries = 
+    list::filter
+      (fun (_, resolved, _) ->
+        if global_enabled {
+          (!(list::mem resolved global_roots))
+          && !(list::mem resolved global_files)
+        } else {
+          not
+            (list::exists
+               (|root|
+                 resolved = root
+                 || String::length resolved > String::length root
+                    && String::sub resolved 0 (String::length root + 1)
+                       = root + "/")
+               global_roots))
+      discovered
+  let mut visible = list::map (fun (item, _, _) -> item) visible_entries;
+  let mut basename = filename::basename;
+  {
+    system =
+      (if global_enabled { Some (system_directory, is_dir system_directory)
+       } else { None);
+    global = (if global_enabled { Some global_directory } else { None);
+    explicit = option::map normalize explicit;
+    direct =
+      if *project_enabled { []
+      } else {
+        visible
+      /*RT-TODO: pipe |>*/ list::filter (|item|
+             !(list::mem (basename item) [ ".agents"; ".claude"; ".opencode" ]))
+      /*RT-TODO: pipe |>*/ list::rev;
+    project =
+      if *project_enabled { []
+      } else {
+        visible_entries
+      /*RT-TODO: pipe |>*/ list::filter (fun (item, _, _) -> basename item = ".opencode")
+      /*RT-TODO: pipe |>*/ list::rev
+      /*RT-TODO: pipe |>*/ list::map (fun (item, _, missing) ->
+             (item, if missing { false } else { is_dir item));
+    claude =
+      if *claude_enabled { []
+      } else {
+        dedup
+        ((if global_enabled { [ global_claude ] } else { [])
+        /*RT-TODO: list append @*/ + (visible
+           /*RT-TODO: pipe |>*/ list::filter (|item| basename item = ".claude")
+           /*RT-TODO: pipe |>*/ list::rev));
+    agents =
+      dedup
+        ((if global_enabled { [ global_agents ] } else { [])
+        /*RT-TODO: list append @*/ + (visible
+           /*RT-TODO: pipe |>*/ list::filter (|item| basename item = ".agents")
+           /*RT-TODO: pipe |>*/ list::rev));
+  }
+
+}
+pub fn global_files(paths: Platform.Paths.t) {
+  list::map (|name| join paths.config name) names
+
+}

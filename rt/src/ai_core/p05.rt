@@ -1,0 +1,675 @@
+// Ported from lib/ai_core.ml (ococ 0.1.249)
+// --- Cache policy (cache-policy.ts) ---
+// Pure placement over a provider-neutral request shape: tools
+// (with namespaces), system parts, messages of typed parts.
+// Manual hints are preserved and count against the breakpoint
+// budget (cap 4 unless the model declares otherwise).
+
+pub mod cache_policy {
+    use crate::message::Json as MessageJson;
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Hint {
+        pub ttl: Option<String>,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub enum MessagesStrategy {
+        LatestUserMessage,
+        LatestAssistant,
+        Tail(i64),
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum Policy {
+        Auto,
+        NonePolicy,
+        Object {
+            tools: Option<bool>,
+            system: Option<bool>,
+            messages: Option<Option<MessagesStrategy>>,
+            ttl: Option<String>,
+        },
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum Explicit {
+        NoExplicit,
+        ExplicitAll,
+        ExplicitTargets {
+            targets: Vec<String>,
+            max_breakpoints: Option<i64>,
+        },
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Part {
+        pub kind: String,
+        pub cache: Option<Hint>,
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Message {
+        pub role: String,
+        pub content: Vec<Part>,
+        pub marker: bool,
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum ToolEntry {
+        Tool { name: String, cache: Option<Hint> },
+        Namespace { name: String, tools: Vec<ToolEntry> },
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Request {
+        pub tools: Vec<ToolEntry>,
+        pub system: Vec<Part>,
+        pub messages: Vec<Message>,
+        pub cache: Option<Policy>,
+        pub explicit: Explicit,
+    }
+
+    pub fn qwen() -> Explicit {
+        Explicit::ExplicitTargets {
+            targets: vec!["system".to_string(), "messages".to_string()],
+            max_breakpoints: None,
+        }
+    }
+
+    pub fn gateway_cache(model_id: &str) -> Explicit {
+        let id = if model_id.starts_with('~') {
+            &model_id[1..]
+        } else {
+            model_id
+        };
+        let has = |prefix: &str| {
+            id.len() >= prefix.len() && &id[..prefix.len()] == prefix
+        };
+        if has("anthropic/") {
+            Explicit::ExplicitAll
+        } else if has("qwen/") || has("alibaba/qwen") {
+            qwen()
+        } else {
+            Explicit::NoExplicit
+        }
+    }
+
+    pub fn request_ttl(request: &Request) -> Option<String> {
+        match &request.cache {
+            Some(Policy::Object { ttl, .. }) => ttl.clone(),
+            _ => None,
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Resolved {
+        pub r_tools: bool,
+        pub r_system: bool,
+        pub r_messages: Option<MessagesStrategy>,
+    }
+
+    pub fn auto() -> Resolved {
+        Resolved {
+            r_tools: true,
+            r_system: true,
+            r_messages: Some(MessagesStrategy::Tail(1)),
+        }
+    }
+    pub fn none_resolved() -> Resolved {
+        Resolved { r_tools: false, r_system: false, r_messages: None }
+    }
+
+    pub fn resolve(policy: Option<&Policy>) -> Resolved {
+        match policy {
+            Some(Policy::NonePolicy) => none_resolved(),
+            Some(Policy::Object { tools, system, messages, .. }) => Resolved {
+                r_tools: tools.unwrap_or(auto().r_tools),
+                r_system: system.unwrap_or(auto().r_system),
+                r_messages: match messages {
+                    Some(m) => *m,
+                    None => auto().r_messages,
+                },
+            },
+            Some(Policy::Auto) | None => auto(),
+        }
+    }
+
+    pub fn select_policy(
+        explicit: &Explicit,
+        policy: Option<&Policy>,
+    ) -> Resolved {
+        match explicit {
+            Explicit::NoExplicit => none_resolved(),
+            Explicit::ExplicitAll => resolve(policy),
+            Explicit::ExplicitTargets { targets, .. } => {
+                let placed = resolve(policy);
+                Resolved {
+                    r_tools: targets.iter().any(|t| t == "tools")
+                        && placed.r_tools,
+                    r_system: targets.iter().any(|t| t == "system")
+                        && placed.r_system,
+                    r_messages: if targets.iter().any(|t| t == "messages") {
+                        placed.r_messages
+                    } else {
+                        None
+                    },
+                }
+            }
+        }
+    }
+
+    pub fn places_markers(request: &Request) -> bool {
+        let policy = select_policy(&request.explicit, request.cache.as_ref());
+        policy.r_tools || policy.r_system || policy.r_messages.is_some()
+    }
+
+    pub fn is_cacheable(part: &Part) -> bool {
+        part.kind != "compaction" && part.kind != "effort"
+    }
+
+    pub fn count_tool_hints(tools: &[ToolEntry]) -> i64 {
+        tools.iter().fold(0, |count, entry| match entry {
+            ToolEntry::Tool { cache, .. } => {
+                count + if cache.is_none() { 0 } else { 1 }
+            }
+            ToolEntry::Namespace { tools, .. } => {
+                count + count_tool_hints(tools)
+            }
+        })
+    }
+
+    pub fn count_hints(request: &Request) -> i64 {
+        count_tool_hints(&request.tools)
+            + request.system.iter().fold(0, |c, p| {
+                c + if p.cache.is_none() { 0 } else { 1 }
+            })
+            + request.messages.iter().fold(0, |c, m| {
+                c + m.content.iter().fold(0, |c, p| {
+                    c + if is_cacheable(p) && p.cache.is_some() {
+                        1
+                    } else {
+                        0
+                    }
+                })
+            })
+    }
+
+    pub fn mark_last_tool(
+        tools: Vec<ToolEntry>,
+        hint: &Hint,
+        budget: &mut i64,
+    ) -> Vec<ToolEntry> {
+        // OCaml walks List.rev tools: last entry first; a namespace
+        // is descended into, a tool is marked if uncached and
+        // budget remains; otherwise the list is unchanged.
+        match tools.split_last() {
+            None => tools,
+            Some((ToolEntry::Namespace { name, tools: nested }, rest)) => {
+                let marked = mark_last_tool(nested.clone(), hint, budget);
+                if marked == *nested {
+                    tools
+                } else {
+                    let mut out = rest.to_vec();
+                    out.push(ToolEntry::Namespace {
+                        name: name.clone(),
+                        tools: marked,
+                    });
+                    out
+                }
+            }
+            Some((ToolEntry::Tool { cache, .. }, _))
+                if cache.is_some() || *budget == 0 =>
+            {
+                tools
+            }
+            Some((ToolEntry::Tool { name, .. }, rest)) => {
+                *budget -= 1;
+                let mut out = rest.to_vec();
+                out.push(ToolEntry::Tool {
+                    name: name.clone(),
+                    cache: Some(hint.clone()),
+                });
+                out
+            }
+        }
+    }
+
+    pub fn mark_system(
+        system: Vec<Part>,
+        hint: &Hint,
+        budget: &mut i64,
+    ) -> Vec<Part> {
+        let n = system.len() as i64;
+        system
+            .into_iter()
+            .enumerate()
+            .map(|(i, part)| {
+                let i = i as i64;
+                if (i != 0 && i != n - 1)
+                    || part.cache.is_some()
+                    || *budget == 0
+                {
+                    part
+                } else {
+                    *budget -= 1;
+                    Part { cache: Some(hint.clone()), ..part }
+                }
+            })
+            .collect()
+    }
+
+    pub fn mark_message_at(
+        messages: Vec<Message>,
+        index: i64,
+        hint: &Hint,
+        budget: &mut i64,
+    ) -> Vec<Message> {
+        if index < 0 || index >= messages.len() as i64 {
+            return messages;
+        }
+        let target = &messages[index as usize];
+        if target.content.is_empty() {
+            return messages;
+        }
+        let last_index_where = |pred: &dyn Fn(&Part) -> bool| -> i64 {
+            target
+                .content
+                .iter()
+                .enumerate()
+                .fold(-1, |acc, (i, p)| if pred(p) { i as i64 } else { acc })
+        };
+        let last_text = last_index_where(&|p: &Part| p.kind == "text");
+        let mark_at = if last_text >= 0 {
+            last_text
+        } else {
+            last_index_where(&|p: &Part| is_cacheable(p))
+        };
+        if mark_at < 0 {
+            return messages;
+        }
+        let existing = &target.content[mark_at as usize];
+        if !is_cacheable(existing) || existing.cache.is_some() || *budget == 0
+        {
+            return messages;
+        }
+        *budget -= 1;
+        messages
+            .into_iter()
+            .enumerate()
+            .map(|(i, m)| {
+                if i as i64 != index {
+                    m
+                } else {
+                    Message {
+                        content: m
+                            .content
+                            .into_iter()
+                            .enumerate()
+                            .map(|(j, p)| {
+                                if j as i64 == mark_at {
+                                    Part {
+                                        cache: Some(hint.clone()),
+                                        ..p
+                                    }
+                                } else {
+                                    p
+                                }
+                            })
+                            .collect(),
+                        ..m
+                    }
+                }
+            })
+            .collect()
+    }
+
+    pub fn last_index_of_role(messages: &[Message], role: &str) -> i64 {
+        messages.iter().enumerate().fold(-1, |acc, (i, m)| {
+            if m.role == role {
+                i as i64
+            } else {
+                acc
+            }
+        })
+    }
+
+    pub fn mark_messages(
+        messages: Vec<Message>,
+        strategy: MessagesStrategy,
+        hint: &Hint,
+        budget: &mut i64,
+    ) -> Vec<Message> {
+        if messages.is_empty() {
+            return messages;
+        }
+        match strategy {
+            MessagesStrategy::LatestUserMessage => {
+                let index = last_index_of_role(&messages, "user");
+                mark_message_at(messages, index, hint, budget)
+            }
+            MessagesStrategy::LatestAssistant => {
+                let index = last_index_of_role(&messages, "assistant");
+                mark_message_at(messages, index, hint, budget)
+            }
+            MessagesStrategy::Tail(tail) => {
+                let n = messages.len() as i64;
+                let mut start = n;
+                let mut remaining = tail;
+                while remaining > 0 && start > 0 {
+                    start -= 1;
+                    if !messages[start as usize].marker {
+                        remaining -= 1;
+                    }
+                }
+                let flags: Vec<(i64, bool)> = messages
+                    .iter()
+                    .enumerate()
+                    .map(|(i, m)| (i as i64, m.marker))
+                    .collect();
+                flags.into_iter().fold(messages, |msgs, (i, marker)| {
+                    if i >= start && !marker {
+                        mark_message_at(msgs, i, hint, budget)
+                    } else {
+                        msgs
+                    }
+                })
+            }
+        }
+    }
+
+    pub fn apply(request: Request) -> Request {
+        let policy = select_policy(&request.explicit, request.cache.as_ref());
+        if !policy.r_tools && !policy.r_system && policy.r_messages.is_none() {
+            return request;
+        }
+        let hint = Hint { ttl: request_ttl(&request) };
+        let cap = match &request.explicit {
+            Explicit::ExplicitTargets {
+                max_breakpoints: Some(cap),
+                ..
+            } => *cap,
+            _ => 4,
+        };
+        let mut budget = std::cmp::max(0, cap - count_hints(&request));
+        let tools = if policy.r_tools {
+            mark_last_tool(request.tools.clone(), &hint, &mut budget)
+        } else {
+            request.tools.clone()
+        };
+        let system = if policy.r_system {
+            mark_system(request.system.clone(), &hint, &mut budget)
+        } else {
+            request.system.clone()
+        };
+        let messages = match policy.r_messages {
+            Some(strategy) => {
+                mark_messages(request.messages.clone(), strategy, &hint, &mut budget)
+            }
+            None => request.messages.clone(),
+        };
+        Request { tools, system, messages, ..request }
+    }
+
+    // Manual CacheHint placements, addressed by tool / system-part /
+    // (message, part) index in the provider's simplified request.
+    // [apply] preserves them and counts them against the cap; the
+    // per-protocol lowering then spends its own 4-breakpoint budget
+    // in protocol order (utils/cache.ts).
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Manual {
+        pub tool_hints: Vec<(i64, Hint)>,
+        pub system_hints: Vec<(i64, Hint)>,
+        pub message_hints: Vec<((i64, i64), Hint)>,
+    }
+
+    pub fn empty_manual() -> Manual {
+        Manual {
+            tool_hints: Vec::new(),
+            system_hints: Vec::new(),
+            message_hints: Vec::new(),
+        }
+    }
+
+    pub fn with_manual(request: Request, manual: &Manual) -> Request {
+        fn mark_tools(
+            manual: &Manual,
+            index: i64,
+            tools: &[ToolEntry],
+        ) -> Vec<ToolEntry> {
+            match tools.split_first() {
+                None => Vec::new(),
+                Some((ToolEntry::Tool { name, cache }, rest)) => {
+                    let hint = manual
+                        .tool_hints
+                        .iter()
+                        .find(|(i, _)| *i == index)
+                        .map(|(_, h)| h.clone());
+                    let mut out = vec![ToolEntry::Tool {
+                        name: name.clone(),
+                        cache: match hint {
+                            Some(hint) => Some(hint),
+                            None => cache.clone(),
+                        },
+                    }];
+                    out.extend(mark_tools(manual, index + 1, rest));
+                    out
+                }
+                Some((ToolEntry::Namespace { name, tools: nested }, rest)) => {
+                    let mut out = vec![ToolEntry::Namespace {
+                        name: name.clone(),
+                        tools: mark_tools(manual, index, nested),
+                    }];
+                    out.extend(mark_tools(
+                        manual,
+                        index + nested.len() as i64,
+                        rest,
+                    ));
+                    out
+                }
+            }
+        }
+        Request {
+            tools: mark_tools(manual, 0, &request.tools),
+            system: request
+                .system
+                .iter()
+                .enumerate()
+                .map(|(index, part)| {
+                    match manual
+                        .system_hints
+                        .iter()
+                        .find(|(i, _)| *i == index as i64)
+                    {
+                        Some((_, hint)) => Part {
+                            cache: Some(hint.clone()),
+                            ..part.clone()
+                        },
+                        None => part.clone(),
+                    }
+                })
+                .collect(),
+            messages: request
+                .messages
+                .iter()
+                .enumerate()
+                .map(|(message_index, message)| Message {
+                    content: message
+                        .content
+                        .iter()
+                        .enumerate()
+                        .map(|(part_index, part)| {
+                            match manual.message_hints.iter().find(|(key, _)| {
+                                *key
+                                    == (message_index as i64, part_index as i64)
+                            }) {
+                                Some((_, hint)) => Part {
+                                    cache: Some(hint.clone()),
+                                    ..part.clone()
+                                },
+                                None => part.clone(),
+                            }
+                        })
+                        .collect(),
+                    ..message.clone()
+                })
+                .collect(),
+            ..request
+        }
+    }
+
+    pub fn manual_of_applied(request: &Request) -> Manual {
+        fn tool_hints(
+            index: i64,
+            tools: &[ToolEntry],
+        ) -> Vec<(i64, Hint)> {
+            match tools.split_first() {
+                None => Vec::new(),
+                Some((ToolEntry::Tool { cache, .. }, rest)) => {
+                    let mut out = match cache {
+                        Some(hint) => vec![(index, hint.clone())],
+                        None => Vec::new(),
+                    };
+                    out.extend(tool_hints(index + 1, rest));
+                    out
+                }
+                Some((ToolEntry::Namespace { tools: nested, .. }, rest)) => {
+                    let mut out = tool_hints(index, nested);
+                    out.extend(tool_hints(
+                        index + nested.len() as i64,
+                        rest,
+                    ));
+                    out
+                }
+            }
+        }
+        Manual {
+            tool_hints: tool_hints(0, &request.tools),
+            system_hints: request
+                .system
+                .iter()
+                .enumerate()
+                .filter_map(|(index, part)| {
+                    part.cache
+                        .clone()
+                        .map(|hint| (index as i64, hint))
+                })
+                .collect(),
+            message_hints: request
+                .messages
+                .iter()
+                .enumerate()
+                .flat_map(|(message_index, message)| {
+                    message
+                        .content
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(part_index, part)| {
+                            part.cache.clone().map(|hint| {
+                                (
+                                    (message_index as i64, part_index as i64),
+                                    hint,
+                                )
+                            })
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect(),
+        }
+    }
+
+    // utils/cache.ts Breakpoints: shared counter, dropped past cap.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Breakpoints {
+        pub remaining: i64,
+        pub dropped: i64,
+    }
+
+    pub fn max_breakpoints() -> i64 {
+        4
+    }
+
+    // OCaml: new_breakpoints ?(cap = max_breakpoints) ()
+    pub fn new_breakpoints(cap: Option<i64>) -> Breakpoints {
+        Breakpoints {
+            remaining: cap.unwrap_or_else(max_breakpoints),
+            dropped: 0,
+        }
+    }
+
+    pub fn take(breakpoints: &mut Breakpoints) -> bool {
+        if breakpoints.remaining <= 0 {
+            breakpoints.dropped += 1;
+            false
+        } else {
+            breakpoints.remaining -= 1;
+            true
+        }
+    }
+
+    // cacheControl(): {type:"ephemeral", ttl?} once a breakpoint is
+    // spent; undefined for no hint or an exhausted budget.
+    pub fn cache_control(
+        breakpoints: &mut Breakpoints,
+        hint: Option<&Hint>,
+    ) -> Option<MessageJson> {
+        match hint {
+            None => None,
+            Some(hint) => {
+                if !take(breakpoints) {
+                    None
+                } else {
+                    let mut fields = vec![(
+                        "type".to_string(),
+                        MessageJson::String("ephemeral".to_string()),
+                    )];
+                    if let Some(ttl) = &hint.ttl {
+                        fields.push((
+                            "ttl".to_string(),
+                            MessageJson::String(ttl.clone()),
+                        ));
+                    }
+                    Some(MessageJson::Object(fields))
+                }
+            }
+        }
+    }
+
+    pub fn places_markers_for(
+        explicit: &Explicit,
+        policy: Option<&Policy>,
+    ) -> bool {
+        let placed = select_policy(explicit, policy);
+        placed.r_tools || placed.r_system || placed.r_messages.is_some()
+    }
+
+    // openAIRequestTTL: request-level lifetime for routes that place
+    // no inline markers (openai-chat lowerOptions).
+    pub fn openai_ttl_fields(
+        explicit: &Explicit,
+        policy: Option<&Policy>,
+    ) -> Vec<(String, MessageJson)> {
+        if places_markers_for(explicit, policy) {
+            Vec::new()
+        } else {
+            match policy {
+                Some(Policy::Object { ttl: Some(ttl), .. })
+                    if ttl == "24h" =>
+                {
+                    vec![(
+                        "prompt_cache_retention".to_string(),
+                        MessageJson::String("24h".to_string()),
+                    )]
+                }
+                Some(Policy::Object { ttl: Some(ttl), .. }) => vec![(
+                    "prompt_cache_options".to_string(),
+                    MessageJson::Object(vec![(
+                        "ttl".to_string(),
+                        MessageJson::String(ttl.clone()),
+                    )]),
+                )],
+                _ => Vec::new(),
+            }
+        }
+    }
+}

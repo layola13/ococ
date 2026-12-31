@@ -1,0 +1,599 @@
+// Ported from lib/prompt_attach.ml (ococ 0.1.249).
+// Prompt attachments + history persistence, mirroring
+// component/prompt/local-attachment.ts, prompt/attachment.ts and
+// prompt/history.tsx. Clipboard reads are bounded: tool probe is
+// PATH lookup only, the read itself runs with a hard timeout so a
+// wedged xclip/wl-paste never blocks the TUI.
+//
+// RT-TODO: OCaml strings are byte strings; internals below work on
+// bytes (Vec<u8>) and convert back with from_utf8_lossy, which is
+// exact for valid UTF-8 (paths/URIs in practice) and lossy only
+// where OCaml would carry invalid bytes through.
+
+use crate::{platform, tui_effects, tui_input};
+
+pub const MAX_LOCAL_ATTACHMENT_BYTES: i64 = 20 * 1024 * 1024;
+pub const MAX_PASTED_FILEPATHS: i64 = 32;
+pub fn max_local_attachment_bytes() -> i64 {
+    MAX_LOCAL_ATTACHMENT_BYTES
+}
+pub fn max_pasted_filepaths() -> i64 {
+    MAX_PASTED_FILEPATHS
+}
+
+// Byte-string helpers shared by all parts.
+pub(crate) fn bytes(s: &str) -> Vec<u8> {
+    s.as_bytes().to_vec()
+}
+pub(crate) fn text(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
+}
+pub(crate) fn sub(s: &str, start: usize, len: usize) -> String {
+    text(&s.as_bytes()[start..start + len])
+}
+pub(crate) fn starts_with(s: &str, prefix: &str) -> bool {
+    s.as_bytes().starts_with(prefix.as_bytes())
+}
+pub(crate) fn ends_with(s: &str, suffix: &str) -> bool {
+    s.as_bytes().ends_with(suffix.as_bytes())
+}
+pub(crate) fn index_opt(s: &str, c: u8) -> Option<usize> {
+    s.as_bytes().iter().position(|&b| b == c)
+}
+pub(crate) fn rindex_opt(s: &str, c: u8) -> Option<usize> {
+    s.as_bytes().iter().rposition(|&b| b == c)
+}
+pub(crate) fn contains_byte(s: &str, c: u8) -> bool {
+    s.as_bytes().contains(&c)
+}
+pub(crate) fn split_on_char(s: &str, c: u8) -> Vec<String> {
+    // OCaml String.split_on_char: empty fields kept.
+    let mut out = Vec::new();
+    let mut start = 0;
+    for (i, &b) in s.as_bytes().iter().enumerate() {
+        if b == c {
+            out.push(text(&s.as_bytes()[start..i]));
+            start = i + 1;
+        }
+    }
+    out.push(text(&s.as_bytes()[start..]));
+    out
+}
+pub(crate) fn basename(path: &str) -> String {
+    // Filename.basename (POSIX)
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return "/".to_string();
+    }
+    match trimmed.rfind('/') {
+        Some(i) => trimmed[i + 1..].to_string(),
+        None => trimmed.to_string(),
+    }
+}
+pub(crate) fn concat_path(dir: &str, file: &str) -> String {
+    // Filename.concat
+    if dir.is_empty() {
+        file.to_string()
+    } else if dir.ends_with('/') {
+        format!("{}{}", dir, file)
+    } else {
+        format!("{}/{}", dir, file)
+    }
+}
+pub(crate) fn is_relative(path: &str) -> bool {
+    !path.starts_with('/')
+}
+pub(crate) fn getcwd() -> String {
+    std::env::current_dir()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+pub(crate) fn stat_size_regular(path: &str) -> Option<i64> {
+    // Unix.stat + st_kind = S_REG + st_size; None on any error.
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    Some(meta.len() as i64)
+}
+
+// node:path extname (local-attachment.ts mimeTypes lookup and
+// readKeptAttachments' video/<ext> fallback, both then
+// toLowerCase): the suffix from the last dot of the final
+// component; a dotfile named ".png" and a ".." component have no
+// extension, and a trailing separator does not hide one
+// ("a.png/" is a png). Only the platform separator splits
+// components: on POSIX a backslash is an ordinary filename
+// character, so a.png-backslash has that backslash in its
+// extension and does not attach. toLowerCase is full Unicode (an extension spelled
+// with U+0130 or U+212A folds like the original's).
+pub fn extension_of_path(path: &str) -> String {
+    let b = path.as_bytes();
+    let separator = |c: u8| c == b'/' || (platform::is_windows() && c == b'\\');
+    let mut stop = b.len();
+    while stop > 0 && separator(b[stop - 1]) {
+        stop -= 1;
+    }
+    let mut start = stop;
+    while start > 0 && !separator(b[start - 1]) {
+        start -= 1;
+    }
+    if &b[start..stop] == b".." {
+        return String::new();
+    }
+    let mut i = stop;
+    let dot = loop {
+        if i <= start {
+            break None;
+        } else if b[i - 1] == b'.' {
+            break Some(i - 1);
+        } else {
+            i -= 1;
+        }
+    };
+    match dot {
+        Some(i) if i > start => {
+            tui_input::lowercase_unicode(&text(&b[i..stop]))
+        }
+        _ => String::new(),
+    }
+}
+
+pub fn mime_of_path(path: &str) -> Option<&'static str> {
+    match extension_of_path(path).as_str() {
+        ".avif" => Some("image/avif"),
+        ".gif" => Some("image/gif"),
+        ".jpeg" | ".jpg" => Some("image/jpeg"),
+        ".m4v" => Some("video/x-m4v"),
+        ".mov" => Some("video/quicktime"),
+        ".mp4" => Some("video/mp4"),
+        ".pdf" => Some("application/pdf"),
+        ".png" => Some("image/png"),
+        ".svg" => Some("image/svg+xml"),
+        ".webp" => Some("image/webp"),
+        _ => None,
+    }
+}
+
+pub fn base64(data: &str) -> String {
+    tui_effects::base64(data)
+}
+
+pub fn read_bounded(path: &str, max_bytes: i64) -> Option<String> {
+    // try stat; S_REG and size bound; really_input_string; with _ -> None
+    let size = stat_size_regular(path)?;
+    if size > max_bytes {
+        return None;
+    }
+    let data = std::fs::read(path).ok()?;
+    if data.len() as i64 > max_bytes {
+        None
+    } else {
+        Some(text(&data))
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum Attachment {
+    SvgText { content: String, filename: String },
+    FileData { uri: String, filename: String, path: String },
+}
+
+// pathToFileURL / reference-completion.ts serverFileURL: the path
+// resolved first, then Node's URL path percent-encode set plus %
+// and backslash; a Windows drive or UNC server path (a remote
+// reference root) keeps its flavor: file:///C:/... or
+// file://server/share/...
+pub fn file_url_of_path(path: &str) -> String {
+    let b = path.as_bytes();
+    let is_alpha = |c: u8| (b'a'..=b'z').contains(&c) || (b'A'..=b'Z').contains(&c);
+    // serverPathFlavor's /^[a-z]:[\\/]/i: the case fold also
+    // matches U+212A (Kelvin, folds to k) and U+017F (long s,
+    // folds to s), so those spellings are win32-flavored too
+    let windows_drive = (b.len() >= 3
+        && is_alpha(b[0])
+        && b[1] == b':'
+        && (b[2] == b'\\' || b[2] == b'/'))
+        || ["\u{212a}", "\u{017f}"].iter().any(|letter| {
+            starts_with(path, &format!("{}:/", letter))
+                || starts_with(path, &format!("{}:\\", letter))
+        });
+    let unc = b.len() >= 2
+        && ((b[0] == b'\\' && b[1] == b'\\')
+            || (b[0] == b'/' && b[1] == b'/' && b.len() > 2 && b[2] != b'/'));
+    // The URL path percent-encode set (serverFileURL's pathname
+    // setter, pathToFileURL): control bytes, non-ASCII bytes and
+    // the quote, hash, percent, angle, question, caret, backtick,
+    // brace and backslash characters; the rest (pipe included)
+    // stays literal.
+    let encode = |text_: &str| -> String {
+        let mut buf = String::with_capacity(text_.len() + 8);
+        for &c in text_.as_bytes() {
+            if c <= 0x20 || c >= 0x7f || b"\"#%<>?^`{}\\".contains(&c) {
+                buf.push_str(&format!("%{:02X}", c));
+            } else {
+                buf.push(c as char);
+            }
+        }
+        buf
+    };
+    // path.resolve: "." and ".." segments fold lexically, a trailing
+    // separator survives. [keep] leading segments (a drive or a UNC
+    // host/share) are never folded away.
+    let resolve_segments = |keep: usize, trailing: bool, segments: Vec<String>| -> String {
+        let mut kept: Vec<String> = Vec::new();
+        for segment in segments {
+            match segment.as_str() {
+                "" | "." => {}
+                ".." => {
+                    if kept.len() > keep {
+                        kept.pop();
+                    }
+                }
+                _ => kept.push(segment),
+            }
+        }
+        let mut out = format!("/{}", kept.join("/"));
+        if trailing && !kept.is_empty() {
+            out.push('/');
+        }
+        out
+    };
+    let trailing_slash = |text_: &str| -> bool {
+        let tb = text_.as_bytes();
+        !tb.is_empty() && (tb[tb.len() - 1] == b'/' || tb[tb.len() - 1] == b'\\')
+    };
+    // serverFileURL assigns the UNC host through url.hostname:
+    // the host ends at ? or #, a colon outside an IPv6 literal (or
+    // any forbidden domain code point, after %-decoding an ASCII
+    // host) makes the assignment fail and leaves no host, and
+    // localhost serializes as no host at all -- so
+    // \\localhost\share\a.ts is file:///share/a.ts, not
+    // file://localhost/share/a.ts.  A host ending in a number is
+    // an IPv4 address and reserializes canonically (127.1 is
+    // 127.0.0.1); one that does not parse leaves no host.
+    let unc_host = |raw: &str| -> Option<String> {
+        let rb = raw.as_bytes();
+        let stop = rb
+            .iter()
+            .position(|&c| c == b'?' || c == b'#')
+            .unwrap_or(rb.len());
+        let host = &raw[..stop];
+        let hb = host.as_bytes();
+        let bracketed =
+            hb.len() >= 2 && hb[0] == b'[' && hb[hb.len() - 1] == b']';
+        if host.is_empty() {
+            return None;
+        }
+        if bracketed {
+            let inner = &host[1..host.len() - 1];
+            let piece = |text_: &str| -> bool {
+                !text_.is_empty()
+                    && text_.len() <= 4
+                    && text_.bytes().all(|c| c.is_ascii_hexdigit())
+            };
+            fn side(text_: &str, allow_tail: bool, piece: &dyn Fn(&str) -> bool) -> Option<i64> {
+                if text_.is_empty() {
+                    return Some(0);
+                }
+                let parts: Vec<&str> = text_.split(':').collect();
+                fn go(
+                    parts: &[&str],
+                    allow_tail: bool,
+                    piece: &dyn Fn(&str) -> bool,
+                ) -> Option<i64> {
+                    match parts {
+                        [] => Some(0),
+                        [last] if allow_tail && last.contains('.') => {
+                            let octets: Vec<&str> = last.split('.').collect();
+                            if octets.len() != 4 {
+                                return None;
+                            }
+                            let octet = |s: &str| -> bool {
+                                !s.is_empty()
+                                    && !(s.len() > 1 && s.as_bytes()[0] == b'0')
+                                    && s.bytes().all(|c| c.is_ascii_digit())
+                                    && s.parse::<i64>().map(|n| n <= 255).unwrap_or(false)
+                            };
+                            if octets.iter().all(|o| octet(o)) {
+                                Some(2)
+                            } else {
+                                None
+                            }
+                        }
+                        [head, rest @ ..] => match go(rest, allow_tail, piece) {
+                            Some(n) if piece(head) => Some(n + 1),
+                            _ => None,
+                        },
+                        _ => None,
+                    }
+                }
+                go(&parts, allow_tail, piece)
+            }
+            let valid = match inner.find("::") {
+                Some(at) => {
+                    match (
+                        side(&inner[..at], false, &piece),
+                        side(&inner[at + 2..], true, &piece),
+                    ) {
+                        (Some(left), Some(right)) => left + right <= 7,
+                        _ => false,
+                    }
+                }
+                None => side(inner, true, &piece) == Some(8),
+            };
+            if valid {
+                Some(encode(&host.to_ascii_lowercase()))
+            } else {
+                None
+            }
+        } else if host.contains(':') {
+            None
+        } else {
+            let decoded = percent_decode(host)?;
+            if decoded.is_empty()
+                || decoded.bytes().any(|c| {
+                    c <= 0x20 || c == 0x7f || b"#%/:<>?@[\\]^|".contains(&c)
+                })
+            {
+                return None;
+            }
+            let lower = tui_input::lowercase_unicode(&decoded);
+            if lower == "localhost" {
+                return None;
+            }
+            // ends-in-a-number hosts are IPv4 (prompt_server)
+            let parts = split_on_char(&lower, b'.');
+            let parts = match parts.split_last() {
+                Some((last, rest)) if last.is_empty() && !rest.is_empty() => {
+                    rest.to_vec()
+                }
+                _ => parts,
+            };
+            let ends_in_number = match parts.last() {
+                None => false,
+                Some(last) => {
+                    !last.is_empty()
+                        && (last.bytes().all(|c| c.is_ascii_digit())
+                            || ipv4_number(last).is_some())
+                }
+            };
+            if !ends_in_number {
+                Some(encode(&lower))
+            } else {
+                ipv4_canonical(&parts)
+            }
+        }
+    };
+    if windows_drive {
+        let slashed: String = path
+            .chars()
+            .map(|c| if c == '\\' { '/' } else { c })
+            .collect();
+        format!(
+            "file://{}",
+            encode(&resolve_segments(
+                1,
+                trailing_slash(path),
+                split_on_char(&slashed, b'/')
+            ))
+        )
+    } else if unc {
+        let normalized: String = path
+            .chars()
+            .map(|c| if c == '\\' { '/' } else { c })
+            .collect();
+        let rest = &normalized[2..];
+        match rest.find('/') {
+            None => format!("file://{}/", unc_host(rest).unwrap_or_default()),
+            Some(slash) => {
+                let host = unc_host(&rest[..slash]);
+                let tail = &rest[slash..];
+                format!(
+                    "file://{}{}",
+                    host.unwrap_or_default(),
+                    encode(&resolve_segments(
+                        1,
+                        trailing_slash(path),
+                        split_on_char(tail, b'/')
+                    ))
+                )
+            }
+        }
+    } else {
+        let absolute = if is_relative(path) {
+            concat_path(&getcwd(), path)
+        } else {
+            path.to_string()
+        };
+        // a POSIX path's backslash is a filename byte, encoded
+        format!(
+            "file://{}",
+            encode(&resolve_segments(
+                0,
+                trailing_slash(path),
+                split_on_char(&absolute, b'/')
+            ))
+        )
+    }
+}
+
+pub(crate) fn percent_decode(host: &str) -> Option<String> {
+    let hb = host.as_bytes();
+    let hex = |c: u8| -> i64 {
+        if c.is_ascii_digit() {
+            (c - b'0') as i64
+        } else if (b'a'..=b'f').contains(&c) {
+            (c - b'a' + 10) as i64
+        } else if (b'A'..=b'F').contains(&c) {
+            (c - b'A' + 10) as i64
+        } else {
+            -1
+        }
+    };
+    let mut buf: Vec<u8> = Vec::with_capacity(hb.len());
+    let mut i = 0;
+    while i < hb.len() {
+        if hb[i] == b'%' {
+            if i + 2 < hb.len() && hex(hb[i + 1]) >= 0 && hex(hb[i + 2]) >= 0 {
+                buf.push((hex(hb[i + 1]) * 16 + hex(hb[i + 2])) as u8);
+                i += 3;
+            } else {
+                return None;
+            }
+        } else {
+            buf.push(hb[i]);
+            i += 1;
+        }
+    }
+    Some(text(&buf))
+}
+
+pub(crate) fn ipv4_number(text_: &str) -> Option<f64> {
+    if text_.is_empty() {
+        return None;
+    }
+    let tb = text_.as_bytes();
+    let (radix, digits): (i64, &str) =
+        if tb.len() >= 2 && tb[0] == b'0' && (tb[1] == b'x' || tb[1] == b'X') {
+            (16, &text_[2..])
+        } else if tb.len() > 1 && tb[0] == b'0' {
+            (8, &text_[1..])
+        } else {
+            (10, text_)
+        };
+    if digits.is_empty() {
+        return Some(0.0);
+    }
+    let digit = |c: u8| -> i64 {
+        if c.is_ascii_digit() {
+            (c - b'0') as i64
+        } else if (b'a'..=b'f').contains(&c) {
+            (c - b'a' + 10) as i64
+        } else if (b'A'..=b'F').contains(&c) {
+            (c - b'A' + 10) as i64
+        } else {
+            radix
+        }
+    };
+    let mut acc = 0.0f64;
+    for &c in digits.as_bytes() {
+        let d = digit(c);
+        if d >= radix {
+            return None;
+        }
+        acc = acc * radix as f64 + d as f64;
+    }
+    Some(acc)
+}
+
+pub(crate) fn ipv4_canonical(parts: &[String]) -> Option<String> {
+    if parts.len() > 4 {
+        return None;
+    }
+    let numbers: Vec<Option<f64>> = parts.iter().map(|p| ipv4_number(p)).collect();
+    if numbers.iter().any(|n| n.is_none()) {
+        return None;
+    }
+    let numbers: Vec<f64> = numbers.into_iter().map(|n| n.unwrap()).collect();
+    let nonlast_ok = numbers[..numbers.len() - 1].iter().all(|&n| n <= 255.0);
+    let last = numbers[numbers.len() - 1];
+    let limit = 256f64.powf((5 - numbers.len()) as f64);
+    if !nonlast_ok || last >= limit {
+        return None;
+    }
+    let mut value = last;
+    for (counter, &n) in numbers[..numbers.len() - 1].iter().enumerate() {
+        value += n * 256f64.powf((3 - counter) as f64);
+    }
+    let byte = |shift: f64| ((value / shift).floor() as i64) % 256;
+    Some(format!(
+        "{}.{}.{}.{}",
+        byte(16777216.0),
+        byte(65536.0),
+        byte(256.0),
+        byte(1.0)
+    ))
+}
+
+// resolvePastedAttachments: path.resolve(filepath) -- absolute and
+// lexically normalized, so "./sub/../a.png" and "/tmp//a.png"
+// store the resolved path, not the pasted spelling. A Windows
+// drive/UNC spelling is left as pasted (its flavor resolves on
+// that platform, as file_url_of_path keeps it).
+pub fn absolute_path(path: &str) -> String {
+    let b = path.as_bytes();
+    let windows_drive = b.len() >= 3
+        && ((b'a'..=b'z').contains(&b[0]) || (b'A'..=b'Z').contains(&b[0]))
+        && b[1] == b':'
+        && (b[2] == b'\\' || b[2] == b'/');
+    if windows_drive || starts_with(path, "\\\\") {
+        return path.to_string();
+    }
+    let absolute = if is_relative(path) {
+        concat_path(&getcwd(), path)
+    } else {
+        path.to_string()
+    };
+    let mut acc: Vec<String> = Vec::new();
+    for segment in split_on_char(&absolute, b'/') {
+        match segment.as_str() {
+            "" | "." => {}
+            ".." => {
+                acc.pop();
+            }
+            _ => acc.push(segment),
+        }
+    }
+    format!("/{}", acc.join("/"))
+}
+
+// String::from_utf8_lossy: valid sequences copy verbatim, each
+// maximal invalid subpart becomes one U+FFFD.
+pub fn utf8_lossy(text_: &str) -> String {
+    // Rust's from_utf8_lossy has exactly this maximal-subpart
+    // replacement behaviour.
+    String::from_utf8_lossy(text_.as_bytes()).into_owned()
+}
+
+// readPastedAttachment: with rich media a video stays a path (stat
+// only, read at send); otherwise readLocalAttachment rejects it.
+pub fn read_local(video: bool, path: &str, max_bytes: i64) -> Option<Attachment> {
+    let mime = mime_of_path(path)?;
+    if video && mime.starts_with("video/") {
+        let size = stat_size_regular(path)?;
+        if size > max_bytes {
+            return None;
+        }
+        return Some(Attachment::FileData {
+            uri: file_url_of_path(path),
+            filename: basename(path),
+            path: absolute_path(path),
+        });
+    }
+    if !(mime.starts_with("image/") || mime == "application/pdf") {
+        return None;
+    }
+    if mime == "image/svg+xml" {
+        let content = read_bounded(path, max_bytes)?;
+        // readLocalAttachment: the SVG as lossy UTF-8 text; an
+        // empty one, or one the lossy decode grows past the
+        // budget, does not attach.
+        let content = utf8_lossy(&content);
+        if content.is_empty() || content.len() as i64 > max_bytes {
+            None
+        } else {
+            Some(Attachment::SvgText {
+                content,
+                filename: basename(path),
+            })
+        }
+    } else {
+        let content = read_bounded(path, max_bytes)?;
+        Some(Attachment::FileData {
+            uri: format!("data:{};base64,{}", mime, base64(&content)),
+            filename: basename(path),
+            path: absolute_path(path),
+        })
+    }
+}

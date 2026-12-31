@@ -1,0 +1,392 @@
+// Ported from lib/config_observers.ml (ococ 0.1.249).
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+pub type RtAny = String;
+
+/* config/plugin/observers.ts + entry-observer.ts: built-in
+   single-key config observers. Each reads the domain's entries
+   once, applies the selected key to its editor, and reapplies on
+   config.updated (the domain reload replays transform editors).
+   Effect fibers/subscriptions are expressed as registered
+   callbacks; the decisions are the original's. */
+
+pub enum Entry {
+    Document(Config),
+    Integration_document(Config),
+    Directory(String),
+}
+
+pub fn document(config: RtAny) -> RtAny {
+     Document config
+}
+
+// RT-TODO: compile-loop fix: function pattern match
+pub fn info_of() -> RtAny {
+     function
+      | Document config | Integration_document config -> Some config
+      | Directory _ -> None
+}
+
+/* Config.latest: the last document defining the key wins. */
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn latest(pick: RtAny, entries: RtAny) -> RtAny {
+      rt_list_fold_left
+        (fun acc entry ->
+          match rt_option_bind (info_of entry) pick with
+          | Some _ as value -> value
+          | None -> acc)
+        None entries
+}
+
+pub fn extra(key: RtAny, config: RtAny) -> RtAny {
+     rt_list_assoc_opt key config.crate::config::extra
+}
+
+/* Integration defaults apply only when no higher layer sets the
+   key; ordinary files still merge field by field. */
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn layers(entries: RtAny, key: RtAny) -> RtAny {
+      let last =
+        rt_list_fold_left
+          (fun acc (index, entry) ->
+            match info_of entry with
+            | Some config when extra key config != None -> index
+            | _ -> acc)
+          (-1)
+          (rt_list_mapi (fun i e -> (i, e)) entries)
+      ;
+      entries
+      |> rt_list_mapi (fun i e -> (i, e))
+      |> rt_list_filter (fun (index, entry) ->
+             match entry with
+             | Integration_document _ -> index = last
+             | _ -> true)
+      |> rt_list_map snd
+}
+
+/* entry-observer observe: initial read, subscribe, re-read to
+   close the race; refresh reloads only when the selected slice
+   changed (deep strict equal), or always without a select. */
+pub struct Loaded {
+    pub entries: Vec<entry>,
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn observe(entries: RtAny, subscribe: RtAny, reload: RtAny, select: RtAny, _unit: ()) -> RtAny {
+      let loaded = { entries = entries () } ;
+      let refresh () =
+        let next = entries () ;
+        let changed =
+          match select with
+          | None -> true
+          | Some select -> select loaded.entries != select next
+        ;
+        loaded.entries <- next;
+        if changed then reload ()
+      ;
+      subscribe refresh;
+      loaded.entries <- entries ();
+      loaded
+}
+
+/* isDirectorySource: anything at or under <root>/<name> for a
+   config directory entry; no file-suffix check. */
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn is_directory_source(entries: RtAny, file: RtAny, names: RtAny) -> RtAny {
+      rt_list_exists
+        (fun entry ->
+          match entry with
+          | Directory path ->
+              rt_list_exists
+                (fun name ->
+                  let root = rt_filename_concat path name ;
+                  root = file
+                  || (rt_string_length file > rt_string_length root
+                     && rt_string_sub file 0 (rt_string_length root) = root
+                     && file[rt_string_length root] = '/'))
+                names
+          | _ -> false)
+        entries
+}
+
+/* observeSources with the 100ms debounce expressed as a manual
+   flush: notify marks pending, flush reloads once. */
+pub struct Sources {
+    pub loaded_documents: Vec<String> ref,
+    pub pending: bool,
+    pub reload_sources: () -> (),
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments
+pub fn observe_sources(entries: RtAny, directories: RtAny, load: RtAny, reload: RtAny, subscribe_updated: RtAny, subscribe_changes: RtAny) -> RtAny {
+      let loaded_documents = ref [] ;
+      let state =
+        {
+          loaded_documents;
+          pending = false;
+          reload_sources =
+            (fun () ->
+              loaded_documents = load ();
+              reload ());
+        }
+      ;
+      let notify () = state.pending <- true ;
+      subscribe_changes (fun path ->
+          if is_directory_source (entries ()) path directories then notify ());
+      subscribe_updated notify;
+      loaded_documents = load ();
+      state
+}
+
+pub fn flush_sources(state: RtAny) -> RtAny {
+      if state.pending then {
+        state.pending <- false;
+        state.reload_sources ()
+      }
+}
+
+/* --- domain observers --- */
+
+pub fn shell_id() -> RtAny {
+     "opencode.config.shell"
+}
+
+pub fn websearch_id() -> RtAny {
+     "opencode.config.websearch"
+}
+
+pub fn tool_output_id() -> RtAny {
+     "opencode.config.tool-output"
+}
+
+pub fn snapshot_id() -> RtAny {
+     "opencode.config.snapshot"
+}
+
+pub fn image_id() -> RtAny {
+     "opencode.config.image"
+}
+
+pub fn compaction_id() -> RtAny {
+     "opencode.config.compaction"
+}
+
+pub fn location_watcher_id() -> RtAny {
+     "opencode.config.location-watcher"
+}
+
+pub fn worktree_id() -> RtAny {
+     "opencode.config.worktree"
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn apply_shell(shell: RtAny, loaded: RtAny) -> RtAny {
+      crate::platform::shell::transform shell (fun configure ->
+          match latest (fun c -> c.crate::config::shell) loaded.entries with
+          | Some configured -> configure configured
+          | None -> ())
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn apply_tool_output(output: RtAny, loaded: RtAny) -> RtAny {
+      crate::tool_output::transform output (fun limits ->
+          match latest (extra "tool_output") loaded.entries with
+          | None -> ()
+          | Some configured ->
+              crate::tool_output::configure
+                max_lines: 
+                  (rt_option_bind (crate::json::find "max_lines" configured) crate::json::as_int)
+                max_bytes: 
+                  (rt_option_bind (crate::json::find "max_bytes" configured) crate::json::as_int)
+                limits)
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn apply_snapshot(snapshot: RtAny, loaded: RtAny) -> RtAny {
+      crate::snapshot::transform snapshot (fun configure ->
+          match latest (fun c -> c.crate::config::snapshots) loaded.entries with
+          | Some configured -> configure configured
+          | None -> ())
+}
+
+/* WebSearch selection state (websearch.ts default/selection):
+   false disables, "random" picks from providers, an id selects
+   that provider; unset falls back to the stored KV selection. */
+pub enum WebsearchSelection {
+    Disabled,
+    Random,
+    Provider(String),
+}
+
+pub struct Websearch {
+    pub providers: (String * String) list,
+    pub selection: Option<websearch_selection>,
+    pub transforms: (websearch -> ()) list,
+    pub stored: () -> Option<websearch_selection>,
+}
+
+// RT-TODO: compile-loop fix: closure
+pub fn websearch_create(arg0: RtAny /* pattern: stored = fun () -> None */, _unit: ()) -> RtAny {
+      { providers = []; selection = None; transforms = []; stored }
+}
+
+// RT-TODO: compile-loop fix: closure
+pub fn websearch_reload(ws: RtAny) -> RtAny {
+      let providers = ws.providers ;
+      ws.selection <- None;
+      rt_list_iter (fun transform -> transform ws) ws.transforms;
+      ws.providers <- providers
+}
+
+// RT-TODO: compile-loop fix: list append
+pub fn websearch_transform(ws: RtAny, editor: RtAny) -> RtAny {
+      ws.transforms <- ws.transforms @ [ editor ];
+      websearch_reload ws
+}
+
+// RT-TODO: compile-loop fix: list append
+pub fn websearch_add(ws: RtAny, id: RtAny, name: RtAny) -> RtAny {
+      if not (rt_list_mem_assoc id ws.providers) then
+        ws.providers <- ws.providers @ [ (id, name) ]
+}
+
+// RT-TODO: compile-loop fix: closure
+pub fn websearch_providers(ws: RtAny) -> RtAny {
+      rt_list_sort (fun (_, a) (_, b) -> rt_string_compare a b) ws.providers
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn websearch_selection(ws: RtAny) -> RtAny {
+      match ws.selection with
+      | Some (Disabled | Random) as selection -> selection
+      | Some (Provider id) when rt_list_mem_assoc id ws.providers -> ws.selection
+      | _ -> ws.stored ()
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn websearch_default(ws: RtAny) -> RtAny {
+      match websearch_selection ws with
+      | Some Disabled -> Error "WebSearch.Disabled"
+      | Some Random -> Ok (rt_list_nth_opt ws.providers 0)
+      | Some (Provider id) ->
+          Ok (rt_list_find_opt (fun (provider, _) -> provider = id) ws.providers)
+      | None -> Ok None
+}
+
+pub fn websearch_available(ws: RtAny) -> RtAny {
+      ws.providers != [] && websearch_selection ws != Some Disabled
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn apply_websearch(ws: RtAny, loaded: RtAny) -> RtAny {
+      websearch_transform ws (fun editor ->
+          match latest (extra "websearch") loaded.entries with
+          | Some (Json.Bool false) -> editor.selection <- Some Disabled
+          | Some configured -> (
+              match
+                rt_option_bind (crate::json::find "provider" configured) crate::json::as_string
+              with
+              | Some "random" -> editor.selection <- Some Random
+              | Some provider -> editor.selection <- Some (Provider provider)
+              | None -> ())
+          | None -> ())
+}
+
+pub struct ImageLimits {
+    pub auto_resize: Option<bool>,
+    pub max_width: Option<i64>,
+    pub max_height: Option<i64>,
+    pub max_base64_bytes: Option<i64>,
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn apply_image(limits: RtAny, loaded: RtAny) -> RtAny {
+      rt_list_iter
+        (fun entry ->
+          match rt_option_bind (info_of entry) (extra "media") with
+          | None -> ()
+          | Some media -> (
+              match crate::json::find "image" media with
+              | None -> ()
+              | Some configured ->
+                  let set field assign =
+                    rt_option_iter assign (crate::json::find field configured)
+                  ;
+                  set "auto_resize" (fun v ->
+                      limits.auto_resize <- crate::json::as_bool v);
+                  set "max_width" (fun v -> limits.max_width <- crate::json::as_int v);
+                  set "max_height" (fun v -> limits.max_height <- crate::json::as_int v);
+                  set "max_base64_bytes" (fun v ->
+                      limits.max_base64_bytes <- crate::json::as_int v)))
+        (layers loaded.entries "media")
+}
+
+pub struct CompactionSettings {
+    pub auto: Option<bool>,
+    pub background: Option<bool>,
+    pub buffer: Option<i64>,
+    pub keep: Option<i64>,
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn apply_compaction(settings: RtAny, loaded: RtAny) -> RtAny {
+      rt_list_iter
+        (fun entry ->
+          match rt_option_bind (info_of entry) (extra "compaction") with
+          | None -> ()
+          | Some configured ->
+              let set field assign =
+                rt_option_iter assign (crate::json::find field configured)
+              ;
+              set "auto" (fun v -> settings.auto <- crate::json::as_bool v);
+              set "background" (fun v -> settings.background <- crate::json::as_bool v);
+              set "buffer" (fun v -> settings.buffer <- crate::json::as_int v);
+              (match crate::json::find "keep" configured with
+              | Some keep ->
+                  rt_option_iter
+                    (fun v -> settings.keep <- crate::json::as_int v)
+                    (crate::json::find "tokens" keep)
+              | None -> ()))
+        (layers loaded.entries "compaction")
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn apply_location_watcher(ignore: RtAny, loaded: RtAny) -> RtAny {
+      rt_list_iter
+        (fun entry ->
+          match rt_option_bind (info_of entry) (extra "watcher") with
+          | None -> ()
+          | Some watcher -> (
+              match crate::json::find "ignore" watcher with
+              | Some (Json.Array items) ->
+                  ignore
+                    (rt_list_filter_map crate::json::as_string items)
+              | _ -> ()))
+        loaded.entries
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn apply_worktree(home: RtAny, project_canonical: RtAny, configure: RtAny, loaded: RtAny) -> RtAny {
+      rt_list_iter
+        (fun entry ->
+          match rt_option_bind (info_of entry) (extra "worktree") with
+          | None -> ()
+          | Some worktree -> (
+              match
+                rt_option_bind (crate::json::find "directory" worktree) crate::json::as_string
+              with
+              | None -> ()
+              | Some directory ->
+                  let resolved =
+                    if
+                      rt_string_length directory >= 2
+                      && rt_string_sub directory 0 2 = "~/"
+                    then
+                      rt_filename_concat home
+                        (rt_string_sub directory 2 (rt_string_length directory - 2))
+                    else if rt_filename_is_relative directory then
+                      rt_filename_concat project_canonical directory
+                    else directory
+                  ;
+                  configure resolved))
+        loaded.entries
+}

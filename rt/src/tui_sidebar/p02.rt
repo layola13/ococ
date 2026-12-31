@@ -1,0 +1,919 @@
+// Ported from lib/tui_sidebar.ml (ococ 0.1.249)
+// part 02 of tui_sidebar
+
+pub fn host_section<T0, T1, T2>(color: T0, width: T1, s: T2) {
+  if s.host_rows = Vec::new() { /*RT-TODO if-then*/ Vec::new()
+  } else { /*RT-TODO else*/
+    let segments row =
+      crate::list::map
+        (|text,, level| (text, host_level_color s level, false))
+        row
+    ;
+    let header =
+      [ ((if s.host_open { /*RT-TODO if-then*/ "\u{25bc}" } else { /*RT-TODO else*/ "\u{25b6}")  /*RT-TODO concat*/ +  " ",
+         s.theme.text_base, false);
+        (crate::i18n::tr "Host", s.theme.text_base, true) ]
+      /*RT-TODO append*/ + (if !s.host_open { /*RT-TODO if-then*/
+           (" (", s.theme.text_muted, false)
+           /*RT-TODO cons*/ :: segments (crate::list::hd s.host_rows)
+           /*RT-TODO append*/ + [ (")", s.theme.text_muted, false) ]
+         } else { /*RT-TODO else*/ Vec::new())
+    ;
+    let rows =
+      if !s.host_open { /*RT-TODO if-then*/ Vec::new()
+      } else { /*RT-TODO else*/
+        crate::list::map
+          (|row|
+            sidebar_header ?color /*RT-TODO label*/ inner: (width - 5) width s
+              (segments row))
+          s.host_rows
+    ;
+    sidebar_header ?color /*RT-TODO label*/ inner: (width - 5) width s header /*RT-TODO cons*/ :: rows
+
+// sidebar_footer.rs card gate reads the terminal height
+// (info.size.1 >= 22), not the body rows under the tab strip
+}
+
+
+pub fn onboarding_lines<T0, T1, T2, T3, T4>(color: T0, terminal_height: T1, width: T2, height: T3, s: T4) {
+  let terminal_height = crate::option::value terminal_height /*RT-TODO label*/ default: height ;
+  if (!s.onboarding) || terminal_height < 22 { /*RT-TODO if-then*/ Vec::new()
+  } else { /*RT-TODO else*/
+    // footer.tsx: card padding 1/1/2/2, icon column + gap 1,
+// inner box gap 1 between title/body/body/connect
+    let inner = max 0 (width - 10) ;
+    let bg = s.theme.background_raised_high ;
+    let base_bg = s.theme.background_raised_base ;
+    let blank =
+      styled ?color s /*RT-TODO label*/ bg: base_bg "  "
+       /*RT-TODO concat*/ +  styled ?color s bg (crate::string::make (max 0 (width - 4)) ' ')
+       /*RT-TODO concat*/ +  styled ?color s /*RT-TODO label*/ bg: base_bg "  "
+    ;
+    let body_line fg bold visible =
+      let visible = truncate inner visible ;
+      styled ?color s /*RT-TODO label*/ bg: base_bg "  "
+       /*RT-TODO concat*/ +  styled ?color s bg "    "
+       /*RT-TODO concat*/ +  styled ?color s fg bg bold visible
+       /*RT-TODO concat*/ +  styled ?color s bg
+          (crate::string::make (max 0 (inner - text_width visible)) ' ')
+       /*RT-TODO concat*/ +  styled ?color s bg "  "
+       /*RT-TODO concat*/ +  styled ?color s /*RT-TODO label*/ bg: base_bg "  "
+    ;
+    let title_line =
+      let title = "Getting started" ;
+      let gap = max 0 (inner - text_width title - 1) ;
+      styled ?color s /*RT-TODO label*/ bg: base_bg "  "
+       /*RT-TODO concat*/ +  styled ?color s bg "  "
+       /*RT-TODO concat*/ +  styled ?color s /*RT-TODO label*/ fg: s.theme.text_base bg "\u{2b16} "
+       /*RT-TODO concat*/ +  styled ?color s /*RT-TODO label*/ fg: s.theme.text_base bg /*RT-TODO label*/ bold: true title
+       /*RT-TODO concat*/ +  styled ?color s bg (crate::string::make gap ' ')
+       /*RT-TODO concat*/ +  styled ?color s /*RT-TODO label*/ fg: s.theme.text_muted bg "\u{2715}"
+       /*RT-TODO concat*/ +  styled ?color s bg "  "
+       /*RT-TODO concat*/ +  styled ?color s /*RT-TODO label*/ bg: base_bg "  "
+    ;
+    let muted = s.theme.text_muted ;
+    [ blank; title_line; blank ]
+    /*RT-TODO append*/ + crate::list::map (body_line muted false)
+        (wrap inner "OpenCode includes free models so you can start immediately.")
+    /*RT-TODO append*/ + [ blank ]
+    /*RT-TODO append*/ + crate::list::map (body_line muted false)
+        (wrap inner
+           "Connect from 75+ providers to use other models, including Claude, GPT, Gemini etc")
+    /*RT-TODO append*/ + [
+        blank;
+        // sidebar_footer.rs card(): "Connect provider" in
+// text.base, "/connect" in text.muted, space between
+        (let label = truncate (max 0 (inner - 8)) (crate::i18n::tr "Connect provider") ;
+         styled ?color s /*RT-TODO label*/ bg: base_bg "  "
+          /*RT-TODO concat*/ +  styled ?color s bg "    "
+          /*RT-TODO concat*/ +  styled ?color s /*RT-TODO label*/ fg: s.theme.text_base bg
+             (pad (max 0 (inner - 8)) label)
+          /*RT-TODO concat*/ +  styled ?color s /*RT-TODO label*/ fg: s.theme.text_muted bg "/connect"
+          /*RT-TODO concat*/ +  styled ?color s bg "  "
+          /*RT-TODO concat*/ +  styled ?color s /*RT-TODO label*/ bg: base_bg "  ");
+        blank;
+      ]
+}
+
+
+pub fn section_enabled<T0, T1>(s: T0, id: T1) {
+ !(crate::list::mem id s.disabled_sections)
+
+// The builtin sections in registration order, each present
+// only while its sidebar plugin is active. Host sits right
+// under Context, above Token usage (user 2026-12-31);
+// plugin sidebar.content claims still compose around the
+// whole builtin block and sidebar.footer claims (Relay
+// etc.) stay pinned below it, so their relative order is
+// unchanged.
+}
+
+
+pub fn builtin_sections<T0, T1, T2>(color: T0, width: T1, s: T2) {
+  crate::list::filter (|section| section != Vec::new())
+    [
+      (if section_enabled s "opencode.sidebar.context" { /*RT-TODO if-then*/
+         context_section ?color width s
+       } else { /*RT-TODO else*/ Vec::new());
+      host_section ?color width s;
+      usage_section ?color width s;
+      compaction_section ?color width s;
+      (if section_enabled s "opencode.sidebar.limit" { /*RT-TODO if-then*/
+         limit_section ?color width s
+       } else { /*RT-TODO else*/ Vec::new());
+      (if section_enabled s "opencode.sidebar.mcp" { /*RT-TODO if-then*/
+         mcp_section ?color width s
+       } else { /*RT-TODO else*/ Vec::new());
+      (if section_enabled s "opencode.sidebar.todo" { /*RT-TODO if-then*/
+         todo_section ?color width s
+       } else { /*RT-TODO else*/ Vec::new());
+    ]
+
+// Content rows of the builtin sections (sidebar.content host
+// children), gap 1 between sections.
+}
+
+
+pub fn content_rows<T0, T1, T2>(color: T0, width: T1, s: T2) {
+  let sections = builtin_sections ?color width s ;
+  crate::list::concat
+    (crate::list::mapi
+       (|i, section|
+         if i = 0 { /*RT-TODO if-then*/ section
+         } else { /*RT-TODO else*/ sidebar_blank ?color width s /*RT-TODO cons*/ :: section)
+       sections)
+
+// The content rows wrap at the painted width: a narrow
+// overlay (terminal under the 42 docked width) wraps todo
+// rows taller, so the scroll clamp must count rows at that
+// width, not always at sidebar_width.
+}
+
+
+pub fn clamp_sidebar_scroll<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(width = sidebar_width)*/, body_height: T1, s: T2) {
+  let total = crate::list::length (content_rows width s) ;
+  max 0 (min s.scroll (max 0 (total - max 0 body_height)))
+}
+
+
+pub fn scroll_sidebar<T0, T1, T2, T3>(width: T0, body_height: T1, delta: T2, s: T3) {
+  {
+    s /*RT-TODO with*/
+    scroll: 
+      clamp_sidebar_scroll ?width body_height
+        { s /*RT-TODO with*/ scroll = s.scroll + delta };
+  }
+
+// sidebar.tsx panel geometry: paddingTop 1, the wrapped title,
+// the lock row (user 2026-12-30), paddingBottom 1, then the
+// scrollbox, then the footer pinned with paddingTop 1 /
+// paddingBottom 1 (one blank row when the footer plugin is
+// disabled or empty). Returns (head rows, scrollbox body
+// rows) for a panel [height] tall, mirroring render_sidebar;
+// the wheel and hit tests read the same rows the paint uses,
+// so a wrapped title or the onboarding card shrinks the
+// scrollbox instead of a fixed allowance. The head must count
+// the lock row: leaving it out shifted every hit/wheel/
+// scrollbar row one down from the paint, so clicking a
+// section header (▼ included) landed on the row below it and
+// never folded (user 2026-12-31).
+}
+
+
+pub fn sidebar_scroll_area<T0, T1, T2, T3>(terminal_height: T0, width: T1, height: T2, s: T3) {
+  let onboarding =
+    if section_enabled s "opencode.sidebar.footer" { /*RT-TODO if-then*/
+      onboarding_lines ?terminal_height width height s
+    } else { /*RT-TODO else*/ Vec::new()
+  ;
+  let footer_rows =
+    if !(section_enabled s "opencode.sidebar.footer") { /*RT-TODO if-then*/ 0
+    } else { /*RT-TODO else*/
+      crate::list::length onboarding
+      + (match s.directory /*RT-TODO with*/
+         None => 0
+         Some _ => if onboarding = Vec::new() { /*RT-TODO if-then*/ 1 } else { /*RT-TODO else*/ 2)
+  ;
+  let tail = if footer_rows = 0 { /*RT-TODO if-then*/ 1 } else { /*RT-TODO else*/ footer_rows + 2 ;
+  let head = 3 + crate::list::length (wrap_chars (max 1 (width - 7)) s.title) ;
+  (head, max 0 (height - head - tail))
+
+// sidebar.tsx scrollbox scrollbar geometry for thumb drag /
+// track press (opentui ScrollBar), mirroring render_sidebar:
+// (body_top, body_height, total, offset, thumb_y, thumb_h),
+// present only while the content overflows
+}
+
+
+pub fn scrollbar_geometry<T0, T1, T2, T3>(terminal_height: T0, width: T1, height: T2, s: T3) {
+  if !s.visible { /*RT-TODO if-then*/ None
+  } else { /*RT-TODO else*/
+    let head, body_height =
+      sidebar_scroll_area ?terminal_height width height s
+    ;
+    let total = crate::list::length (content_rows width s) ;
+    if total <= body_height || body_height <= 0 { /*RT-TODO if-then*/ None
+    } else { /*RT-TODO else*/
+      let offset = max 0 (min s.scroll (total - body_height)) ;
+      let thumb_h = max 1 (body_height * body_height / total) ;
+      let thumb_y =
+        offset * (body_height - thumb_h) / (total - body_height)
+      ;
+      Some (head, body_height, total, offset, thumb_y, thumb_h)
+}
+
+
+pub fn scroll_sidebar_to<T0, T1, T2, T3>(total: T0, body_height: T1, offset: T2, s: T3) {
+  { s /*RT-TODO with*/ scroll = max 0 (min offset (max 0 (total - body_height))) }
+
+// sidebar/mcp.tsx + todo.tsx header onMouseDown: only when more
+// than 2 rows; the fold persists through storage.store("view").
+}
+
+
+pub fn toggle_mcp<T0>(s: T0) {
+  if crate::list::length s.mcp <= 2 { /*RT-TODO if-then*/ s } else { /*RT-TODO else*/ { s /*RT-TODO with*/ mcp_open = !s.mcp_open }
+}
+
+
+pub fn toggle_todo<T0>(s: T0) {
+  if crate::list::length s.todos <= 2 { /*RT-TODO if-then*/ s
+  } else { /*RT-TODO else*/ { s /*RT-TODO with*/ todo_open = !s.todo_open }
+}
+
+
+pub fn toggle_usage<T0>(s: T0) {
+  if s.usage_detail = None { /*RT-TODO if-then*/ s
+  } else { /*RT-TODO else*/ { s /*RT-TODO with*/ usage_open = !s.usage_open }
+}
+
+
+pub fn toggle_compaction<T0>(s: T0) {
+  match s.usage_detail /*RT-TODO with*/
+  Some { u_compactions:  _ /*RT-TODO cons*/ :: _; _ } =>
+      { s /*RT-TODO with*/ compaction_open = !s.compaction_open }
+  _: > s
+}
+
+
+pub fn toggle_host<T0>(s: T0) {
+  if s.host_rows = Vec::new() { /*RT-TODO if-then*/ s } else { /*RT-TODO else*/ { s /*RT-TODO with*/ host_open = !s.host_open }
+}
+
+
+pub enum SidebarHit {
+    Hit_location,
+    Hit_mcp_header,
+    Hit_todo_header,
+    Hit_host_header,
+    Hit_usage_fold,
+    Hit_usage_title,
+    Hit_usage_model(String),
+    Hit_compaction_fold,
+    Hit_compaction_copy(compaction_entry),
+    Hit_compaction_jump(String),
+    Hit_mcp_row(String),
+    Hit_none,
+}
+
+
+pub fn sidebar_hit<T0, T1, T2, T3, T4, T5>(terminal_height: T0, width: T1, height: T2, s: T3, x: T4, y: T5) {
+  if (!s.visible) || x < 0 || x >= width || y < 0 || y >= height { /*RT-TODO if-then*/
+    Hit_none
+  } else { /*RT-TODO else*/
+    let head, body_height =
+      sidebar_scroll_area ?terminal_height width height s
+    ;
+    let row = y - head ;
+    // footer location row: pinned above the bottom padding;
+// render_sidebar mounts it only while the sidebar.footer
+// plugin is enabled, so a disabled footer hits nothing
+    if
+      section_enabled s "opencode.sidebar.footer"
+      && s.directory != None && y = height - 2
+    { /*RT-TODO if-then*/ Hit_location
+    } else { /*RT-TODO else*/ if row < 0 || row >= body_height { /*RT-TODO if-then*/ Hit_none
+    } else { /*RT-TODO else*/
+      let offset = clamp_sidebar_scroll width body_height s ;
+      let target = offset + row ;
+      // walk sections in render order with their row spans:
+// context, host, usage, limit, mcp, todo
+      let spans =
+        let cursor = 0 ;
+        let add name rows =
+          if rows = 0 { /*RT-TODO if-then*/ Vec::new()
+          } else { /*RT-TODO else*/ {
+            let start = cursor ;
+            cursor:  cursor + rows + 1;
+            [ (name, start, rows) ]
+          }
+        ;
+        let rows id section =
+          if section_enabled s id { /*RT-TODO if-then*/
+            crate::list::length (section /*RT-TODO opt-label*/ color: None width s)
+          } else { /*RT-TODO else*/ 0
+        ;
+        // sequential lets, not an @ chain: argument evaluation
+// order is unspecified and the compiler ran the adds
+// right-to-left, assigning span starts in reverse
+// section order -- another reason header clicks never
+// landed on their header (user 2026-12-31)
+        let context =
+          add "context" (rows "opencode.sidebar.context" context_section)
+        ;
+        let host = add "host" (crate::list::length (host_section width s)) ;
+        let usage = add "usage" (crate::list::length (usage_section width s)) ;
+        let compaction =
+          add "compaction" (crate::list::length (compaction_section width s))
+        ;
+        let limit =
+          add "limit" (rows "opencode.sidebar.limit" limit_section)
+        ;
+        let mcp = add "mcp" (rows "opencode.sidebar.mcp" mcp_section) ;
+        let todo = add "todo" (rows "opencode.sidebar.todo" todo_section) ;
+        context /*RT-TODO append*/ + host /*RT-TODO append*/ + usage /*RT-TODO append*/ + compaction /*RT-TODO append*/ + limit /*RT-TODO append*/ + mcp /*RT-TODO append*/ + todo
+      ;
+      match
+        crate::list::find_opt
+          (|_,, start,, rows| target >= start && target < start + rows)
+          spans
+      /*RT-TODO with*/
+      Some ("compaction", start, _) =>
+          if target = start { /*RT-TODO if-then*/ Hit_compaction_fold
+          } else { /*RT-TODO else*/ if !s.compaction_open { /*RT-TODO if-then*/ Hit_none
+          } else { /*RT-TODO else*/
+            (match s.usage_detail /*RT-TODO with*/
+             Some { u_compactions:  entries; _ } =>
+                 let index = (target - start - 1) / 2 ;
+                 (match crate::list::nth_opt entries index /*RT-TODO with*/
+                  Some entry =>
+                      if x < 4 { /*RT-TODO if-then*/ Hit_compaction_copy entry
+                      } else { /*RT-TODO else*/ Hit_compaction_jump entry.comp_id
+                  None => Hit_none)
+             None => Hit_none)
+      Some ("mcp", start, _) =>
+          if target = start { /*RT-TODO if-then*/ Hit_mcp_header
+          } else { /*RT-TODO else*/
+            let index = target - start - 1 ;
+            (match crate::list::nth_opt s.mcp index /*RT-TODO with*/
+             Some server => Hit_mcp_row server.name
+             None => Hit_none)
+      Some ("todo", start, _) =>
+          if target = start { /*RT-TODO if-then*/ Hit_todo_header } else { /*RT-TODO else*/ Hit_none
+      Some ("host", start, _) =>
+          if target = start { /*RT-TODO if-then*/ Hit_host_header } else { /*RT-TODO else*/ Hit_none
+      Some ("usage", start, _) =>
+          if target = start { /*RT-TODO if-then*/
+            // painted header: 2-cell padding, ▼, space, then
+// the title from x=4
+            if x < 4 { /*RT-TODO if-then*/ Hit_usage_fold } else { /*RT-TODO else*/ Hit_usage_title
+          } else { /*RT-TODO else*/ if !s.usage_open { /*RT-TODO if-then*/ Hit_none
+          } else { /*RT-TODO else*/
+            // model name rows inside the open section: header,
+// Input/Output/Reasoning/Cache read/Cache write,
+// optional Cache rate, Cost, Models, then each
+// model block (name, Steps, In/Out, Reason/Cache,
+// optional Cache rate) -- mirrors usage_section
+            (match s.usage_detail /*RT-TODO with*/
+             None => Hit_none
+             Some d =>
+                 let rate_rows input cache_read cache_write =
+                   if
+                     cache_rate_percent input cache_read
+                       cache_write:  None
+                   { /*RT-TODO if-then*/ 0
+                   } else { /*RT-TODO else*/ 1
+                 ;
+                 let first_model =
+                   start + 6
+                   + rate_rows d.u_input d.u_cache_read d.u_cache_write
+                   + 2
+                 ;
+                 let /*RT-TODO rec*/ find row = match /*RT-TODO function*/
+                   Vec::new() => Hit_none
+                   (m : usage_model) /*RT-TODO cons*/ :: rest =>
+                       if target = row { /*RT-TODO if-then*/ Hit_usage_model m.model_name
+                       } else { /*RT-TODO else*/
+                         find
+                           (row + 4
+                           + rate_rows m.m_input m.m_cache_read
+                               m.m_cache_write)
+                           rest
+                 ;
+                 if d.u_models = Vec::new() { /*RT-TODO if-then*/ Hit_none
+                 } else { /*RT-TODO else*/ find first_model d.u_models)
+      _: > Hit_none
+
+
+// Drop the last visible cell of a painted line, so the
+// scrollbar thumb replaces it instead of widening the row:
+// ANSI escapes are zero-width and stay, the final grapheme
+// codepoint goes. The old scan mistook the '[' of a CSI for
+// its final byte, counted the SGR parameters as visible and
+// dropped only the closing 'm', leaving a colored thumb row
+// one cell wider than the sidebar.
+}
+
+
+pub fn drop_last_cell<T0>(line: T0) {
+  let n = crate::string::length line ;
+  let /*RT-TODO rec*/ scan i last =
+    if i >= n { /*RT-TODO if-then*/ last
+    } else { /*RT-TODO else*/
+      match crate::tui_util::ansi_escape_end line i /*RT-TODO with*/
+      Some after => scan after last
+      None =>
+          let _, step = crate::tui_util::decode line i ;
+          scan (i + step) (Some i)
+  ;
+  match scan 0 None /*RT-TODO with*/
+  None => line
+  Some at => crate::string::sub line 0 at
+}
+
+
+pub fn lock_label<T0>(s: T0) {
+  if s.locked { /*RT-TODO if-then*/ "\u{1f512} Sidebar locked \u{00b7} click to unlock"
+  } else { /*RT-TODO else*/ "\u{1f513} Lock sidebar"
+
+// row index of the lock line inside render_sidebar output:
+// blank, title rows, lock row
+}
+
+
+pub fn lock_row<T0, T1>(width: T0, s: T1) {
+  1 + crate::list::length (wrap_chars (max 1 (width - 7)) s.title)
+}
+
+
+pub fn render_sidebar<T0, T1, T2, T3, T4>(color: T0, terminal_height: T1, arg2: T2 /*RT-TODO pattern ?(width = sidebar_width)*/, height: T3, s: T4) {
+  let width = max 1 width and height = max 1 height ;
+  if !s.visible { /*RT-TODO if-then*/ crate::list::init height (|_| pad width "")
+  } else { /*RT-TODO else*/
+    let sections = builtin_sections ?color width s ;
+    let content =
+      crate::list::concat
+        (crate::list::mapi
+           (|i, section|
+             if i = 0 { /*RT-TODO if-then*/ section
+             } else { /*RT-TODO else*/ sidebar_blank ?color width s /*RT-TODO cons*/ :: section)
+           sections)
+    ;
+    let footer =
+      if !(section_enabled s "opencode.sidebar.footer") { /*RT-TODO if-then*/ Vec::new()
+      } else { /*RT-TODO else*/
+        onboarding_lines ?color ?terminal_height width height s
+      /*RT-TODO append*/ + (match s.directory /*RT-TODO with*/
+         None => Vec::new()
+         Some directory =>
+             (if onboarding_lines ?color ?terminal_height width height s
+                 = Vec::new()
+              { /*RT-TODO if-then*/ Vec::new()
+              } else { /*RT-TODO else*/ [ sidebar_blank ?color width s ])
+             /*RT-TODO append*/ + [
+                 sidebar_line ?color width s
+                   (if s.directory_hovered { /*RT-TODO if-then*/ s.theme.text_base
+                    } else { /*RT-TODO else*/ s.theme.text_muted)
+                   false
+                   (crate::tui_util::truncate_file_path directory 38);
+               ])
+    ;
+    // sidebar.tsx title box paddingRight 2 inside padding 2/2,
+// scrollbox reserves a cell: wrap at width - 7
+    // sidebar.tsx: bold title; while the title is pending and
+// animations are off it is DIM instead (with animations on
+// the shimmer keeps the bold base)
+    let title_dim = s.title_pending && !s.animations ;
+    let title =
+      wrap_chars (max 1 (width - 7)) s.title
+      |> crate::list::map
+           (sidebar_line ?color /*RT-TODO label*/ dim: title_dim width s s.theme.text_base
+              (!title_dim))
+    ;
+    // paddingTop 1, title, paddingBottom 1, content, footer pinned
+// to the bottom with paddingTop 1 and paddingBottom 1
+    let lock_line =
+      sidebar_line ?color width s
+        (if s.locked { /*RT-TODO if-then*/ s.theme.text_feedback_success.base
+         } else { /*RT-TODO else*/ s.theme.text_muted)
+        s.locked (lock_label s)
+    ;
+    let head =
+      sidebar_blank ?color width s /*RT-TODO cons*/ :: title /*RT-TODO append*/ + [ lock_line ]
+      /*RT-TODO append*/ + [ sidebar_blank ?color width s ]
+    ;
+    let tail =
+      if footer = Vec::new() { /*RT-TODO if-then*/ [ sidebar_blank ?color width s ]
+      } else { /*RT-TODO else*/
+        sidebar_blank ?color width s /*RT-TODO cons*/ :: footer
+        /*RT-TODO append*/ + [ sidebar_blank ?color width s ]
+    ;
+    let body_height = max 0 (height - crate::list::length head - crate::list::length tail) ;
+    let total = crate::list::length content ;
+    let offset = clamp_sidebar_scroll width body_height s ;
+    let window =
+      content
+      |> crate::list::filteri (|i, _| i >= offset && i < offset + body_height)
+    ;
+    let body =
+      window
+      /*RT-TODO append*/ + crate::list::init (max 0 (body_height - crate::list::length window)) (|_|
+            sidebar_blank ?color width s)
+    ;
+    // sidebar.tsx scrollbox: vertical bar absolute right 0 over
+// the content's reserved right padding; only while content
+// overflows. The track is a thin muted line down the whole
+// body with the thumb block over it (user 2026-12-31: with
+// more content below, a visible scrollbar must show; the
+// old thumb-only bar in scrollbar.base read as no bar at
+// all on the dark raised background). Thumb position and
+// length reflect the visible fraction, matching
+// scrollbar_geometry for drag/track press.
+    let body =
+      if total <= body_height || body_height <= 0 || width < 2 { /*RT-TODO if-then*/ body
+      } else { /*RT-TODO else*/
+        let thumb_h =
+          max 1 (body_height * body_height / max 1 total)
+        ;
+        let thumb_y =
+          if total - body_height <= 0 { /*RT-TODO if-then*/ 0
+          } else { /*RT-TODO else*/
+            offset * (body_height - thumb_h) / (total - body_height)
+        ;
+        crate::list::mapi
+          (|i, line|
+            // replace the last cell with track or thumb
+            drop_last_cell line
+             /*RT-TODO concat*/ +  styled ?color s
+                /*RT-TODO label*/ fg: 
+                  (if i >= thumb_y && i < thumb_y + thumb_h { /*RT-TODO if-then*/
+                     s.theme.scrollbar_base
+                   } else { /*RT-TODO else*/ s.theme.text_faint)
+                /*RT-TODO label*/ bg: s.theme.background_raised_base
+                (if i >= thumb_y && i < thumb_y + thumb_h { /*RT-TODO if-then*/ "█"
+                 } else { /*RT-TODO else*/ "│"))
+          body
+    ;
+    head /*RT-TODO append*/ + body /*RT-TODO append*/ + tail
+
+// --- session tabs (context/session-tabs-model.ts) ---
+}
+
+
+pub enum Unread {
+    Activity,
+    Error_unread,
+}
+
+
+pub enum Attention {
+    Attention_permission,
+    Attention_question,
+}
+
+
+pub struct Tab {
+    pub session_id: String,
+    pub title: Option<String>,
+    pub detail: String,
+    pub unread: Option<unread>,
+    pub busy: bool,
+    pub attention: Option<attention>,
+    pub draft: bool,
+}
+
+
+pub fn tab_spinner_frames() {
+  [ "⠋"; "⠙"; "⠹"; "⠸"; "⠼"; "⠴"; "⠦"; "⠧"; "⠇"; "⠏" ]
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn tab_spinners() {
+  [
+    ("dots", tab_spinner_frames, 80);
+    ("arcs", [ "◜"; "◝"; "◞"; "◟" ], 120);
+    ("quadrants", [ "◴"; "◷"; "◶"; "◵" ], 120);
+    ("line", [ "|"; "/"; "-"; "\\" ], 120);
+  ]
+
+// component/session-tabs.tsx TAB_UNREAD_MARKERS; the component
+// default is "small-dot" for both unread kinds (error differs
+// by color, not glyph).
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn tab_unread_markers() {
+  [
+    ("small-dot", "•");
+    ("dot", "●");
+    ("square", "▪");
+    ("large-square", "■");
+  ]
+
+// session-tabs-model.ts sessionTabComplete
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn tab_complete<T0>(tab: T0) {
+ tab.unread = Some Activity && !tab.busy
+
+// session-tabs.tsx TabIndicator label(): attention first, then
+// the running spinner (busy without attention; animations off
+// holds the first frame), then the new-session "+", then the
+// unread marker, else blank. Numbers mode replaces the whole
+// label with the ordinal (renderers handle it).
+}
+
+
+pub fn tab_marker<T0, T1, T2, T3, T4>(arg0: T0 /*RT-TODO pattern ?(frame = 0)*/, arg1: T1 /*RT-TODO pattern ?(animations = true)*/, arg2: T2 /*RT-TODO pattern ?(spinner = "dots")*/, arg3: T3 /*RT-TODO pattern ?(unread_marker = "small-dot")*/, tab: T4) {
+  match tab.attention /*RT-TODO with*/
+  Some Attention_permission => "!"
+  Some Attention_question => "?"
+  None =>
+      if tab.busy { /*RT-TODO if-then*/
+        let frames =
+          match
+            crate::list::find_opt (|name,, _,, _| name = spinner) tab_spinners
+          /*RT-TODO with*/
+          Some (_, frames, _) => frames
+          None => tab_spinner_frames
+        ;
+        if animations { /*RT-TODO if-then*/
+          crate::list::nth frames
+            (((frame % crate::list::length frames) + crate::list::length frames)
+             % crate::list::length frames)
+        } else { /*RT-TODO else*/ crate::list::hd frames
+      } else { /*RT-TODO else*/ if tab.draft { /*RT-TODO if-then*/ "+"
+      } else { /*RT-TODO else*/
+        match tab.unread /*RT-TODO with*/
+        Some _ =>
+            crate::option::value
+              (crate::list::assoc_opt unread_marker tab_unread_markers)
+              /*RT-TODO label*/ default: "•"
+        None => ""
+}
+
+
+pub fn new_session_tab_title() {
+ "New session"
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn make_tab<T0, T1, T2, T3, T4, T5, T6>(title: T0, arg1: T1 /*RT-TODO pattern ?(detail = "")*/, unread: T2, arg3: T3 /*RT-TODO pattern ?(busy = false)*/, attention: T4, arg5: T5 /*RT-TODO pattern ?(draft = false)*/, session_id: T6) {
+  { session_id; title; detail; unread; busy; attention; draft }
+}
+
+
+pub fn tab_title<T0>(tab: T0) {
+ crate::option::value tab.title /*RT-TODO label*/ default: (crate::i18n::tr "Untitled session")
+
+// context/session-tabs.tsx storage: state/<channel>/tui/tabs.json
+// {global:{tabs,unread}, cwd:{<directory>:{tabs,unread}}}; tabs
+// scope defaults to cwd. Draft tabs are never stored. Per-server
+// stores (2.6.6 storage.tsx perServer, tabs + terminals) suffix
+// the file with the explicit --server storage key, so server-owned
+// session IDs never mix across endpoints; the registered service
+// keeps the unsuffixed file.
+}
+
+
+pub fn server_storage_key<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, string: T1, option: T2, ref: T3) {
+ None
+}
+
+
+pub fn set_server_storage_key<T0>(key: T0) {
+ server_storage_key = key
+}
+
+
+pub fn tabs_file_path() {
+  let state = (crate::platform::paths::of_env crate::sys::getenv_opt).crate::platform::paths::state ;
+  let name =
+    match server_storage_key /*RT-TODO with*/
+    Some key => "tabs-"  /*RT-TODO concat*/ +  key  /*RT-TODO concat*/ +  ".json"
+    None => "tabs.json"
+  ;
+  crate::filename::concat state ("latest/tui/"  /*RT-TODO concat*/ +  name)
+}
+
+
+pub fn read_tabs_file<T0>(path: T0) {
+  /*RT-TODO try*/
+    let channel = open_in_bin path ;
+    let text = really_input_string channel (in_channel_length channel) ;
+    close_in channel;
+    (match crate::json::parse text /*RT-TODO with*/ Ok json -> Some json | Err _ -> None)
+  /*RT-TODO with*/ _ -> None
+
+// One tab per session, first occurrence wins. Stored files
+// written by older builds can carry duplicates; pinning the
+// active tab then surfaced the same tab twice at the front.
+}
+
+
+pub fn dedupe_tabs<T0>(tabs: T0) {
+  let seen = crate::hashtbl::create 16 ;
+  let has_dup =
+    crate::list::exists
+      (|tab|
+        if crate::hashtbl::mem seen tab.session_id { /*RT-TODO if-then*/ true
+        } else { /*RT-TODO else*/ {
+          crate::hashtbl::add seen tab.session_id ();
+          false
+        })
+      tabs
+  ;
+  if !has_dup { /*RT-TODO if-then*/ tabs
+  } else { /*RT-TODO else*/
+    let seen = crate::hashtbl::create 16 ;
+    crate::list::filter
+    (|tab|
+      if crate::hashtbl::mem seen tab.session_id { /*RT-TODO if-then*/ false
+      } else { /*RT-TODO else*/ {
+        crate::hashtbl::add seen tab.session_id ();
+        true
+      })
+    tabs
+}
+
+
+pub fn tabs_of_json<T0>(json: T0) {
+  match json /*RT-TODO with*/
+  Some (crate::json::array items) =>
+      crate::list::filter_map
+        (|item|
+          match crate::option::bind (crate::json::find "sessionID" item) crate::json::as_string /*RT-TODO with*/
+          Some session_id if /*RT-TODO guard*/ session_id != "" =>
+              Some
+                (make_tab
+                   /*RT-TODO opt-label*/ title: 
+                     (crate::option::bind (crate::json::find "title" item) crate::json::as_string)
+                   session_id)
+          _: > None)
+        items
+      |> dedupe_tabs
+  _: > Vec::new()
+
+// Tabs this process last loaded/saved per file+scope+directory:
+// save merges against the on-disk draft (original storage
+// mutations apply under a file lock), so a second terminal's
+// tabs are not erased by this terminal's save, while tabs this
+// process closed stay closed.
+}
+
+
+pub fn tabs_last_known<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (string, string list)*/, arg2: T2 /*RT-TODO pattern Hashtbl.t*/) {
+ crate::hashtbl::create 8
+}
+
+
+pub fn tabs_known_key<T0, T1, T2>(path: T0, scope: T1, directory: T2) {
+  path  /*RT-TODO concat*/ +  "\x00"  /*RT-TODO concat*/ +  scope  /*RT-TODO concat*/ +  "\x00"  /*RT-TODO concat*/ +  directory
+}
+
+
+pub fn load_stored_tabs_raw<T0, T1, T2>(path: T0, arg1: T1 /*RT-TODO pattern ?(scope = "cwd")*/, directory: T2) {
+  let path = crate::option::value path /*RT-TODO label*/ default: (tabs_file_path ()) ;
+  match read_tabs_file path /*RT-TODO with*/
+  None => Vec::new()
+  Some json => (
+      // Legacy shapes from older builds (flat array, {tabs:[...]},
+// {global:[...]}): migrate on load instead of landing on an
+// empty tab list after upgrade (2.6.1 #72087 class).
+      let legacy =
+        match json /*RT-TODO with*/
+        crate::json::array _ => tabs_of_json (Some json)
+        _: > (
+            match crate::json::find "tabs" json /*RT-TODO with*/
+            Some (crate::json::array _ as tabs) => tabs_of_json (Some tabs)
+            _: > Vec::new())
+      ;
+      if legacy != Vec::new() { /*RT-TODO if-then*/ legacy
+      } else { /*RT-TODO else*/ if scope = "global" { /*RT-TODO if-then*/
+        match crate::json::find "global" json /*RT-TODO with*/
+        Some (crate::json::array _ as tabs) => tabs_of_json (Some tabs)
+        Some entry => tabs_of_json (crate::json::find "tabs" entry)
+        None => Vec::new()
+      } else { /*RT-TODO else*/
+        match crate::json::find "cwd" json /*RT-TODO with*/
+        Some cwd => (
+            match crate::json::find directory cwd /*RT-TODO with*/
+            Some entry => tabs_of_json (crate::json::find "tabs" entry)
+            None => Vec::new())
+        None => Vec::new())
+}
+
+
+pub fn load_stored_tabs<T0, T1, T2>(path: T0, arg1: T1 /*RT-TODO pattern ?(scope = "cwd")*/, directory: T2) {
+  let tabs = load_stored_tabs_raw ?path scope directory () ;
+  let path = crate::option::value path /*RT-TODO label*/ default: (tabs_file_path ()) ;
+  crate::hashtbl::replace tabs_last_known
+    (tabs_known_key path scope directory)
+    (crate::list::map (|tab| tab.session_id) tabs);
+  tabs
+}
+
+
+pub fn save_stored_tabs<T0, T1, T2, T3>(path: T0, arg1: T1 /*RT-TODO pattern ?(scope = "cwd")*/, directory: T2, tabs: T3) {
+  let path = crate::option::value path /*RT-TODO label*/ default: (tabs_file_path ()) ;
+  let stored = dedupe_tabs (crate::list::filter (|tab| !tab.draft) tabs) ;
+  let encode_tabs tabs =
+    crate::json::array
+      (crate::list::map
+         (|tab|
+           crate::json::object
+             (("sessionID", crate::json::string tab.session_id)
+              /*RT-TODO cons*/ ::               (match tab.title /*RT-TODO with*/
+               Some title => [ ("title", crate::json::string title) ]
+               None => Vec::new())))
+         tabs)
+  ;
+  let existing =
+    match read_tabs_file path /*RT-TODO with*/
+    Some (crate::json::object fields) => fields
+    _: > Vec::new()
+  ;
+  // Merge against the on-disk draft: tabs another terminal
+// added since our last load/save survive; tabs we knew and
+// dropped (closed here) stay dropped.
+  let stored =
+    let key = tabs_known_key path scope directory ;
+    let known = crate::hashtbl::find_opt tabs_last_known key ;
+    let on_disk = load_stored_tabs_raw path scope directory () ;
+    let ours = crate::list::map (|tab| tab.session_id) stored ;
+    let foreign =
+      crate::list::filter
+        (|tab|
+          (!(crate::list::mem tab.session_id ours))
+          &&
+          match known /*RT-TODO with*/
+          Some known => !(crate::list::mem tab.session_id known)
+          None => true)
+        on_disk
+    ;
+    let merged = dedupe_tabs (stored /*RT-TODO append*/ + foreign) ;
+    crate::hashtbl::replace tabs_last_known key
+      (crate::list::map (|tab| tab.session_id) merged);
+    merged
+  ;
+  let entry =
+    crate::json::object
+      [ ("tabs", encode_tabs stored); ("unread", crate::json::object Vec::new()) ]
+  ;
+  let global =
+    if scope = "global" { /*RT-TODO if-then*/ entry
+    } else { /*RT-TODO else*/
+      crate::option::value (crate::list::assoc_opt "global" existing)
+        /*RT-TODO label*/ default: 
+          (crate::json::object [ ("tabs", crate::json::array Vec::new()); ("unread", crate::json::object Vec::new()) ])
+  ;
+  let cwd_fields =
+    match crate::list::assoc_opt "cwd" existing /*RT-TODO with*/
+    Some (crate::json::object fields) => fields
+    _: > Vec::new()
+  ;
+  let cwd_fields =
+    if scope = "global" { /*RT-TODO if-then*/ cwd_fields
+    } else { /*RT-TODO else*/
+      (directory, entry)
+      /*RT-TODO cons*/ :: crate::list::filter (|name,, _| name != directory) cwd_fields
+  ;
+  let json =
+    crate::json::object
+      [ ("global", global); ("cwd", crate::json::object cwd_fields) ]
+  ;
+  /*RT-TODO try*/
+    let dir = crate::filename::dirname path ;
+    let /*RT-TODO rec*/ mkdir_p dir =
+      if dir != "" && dir != "." && !(crate::sys::file_exists dir) { /*RT-TODO if-then*/ {
+        mkdir_p (crate::filename::dirname dir);
+        /*RT-TODO try*/ crate::unix::mkdir dir 0o755 /*RT-TODO with*/ crate::unix::unix_error _ -> ()
+      }
+    ;
+    mkdir_p dir;
+    // Atomic replace: a crash mid-write must not corrupt the
+// stored tabs into an empty landing on next start.
+    let tmp = path  /*RT-TODO concat*/ +  ".tmp."  /*RT-TODO concat*/ +  string_of_int (crate::unix::getpid ()) ;
+    let channel = open_out_bin tmp ;
+    output_string channel (crate::json::to_string json);
+    close_out channel;
+    crate::unix::rename tmp path
+  /*RT-TODO with*/ _ -> ()
+
+// plugins/host.rs storage_merge: the fold/dismiss commands merge
+// their one field into the stored object, so other keys already
+// in the file survive; a non-object stored value is replaced.
+}
+
+
+pub fn merge_stored_field<T0, T1, T2>(path: T0, key: T1, value: T2) {
+  let fields =
+    match read_tabs_file path /*RT-TODO with*/
+    Some (crate::json::object fields) =>
+        crate::list::filter (|name,, _| name != key) fields
+    _: > Vec::new()
+  ;
+  crate::json::object (fields /*RT-TODO append*/ + [ (key, value) ])
+}
+

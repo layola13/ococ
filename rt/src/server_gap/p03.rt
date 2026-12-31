@@ -1,0 +1,827 @@
+// Ported from lib/server_gap.ml (ococ 0.1.249)
+use super::*;
+
+pub fn machine_add(state: &mut State, request: &crate::http_server::Request) -> RtValue {
+if !(state.machines_enabled) { machine_disabled(()) } else { match 
+
+          parse_body(request) { 
+      Error(response) => { response } 
+      Ok(payload) => { (
+        { let name = rt_option_value((string_field(payload, "name")), ""); 
+        if !((valid_machine_name(name))) { 
+          invalid(Some("name"), Some("invalid_name"), 
+            (format!("{} is not a machine name. Use lowercase letters, digits \
+                and hyphens, starting with a letter, 2 to 63 characters, \
+                and not \"local\".", 
+
+               (crate::json::to_string((crate::json::Json::String(name))))))) } else { 
+          // Payload decode strips excess keys inside each
+// Machine.Reach element and yields the struct fields
+// in schema order, so the join-length check, the join
+// string, and the Invite reach only ever carry
+// { type, url } (schema/src/machine.ts Reach;
+// server/handlers/machine.ts add).
+
+              let reach = match 
+                  crate::json::find("reach", payload) { 
+              Some(crate::json::Json::Array(items)) => { 
+                rt_list_map(
+                  (std::sync::Arc::new(move |item| { 
+                    crate::json::Json::Object(
+                      vec![
+                        ("type", 
+                          crate::json::Json::String(
+                            (rt_option_value((string_field(item, "type")), 
+                                "url")))), 
+                        ("url", 
+                          crate::json::Json::String(
+                            (rt_option_value((string_field(item, "url")), 
+                                ""))))]) })), 
+
+                  items) } 
+              _ => { vec![] }  }; 
+
+              let replace = match 
+                  crate::json::find("replace", payload) { 
+              Some(crate::json::Json::Bool(value)) => { value } 
+              _ => { false }  }; 
+
+              let registry = registry_of(state); match 
+
+            crate::machine_link::invite(registry, name, reach, replace) { 
+
+            Error(crate::machine_link::Already_paired(machine)) => { 
+              error("ConflictError", 
+                vec![("resource", crate::json::Json::String(machine))], 
+                (format!("{} is already paired. Use replace to pair it again.", 
+
+                   (crate::json::to_string((crate::json::Json::String(machine))))))) } 
+            Error(crate::machine_link::Join_too_long(length)) => { 
+              invalid(Some("reach"), Some("join_too_long"), 
+                (format!("Join string is {} characters, exceeding the {}-character \
+                    limit.", 
+
+                   length, crate::machine_link::join::max_length))) } 
+            Error(crate::machine_link::Invalid_name(_)) => { 
+              invalid(Some("name"), Some("invalid_name"), 
+                (format!("{} is not a machine name. Use lowercase letters, digits \
+                    and hyphens, starting with a letter, 2 to 63 characters, \
+                    and not \"local\".", 
+
+                   (crate::json::to_string((crate::json::Json::String(name))))))) } 
+            Ok((join, expires)) => { 
+              data(None, 
+                (crate::json::Json::Object(
+                   vec![
+                     ("name", crate::json::Json::String(name)), 
+                     ("join", crate::json::Json::String(join)), 
+                     ("expires", crate::json::Json::Number(((expires).to_string()))), 
+                     ("reach", crate::json::Json::Array(reach))]))) }  } } }) }  } }
+}
+
+pub fn machine_remove(state: &mut State, params: &Vec<(String, String)>) -> RtValue {
+if !(state.machines_enabled) { machine_disabled(()) } else { 
+
+        let name = rt_option_value((rt_list_assoc_opt("name", params)), ""); 
+    if crate::machine_link::remove((registry_of(state)), name) { (*no_content.lock().unwrap()).clone() } else { 
+         machine_not_found(name) } }
+}
+
+// RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:931)
+pub fn valid_version(version: String) -> bool {
+match (rt_split_on_char(b'.', version)).as_slice() { 
+    [a, b, c] => { 
+      rt_list_for_all(
+        (std::sync::Arc::new(move |part| { 
+
+          (((part != "") && rt_string_for_all((std::sync::Arc::new(move |ch| { ((ch >= b'0') && (ch <= b'9')) })), part)) && 
+             (((part == "0") || (rt_byte_at(&(part), 0) != b'0')))) })), 
+        vec![a, b, c]) } 
+    _ => { false }  }
+}
+
+pub fn machine_update(state: &mut State, request: &crate::http_server::Request, params: &Vec<(String, String)>) -> RtValue {
+if !(state.machines_enabled) { machine_disabled(()) } else { 
+
+        let name = rt_option_value((rt_list_assoc_opt("name", params)), ""); match 
+          parse_body(request) { 
+      Error(response) => { response } 
+      Ok(payload) => { (match 
+              string_field(payload, "version") { 
+          Some(version) if !((valid_version(version))) => { 
+            invalid(Some("version"), Some("invalid_version"), 
+              (format!("Invalid version: {}", version))) } 
+          version => { (
+            { let registry = registry_of(state); 
+            if !((crate::machine_link::known(registry, name))) { 
+              machine_not_found(name) } else { match 
+
+                    crate::machine_link::connection_of(registry, name) { 
+                None => { 
+                  unavailable(name, 
+                    (format!("{} is offline; its worker updates once it \
+                        reconnects and is asked again.", 
+
+                       name))) } 
+                Some(connection) => { (
+                  { let version = 
+                    rt_option_value(version, crate::machine_link::worker_version); 
+
+                      let mode = string_field(payload, "mode"); match 
+
+                    crate::machine_link::remote_update(connection, version, mode) { 
+
+                    None => { 
+                      unavailable(name, 
+                        (format!("Lost connection to {}; the update may or may \
+                            not have started.", 
+
+                           name))) } 
+                    Some(reply) => { (match 
+                            crate::json::find("ok", reply) { 
+                        Some(crate::json::Json::Bool(true)) => { 
+                          data(None, 
+                            (crate::json::Json::Object(
+                               (
+
+                               rt_list_append(vec![("machine", crate::json::Json::String(name)), ("version", crate::json::Json::String(version)), 
+                                ("state", 
+                                crate::json::Json::String(
+                                (rt_option_value(
+                                (string_field(reply, "state")), 
+                                "downloading"))))], 
+
+                               rt_list_append((match crate::json::find("runningProcesses", reply) { 
+                                Some(value) => { vec![("runningProcesses", value)] } 
+                                None => { vec![] }  }), match 
+
+                                crate::json::find("activeForwards", reply) { 
+                                Some(value) => { vec![("activeForwards", value)] } 
+                                None => { vec![] }  })))))) } 
+                        _ => { 
+                          unavailable(name, 
+                            (rt_option_value((string_field(reply, "message")), 
+
+                                (format!("Lost connection to {}; the update may \
+                                     or may not have started.", 
+
+                                name))))) }  }) }  } }) }  } } }) }  }) }  } }
+}
+
+// Machine file paths: <machine>:/… or <machine>:~/…
+pub fn parse_machine_path(text: String) -> RtValue {
+match rt_string_index_opt(text, b':') { 
+    Some(i) if (i > 0) => { 
+          let machine = rt_string_sub(text, 0, i); 
+          let rest = rt_string_sub(text, ((i + 1)), (((rt_string_length(text) - i) - 1))); 
+      if 
+
+        (
+
+        (((valid_machine_name(machine) || (((rt_string_length(machine) > 4) && (rt_string_sub(machine, 0, 4) == "wrk_"))))) && (((rt_string_length(rest) > 0) && (((rt_byte_at(&(rest), 0) == b'/') || (rt_byte_at(&(rest), 0) == b'~')))))) && 
+           !((rt_string_contains(text, b'\x00')))) { 
+           Some((machine, rest)) } else { 
+           None } } 
+    _ => { None }  }
+}
+
+pub fn machine_file_ticket(state: &mut State, request: &crate::http_server::Request) -> RtValue {
+if !(state.machines_enabled) { machine_disabled(()) } else { 
+
+        let text = 
+      rt_option_value((crate::http_server::query_param(request, "path")), ""); match 
+
+          parse_machine_path(text) { 
+      None => { 
+        invalid(Some("path"), None, 
+          (format!("Not a machine path: {}. Write <machine>:/… or \
+              <machine>:~/…", 
+
+             (crate::json::to_string((crate::json::Json::String(text))))))) } 
+      Some(_) => { (
+        { let encoded = 
+          // URLSearchParams encoding for the path value.
+{ let buf = rt_buffer_create((rt_string_length(text))); 
+          rt_string_iter(
+            (std::sync::Arc::new(move |c| { 
+                    match c { 
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | 
+                b'~' => { 
+                  rt_buffer_add_char(&mut (buf), c) } 
+                b' ' => { rt_buffer_add_char(&mut (buf), b'+') } 
+                c => { 
+                  rt_buffer_add_string(&mut (buf), (format!("%{:02X}", ((c as i64))))) }  } })), 
+            text); 
+          rt_buffer_contents(buf) }; match 
+
+          crate::server_auth::issue_file_ticket(
+                                state.auth, text, 
+                    (now_ms(()))) { 
+
+          None => { 
+            data(None, 
+              (crate::json::Json::Object(
+                 vec![
+                   ("url", 
+                     crate::json::Json::String(
+                       (
+                       rt_concat(&("/api/experimental/machine/file/read?path="), &(encoded)))))]))) } 
+
+          Some((ticket, expires)) => { 
+            data(None, 
+              (crate::json::Json::Object(
+                 vec![
+                   ("url", 
+                     crate::json::Json::String(
+                       (
+                       rt_concat(&("/api/experimental/machine/file/read?path="), &(rt_concat(&(encoded), &(rt_concat(&("&ticket="), &(ticket))))))))), 
+                   ("expires", crate::json::Json::Number(((expires).to_string())))]))) }  } }) }  } }
+}
+
+pub fn resolve_machine_path(connection: RtValue, rest: Vec<String>) -> RtValue {
+if (rest == "~") { connection.home } else { 
+       if ((rt_string_length(rest) >= 2) && (rt_string_sub(rest, 0, 2) == "~/")) { 
+
+    rt_concat(&(connection.home), &(rt_string_sub(rest, 1, ((rt_string_length(rest) - 1))))) } else { 
+       rest } }
+}
+
+// RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:1095)
+pub fn machine_file_error(machine: &Machine, text: String, kind: String, fs_error: crate::machine_link::FsError) -> crate::http_server::Response {
+match (fs_error.kind).as_str() { 
+    "not_found" | "wrong_kind" => { 
+      error("FileNotFoundError", 
+        vec![("path", crate::json::Json::String(text))], 
+        (format!("{} not found: {}", kind, text))) } 
+    _ => { 
+          let message = 
+        format!("{} could not serve {}: {}", machine, text, fs_error.message); 
+
+          let lowered = rt_lowercase_ascii(fs_error.message); 
+          let contains = std::sync::Arc::new(move |needle| { 
+                fn go(i: RtValue) -> RtValue { 
+
+          (((i + rt_string_length(needle)) <= rt_string_length(lowered)) && (
+              ((rt_string_sub(lowered, i, (rt_string_length(needle))) == needle) || go(((i + 1)))))) } 
+
+        go(0) }); 
+
+      if 
+
+                                (((contains("eacces") || contains("eperm")) || contains("permission denied")) || contains("access is denied")) { 
+           forbidden(message) } else { 
+
+        error("ConflictError", vec![("resource", crate::json::Json::String(text))], message) } }  }
+}
+
+pub fn machine_file(state: &mut State, request: &crate::http_server::Request, list: bool) -> RtValue {
+if !(state.machines_enabled) { machine_disabled(()) } else { 
+
+        let text = 
+      rt_option_value((crate::http_server::query_param(request, "path")), ""); 
+    // file.read ticket check precedes locating the machine.
+
+        let ticket = crate::http_server::query_param(request, "ticket"); 
+    if 
+
+      ((((!(list)) && crate::server_auth::required(state.auth)) && (ticket != None)) && 
+         !(
+           (crate::server_auth::verify_file_ticket((rt_option_get(ticket)), text, 
+              state.auth, (now_ms(())))))) { 
+         unauthorized("File ticket is invalid, expired or for another path") } else { match 
+
+            parse_machine_path(text) { 
+        None => { 
+          invalid(Some("path"), None, 
+            (format!("Not a machine path: {}. Write <machine>:/… or \
+                <machine>:~/…", 
+
+               (crate::json::to_string((crate::json::Json::String(text))))))) } 
+        Some((machine, rest)) => { (
+          { let registry = registry_of(state); 
+          if !((crate::machine_link::known(registry, machine))) { 
+            machine_not_found(machine) } else { match 
+
+                  crate::machine_link::connection_of(registry, machine) { 
+              None => { 
+                unavailable(machine, 
+                  (format!("machine {} is offline", machine))) } 
+              Some(connection) => { 
+                    let absolute = resolve_machine_path(connection, rest); 
+                if list { match 
+                        crate::machine_link::remote_list(connection, absolute) { 
+                    Error(fs_error) => { 
+                      machine_file_error(machine, text, "Directory", fs_error) } 
+                    Ok(items) => { 
+                          let entries = 
+
+                           rt_list_map(
+
+                                (
+
+                                std::sync::Arc::new(move |_rt_arg0| { let (
+
+                                kind, 
+
+                                path) = _rt_arg0; 
+
+                               crate::json::Json::Object(
+
+                                vec![
+
+                                (
+
+                                "path", crate::json::Json::String(path)), 
+                                ("type", crate::json::Json::String(kind))]) })), rt_list_sort((std::sync::Arc::new(move |_rt_arg0, _rt_arg1| { let (kind_a, path_a) = _rt_arg0; let (kind_b, path_b) = _rt_arg1; if (kind_a == kind_b) { rt_string_compare(path_a, path_b) } else { if (kind_a == "directory") { -1 } else { 1 } } })), rt_list_filter_map((std::sync::Arc::new(move |_rt_arg0| { let (name, kind) = _rt_arg0; if ((kind == "file") || (kind == "directory")) { Some((kind, rt_concat(&(machine), &(rt_concat(&(":"), &((if (absolute == "/") { rt_concat(&("/"), &(name)) } else { rt_concat(&(absolute), &(rt_concat(&("/"), &(name)))) }))))))) } else { None } })), items))); 
+
+                      data(None, 
+                           (crate::json::Json::Array(entries))) }  } } else { match 
+
+                        crate::machine_link::remote_read(connection, absolute) { 
+                    Error(fs_error) => { 
+                      machine_file_error(machine, text, "File", fs_error) } 
+                    Ok((_info, bytes)) => { 
+                          let name = rt_filename_basename(absolute); 
+                      crate::http_server::Response { 
+                                status: 200, 
+
+                          headers: vec![
+                            ("content-type", "application/octet-stream"), 
+                            ("content-disposition", 
+                              format!("attachment; filename={}", 
+                                (crate::json::to_string((crate::json::Json::String(name))))))], 
+
+                               body: bytes } }  } } }  } } }) }  } } }
+}
+
+// --- generic collections (artifact/automation/blob/secret/push/
+// credential/project/worktree/shell/pty/form/permission saved) ---
+
+pub fn collection(state: &mut State, name: String) -> RtValue {
+match rt_hashtbl_find_opt(&(state.collections), name) { 
+    Some(items) => { items } 
+    None => { 
+          let items = std::sync::Arc::new(std::sync::Mutex::new(vec![])); 
+      rt_hashtbl_replace(&(state.collections), name, (*items.lock().unwrap()).clone()); 
+      (*items.lock().unwrap()).clone() }  }
+}
+
+pub fn seed(state: &mut State, name: String, items: Vec<crate::json::Json>) -> () {
+(collection(state, name)) = items
+}
+
+// Skill.Info rows for a location: the fed per-location registry,
+// rescanned on every read. The original watches skill sources
+// and rescans on change (config/plugin/skill.ts), so a skill
+// added, edited, or deleted after serve start shows up in the
+// next list; a static seed for the serve directory never did
+// (par182 dual-serve).
+pub fn skill_rows(state: &mut State, request: &crate::http_server::Request) -> RtValue {
+let directory = requested_directory(state, request); 
+             match state.skill_provider { 
+    Some(provider) => { provider(directory) } 
+    _ => { (*((collection(state, "skill"))).lock().unwrap()).clone() }  }
+}
+
+pub fn set_policies(state: &mut State, policies: Vec<crate::json::Json>) -> () {
+state.policies = policies
+}
+
+pub fn set_flags(state: &mut State, flags: crate::json::Json) -> () {
+state.flags = flags
+}
+
+pub fn set_migration_status(state: &mut State, status: i64) -> () {
+state.migration_status = Some(status)
+}
+
+pub fn item_id(item: crate::json::Json) -> RtValue {
+match crate::json::find("id", item) { 
+    Some(crate::json::Json::String(id)) => { Some(id) } 
+    _ => { None }  }
+}
+
+pub fn find_item(state: &mut State, name: String, id: String) -> RtValue {
+rt_list_find_opt((std::sync::Arc::new(move |item| { (item_id(item) == Some(id)) })), (*((collection(state, name))).lock().unwrap()).clone())
+}
+
+pub fn next_id(state: &mut State, prefix: String) -> RtValue {
+state.counter = (state.counter + 1); 
+  format!("{}_{}", prefix, state.counter)
+}
+
+pub fn with_id(payload: crate::json::Json, id: String) -> RtValue {
+match payload { 
+    crate::json::Json::Object(fields) => { 
+      crate::json::Json::Object(
+        (
+        rt_cons(("id", crate::json::Json::String(id)), rt_list_filter((std::sync::Arc::new(move |_rt_arg0| { let (key, _) = _rt_arg0; (key != "id") })), fields)))) } 
+    other => { other }  }
+}
+
+pub fn merge(payload: crate::json::Json, item: crate::json::Json) -> RtValue {
+match (payload, item) { (
+    crate::json::Json::Object(updates), crate::json::Json::Object(fields)) => { 
+      crate::json::Json::Object(
+        (
+
+        rt_list_append(rt_list_map((std::sync::Arc::new(move |_rt_arg0| { let (key, value) = _rt_arg0; (key, 
+               rt_option_value((rt_list_assoc_opt(key, updates)), value)) })), 
+           fields), 
+          rt_list_filter(
+            (std::sync::Arc::new(move |_rt_arg0| { let (key, _) = _rt_arg0; !((rt_list_mem_assoc(key, fields))) })), 
+            updates)))) } 
+    _ => { item }  }
+}
+
+// --- DB persistence (artifact/automation/blob/secret/credential/
+// push) ---
+// Original storage: artifact + automation + blob_v2 + env_secret +
+// credential tables (core/src/{artifact,automation,blob-store,
+// env-secret,credential}/sql.ts), artifact file snapshots under
+// <data>/artifacts/<id> (artifact.ts saveSnapshot), blob bytes at
+// <data>/blobs/<sha256> (blob-store/sql.ts), push devices/bells/
+// settings in kv under push:device:/push:session:/push:settings
+// (push/list.ts). attach_db loads them into the collections;
+// handlers write through on every mutation. Without a database
+// the collections stay process-local, as before.
+
+pub fn int_field(payload: crate::json::Json, name: String) -> RtValue {
+rt_option_bind((crate::json::find(name, payload)), crate::json::as_int)
+}
+
+pub fn exec_db(state: &mut State, script: String) -> () {
+match state.db { 
+    Some(db) => { { let _ = (crate::sqlite_store::exec(db, script)); } } 
+    None => { () }  }
+}
+
+// Credential/secret writes must not fake success: callers that
+// persist secrets use this and surface the failure (original
+// Credential/EnvSecret services orDie on DB errors).
+pub fn exec_db_result(state: &mut State, script: String) -> () {
+match state.db { 
+    Some(db) => { 
+
+         crate::result::map(
+                    ignore, crate::result::map_error(crate::sqlite_store::error_to_string, crate::sqlite_store::exec(db, script))) } 
+    None => { Ok(()) }  }
+}
+
+pub fn data_dir(state: &mut State) -> RtValue {
+match state.db { 
+    Some(db) if (db.path != ":memory:") => { 
+      rt_filename_dirname(db.path) } 
+    _ => { (crate::platform::paths::current(())).Platform.data }  }
+}
+
+// RT-TODO: function alias arity placeholder: sql_text_opt (lib/server_gap.ml:1289)
+pub fn sql_text_opt(rt_arg: RtValue) -> RtValue { crate::sqlite_store::sql_text_opt(rt_arg) }
+
+pub fn sql_int_opt(rt_arg: RtValue) -> RtValue {
+match rt_arg { None => { "NULL" } Some(n) => { (n).to_string() }  }
+}
+
+pub fn sql_json_opt(rt_arg: RtValue) -> RtValue {
+match rt_arg { None => { "NULL" } 
+    Some(value) => { crate::sqlite_store::sql_text((crate::json::to_string(value))) }  }
+}
+
+pub fn parse_json_opt(rt_arg: RtValue) -> RtValue {
+match rt_arg { None => { None } 
+    Some(text) => { (match 
+            crate::json::parse(text) { Ok(value) => { Some(value) } Error(_) => { None }  }) }  }
+}
+
+// RT-TODO: exception payload binding from rt_exn string (Unix_error) (lib/server_gap.ml:1305)
+pub fn mkdir_p(dir: String) -> () {
+if ((((dir != "/") && (dir != ".")) && (dir != "")) && !((rt_file_exists(dir)))) { 
+       { 
+    mkdir_p((rt_filename_dirname(dir))); 
+    match rt_try(|| { rt_unix_mkdir(dir, 0o755) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { () }  } } } }
+}
+
+pub fn write_file(path: String, contents: String) -> () {
+mkdir_p((rt_filename_dirname(path))); 
+      let channel = rt_open_out_bin(path); 
+  rt_output_string(&mut (channel), contents); 
+  rt_close_out(channel)
+}
+
+// RT-TODO: exception payload binding from rt_exn string (Sys_error) (lib/server_gap.ml:1320)
+// RT-TODO: exception payload binding from rt_exn string (End_of_file) (lib/server_gap.ml:1320)
+pub fn read_file_opt(path: String) -> RtValue {
+match rt_try(|| { 
+        let channel = rt_open_in_bin(path); 
+        let contents = rt_really_input_string(&mut (channel), (rt_in_channel_length(channel))); 
+    rt_close_in(channel); 
+    Some(contents) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if (rt_exn.contains("Sys_error") || rt_exn.contains("End_of_file")) => { 
+                                None }  } }
+}
+
+// RT-TODO: exception payload binding from rt_exn string (Unix_error) (lib/server_gap.ml:1328)
+// RT-TODO: exception payload binding from rt_exn string (Sys_error) (lib/server_gap.ml:1330)
+pub fn remove_tree(path: String) -> () {
+if rt_file_exists(path) { 
+    if rt_is_directory(path) { { 
+      rt_list_iter(
+        (std::sync::Arc::new(move |entry| { remove_tree((rt_filename_concat(path, entry))) })), 
+        (rt_readdir(path))); 
+      match rt_try(|| { rt_unix_rmdir(path) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Unix_error") => { () }  } } } } else { 
+
+         match rt_try(|| { rt_remove_file(path) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Sys_error") => { () }  } } } }
+}
+
+// Ids become directory names (artifact snapshots); refuse anything
+// that could escape the artifacts root, as the original ID schema
+// does.
+pub fn safe_id(id: String) -> RtValue {
+
+
+  (((((id != "") && (id != ".")) && (id != "..")) && !((rt_string_contains(id, b'/')))) && !((rt_string_contains(id, b'\x00'))))
+}
+
+pub fn ensure_project(state: &mut State, project_id: String, directory: String) -> RtValue {
+if (project_id != "") { 
+    exec_db(state, 
+      (
+
+      rt_concat(&("INSERT OR IGNORE INTO project (id, worktree, sandboxes, \
+        time_created, time_updated) VALUES ("), &(
+
+      rt_concat(&(rt_string_concat(", ", vec![crate::sqlite_store::sql_text(project_id), crate::sqlite_store::sql_text(directory), 
+            crate::sqlite_store::sql_text("[]"), 
+            ((now_ms(()))).to_string(), 
+            ((now_ms(()))).to_string()])), &(
+
+        ");")))))) }
+}
+
+pub fn time_field(item: crate::json::Json, name: String) -> RtValue {
+match crate::json::find("time", item) { 
+    Some(time) => { int_field(time, name) } 
+    None => { None }  }
+}
+
+// --- artifact ---
+
+pub fn artifact_snapshot_dir(state: &mut State, id: String) -> RtValue {
+rt_filename_concat((rt_filename_concat((data_dir(state)), "artifacts")), id)
+}
+
+pub fn persist_artifact(state: &mut State, item: crate::json::Json) -> () {
+match state.db { 
+    None => { () } 
+    Some(_) => { (
+      { let info = match 
+              crate::json::find("info", item) { Some(info) => { info } None => { item }  }; match 
+
+            string_field(info, "id") { 
+        None => { () } 
+        Some(id) => { 
+              let project_id = 
+            rt_option_value((string_field(item, "projectID")), 
+                       state.project_id); 
+
+              let directory = 
+            rt_option_value((string_field(item, "directory")), 
+                       state.directory); 
+
+          ensure_project(state, project_id, directory); 
+              let now = now_ms(()); 
+          exec_db(state, 
+            (
+
+            rt_concat(&("INSERT OR REPLACE INTO artifact (id, project_id, \
+              session_id, directory, provider, title, entry, url, \
+              visibility, destination, manifest, receipt, \
+              time_created, time_updated) VALUES ("), &(
+
+            rt_concat(&(rt_string_concat(", ", vec![crate::sqlite_store::sql_text(id), crate::sqlite_store::sql_text(project_id), 
+                  sql_text_opt((string_field(info, "sessionID"))), 
+                  crate::sqlite_store::sql_text(directory), 
+                  crate::sqlite_store::sql_text(
+                    (rt_option_value((string_field(info, "provider")), 
+                                "local"))), 
+                  crate::sqlite_store::sql_text(
+                    (rt_option_value((string_field(info, "title")), ""))), 
+                  crate::sqlite_store::sql_text(
+                    (rt_option_value((string_field(info, "entry")), ""))), 
+                  crate::sqlite_store::sql_text(
+                    (rt_option_value((string_field(info, "url")), ""))), 
+                  sql_text_opt((string_field(info, "visibility"))), 
+                  sql_text_opt((string_field(item, "destination"))), 
+                  sql_json_opt(
+                    (Some(
+                       (rt_option_value((crate::json::find("manifest", item)), 
+
+                            (crate::json::Json::Object(
+                               vec![
+                                ("spa", crate::json::Json::Bool(false)), 
+                                ("bindings", crate::json::Json::Array(vec![])), 
+                                ("crons", crate::json::Json::Array(vec![]))]))))))), 
+
+                  sql_json_opt((crate::json::find("receipt", item))), 
+                  (
+                    (rt_option_value((time_field(info, "created")), now))).to_string(), 
+                  (
+                    (rt_option_value((time_field(info, "updated")), now))).to_string()])), &(
+
+              ");")))))); 
+          if safe_id(id) { { 
+            { let dir = artifact_snapshot_dir(state, id); 
+            remove_tree(dir); match 
+                  crate::json::find("files", item) { 
+              Some(crate::json::Json::Object(files)) => { 
+                rt_list_iter(
+                  (std::sync::Arc::new(move |_rt_arg0| { let (path, value) = _rt_arg0; 
+                          match value { 
+                      crate::json::Json::String(contents) if 
+                           !(
+                             (rt_list_exists(
+                                (std::sync::Arc::new(move |part| { ((part == "..") || (part == "")) })), 
+                                (rt_split_on_char(b'/', path))))) => { 
+                        write_file((rt_filename_concat(dir, path)), contents) } 
+                      _ => { () }  } })), 
+                  files) } 
+              _ => { () }  } }; } } }  } }) }  }
+}
+
+pub fn delete_artifact(state: &mut State, id: String) -> () {
+exec_db(state, 
+    (rt_concat(&("DELETE FROM artifact WHERE id = "), &(rt_concat(&(crate::sqlite_store::sql_text(id)), &(";")))))); 
+  if ((state.db != None) && safe_id(id)) { 
+    remove_tree((artifact_snapshot_dir(state, id))) }
+}
+
+// RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:1464)
+// RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:1500)
+// RT-TODO: exception payload binding from rt_exn string (Sys_error) (lib/server_gap.ml:1503)
+pub fn load_artifacts(state: &mut State, db: crate::sqlite_store::SqliteStore) -> () {
+match 
+    crate::sqlite_store::query(db, 
+      vec![
+        "id", "project_id", "session_id", "directory", "provider", 
+        "title", "entry", "url", "visibility", "destination", 
+        "manifest", "receipt", "time_created", "time_updated"], 
+
+      "FROM artifact ORDER BY time_updated DESC, id ASC") { 
+
+    Error(_) => { () } 
+    Ok(rows) => { 
+          let items = 
+        rt_list_filter_map(
+          (std::sync::Arc::new(move |rt_arg| match (rt_arg).as_slice() { 
+              [
+                Some(id), Some(project_id), session_id, Some(directory), 
+                Some(provider), Some(title), Some(entry), Some(url), 
+                visibility, destination, manifest, receipt, 
+                Some(created), Some(updated)] => { 
+
+                    let info = 
+                  crate::json::Json::Object(
+                    (
+
+                    rt_list_append(vec![("id", crate::json::Json::String(id)), ("provider", crate::json::Json::String(provider))], 
+
+                    rt_list_append((match session_id { Some(session_id) => { vec![("sessionID", crate::json::Json::String(session_id))] } 
+                        None => { vec![] }  }), 
+
+                    rt_list_append(vec![("title", crate::json::Json::String(title)), 
+                        ("entry", crate::json::Json::String(entry)), 
+                        ("url", crate::json::Json::String(url))], 
+
+                    rt_list_append((match visibility { 
+                        Some(visibility) => { 
+                          vec![("visibility", crate::json::Json::String(visibility))] } 
+                        None => { vec![] }  }), 
+                      vec![
+                        ("time", 
+                          crate::json::Json::Object(
+                            vec![
+                              ("created", crate::json::Json::Number(created)), 
+                              ("updated", crate::json::Json::Number(updated))]))])))))); 
+
+                    let files = 
+
+                  if 
+                     !((safe_id(id))) { vec![] } else { 
+
+                        let root = artifact_snapshot_dir(state, id); 
+                            fn walk(dir: String, relative: String, acc: RtValue) -> RtValue { 
+                          let entries = 
+                        match rt_try(|| { (rt_readdir(dir)) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ if rt_exn.contains("Sys_error") => { 
+                                vec![] }  } }; 
+
+                      rt_list_fold_left(
+                        (std::sync::Arc::new(move |acc, entry| { 
+                              let path = rt_filename_concat(dir, entry); 
+                              let relative = 
+                            if (relative == "") { entry } else { 
+                                rt_concat(&(relative), &(rt_concat(&("/"), &(entry)))) }; 
+
+                          if 
+                            match rt_try(|| { ((rt_unix_stat(path)).st_kind == RtFileKind::Dir) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { 
+                                false }  } } { 
+                               walk(path, relative, acc) } else { match 
+
+                                read_file_opt(path) { 
+                              Some(contents) => { 
+                                rt_cons((relative, crate::json::Json::String(contents)), acc) } 
+                              None => { acc }  } } })), 
+                        acc, entries) } 
+
+                                rt_list_sort(compare, walk(root, "", vec![])) }; 
+
+                Some(
+                  (crate::json::Json::Object(
+                     (
+
+                     rt_list_append(vec![("info", info), ("files", crate::json::Json::Object(files)), 
+                        ("projectID", crate::json::Json::String(project_id)), 
+                        ("directory", crate::json::Json::String(directory))], 
+
+                     rt_list_append((match destination { 
+                         Some(destination) => { 
+                           vec![("destination", crate::json::Json::String(destination))] } 
+                         None => { vec![] }  }), 
+
+                     rt_list_append((match parse_json_opt(manifest) { Some(manifest) => { vec![("manifest", manifest)] } 
+                         None => { vec![] }  }), match 
+                             parse_json_opt(receipt) { 
+                         Some(receipt) => { vec![("receipt", receipt)] } 
+                         None => { vec![] }  }))))))) } 
+              _ => { None }  })), 
+          rows); 
+
+      seed(state, "artifact", items) }  }
+}
+
+// --- automation ---
+
+pub fn persist_automation(state: &mut State, item: crate::json::Json) -> () {
+match state.db { 
+    None => { () } 
+    Some(_) => { (match 
+            string_field(item, "id") { 
+        None => { () } 
+        Some(id) => { 
+              let project_id = 
+            rt_option_value((string_field(item, "projectID")), 
+                       state.project_id); 
+
+              let directory = 
+            rt_option_value((string_field(item, "directory")), 
+                       state.directory); 
+
+          ensure_project(state, project_id, directory); 
+              let now = now_ms(()); 
+          exec_db(state, 
+            (
+
+            rt_concat(&("INSERT OR REPLACE INTO automation (id, project_id, \
+              session_id, directory, name, trigger, tz, action, \
+              status, next_due_at, expires_at, run_count, failures, \
+              last_run_at, last_message_id, last_outcome, \
+              last_output, timeout, retry_at, state, event_position, \
+              time_created, time_updated) VALUES ("), &(
+
+            rt_concat(&(rt_string_concat(", ", vec![crate::sqlite_store::sql_text(id), crate::sqlite_store::sql_text(project_id), 
+                  sql_text_opt((string_field(item, "sessionID"))), 
+                  crate::sqlite_store::sql_text(directory), 
+                  crate::sqlite_store::sql_text(
+                    (rt_option_value((string_field(item, "name")), ""))), 
+                  sql_json_opt((crate::json::find("trigger", item))), 
+                  crate::sqlite_store::sql_text(
+                    (rt_option_value((string_field(item, "tz")), "UTC"))), 
+                  sql_json_opt((crate::json::find("action", item))), 
+                  crate::sqlite_store::sql_text(
+                    (rt_option_value((string_field(item, "status")), 
+                                "active"))), 
+                  sql_int_opt((int_field(item, "nextDueAt"))), 
+                  sql_int_opt((int_field(item, "expiresAt"))), 
+                  (
+                    (rt_option_value((int_field(item, "runCount")), 0))).to_string(), 
+                  (
+                    (rt_option_value((int_field(item, "failures")), 0))).to_string(), 
+                  sql_int_opt((int_field(item, "lastRunAt"))), 
+                  sql_text_opt((string_field(item, "lastMessageID"))), 
+                  sql_text_opt((string_field(item, "lastOutcome"))), 
+                  sql_text_opt((string_field(item, "lastOutput"))), 
+                  sql_text_opt((string_field(item, "timeout"))), 
+                  sql_int_opt((int_field(item, "retryAt"))), 
+                  sql_json_opt((crate::json::find("state", item))), 
+                  sql_json_opt((crate::json::find("eventPosition", item))), 
+                  (
+                    (rt_option_value((time_field(item, "created")), now))).to_string(), 
+                  (
+                    (rt_option_value((time_field(item, "updated")), now))).to_string()])), &(
+
+              ");")))))) }  }) }  }
+}
+
+pub fn delete_automation(state: &mut State, id: String) -> () {
+exec_db(state, 
+    (rt_concat(&("DELETE FROM automation WHERE id = "), &(rt_concat(&(crate::sqlite_store::sql_text(id)), &(";"))))))
+}
+

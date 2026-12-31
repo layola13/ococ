@@ -1,0 +1,857 @@
+// Ported from lib/machine_link.ml (ococ 0.1.249).
+// Part p04 of machine_link; split at declaration boundaries.
+use super::*;
+use crate::{rt_stub_condition_wait, rt_stub_filename_open_temp_file, rt_stub_sys_chdir, rt_stub_sys_readdir, rt_stub_unix_chmod, rt_stub_unix_close, rt_stub_unix_connect, rt_stub_unix_environment, rt_stub_unix_error_message, rt_stub_unix_inet_addr_of_string, rt_stub_unix_mkdir, rt_stub_unix_pipe, rt_stub_unix_read, rt_stub_unix_rename, rt_stub_unix_rmdir, rt_stub_unix_set_close_on_exec, rt_stub_unix_shutdown, rt_stub_unix_socket, rt_stub_unix_unlink, rt_stub_unix_waitpid, rt_stub_unix_write};
+pub fn driver_start(driver: Driver, argv: String /* ~argv */, cwd: String /* ~cwd */, env: String /* ?(env = [ ]) */, stdin: bool /* ?(stdin = false) */, output_file: String /* ?(output_file = ) */) {
+    match driver.driver_connection {
+    Some(connection) if connection.alive => { if ((output_file != None) && (!(connection.hello.capabilities.contains(&"output-file".to_string())))) { Err((format!("{}'s worker does not support output-file; update opencode-worker on that machine", driver.driver_machine))) } else { { let id = uuid(());
+    let process = DriverProcess { process_id: id, pid: None, started_error: None, exit: None, delivered: 0, output: String::with_capacity(4096 as usize) };
+    {
+    let _guard = driver.driver_mutex.lock().unwrap();
+    driver.processes.insert(id, process);
+    drop(_guard);
+    let message = crate::json::Json::Object((list_append(vec![("type".to_string(), crate::json::Json::String("start".to_string())), ("id".to_string(), crate::json::Json::String(id)), ("argv".to_string(), crate::json::Json::Array((argv.iter().cloned().map((|arg| { crate::json::Json::String(arg) })).collect::<Vec<_>>()))), ("cwd".to_string(), crate::json::Json::String(cwd)), ("env".to_string(), crate::json::Json::Object((env.iter().cloned().map((|(k, v)| { (k, crate::json::Json::String(v)) })).collect::<Vec<_>>()))), ("stdin".to_string(), crate::json::Json::Bool(stdin))], match output_file {
+    Some(path) => { vec![("outputFile".to_string(), crate::json::Json::String(path))] },
+    None => { Vec::new() }
+    }) /* RT-TODO append helper */));
+    {
+    (match (|| -> Result<_, String> { Ok({ send_message(connection, message) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { let _guard = driver.driver_mutex.lock().unwrap();
+    driver.processes.remove(&id);
+    drop(_guard);
+    panic!("{:?}", Refused) /* RT-TODO raise */ }
+    }
+    });
+    let deadline = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() + 15.0);
+    let wait = |_unit| { {
+    let _guard = driver.driver_mutex.lock().unwrap();
+    let state = (process.pid, process.started_error);
+    {
+    drop(_guard);
+    match state {
+    (Some(pid), _) => { Ok((id, pid)) },
+    (None, Some(message)) => { Err(message) },
+    (None, None) => { if (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() > deadline) { Err((format!("Lost connection to {}. The command may or may not have started.", driver.driver_machine))) } else { { {
+    std::thread::sleep(std::time::Duration::from_secs_f64(0.005));
+    wait(())
+    } } } }
+    }
+    }
+    } }; /* RT-TODO inner recursive fn -> closure */
+    wait(())
+    }
+    } } } },
+    _ => { Err((format!("{} is offline, command not sent", driver.driver_machine))) }
+    }
+}
+
+// Wait for started/failed; connection loss keeps waiting for a
+// reconnect hello to settle it (START_GRACE in driver.ts is
+// bounded by the caller's timeout here).
+// RT-TODO: return type of driver_attach to pin in compile phase.
+
+pub fn driver_attach(driver: Driver, id: String) {
+    match driver.driver_connection {
+    Some(connection) if connection.alive => { let _guard = driver.driver_mutex.lock().unwrap();
+    let from = match driver.processes.get(&id).cloned() {
+    Some(process) => { process.delivered },
+    None => { 0 }
+    };
+    {
+    drop(_guard);
+    (match (|| -> Result<_, String> { Ok({ {
+    send_message(connection, (crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("attach".to_string())), ("id".to_string(), crate::json::Json::String(id)), ("from".to_string(), crate::json::Json::Number((from.to_string())))])));
+    true
+    } }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { false }
+    }
+    })
+    } },
+    _ => { false }
+    }
+}
+
+// RT-TODO: return type of driver_kill to pin in compile phase.
+
+pub fn driver_kill(driver: Driver, id: String, signal: i64) {
+    if (!(vec!["SIGTERM".to_string(), "SIGKILL".to_string(), "SIGINT".to_string()].contains(&signal))) { false } else { match driver.driver_connection {
+    Some(connection) if connection.alive => { (match (|| -> Result<_, String> { Ok({ {
+    send_message(connection, (crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("kill".to_string())), ("id".to_string(), crate::json::Json::String(id)), ("signal".to_string(), crate::json::Json::String(signal))])));
+    true
+    } }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { false }
+    }
+    }) },
+    _ => { false }
+    } }
+}
+
+// RT-TODO: return type of driver_release to pin in compile phase.
+
+pub fn driver_release(driver: Driver, id: String) {
+    {
+    let _guard = driver.driver_mutex.lock().unwrap();
+    driver.processes.remove(&id);
+    drop(_guard);
+    match driver.driver_connection {
+    Some(connection) if connection.alive => { (match (|| -> Result<_, String> { Ok({ send_message(connection, (crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("release".to_string())), ("id".to_string(), crate::json::Json::String(id))]))) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }) },
+    _ => { () }
+    }
+    }
+}
+
+// RT-TODO: return type of driver_stdin to pin in compile phase.
+
+pub fn driver_stdin(driver: Driver, id: String, data: String) {
+    match driver.driver_connection {
+    Some(connection) if connection.alive => { (match rpc(connection, (|req| { crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("stdin".to_string())), ("id".to_string(), crate::json::Json::String(id)), ("req".to_string(), crate::json::Json::Number((req.to_string()))), ("data".to_string(), match data {
+    Some(bytes) => { crate::json::Json::String((base64_encode(bytes))) },
+    None => { crate::json::Json::Null }
+    })]) })) {
+    Some(reply) => { (match crate::json::find("ok".to_string(), reply) {
+    Some(crate::json::Json::Bool(true)) => { Ok(()) },
+    _ => { Err(((string_field(reply, "message".to_string())).clone().unwrap_or_else(|| "stdin failed".to_string()))) }
+    }) },
+    None => { Err((format!("Lost connection to {}. The stdin operation's outcome is unknown.", driver.driver_machine))) }
+    }) },
+    _ => { Err((format!("{} is offline, command not sent", driver.driver_machine))) }
+    }
+}
+
+// RT-TODO: return type of driver_wait_exit to pin in compile phase.
+
+pub fn driver_wait_exit(driver: Driver, id: String) {
+    let wait = |_unit| { {
+    let _guard = driver.driver_mutex.lock().unwrap();
+    let process = driver.processes.get(&id).cloned();
+    {
+    drop(_guard);
+    match process {
+    None => { None },
+    Some(process) => { (match process.exit {
+    Some(exit) => { Some(exit) },
+    None => { std::thread::sleep(std::time::Duration::from_secs_f64(0.005));
+    wait(()) }
+    }) }
+    }
+    }
+    } }; /* RT-TODO inner recursive fn -> closure */
+    wait(())
+}
+
+// RT-TODO: return type of driver_output to pin in compile phase.
+
+pub fn driver_output(driver: Driver, id: String) {
+    {
+    let _guard = driver.driver_mutex.lock().unwrap();
+    let output = match driver.processes.get(&id).cloned() {
+    Some(process) => { process.output.clone() },
+    None => { "".to_string() }
+    };
+    {
+    drop(_guard);
+    output
+    }
+    }
+}
+
+// Full home-side serve: handshake + hello within the deadline, then
+// register the connection and start its reader. Protocol-mismatch
+// hellos get the hello-refused hint before refusal (link.ts).
+// --- hibernation persist/resume (link.ts Resumable + resume,
+// workerd-machine-link.ts attachment) ---
+//
+// What [resume] needs to carry on a link [serve] was serving, with no
+// handshake and no hello: the machine the handshake proved, the hello
+// the driver is given, and both ciphers as they stand. Its JSON form
+// fits a Durable Object WebSocket attachment (2,048-byte limit). The
+// transport inside is a live key and nonce: whoever holds it must
+// keep a single copy in use. Cipher keys are base64url and nonces
+// decimal strings, so a nonce past 2^53 keeps every digit.
+#[derive(Clone)]
+
+pub struct Resumable {
+    pub res_machine: String,
+    pub res_hello: Hello,
+    pub res_key: Option<String>,
+    pub res_transport: noise::Snapshot,
+    pub mux_state: Option<mux::ResumableState>,
+}
+
+// The worker key the handshake proved, base64url. Absent in a state
+// saved before it was carried.
+// Present on protocol 4 (mux-v1) links so a hibernating socket
+// restores channel 1 credits and IDs.
+
+pub fn cipher_state_json(key: String, nonce: String) -> crate::json::Json {
+    crate::json::Json::Object(vec![("key".to_string(), crate::json::Json::String((base64url_encode(key)))), ("nonce".to_string(), crate::json::Json::String((nonce.to_string())))])
+}
+
+pub fn resumable_json(state: State) -> crate::json::Json {
+    crate::json::Json::Object((list_append(vec![("machine".to_string(), crate::json::Json::String(state.res_machine)), ("hello".to_string(), state.res_hello.raw)], list_append((match state.res_key {
+    Some(key) => { vec![("key".to_string(), crate::json::Json::String(key))] },
+    None => { Vec::new() }
+    }), list_append(vec![("transport".to_string(), crate::json::Json::Object(vec![("send".to_string(), cipher_state_json(state.res_transport.Noise.send_key, state.res_transport.Noise.send_nonce)), ("receive".to_string(), cipher_state_json(state.res_transport.Noise.receive_key, state.res_transport.Noise.receive_nonce))]))], match state.mux_state {
+    None => { Vec::new() },
+    Some(mux) => { vec![("mux".to_string(), crate::json::Json::Object(vec![("cs".to_string(), crate::json::Json::Number((mux.Mux.cs.to_string()))), ("cr".to_string(), crate::json::Json::Number((mux.Mux.cr.to_string()))), ("cc".to_string(), crate::json::Json::Number((mux.Mux.cc.to_string()))), ("cw".to_string(), crate::json::Json::Number((mux.Mux.cw.to_string()))), ("nc".to_string(), crate::json::Json::Number((mux.Mux.nc.to_string()))), ("lr".to_string(), crate::json::Json::Number((mux.Mux.lr.to_string()))), ("mb".to_string(), crate::json::Json::Number((mux.Mux.mb.to_string()))), ("ps".to_string(), crate::json::Json::Bool(mux.Mux.ps))]))] }
+    }) /* RT-TODO append helper */) /* RT-TODO append helper */) /* RT-TODO append helper */))
+}
+
+// RT-TODO: return type of int_in_range to pin in compile phase.
+
+pub fn int_in_range(json: crate::json::Json, name: String, low: String, high: String) {
+    match crate::json::find(name, json) {
+    Some(value) => { (match crate::json::as_int(value) {
+    Some(n) if ((n >= low) && (n <= high)) => { Some(n) },
+    _ => { None }
+    }) },
+    None => { None }
+    }
+}
+
+// RT-TODO: return type of parse_cipher_state to pin in compile phase.
+
+pub fn parse_cipher_state(json: crate::json::Json) {
+    match (string_field(json, "key".to_string()), string_field(json, "nonce".to_string())) {
+    (Some(key), Some(nonce)) => { (match (base64url_decode(key), nonce.parse::<i64>().ok()) {
+    (Some(key), Some(nonce)) if (((key.len() as i64) == 32) && (nonce >= 0i64)) => { Some((key, nonce)) },
+    _ => { None }
+    }) },
+    _ => { None }
+    }
+}
+
+// RT-TODO: return type of parse_resumable to pin in compile phase.
+
+pub fn parse_resumable(json: crate::json::Json) {
+    match (string_field(json, "machine".to_string()), crate::json::find("hello".to_string(), json), crate::json::find("transport".to_string(), json)) {
+    (Some(machine), Some(hello_json), Some(transport)) => { (match parse_hello((crate::json::to_string(hello_json))) {
+    Err(_) => { None },
+    Ok(hello) => { (match (crate::json::find("send".to_string(), transport), crate::json::find("receive".to_string(), transport)) {
+    (Some(send), Some(receive)) => { (match (parse_cipher_state(send), parse_cipher_state(receive)) {
+    (Some((send_key, send_nonce)), Some((receive_key, receive_nonce))) => { let mux = match crate::json::find("mux".to_string(), json) {
+    None => { Some(None) },
+    Some(mux_json) => { (match (int_in_range(mux_json, "cs".to_string(), 0, mux::max_window), int_in_range(mux_json, "cr".to_string(), 0, mux::max_window), int_in_range(mux_json, "cc".to_string(), 0, mux::max_window), int_in_range(mux_json, "cw".to_string(), mux::initial_control_credit, mux::max_window), int_in_range(mux_json, "nc".to_string(), 2, mux::max_window), int_in_range(mux_json, "lr".to_string(), 0, mux::max_window), int_in_range(mux_json, "mb".to_string(), 1024, mux::max_payload), crate::json::find("ps".to_string(), mux_json)) {
+    (Some(cs), Some(cr), Some(cc), Some(cw), Some(nc), Some(lr), Some(mb), Some(crate::json::Json::Bool(ps))) => { Some((Some(ResumableState { cs: cs.clone(), cr: cr.clone(), cc: cc.clone(), cw: cw.clone(), nc: nc.clone(), lr: lr.clone(), mb: mb.clone(), ps: ps.clone() }))) },
+    _ => { None }
+    }) }
+    };
+    mux.clone().map((|mux_state| { Resumable { res_machine: machine, res_hello: hello, res_key: string_field(json, "key".to_string()), res_transport: Snapshot { send_key: send_key.clone(), send_nonce: send_nonce.clone(), receive_key: receive_key.clone(), receive_nonce: receive_nonce.clone() }, mux_state: mux_state.clone() } })) },
+    _ => { None }
+    }) },
+    _ => { None }
+    }) }
+    }) },
+    _ => { None }
+    }
+}
+
+// A link's state in a socket's attachment, with its version, so an
+// attachment from another version is not resumed.
+
+pub fn attachment_json(state: State) -> crate::json::Json {
+    match resumable_json(state) {
+    crate::json::Json::Object(fields) => { crate::json::Json::Object((cons(("v".to_string(), crate::json::Json::Number("1".to_string())), fields) /* RT-TODO cons helper */)) },
+    json => { json }
+    }
+}
+
+// RT-TODO: return type of parse_attachment to pin in compile phase.
+
+pub fn parse_attachment(json: crate::json::Json) {
+    match crate::json::find("v".to_string(), json) {
+    Some(value) if (crate::json::as_int(value) == Some(1)) => { parse_resumable(json) },
+    _ => { None }
+    }
+}
+
+// The sockets some live holder claims, so a second holder over the
+// same state leaves them alone: two copies of one link's ciphers
+// would encrypt under the same key and nonce. Keyed by the state id
+// the caller supplies (a Durable Object's ctx on workerd).
+// RT-TODO: module-level value claimed_sockets needs lazy static in compile phase.
+
+pub static claimed_sockets: std::collections::HashMap<String, std::collections::HashMap<String, ()>> = std::collections::HashMap::new();
+
+// RT-TODO: return type of claim_socket to pin in compile phase.
+
+pub fn claim_socket(state_id: String /* ~state_id */, socket_id: String /* ~socket_id */) {
+    let mut sockets = match claimed_sockets.get(&state_id).cloned() {
+    Some(sockets) => { sockets },
+    None => { let sockets = std::collections::HashMap::new();
+    {
+    claimed_sockets.insert(state_id, sockets);
+    sockets
+    } }
+    };
+    if sockets.contains_key(&socket_id) { false } else { { {
+    sockets.insert(socket_id, ());
+    true
+    } } }
+}
+
+// RT-TODO: return type of release_socket to pin in compile phase.
+
+pub fn release_socket(state_id: String /* ~state_id */, socket_id: String /* ~socket_id */) {
+    match claimed_sockets.get(&state_id).cloned() {
+    Some(sockets) => { sockets.remove(&socket_id) },
+    None => { () }
+    }
+}
+
+// A link past its hello: its frames or mux session, and [persist]
+// told of every cipher change from now on. [persist] is called with
+// the state once its hello is read, then after every transport
+// message it encrypts or decrypts; [None] while a message is half
+// across in either direction.
+// RT-TODO: return type of open_connection to pin in compile phase.
+
+pub fn open_connection(registry: Registry, carrier: Carrier, machine: Machine /* ~machine */, key: String /* ~key */, hello: String /* ~hello */, mut ciphers: Ciphers /* ~ciphers */, mux_state: Option<String> /* ?mux_state */, send_settings: String /* ?(send_settings = true) */, persist: Option<String> /* ?persist */, budgets: String /* ?(budgets = ) */) {
+    let is_mux = (hello.protocol == 4);
+    let mut sending = Box::new(false);
+    let mut receiving = Box::new(false);
+    let mut cleared = Box::new(false);
+    let mut connection = Connection { machine: machine.clone(), key: key.clone().unwrap_or_else(|| "".to_string()), hello: hello.clone(), carrier: carrier.clone(), ciphers: ciphers.clone(), alive: true, pending: std::collections::HashMap::new(), pending_mutex: std::sync::Arc::new(std::sync::Mutex::new(())), next_req: 0, inbox: std::collections::VecDeque::new(), mux: None, handler: None, links: (let mut links = std::collections::HashMap::new();
+    {
+    (match crate::json::find("links".to_string(), hello.raw) {
+    Some(crate::json::Json::Array(items)) => { for _x in items.iter().cloned() { (|_arg| match _arg {
+    crate::json::Json::String(link) => { links.insert(link, ()) },
+    _ => { () }
+    })(_x); } },
+    _ => { () }
+    });
+    links
+    }) };
+    let clear = |_unit| { match persist {
+    None => { () },
+    Some(persist) => { if (!(*cleared)) { { {
+    *cleared = true;
+    persist(None)
+    } } } }
+    } }; /* RT-TODO inner recursive fn -> closure */
+    let save = |_unit| { match persist {
+    None => { () },
+    Some(persist) => { if ((*sending) || (*receiving)) { clear(()) } else { let mux_snapshot = if is_mux { match connection.mux {
+    Some(mux) => { mux::snapshot(mux) },
+    None => { None }
+    } } else { None };
+    if (is_mux && (mux_snapshot == None)) { clear(()) } else { match noise::transport_snapshot(ciphers.transport) {
+    Err(_) => { clear(()) },
+    Ok(transport) => { *cleared = false;
+    persist((Some(Resumable { res_machine: machine, res_hello: hello, res_key: key, res_transport: transport, mux_state: mux_snapshot }))) }
+    } } } }
+    } }; /* RT-TODO inner recursive fn -> closure */
+    {
+    (match persist {
+    None => { () },
+    Some(_) => { ciphers.on_encrypt = Some((|plaintext| { {
+    *sending = (if is_mux { mux::continues(plaintext) } else { frame_continues(plaintext) });
+    if is_mux { clear(()) } else { save(()) }
+    } }));
+    ciphers.on_decrypt = Some((|plaintext| { {
+    *receiving = (if is_mux { mux::continues(plaintext) } else { frame_continues(plaintext) });
+    if is_mux { clear(()) } else { save(()) }
+    } })) }
+    });
+    if is_mux { { let relayed = connection_relayed(connection);
+    connection.mux = Some((mux::open_session(carrier, ciphers, mux::Home, budgets, relayed, send_settings, mux_state, (|bytes| { match crate::json::parse(bytes) {
+    Ok(json) => { if (string_field(json, "type".to_string()) == Some("hello".to_string())) { panic!("{:?}", Refused) /* RT-TODO raise */ };
+    dispatch_message(connection, json) },
+    Err(_) => { panic!("{:?}", Refused) /* RT-TODO raise */ }
+    } }), (|_unit| { cleanup_connection(registry, connection) }), save, ()))) } };
+    let _guard = registry.mutex.lock().unwrap();
+    (match registry.machines.get(&machine).cloned() {
+    Some(entry) => { (match entry.connection {
+    Some(old) => { old.alive = false },
+    None => { () }
+    });
+    entry.connection = Some(connection);
+    entry.refused = None },
+    None => { drop(_guard);
+    panic!("{:?}", Refused) /* RT-TODO raise */ }
+    });
+    drop(_guard);
+    (match connection.mux {
+    Some(_) => { () },
+    None => { let _ = (std::thread::spawn(move || (reader_loop(registry))(connection))) }
+    });
+    (match registry.drivers.get(&machine).cloned() {
+    Some(driver) => { driver_connect(driver, connection) },
+    None => { () }
+    });
+    save(());
+    connection
+    }
+}
+
+// A failed cipher ends the link: nothing is resumable.
+// On mux links, clear immediately so a mid-turn state
+// never persists an un-applied frame; the mux session
+// calls save again after applying it.
+// The home's side of a connection to a worker. Runs the handshake,
+// then requires the worker's first message to be a valid hello.
+// [hello_refused] is called once a hello-refused hint has been handed
+// to the carrier, so an endpoint that drops refused handshakes at
+// once can close gracefully and let the hint reach the worker.
+// RT-TODO: return type of serve to pin in compile phase.
+
+pub fn serve(persist: Option<String> /* ?persist */, hello_refused: Option<String> /* ?hello_refused */, budgets: Option<String> /* ?budgets */, registry: Registry, carrier: Carrier) {
+    let (machine, key, ciphers) = accept_handshake(carrier, registry.identity, (authenticate(registry)), ());
+    let first = read_frames(carrier, ciphers);
+    match parse_hello(first) {
+    Err(refusal) => { let _guard = registry.mutex.lock().unwrap();
+    (match registry.machines.get(&machine).cloned() {
+    Some(entry) => { entry.refused = Some(refusal) },
+    None => { () }
+    });
+    drop(_guard);
+    (match refusal {
+    Protocol_mismatch(Record /* RT-TODO record pattern type */ { worker, .. }) => { let hint = crate::json::Json::Object((list_append(vec![("type".to_string(), crate::json::Json::String("hello-refused".to_string())), ("reason".to_string(), crate::json::Json::String("protocol-mismatch".to_string())), ("minProtocol".to_string(), crate::json::Json::Number((protocol_min.to_string()))), ("maxProtocol".to_string(), crate::json::Json::Number((protocol_max.to_string())))], if (worker < protocol_min) { vec![("recommendedVersion".to_string(), crate::json::Json::String(worker_version))] } else { Vec::new() }) /* RT-TODO append helper */));
+    {
+    (match (|| -> Result<_, String> { Ok({ write_frames(carrier, ciphers, (crate::json::to_string(hint))) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    });
+    (match hello_refused {
+    Some(hook) => { (match (|| -> Result<_, String> { Ok({ hook(()) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }) },
+    None => { () }
+    })
+    } },
+    Protocol_error => { () }
+    });
+    panic!("{:?}", Refused) /* RT-TODO raise */ },
+    Ok(hello) => { open_connection(registry, carrier, machine, (Some(key)), hello, ciphers, persist, budgets, ()) }
+    }
+}
+
+// Carries on a link [serve] was serving, from the state [persist]
+// last saved, over the same carrier: no handshake and no hello, so
+// the worker sees nothing happen. [Refused] when the state holds no
+// usable cipher, or a protocol 4 hello without mux state. The caller
+// must have stopped the copy it resumes from, and [interval] must be
+// the one the link was served with.
+// RT-TODO: return type of resume to pin in compile phase.
+
+pub fn resume(persist: Option<String> /* ?persist */, budgets: Option<String> /* ?budgets */, interval: i64 /* ?(interval = rekey_interval) */, registry: Registry, carrier: Carrier, state: State) {
+    match noise::restore_transport(state.res_transport) {
+    Err(_) => { panic!("{:?}", Refused) /* RT-TODO raise */ },
+    Ok(transport) => { if ((state.res_hello.protocol == 4) && (state.mux_state == None)) { panic!("{:?}", Refused) /* RT-TODO raise */ };
+    let ciphers = make_ciphers(interval, ((((state.res_transport.Noise.send_nonce % ((interval as i64)))) as i64)), ((((state.res_transport.Noise.receive_nonce % ((interval as i64)))) as i64)), transport);
+    open_connection(registry, carrier, state.res_machine, state.res_key, state.res_hello, ciphers, state.mux_state, false, persist, budgets, ()) }
+    }
+}
+
+// Only the count since the last rekey matters, and it stays
+// exact however large the nonce.
+// RT-TODO: return type of connection_of to pin in compile phase.
+
+pub fn connection_of(registry: Registry, name: String) {
+    match entry_of(registry, name) {
+    Some(MachineEntry { connection: Some(connection), .. }) if connection.alive => { Some(connection) },
+    _ => { None }
+    }
+}
+
+// --- peer links and forwards (machines.ts link/forward/unforward,
+// driver.ts peer, wire.ts PeerCall) ---
+#[derive(Clone)]
+
+pub enum PeerError {
+    Peer_failed(String),
+    Peer_not_sent(String),
+    Peer_unknown(String),
+}
+
+// machine, reason in message
+// RT-TODO: return type of peer_error_message to pin in compile phase.
+
+pub fn peer_error_message(_arg: String) {
+    match _arg {
+    Peer_failed(message) | Peer_not_sent(message) | Peer_unknown(message) => { message }
+    }
+}
+
+// One peer request on the machine's current connection, waiting for
+// its peer reply (driver.ts peer). A lost connection mid-request is
+// Unknown: the worker may still be doing what it was asked.
+// RT-TODO: return type of peer_call to pin in compile phase.
+
+pub fn peer_call(registry: Registry, name: String, fields: crate::json::Json) {
+    match connection_of(registry, name) {
+    None => { Err((Peer_not_sent(((name + " is not connected".to_string()))))) },
+    Some(connection) => { (match rpc(connection, (|req| { crate::json::Json::Object((list_append(fields, vec![("req".to_string(), crate::json::Json::Number((req.to_string())))]) /* RT-TODO append helper */)) })) {
+    None => { Err((Peer_unknown(((name + " connection lost".to_string()))))) },
+    Some(reply) => { (match crate::json::find("ok".to_string(), reply) {
+    Some(crate::json::Json::Bool(true)) => { (match (string_field((crate::json::Json::Object(fields)), "type".to_string()), string_field((crate::json::Json::Object(fields)), "link".to_string())) {
+    (Some("peer-accept" | "peer-connect"), Some(link)) => { connection.links.insert(link, ()) },
+    (Some("peer-close"), Some(link)) => { connection.links.remove(&link) },
+    _ => { () }
+    });
+    Ok(()) },
+    Some(crate::json::Json::Bool(false)) => { Err((Peer_failed(((string_field(reply, "message".to_string())).clone().unwrap_or_else(|| "peer request failed".to_string()))))) },
+    _ => { Err((Peer_unknown(((name + " answered unexpectedly".to_string()))))) }
+    }) }
+    }) }
+    }
+}
+
+// RT-TODO: return type of peer_revoke to pin in compile phase.
+
+pub fn peer_revoke(registry: Registry, name: String, token: String) {
+    let _ = (std::thread::spawn(move || (|_unit| { let _ = (peer_call(registry, name, vec![("type".to_string(), crate::json::Json::String("peer-revoke".to_string())), ("token".to_string(), crate::json::Json::String(token))])) })(())))
+}
+
+// Best effort and bounded (machines.ts revoke): never block the
+// caller on a worker that does not answer.
+// RT-TODO: return type of paired_key to pin in compile phase.
+
+pub fn paired_key(registry: Registry, name: String) {
+    match entry_of(registry, name) {
+    None => { Err((Peer_failed(((("No machine named \"".to_string() + name) + "\".".to_string()))))) },
+    Some(Record /* RT-TODO record pattern type */ { key: None, .. }) => { Err((Peer_failed("not paired".to_string()))) },
+    Some(Record /* RT-TODO record pattern type */ { key: Some(key), .. }) => { Ok(key) }
+    }
+}
+
+// The peer link between two machines, opened when there is none
+// (machines.ts link): the to worker accepts, the from worker dials,
+// both naming the link and the other worker's key.
+// RT-TODO: return type of peer_link to pin in compile phase.
+
+pub fn peer_link(registry: Registry, from_name: String, to_name: String) {
+    if (from_name == to_name) { Err((Peer_failed("both ends are on the same machine".to_string()))) } else { match (paired_key(registry, from_name), paired_key(registry, to_name)) {
+    (Err(error), _) | (_, Err(error)) => { Err(error) },
+    (Ok(from_key), Ok(to_key)) => { let _guard = registry.linking_mutex.lock().unwrap();
+    let pair = ({ let mut _v = vec![from_name, to_name].clone(); _v.sort_by(|_a, _b| (|_a: String, _b: String| _a.cmp(&_b) as i64)(_a.clone(), _b.clone()).cmp(&0)); _v }).join(&" ".to_string());
+    let mut current = {
+    let _guard = registry.peer_mutex.lock().unwrap();
+    let current = registry.peer_links.get(&pair).cloned();
+    {
+    drop(_guard);
+    current
+    }
+    };
+    let up = |name, link| { match connection_of(registry, name) {
+    Some(connection) => { connection.links.contains_key(&link) },
+    None => { false }
+    } }; /* RT-TODO inner recursive fn -> closure */
+    let result = match current {
+    Some(link) if (up(from_name, link) && up(to_name, link)) => { Ok(link) },
+    _ => { (match current {
+    Some(link) => { let _guard = registry.peer_mutex.lock().unwrap();
+    registry.peer_links.remove(&pair);
+    drop(_guard);
+    for _x in vec![from_name, to_name].iter().cloned() { (|name| { let _ = (peer_call(registry, name, vec![("type".to_string(), crate::json::Json::String("peer-close".to_string())), ("link".to_string(), crate::json::Json::String(link))])) })(_x); } },
+    None => { () }
+    });
+    let link = uuid(());
+    let mut accept_result = Box::new((Err((Peer_unknown("pending".to_string())))));
+    let accept_thread = std::thread::spawn(move || (|_unit| { *accept_result = peer_call(registry, to_name, vec![("type".to_string(), crate::json::Json::String("peer-accept".to_string())), ("link".to_string(), crate::json::Json::String(link)), ("key".to_string(), crate::json::Json::String(from_key))]) })(()));
+    let connect_result = peer_call(registry, from_name, vec![("type".to_string(), crate::json::Json::String("peer-connect".to_string())), ("link".to_string(), crate::json::Json::String(link)), ("key".to_string(), crate::json::Json::String(to_key))]);
+    {
+    accept_thread.join().unwrap();
+    (match ((*accept_result), connect_result) {
+    (Ok(()), Ok(())) => { let _guard = registry.peer_mutex.lock().unwrap();
+    registry.peer_links.insert(pair, link);
+    drop(_guard);
+    Ok(link) },
+    (Err(error), _) | (_, Err(error)) => { for _x in vec![from_name, to_name].iter().cloned() { (|name| { let _ = (peer_call(registry, name, vec![("type".to_string(), crate::json::Json::String("peer-close".to_string())), ("link".to_string(), crate::json::Json::String(link))])) })(_x); };
+    Err(error) }
+    })
+    } }
+    };
+    {
+    drop(_guard);
+    result
+    } }
+    } }
+}
+
+// Maps from's loopback port to to's over their peer link, returning
+// the forward's id (machines.ts forward): peer-allow on the far
+// side first, then peer-forward listening on the near side, both
+// presenting the home's grant token.
+// RT-TODO: return type of forward to pin in compile phase.
+
+pub fn forward(registry: Registry, (from_name, from_port): String /* RT-TODO pattern param type */ /* ~from: */, (to_name, to_port): String /* RT-TODO pattern param type */ /* ~to_: */) {
+    match peer_link(registry, from_name, to_name) {
+    Err(error) => { Err(error) },
+    Ok(link) => { let grant = base64url_encode((random_bytes(32)));
+    let allow = peer_call(registry, to_name, vec![("type".to_string(), crate::json::Json::String("peer-allow".to_string())), ("link".to_string(), crate::json::Json::String(link)), ("token".to_string(), crate::json::Json::String(grant)), ("port".to_string(), crate::json::Json::Number((to_port.to_string())))]);
+    (match allow {
+    Err(error) => { peer_revoke(registry, to_name, grant);
+    Err(error) },
+    Ok(()) => { (match peer_call(registry, from_name, vec![("type".to_string(), crate::json::Json::String("peer-forward".to_string())), ("link".to_string(), crate::json::Json::String(link)), ("token".to_string(), crate::json::Json::String(grant)), ("port".to_string(), crate::json::Json::Number((from_port.to_string())))]) {
+    Err(error) => { peer_revoke(registry, to_name, grant);
+    (match error {
+    Peer_unknown(_) => { peer_revoke(registry, from_name, grant) },
+    _ => { () }
+    });
+    Err(error) },
+    Ok(()) => { let id = uuid(());
+    {
+    let _guard = registry.peer_mutex.lock().unwrap();
+    registry.forwards.insert(id, (from_name, to_name, grant));
+    drop(_guard);
+    Ok(id)
+    } }
+    }) }
+    }) }
+    }
+}
+
+// A listener may already be up when the answer was
+// lost, so both ends are revoked then.
+// Ends a forward. False when there was no such forward.
+// RT-TODO: return type of unforward to pin in compile phase.
+
+pub fn unforward(registry: Registry, id: String) {
+    {
+    let _guard = registry.peer_mutex.lock().unwrap();
+    let forward = registry.forwards.get(&id).cloned();
+    {
+    (match forward {
+    Some(_) => { registry.forwards.remove(&id) },
+    None => { () }
+    });
+    drop(_guard);
+    match forward {
+    None => { false },
+    Some((from_name, to_name, grant)) => { peer_revoke(registry, from_name, grant);
+    peer_revoke(registry, to_name, grant);
+    true }
+    }
+    }
+    }
+}
+
+// RT-TODO: return type of active_forwards to pin in compile phase.
+
+pub fn active_forwards(registry: Registry) {
+    {
+    let _guard = registry.peer_mutex.lock().unwrap();
+    let count = (registry.forwards.len() as i64);
+    {
+    drop(_guard);
+    count
+    }
+    }
+}
+
+#[derive(Clone)]
+
+pub struct FsError {
+    pub kind: String,
+    pub message: String,
+    pub actual: Option<String>,
+}
+
+pub type FsResult = Result<crate::json::Json, FsError>;
+
+// RT-TODO: return type of fs_call to pin in compile phase.
+
+pub fn fs_call(connection: Connection, fields: crate::json::Json) {
+    match rpc(connection, (|req| { crate::json::Json::Object((cons(("type".to_string(), crate::json::Json::String("fs".to_string())), cons(("req".to_string(), crate::json::Json::Number((req.to_string()))), fields) /* RT-TODO cons helper */) /* RT-TODO cons helper */)) })) {
+    None => { Err(FsError { kind: "failed".to_string(), message: "machine is offline".to_string(), actual: None }) },
+    Some(reply) => { (match crate::json::find("ok".to_string(), reply) {
+    Some(crate::json::Json::Bool(true)) => { Ok(((crate::json::find("result".to_string(), reply)).clone().unwrap_or_else(|| crate::json::Json::Null))) },
+    _ => { let error = crate::json::find("error".to_string(), reply);
+    Err(FsError { kind: (match error {
+    Some(error) => { (string_field(error, "kind".to_string())).clone().unwrap_or_else(|| "failed".to_string()) },
+    None => { "failed".to_string() }
+    }), message: (match error {
+    Some(error) => { (string_field(error, "message".to_string())).clone().unwrap_or_else(|| "file operation failed".to_string()) },
+    None => { "file operation failed".to_string() }
+    }), actual: (match error {
+    Some(error) => { string_field(error, "actual".to_string()) },
+    None => { None }
+    }) }) }
+    }) }
+    }
+}
+
+// RT-TODO: return type of fs_stat to pin in compile phase.
+
+pub fn fs_stat(connection: Connection, path: String) {
+    fs_call(connection, vec![("call".to_string(), crate::json::Json::String("stat".to_string())), ("path".to_string(), crate::json::Json::String(path))])
+}
+
+// RT-TODO: return type of fs_list to pin in compile phase.
+
+pub fn fs_list(connection: Connection, path: String) {
+    fs_call(connection, vec![("call".to_string(), crate::json::Json::String("list".to_string())), ("path".to_string(), crate::json::Json::String(path))])
+}
+
+// RT-TODO: return type of fs_read to pin in compile phase.
+
+pub fn fs_read(connection: Connection, path: String, range: String /* ?(range = ) */) {
+    let fields = list_append(vec![("call".to_string(), crate::json::Json::String("read".to_string())), ("path".to_string(), crate::json::Json::String(path))], match range {
+    Some((offset, length)) => { vec![("range".to_string(), crate::json::Json::Object(vec![("offset".to_string(), crate::json::Json::Number((offset.to_string()))), ("length".to_string(), crate::json::Json::Number((length.to_string())))]))] },
+    None => { Vec::new() }
+    }) /* RT-TODO append helper */;
+    match fs_call(connection, fields) {
+    error @ Err(_) => { error },
+    Ok(result) => { (match (crate::json::find("info".to_string(), result), crate::json::find("bytes".to_string(), result)) {
+    (Some(info), Some(crate::json::Json::String(encoded))) => { (match base64_decode(encoded) {
+    Some(bytes) => { Ok((info, bytes)) },
+    None => { Err(FsError { kind: "failed".to_string(), message: "invalid base64 in read result".to_string(), actual: None }) }
+    }) },
+    _ => { Err(FsError { kind: "failed".to_string(), message: "invalid read result".to_string(), actual: None }) }
+    }) }
+    }
+}
+
+// --- bulk over mux (driver.ts openBulkRead/bulkWriteStream) ---
+
+pub const bulk_threshold: i64 = (64 * 1024);
+
+pub const max_buffered_bulk_read: i64 = ((64 * 1024) * 1024);
+
+// RT-TODO: return type of mux_fs_error to pin in compile phase.
+
+pub fn mux_fs_error(error: String) {
+    match error {
+    mux::Channel_error(Record /* RT-TODO record pattern type */ { fs_error: Some(fs), .. }) => { FsError { kind: (string_field(fs, "kind".to_string())).clone().unwrap_or_else(|| "failed".to_string()), message: (string_field(fs, "message".to_string())).clone().unwrap_or_else(|| "failed".to_string()), actual: string_field(fs, "actual".to_string()) } },
+    mux::Channel_error(FsError { message, .. }) => { FsError { kind: "failed".to_string(), message: message.clone(), actual: None } },
+    _ => { FsError { kind: "failed".to_string(), message: "channel error".to_string(), actual: None } }
+    }
+}
+
+// RT-TODO: return type of bulk_read to pin in compile phase.
+
+pub fn bulk_read(connection: Connection, path: String, range: String /* ?(range = ) */) {
+    match connection.mux {
+    None => { Err(FsError { kind: "failed".to_string(), message: "Link does not support mux bulk".to_string(), actual: None }) },
+    Some(mux) => { (match (|| -> Result<_, String> { Ok({ let channel = mux::open_channel(mux, (mux::Bulk_read(Record /* RT-TODO record type */ { path: path.clone(), range: range.clone(), initial_credit: mux::per_channel_bulk_credit })));
+    let info = match channel.Mux.ack {
+    mux::Ack_ok(Record /* RT-TODO record pattern type */ { info: Some(info), .. }) => { info },
+    _ => { mux::channel_reset(channel, mux::reset_code::protocol_error, (Some("missing FileInfo on bulk-read ack".to_string())));
+    panic!("{:?}", (mux::channel_error(mux::reset_code::protocol_error, "Worker omitted FileInfo on bulk-read".to_string()))) /* RT-TODO raise */ }
+    };
+    let size = match crate::json::find("size".to_string(), info) {
+    Some(value) => { (crate::json::as_int(value)).clone().unwrap_or_else(|| 0) },
+    None => { 0 }
+    };
+    let expected = match range {
+    None => { size },
+    Some((offset, length)) => { std::cmp::min((std::cmp::max(0, ((size - offset)))), length) }
+    };
+    if (expected > max_buffered_bulk_read) { { {
+    mux::channel_reset(channel, mux::reset_code::cancel, (Some("Read finished".to_string())));
+    Err(FsError { kind: "failed".to_string(), message: format!("File read exceeds maximum buffered size ({} bytes); use stream", max_buffered_bulk_read), actual: None })
+    } } } else { { let bytes = match (|| -> Result<_, String> { Ok({ mux::channel_collect(channel) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    exn => { mux::channel_reset(channel, mux::reset_code::cancel, (Some("Read finished".to_string())));
+    panic!("{:?}", exn) /* RT-TODO raise */ }
+    }
+    };
+    {
+    mux::channel_reset(channel, mux::reset_code::cancel, (Some("Read finished".to_string())));
+    Ok((info, bytes))
+    } } } }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    error @ mux::Channel_error(_) => { Err((mux_fs_error(error))) },
+    Refused | Closed => { Err(FsError { kind: "failed".to_string(), message: "machine is offline".to_string(), actual: None }) }
+    }
+    }) }
+    }
+}
+
+// RT-TODO: return type of bulk_write to pin in compile phase.
+
+pub fn bulk_write(connection: Connection, path: String, mode: String /* ~mode */, bytes: String) {
+    match connection.mux {
+    None => { Err(FsError { kind: "failed".to_string(), message: "Link does not support mux bulk".to_string(), actual: None }) },
+    Some(mux) => { (match (|| -> Result<_, String> { Ok({ let channel = mux::open_channel(mux, (mux::Bulk_write(Record /* RT-TODO record type */ { path: path.clone(), mode: mode.clone(), initial_credit: 4096 })));
+    let mut outcome = Box::new(None);
+    let reader = std::thread::spawn(move || (|_unit| { *outcome = Some((match (|| -> Result<_, String> { Ok({ Ok((mux::channel_collect(channel))) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    exn => { Err(exn) }
+    }
+    })) })(()));
+    {
+    (match (|| -> Result<_, String> { Ok({ {
+    mux::channel_send(channel, bytes);
+    mux::channel_finish(channel)
+    } }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    exn => { mux::channel_reset(channel, mux::reset_code::cancel, (Some("Write aborted".to_string())));
+    panic!("{:?}", exn) /* RT-TODO raise */ }
+    }
+    });
+    reader.join().unwrap();
+    match (*outcome) {
+    Some(Ok(reply)) => { (match mux::decode_bulk_write_outcome(reply) {
+    Some(Ok(())) => { Ok(()) },
+    Some(Err(error)) => { Err(FsError { kind: (string_field(error, "kind".to_string())).clone().unwrap_or_else(|| "failed".to_string()), message: (string_field(error, "message".to_string())).clone().unwrap_or_else(|| "bulk write failed".to_string()), actual: string_field(error, "actual".to_string()) }) },
+    None => { Err(FsError { kind: "failed".to_string(), message: "Worker returned unreadable bulk-write outcome".to_string(), actual: None }) }
+    }) },
+    Some(Err(error @ mux::Channel_error(_))) => { Err((mux_fs_error(error))) },
+    _ => { Err(FsError { kind: "failed".to_string(), message: "bulk write failed".to_string(), actual: None }) }
+    }
+    } }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    error @ mux::Channel_error(_) => { Err((mux_fs_error(error))) },
+    Refused | Closed => { Err(FsError { kind: "failed".to_string(), message: "machine is offline".to_string(), actual: None }) }
+    }
+    }) }
+    }
+}
+
+// RT-TODO: return type of remote_write to pin in compile phase.
+
+pub fn remote_write(connection: Connection, path: String, mode: String /* ~mode */, bytes: String) {
+    if ((connection.mux != None) && ((bytes.len() as i64) > bulk_threshold)) { bulk_write(connection, path, mode, bytes) } else { match fs_call(connection, vec![("call".to_string(), crate::json::Json::String(mode)), ("path".to_string(), crate::json::Json::String(path)), ("bytes".to_string(), crate::json::Json::String((base64_encode(bytes))))]) {
+    Ok(_) => { Ok(()) },
+    error @ Err(_) => { error }
+    } }
+}
+
+// Remote file read in chunks (handlers/machine.ts fileRead probe +
+// readAhead): probe one byte, then read the rest.
+// RT-TODO: return type of remote_read to pin in compile phase.
+
+pub fn remote_read(connection: Connection, path: String) {
+    if (connection.mux != None) { bulk_read(connection, path, ()) } else { match fs_read(connection, path, (0, 1), ()) {
+    error @ Err(_) => { error },
+    Ok((info, _probe)) => { let size = match crate::json::find("size".to_string(), info) {
+    Some(value) => { (crate::json::as_int(value)).clone().unwrap_or_else(|| 0) },
+    None => { 0 }
+    };
+    let chunk = ((4 * 1024) * 1024);
+    let mut buf = String::with_capacity((std::cmp::min(size, chunk)) as usize);
+    let go = |offset| { if (offset >= size) { Ok((info, buf.clone())) } else { match fs_read(connection, path, (offset, std::cmp::min(chunk, ((size - offset)))), ()) {
+    error @ Err(_) => { error },
+    Ok((_, bytes)) => { if (bytes == "".to_string()) { Ok((info, buf.clone())) } else { { {
+    buf.push_str(&bytes);
+    go(((offset + (bytes.len() as i64))))
+    } } } }
+    } } }; /* RT-TODO inner recursive fn -> closure */
+    go(0) }
+    } }
+}
+
+// RT-TODO: return type of remote_list to pin in compile phase.

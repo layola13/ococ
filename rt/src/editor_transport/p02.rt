@@ -1,0 +1,385 @@
+// Ported from lib/editor_transport.ml (ococ 0.1.249)
+use crate::json::Json;
+use super::p01::*;
+
+// --- websocket session + poll loop (context/editor.ts connect /
+// scheduleReconnect / scheduleZedPoll / reconnectWithDirectory,
+// on a background thread; the TUI drains events on its tick) ---
+#[derive(Clone, Debug)]
+pub struct Handle {
+    pub mutex: std::sync::Mutex<()>,
+    pub queue: Vec<Event>,
+    pub stopped: bool,
+    pub directory: String,
+    pub preserve_selection: bool,
+    pub immediate_reconnect: bool,
+    pub clear_zed_key: bool,
+    pub socket: Option<i64 /* RT-TODO: Unix.file_descr */>,
+}
+
+pub fn emit(mut handle: Handle, mut event: Event) {
+    mutex_lock(handle.mutex);
+    handle.queue = list_append(handle.queue, vec![event]);
+    mutex_unlock(handle.mutex)
+}
+
+pub fn drain(mut handle: Handle) {
+    mutex_lock(handle.mutex);
+    {
+        let mut events = handle.queue;
+        handle.queue = Vec::new();
+        mutex_unlock(handle.mutex);
+        events
+    }
+}
+
+// RT-TODO: global value as accessor fn (call sites add ())
+pub fn random_state() { random_state_make(vec![(int_of_float(((unix_gettimeofday() * 1000.0))) & 0x3fffffff), unix_getpid()]) }
+
+pub fn random_bytes(mut count: i64) {
+    string_init(count, ((|_: String /* RT-TODO: param type */| { char_chr((random_state_int(random_state, 256))) })))
+}
+
+pub fn handshake_request(mut connection: Connection, mut key: String) {
+    let mut auth = match connection.auth_token {
+        Some(token) => { string_cat("x-claude-code-ide-authorization: ", string_cat(token, "\r\n")) },
+        None => { "" }
+    };
+        format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {}\r\nSec-WebSocket-Version: 13\r\n{}\r\n",
+        connection.port, key, auth)
+}
+
+pub fn send_all(mut fd: String /* RT-TODO: param type */, mut text: String) {
+    let mut bytes = bytes_of_string(text);
+    fn go(mut offset: i64) {
+        if (offset < bytes_length(bytes)) {
+            let mut sent = unix_send(fd, bytes, offset, ((bytes_length(bytes) - offset)), Vec::new());
+            go(((offset + sent)));
+        }
+    }
+    /* RT-TODO: local rec captures */;
+    go(0)
+}
+
+pub fn send_frame(mut fd: String /* RT-TODO: param type */, mut opcode: String /* RT-TODO: param type */, mut payload: String) {
+    send_all(fd, (crate::websocket::encode_client_frame((random_bytes(4)), opcode, payload)))
+}
+
+// Read the upgrade response; returns leftover bytes after the
+// header terminator. Only a 101 with the matching accept key
+// (when present) opens the session.
+pub fn read_handshake(mut fd: String /* RT-TODO: param type */, mut key: String) {
+    let mut buffer = buffer_create(1024);
+    let mut chunk = bytes_create(4096);
+    fn go() {
+        let mut text = buffer_contents(buffer);
+        match {
+            fn find(mut index: i64) {
+                if ((index + 4) > string_length(text)) { None }
+                else { if (string_sub(text, index, 4) == "\r\n\r\n") { Some(index) } else { find(((index + 1))) } }
+            }
+            /* RT-TODO: local rec captures */;
+            find(0)
+        }
+        {
+            Some(index) => {
+                let mut head = string_sub(text, 0, index);
+                let mut leftover = string_sub(text, ((index + 4)), (((string_length(text) - index) - 4)));
+                let mut status_ok = ((string_length(head) >= 12) && (string_sub(head, 9, 3) == "101"));
+                let mut accept_ok = {
+                    let mut expected = crate::websocket::accept_key(key);
+                    let mut lower = string_lowercase_ascii(head);
+                    match {
+                        let mut needle = "sec-websocket-accept:";
+                        fn find(mut index: i64) {
+                            if ((index + string_length(needle)) > string_length(lower)) { None }
+                            else {
+                                if (string_sub(lower, index, (string_length(needle))) == needle) {
+                                    Some(((index + string_length(needle))))
+                                }
+                                else { find(((index + 1))) }
+                            }
+                        }
+                        /* RT-TODO: local rec captures */;
+                        find(0)
+                    }
+                    {
+                        None => { true },
+                        Some(start) => {
+                            let mut rest = string_trim((string_sub(head, start, ((string_length(head) - start)))));
+                            let mut value = match string_index_opt(rest, '\r') {
+                                Some(stop) => { string_sub(rest, 0, stop) },
+                                None => { rest }
+                            };
+                            (string_trim(value) == expected)
+                        }
+                    }
+                };
+                if (status_ok && accept_ok) { Some(leftover) }
+                else { None }
+            },
+            None => {
+                if (buffer_length(buffer) > 65536) { None }
+                else {
+                    match crate::platform::process::select(vec![fd], Vec::new(), Vec::new(), 5.0) {
+                        ([], _, _) => { None },
+                        _ => {
+                            let mut received = unix_recv(fd, chunk, 0, (bytes_length(chunk)), Vec::new());
+                            if (received == 0) { None }
+                            else { buffer_add_subbytes(buffer, chunk, 0, received); go() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    /* RT-TODO: local rec captures */;
+    go()
+}
+
+pub fn run_session(mut handle: Handle, mut connection: Connection) {
+    let mut fd = unix_socket("PF_INET".to_string() /* Unix.PF_INET */, "SOCK_STREAM".to_string() /* Unix.SOCK_STREAM */, 0);
+    mutex_lock(handle.mutex);
+    handle.socket = Some(fd);
+    mutex_unlock(handle.mutex);
+    fun_protect(((|| {
+        mutex_lock(handle.mutex);
+        if (handle.socket == Some(fd)) { handle.socket = None; };
+        mutex_unlock(handle.mutex);
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { unix_close(fd) })) { Ok(__v) => __v, Err(_) => { () } }
+        /* RT-TODO: try/with arms: _ -> () */
+    })), ((|| {
+        unix_connect(fd, ("ADDR_INET".to_string() /* Unix.ADDR_INET */((unix_inet_addr_of_string("127.0.0.1"), connection.port))));
+        {
+            let mut key = crate::websocket::base64_encode((random_bytes(16)));
+            send_all(fd, (handshake_request(connection, key)));
+            match read_handshake(fd, key) {
+                None => { Failed },
+                Some(leftover) => {
+                    emit(handle, (Status(Connected)));
+                    {
+                        let mut client = make_client();
+                        send_frame(fd, crate::websocket::Websocket::Text, (initialize_payload(client)));
+                        {
+                            let mut parser = crate::websocket::make_parser();
+                            let mut fragment = buffer_create(1024);
+                            let mut chunk = bytes_create(16384);
+                            let mut handle_frames = (|__arg: String /* RT-TODO: param type */| match __arg {
+                                [] => { Open },
+                                /* RT-TODO: cons pattern */ [frame, rest @ ..] => {
+                                    (match frame.opcode {
+                                        crate::websocket::Websocket::Ping => {
+                                            send_frame(fd, crate::websocket::Websocket::Pong, frame.payload);
+                                            handle_frames(rest)
+                                        },
+                                        crate::websocket::Websocket::Close => { Closed },
+                                        crate::websocket::Websocket::Text | crate::websocket::Websocket::Continuation => {
+                                            buffer_add_string(fragment, frame.payload);
+                                            if frame.fin {
+                                                let mut text = buffer_contents(fragment);
+                                                buffer_clear(fragment);
+                                                {
+                                                    let mut (events, reply) = handle_message(client, text);
+                                                    list_iter((emit(handle)), events);
+                                                    (match reply {
+                                                        Some(payload) => {
+                                                            send_frame(fd, crate::websocket::Websocket::Text, payload)
+                                                        },
+                                                        None => { () }
+                                                    })
+                                                };
+                                            };
+                                            handle_frames(rest)
+                                        },
+                                        _ => { handle_frames(rest) }
+                                    })
+                                }
+                            });
+                            fn loop_(mut pending: String /* RT-TODO: param type */) {
+                                if handle.stopped { Closed }
+                                else {
+                                    match if (pending == "") {
+                                        match crate::platform::process::select(vec![fd], Vec::new(), Vec::new(), 0.5) {
+                                            ([], _, _) => { Timeout },
+                                            _ => {
+                                                let mut received = unix_recv(fd, chunk, 0, (bytes_length(chunk)), Vec::new());
+                                                if (received == 0) { Closed }
+                                                else { Data((bytes_sub_string(chunk, 0, received))) }
+                                            }
+                                        }
+                                    }
+                                    else { Data(pending) }
+                                    {
+                                        Timeout => { loop_("") },
+                                        Closed => { Closed },
+                                        Data(data) => {
+                                            (match crate::websocket::feed_client(parser, data) {
+                                                crate::websocket::Websocket::Protocol_error(_) => { Closed },
+                                                crate::websocket::Websocket::Frames(frames) => {
+                                                    (match handle_frames(frames) { Open => { loop_("") }, Closed => { Closed } })
+                                                }
+                                            })
+                                        }
+                                    }
+                                }
+                            }
+                            /* RT-TODO: local rec captures */;
+                            (match loop_(leftover) { Closed => { Opened }, Open => { Opened } })
+                        }
+                    }
+                }
+            }
+        }
+    })))
+}
+
+pub fn sleep_interruptible(mut handle: Handle, mut seconds: i64) {
+    let mut deadline = (unix_gettimeofday() + seconds);
+    fn go() {
+        if (handle.stopped || handle.immediate_reconnect) { () }
+        else {
+            let mut remaining = (deadline - unix_gettimeofday());
+            if (remaining > 0.0) { thread_delay((min_generic(remaining, 0.05))); go(); }
+        }
+    }
+    /* RT-TODO: local rec captures */;
+    go()
+}
+
+pub fn poll_loop(mut handle: Handle, mut getenv: String /* RT-TODO: param type */, mut home: String) {
+    let mut attempt = 0;
+    let mut last_zed_key = None;
+    let mut schedule_reconnect = || {
+        incr_ref(attempt);
+        sleep_interruptible(handle, ((float_of_int((reconnect_delay_ms((attempt).clone() /* deref */))) / 1000.0)))
+    };
+    while (!handle.stopped) {
+        if handle.clear_zed_key { handle.clear_zed_key = false; last_zed_key = None; };
+        if handle.immediate_reconnect { handle.immediate_reconnect = false; attempt = 0; };
+        {
+            let mut directory = handle.directory;
+            let mut port = crate::editor_context::env_port(getenv);
+            match resolve_connection(home, directory, port) {
+                None => {
+                    if zed_terminal(getenv) {
+                        let mut db_path = resolve_zed_db_path(getenv, home, is_regular_file);
+                        (match db_path {
+                            None => { () },
+                            Some(db_path) => {
+                                (match resolve_zed_selection(db_path, directory) {
+                                    Zed_unavailable => { () },
+                                    Zed_empty | result @ Zed_selection(_) => {
+                                        let mut selection = match result {
+                                            Zed_selection(selection) => { Some(selection) },
+                                            _ => { None }
+                                        };
+                                        let mut key = crate::editor_context::selection_key(selection);
+                                        if ((last_zed_key).clone() /* deref */ != Some(key)) {
+                                            last_zed_key = Some(key);
+                                            emit(handle, (Selection_changed(selection)));
+                                            emit(handle, (Status((if (selection == None) { Disabled }
+                                            else { Connected }))));
+                                        }
+                                    }
+                                })
+                            }
+                        });
+                        sleep_interruptible(handle, 1.0)
+                    }
+                    else { emit(handle, (Status(Disabled))); schedule_reconnect() }
+                },
+                Some(connection) => {
+                    ( {
+                        emit(handle, (Status(Connecting)));
+                        match match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            run_session(handle, connection)
+                        })) { Ok(__v) => __v, Err(_) => { Failed }
+                        }
+                        /* RT-TODO: try/with arms: _ -> Failed */ {
+                            Opened | outcome @ Failed => {
+                                if (outcome == Opened) { attempt = 0; };
+                                if (!handle.stopped) {
+                                    emit(handle, (Status(Connecting)));
+                                    if handle.immediate_reconnect { sleep_interruptible(handle, 0.0) }
+                                    else { schedule_reconnect() };
+                                }
+                            }
+                        }
+                    })
+                }
+            }
+        };
+    }
+}
+
+// attempt resets when the socket opens
+pub fn start(mut directory: String, mut getenv: String /* RT-TODO: param type */, mut home: String) {
+    let mut handle = Handle {
+                mutex: mutex_create(), queue: Vec::new(), stopped: false, directory: directory, preserve_selection: false,
+            immediate_reconnect: false, clear_zed_key: false, socket: None
+    };
+    let mut _thread = thread_create(((|| {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            poll_loop(handle, getenv, home)
+        })) { Ok(__v) => __v, Err(_) => { () }
+        }
+        /* RT-TODO: try/with arms: _ -> () */
+    })), ());
+    handle
+}
+
+pub fn stop(mut handle: Handle) {
+    handle.stopped = true;
+    mutex_lock(handle.mutex);
+    {
+        let mut socket = handle.socket;
+        mutex_unlock(handle.mutex);
+        match socket {
+            Some(fd) => {
+                (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    unix_shutdown(fd, "SHUTDOWN_ALL".to_string() /* Unix.SHUTDOWN_ALL */)
+                })) { Ok(__v) => __v, Err(_) => { () }
+                }
+                /* RT-TODO: try/with arms: _ -> () */)
+            },
+            None => { () }
+        }
+    }
+}
+
+// context/editor.ts clearSelection also resets the Zed poll key
+pub fn clear_selection(mut handle: Handle) { handle.clear_zed_key = true }
+
+// preserveSelectionFromNewSession: the next reconnect keeps the
+// current selection instead of clearing it
+pub fn preserve_selection_from_new_session(mut handle: Handle) { handle.preserve_selection = true }
+
+// reconnectWithDirectory: clear the selection (unless preserved),
+// same directory stops there; a new directory drops the socket,
+// resets backoff and reconnects at once
+pub fn reconnect(mut handle: Handle, mut directory: String) {
+    let mut same = (handle.directory == directory);
+    if handle.preserve_selection { handle.preserve_selection = false }
+    else { emit(handle, (Selection_changed(None))) };
+    if (!same) {
+        handle.directory = directory;
+        handle.clear_zed_key = true;
+        handle.immediate_reconnect = true;
+        emit(handle, (Status(Disabled)));
+        mutex_lock(handle.mutex);
+        {
+            let mut socket = handle.socket;
+            mutex_unlock(handle.mutex);
+            match socket {
+                Some(fd) => {
+                    (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        unix_shutdown(fd, "SHUTDOWN_ALL".to_string() /* Unix.SHUTDOWN_ALL */)
+                    })) { Ok(__v) => __v, Err(_) => { () }
+                    }
+                    /* RT-TODO: try/with arms: _ -> () */)
+                },
+                None => { () }
+            }
+        };
+    }
+}

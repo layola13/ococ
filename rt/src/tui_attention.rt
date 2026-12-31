@@ -1,0 +1,725 @@
+// Ported from lib/tui_attention.ml (ococ 0.1.249)
+/* attention.ts + audio.ts + context/attention.tsx +
+   feature-plugins/system/notifications.ts (upstream v2.6.6):
+   desktop notification + attention sound decisions, and the
+   built-in notifications feature plugin's event state machine.
+   The renderer/audio executors are injectable exactly like the
+   original's AttentionRenderer/audio parameters; the defaults
+   emit the terminal notification sequence and play the sound
+   file (configured override first, then the bundled mp3)
+   through the platform player. */
+
+pub type Focus = Unknown | Focused | Blurred;
+pub type When = Always | When_focused | When_blurred;
+
+pub enum SoundName {
+    Default,
+    Question,
+    Permission,
+    Error,
+    Done,
+    Subagent_done,
+    
+}
+pub fn sound_name_to_string() {
+    function
+  Default => "default"
+  Question => "question"
+  Permission => "permission"
+  Error => "error"
+  Done => "done"
+  Subagent_done => "subagent_done"
+
+/* Config.AttentionSoundName literal check (attention.ts
+   Schema.is): an unknown plugin-supplied name plays "default". */
+}
+pub fn sound_name_of_string() {
+    function
+  "default" => Some Default
+  "question" => Some Question
+  "permission" => Some Permission
+  "error" => Some Error
+  "done" => Some Done
+  "subagent_done" => Some Subagent_done
+  _ => None
+
+/* BUILTIN_SOUNDS (attention-sounds.bun.ts file imports) */
+}
+pub fn builtin_sound_file() {
+    function
+  Default | Done => "bip-bop-01.mp3"
+  Question => "bip-bop-03.mp3"
+  Permission => "staplebops-06.mp3"
+  Error => "nope-03.mp3"
+  Subagent_done => "yup-01.mp3"
+
+/* config/index.tsx resolve(): attention defaults */
+}
+pub struct Config {
+    pub notifications: bool,
+    pub sound: bool,
+    pub volume: f64,
+    pub sound_pack: String,
+    pub sounds: (String * String) list; /* name -> override path */,
+}
+
+pub fn default_config() {
+  {
+    notifications = false;
+    sound = false;
+    volume = 0.4;
+    sound_pack = "opencode.default";
+    sounds = [];
+  }
+
+}
+pub fn config_of_json(json: _) {
+  let mut attention = 
+    match crate::json::find "attention" json {
+    Some (crate::json::Object _ as value) => value
+    _ => crate::json::Object []
+  let bool_field = |name, default| {  };
+    match crate::json::find name attention {
+    Some (crate::json::Bool value) => value
+    _ => default
+  {
+    notifications = bool_field "notifications" false;
+    sound = bool_field "sound" false;
+    volume =
+      (match crate::json::find "volume" attention {
+       Some (crate::json::Number raw) => 
+           option::value (float_of_string_opt raw) /*~*/default: 0.4
+       _ => 0.4);
+    sound_pack =
+      (match crate::json::find "sound_pack" attention {
+       Some (crate::json::String value) => value
+       _ => "opencode.default");
+    sounds =
+      (match crate::json::find "sounds" attention {
+       Some (crate::json::Object entries) => 
+           list::filter_map
+             (fun (name, value) ->
+               match value {
+               crate::json::String path => Some (name, path)
+               _ => None)
+             entries
+       _ => []);
+  }
+
+/* --- normalizeText / clampVolume / focusSkip --- */
+
+}
+pub fn default_title() {
+    "OpenCode"
+}
+pub fn title_limit() {
+    80
+}
+pub fn message_limit() {
+    240
+
+/* Decode one UTF-8 code point at [i]: (codepoint, width).
+   Invalid bytes decode as their byte value, width 1. */
+}
+pub fn decode_utf8(text: _, i: _) {
+  let mut byte = u8::code text[i];
+  let cont = |j| {  };
+    if i + j < String::length text {
+      let mut b = u8::code text[i + j];
+      if b & 0xc0 = 0x80 { Some (b & 0x3f) } else { None
+    } else { None
+  if byte < 0x80 { (byte, 1)
+  } else { if byte < 0xe0 {
+    match cont 1 {
+    Some b => (((byte & 0x1f) << 6) | b, 2)
+    None => (byte, 1)
+  } else { if byte < 0xf0 {
+    match (cont 1, cont 2) {
+    Some b, Some c => (((byte & 0x0f) << 12) | (b << 6) | c, 3)
+    _ => (byte, 1)
+  } else {
+    match (cont 1, cont 2, cont 3) {
+    Some b, Some c, Some d => 
+        (((byte & 0x07) << 18) | (b << 12) | (c << 6) | d, 4)
+    _ => (byte, 1)
+
+}
+pub fn codepoints(text: _) {
+  let go = |i, acc| {  };
+    if i >= String::length text { list::rev acc
+    } else {
+      let cp = |__arg0, width| { decode_utf8 text i in };
+      go (i + width) ((cp, String::sub text i width) /*RT-TODO: cons ::*/ , acc)
+  go 0 []
+
+/* strip-ansi: CSI/OSC/DCS/APC/PM/SOS sequences and single-char
+   escapes are removed, the rest of the text is kept. */
+}
+pub fn strip_ansi(text: _) {
+  let mut n = String::length text;
+  let mut buf = buffer::create n;
+  let go = |i| {  };
+    if i < n {
+      if text[i] = '\027' && i + 1 < n {
+        match text[i + 1] {
+        b'[' => 
+            let scan = |j| {  };
+              if j >= n { n
+              } else {
+                let mut c = u8::code text[j];
+                if c >= 0x40 && c <= 0x7e { j + 1 } else { scan (j + 1)
+            go (scan (i + 2))
+        b']' | b'P' | b'X' | b'^' | b'_' => 
+            let scan = |j| {  };
+              if j >= n { n
+              } else { if text[j] = '\007' && text[i + 1] = b']' { j + 1
+              } else { if text[j] = '\027' && j + 1 < n && text[j + 1] = b'\\'
+              { j + 2
+              } else { scan (j + 1)
+            go (scan (i + 2))
+        _ => go (i + 2)
+      } else { {
+        buffer::add_char buf text[i];
+        go (i + 1)
+}
+  go 0;
+  buffer::contents buf
+
+/* JS String.trim whitespace (White_Space + line terminators +
+   BOM), by code point. */
+pub fn is_js_space(cp: _) {
+  list::mem cp
+    [
+      0x09; 0x0a; 0x0b; 0x0c; 0x0d; 0x20; 0xa0; 0x1680; 0x2000; 0x2001;
+      0x2002; 0x2003; 0x2004; 0x2005; 0x2006; 0x2007; 0x2008; 0x2009;
+      0x200a; 0x2028; 0x2029; 0x202f; 0x205f; 0x3000; 0xfeff;
+    ]
+
+}
+pub fn normalize_text(input: _, fallback: _, limit: _) {
+  let mut text = strip_ansi (option::value input /*~*/default: "");
+  /* /[ \t]*[\r\n]+[ \t]*\/g -> " " */
+  let mut collapsed = 
+    let mut n = String::length text;
+    let mut buf = buffer::create n;
+    let go = |i| {  };
+      if i < n {
+        let mut c = text[i];
+        if c = b' ' || c = b'\t' || c = b'\r' || c = b'\n' { {
+          let scan = |j, seen_newline| {  };
+            if j < n
+               && (text[j] = b' ' || text[j] = b'\t' || text[j] = b'\r'
+                  || text[j] = b'\n')
+            {
+              scan (j + 1) (seen_newline || text[j] = b'\r' || text[j] = b'\n')
+            } else { (j, seen_newline)
+          let j = |__arg0, seen_newline| { scan i false in };
+          if seen_newline { {
+            buffer::add_char buf b' ';
+            go j
+}
+          } else { {
+            buffer::add_substring buf text i (j - i);
+            go j
+          }
+        }
+        } else { {
+          buffer::add_char buf c;
+          go (i + 1)
+        }
+    go 0;
+    buffer::contents buf
+  /* /[\u0000-\u0009\u000B\u000C\u000E-\u001F\u007F-\u009F]/g -> "" */
+  let mut stripped = 
+    codepoints collapsed
+    /*RT-TODO: pipe |>*/ list::filter (fun (cp, _) ->
+           not
+             (cp <= 0x09 || cp = 0x0b || cp = 0x0c
+             || (cp >= 0x0e && cp <= 0x1f)
+             || (cp >= 0x7f && cp <= 0x9f)))
+  let mut drop_spaces = match __arg { // RT-TODO: function
+    | (cp, _) /*RT-TODO: cons ::*/ , rest when is_js_space cp => drop_spaces rest
+    list => list
+  let mut trimmed = 
+    stripped /*RT-TODO: pipe |>*/ drop_spaces /*RT-TODO: pipe |>*/ list::rev /*RT-TODO: pipe |>*/ drop_spaces /*RT-TODO: pipe |>*/ list::rev
+  let mut normalized = 
+    if trimmed = [] { codepoints fallback } else { trimmed
+  normalized
+  /*RT-TODO: pipe |>*/ list::filteri (fun i _ -> i < limit)
+  /*RT-TODO: pipe |>*/ list::map snd /*RT-TODO: pipe |>*/ String::concat ""
+
+pub fn clamp_volume(volume: _) {
+  if !(f64::is_finite volume) { 0.
+  } else { f64::min 1. (f64::max 0. volume)
+
+}
+pub enum SkipReason {
+    Attention_disabled,
+    Renderer_destroyed,
+    Empty_message,
+    Focus_unknown,
+    Focused,
+    Blurred,
+    
+}
+pub fn skip_reason_to_string() {
+    function
+  Attention_disabled => "attention_disabled"
+  Renderer_destroyed => "renderer_destroyed"
+  Empty_message => "empty_message"
+  Focus_unknown => "focus_unknown"
+  Focused => "focused"
+  Blurred => "blurred"
+
+}
+pub fn focus_skip(when_: _, focus: _) {
+  match when_ {
+  Always => None
+  When_blurred | When_focused => (
+      match focus {
+      Unknown => Some Focus_unknown
+      Focused => if when_ = When_blurred { Some Focused } else { None
+      Blurred => if when_ = When_focused { Some Blurred } else { None)
+
+/* AttentionNotifyOptions: notification/sound are each
+   false | true | { when, ... } in the plugin API; [None] here is
+   the absent/true form, [Some false] the explicit false. */
+}
+pub struct Request {
+    pub title: Option<String>,
+    pub message: String,
+    pub notification: (bool * when_) option,
+    /* (enabled, when); None = absent */
+    pub sound: (bool * when_ * Option<String> * Option<f64>) option,
+    /* (enabled, when, name, volume); None = absent */
+}
+
+pub fn request(title: Option<_>, notification: Option<_>, sound: Option<_>, message: _) {
+  { title; message; notification; sound }
+
+}
+pub struct Result {
+    pub ok: bool,
+    pub notification: bool,
+    pub sound: bool,
+    pub skipped: skip_reason option,
+}
+
+pub fn skipped(reason: _) {
+  { ok = false; notification = false; sound = false; skipped = Some reason }
+
+/* soundVolume(): None = no sound at all */
+}
+pub fn sound_volume(config: config, request: request) {
+  if *config.sound { None
+  } else {
+    match request.sound {
+    Some (false, _, _, _) => None
+    None | Some (true, _, _, None) => Some (clamp_volume config.volume)
+    Some (true, _, _, Some volume) => Some (clamp_volume volume)
+
+/* soundCandidates(): configured override first, then builtin,
+   deduplicated. The builtin entry is its file name; the player
+   resolves it to the bundled bytes. */
+}
+pub fn sound_candidates(config: config, name: _) {
+  let mut override = 
+    list::assoc_opt (sound_name_to_string name) config.sounds
+  let mut candidates = 
+    (match override with Some path -> [ path ] | None -> [])
+    /*RT-TODO: list append @*/ + [ builtin_sound_file name ]
+  list::fold_left
+    (fun acc item -> if list::mem item acc { acc } else { acc /*RT-TODO: list append @*/ + [ item ])
+    [] candidates
+
+/* createTuiAttention().notify { // RT-TODO: with injected renderer/audio.
+   [trigger message title] is renderer.triggerNotification;
+   [play name volume] is playSound over the candidates. */
+}
+pub fn notify((disposed: Option<_>) {
+    false) config focus trigger play request =
+  /*RT-TODO: try*/
+    if (*config.notifications) && *config.sound {
+      skipped Attention_disabled
+    } else { if disposed { skipped Renderer_destroyed
+    } else {
+      let mut message = 
+        normalize_text (Some request.message) /*~*/fallback: ""
+          /*~*/limit: message_limit
+      if message = "" { skipped Empty_message
+      } else {
+        let mut notification_when = 
+          match request.notification {
+          Some (true, when_) => when_
+          _ => When_blurred
+        let mut notification_skip = focus_skip notification_when focus;
+        let mut notification_requested = 
+          config.notifications
+          &&
+          match request.notification {
+          Some (false, _) => false
+          _ => true
+        let mut notification = 
+          if notification_requested && notification_skip = None {
+            /*RT-TODO: try*/
+              trigger message
+                (normalize_text request.title /*~*/fallback: default_title
+                   /*~*/limit: title_limit)
+            { // RT-TODO: with _ -> false
+          } else { false
+        let mut volume = sound_volume config request;
+        let sound_when = |__arg0, sound_name| {  };
+          match request.sound {
+          Some (true, when_, name, _) => 
+              ( when_,
+                match option::bind name sound_name_of_string {
+                Some name => name
+                None => Default )
+          _ => (Always, Default)
+        let mut sound_skip = 
+          match volume {
+          None => None
+          Some _ => focus_skip sound_when focus
+        let mut sound = 
+          match (volume, sound_skip) {
+          Some volume, None => ( /*RT-TODO: try*/ play sound_name volume { // RT-TODO: with _ -> false)
+          _ => false
+        if (*notification) && *sound {
+          match (notification_requested, notification_skip, sound_skip) {
+          true, Some reason, _ => skipped reason
+          _, _, Some reason => skipped reason
+          _ => { ok = false; notification; sound; skipped = None }
+        } else { { ok = notification || sound; notification; sound; skipped = None }
+  { // RT-TODO: with _ -> { ok = false; notification = false; sound = false; skipped = None }
+
+/* --- terminal notification executor --- */
+
+/* renderer.triggerNotification(message, title): the terminal's
+   desktop-notification escape. OSC 9 (iTerm2/Ghostty), OSC 777
+   (WezTerm/urxvt), OSC 99 (kitty) by TERM_PROGRAM/TERM; OSC 9
+   elsewhere. Title/message are already normalized (no controls,
+   so no sequence injection). */
+}
+pub fn notification_sequence((env: Option<_>) {
+    sys::getenv_opt) message title () =
+  let mut program = option::value (env "TERM_PROGRAM") /*~*/default: "";
+  let mut term = option::value (env "TERM") /*~*/default: "";
+  let contains = |haystack, needle| {  };
+    let mut h = String::length haystack and n = String::length needle;
+    let go = |i| { i + n <= h && (String::sub haystack i n = needle || go (i + 1)) in };
+    n = 0 || go 0
+  if contains program "kitty" || contains term "kitty" {
+    "\027]99;i=opencode:d=0;" + title + "\027\\"
+    + "\027]99;i=opencode:p=body;" + message + "\027\\"
+  } else { if contains program "WezTerm" || contains term "rxvt" {
+    "\027]777;notify;" + title + ";" + message + "\007"
+  } else { "\027]9;" + title + ": " + message + "\007"
+
+}
+pub fn trigger_notification(message: _, title: _) {
+  if !(unix::isatty unix::stdout) { false
+  } else { {
+    crate::tui_notty::write_stdout (notification_sequence message title ());
+    true
+}
+
+/* --- audio executor (audio.ts: load once, cache, play) --- */
+
+pub fn base64_decode(text: _) {
+  let mut value = match __arg { // RT-TODO: function
+    b'A' .. b'Z' as c => u8::code c - u8::code b'A'
+    b'a' .. b'z' as c => u8::code c - u8::code b'a' + 26
+    b'0' .. b'9' as c => u8::code c - u8::code b'0' + 52
+    b'+' => 62
+    b'/' => 63
+    _ => -1
+  let mut buf = buffer::create (String::length text * 3 / 4);
+  let mut acc = ref 0 and bits = ref 0;
+  String::iter
+    (|c|
+      let mut v = value c;
+      if v >= 0 { {
+        acc = (*acc << 6) | v;
+        bits = *bits + 6;
+        if *bits >= 8 { {
+          bits = *bits - 8;
+          buffer::add_char buf (u8::chr ((*acc >> *bits) & 0xff))
+}
+      })
+    text;
+  buffer::contents buf
+
+/* sounds cache: candidate -> materialized file path option.
+   A configured override is used in place; a builtin is decoded
+   to a temp file once (audio.ts caches the loaded sound). */
+pub fn sound_files(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (string, string option)*/, __arg2: _ /*RT-TODO: pattern Hashtbl.t*/) {
+    hashtbl::create 8
+
+}
+pub fn materialize(candidate: _) {
+  match hashtbl::find_opt sound_files candidate {
+  Some path => path
+  None => 
+      let mut path = 
+        if sys::file_exists candidate { Some candidate
+        } else {
+          match crate::tui_attention_sounds::builtin candidate {
+          None => None
+          Some encoded => (
+              /*RT-TODO: try*/
+                let mut dir = 
+                  filename::concat (filename::get_temp_dir_name ())
+                    "opencode-attention-sounds"
+                (/*RT-TODO: try*/ unix::mkdir dir 0o755 { // RT-TODO: with unix::Unix_error _ -> ());
+                let mut path = filename::concat dir candidate;
+                if !(sys::file_exists path) { {
+                  let mut channel = open_out_bin path;
+                  fun_mod::protect
+                    /*~*/finally: (|| close_out_noerr channel)
+                    (|| output_string channel (base64_decode encoded))
+                };
+                Some path
+              { // RT-TODO: with _ -> None)
+      hashtbl::replace sound_files candidate path;
+      path
+
+/* Platform players for an mp3/wav file at [volume] 0..1, in
+   preference order. Each argv is spawned detached; a missing
+   player falls through to the next (playSound candidate loop). */
+}
+pub fn player_argv(volume: _, path: _) {
+  let mut percent = int_of_float (f64::round (volume * 100.));
+  [
+    [| "afplay"; "-v"; format! "%g" volume; path |];
+    [|
+      "ffplay"; "-nodisp"; "-autoexit"; "-loglevel"; "quiet"; "-volume";
+      string_of_int percent; path;
+    |];
+    [| "mpv"; "--no-video"; "--really-quiet";
+       "--volume=" + string_of_int percent; path |];
+    [| "mpg123"; "-q"; "-f"; string_of_int (int_of_float (volume * 32768.)); path |];
+    [| "cvlc"; "--play-and-exit"; "--quiet";
+       "--gain=" + format! "%g" volume; path |];
+    [| "paplay"; "--volume=" + string_of_int (int_of_float (volume * 65536.)); path |];
+    [| "aplay"; "-q"; path |];
+    [|
+      "powershell.exe"; "-NoProfile"; "-Command";
+      "Add-Type -AssemblyName presentationCore; "
+      + "$p=New-Object System.Windows.Media.MediaPlayer; "
+      + format! "$p.Volume=%g; " volume
+      + "$p.Open([uri]'" + path + "'); $p.Play(); Start-Sleep -Seconds 3";
+    |];
+  ]
+
+}
+pub fn command_exists(name: _) {
+  let mut path = /*RT-TODO: try*/ sys::getenv "PATH" { // RT-TODO: with Not_found -> "";
+  String::split_on_char crate::platform::path_delimiter path
+  /*RT-TODO: pipe |>*/ list::exists (|dir|
+         dir != ""
+         && sys::file_exists
+              (filename::concat dir (name + crate::platform::exe_suffix)))
+
+/* playSound(): first candidate that loads and starts wins. */
+}
+pub fn play_sound(config: _, name: _, volume: _) {
+  let mut try_candidates = match __arg { // RT-TODO: function
+    [] => false
+    | candidate /*RT-TODO: cons ::*/ , rest => (
+        match materialize candidate {
+        None => try_candidates rest
+        Some path => 
+            let mut try_players = match __arg { // RT-TODO: function
+              [] => false
+              | argv /*RT-TODO: cons ::*/ , rest ->
+                  if !(command_exists argv.(0)) { try_players rest
+                  } else {
+                    /*RT-TODO: try*/
+                      let mut devnull = 
+                        unix::openfile crate::platform::process::devnull_path
+                          [ unix::O_WRONLY; unix::O_CLOEXEC ] 0o600
+                      fun_mod::protect
+                        /*~*/finally: (||
+                          /*RT-TODO: try*/ unix::close devnull { // RT-TODO: with _ -> ())
+                        (||
+                          ignore
+                            (crate::platform::process::spawn /*~*/prog: argv.(0) argv
+                               /*~*/stdin: devnull /*~*/stdout: devnull /*~*/stderr: devnull
+                               ());
+                          true)
+                    { // RT-TODO: with _ -> try_players rest
+            if try_players (player_argv volume path) { true
+            } else { try_candidates rest)
+  /*RT-TODO: try*/ /*RT-TODO: try*/_candidates (sound_candidates config name) { // RT-TODO: with _ -> false
+
+/* audio.ts dispose(): drop the loaded-sound cache. */
+}
+pub fn dispose_audio() {
+    hashtbl::clear sound_files
+
+/* --- feature-plugins/system/notifications.ts --- */
+
+}
+pub struct SessionInfo {
+     title : Option<String>; parent_id : Option<String> }
+    
+}
+pub enum Event {
+    Form_created({ id : String; session_id : String; title : String }),
+    Form_replied(String),
+    Form_cancelled(String),
+    Permission_asked({ id : String; session_id : String }),
+    Permission_replied(String),
+    Execution_started(String),
+    Execution_succeeded(String),
+    Execution_interrupted(String),
+    Execution_failed({),
+    pub session_id: String,
+    pub error_type: String,
+    pub message: String,
+}
+
+pub struct NotificationsState {
+    pub errored: Vec<String>,
+    pub terminal: Vec<String>,
+    pub forms: Vec<String>,
+    pub permissions: Vec<String>,
+}
+
+pub fn notifications_empty() {
+  { errored = []; terminal = []; forms = []; permissions = [] }
+
+/* What one event emits: attention requests plus the
+   session-failed toast (title, message, session_id). */
+}
+pub struct Emission {
+    pub requests: request list,
+    pub toast: (String * String * String) option,
+}
+
+pub fn no_emission() {
+    { requests = []; toast = None }
+
+}
+pub fn free_limit_types() {
+  [ "provider.free-limit"; "provider.go-limit"; "provider.go-access" ]
+
+/* notify(): subagents get sound only, never a desktop
+   notification; title falls back to the session title. */
+}
+pub fn plugin_request(session: _, message: _, sound: _, title: _) {
+  let mut is_subagent = 
+    match session with Some info -> info.parent_id != None | None -> false
+  {
+    title =
+      (match title {
+       Some _ as title => title
+       None => option::bind session (fun info -> info.title));
+    message;
+    notification = Some ((*is_subagent), When_blurred);
+    sound = Some (true, Always, Some (sound_name_to_string sound), None);
+  }
+
+/* One notifications.ts event. [session_of] is
+   context.data.session.get; [has_running_child] is the
+   direct-children check on execution.succeeded. */
+}
+pub fn notifications_step(state: _, session_of: _, has_running_child: _, event: _) {
+  let add = |list, id| { if list::mem id list { list } else { id /*RT-TODO: cons ::*/ , list in };
+  let remove = |list, id| { list::filter (|item| item != id) list in };
+  let ended = |state, session_id| {  };
+    if list::mem session_id state.terminal { (state, no_emission)
+    } else {
+      let mut state = { state { // RT-TODO: with terminal = add state.terminal session_id };
+      if list::mem session_id state.errored {
+        ({ state { // RT-TODO: with errored = remove state.errored session_id }, no_emission)
+      } else {
+        let mut session = session_of session_id;
+        let mut sound = 
+          match session {
+          Some info if info.parent_id != None => Subagent_done
+          _ => Done
+        ( state,
+          {
+            requests =
+              [
+                plugin_request session /*~*/message: "Session done" sound
+                  /*~*/title: None;
+              ];
+            toast = None;
+          } )
+  match event {
+  Form_created { id; session_id; title } => 
+      if list::mem id state.forms { (state, no_emission)
+      } else {
+        ( { state { // RT-TODO: with forms = add state.forms id },
+          {
+            requests =
+              [
+                plugin_request /*~*/session: (session_of session_id)
+                  /*~*/message: "Input needs response" /*~*/sound: Question
+                  /*~*/title: (Some title);
+              ];
+            toast = None;
+          } )
+  Form_replied id | Form_cancelled id => 
+      ({ state { // RT-TODO: with forms = remove state.forms id }, no_emission)
+  Permission_asked { id; session_id } => 
+      if list::mem id state.permissions { (state, no_emission)
+      } else {
+        ( { state { // RT-TODO: with permissions = add state.permissions id },
+          {
+            requests =
+              [
+                plugin_request /*~*/session: (session_of session_id)
+                  /*~*/message: "Permission needs input" /*~*/sound: Permission
+                  /*~*/title: None;
+              ];
+            toast = None;
+          } )
+  Permission_replied id => 
+      ({ state { // RT-TODO: with permissions = remove state.permissions id }, no_emission)
+  Execution_started session_id => 
+      ( {
+          state { // RT-TODO: with
+          errored = remove state.errored session_id;
+          terminal = remove state.terminal session_id;
+        },
+        no_emission )
+  Execution_succeeded session_id => 
+      let mut session = session_of session_id;
+      let mut is_subagent = 
+        match session {
+        Some info => info.parent_id != None
+        None => false
+      if (*is_subagent) && has_running_child session_id {
+        (state, no_emission)
+      } else { ended state session_id
+  Execution_interrupted session_id => ended state session_id
+  Execution_failed { session_id; error_type; message } => 
+      if list::mem session_id state.terminal { (state, no_emission)
+      } else { if list::mem session_id state.errored { ended state session_id
+      } else {
+        let mut state = { state { // RT-TODO: with errored = add state.errored session_id };
+        let mut emission = 
+          if list::mem error_type free_limit_types { no_emission
+          } else {
+            {
+              requests =
+                [
+                  plugin_request /*~*/session: (session_of session_id) message
+                    /*~*/sound: Error /*~*/title: None;
+                ];
+              toast = Some ("Session failed", message, session_id);
+            }
+        let state = |__arg0, ended_emission| { ended state session_id in };
+        ( state,
+          {
+            requests = emission.requests /*RT-TODO: list append @*/ + ended_emission.requests;
+            toast =
+              (match emission.toast {
+               Some _ as toast => toast
+               None => ended_emission.toast);
+          } )
+
+}

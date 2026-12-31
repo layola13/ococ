@@ -1,0 +1,13 @@
+// Ported from lib/provider_google_inter.ml (ococ 0.1.249)
+// Copy phase: no compile/run/proof. OCaml-inferred types are
+// marked RtTodo; compile phase replaces them with real types.
+// Labelled/optional OCaml args are positionalised in OCaml order;
+// cross-module call sites may need None padding for omitted optionals.
+// RT-TODO categories in this module (counts): cons-pattern x23, ctor-owning-type x83, hashtbl-order x2, nested-fn-capture x15, param-type x92, record-type-ambiguous x12, return-type x64, try-exception-identity x3, value-as-fn x1
+pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
+pub mod p01;
+pub use p01::*;
+pub mod p02;
+pub use p02::*;
+pub mod p03;
+pub use p03::*;

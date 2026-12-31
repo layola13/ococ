@@ -1,0 +1,935 @@
+// Ported from lib/mini.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+/* Mini (direct interactive mode) mirroring opencode's mini frontend.
+   See docs/MINI.md for original-source evidence. The original is a
+   split-footer UI: immutable append-only scrollback above, a repainting
+   footer (prompt + statusline) below. Rendering and key stepping are
+   pure so they can be tested without a terminal; [run] is the loop.  */
+#[derive(Clone, Debug, PartialEq)]
+pub enum Mode {
+    Normal,
+    Shell,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Phase {
+    Idle,
+    Running,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum EntryKind {
+    User,
+    Assistant,
+    Reasoning,
+    Tool,
+    System,
+    Error_entry,
+    Summary,
+}
+
+/* [detail] carries structured extras for plugin frontends
+   (tool input summary); host renderers read only its appended
+   [_status] (entry_failed).  */
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    pub kind: EntryKind,
+    pub text: String,
+    pub detail: String,
+}
+
+/* packages/cli/src/mini.ts MiniCommandInput + handler defaults:
+   replay defaults true (config mini.replay, then true), replay-limit
+   defaults to config mini.replay_limit, else 200 at the transport.  */
+#[derive(Clone, Debug, PartialEq)]
+pub struct Options {
+    pub continue_: bool,
+    pub session_id: Option<String>,
+    pub fork: bool,
+    pub replay: bool,
+    pub replay_limit: Option<i64>,
+    pub model: Option<String>,
+    pub agent: Option<String>,
+    pub prompt: Option<String>,
+    pub directory: String,
+    pub version: String,
+    pub mono: bool,
+    pub footer_show: bool,
+    pub splash_show: bool,
+    pub show_timing: bool,
+    pub demo: bool,
+    pub shell_output_show: bool,
+    pub turn_summary_show: bool,
+    pub thinking_show: bool,
+    pub tools_show: bool,
+    pub work_spinner: String,
+    pub show_tokens: bool,
+}
+
+/* footer settings: shell_output hide (default) / show,
+     turn_summary show (default) / hide  */
+// runtime.boot.ts resolveMiniSettings: thinking show, tools hide
+// plugin frontend: per-turn token usage in the summary line
+pub fn default_options() {
+    Options { continue_: false, session_id: None, fork: false, replay: true, replay_limit: None, model: None, agent: None, prompt: None, directory: "", version: "", mono: false, footer_show: true, splash_show: true, show_timing: false, demo: false, shell_output_show: false, turn_summary_show: true, thinking_show: true, tools_show: false, work_spinner: "block-soft-slide", show_tokens: false }
+}
+
+// config/index.tsx MiniWorkSpinner literals
+pub fn work_spinners() {
+    vec!["block-soft-slide", "block-soft-sweep", "block-low-comet", "block-low-duet", "block-shuttle", "block-bridge", "block-squeeze", "small-toggle", "square-toggle", "grow-shrink", "quadrant-orbit", "crosshatch", "density-wave", "seed"]
+}
+
+pub const default_replay_limit: i64 = 200;
+
+/* cli config mini section (tui/src/config/index.tsx Info.mini +
+   cli/src/config/config.ts merge): cli.json deep-merged with
+   OPENCODE_CLI_CONFIG_CONTENT (content wins per key, records merge
+   recursively). A document whose mini section fails the schema
+   (wrong literal/bool, replay_limit not a positive int) fails the
+   whole Info decode in the original, so that document drops out
+   and the other one stands. Unknown keys are ignored here (the
+   schema decode is the boundary for the fields mini reads).  */
+#[derive(Clone, Debug, PartialEq)]
+pub struct MiniConfig {
+    pub cfg_replay: Option<bool>,
+    pub cfg_replay_limit: Option<i64>,
+    pub cfg_mono: Option<bool>,
+    pub cfg_footer_show: Option<bool>,
+    pub cfg_splash_show: Option<bool>,
+    pub cfg_shell_output_show: Option<bool>,
+    pub cfg_turn_summary_show: Option<bool>,
+    pub cfg_thinking_show: Option<bool>,
+    pub cfg_tools_show: Option<bool>,
+    pub cfg_work_spinner: Option<String>,
+}
+
+pub fn empty_mini_config() {
+    MiniConfig { cfg_replay: None, cfg_replay_limit: None, cfg_mono: None, cfg_footer_show: None, cfg_splash_show: None, cfg_shell_output_show: None, cfg_turn_summary_show: None, cfg_thinking_show: None, cfg_tools_show: None, cfg_work_spinner: None }
+}
+
+/* Some config when the document is a record whose mini section
+   (if present) is schema-valid; None when it drops out.  */
+pub fn mini_config_of_json(__arg: _) {
+    match __arg {
+        crate::json::Json::Object(fields) => match fields.iter().find(|(k, _)| *k == "mini").map(|(_, v)| v.clone()) {
+            None => Some(empty_mini_config),
+            Some(crate::json::Json::Object(mini)) => {
+                let mut valid = Box::new(true);
+                {
+                    fn show_hide(key: _) {
+                        match mini.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()) {
+                            None => None,
+                            Some(crate::json::Json::String("show")) => Some(true),
+                            Some(crate::json::Json::String("hide")) => Some(false),
+                            Some(_) => {
+                                { *valid = false; };
+                                None
+                            },
+                        }
+                    }
+                    {
+                        fn bool_field(key: _) {
+                            match mini.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()) {
+                                None => None,
+                                Some(crate::json::Json::Bool(value)) => Some(value),
+                                Some(_) => {
+                                    { *valid = false; };
+                                    None
+                                },
+                            }
+                        }
+                        {
+                            let replay_limit = match mini.iter().find(|(k, _)| *k == "replay_limit").map(|(_, v)| v.clone()) {
+                                None => None,
+                                Some(crate::json::Json::Number(text)) => match (float_of_string_opt)(text) {
+                                    // Schema.Int accepts 5.0, rejects 1.5.
+                                    Some(n) if (((n).is_finite() && (n).fract() == 0.0) && (n > 0.0)) => Some((n as i64)),
+                                    _ => {
+                                        { *valid = false; };
+                                        None
+                                    },
+                                },
+                                Some(_) => {
+                                    { *valid = false; };
+                                    None
+                                },
+                            };
+                            {
+                                /* work_spinner is schema-checked even though the pure
+             renderer does not animate it yet  */
+                                let work_spinner = match mini.iter().find(|(k, _)| *k == "work_spinner").map(|(_, v)| v.clone()) {
+                                    None => None,
+                                    Some(crate::json::Json::String(value)) if vec!["block-soft-slide", "block-soft-sweep", "block-low-comet", "block-low-duet", "block-shuttle", "block-bridge", "block-squeeze", "small-toggle", "square-toggle", "grow-shrink", "quadrant-orbit", "crosshatch", "density-wave", "seed"].contains(&value) => Some(value),
+                                    Some(_) => {
+                                        { *valid = false; };
+                                        None
+                                    },
+                                };
+                                {
+                                    let config = MiniConfig { cfg_replay: (bool_field)("replay"), cfg_replay_limit: replay_limit, cfg_mono: (bool_field)("mono"), cfg_footer_show: (show_hide)("footer"), cfg_splash_show: (show_hide)("splash"), cfg_shell_output_show: (show_hide)("shell_output"), cfg_turn_summary_show: (show_hide)("turn_summary"), cfg_thinking_show: (show_hide)("thinking"), cfg_tools_show: (show_hide)("tools"), cfg_work_spinner: work_spinner };
+                                    if (*valid) {
+                                        Some(config)
+                                    } else {
+                                        None
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            Some(_) => None,
+        },
+        _ => None,
+    }
+}
+
+pub fn mini_config_of_text(text: _) {
+    match crate::json::parse(text) {
+        Ok(json) => (mini_config_of_json)(json),
+        Error(_) => None,
+    }
+}
+
+/* mergeRecords(file, content) restricted to the mini section:
+   content keys win, absent keys keep the file value. A dropped
+   (invalid) document contributes nothing.  */
+pub fn merge_mini_config(file: _, content: _) {
+    {
+        fn pick(a: _, b: _) {
+            match b {
+                Some(_) => b,
+                None => a,
+            }
+        }
+        {
+            let file = file.unwrap_or(empty_mini_config);
+            {
+                let content = content.unwrap_or(empty_mini_config);
+                MiniConfig { cfg_replay: (pick)(file.cfg_replay, content.cfg_replay), cfg_replay_limit: (pick)(file.cfg_replay_limit, content.cfg_replay_limit), cfg_mono: (pick)(file.cfg_mono, content.cfg_mono), cfg_footer_show: (pick)(file.cfg_footer_show, content.cfg_footer_show), cfg_splash_show: (pick)(file.cfg_splash_show, content.cfg_splash_show), cfg_shell_output_show: (pick)(file.cfg_shell_output_show, content.cfg_shell_output_show), cfg_turn_summary_show: (pick)(file.cfg_turn_summary_show, content.cfg_turn_summary_show), cfg_thinking_show: (pick)(file.cfg_thinking_show, content.cfg_thinking_show), cfg_tools_show: (pick)(file.cfg_tools_show, content.cfg_tools_show), cfg_work_spinner: (pick)(file.cfg_work_spinner, content.cfg_work_spinner) }
+            }
+        }
+    }
+}
+
+/* handlers/mini.ts: replay = flag ?? config.mini.replay ?? true,
+   replayLimit = flag ?? config.mini.replay_limit; the remaining
+   settings resolve through resolveMiniSettings defaults, already
+   in [options].  */
+pub fn apply_mini_config(options: _, config: _, flag_replay: _, flag_replay_limit: _) {
+    {
+        fn or_default(value: _, current: _) {
+            value.unwrap_or(current)
+        }
+        { replay: match flag_replay {
+            Some(value) => value,
+            None => (or_default)(config.cfg_replay, true),
+        }, replay_limit: match flag_replay_limit {
+            Some(_) => flag_replay_limit,
+            None => config.cfg_replay_limit,
+        }, mono: (or_default)(config.cfg_mono, options.mono), footer_show: (or_default)(config.cfg_footer_show, options.footer_show), splash_show: (or_default)(config.cfg_splash_show, options.splash_show), shell_output_show: (or_default)(config.cfg_shell_output_show, options.shell_output_show), turn_summary_show: (or_default)(config.cfg_turn_summary_show, options.turn_summary_show), thinking_show: (or_default)(config.cfg_thinking_show, options.thinking_show), tools_show: (or_default)(config.cfg_tools_show, options.tools_show), work_spinner: (or_default)(config.cfg_work_spinner, options.work_spinner), ..options.clone() }
+    }
+}
+
+pub const history_limit: i64 = 200;
+
+pub const textarea_max_rows: i64 = 6;
+
+pub const footer_menu_rows: i64 = 8;
+
+// packages/cli/src/mini.ts validate() + parseModel() error messages.
+pub fn validate_options(options: _) {
+    match options.replay_limit {
+        Some(limit) if (limit <= 0) => Error("--replay-limit must be a positive integer"),
+        _ => if ((options.fork && (!options.continue_)) && (options.session_id == None)) {
+            Error("--fork requires --continue or --session")
+        } else {
+            match options.model {
+                None => Ok(()),
+                Some(model) => match crate::model_ref::parse(model) {
+                    Ok(_) => Ok(()),
+                    Error(_) => Error("--model must use the format provider/model[#variant]"),
+                },
+            }
+        },
+    }
+}
+
+/* packages/cli/src/mini.ts mergeInput: piped stdin, then --prompt.
+   Both sides are truthiness-filtered (cli-rs mini stdin.rs
+   merge_input filters empty on both), so an empty --prompt ""
+   is no prompt at all: alone it merges to None, and beside
+   piped text it adds no trailing blank line.  */
+pub fn merge_input(piped: _, prompt: _) {
+    match (prompt, piped) {
+        (None, piped | Some(""), piped) => match piped {
+            Some("") => None,
+            other => other,
+        },
+        (Some(prompt), None) => Some(prompt),
+        (Some(prompt), Some("")) => Some(prompt),
+        (Some(prompt), Some(piped)) => Some(format!("{}{}", piped, format!("{}{}", "\n", prompt))),
+    }
+}
+
+/* One history entry's restorable draft (footer.prompt.tsx
+   restore(value): shell mode plus the file/agent/skill parts;
+   the stash is the same shape for the live draft). File parts
+   ride as attachment chips (an @file mention's label is its
+   mention text, so resubmit emits the same file shape);
+   agent/skill parts ride as mentions.  */
+#[derive(Clone, Debug, PartialEq)]
+pub struct HistoryParts {
+    pub shell: bool,
+    pub attachments: Vec<crate::tui_input::FileChip>,
+    pub mentions: Vec<crate::tui_input::Mention>,
+}
+
+pub fn empty_history_parts() {
+    HistoryParts { shell: false, attachments: Vec::new(), mentions: Vec::new() }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct State {
+    pub session: crate::session::Session,
+    pub options: Options,
+    pub input: String,
+    pub cursor: i64,
+    pub mode: Mode,
+    pub phase: Phase,
+    pub first: bool,
+    pub agent: String,
+    pub model: String,
+    pub provider: String,
+    pub variant: Option<String>,
+    pub status: String,
+    pub notice: String,
+    pub interrupt_armed: bool,
+    pub exit_armed: bool,
+    pub entries: Vec<Entry>,
+    pub history: Vec<String>,
+    pub history_keys: Vec<String>,
+    pub history_parts_list: Vec<HistoryParts>,
+    pub history_index: Option<i64>,
+    pub history_draft: String,
+    pub history_draft_parts: HistoryParts,
+    pub draft_mentions: Vec<crate::tui_input::Mention>,
+    pub attachments: Vec<crate::tui_input::FileChip>,
+}
+
+// code-point offset into input
+// scrollback, chronological
+// prompt history, chronological
+/* promptSame keys parallel to [history]: shell flag + the
+     normalized part list, so push dedup compares the whole
+     RunPrompt (prompt.shared.ts promptSame / parts.rs same),
+     not the text alone.  */
+/* Restorable parts parallel to [history] (restore(value) on
+     recall); a hand-built ring without them reads as plain
+     normal prompts, like the keys.  */
+/* stash: the live draft's parts, saved on the first Up and
+     restored when stepping past the newest entry  */
+/* current draft's agent/skill/file mentions as last restored
+     or synced by the live layer (footer.prompt.tsx draft
+     parts); the live layer adopts it after a history step  */
+/* Pasted file attachments (footer.prompt.tsx draftParts file
+     parts): chips whose label text sits in [input]; synced against
+     the input text at submit (syncParts drops a chip whose label
+     was edited away).  */
+pub fn trim() {
+    |s| s.trim().to_string()
+}
+
+/* cli-rs mini prompt/parts.rs: command and content checks trim
+   with Rust str::trim (Unicode White_Space: NBSP/NEL/ideographic
+   space count, U+FEFF does not)  */
+pub fn trim_rust() {
+    crate::fuzzy::trim_rust
+}
+
+pub fn lower() {
+    |s| s.to_ascii_lowercase()
+}
+
+/* mini/theme.ts RunTheme tones over the default theme: splash
+   label text.base + metadata text.muted, prompt rail agent
+   categorical[400], input text.base, placeholder text.muted,
+   statusline agent colored / model+keys text.base / separators
+   and labels text.muted. Mono or NO_COLOR disables color.  */
+pub fn mini_theme() {
+    crate::tui_theme::default
+}
+
+pub fn color_enabled(state: _) {
+    ((!state.options.mono) && (std::env::var("NO_COLOR").ok() == None))
+}
+
+pub fn styled(state: _, fg: _, text: _) {
+    crate::tui_theme::style((color_enabled)(state), fg, text)
+}
+
+pub fn agent_color(state: _) {
+    {
+        let index = match state.agent {
+            "plan" => 1,
+            _ => 0,
+        };
+        {
+            let scales = mini_theme.categorical;
+            crate::tui_theme::hue_get(scales[((index % (scales.len() as i64))) as usize].clone(), 400)
+        }
+    }
+}
+
+/* footer.view labels are display names (Build · Big Pickle ·
+   OpenCode), not ids; ids arriving here are titlecased per word,
+   with the opencode provider spelled OpenCode.  */
+pub fn display_label(id: _) {
+    match id {
+        "opencode" => "OpenCode",
+        "big-pickle" => "Big Pickle",
+        "openai" => "OpenAI",
+        _ => if (id.contains(b'-' as char) || id.contains(b'_' as char)) {
+            id
+        } else {
+            if (id == "") {
+                id
+            } else {
+                format!("{}{}", std::iter::repeat((id[(0) as usize]).to_ascii_uppercase() as char).take((1) as usize).collect::<String>(), id[(1) as usize..((1) + (((id.len() as i64) - 1))) as usize].to_string())
+            }
+        },
+    }
+}
+
+/* prompt.shared.ts EXIT_COMMANDS / isExitCommand / isNewCommand /
+   isCompactCommand  */
+pub fn is_exit_command(input: _) {
+    {
+        let text = (lower)((trim_rust)(input));
+        ((text == ":q") || vec!["/exit", "/quit", "/q"].contains(&text))
+    }
+}
+
+pub fn is_new_command(input: _) {
+    ((lower)((trim_rust)(input)) == "/new")
+}
+
+pub fn is_compact_command(input: _) {
+    ((lower)((trim_rust)(input)) == "/compact")
+}
+
+pub fn is_settings_command(input: _) {
+    ((lower)((trim_rust)(input)) == "/settings")
+}
+
+// /memory on|off|status (user addition): returns the argument
+pub fn memory_command_args(input: _) {
+    {
+        let text = (trim)(input);
+        if (text == "/memory") {
+            Some("")
+        } else {
+            if (((text.len() as i64) > 8) && (text[(0) as usize..((0) + (8)) as usize].to_string() == "/memory ")) {
+                Some((trim)(text[(8) as usize..((8) + (((text.len() as i64) - 8))) as usize].to_string()))
+            } else {
+                None
+            }
+        }
+    }
+}
+
+// /fps on|off|status (user addition): returns the argument
+pub fn fps_command_args(input: _) {
+    {
+        let text = (trim)(input);
+        if (text == "/fps") {
+            Some("")
+        } else {
+            if (((text.len() as i64) > 5) && (text[(0) as usize..((0) + (5)) as usize].to_string() == "/fps ")) {
+                Some((trim)(text[(5) as usize..((5) + (((text.len() as i64) - 5))) as usize].to_string()))
+            } else {
+                None
+            }
+        }
+    }
+}
+
+pub fn is_editor_command(input: _) {
+    ((lower)((trim_rust)(input)) == "/editor")
+}
+
+// /goal server command (parseSlashHead, case-sensitive)
+pub fn is_goal_command(input: _) {
+    {
+        let text = (trim)(input);
+        ((text == "/goal") || ((((text.len() as i64) > 6) && (text[(0) as usize..((0) + (5)) as usize].to_string() == "/goal")) && ((((text[(5) as usize] == b' ') || (text[(5) as usize] == b'\t')) || (text[(5) as usize] == b'\n')) || (text[(5) as usize] == b'\r'))))
+    }
+}
+
+pub fn take_last(limit: _, list: _) {
+    {
+        let len = (list.len() as i64);
+        if (len <= limit) {
+            list
+        } else {
+            list.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i >= (len - limit)))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>()
+        }
+    }
+}
+
+/* stream-v2.transport.ts renderMessage over the projected
+   messages: only user/assistant/compaction/skill/shell replay
+   (bookkeeping rows render nothing and do not count toward the
+   limit); user text renders when non-blank, then one image entry
+   per visible image attachment (stream-v2.image.ts
+   userImageCommits, deduplicated by mime+name+mention+data);
+   skill rows only with tools shown; assistant text is suppressed
+   when the message has tools and tools are hidden, reasoning only
+   with thinking shown, tool rows only with tools shown, and the
+   settled error last.  */
+pub fn file_json_string(files: _, key: _) {
+    match files {
+        crate::message::Message::Object(fields) => match fields.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()) {
+            Some(crate::message::Message::String(value)) => Some(value),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+pub fn user_image_entries(files: _) {
+    {
+        let images = files.unwrap_or(Vec::new()).iter().cloned().filter_map(|file| match (file_json_string)(file, "uri") {
+            Some(uri) if (((uri.len() as i64) > 11) && (uri[(0) as usize..((0) + (11)) as usize].to_string() == "data:image/")) => {
+                /* the mediatype runs to the first ';' or ','
+                  ("data:image/gif,.." is gif, not the png
+                  default a ';'-only scan fell back to)  */
+                let mime = {
+                    let stop = match (uri.find(b';' as char).map(|i| i as i64), uri.find(b',' as char).map(|i| i as i64)) {
+                        (Some(a), Some(b)) => std::cmp::min(a, b),
+                        (Some(a), None) => a,
+                        (None, Some(b)) => b,
+                        (None, None) => (uri.len() as i64),
+                    };
+                    uri[(5) as usize..((5) + ((stop - 5))) as usize].to_string()
+                };
+                {
+                    let mention = match file {
+                        crate::message::Message::Object(fields) => match fields.iter().find(|(k, _)| *k == "mention").map(|(_, v)| v.clone()) {
+                            Some(mention) => (file_json_string)(mention, "text"),
+                            None => None,
+                        },
+                        _ => None,
+                    };
+                    Some(mime, (file_json_string)(file, "name"), (file_json_string)(file, "description"), mention, uri)
+                }
+            },
+            _ => None,
+        }).collect::<Vec<_>>();
+        {
+            let deduped = images.iter().cloned().fold(Vec::new(), |acc, x| (|acc, __p1| {
+                let image @ (mime, name, description, mention, uri) = __p1;
+                if (match mention {
+                    /* prompt/attachment.ts deduplicateVisibleImages: only
+           inline images whose mention text is truthy dedupe,
+           on [mime, name ?? null, description ?? null,
+           mention.text] + payload -- a differing description
+           or an empty mention text keeps both copies  */
+                    Some(text) => (text != ""),
+                    None => false,
+                } && acc.iter().cloned().any(|__p0| {
+                    let (m, n, d, t, u) = __p0;
+                    (((((m == mime) && (n == name)) && (d == description)) && (t == mention)) && (u == uri))
+                })) {
+                    acc
+                } else {
+                    { let mut v = acc.clone(); v.extend(vec![image]); v }
+                }
+            })(acc, x));
+            deduped.iter().cloned().enumerate().map(|(i, x)| (|index, __p1| {
+                let (_mime, name, _description, mention, _uri) = __p1;
+                Entry { kind: User, text: match (name, mention) {
+                    (Some(name), _) => name,
+                    (None, Some(mention)) => mention,
+                    (None, None) => format!("[Image {}]", (index + 1)),
+                }, detail: "" }
+            })(i as i64, x)).collect::<Vec<_>>()
+        }
+    }
+}
+
+/* Structured tool input for plugin frontends (exec command,
+   read/search targets, plan steps, patch diffs), as JSON.  */
+pub fn json_of_message_json(__arg: _) {
+    match __arg {
+        crate::message::Message::Null => crate::json::Json::Null,
+        crate::message::Message::Bool(b) => crate::json::Json::Bool(b),
+        crate::message::Message::Int(i) => crate::json::Json::Number((i).to_string()),
+        crate::message::Message::Float(f) => crate::json::Json::Number((f).to_string()),
+        crate::message::Message::String(s) => crate::json::Json::String(s),
+        crate::message::Message::Array(items) => crate::json::Json::Array(items.iter().cloned().map(json_of_message_json).collect::<Vec<_>>()),
+        crate::message::Message::Object(fields) => crate::json::Json::Object(fields.iter().cloned().map(|__p0| {
+            let (k, v) = __p0;
+            (k, (json_of_message_json)(v))
+        }).collect::<Vec<_>>()),
+    }
+}
+
+/* Tool input JSON plus generic execution extras under
+   underscore keys (status + result metadata such as shell exit
+   code / edit file diffs) so plugin frontends can render
+   outcome-aware cells. The appended [_status] is also the host
+   renderers' toolState (entry_failed below): it sits after the
+   input fields, so a tool input carrying its own [_status]
+   never shadows the real outcome.  */
+pub fn tool_detail(state: _) {
+    {
+        let (input, status, metadata) = match state {
+            crate::message::Message::Streaming(_) => (None, "streaming", Vec::new()),
+            crate::message::Message::Running(/* RT-TODO: record pattern type */ { input, metadata, _ }) => (Some(input), "running", metadata),
+            crate::message::Message::Completed(/* RT-TODO: record pattern type */ { input, metadata, _ }) => (Some(input), "completed", metadata.unwrap_or(Vec::new())),
+            crate::message::Message::Error(/* RT-TODO: record pattern type */ { input, metadata, _ }) => (Some(input), "error", metadata.unwrap_or(Vec::new())),
+        };
+        match (input, state) {
+            (None, crate::message::Message::Streaming(/* RT-TODO: record pattern type */ { input })) => input,
+            _ => {
+                let fields = input.unwrap_or(Vec::new()).iter().cloned().map(|__p0| {
+                    let (k, v) = __p0;
+                    (k, (json_of_message_json)(v))
+                }).collect::<Vec<_>>();
+                crate::json::to_string(crate::json::Json::Object({ let mut v = fields.clone(); v.extend(vec![("_status", crate::json::Json::String(status)), ("_metadata", crate::json::Json::Object(metadata.iter().cloned().map(|__p0| {
+                    let (k, v) = __p0;
+                    (k, (json_of_message_json)(v))
+                }).collect::<Vec<_>>()))]); v }))
+            },
+        }
+    }
+}
+
+/* scrollback.shared.ts entryFailed: a tool commit whose
+   toolState / part state is "error". Tool entries carry that
+   state as tool_detail's appended [_status]; the last [_status]
+   field decides, so an input field of the same name (earlier in
+   the object) cannot spoof or mask the outcome. The substring
+   precheck keeps non-failed entries parse-free: tool_detail
+   serializes compactly, so a failed entry's detail always
+   contains the needle, and only a possible failure pays the
+   JSON parse that confirms it.  */
+pub fn entry_failed(entry: _) {
+    ((entry.kind == Tool) && {
+        let needle = "\"_status\":\"error\"";
+        {
+            let n = (needle.len() as i64);
+            let h = (entry.detail.len() as i64);
+            {
+                fn contains(i: _) {
+                    (((i + n) <= h) && ((entry.detail[(i) as usize..((i) + (n)) as usize].to_string() == needle) || (contains)((i + 1))))
+                }
+                ((contains)(0) && match crate::json::parse(entry.detail) {
+                    Ok(crate::json::Json::Object(fields)) => fields.iter().cloned().fold(false, |acc, x| (|acc, __p1| {
+                        let (key, value) = __p1;
+                        if (key == "_status") {
+                            (value == crate::json::Json::String("error"))
+                        } else {
+                            acc
+                        }
+                    })(acc, x)),
+                    _ => false,
+                })
+            }
+        }
+    })
+}
+
+pub fn entries_of_message(options: _, message: _) {
+    match message {
+        crate::message::Message::User(/* RT-TODO: record pattern type */ { text, files, _ }) => { let mut v = if ((trim)(text) == "") {
+            Vec::new()
+        } else {
+            vec![Entry { kind: User, text, detail: "" }]
+        }.clone(); v.extend((user_image_entries)(files)); v },
+        crate::message::Message::Skill(/* RT-TODO: record pattern type */ { name, _ }) => if options.tools_show {
+            vec![Entry { kind: System, text: format!("→ Skill \"{}\"", name), detail: "" }]
+        } else {
+            Vec::new()
+        },
+        crate::message::Message::Shell(/* RT-TODO: record pattern type */ { command, status, exit, output, _ }) => {
+            let start = vec![Entry { kind: System, text: format!("{}{}", "$ ", command), detail: "" }];
+            {
+                let body = match output {
+                    Some(output) if (options.shell_output_show && (output.output != "")) => vec![Entry { kind: System, text: output.output.trim().to_string(), detail: "" }],
+                    _ => Vec::new(),
+                };
+                {
+                    let terminal = if ((status == "exited") && (exit == Some(0.0))) {
+                        Vec::new()
+                    } else {
+                        if (status == "exited") {
+                            vec![Entry { kind: Error_entry, text: format!("Shell exited with code {}", match exit {
+                                Some(code) => ((code as i64)).to_string(),
+                                None => "unknown",
+                            }), detail: "" }]
+                        } else {
+                            if (status == "running") {
+                                Vec::new()
+                            } else {
+                                vec![Entry { kind: Error_entry, text: format!("{}{}", "Shell ", status), detail: "" }]
+                            }
+                        }
+                    };
+                    { let mut v = start.clone(); v.extend({ let mut v = body.clone(); v.extend(terminal); v }); v }
+                }
+            }
+        },
+        crate::message::Message::Compaction(/* RT-TODO: record pattern type */ { status, _ }) => {
+            let header = Entry { kind: System, text: "Compaction", detail: "" };
+            match status {
+                crate::message::Message::Compaction_failed(/* RT-TODO: record pattern type */ { error, _ }) => if (error.type_ == "aborted") {
+                    Vec::new()
+                } else {
+                    vec![header, Entry { kind: Error_entry, text: error.message, detail: "" }]
+                },
+                crate::message::Message::Compaction_running(/* RT-TODO: record pattern type */ { summary }) | crate::message::Message::Compaction_completed(/* RT-TODO: record pattern type */ { summary, _ }) => { let mut v = vec![header]; v.extend(if (summary == "") {
+                    Vec::new()
+                } else {
+                    vec![Entry { kind: Assistant, text: summary, detail: "" }]
+                }); v },
+            }
+        },
+        crate::message::Message::Assistant(/* RT-TODO: record pattern type */ { content, error, _ }) => {
+            let has_tools = content.iter().cloned().any(|__arg| match __arg {
+                crate::message::Message::Tool(_) => true,
+                _ => false,
+            });
+            {
+                let entries = content.iter().cloned().filter_map(|__arg| match __arg {
+                    crate::message::Message::Text(/* RT-TODO: record pattern type */ { text, _ }) => if ((text == "") || (has_tools && (!options.tools_show))) {
+                        None
+                    } else {
+                        Some(Entry { kind: Assistant, text, detail: "" })
+                    },
+                    crate::message::Message::Reasoning(/* RT-TODO: record pattern type */ { text, _ }) => if (((trim)(text) == "") || (!options.thinking_show)) {
+                        None
+                    } else {
+                        Some(Entry { kind: Reasoning, text: if (((text.len() as i64) >= 9) && (text[(0) as usize..((0) + (9)) as usize].to_string() == "Thinking:")) {
+                            text
+                        } else {
+                            format!("{}{}", "Thinking: ", text)
+                        }, detail: "" })
+                    },
+                    crate::message::Message::Tool(/* RT-TODO: record pattern type */ { name, state, _ }) => if options.tools_show {
+                        Some(Entry { kind: Tool, text: name, detail: (tool_detail)(state) })
+                    } else {
+                        None
+                    },
+                    crate::message::Message::Compaction_part(_) => None,
+                }).collect::<Vec<_>>();
+                { let mut v = entries.clone(); v.extend(match error {
+                    Some(error) => vec![Entry { kind: Error_entry, text: error.message, detail: "" }],
+                    None => Vec::new(),
+                }); v }
+            }
+        },
+        _ => Vec::new(),
+    }
+}
+
+pub fn entry_of_message(message: _) {
+    match (entries_of_message)(default_options, message) {
+        /* RT-TODO: cons pattern head/tail */ [entry, ..] /* tail: _ */ => entry,
+        [] => Entry { kind: System, text: crate::message::text_of(message), detail: "" },
+    }
+}
+
+/* projectedMessages: newest replay-limit replayed-type messages;
+   the paging loop only changes how many pages are fetched, never
+   which messages land. With --no-replay scrollback starts empty
+   (history is still hydrated silently in the original, so prompt
+   history and first-turn state are unaffected).  */
+pub fn replayed_type(__arg: _) {
+    match __arg {
+        "user" | "assistant" | "compaction" | "skill" | "shell" => true,
+        _ => false,
+    }
+}
+
+pub fn replay_entries(options: _, session: _) {
+    if (!options.replay) {
+        Vec::new()
+    } else {
+        {
+            let limit = options.replay_limit.unwrap_or(default_replay_limit);
+            (take_last)(limit, crate::session::history(session).iter().cloned().filter(|x| (|message| (replayed_type)(crate::message::type_name(message)))(x.clone())).collect::<Vec<_>>()).iter().cloned().flat_map((entries_of_message)(options)).collect::<Vec<_>>()
+        }
+    }
+}
+
+/* session.shared.ts sessionHistory: user prompts with text or a
+   file part, adjacent duplicates (text+parts) dropped, newest 200.
+   Each entry keeps its promptSame key for push dedup and its
+   parts for restore on recall.
+   promptSame / RunPrompt::same compare the whole part list, so
+   the dedup key is the normalized parts (prompt/parts.rs
+   from_message: file uri from source.uri, else uri, else a
+   data: URI built from mime+data; mime/name/description and the
+   mention ride along; agents by name, skills by id, each with
+   their mention) -- two prompts with the same text and file uri
+   but a different filename, mime, mention, agent or skill are
+   distinct history entries, not adjacent duplicates.  */
+pub fn history_parts_key(files: _, agents: _, skills: _) {
+    {
+        fn field(json: _, key: _) {
+            match json {
+                crate::message::Message::Object(fields) => fields.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()),
+                _ => None,
+            }
+        }
+        {
+            fn mention(json: _) {
+                match ((field)(json, "start"), (field)(json, "end"), (file_json_string)(json, "text")) {
+                    (Some(crate::message::Message::Int(start)), Some(crate::message::Message::Int(stop)), Some(text)) if ((start >= 0) && (stop >= 0)) => crate::json::Json::Array(vec![crate::json::Json::Number((start).to_string()), crate::json::Json::Number((stop).to_string()), crate::json::Json::String(text)]),
+                    _ => crate::json::Json::Null,
+                }
+            }
+            {
+                let opt_string = |__arg| match __arg {
+                    Some(value) => crate::json::Json::String(value),
+                    None => crate::json::Json::Null,
+                };
+                {
+                    fn file_part(file: _) {
+                        {
+                            let uri = {
+                                let source = (field)(file, "source").unwrap_or(crate::message::Message::Null);
+                                match if ((file_json_string)(source, "type") == Some("uri")) {
+                                    (file_json_string)(source, "uri")
+                                } else {
+                                    None
+                                } {
+                                    Some(uri) => uri,
+                                    None => match (file_json_string)(file, "uri") {
+                                        Some(uri) => uri,
+                                        None => format!("data:{};base64,{}", (file_json_string)(file, "mime").unwrap_or(""), (file_json_string)(file, "data").unwrap_or("")),
+                                    },
+                                }
+                            };
+                            {
+                                /* a pushed chip carries no mime field; its data: uri names
+       it, as the loaded message's mime does  */
+                                let mime = match (file_json_string)(file, "mime") {
+                                    mime @ Some(_) => mime,
+                                    None => if (((uri.len() as i64) > 5) && (uri[(0) as usize..((0) + (5)) as usize].to_string() == "data:")) {
+                                        match uri.find(b';' as char).map(|i| i as i64) {
+                                            Some(stop) if (stop > 5) => Some(uri[(5) as usize..((5) + ((stop - 5))) as usize].to_string()),
+                                            _ => None,
+                                        }
+                                    } else {
+                                        None
+                                    },
+                                };
+                                crate::json::Json::Array(vec![crate::json::Json::String("file"), crate::json::Json::String(uri), (opt_string)(mime), (opt_string)((file_json_string)(file, "name")), (opt_string)((file_json_string)(file, "description")), (mention)((field)(file, "mention").unwrap_or(crate::message::Message::Null))])
+                            }
+                        }
+                    }
+                    {
+                        fn named_part(kind: _, key: _, item: _) {
+                            crate::json::Json::Array(vec![crate::json::Json::String(kind), crate::json::Json::String((file_json_string)(item, key).unwrap_or("")), (mention)((field)(item, "mention").unwrap_or(crate::message::Message::Null))])
+                        }
+                        crate::json::Json::Array({ let mut v = files.unwrap_or(Vec::new()).iter().cloned().map(file_part).collect::<Vec<_>>().clone(); v.extend({ let mut v = agents.unwrap_or(Vec::new()).iter().cloned().map((named_part)("agent", "name")).collect::<Vec<_>>().clone(); v.extend(skills.unwrap_or(Vec::new()).iter().cloned().map((named_part)("skill", "id")).collect::<Vec<_>>()); v }); v })
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* The promptSame key of one history entry: mode plus parts.
+   Loaded session prompts are normal-mode with no command
+   (session.shared.ts messagePrompt); a pushed shell prompt
+   differs from a normal one with the same text.  */
+pub fn history_key(shell: _, files: _, agents: _, skills: _) {
+    format!("{}{}", if shell {
+        "shell\n"
+    } else {
+        "normal\n"
+    }, crate::json::to_string((history_parts_key)(files, agents, skills)))
+}
+
+/* messagePrompt parts as restorable draft parts: files become
+   chips carrying their mention label (or none), agents/skills
+   become mentions (mentionless ones keep empty text).  */
+pub fn history_parts_of_message(files: _, agents: _, skills: _) {
+    {
+        fn field(json: _, key: _) {
+            match json {
+                crate::message::Message::Object(fields) => fields.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()),
+                _ => None,
+            }
+        }
+        {
+            fn mention_of(json: _) {
+                {
+                    let mention = (field)(json, "mention").unwrap_or(crate::message::Message::Null);
+                    match ((field)(mention, "start"), (field)(mention, "end"), (file_json_string)(mention, "text")) {
+                        (Some(crate::message::Message::Int(start)), Some(crate::message::Message::Int(stop)), Some(text)) if ((start >= 0) && (stop >= 0)) => (start, stop, text),
+                        _ => (0, 0, ""),
+                    }
+                }
+            }
+            {
+                fn file_chip(file: _) {
+                    {
+                        let source = (field)(file, "source").unwrap_or(crate::message::Message::Null);
+                        {
+                            let uri = match if ((file_json_string)(source, "type") == Some("uri")) {
+                                (file_json_string)(source, "uri")
+                            } else {
+                                None
+                            } {
+                                Some(uri) => uri,
+                                None => match (file_json_string)(file, "uri") {
+                                    Some(uri) => uri,
+                                    None => format!("data:{};base64,{}", (file_json_string)(file, "mime").unwrap_or(""), (file_json_string)(file, "data").unwrap_or("")),
+                                },
+                            };
+                            {
+                                let (start, stop, label) = (mention_of)(file);
+                                /* RT-TODO: record literal type */ { uri, name: (file_json_string)(file, "name"), description: (file_json_string)(file, "description"), path: None, server: None, label, start, stop }
+                            }
+                        }
+                    }
+                }
+                {
+                    fn named(kind: _, key: _, item: _) {
+                        {
+                            let (start, stop, text) = (mention_of)(item);
+                            /* RT-TODO: record literal type */ { kind, name: (file_json_string)(item, key).unwrap_or(""), start, stop, text, path: None }
+                        }
+                    }
+                    HistoryParts { shell: false, attachments: files.unwrap_or(Vec::new()).iter().cloned().map(file_chip).collect::<Vec<_>>(), mentions: { let mut v = agents.unwrap_or(Vec::new()).iter().cloned().map((named)(crate::tui_input::Agent, "name")).collect::<Vec<_>>().clone(); v.extend(skills.unwrap_or(Vec::new()).iter().cloned().map((named)(crate::tui_input::Skill, "id")).collect::<Vec<_>>()); v } }
+                }
+            }
+        }
+    }
+}
+
+pub fn prompt_history_entries_of_session(session: _) {
+    (take_last)(history_limit, crate::session::history(session).iter().cloned().filter_map(|__arg| match __arg {
+        crate::message::Message::User(/* RT-TODO: record pattern type */ { text, files, agents, skills, _ }) => {
+            let has_file = match files {
+                Some(/* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: _ */) => true,
+                _ => false,
+            };
+            if (((trim_rust)(text) == "") && (!has_file)) {
+                None
+            } else {
+                Some(text, (history_key)(false, files, agents, skills), (history_parts_of_message)(files, agents, skills))
+            }
+        },
+        _ => None,
+    }).collect::<Vec<_>>().iter().cloned().fold(Vec::new(), |acc, x| (|acc, item| match { let mut v = acc.clone(); v.reverse(); v } {
+        /* RT-TODO: cons pattern head/tail */ [last, ..] /* tail: _ */ if (last == item) => acc,
+        _ => { let mut v = acc.clone(); v.extend(vec![item]); v },
+    })(acc, x)))
+}

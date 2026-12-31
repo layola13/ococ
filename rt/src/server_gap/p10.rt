@@ -1,0 +1,873 @@
+// Ported from lib/server_gap.ml (ococ 0.1.249)
+use super::*;
+
+// RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:6348)
+// RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:6367)
+// RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:6397)
+// RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:6403)
+// RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:6542)
+// RT-TODO: record literal type inference (RtRecord placeholder) (lib/server_gap.ml:6550)
+pub fn integration_handler(state: &mut State, request: &crate::http_server::Request, operation: String, params: &Vec<(String, String)>) -> Option<crate::http_server::Response> {
+let directory = location_directory(state, request); 
+      let loc = std::sync::Arc::new(move |value| { location_data_at(directory, value) }); 
+      let integration_id = 
+    rt_option_value((rt_list_assoc_opt("integrationID", params)), ""); 
+
+      let attempt_id = 
+    rt_option_value((rt_list_assoc_opt("attemptID", params)), ""); 
+
+        match (operation).as_str() { 
+    "integration.get" => { (match 
+            find_integration(state, integration_id) { 
+        Some(item) => { Some((loc((integration_with_connections(state, item))))) } 
+        None => { Some((integration_not_found(integration_id))) }  }) } 
+    "experimental.integration.wellknown.add" => { (match 
+            parse_body(request) { 
+        Error(response) => { Some(response) } 
+        Ok(payload) => { (match 
+                string_field(payload, "url") { 
+            None => { Some((invalid(Some("url"), None, "url is required"))) } 
+            Some(url) => { 
+              // handlers/integration.ts: requireConnectable on the
+// origin as entered, WellKnown.add (fetch + persist
+// manifest/source), integration.reload. The row
+// joins the integration collection so list/get and
+// command connect see it in this process; the
+// config document loads through cli's reload hook
+// when a context is live, else on next load.
+let trimmed = crate::wellknown::strip_trailing_slashes(url); match 
+                    integration_connect_denied(state, trimmed) { 
+                Some(response) => { Some(response) } 
+                None => { 
+                      let http = 
+                    crate::wellknown::RtRecord { 
+
+                        get: (std::sync::Arc::new(move |url, headers| { 
+                              let curl_argv = std::sync::Arc::new(move |_config| { 
+
+                            rt_list_append(vec!["curl", "-sSL", "-i", "--max-time", "15"], 
+
+                            rt_list_append(rt_list_concat_map((std::sync::Arc::new(move |_rt_arg0| { let (name, value) = _rt_arg0; vec!["-H", rt_concat(&(name), &(rt_concat(&(": "), &(value))))] })), 
+                                headers), 
+                              vec![url])) }); match 
+
+                            crate::http_engine::request(
+                                "GET", url, 
+                              headers, None, 5, curl_argv, 
+                                ((rt_gettimeofday(()) + 15.0)), 
+                              ()) { 
+
+                            Error(message) => { Error(message) } 
+                            Ok(collected) => { (
+                              { fn final_(raw: String) -> RtValue { match 
+                                crate::http_engine::split_head(raw) { 
+                                Some((status, _headers, body)) if 
+
+                                ((((status >= 300) && (status < 400)) && (rt_string_length(body) >= 5)) && 
+                                (rt_string_sub(body, 0, 5) == "HTTP/")) => { 
+                                final_(body) } 
+                                other => { other }  } } match 
+
+                                final_(collected.raw) { 
+                                Some((status, _headers, body)) => { 
+                                Ok((status, body)) } 
+                                None => { (
+                                match collected.status { 
+                                RtUnixConst::Wexited(0) => { 
+                                Ok((200, collected.raw)) } 
+                                _ => { 
+                                Error(
+                                ({ let message = 
+                                crate::http_server::trim(collected.stderr); 
+
+                                if (message == "") { 
+                                "request failed" } else { 
+                                message } })) }  }) }  } }) }  } })) }; 
+
+                      let memory = 
+                               (*wellknown_memory.lock().unwrap()).clone(); 
+                      let kv = 
+                               match state.db { 
+                      Some(db) => { 
+                        crate::wellknown::RtRecord { 
+                                get: (std::sync::Arc::new(move |key| { crate::kv::get(db, key) })), 
+                                set: (std::sync::Arc::new(move |key, value| { crate::kv::set(db, key, value) })), 
+                                remove: (std::sync::Arc::new(move |key| { crate::kv::remove(db, key) })) } } 
+
+                      None => { 
+                        crate::wellknown::RtRecord { 
+
+                            get: (std::sync::Arc::new(move |key| { rt_hashtbl_find_opt(&(memory), key) })), 
+
+                            set: (std::sync::Arc::new(move |key, value| { 
+                              rt_hashtbl_replace(&(memory), key, value) })), 
+                                remove: (std::sync::Arc::new(move |key| { rt_hashtbl_remove(&(memory), key) })) } }  }; 
+
+                      let service = 
+
+                    crate::wellknown::make_service(http, kv, (std::sync::Arc::new(move |_rt_unit| { () }))); 
+
+                  (match crate::wellknown::add(service, url) { 
+                     Error(message) => { 
+                       Some(
+                         (invalid(None, Some("well_known_discovery"), message))) } 
+                     Ok(entry) => { 
+                           let mut integrations = collection(state, "integration"); 
+                           let existing = 
+                         rt_list_find_opt(
+                           (std::sync::Arc::new(move |item| { 
+
+                             (string_field(item, "id") == Some(entry.integration_id)) })), 
+                            (*integrations.lock().unwrap()).clone()); 
+
+                           let connections = 
+                               match existing { 
+                           Some(item) => { (match 
+                                crate::json::find("connections", item) { 
+                                value @ Some(_) => { value } 
+                               None => { Some((crate::json::Json::Array(vec![]))) }  }) } 
+                           None => { Some((crate::json::Json::Array(vec![]))) }  }; 
+
+                           let command = 
+                                match entry.auth { 
+                           Some(auth) => { auth.command } 
+                           None => { vec![] }  }; 
+
+                           let row = 
+                         crate::json::Json::Object(
+                           vec![
+                             ("id", crate::json::Json::String(entry.integration_id)), 
+                             ("name", 
+                               crate::json::Json::String(
+                                (crate::wellknown::hostname_of_origin(entry.origin)))), 
+
+                             ("methods", 
+                               crate::json::Json::Array(
+                                vec![
+                                crate::json::Json::Object(
+                                vec![
+                                ("id", crate::json::Json::String("login")), 
+                                ("type", crate::json::Json::String("command")), 
+                                ("label", crate::json::Json::String("Log in")), 
+                                ("command", 
+                                crate::json::Json::Array(
+                                (rt_list_map(
+                                (std::sync::Arc::new(move |part| { crate::json::Json::String(part) })), 
+                                command))))])])), 
+
+                             (
+                               "connections", 
+                               rt_option_value(connections, 
+                                (crate::json::Json::Array(vec![]))))]); 
+
+                                *integrations.lock().unwrap() = 
+
+                         (match existing { 
+                            Some(_) => { 
+                              rt_list_map(
+                                (std::sync::Arc::new(move |item| { 
+                                if 
+
+                                (string_field(item, "id") == Some(entry.integration_id)) { 
+                                row } else { 
+                                item } })), 
+                                (*integrations.lock().unwrap()).clone()) } 
+                            None => { rt_list_append((*integrations.lock().unwrap()).clone(), vec![row]) }  }); 
+                       Some((*no_content.lock().unwrap()).clone()) }  }) }  } }  }) }  }) } 
+    "integration.connect.key" | "integration.connect.external" => { (match 
+            integration_connect_denied(state, integration_id) { 
+        Some(response) => { Some(response) } 
+        None => { (match 
+            find_integration(state, integration_id) { 
+        None => { Some((integration_not_found(integration_id))) } 
+        Some(item) => { (match 
+                parse_body(request) { 
+            Error(response) => { Some(response) } 
+            Ok(payload) => { 
+                  let methods = match 
+                      crate::json::find("methods", item) { 
+                  Some(crate::json::Json::Array(rows)) => { rows } 
+                  _ => { vec![] }  }; 
+
+              if 
+
+                ((operation == "integration.connect.key") && (string_field(payload, "key") == None)) { 
+                   Some((invalid(Some("key"), None, "key is required"))) } else { 
+                   if 
+
+                ((operation == "integration.connect.external") && (string_field(payload, "methodID") == None)) { 
+                   Some((invalid(Some("methodID"), None, "methodID is required"))) } else { 
+                   if 
+
+                ((operation == "integration.connect.key") && !(
+                     (rt_list_exists(
+                        (std::sync::Arc::new(move |method_| { 
+                                (string_field(method_, "type") == Some("key")) })), 
+                        methods)))) { 
+                // core connection.key dies on a missing key method
+
+                Some((unknown_defect(()))) } else { 
+                   if 
+
+                ((operation == "integration.connect.external") && !(
+                     (rt_list_exists(
+                        (std::sync::Arc::new(move |method_| { 
+
+                          ((string_field(method_, "type") == Some("external")) && 
+                             (string_field(method_, "id") == string_field(payload, "methodID"))) })), 
+                        methods)))) { 
+
+                Some(
+                  (invalid(None, Some("integration_authorization"), 
+                     (
+                     rt_concat(&("External method not found: "), &(rt_option_value((string_field(payload, "methodID")), 
+                                ""))))))) } else { 
+                // connection.key / connection.external: store the
+// credential (credential table when attached).
+
+                    let metadata = match 
+                        crate::json::find("answer", payload) { 
+                    Some(crate::json::Json::Object(fields)) if (fields != vec![]) => { 
+                      Some(fields) } 
+                    _ => { None }  }; 
+
+                    let value = 
+                  if (operation == "integration.connect.key") { 
+                    crate::credential::Key(
+                      RtRecord { key: 
+
+                          rt_option_value((string_field(payload, "key")), 
+                                ""), metadata: metadata }) } else { 
+
+                    crate::credential::External(
+
+                      RtRecord { method_id: 
+
+                          rt_option_value(
+                                (string_field(payload, "methodID")), 
+                                ""), metadata: metadata }) }; 
+
+                (match 
+
+                   store_connect_credential(
+                                state, 
+                     integration_id, 
+                            (string_field(payload, "label")), value) { 
+
+                  Ok(()) => { Some((*no_content.lock().unwrap()).clone()) } 
+                  Error(message) => { 
+                    Some(
+                      (invalid(None, Some("integration_authorization"), message))) }  }) } } } } }  }) }  }) }  }) } 
+    "integration.oauth.connect" => { (match 
+            integration_connect_denied(state, integration_id) { 
+        Some(response) => { Some(response) } 
+        None => { (match 
+            parse_body(request) { 
+        Error(response) => { Some(response) } 
+        Ok(payload) => { (match 
+                string_field(payload, "methodID") { 
+            None => { Some((invalid(Some("methodID"), None, "methodID is required"))) } 
+            Some(method_id) => { (
+              { let executor = oauth_executor(state); match 
+
+                        (executor.oauth_connect.clone())(integration_id, 
+                  method_id, (oauth_answer(payload)), 
+                         (string_field(payload, "label"))) { 
+
+                Error(message) if 
+
+                     ((rt_string_length(message) >= 23) && 
+                        (rt_string_sub(message, 0, 23) == "OAuth method not found:")) => { 
+                  // core connectOAuth dies on an unknown method
+Some((unknown_defect(()))) } 
+                Error(message) => { 
+                  Some(
+                    (invalid(None, Some("integration_authorization"), message))) } 
+                Ok(attempt) => { 
+                  remember_attempt(integration_id, "oauth", 
+                                attempt.attempt_id, 
+                             attempt.created_ms, 
+                             attempt.expires_ms, 
+                         attempt.url, 
+                                attempt.instructions, 
+                          attempt.mode); 
+                  Some(
+                    (loc(
+                       (crate::json::Json::Object(
+                          (
+
+                          rt_list_append(vec![("attemptID", crate::json::Json::String(attempt.attempt_id)), 
+                             ("url", crate::json::Json::String(attempt.url)), 
+                             ("instructions", 
+                               crate::json::Json::String(
+                                attempt.instructions))], 
+
+                          rt_list_append((match attempt.notice { 
+                              Some(notice) => { 
+                                vec![("notice", crate::json::Json::String(notice))] } 
+                              None => { vec![] }  }), 
+
+                          rt_list_append(vec![("mode", crate::json::Json::String(attempt.mode))], 
+
+                          rt_list_append((if attempt.paste { vec![("paste", crate::json::Json::Bool(true))] } else { vec![] }), 
+                            vec![
+                              ("time", 
+                                crate::json::Json::Object(
+                                vec![
+                                ("created", 
+                                crate::json::Json::Number(
+                                ((
+                                attempt.created_ms).to_string()))), 
+                                ("expires", 
+                                crate::json::Json::Number(
+                                ((
+                                attempt.expires_ms).to_string())))]))])))))))))) }  } }) }  }) }  }) }  }) } 
+
+    "integration.oauth.status" | 
+                                "integration.command.status" => { (
+      { let label = 
+        if (operation == "integration.oauth.status") { "OAuth" } else { 
+             "Command" }; match 
+      // Order (probed v2.5.1): payload decode, then integration
+// existence, then the attempt.
+
+            find_integration(state, integration_id) { 
+        None => { Some((integration_not_found(integration_id))) } 
+        Some(_) => { (match 
+            rt_hashtbl_find_opt(&connect_attempts, attempt_id) { 
+        Some(attempt) if (attempt.integration_id == integration_id) => { 
+              let executor = oauth_executor(state); 
+              let (status, message) = 
+            if (operation == "integration.oauth.status") { match 
+
+                        (executor.oauth_status.clone())(integration_id, 
+                  attempt_id) { 
+
+                Ok(crate::auth_login::Pending) => { ("pending", None) } 
+                Ok(crate::auth_login::Complete) => { ("complete", None) } 
+                Ok(crate::auth_login::Failed(message)) => { ("failed", Some(message)) } 
+                Ok(crate::auth_login::Expired) => { ("expired", None) } 
+                Error(_) => { ("expired", None) }  } } else { match 
+
+                        (
+                executor.command_status.clone())(integration_id, 
+                  attempt_id) { 
+
+                Ok(crate::auth_login::Command_pending(message)) => { 
+                  ("pending", message) } 
+                Ok(crate::auth_login::Command_complete) => { ("complete", None) } 
+                Ok(crate::auth_login::Command_failed(message)) => { 
+                  ("failed", Some(message)) } 
+                Ok(crate::auth_login::Command_expired) => { ("expired", None) } 
+                Error(_) => { ("expired", None) }  } }; 
+
+          attempt.status = status; 
+          attempt.message = message; 
+          Some(
+            (loc(
+               (crate::json::Json::Object(
+                  (
+                  rt_list_append(vec![("status", crate::json::Json::String(status))], 
+
+                  rt_list_append((match message { Some(message) if ((status == "failed") || (status == "pending")) => { 
+                        vec![("message", crate::json::Json::String(message))] } 
+                      _ => { vec![] }  }), 
+                    vec![("time", attempt_time_json(attempt))])))))))) } 
+        _ => { 
+          Some(
+            (error("IntegrationAttemptNotFoundError", 
+               vec![
+                 ("integrationID", crate::json::Json::String(integration_id)), 
+                 ("attemptID", crate::json::Json::String(attempt_id))], 
+
+               (rt_concat(&(label), &(rt_concat(&(" attempt not found: "), &(attempt_id)))))))) }  }) }  } }) } 
+    "integration.oauth.complete" => { (match 
+            find_integration(state, integration_id) { 
+        None => { Some((integration_not_found(integration_id))) } 
+        Some(_) => { (match 
+            rt_hashtbl_find_opt(&connect_attempts, attempt_id) { 
+        Some(attempt) if (attempt.integration_id == integration_id) => { (match 
+
+                parse_body(request) { 
+            Error(response) => { Some(response) } 
+            Ok(payload) => { 
+                  let code = 
+                rt_option_value((string_field(payload, "code")), ""); 
+
+              if ((attempt.mode == "code") && (code == "")) { 
+                Some(
+                  (invalid(None, Some("integration_code_required"), 
+                     "Authorization code is required"))) } else { 
+
+                    let executor = oauth_executor(state); 
+                (match 
+                           (executor.oauth_complete.clone())(integration_id, 
+                     attempt_id, code) { 
+
+                  Ok(()) => { Some((*no_content.lock().unwrap()).clone()) } 
+                  Error(message) => { 
+                    Some(
+                      (invalid(None, Some("integration_authorization"), 
+                         message))) }  }) } }  }) } 
+        _ => { 
+          Some(
+            (error("IntegrationAttemptNotFoundError", 
+               vec![
+                 ("integrationID", crate::json::Json::String(integration_id)), 
+                 ("attemptID", crate::json::Json::String(attempt_id))], 
+
+               (rt_concat(&("OAuth attempt not found: "), &(attempt_id)))))) }  }) }  }) } 
+    "integration.oauth.cancel" | "integration.command.cancel" => { 
+          let executor = oauth_executor(state); 
+      if (operation == "integration.oauth.cancel") { 
+                (executor.oauth_cancel.clone())(integration_id, attempt_id) } else { 
+
+                (executor.command_cancel.clone())(integration_id, attempt_id) }; 
+      (match rt_hashtbl_find_opt(&connect_attempts, attempt_id) { 
+         Some(attempt) => { attempt.status = "expired" } 
+         None => { () }  }); 
+      Some((*no_content.lock().unwrap()).clone()) } 
+    "integration.command.connect" => { (match 
+            integration_connect_denied(state, integration_id) { 
+        Some(response) => { Some(response) } 
+        None => { (match 
+            find_integration(state, integration_id) { 
+        None => { Some((integration_not_found(integration_id))) } 
+        Some(item) => { (match 
+                parse_body(request) { 
+            Error(response) => { Some(response) } 
+            Ok(payload) => { (match 
+                    string_field(payload, "methodID") { 
+                None => { 
+                  Some((invalid(Some("methodID"), None, "methodID is required"))) } 
+                Some(method_id) if 
+                     !(
+                       (match crate::json::find("methods", item) { 
+                         Some(crate::json::Json::Array(rows)) => { 
+                           rt_list_exists(
+                             (std::sync::Arc::new(move |method_| { 
+
+                               ((string_field(method_, "type") == Some("command")) && (string_field(method_, "id") == Some(method_id))) })), 
+                             rows) } 
+                         _ => { false }  })) => { 
+                  // handlers/integration.ts pre-checks the command
+// method before core connectCommand
+Some(
+                    (error("IntegrationMethodNotFoundError", 
+                       vec![
+                         ("integrationID", crate::json::Json::String(integration_id)), 
+                         ("methodID", crate::json::Json::String(method_id))], 
+
+                       (rt_concat(&("Integration method not found: "), &(method_id)))))) } 
+                Some(method_id) => { (
+                  { let executor = oauth_executor(state); match 
+
+                            (executor.command_connect.clone())(integration_id, 
+                      method_id) { 
+
+                    Error(_message) => { 
+                      // core connectCommand dies past the handler
+// pre-check (e.g. empty command)
+Some((unknown_defect(()))) } 
+                    Ok(attempt) => { 
+                      remember_attempt(integration_id, "command", 
+
+                          attempt.command_attempt_id, 
+                                attempt.command_created_ms, 
+                                attempt.command_expires_ms, 
+                             "", "", "auto"); 
+                      Some(
+                        (loc(
+                           (crate::json::Json::Object(
+                              vec![
+                                ("attemptID", 
+                                crate::json::Json::String(
+                                attempt.command_attempt_id)), 
+                                ("time", 
+                                crate::json::Json::Object(
+                                vec![
+                                ("created", 
+                                crate::json::Json::Number(
+                                ((
+                                attempt.command_created_ms).to_string()))), 
+
+                                (
+                                "expires", 
+                                crate::json::Json::Number(
+                                ((
+                                attempt.command_expires_ms).to_string())))]))]))))) }  } }) }  }) }  }) }  }) }  }) } 
+
+    _ => { 
+
+         None }  }
+}
+
+pub fn mcp_not_found(server: String) -> crate::http_server::Response {
+error("McpServerNotFoundError", 
+    vec![("server", crate::json::Json::String(server))], 
+    (rt_concat(&("MCP server not found: "), &(server))))
+}
+
+// Payload decode strips excess keys inside the mcp.add config
+// (schema/src/mcp.ts LocalConfig/RemoteConfig tagged union, no
+// onExcessProperty:"error") and yields the variant fields in
+// schema order, so the provider only ever sees the decoded
+// config: excess keys of any type, the other variant's fields,
+// legacy enabled/camelCase oauth keys, and nested timeout/oauth
+// excess never reach it. environment/headers are
+// Record<string,string>, so their keys are data and pass
+// through untouched.
+pub fn mcp_add_config(config: crate::json::Json) -> RtValue {
+let pick = std::sync::Arc::new(move |fields, names| { 
+    rt_list_filter_map(
+      (std::sync::Arc::new(move |name| { 
+        rt_option_map((std::sync::Arc::new(move |value| { (name, value) })), (crate::json::find(name, fields))) })), 
+      names) }); 
+
+      let timeout = std::sync::Arc::new(move |value| { 
+          match value { 
+                       fields @ crate::json::Json::Object(_) => { 
+        crate::json::Json::Object((pick(fields, vec!["startup", "catalog", "execution"]))) } 
+      _ => { value }  } }); 
+
+      let oauth = std::sync::Arc::new(move |value| { 
+          match value { 
+                       fields @ crate::json::Json::Object(_) => { 
+        crate::json::Json::Object(
+          (pick(fields, 
+             vec!["client_id", "client_secret", "scope", "callback_port", 
+               "redirect_uri", "auth_server_metadata_url"]))) } 
+      _ => { value }  } }); 
+
+      let rebuild = std::sync::Arc::new(move |names, nested| { 
+    crate::json::Json::Object(
+      (rt_list_map(
+         (std::sync::Arc::new(move |_rt_arg0| { let (name, value) = _rt_arg0; match 
+                 rt_list_assoc_opt(name, nested) { 
+             Some(transform) => { (name, transform(value)) } 
+             None => { (name, value) }  } })), 
+         (pick(config, names))))) }); match 
+
+        crate::json::find("type", config) { 
+    Some(crate::json::Json::String("local")) => { 
+      rebuild(
+        vec!["type", "command", "cwd", "environment", "disabled", "codemode", 
+          "timeout", "protocol", "pool"], 
+        vec![("timeout", timeout)]) } 
+    Some(crate::json::Json::String("remote")) => { 
+      rebuild(
+        vec!["type", "url", "headers", "oauth", "identity", "disabled", 
+          "codemode", "timeout", "protocol", "pool"], 
+        vec![("oauth", oauth), ("timeout", timeout)]) } 
+    _ => { config }  }
+}
+
+pub fn mcp_handler(state: &mut State, request: &crate::http_server::Request, operation: String, params: &Vec<(String, String)>) -> Option<crate::http_server::Response> {
+let directory = location_directory(state, request); 
+      let loc = std::sync::Arc::new(move |value| { location_data_at(directory, value) }); 
+      let server = rt_option_value((rt_list_assoc_opt("server", params)), ""); 
+      let mut servers = collection(state, "mcp"); 
+      let find_server = std::sync::Arc::new(move |_rt_unit| { 
+    rt_list_find_opt(
+      (std::sync::Arc::new(move |item| { (string_field(item, "name") == Some(server)) })), 
+       (*servers.lock().unwrap()).clone()) }); 
+
+        match (operation).as_str() { 
+    "experimental.mcp.add" => { (match 
+            parse_body(request) { 
+        Error(response) => { Some(response) } 
+        Ok(payload) => { (match 
+                crate::json::find("config", payload) { 
+            None => { Some((invalid(Some("config"), None, "config is required"))) } 
+            Some(config) => { 
+              (match state.mcp_provider { 
+                 Some(provider) => { 
+                           (provider.mcp_add.clone())(directory, server, (mcp_add_config(config))) } 
+                 None => { 
+                       let item = 
+                     crate::json::Json::Object(
+                       vec![
+                         ("name", crate::json::Json::String(server)), 
+                         ("status", 
+                           crate::json::Json::Object(vec![("status", crate::json::Json::String("pending"))]))]); 
+
+                           *servers.lock().unwrap() = 
+
+                     rt_list_sort(
+                       (std::sync::Arc::new(move |a, b| { 
+                         crate::fuzzy::locale_compare(
+                           (rt_option_value((string_field(a, "name")), "")), 
+                           (rt_option_value((string_field(b, "name")), ""))) })), 
+                       (
+
+                       rt_list_append(rt_list_filter((std::sync::Arc::new(move |candidate| { (string_field(candidate, "name") != Some(server)) })), 
+                           (*servers.lock().unwrap()).clone()), 
+                         vec![item]))) }  }); 
+              Some((*no_content.lock().unwrap()).clone()) }  }) }  }) } 
+    "experimental.mcp.remove" => { (
+                 match state.mcp_provider { 
+        Some(provider) => { 
+          if (provider.mcp_remove.clone())(directory, server) { Some((*no_content.lock().unwrap()).clone()) } else { 
+               Some((mcp_not_found(server))) } } 
+        None => { 
+          if (find_server(()) == None) { Some((mcp_not_found(server))) } else { 
+               { 
+                    *servers.lock().unwrap() = 
+              rt_list_filter(
+                (std::sync::Arc::new(move |candidate| { (string_field(candidate, "name") != Some(server)) })), 
+                 (*servers.lock().unwrap()).clone()); 
+            Some((*no_content.lock().unwrap()).clone()) } } }  }) } 
+
+    "experimental.mcp.connect" | "experimental.mcp.disconnect" => { (
+                 match state.mcp_provider { 
+        Some(provider) => { 
+              let ok = 
+            if (operation == "experimental.mcp.connect") { 
+                      (provider.mcp_connect.clone())(directory, server) } else { 
+                         (provider.mcp_disconnect.clone())(directory, server) }; 
+
+          if ok { Some((*no_content.lock().unwrap()).clone()) } else { Some((mcp_not_found(server))) } } 
+        None => { (match 
+            find_server(()) { 
+        None => { Some((mcp_not_found(server))) } 
+        Some(_) => { 
+              let status = 
+            if (operation == "experimental.mcp.connect") { "connected" } else { 
+                 "disabled" }; 
+
+                  *servers.lock().unwrap() = 
+            rt_list_map(
+              (std::sync::Arc::new(move |item| { 
+                if (string_field(item, "name") == Some(server)) { 
+                  merge(
+                    (crate::json::Json::Object(
+                       vec![
+                         ("status", 
+                           crate::json::Json::Object(
+                             vec![("status", crate::json::Json::String(status))]))])), 
+
+                    item) } else { 
+                     item } })), 
+               (*servers.lock().unwrap()).clone()); 
+          Some((*no_content.lock().unwrap()).clone()) }  }) }  }) } 
+    "mcp.resource.catalog" => { 
+      Some(
+        (loc(
+           (match state.mcp_provider { 
+              Some(provider) => { (provider.mcp_catalog.clone())(directory) } 
+              None => { 
+                crate::json::Json::Object(
+                  vec![
+                    ("resources", 
+                      crate::json::Json::Array((*((collection(state, "mcp_resource"))).lock().unwrap()).clone())), 
+                    ("templates", 
+                      crate::json::Json::Array(
+                        (*((collection(state, "mcp_resource_template"))).lock().unwrap()).clone()))]) }  })))) } 
+
+    "experimental.mcp.app.resource" | "experimental.mcp.app.call" => { (match 
+            parse_body(request) { 
+        Error(response) => { Some(response) } 
+        Ok(payload) => { (
+                     match state.mcp_provider { 
+            Some(provider) => { (
+              // handlers/mcp.ts appResource/appCall over the live
+// registry; the wiring owns the apps gate and the
+// per-tool visibility check.
+{ let result = 
+                if (operation == "experimental.mcp.app.resource") { 
+                          (provider.mcp_app_resource.clone())(directory, server, 
+                    (rt_option_value((string_field(payload, "uri")), ""))) } else { 
+
+                          (provider.mcp_app_call.clone())(directory, server, 
+                    (rt_option_value((string_field(payload, "name")), "")), 
+                    (rt_option_value((crate::json::find("arguments", payload)), 
+                                (crate::json::Json::Object(vec![]))))) }; 
+
+                    match result { 
+                Ok(value) => { Some((loc(value))) } 
+                Error(message) => { 
+                  if 
+
+                    ((rt_string_length(message) >= 20) && (rt_string_sub(message, 0, 20) == "MCP server not found")) { 
+                       Some((mcp_not_found(server))) } else { 
+                       Some((forbidden(message))) } }  } }) } 
+            None => { 
+                  let session_id = 
+                rt_option_value((string_field(payload, "sessionID")), ""); 
+
+              if (find_server(()) == None) { 
+                if (operation == "experimental.mcp.app.resource") { 
+                  Some((mcp_not_found(server))) } else { 
+
+                  Some(
+                    (loc(
+                       (crate::json::Json::Object(
+                          vec![
+                            ("isError", crate::json::Json::Bool(true)), 
+                            ("content", crate::json::Json::Array(vec![]))]))))) } } else { 
+
+                   if (session_id == "") { 
+                Some((invalid(Some("sessionID"), None, "sessionID is required"))) } else { 
+                   if (operation == "experimental.mcp.app.resource") { 
+                Some(
+                  (loc(
+                     (crate::json::Json::Object(
+                        vec![
+                          ("server", crate::json::Json::String(server)), 
+                          ("uri", 
+                            crate::json::Json::String(
+                              (rt_option_value((string_field(payload, "uri")), 
+                                "")))), 
+                          ("contents", crate::json::Json::Array(vec![]))]))))) } else { 
+
+                Some(
+
+                  (loc(
+                     (crate::json::Json::Object(
+                        vec![
+                          ("isError", crate::json::Json::Bool(false)), 
+                          ("content", crate::json::Json::Array(vec![]))]))))) } } } }  }) }  }) } 
+
+    "experimental.mcp.clientToken" => { 
+          let name = 
+        rt_option_value((crate::http_server::query_param(request, "name")), ""); 
+
+          let name_ok = 
+
+        ((name != "") && rt_string_for_all(
+             (std::sync::Arc::new(move |c| { 
+
+                          (
+
+               ((((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z')))) || (((c >= b'0') && (c <= b'9')))) || (c == b'_')) || (c == b'-')) })), 
+             name)); 
+
+      if 
+
+        (((!(name_ok)) || (crate::http_server::header(request, "x-opencode-ticket") != Some("1"))) || 
+           !((crate::pty_socket::origin_allowed(request)))) { 
+           Some((forbidden("Invalid client MCP connect token request"))) } else { 
+
+            let token = 
+          crate::pty::ticket::issue(state.tickets, 
+            crate::pty::Ticket { 
+                                pty_id: None, mcp_client: 
+                           Some(name), directory: 
+                          Some(directory), 
+                             workspace_id: None }); 
+
+        Some(
+             (loc((crate::pty::ticket::json(token))))) } } 
+    "experimental.mcp.client" => { 
+      // WebSocket upgrade is taken over by the serve loop hook;
+// a plain request gets the forbidden answer.
+Some(
+        crate::http_server::Response { 
+                               status: 403, 
+                    headers: vec![], 
+                 body: "" }) } 
+
+    _ => { None }  }
+}
+
+pub fn plugin_handler(state: &mut State, request: &crate::http_server::Request, operation: String, params: &Vec<(String, String)>) -> Option<crate::http_server::Response> {
+{ let _ = params; }; 
+      let directory = location_directory(state, request); 
+      let loc = std::sync::Arc::new(move |value| { location_data_at(directory, value) }); 
+      let plugins = (*((collection(state, "plugin"))).lock().unwrap()).clone(); 
+      let package_targets = 
+
+       rt_list_sort_uniq(
+
+                      std::sync::Arc::new(move |rt_a0, rt_a1| rt_string_compare(rt_a0, rt_a1)), rt_list_filter_map((std::sync::Arc::new(move |item| { match crate::json::find("source", item) { Some(source) if (string_field(source, "type") == Some("package")) => { 
+            string_field(source, "target") } 
+          _ => { None }  } })), 
+      plugins)); 
+
+        match (
+        operation).as_str() { 
+    "plugin.gui" => { (
+      { let id = 
+        rt_option_value((crate::http_server::query_param(request, "id")), ""); match 
+
+        rt_list_find_opt(
+
+          (std::sync::Arc::new(move |item| { (string_field(item, "id") == Some(id)) })), 
+          plugins) { 
+
+        Some(item) => { (match 
+                crate::json::find("gui", item) { 
+            Some(gui) => { Some((loc(gui))) } 
+            None => { 
+              Some(
+                (error("PluginNotFoundError", 
+                   vec![("pluginID", crate::json::Json::String(id))], 
+                   (
+                   rt_concat(&("No active plugin with a ./gui-experimental manifest: "), &(id)))))) }  }) } 
+        None => { 
+          Some(
+            (error("PluginNotFoundError", 
+              vec![("pluginID", crate::json::Json::String(id))], 
+              (rt_concat(&("No active plugin with a ./gui-experimental manifest: "), &(id)))))) }  } }) } 
+    "plugin.check" => { (match 
+            parse_body(request) { 
+        Error(response) => { Some(response) } 
+        Ok(payload) => { (match 
+                string_field(payload, "target") { 
+            Some(target) if !((rt_list_mem(target, package_targets))) => { 
+              Some(
+                (invalid(Some("target"), None, 
+                   (
+                   rt_concat(&("Plugin package is not in the current server inventory: "), &(target)))))) } 
+            _ => { Some((loc((crate::json::Json::Array(plugins))))) }  }) }  }) } 
+    "plugin.update" => { (match 
+            parse_body(request) { 
+        Error(response) => { Some(response) } 
+        Ok(payload) => { 
+              let targets = match 
+                  crate::json::find("targets", payload) { 
+              Some(crate::json::Json::Array(items)) => { 
+                rt_list_filter_map(crate::json::as_string, items) } 
+              _ => { vec![] }  }; 
+
+              let unknown = 
+            rt_list_filter((std::sync::Arc::new(move |t| { !((rt_list_mem(t, package_targets))) })), targets); 
+
+          if (unknown != vec![]) { 
+            Some(
+              (invalid(Some("targets"), None, 
+                 (
+                 rt_concat(&("Plugin packages are not in the current server inventory: "), &(rt_string_concat(", ", unknown))))))) } else { 
+               Some((*no_content.lock().unwrap()).clone()) } }  }) } 
+    _ => { None }  }
+}
+
+// RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:7156)
+// --- push (handlers/push.ts + schema/push.ts) ---
+
+
+pub fn push_base64_encode(data: crate::json::Json) -> RtValue {
+
+      let alphabet = 
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; 
+
+      let n = rt_string_length(data); 
+      let buf = rt_buffer_create((((((n + 2)) / 3) * 4))); 
+          fn go(i: RtValue) -> RtValue { 
+    if (i < n) { { 
+      { let a = (rt_byte_at(&(data), i) as i64); 
+          let b = if ((i + 1) < n) { (rt_byte_at(&(data), (i + 1)) as i64) } else { 0 }; 
+          let c = if ((i + 2) < n) { (rt_byte_at(&(data), (i + 2)) as i64) } else { 0 }; 
+      rt_buffer_add_char(&mut (buf), rt_byte_at(&(alphabet), (a >> 2))); 
+      rt_buffer_add_char(&mut (buf), rt_byte_at(&(alphabet), (((((a & 3)) << 4)) | ((b >> 4))))); 
+      rt_buffer_add_char(&mut (buf), 
+        (if ((i + 1) < n) { rt_byte_at(&(alphabet), (((((b & 15)) << 2)) | ((c >> 6)))) } else { 
+              b'=' })); 
+      rt_buffer_add_char(&mut (buf), (if ((i + 2) < n) { rt_byte_at(&(alphabet), (c & 63)) } else { b'=' })); 
+      go(((i + 3))) }; } } } 
+
+  go(
+     0); 
+  rt_buffer_contents(buf)
+}
+

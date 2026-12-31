@@ -1,0 +1,771 @@
+// Ported from lib/generate_ops.ml (ococ 0.1.249), part 02
+// RT-TODO: copy phase: unannotated OCaml params are `_`, labelled/optional
+// args are positional (labels kept as comments), partial applications,
+// closure-captured refs (lowered to mut locals) and record-variant
+// whole-bindings need compile-phase wiring; list patterns are slice
+// patterns; string indexing is byte-wise (char = u8); variant
+// constructors keep module paths pending owning shards.
+use crate::json::Json;
+use super::*;
+
+// Issue one HTTP request inside an attempt: count it before it
+// is sent (the original middleware counts at send start, so a
+// second request that fails still trips the guard).
+pub fn http_call(env: _, attempt: Option<_>, request: _) {
+    note_request(attempt);
+    match env.http(request) {
+        ok @ Ok(_) => {
+            note_transport_ok(attempt);
+            ok
+        }
+        Err(error) => {
+            note_transport_error(attempt, error);
+            Err(error)
+        }
+    }
+}
+
+pub fn normalize_headers(headers: _) {
+    headers.into_iter().map(|(name, value)| (name.to_ascii_lowercase(), value.trim().to_string())).collect::<Vec<_>>()
+}
+
+// Transport failure in Session_runner.provider_error shape for
+// not_run / the retry schedule: problem becomes the reason tag
+// (Provider's unknown/incomplete-stream read as internal, the
+// only Provider spelling not_run accepts), http carries the
+// status and x-should-retry hint (synthesized from the flat
+// status/headers when no http context was retained), and
+// code/body/delivery ride along. retryAfterMs survives only
+// on QuotaExceeded / RateLimit / Provider reasons.
+pub fn provider_error_of_transport(error: crate::provider_transport::Error) {
+    let mut type_ = match error.problem {
+        "unknown" | "incomplete-stream" => {
+            "internal"
+        }
+        problem => {
+            problem
+        }
+    };
+    let mut http = match (error.http, error.status) {
+        (Some(http), _) => {
+            Some({ let mut __r = http.clone(); __r.headers = { let mut __v = normalize_headers(http.headers).clone(); __v.extend(normalize_headers(error.headers)); __v }; __r })
+        }
+        (None, Some(status)) => {
+            Some(crate::provider_error::HttpContext { url: "", status, headers: normalize_headers(error.headers) })
+        }
+        (None, None) => {
+            None
+        }
+    };
+    crate::session_runner::provider_error(/*?code*/ error.code, /*~raw_message*/ error.message, /*~retryable*/ error.retryable, /*?body*/ error.body, /*?http*/ http, /*?delivery*/ error.delivery, crate::message::Error { type_, message: error.message, status: error.status, retryAfterMs: match error.problem {
+        "quota" | "rate-limit" | "internal" | "unknown" | "incomplete-stream" => {
+            error.retry_after_ms
+        }
+        _ => {
+            None
+        }
+    }, response_body: None })
+}
+
+// A failure with no transport error behind it (resolution, body
+// build, decode of a settled job): judge it from the gen_error
+// reason the same way providerError derived it.
+pub fn provider_error_of_gen(gen_: crate::server_media::GenError) {
+    let mut make = |type_, message, status, retry_after_ms| crate::session_runner::provider_error(crate::message::Error { type_, message, status, retryAfterMs: retry_after_ms, response_body: None });
+    match gen_ {
+        crate::server_media::Provider_request { reason, message, status, retry_after_ms, .. } => {
+            let mut type_ = match reason {
+                "rate_limit" => {
+                    "rate-limit"
+                }
+                "overloaded" | "provider" => {
+                    "internal"
+                }
+                "authentication" => {
+                    "auth"
+                }
+                "content_filter" => {
+                    "content-policy"
+                }
+                "invalid_request" => {
+                    "invalid-request"
+                }
+                other => {
+                    other
+                }
+            };
+            make(type_, message, status, retry_after_ms)
+        }
+        crate::server_media::Invalid_request { message, .. } => {
+            make("invalid-request", message, None, None)
+        }
+        crate::server_media::Unavailable { message, .. } => {
+            make("unavailable", message, None, None)
+        }
+        crate::server_media::Model_not_found { message, .. } => {
+            make("unsupported", message, None, None)
+        }
+        crate::server_media::Unsupported_model { message, .. } => {
+            make("unsupported", message, None, None)
+        }
+        crate::server_media::Video_not_found { message, .. } => {
+            make("unsupported", message, None, None)
+        }
+    }
+}
+
+// generate.ts retryOneShot, with retryBeforeSecondRequest when
+// [guarded]: once a second HTTP request has started inside an
+// attempt, its failure settles as-is and the initial request is
+// never resubmitted (a queued job would be double-billed).
+// Unguarded (decisions) retries on not_run alone. The final
+// failure maps back to the attempt's gen_error unchanged.
+pub fn one_shot(guarded: _, run: _) {
+    let mut last_gen = None;
+    let mut attempt_run = |_unit| {
+        let mut attempt = fresh_attempt(());
+        match run(attempt) {
+            ok @ Ok(_) => {
+                Ok(ok)
+            }
+            Err(gen_) => {
+                { last_gen = Some(gen_); }
+                if (guarded && (attempt.requests > 1)) {
+                    Ok(Err(gen_))
+                } else {
+                    Err(match attempt.transport_error {
+                        Some(error) => {
+                            provider_error_of_transport(error)
+                        }
+                        None => {
+                            provider_error_of_gen(gen_)
+                        }
+                    })
+                }
+            }
+        }
+    };
+    match crate::session_runner::retry_one_shot(attempt_run) {
+        Ok(result) => {
+            result
+        }
+        Err(_) => {
+            Err(last_gen.unwrap() /* RT-TODO: Option.get raises Invalid_argument */)
+        }
+    }
+}
+
+// route/media.ts READ_RETRY: status/result reads of a queued
+// job retry transient failures -- exponential from 1s, jittered,
+// capped at 30s a gap, at most 8 retries; a RateLimit/Provider
+// retryAfterMs raises the gap, still capped at 30s. Only the
+// GET exchange retries: decode and terminal-state judgement
+// stay with the caller, outside this wrapper.
+pub const read_retry_max: i64 = 8;
+
+pub const read_retry_max_delay_ms: i64 = 30000;
+
+// AIError.isRetryable (schema/errors.ts) from the retained
+// transport fields: the x-should-retry hint on a failed
+// response decides outright (except the Go-active quota
+// refusal), RateLimit/Provider always retry, Timeout unless
+// its scope is the poll deadline, Network unless delivery was
+// rejected or accepted outside a read.
+pub fn read_retryable(error: crate::provider_transport::Error) {
+    let mut hint = match error.status {
+        Some(status) if (status >= 400) => {
+            let mut headers = { let mut __v = match error.http {
+                Some(http) => {
+                    http.headers
+                }
+                None => {
+                    Vec::new()
+                }
+            }.clone(); __v.extend(error.headers); __v };
+            crate::provider_transport::header_value("x-should-retry", headers)
+        }
+        _ => {
+            None
+        }
+    };
+    if ((error.problem == "quota") && match error.body {
+        Some(body) => {
+            crate::provider_media::contains_sub(body, "FreeLimitGoActiveError")
+        }
+        None => {
+            false
+        }
+    }) {
+        false
+    } else {
+        match hint {
+            Some("true") => {
+                true
+            }
+            Some("false") => {
+                false
+            }
+            _ => {
+                match error.problem {
+                    "rate-limit" | "internal" | "unknown" | "incomplete-stream" => {
+                        true
+                    }
+                    "timeout" => {
+                        (error.scope != Some("poll"))
+                    }
+                    "network" => {
+                        ((error.delivery != Some("rejected")) && ((error.delivery != Some("accepted")) || (error.operation == Some("read"))))
+                    }
+                    _ => {
+                        false
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn read_retry_delay_ms(retry_index: _, error: crate::provider_transport::Error) {
+    let mut base = std::cmp::min(read_retry_max_delay_ms, (1000 << std::cmp::min(5, retry_index)));
+    let mut jittered = ((((base as f64) * crate::session_runner::default_jitter(()))).ceil() as i64);
+    let mut raised = match (error.problem, error.retry_after_ms) {
+        ("rate-limit" | "internal" | "unknown" | "incomplete-stream", Some(retry_after)) => {
+            std::cmp::max(jittered, retry_after)
+        }
+        _ => {
+            jittered
+        }
+    };
+    std::cmp::min(read_retry_max_delay_ms, raised)
+}
+
+pub fn read_retry_http(env: _, attempt: Option<_>, request: _) {
+    fn go(retries: _) {
+        match http_call(env, /*?attempt*/ attempt, request) {
+            ok @ Ok(_) => {
+                ok
+            }
+            Err(error) => {
+                if ((retries < read_retry_max) && read_retryable(error)) {
+                    std::thread::sleep(std::time::Duration::from_secs_f64(((read_retry_delay_ms(/*~retry_index*/ retries, error) as f64) / 1000.)));
+                    go((retries + 1))
+                } else {
+                    Err(error)
+                }
+            }
+        }
+    }
+    go(0)
+}
+
+// A decode failure after the response arrived keeps its http
+// status (media-protocol.ts text(): InvalidOutput / ContentFilter
+// carry http); a body-build failure before sending has none and
+// is the caller's invalid request.
+pub fn media_error(status: Option<_>, provider: _, error: crate::provider_media::Error) {
+    let mut mapped_reason = match error.operation {
+        "media.quota" | "media.rate_limit" => {
+            Some("rate_limit")
+        }
+        "media.authentication" => {
+            Some("authentication")
+        }
+        "media.invalid_request" => {
+            Some("invalid_request")
+        }
+        _ => {
+            None
+        }
+    };
+    if ((mapped_reason != None) && (status != None)) {
+        crate::server_media::Provider_request { provider, reason: mapped_reason.unwrap() /* RT-TODO: Option.get raises Invalid_argument */, message: error.message, status, retry_after_ms: None }
+    } else {
+        if (error.operation == "media.content_policy") {
+            crate::server_media::Provider_request { provider, reason: "content_filter", message: error.message, status, retry_after_ms: None }
+        } else {
+            if (status != None) {
+                crate::server_media::Provider_request { provider, reason: "provider", message: error.message, status, retry_after_ms: None }
+            } else {
+                crate::server_media::Invalid_request { message: error.message, field: None }
+            }
+        }
+    }
+}
+
+// Google media finish outcome (media-outcomes): MAX_TOKENS is a
+// typed Incomplete with partial text, SAFETY etc. ContentFilter,
+// a missing finishReason a Provider failure -- never silent
+// success with empty/partial media. The stream route attaches
+// the response http context, so status rides along.
+pub fn google_outcome_error(status: Option<_>, provider: _, modality: _, json: _) {
+    match crate::ai_media_outcomes::google_media_outcome(/*~modality*/ modality, json) {
+        Ok(()) => {
+            None
+        }
+        Err(outcome) => {
+            let mut reason = match outcome.reason {
+                "ContentFilter" => {
+                    "content_filter"
+                }
+                _ => {
+                    "provider"
+                }
+            };
+            let mut message = match outcome.partial {
+                Some(partial) if (partial != "") => {
+                    format!("{}: {}", outcome.reason, partial)
+                }
+                _ => {
+                    outcome.reason
+                }
+            };
+            Some(crate::server_media::Provider_request { provider, reason, message, status, retry_after_ms: None })
+        }
+    }
+}
+
+// Azure (providers/azure.ts): resourceName builds
+// https://<resource>.openai.azure.com/openai, a baseURL is the root
+// as given; deployment URLs serve each model under
+// /deployments/<model>, a proxy baseURL (non-Azure host) is used
+// bare, otherwise /v1 is appended. Query is api-version (default
+// v1) under queryParams, except a proxy takes queryParams alone.
+pub fn trim_trailing_slash(url: _) {
+    let mut n = (url.len() as i64);
+    if ((n > 1) && (url.as_bytes()[(n - 1) as usize] == b'/')) {
+        url[0 as usize..(0 + (n - 1)) as usize].to_string()
+    } else {
+        url
+    }
+}
+
+pub fn azure_root(resolved: _) {
+    match setting_of(resolved, "baseURL") {
+        Some(url) => {
+            Some(trim_trailing_slash(url.trim().to_string()))
+        }
+        None => {
+            setting_of(resolved, "resourceName").map(|resource| format!("{}{}", "https://", format!("{}{}", resource.trim().to_string(), ".openai.azure.com/openai")))
+        }
+    }
+}
+
+pub fn azure_proxy(resolved: _) {
+    match setting_of(resolved, "baseURL") {
+        None => {
+            false
+        }
+        Some(url) => {
+            let mut host = match url.as_bytes().iter().position(|__c| *__c == b':').map(|__i| __i as i64) {
+                Some(colon) => {
+                    let mut rest = url[(colon + 1) as usize..((colon + 1) + (((url.len() as i64) - colon) - 1)) as usize].to_string();
+                    let mut rest = if (((rest.len() as i64) >= 2) && (rest[0 as usize..(0 + 2) as usize].to_string() == "//")) {
+                        rest[2 as usize..(2 + ((rest.len() as i64) - 2)) as usize].to_string()
+                    } else {
+                        rest
+                    };
+                    match rest.as_bytes().iter().position(|__c| *__c == b'/').map(|__i| __i as i64) {
+                        Some(slash) => {
+                            rest[0 as usize..(0 + slash) as usize].to_string()
+                        }
+                        None => {
+                            rest
+                        }
+                    }
+                }
+                None => {
+                    url
+                }
+            };
+            (!host.ends_with(&".openai.azure.com"))
+        }
+    }
+}
+
+pub fn azure_deployment(resolved: _) {
+    let mut flag = |settings| {
+        match settings {
+            Some(settings) => {
+                (crate::json::find("useDeploymentBasedUrls", settings) == Some(Json::Bool(true)))
+            }
+            None => {
+                false
+            }
+        }
+    };
+    (flag(resolved.model.settings) || flag(resolved.snapshot.provider.settings))
+}
+
+pub fn azure_query(resolved: _) {
+    let mut params = {
+        let mut pick = |settings| {
+            match settings {
+                Some(settings) => {
+                    match crate::json::find("queryParams", settings) {
+                        Some(Json::Object(fields)) => {
+                            fields.into_iter().filter_map(|__arg| match __arg {
+                                (name, Json::String(value)) => {
+                                    Some((name, value))
+                                }
+                                _ => {
+                                    None
+                                }
+                            }).collect::<Vec<_>>()
+                        }
+                        _ => {
+                            Vec::new()
+                        }
+                    }
+                }
+                None => {
+                    Vec::new()
+                }
+            }
+        };
+        { let mut __v = pick(resolved.snapshot.provider.settings).clone(); __v.extend(pick(resolved.model.settings)); __v }
+    };
+    let mut base = if (azure_proxy(resolved) && (!azure_deployment(resolved))) {
+        Vec::new()
+    } else {
+        vec![("api-version", setting_of(resolved, "apiVersion").unwrap_or("v1"))]
+    };
+    { let mut __v = base.into_iter().filter(|__x| (|(name, _)| (!params.iter().any(|(__k, _)| *__k == name)))(__x.clone())).collect::<Vec<_>>().clone(); __v.extend(params); __v }
+}
+
+pub fn base_url_of(resolved: _, route: _) {
+    if (resolved.model.provider_id == "azure") {
+        azure_root(resolved).map(|root| if azure_deployment(resolved) {
+            format!("{}{}", root, format!("{}{}", "/deployments/", resolved.model.model_id))
+        } else {
+            if azure_proxy(resolved) {
+                root
+            } else {
+                format!("{}{}", root, "/v1")
+            }
+        })
+    } else {
+        // DeepInfra serves the OpenAI API under /openai; a custom
+        // baseURL lacking it gets it appended (providers/deepinfra.ts).
+        if (resolved.model.provider_id == "deepinfra") {
+            match setting_of(resolved, "baseURL") {
+                Some(url) => {
+                    let mut root = trim_trailing_slash(url);
+                    Some(if root.ends_with(&"/openai") {
+                        root
+                    } else {
+                        format!("{}{}", root, "/openai")
+                    })
+                }
+                None => {
+                    route.base_url
+                }
+            }
+        } else {
+            match setting_of(resolved, "baseURL") {
+                Some(url) if ((route.id == "cloudflare-workers-ai-images") && url.ends_with(&"/ai/v1")) => {
+                    Some(format!("{}{}", url[0 as usize..(0 + ((url.len() as i64) - 3)) as usize].to_string(), "run"))
+                }
+                Some(url) => {
+                    Some(url)
+                }
+                None => {
+                    let mut provider = resolved.model.provider_id;
+                    match (provider, route.id) {
+                        ("cloudflare-workers-ai" | "cloudflare-ai-gateway", _) => {
+                            setting_of(resolved, "accountId").map(|account| format!("{}{}", "https://api.cloudflare.com/client/v4/accounts/", format!("{}{}", account, "/ai/run")))
+                        }
+                        ("google-vertex", "interactions-images") => {
+                            let mut location = setting_of(resolved, "location").unwrap_or("global");
+                            let mut host = if (location == "global") {
+                                "aiplatform.googleapis.com"
+                            } else {
+                                format!("{}{}", "aiplatform.", format!("{}{}", location, ".rep.googleapis.com"))
+                            // Vertex Interactions: project/location host, Express Mode
+                            // locations/global (google-interactions-images.test.ts).
+                            };
+                            match setting_of(resolved, "project") {
+                                Some(project) => {
+                                    Some(format!("{}{}", "https://", format!("{}{}", host, format!("{}{}", "/v1beta1/projects/", format!("{}{}", project, format!("{}{}", "/locations/", location))))))
+                                }
+                                None => {
+                                    Some(format!("{}{}", "https://", format!("{}{}", host, format!("{}{}", "/v1beta1/locations/", location))))
+                                }
+                            }
+                        }
+                        ("alibaba", "alibaba-images") => {
+                            match (setting_of(resolved, "workspaceID"), setting_of(resolved, "region")) {
+                                (Some(workspace), Some(region)) => {
+                                    Some(format!("https://{}.{}.maas.aliyuncs.com/api/v1", workspace, region))
+                                }
+                                (_, Some("ap-southeast-1")) => {
+                                    Some("https://dashscope-intl.aliyuncs.com/api/v1")
+                                }
+                                (_, Some("us-east-1")) => {
+                                    Some("https://dashscope-us.aliyuncs.com/api/v1")
+                                }
+                                _ => {
+                                    Some("https://dashscope.aliyuncs.com/api/v1")
+                                }
+                            }
+                        }
+                        ("alibaba", "openai-embeddings") => {
+                            match setting_of(resolved, "region") {
+                                Some("ap-southeast-1") => {
+                                    Some("https://dashscope-intl.aliyuncs.com/compatible-mode/v1")
+                                }
+                                Some("us-east-1") => {
+                                    Some("https://dashscope-us.aliyuncs.com/compatible-mode/v1")
+                                }
+                                _ => {
+                                    Some("https://dashscope.aliyuncs.com/compatible-mode/v1")
+                                }
+                            }
+                        }
+                        _ => {
+                            route.base_url
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn is_openai_compatible(resolved: _) {
+    ((resolved.model.provider_id == "openai-compatible") || match resolved.model.package {
+        Some(package) => {
+            let mut needle = "openai-compatible";
+            fn go(i: _) {
+                (((i + (needle.len() as i64)) <= (package.len() as i64)) && ((package[i as usize..(i + (needle.len() as i64)) as usize].to_string() == needle) || go((i + 1))))
+            }
+            go(0)
+        }
+        None => {
+            false
+        }
+    })
+}
+
+pub fn post(env: _, resolved: _, route: _, path: _, body: _, content_type: Option<_>, headers: Option<_>, overlay: Option<_>, attempt: Option<_>, secret: _) {
+    let mut content_type = content_type.unwrap_or("application/json");
+    let mut headers = headers.unwrap_or(Vec::new());
+    // Config settings may omit the required baseURL: fail before
+    // sending so the key never reaches a host it wasn't meant for.
+    let mut overlay = overlay.unwrap_or(true);
+    match base_url_of(resolved, route) {
+        None if is_openai_compatible(resolved) => {
+            Err(crate::server_media::Invalid_request { message: "OpenAI-compatible providers require a baseURL", field: None })
+        }
+        None => {
+            Err(crate::server_media::Unsupported_model { provider: resolved.model.provider_id, model: resolved.model.id, capability: crate::provider_media::kind_name(route.kind), message: format!("{}/{} has no {} API opencode can call (package {})", resolved.model.provider_id, resolved.model.id, crate::provider_media::kind_name(route.kind), resolved.model.package.unwrap_or(resolved.snapshot.provider.package)) })
+        }
+        Some(base) => {
+            let mut path = if (resolved.model.provider_id == "azure") {
+                match (azure_query(resolved)).as_slice() {
+                    [] => {
+                        path
+                    }
+                    params => {
+                        format!("{}{}", path, format!("{}{}", if path.as_bytes().contains(&b'?') {
+                            "&"
+                        } else {
+                            "?"
+                        }, params.into_iter().map(|(name, value)| format!("{}{}", url_encode(name), format!("{}{}", "=", url_encode(value)))).collect::<Vec<_>>().join(&"&")))
+                    }
+                }
+            } else {
+                path
+            };
+            let mut body = if (overlay && (content_type == "application/json")) {
+                merge_body_overlay(resolved, route, body)
+            } else {
+                body
+            };
+            let mut request = crate::provider_transport::make_request(/*~url*/ join_url(base, path), /*~body*/ body, /*~headers*/ { let mut __v = vec![("User-Agent", env.user_agent)]; __v.extend({ let mut __v = headers_for(resolved, secret).clone(); __v.extend(headers); __v }); __v }, /*~auth*/ auth_of(resolved, secret), /*~content_type*/ content_type, ());
+            match http_call(env, /*?attempt*/ attempt, request) {
+                Ok((info, body)) => {
+                    Ok((info, body))
+                }
+                Err(error) => {
+                    Err(provider_error(resolved.model.provider_id, error))
+                }
+            }
+        }
+    }
+}
+
+// Every get here is a queued job's status/result read
+// (interactions polling, AssemblyAI polling, image/transcription
+// job read), so the exchange carries READ_RETRY; callers decode
+// and judge terminal states after it returns.
+pub fn get(env: _, resolved: _, route: _, path: _, attempt: Option<_>, secret: _) {
+    match base_url_of(resolved, route) {
+        None => {
+            Err(crate::server_media::Unavailable { message: "Generation credentials are unavailable", service: None })
+        }
+        Some(base) => {
+            let mut request = crate::provider_transport::make_request(/*~url*/ join_url(base, path), /*~body*/ "", /*~headers*/ { let mut __v = vec![("User-Agent", env.user_agent)]; __v.extend(headers_for(resolved, secret)); __v }, /*~auth*/ auth_of(resolved, secret), /*~method_*/ "GET", ());
+            match read_retry_http(env, /*?attempt*/ attempt, request) {
+                Ok((info, body)) => {
+                    Ok((info, body))
+                }
+                Err(error) => {
+                    Err(provider_error(resolved.model.provider_id, error))
+                }
+            }
+        }
+    }
+}
+
+// Route selection: the model's package names the API
+// (provider-packages table), so openrouter/images runs the
+// openai-images protocol on OpenRouter's base and
+// google/interactions-images the queued Interactions protocol;
+// without a package the provider's own route of the kind wins.
+pub fn route_for(resolved: _, kind: _) {
+    let mut api = match resolved.model.package {
+        Some(package) => {
+            match crate::provider_packages::get(package) {
+                Some(spec) => {
+                    Some(spec.api)
+                }
+                None => {
+                    Some(package)
+                }
+            }
+        }
+        None => {
+            None
+        }
+    };
+    let mut by_api = api.and_then(|api| match crate::provider_media::routes.into_iter().find(|__x| (|route| (((route.kind == kind) && (route.id == api)) && (route.provider == resolved.model.provider_id)))(__x.clone())) {
+        route @ Some(_) => {
+            route
+        }
+        None => {
+            crate::provider_media::routes.into_iter().find(|__x| (|route| ((route.kind == kind) && (route.id == api)))(__x.clone()))
+        }
+    });
+    match by_api {
+        route @ Some(_) => {
+            route
+        }
+        None => {
+            crate::provider_media::routes.into_iter().find(|__x| (|route| ((route.kind == kind) && (route.provider == resolved.model.provider_id)))(__x.clone()))
+        }
+    }
+}
+
+pub fn unsupported_route(resolved: _, kind: _) {
+    crate::server_media::Unsupported_model { provider: resolved.model.provider_id, model: resolved.model.id, capability: crate::provider_media::kind_name(kind), message: format!("{}/{} has no {} API opencode can call (package {})", resolved.model.provider_id, resolved.model.id, crate::provider_media::kind_name(kind), resolved.model.package.unwrap_or(resolved.snapshot.provider.package)) }
+}
+
+pub fn parse_json_body(status: Option<_>, provider: _, body: _) {
+    match crate::json::parse(body) {
+        Ok(json) => {
+            Ok(json)
+        }
+        Err(_) => {
+            Err(crate::server_media::Provider_request { provider, reason: "provider", message: "Provider returned an invalid response", status, retry_after_ms: None })
+        }
+    }
+}
+
+pub fn usage_fields(body: _) {
+    let mut usage = crate::json::find("usage", body);
+    let mut tokens = match usage {
+        Some(usage) => {
+            let mut input = match crate::json::find("input_tokens", usage) {
+                Some(v) => {
+                    crate::json::as_float(v)
+                }
+                None => {
+                    match crate::json::find("prompt_tokens", usage) {
+                        Some(v) => {
+                            crate::json::as_float(v)
+                        }
+                        None => {
+                            None
+                        }
+                    }
+                }
+            };
+            let mut output = match crate::json::find("output_tokens", usage) {
+                Some(v) => {
+                    crate::json::as_float(v)
+                }
+                None => {
+                    match crate::json::find("completion_tokens", usage) {
+                        Some(v) => {
+                            crate::json::as_float(v)
+                        }
+                        None => {
+                            None
+                        }
+                    }
+                }
+            };
+            if ((input == None) && (output == None)) {
+                Vec::new()
+            } else {
+                vec![("tokens", Json::Object({ let mut __v = match input {
+                    Some(n) => {
+                        vec![("input", Json::Number(format!("{}", n)))]
+                    }
+                    None => {
+                        Vec::new()
+                    }
+                }.clone(); __v.extend(match output {
+                    Some(n) => {
+                        vec![("output", Json::Number(format!("{}", n)))]
+                    }
+                    None => {
+                        Vec::new()
+                    }
+                }); __v }))]
+            }
+        }
+        None => {
+            Vec::new()
+        }
+    };
+    tokens
+}
+
+// let ( let* ) = Result.bind -- lowered to match Ok/Err at use sites in this module.
+
+// ---------- generate.image ----------
+pub fn image_body(provider: _, base_url: _, default_response_format: _, route: _, request: crate::provider_media::ImageRequest) {
+    match route.id {
+        "openai-images" => {
+            crate::provider_media::openai_images_body(/*~provider*/ provider, /*?base_url*/ base_url, /*?default_response_format*/ default_response_format, request)
+        }
+        "meta-images" => {
+            crate::provider_media::meta_images_body(request)
+        }
+        "xai-images" => {
+            Ok(crate::provider_media::xai_images_body(request))
+        }
+        "zai-images" => {
+            crate::provider_media::zai_images_body(request)
+        }
+        "google-images" => {
+            crate::provider_media::google_images_body(request)
+        }
+        "minimax-images" => {
+            crate::provider_media::minimax_images_body(request)
+        }
+        "alibaba-images" => {
+            crate::provider_media::alibaba_images_body(request)
+        }
+        "cloudflare-workers-ai-images" => {
+            crate::provider_media::cloudflare_images_body(request)
+        }
+        "interactions-images" => {
+            crate::provider_media::interactions_images_body(request)
+        }
+        _ => {
+            crate::provider_media::openai_images_body(/*~provider*/ provider, /*?base_url*/ base_url, /*?default_response_format*/ default_response_format, request)
+        }
+    }
+}

@@ -1,0 +1,701 @@
+pub enum Action {
+    Continue,
+    Remove_directory_recent(String),
+    /* autocomplete destructive run: drop this recent directory */
+    Submit({ text : String; mode : mode; files : file_chip list }),
+    Run_command(String /* slash command without arguments */),
+    Open_editor(String /* expanded prompt text for the editor */),
+    Exit,
+    
+}
+pub fn mention_kind_of_option() {
+    function
+  OFile => File
+  OAgent => Agent
+  OSkill => Skill
+  OReference => Reference
+  OCommand => File
+
+/* insertPart: replace trigger..cursor { // RT-TODO: with @value, plus a trailing space
+   unless one already follows; record the mention chip. */
+}
+pub fn select_reference(state: _, ac: _, opt: _) {
+  /* insertPart: file dedup is by URI (name+server path here), so
+     a same-named file under a reference root is its own part.
+     A skill already attached returns before inserting,
+     so the typed "@query" stays and only the popup closes. Agents
+     are pushed again (no dedup); a second chip for an attached
+     file (references are file parts too) moves the first part's
+     mention instead of adding one. */
+  if
+    opt.kind = OSkill
+    && list::exists
+         (fun (m : mention) -> m.kind = Skill && m.name = opt.value)
+         state.mentions
+  {
+    /* select() hides the popup before onSelect, and insertPart
+       returns without a text change, so no onInput reopens it;
+       dismissed keeps the stateless refresh from resurrecting it
+       until the text changes */
+    ({ state { // RT-TODO: with autocomplete = None; dismissed = Some state.text }, Continue)
+  } else {
+    let mut needs_space = 
+      state.cursor >= String::length state.text
+      || state.text[state.cursor] != b' '
+    let mut shown = "@" + opt.value;
+    let mut state = 
+      replace state ac.index state.cursor
+        (shown + if needs_space { " " } else { "")
+    let mut mention = 
+      {
+        kind = mention_kind_of_option opt.kind;
+        name = opt.value;
+        start = ac.index;
+        stop = ac.index + String::length shown;
+        text = shown;
+        path = opt.server_path;
+      }
+    /* insertPart dedups file parts by URI across the whole
+       files list: a mentionless attachment for the same file
+       (a restored prompt's file part) stays the only part and
+       stays mentionless, and a mentioned chip's range moves.
+       Here the chip list is separate from mentions, so match it
+       by name (and the reference root, when there is one)
+       before adding a second part for the same file. The URI
+       itself is the identity, whatever name or mention text the
+       part was restored with (a history part whose name differs
+       from its mention stays a chip, codec.ts/par602): a chip
+       whose file: uri names this option's path -- the reference
+       server path, or the local value resolved like
+       mention_uri -- with the same line-range query dedups too,
+       and its mention text becomes the newly inserted one. A
+       different range query is a different URI and does not. */
+    let mut parsed_value = crate::tui_util::parse_file_line_range opt.value;
+    let mut expected_paths = 
+      match opt.server_path {
+      Some root => 
+          let mut trimmed = 
+            if
+              String::length root > 1
+              && root[String::length root - 1] = b'/'
+            { String::sub root 0 (String::length root - 1)
+            } else { root
+          [ root; trimmed ]
+      None => 
+          [
+            normalize_posix_path
+              (if filename::is_relative parsed_value.base {
+                 filename::concat (sys::getcwd ()) parsed_value.base
+               } else { parsed_value.base);
+          ]
+    let percent_decode = |text| {  };
+      let mut buf = buffer::create (String::length text);
+      let go = |i| {  };
+        if i < String::length text { {
+          if
+            text[i] = b'%' && i + 2 < String::length text
+            && (match
+                  int_of_string_opt ("0x" + String::sub text (i + 1) 2)
+                { // RT-TODO: with
+                Some code => 
+                    buffer::add_char buf (u8::chr code);
+                    true
+                None => false)
+          { go (i + 3)
+          } else { {
+            buffer::add_char buf text[i];
+            go (i + 1)
+}
+        }
+      go 0;
+      buffer::contents buf
+    let uri_matches = |uri| {  };
+      if !(starts_with "file://" uri) { false
+      } else {
+        let mut rest = String::sub uri 7 (String::length uri - 7);
+        let path = |__arg0, query| {  };
+          match String::index_opt rest b'?' {
+          Some at => 
+              ( String::sub rest 0 at,
+                Some
+                  (String::sub rest (at + 1)
+                     (String::length rest - at - 1)) )
+          None => (rest, None)
+        let mut path = 
+          if starts_with "/" path { path
+          } else {
+            match String::index_opt path b'/' {
+            Some at => 
+                let mut host = String::sub path 0 at;
+                if host = "" || host = "localhost" {
+                  String::sub path at (String::length path - at)
+                } else { "//" + path
+            None => "//" + path
+        let mut range_matches = 
+          match (parsed_value.line_range, query) {
+          None, (None | Some "") => true
+          Some (start_line, end_line), Some query => 
+              let mut params = 
+                String::split_on_char b'&' query
+                /*RT-TODO: pipe |>*/ list::map (|pair|
+                       match String::index_opt pair b'=' {
+                       Some at => 
+                           ( String::sub pair 0 at,
+                             percent_decode
+                               (String::sub pair (at + 1)
+                                  (String::length pair - at - 1)) )
+                       None => (pair, ""))
+              params
+              = ([ ("start", crate::json::js_number_text start_line) ]
+                /*RT-TODO: list append @*/ +
+                match end_line {
+                Some end_line => 
+                    [ ("end", crate::json::js_number_text end_line) ]
+                None => [])
+          _ => false
+        range_matches
+        && list::mem (percent_decode path) expected_paths
+    let same_file_chip = |f| {  };
+      (opt.kind = OFile || opt.kind = OReference)
+      && (uri_matches f.uri
+          || ((f.label = "" || f.label = shown)
+              && (f.name = Some opt.value
+                  || (f.name = None && f.label = shown))
+              &&
+              match opt.server_path {
+              None => true
+              Some root => 
+                  f.path = Some root || f.uri = "file://" + root
+                  || f.uri = "file://" + root + "/"
+                  || starts_with ("file://" + root + "/") f.uri))
+    let mut chip_matched = list::exists same_file_chip state.files;
+    let mut files = 
+      if *chip_matched { state.files
+      } else {
+        let mut moved = ref false;
+        list::map
+          (fun (f : file_chip) ->
+            if (!*moved) && same_file_chip f && f.label != "" { {
+              moved = true;
+              /* insertPart rewrites the kept part's mention text
+                 to the newly inserted one */
+              {
+                f { // RT-TODO: with
+                label = shown;
+                start = mention.start;
+                stop = mention.stop;
+              }
+            }
+            } else { f)
+          state.files
+    let mut mentions = 
+      if chip_matched { state.mentions
+      } else { if opt.kind = OFile || opt.kind = OReference {
+        let mut moved = ref false;
+        let mut mentions = 
+          list::map
+            (fun (m : mention) ->
+              if
+                (!*moved)
+                && (m.kind = File || m.kind = Reference)
+                && ((m.name = opt.value && m.path = opt.server_path)
+                    /* the same URI under another display name:
+                       the kept part's mention is rewritten, not
+                       duplicated (insertPart) */
+                    || (let parsed_name =
+                          crate::tui_util::parse_file_line_range m.name
+                        parsed_name.line_range
+                        = parsed_value.line_range
+                        &&
+                        match m.path {
+                        Some path => list::mem path expected_paths
+                        None => 
+                            list::mem
+                              (normalize_posix_path
+                                 (if
+                                    filename::is_relative
+                                      parsed_name.base
+                                  {
+                                    filename::concat (sys::getcwd ())
+                                      parsed_name.base
+                                  } else { parsed_name.base))
+                              expected_paths))
+              { {
+                moved = true;
+                mention
+              }
+              } else { m)
+            state.mentions
+        if *moved { mentions } else { mentions /*RT-TODO: list append @*/ + [ mention ]
+      } else { state.mentions /*RT-TODO: list append @*/ + [ mention ]
+    ({ state { // RT-TODO: with mentions; files; autocomplete = None }, Continue)
+
+/* insertSlash: delete from line start to cursor, insert "/name ". */
+pub fn insert_slash(state: _, name: _) {
+  /* insertSlash deletes (0,0)..cursor, not just the line start */
+  let mut state = replace state 0 state.cursor ("/" + name + " ");
+  { state { // RT-TODO: with autocomplete = None }
+
+}
+pub fn autocomplete_select(state: _) {
+  match state.autocomplete {
+  None => (state, Continue)
+  Some ac => (
+      match
+        (if ac.selected < 0 { None
+         } else { list::nth_opt ac.options ac.selected)
+      { // RT-TODO: with
+      None => (state, Continue)
+      Some opt => (
+          match ac.mode {
+          Directory => 
+              /* select() directory branch: insertDirectory, then
+                 dismissedValue = the new text, so the popup stays
+                 closed until the text changes again */
+              let mut state = replace state ac.index state.cursor opt.value;
+              ( {
+                  state { // RT-TODO: with
+                  autocomplete = None;
+                  dismissed = Some state.text;
+                },
+                Continue )
+          Reference => select_reference state ac opt
+          Command => 
+              if opt.queueable || opt.takes_arguments {
+                (insert_slash state opt.value, Continue)
+              } else {
+                /* keymap slash command without arguments runs at once;
+                   the typed /token is removed first (hide(true)) */
+                let mut state = delete_range state ac.index state.cursor;
+                ({ state { // RT-TODO: with autocomplete = None },
+                 Run_command
+                   (option::value opt.command_id /*~*/default: opt.value))))
+
+/* prompt.autocomplete.complete (tab): directories expand in place. */
+}
+pub fn strip_at(value: _) {
+  if starts_with "@" value {
+    String::sub value 1 (String::length value - 1)
+  } else { value
+
+}
+pub fn autocomplete_complete(state: _) {
+  match state.autocomplete {
+  Some ac => (
+      match
+        (if ac.selected < 0 { None
+         } else { list::nth_opt ac.options ac.selected)
+      { // RT-TODO: with
+      Some opt if opt.is_directory && ac.mode = Directory => 
+          /* expandDirectory: displayText is (value ?? display)
+             .trimEnd() first -- a recent directory whose name
+             ends in whitespace expands without it -- and one
+             leading "@" is stripped from it (selectedPath), so
+             a directory whose name starts with "@" expands
+             without it in both modes; then the directory branch
+             adds a trailing path.sep (a backslash on Windows,
+             unlike the reference branch's fixed "/"), selection
+             reset; the caller's refresh recomputes the listing
+             for the new query */
+          let mut value = strip_at (trim_end_unicode opt.value);
+          let mut sep = String::make 1 crate::platform::path_sep;
+          let mut path = 
+            if String::ends_with /*~*/suffix: sep value { value
+            } else { value + sep
+          let mut state = replace state ac.index state.cursor path;
+          ({ state { // RT-TODO: with autocomplete = Some { ac { // RT-TODO: with selected = 0; confirming = None } }, Continue)
+      Some opt if opt.is_directory && ac.mode = Reference => 
+          let mut value = strip_at (trim_end_unicode opt.value);
+          let mut path = 
+            if String::ends_with /*~*/suffix: "/" value { value
+            } else { if String::ends_with /*~*/suffix: "\\" value {
+              String::sub value 0 (String::length value - 1) + "/"
+            } else { value + "/"
+          let mut state = replace state ac.index state.cursor ("@" + path);
+          ({ state { // RT-TODO: with autocomplete = Some { ac { // RT-TODO: with selected = 0; confirming = None } }, Continue)
+      _ => autocomplete_select state)
+  None => (state, Continue)
+
+/* prompt.autocomplete.destructive (ctrl+d, hardcoded in the
+   autocomplete layer): first press arms the confirm row, second
+   runs the remove and clamps the selection to the shrunk list.
+   Only directory recents carry a destructive action. */
+}
+pub fn autocomplete_destructive(state: _) {
+  match state.autocomplete {
+  Some ac => (
+      match list::nth_opt ac.options ac.selected {
+      Some opt if is_directory_recent opt => (
+          let mut id = option::get opt.server_path;
+          if ac.confirming != Some id {
+            ( { state { // RT-TODO: with autocomplete = Some { ac { // RT-TODO: with confirming = Some id } },
+              Continue )
+          } else {
+            let mut options = 
+              list::filter
+                (fun (o : completion_option) -> o.server_path != Some id)
+                ac.options
+            let mut selected = 
+              max 0 (min ac.selected (list::length ac.options - 2))
+            ( {
+                state { // RT-TODO: with
+                autocomplete =
+                  Some { ac { // RT-TODO: with options; selected; confirming = None };
+              },
+              Remove_directory_recent id ))
+      _ => (state, Continue))
+  None => (state, Continue)
+
+}
+pub fn autocomplete_destructive_selected(state: _) {
+  match state.autocomplete {
+  Some ac => (
+      match list::nth_opt ac.options ac.selected {
+      Some opt => is_directory_recent opt
+      None => false)
+  None => false
+
+}
+pub fn autocomplete_hide(state: _, remove_token: _) {
+  match state.autocomplete {
+  None => state
+  Some ac => 
+      let mut state = 
+        if remove_token && ac.mode = Command {
+          delete_range state ac.index state.cursor
+        } else { state
+      { state { // RT-TODO: with autocomplete = None; dismissed = Some state.text }
+
+/* --- external editor (editor.ts + prompt/index.tsx prompt.editor) --- */
+
+}
+pub fn editor_command() {
+  match sys::getenv_opt "VISUAL" {
+  Some v if v != "" => Some v
+  _ => (
+      match sys::getenv_opt "EDITOR" {
+      Some v if v != "" => Some v
+      _ => None)
+
+/* normalizePromptContent: a single trailing newline on single-line
+   content is the editor's, not the prompt's. */
+}
+pub fn normalize_editor_content(content: _) {
+  let strip = |suffix| {  };
+    if String::ends_with suffix content {
+      let mut body = 
+        String::sub content 0 (String::length content - String::length suffix)
+      if String::contains body b'\n' || String::contains body b'\r' { content
+      } else { body
+    } else { content
+  if String::ends_with /*~*/suffix: "\r\n" content { strip "\r\n"
+  } else { if String::ends_with /*~*/suffix: "\n" content { strip "\n"
+  } else { content
+
+/* After the editor: empty result keeps the prompt; otherwise text is the
+   normalized content, pasted chips are gone (expanded before editing),
+   mentions realign to their text, cursor at end. */
+}
+pub fn apply_editor_result(state: _) {
+    function
+  None => state
+  Some content => 
+      if content = "" { state
+      } else {
+        let mut text = normalize_editor_content content;
+        /* realign_mentions: files/agents/skills together, longer
+           texts claim occurrences first (UTF-16 length, locale
+           tie-break), each group paired to the nearest available
+           occurrences; a part whose text is gone drops, an
+           empty-text part stays. Attachment chips realign by
+           their label like file mentions. The old ranges first
+           shift by the pasted expansion the editor text carries
+           (prompt/mention.ts expandPromptInputPastedText: a chip
+           ending at or before the mention moves it by the
+           expanded length minus the label span), so the nearest
+           pairing measures from where the mention sat in the
+           text the user edited, not the folded composer text. */
+        let shift = |start| {  };
+          start
+          + list::fold_left
+              (fun acc (p : pasted) ->
+                if p.stop <= start {
+                  acc + String::length p.text - (p.stop - p.start)
+                } else { acc)
+              0 state.pasted
+        let mut items = 
+          list::mapi
+            (fun i (m : mention) ->
+              (i, shift m.start, shift m.start + (m.stop - m.start), m.text))
+            state.mentions
+          /*RT-TODO: list append @*/ + list::mapi
+              (fun i (f : file_chip) ->
+                ( list::length state.mentions + i,
+                  shift f.start,
+                  shift f.start + (f.stop - f.start),
+                  f.label ))
+              state.files
+        let mut aligned = array::make (list::length items) None;
+        let mut groups = 
+          list::fold_left
+            (fun groups ((_, _, _, label) as item) ->
+              if label = "" { {
+                let index = |__arg0, __arg1, __arg2, _| { item in };
+                aligned.(index) <- Some (start, stop);
+                groups
+}
+              } else {
+                match list::assoc_opt label groups {
+                Some _ => 
+                    list::map
+                      (fun (key, list) ->
+                        if key = label { (key, item /*RT-TODO: cons ::*/ , list)
+                        } else { (key, list))
+                      groups
+                None => (label, [ item ]) /*RT-TODO: cons ::*/ , groups)
+            [] items
+        let mut groups = 
+          list::sort
+            (fun (a, _) (b, _) ->
+              let mut by_len = compare (utf16_length b) (utf16_length a);
+              if by_len != 0 { by_len } else { crate::fuzzy::locale_compare a b)
+            groups
+        let mut protected = ref [];
+        list::iter
+          (fun (label, group) ->
+            let mut occurrences = 
+              let go = |from, acc| {  };
+                if from + String::length label > String::length text {
+                  list::rev acc
+                } else { if
+                  String::sub text from (String::length label) = label
+                { go (from + String::length label) (from /*RT-TODO: cons ::*/ , acc)
+                } else { go (from + 1) acc
+              go 0 []
+            let mut available = 
+              list::filter
+                (|start|
+                  not
+                    (list::exists
+                       (fun (a, b) ->
+                         start < b && start + String::length label > a)
+                       *protected))
+                occurrences
+            /* assign: most pairs, then least total distance from
+               the old starts; matched, skip item, skip candidate
+               in that order on ties */
+            let mut group = 
+              list::sort
+                (fun (i, a, _, _) (j, b, _, _) ->
+                  let mut by_start = compare a b;
+                  if by_start != 0 { by_start } else { compare i j)
+                group
+            let mut items_arr = array::of_list group;
+            let mut cands = array::of_list available;
+            let mut ni = array::length items_arr and nc = array::length cands;
+            let mut best = array::make ((ni + 1) * (nc + 1)) (0, 0);
+            let at = |i, j| { best.(i * (nc + 1) + j) in };
+            let matched = |i, j| {  };
+              let pairs = |__arg0, dist| { at (i + 1) (j + 1) in };
+              let _ = |__arg0, __arg1, __arg2, _| { items_arr.(i) in };
+              (pairs + 1, dist + abs (cands.(j) - old))
+            let better = |__arg0, __arg1| {  };
+              if p1 != p2 { p1 > p2 } else { d1 < d2
+            for i = ni - 1 downto 0 {
+              for j = nc - 1 downto 0 {
+                let mut value = 
+                  list::fold_left
+                    (fun acc next -> if better next acc { next } else { acc)
+                    (matched i j)
+                    [ at (i + 1) j; at i (j + 1) ]
+                best.(i * (nc + 1) + j) <- value
+              }
+            };
+            let walk = |i, j| {  };
+              if i < ni && j < nc {
+                if at i j = matched i j { {
+                  let index = |__arg0, __arg1, __arg2, _| { items_arr.(i) in };
+                  aligned.(index) <-
+                    Some (cands.(j), cands.(j) + String::length label);
+                  walk (i + 1) (j + 1)
+                }
+                } else { if at i j = at (i + 1) j { walk (i + 1) j
+                } else { walk i (j + 1)
+            walk 0 0;
+            protected =
+              list::map
+                (|start| (start, start + String::length label))
+                occurrences
+              /*RT-TODO: list append @*/ + *protected)
+          groups;
+        let mut mentions = 
+          list::filter_map
+            (fun (i, (m : mention)) ->
+              match aligned.(i) {
+              None => None
+              Some (start, stop) => Some { m { // RT-TODO: with start; stop })
+            (list::mapi (fun i m -> (i, m)) state.mentions)
+        let mut files = 
+          list::filter_map
+            (fun (i, (f : file_chip)) ->
+              match aligned.(list::length state.mentions + i) {
+              None => None
+              Some (start, stop) => Some { f { // RT-TODO: with start; stop })
+            (list::mapi (fun i f -> (i, f)) state.files)
+        {
+          state { // RT-TODO: with
+          text;
+          cursor = String::length text;
+          anchor = None;
+          pasted = [];
+          mentions;
+          files;
+          autocomplete = None;
+          /* prompt.editor applies the result { // RT-TODO: with input.setText:
+             undo/redo do not survive it */
+          undo = [];
+          redo = [];
+        }
+
+/* openEditor: temp <millis>.md, editor split on spaces, inherit stdio,
+   suspend/resume around it, exact error wording. */
+pub fn open_editor(cwd: Option<_>, (suspend: Option<_>) {
+    fun () -> ()) ?(resume = fun () -> ()) value =
+  match editor_command () {
+  None => Error "Set $VISUAL or $EDITOR to open an external editor"
+  Some editor => (
+      /* owner-only, newly created temp file: the draft may hold
+         a pasted secret; a taken stamp bumps by one */
+      let create = || {  };
+        let mut stamp = 
+          ref (int_of_float (unix::gettimeofday () * 1000.))
+        let go = || {  };
+          let mut file = 
+            filename::concat (filename::get_temp_dir_name ())
+              (format! "%d.md" *stamp)
+          match
+            unix::openfile file
+              [ unix::O_WRONLY; unix::O_CREAT; unix::O_EXCL ]
+              0o600
+          { // RT-TODO: with
+          fd => 
+              let mut oc = unix::out_channel_of_descr fd;
+              (/*RT-TODO: try*/
+                 output_string oc value;
+                 close_out oc;
+                 Ok file
+               { // RT-TODO: with Sys_error message ->
+                 (/*RT-TODO: try*/ close_out oc { // RT-TODO: with Sys_error _ -> ());
+                 (/*RT-TODO: try*/ sys::remove file { // RT-TODO: with Sys_error _ -> ());
+                 Error message)
+          exception unix::Unix_error (unix::EEXIST, _, _) => 
+              stamp += 1;
+              go ()
+          exception unix::Unix_error (error, _, _) => 
+              Error (unix::error_message error)
+        go ()
+      match create () {
+      Error _ as error => error
+      Ok file => 
+          suspend ();
+          /* waitpid reports OCaml's abstract signal numbers; the
+             original's exit signal is Node's name string, so an
+             editor killed by SIGSEGV/SIGUSR1 reads as that name,
+             not a number */
+          let signal_name = |signal| {  };
+            let mut table = 
+              [
+                (sys::sighup, "SIGHUP"); (sys::sigint, "SIGINT");
+                (sys::sigquit, "SIGQUIT"); (sys::sigill, "SIGILL");
+                (sys::sigtrap, "SIGTRAP"); (sys::sigabrt, "SIGABRT");
+                (sys::sigbus, "SIGBUS"); (sys::sigfpe, "SIGFPE");
+                (sys::sigkill, "SIGKILL"); (sys::sigusr1, "SIGUSR1");
+                (sys::sigsegv, "SIGSEGV"); (sys::sigusr2, "SIGUSR2");
+                (sys::sigpipe, "SIGPIPE"); (sys::sigalrm, "SIGALRM");
+                (sys::sigterm, "SIGTERM"); (sys::sigchld, "SIGCHLD");
+                (sys::sigcont, "SIGCONT"); (sys::sigstop, "SIGSTOP");
+                (sys::sigtstp, "SIGTSTP"); (sys::sigttin, "SIGTTIN");
+                (sys::sigttou, "SIGTTOU"); (sys::sigurg, "SIGURG");
+                (sys::sigxcpu, "SIGXCPU"); (sys::sigxfsz, "SIGXFSZ");
+                (sys::sigvtalrm, "SIGVTALRM"); (sys::sigprof, "SIGPROF");
+                (sys::sigpoll, "SIGIO"); (sys::sigsys, "SIGSYS");
+              ]
+            match list::assoc_opt signal table {
+            Some name => name
+            None if signal > 0 => 
+                /* an OS signal { // RT-TODO: with no Sys code arrives as its
+                   positive number; name it from the Linux table */
+                let mut names = 
+                  [
+                    "SIGHUP"; "SIGINT"; "SIGQUIT"; "SIGILL"; "SIGTRAP";
+                    "SIGABRT"; "SIGBUS"; "SIGFPE"; "SIGKILL"; "SIGUSR1";
+                    "SIGSEGV"; "SIGUSR2"; "SIGPIPE"; "SIGALRM"; "SIGTERM";
+                    "SIGSTKFLT"; "SIGCHLD"; "SIGCONT"; "SIGSTOP";
+                    "SIGTSTP"; "SIGTTIN"; "SIGTTOU"; "SIGURG"; "SIGXCPU";
+                    "SIGXFSZ"; "SIGVTALRM"; "SIGPROF"; "SIGWINCH"; "SIGIO";
+                    "SIGPWR"; "SIGSYS";
+                  ]
+                (match list::nth_opt names (signal - 1) {
+                 Some name => name
+                 None => string_of_int signal)
+            None => string_of_int signal
+          let mut result = 
+            /*RT-TODO: try*/
+              /* editor.split(" "): empty parts stay arguments */
+              let mut parts = String::split_on_char b' ' editor;
+              let mut argv = array::of_list (parts /*RT-TODO: list append @*/ + [ file ]);
+              /* editor.ts: cwd is used when it existsSync, not
+                 only when it is a directory -- an existing file
+                 (or an unsearchable directory) is handed to
+                 spawn and fails there, rather than silently
+                 falling back to the process cwd and opening the
+                 editor anyway. A missing path (broken symlink
+                 included) does fall back. */
+              let mut restore_cwd = 
+                match cwd {
+                Some dir if dir != "" && sys::file_exists dir => 
+                    let mut here = sys::getcwd ();
+                    sys::chdir dir;
+                    Some here
+                _ => None
+              let mut pid = 
+                /*RT-TODO: try*/
+                  crate::platform::process::create_process_env argv.(0) argv
+                    (unix::environment ()) unix::stdin unix::stdout
+                    unix::stderr
+                { // RT-TODO: with exn ->
+                  (match restore_cwd {
+                   Some here => sys::chdir here
+                   None => ());
+                  raise exn
+              (match restore_cwd {
+               Some here => sys::chdir here
+               None => ());
+              match unix::waitpid [] pid {
+              _, unix::WEXITED 0 => 
+                  let mut ic = open_in_bin file;
+                  let mut content = 
+                    really_input_string ic (in_channel_length ic)
+                  close_in ic;
+                  if content = "" { Ok None } else { Ok (Some content)
+              _, unix::WEXITED code => 
+                  Error (format! "Editor exited { // RT-TODO: with code %d" code)
+              _, unix::WSIGNALED signal => 
+                  Error
+                    (format! "Editor exited { // RT-TODO: with signal %s"
+                       (signal_name signal))
+              _, unix::WSTOPPED signal => 
+                  Error
+                    (format! "Editor exited { // RT-TODO: with signal %s"
+                       (signal_name signal))
+            { // RT-TODO: with
+            unix::Unix_error (error, _, _) => 
+                Error (unix::error_message error)
+            Sys_error message => Error message
+          (/*RT-TODO: try*/ sys::remove file { // RT-TODO: with Sys_error _ -> ());
+          resume ();
+          result)
+
+/* --- submit / clear --- */
+
+}

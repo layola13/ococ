@@ -1,0 +1,641 @@
+// Ported from lib/ai_freeform.ml (ococ 0.1.249).
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+pub type RtAny = String;
+
+/* OpenAI freeform tools (opencode packages/ai
+   src/protocols/openai-freeform.ts + schema/tools.ts freeformField,
+   read as text only): freeform tools as OpenAI custom tools, shared
+   by Responses and Chat Completions. Calls keep the normal
+   { field: raw } input everywhere else; only the wire carries raw
+   text. Other parameters ride a first line as a JSON object,
+   // @options: {"timeout": 5000}, then the field's text. */
+
+pub enum Format {
+    Text(Option<String> /* field */),
+    Lark({ grammar : String; field : Option<String> }),
+    Regex({ pattern : String; field : Option<String> }),
+}
+
+// RT-TODO: compile-loop fix: function pattern match
+pub fn format_type() -> RtAny {
+     function Text _ -> "text" | Lark _ -> "lark" | Regex _ -> "regex"
+}
+
+// RT-TODO: compile-loop fix: function pattern match
+pub fn format_field() -> RtAny {
+     function
+      | Text field -> field
+      | Lark { field; _ } -> field
+      | Regex { field; _ } -> field
+}
+
+/* Freeform declaration as written by a plugin/MCP tool
+   (schema/tools.ts Freeform): {type:"text"|"lark"|"regex",
+   grammar?, pattern?, field?}. Unknown shapes declare nothing. */
+// RT-TODO: compile-loop fix: function pattern match, match arms/application
+pub fn format_of_json() -> RtAny {
+     function
+      | Json.Object _ as json -> (
+          let field =
+            match crate::json::find "field" json with
+            | Some (Json.String field) -> Some field
+            | _ -> None
+          ;
+          match crate::json::find "type" json with
+          | Some (Json.String "text") -> Some (Text field)
+          | Some (Json.String "lark") -> (
+              match crate::json::find "grammar" json with
+              | Some (Json.String grammar) -> Some (Lark { grammar; field })
+              | _ -> None)
+          | Some (Json.String "regex") -> (
+              match crate::json::find "pattern" json with
+              | Some (Json.String pattern) -> Some (Regex { pattern; field })
+              | _ -> None)
+          | _ -> None)
+      | _ -> None
+}
+
+pub struct Tool {
+    pub name: String,
+    pub description: String,
+    pub input_schema: Json,
+    pub freeform: Option<format>,
+    pub native: bool,
+}
+
+pub struct OptionField {
+    pub name: String,
+    pub schema: Json,
+    pub required: bool,
+}
+
+pub struct Options {
+    pub fields: Vec<option_field>,
+    pub description: String,
+    pub grammar: Option<String>,
+}
+
+pub struct Custom {
+    pub field: String,
+    pub format: format,
+    pub options: Option<options>,
+}
+
+pub fn prefix() -> RtAny {
+     "// @options:"
+}
+
+pub fn encode() -> RtAny {
+     crate::json::to_string
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn properties(schema: RtAny) -> RtAny {
+      match crate::json::find "properties" schema with
+      | Some (Json.Object fields) -> fields
+      | _ -> []
+}
+
+// RT-TODO: compile-loop fix: function pattern match, match arms/application
+pub fn required_names(schema: RtAny) -> RtAny {
+      match crate::json::find "required" schema with
+      | Some (Json.Array items) ->
+          rt_list_filter_map (function Json.String s -> Some s | _ -> None) items
+      | _ -> []
+}
+
+/* ToolDefinition.freeformField: the parameter a freeform call
+   fills, when it is a required string: the one the format's field
+   names, otherwise the input schema's only property. */
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn freeform_field(schema: RtAny, freeform: RtAny) -> RtAny {
+      let props = properties schema ;
+      let named = rt_option_bind freeform format_field ;
+      if named = None && rt_list_length props != 1 then None
+      else
+        match
+          rt_list_find_opt
+            (fun (name, _) -> rt_option_value named default: name = name)
+            props
+        with
+        | Some (name, (Json.Object _ as property))
+          when crate::json::find "type" property = Some (Json.String "string")
+               && rt_list_mem name (required_names schema) ->
+            Some name
+        | _ -> None
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn schema_number(schema: RtAny, key: RtAny) -> RtAny {
+      match crate::json::find key schema with
+      | Some (Json.Number raw) -> float_of_string_opt raw
+      | _ -> None
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn minimum(schema: RtAny) -> RtAny {
+      let plain = rt_option_value (schema_number schema "minimum") default: neg_infinity ;
+      let exclusive =
+        match schema_number schema "exclusiveMinimum" with
+        | Some value -> value + 1.
+        | None -> neg_infinity
+      ;
+      max plain exclusive
+}
+
+pub fn lark_string(text: RtAny) -> RtAny {
+     encode (Json.String text)
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn value_rule(schema: RtAny) -> RtAny {
+      match crate::json::find "enum" schema with
+      | Some (Json.Array []) -> None
+      | Some (Json.Array items) ->
+          Some
+            ("("
+            + rt_string_concat " | " (rt_list_map (fun item -> lark_string (encode item)) items)
+            + ")")
+      | _ -> (
+          match crate::json::find "type" schema with
+          | Some (Json.String "boolean") -> Some "(\"true\" | \"false\")"
+          | Some (Json.String "number") ->
+              Some "/-?(?:0|[1-9][0-9]*/(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?/"
+          | Some (Json.String "string") ->
+              Some "/\"(?:[^\"\\\\\\x00-\\x1f]|\\\\[\"\\\\\\/bfnrt]|\\\\u[0-9a-fA-F]{4})*\"/"
+          | Some (Json.String "integer") ->
+              let lowest = minimum schema ;
+              if lowest >= 1. then Some "/[1-9][0-9]*/"
+              else if lowest >= 0. then Some "/0|[1-9][0-9]*/"
+              else Some "/-?(?:0|[1-9][0-9]*//"
+          | _ -> None)
+}
+
+// RT-TODO: compile-loop fix: cons/list pattern, match arms/application
+pub fn sample(schema: RtAny) -> RtAny {
+      match crate::json::find "enum" schema with
+      | Some (Json.Array (first :: _)) -> first
+      | _ -> (
+          match crate::json::find "type" schema with
+          | Some (Json.String "boolean") -> Json.Bool true
+          | Some (Json.String "string") -> Json.String "..."
+          | _ ->
+              let value = max 1. (minimum schema) ;
+              if rt_float_is_integer value then Json.Number (string_of_int (int_of_float value))
+              else Json.Number (format! "%g" value))
+}
+
+// RT-TODO: compile-loop fix: closure, list append, match arms/application, object
+pub fn describe(field: RtAny, fields: RtAny) -> RtAny {
+      let required = rt_list_filter (fun item -> item.required) fields ;
+      let example =
+        if required != [] then required
+        else
+          [
+            (match
+               rt_list_find_opt
+                 (fun item -> crate::json::find "type" item.schema = Some (Json.String "boolean"))
+                 fields
+             with
+            | Some item -> item
+            | None -> rt_list_hd fields);
+          ]
+      ;
+      rt_string_concat "\n"
+        ([
+           (if required = [] then
+              format!
+                "To set the parameters below, start with a `%s` line holding a JSON object of them, then write `%s` from the next line. Leave the line out to use the defaults."
+                prefix field
+            else
+              format!
+                "Start with a `%s` line holding a JSON object of the parameters below, then write `%s` from the next line."
+                prefix field);
+         ]
+        @ rt_list_map
+            (fun item ->
+              let kind =
+                match crate::json::find "enum" item.schema with
+                | Some (Json.Array values) ->
+                    "one of " + rt_string_concat ", " (rt_list_map encode values)
+                | _ -> (
+                    match crate::json::find "type" item.schema with
+                    | Some (Json.String t) -> t
+                    | Some other -> encode other
+                    | None -> "undefined")
+              ;
+              format! "- `%s` (%s%s)%s" item.name kind
+                (if item.required then ", required" else "")
+                (match crate::json::find "description" item.schema with
+                | Some (Json.String text) -> ": " + text
+                | _ -> ""))
+            fields
+        @ [
+            "For example:";
+            format! "%s {%s}" prefix
+              (rt_string_concat ", "
+                 (rt_list_map
+                    (fun item ->
+                      encode (Json.String item.name) + ": " + encode (sample item.schema))
+                    example));
+            format! "<%s>" field;
+          ])
+}
+
+pub fn escape_regex(char: RtAny) -> RtAny {
+      if rt_string_contains "\\^$.*+?()[]{}|/" char then "\\" + rt_string_make 1 char
+      else rt_string_make 1 char
+}
+
+pub fn escape_class(char: RtAny) -> RtAny {
+      if rt_string_contains "\\]^-/" char then "\\" + rt_string_make 1 char
+      else rt_string_make 1 char
+}
+
+/* A regex for text that does not start with [prefix]: it differs
+   from the prefix at some character, or is a shorter prefix of it. */
+// RT-TODO: compile-loop fix: closure, cons/list pattern
+pub fn not_starting_with(text: RtAny) -> RtAny {
+      let chars = rt_list_init (rt_string_length text) (rt_string_get text) ;
+      let head count =
+        rt_string_concat "" (rt_list_map escape_regex (rt_list_filteri (fun i _ -> i < count) chars))
+      ;
+      let differs =
+        rt_list_mapi (fun index char -> head index + "[^" + escape_class char + "]") chars
+      ;
+      let shorter = rt_list_mapi (fun index _ -> head (index + 1)) (rt_list_tl chars) ;
+      rt_string_concat "|" (("(?:"
+                          + rt_string_concat "|" differs
+                          + ")[\\s\\S]*")
+                         :: shorter)
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn line_grammar(fields: RtAny, rules: RtAny, format: RtAny) -> RtAny {
+      let body = match format with Text _ -> "ff_body" | _ -> "fb_start" ;
+      let plain = match format with Text _ -> "ff_plain" | _ -> body ;
+      let any_required = rt_list_exists (fun item -> item.required) fields ;
+      rt_string_concat "\n"
+        ([
+           format! "start: ff_line %s%s" body
+             (if any_required then "" else " | " + plain);
+           format! "ff_line: %s \" \"* \"{\" \" \"* ff_pair (\" \"* \",\" \" \"* ff_pair)* \" \"* \"}\" \"\\n\""
+             (lark_string prefix);
+           "ff_pair: "
+           + rt_string_concat " | "
+               (rt_list_map2
+                  (fun item rule ->
+                    lark_string (encode (Json.String item.name))
+                    + " \" \"* \":\" \" \"* " + rule)
+                  fields rules);
+         ]
+        @
+        match format with
+        | Text _ ->
+            [ "ff_body: /[\\s\\S]+/"; "ff_plain: /" + not_starting_with prefix + "/" ]
+        | Regex { pattern; _ } ->
+            /* pattern.replace(/\\?\//g, "\\/") */
+            let buf = rt_buffer_create (rt_string_length pattern + 8) ;
+            let i = ref 0 ;
+            while *i < rt_string_length pattern do
+              if pattern[*i] = '\\' && *i + 1 < rt_string_length pattern && pattern[*i + 1] = '/'
+              then (
+                rt_buffer_add_string buf "\\/";
+                i = *i + 2)
+              else if pattern[*i] = '/' then (
+                rt_buffer_add_string buf "\\/";
+                incr i)
+              else (
+                rt_buffer_add_char buf pattern[*i];
+                incr i)
+            done;
+            [ "fb_start: /" + rt_buffer_contents buf + "/" ]
+        | Lark { grammar; _ } ->
+            /* rename the grammar's start rule to fb_start, first match */
+            let lines = rt_string_split_on_char '\n' grammar ;
+            let renamed = ref false ;
+            let lines =
+              rt_list_map
+                (fun line ->
+                  if *renamed then line
+                  else
+                    let n = rt_string_length line ;
+                    let i = ref 0 ;
+                    while *i < n && (line[*i] = ' ' || line[*i] = '\t') do
+                      incr i
+                    done;
+                    if
+                      *i + 5 <= n
+                      && rt_string_sub line *i 5 = "start"
+                      &&
+                      let j = ref (*i + 5) ;
+                      while *j < n && (line[*j] = ' ' || line[*j] = '\t') do
+                        incr j
+                      done;
+                      *j < n && line[*j] = ':'
+                    then (
+                      renamed = true;
+                      rt_string_sub line 0 *i + "fb_start"
+                      + rt_string_sub line (*i + 5) (n - *i - 5))
+                    else line)
+                lines
+            ;
+            [ rt_string_concat "\n" lines ])
+}
+
+/* How a tool goes out: a custom tool when it declares freeform in
+   a format the model accepts (none when unset), with its required
+   string parameter. Other parameters need a grammar for their
+   values, and a raw text body when the model can't take Lark;
+   otherwise the tool stays a JSON tool. */
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn resolve(tool: tool, formats: RtAny) -> RtAny {
+      match tool.freeform with
+      | None -> None
+      | Some format ->
+          if tool.native then None
+          else
+            match freeform_field tool.input_schema tool.freeform with
+            | None -> None
+            | Some field ->
+                if not (rt_list_mem (format_type format) formats) then None
+                else
+                  let lark = rt_list_mem "lark" formats ;
+                  let required = required_names tool.input_schema ;
+                  let fields =
+                    properties tool.input_schema
+                    |> rt_list_filter (fun (name, _) -> name != field)
+                    |> rt_list_map (fun (name, schema) ->
+                           {
+                             name;
+                             schema =
+                               (match schema with Json.Object _ -> schema | _ -> Json.Object []);
+                             required = rt_list_mem name required;
+                           })
+                  ;
+                  if fields = [] then Some { field; format; options = None }
+                  else
+                    let rules = rt_list_filter_map (fun item -> value_rule item.schema) fields ;
+                    if
+                      rt_list_length rules != rt_list_length fields
+                      || ((not lark) && format_type format != "text")
+                    then None
+                    else
+                      Some
+                        {
+                          field;
+                          format;
+                          options =
+                            Some
+                              {
+                                fields;
+                                description = describe field fields;
+                                grammar =
+                                  (if lark then Some (line_grammar fields rules format)
+                                   else None);
+                              };
+                        }
+}
+
+/* The grammar to send, or None for unconstrained text. */
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn grammar(custom: RtAny) -> RtAny {
+      match custom.options with
+      | Some options ->
+          rt_option_map (fun definition -> ("lark", definition)) options.grammar
+      | None -> (
+          match custom.format with
+          | Text _ -> None
+          | Regex { pattern; _ } -> Some ("regex", pattern)
+          | Lark { grammar; _ } -> Some ("lark", grammar))
+}
+
+/* The custom tool's description, with how to write the line when
+   the tool has other parameters. */
+// RT-TODO: compile-loop fix: match arms/application
+pub fn description(tool: tool, custom: RtAny) -> RtAny {
+      match custom.options with
+      | Some options -> tool.description + "\n\n" + options.description
+      | None -> tool.description
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn pick(fields: RtAny, input: RtAny) -> RtAny {
+      Json.Object
+        (rt_list_filter_map
+           (fun item ->
+             match crate::json::find item.name input with
+             | Some value -> Some (item.name, value)
+             | None -> None)
+           fields)
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn decode_line(header: RtAny) -> RtAny {
+      let text =
+        rt_string_sub header (rt_string_length prefix)
+          (rt_string_length header - rt_string_length prefix)
+      ;
+      match crate::json::parse text with
+      | Ok (Json.Object _ as value) -> Some value
+      | _ -> None
+}
+
+/* Raw text replayed for a past call: its field after a line for
+   the other parameters, or the whole input as JSON when the field
+   is not a string. The saved header replays as is while it still
+   says the same; otherwise a fresh line is written. */
+// RT-TODO: compile-loop fix: match arms/application
+pub fn to_raw(custom: RtAny, input: RtAny, header: RtAny) -> RtAny {
+      let value =
+        match input with Json.Object _ -> crate::json::find custom.field input | _ -> None
+      ;
+      match (value, input) with
+      | Some (Json.String text), Json.Object _ ->
+          let fields =
+            match custom.options with Some options -> options.fields | None -> []
+          ;
+          let options = encode (pick fields input) ;
+          if options = "{}" then text
+          else
+            let saved =
+              match header with
+              | Some (Json.String line) -> decode_line line
+              | _ -> None
+            ;
+            let same =
+              match saved with
+              | Some saved -> encode (pick fields saved) = options
+              | None -> false
+            ;
+            (match (same, header) with
+            | true, Some (Json.String line) -> line
+            | _ -> prefix + " " + options)
+            + "\n" + text
+      | _ -> encode (match input with Json.Null -> Json.Object [] | other -> other)
+}
+
+pub struct Parsed {
+    pub input: String,
+    pub header: Option<String>,
+}
+
+/* JSON arguments for a raw call, with its line as header. A call
+   to an undeclared custom tool fills [input]. A line that isn't a
+   JSON object stays raw text, which fails as malformed JSON. */
+// RT-TODO: compile-loop fix: closure, list append, match arms/application
+pub fn parse(custom: RtAny, raw: RtAny) -> RtAny {
+      let field = match custom with Some custom -> custom.field | None -> "input" ;
+      let has_options =
+        match custom with Some { options = Some _; _ } -> true | _ -> false
+      ;
+      let starts =
+        rt_string_length raw >= rt_string_length prefix
+        && rt_string_sub raw 0 (rt_string_length prefix) = prefix
+      ;
+      match rt_string_index_opt raw '\n' with
+      | Some stop when has_options && starts ->
+          let header = rt_string_sub raw 0 stop ;
+          (match decode_line header with
+          | None -> { input = raw; header = None }
+          | Some (Json.Object entries) ->
+              let body =
+                rt_string_sub raw (stop + 1) (rt_string_length raw - stop - 1)
+              ;
+              let entries =
+                rt_list_filter (fun (name, _) -> name != field) entries
+                @ [ (field, Json.String body) ]
+              ;
+              { input = encode (Json.Object entries); header = Some header }
+          | Some _ -> { input = raw; header = None })
+      | _ ->
+          { input = encode (Json.Object [ (field, Json.String raw) ]); header = None }
+}
+
+/* Streamed raw text is re-encoded as JSON-argument fragments, so
+   the tool-input events match a JSON tool's. */
+pub fn stream_delta(raw: RtAny) -> RtAny {
+      let encoded = encode (Json.String raw) ;
+      rt_string_sub encoded 1 (rt_string_length encoded - 2)
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn stream_start(custom: RtAny, raw: RtAny) -> RtAny {
+      let field = match custom with Some custom -> custom.field | None -> "input" ;
+      "{" + encode (Json.String field) + ":\"" + stream_delta raw
+}
+
+pub fn stream_end() -> RtAny {
+     "\"}"
+}
+
+/* Pending custom call, mirroring ToolStream.PendingTool. */
+pub struct Pending {
+    pub id: String,
+    pub name: String,
+    pub input: String,
+    pub native: Json.Option<t>,
+}
+
+// RT-TODO: compile-loop fix: closure, list append, match arms/application
+pub fn settle(pending: RtAny, custom: RtAny, metadata_key: RtAny, raw: RtAny) -> RtAny {
+      let parsed = parse custom raw ;
+      match parsed.header with
+      | None -> { pending with input = parsed.input }
+      | Some header ->
+          let native =
+            match pending.native with
+            | Some (Json.Object entries) -> entries
+            | _ -> []
+          ;
+          let existing =
+            match rt_list_assoc_opt metadata_key native with
+            | Some (Json.Object entries) -> entries
+            | _ -> []
+          ;
+          let merged =
+            rt_list_filter (fun (name, _) -> name != "header") existing
+            @ [ ("header", Json.String header) ]
+          ;
+          {
+            pending with
+            input = parsed.input;
+            native =
+              Some
+                (Json.Object
+                   (rt_list_filter (fun (name, _) -> name != metadata_key) native
+                   @ [ (metadata_key, Json.Object merged) ]));
+          }
+}
+
+/* Close the JSON fragment of each open custom call, and set its
+   input from the raw text. With a final raw input that the
+   streamed fragments don't decode to, the final one sets the
+   input and the streamed one stays unclosed. */
+// RT-TODO: compile-loop fix: closure, list append, match arms/application
+pub fn close(state: RtAny, keys: RtAny, customs: RtAny, metadata_key: RtAny, final: RtAny) -> RtAny {
+      rt_list_fold_left
+        (fun (state, events) key ->
+          match rt_list_assoc_opt key state with
+          | None -> (state, events)
+          | Some pending ->
+              let definition = rt_list_assoc_opt pending.name customs ;
+              let field =
+                match definition with Some custom -> custom.field | None -> "input"
+              ;
+              let streamed =
+                match crate::json::parse (pending.input + stream_end) with
+                | Ok value -> (
+                    match crate::json::find field value with
+                    | Some (Json.String text) -> Some text
+                    | _ -> None)
+                | Error _ -> None
+              ;
+              let replace entry =
+                rt_list_map (fun (k, e) -> if k = key then (k, entry) else (k, e)) state
+              ;
+              (match final with
+              | Some final when streamed != Some final ->
+                  (replace (settle pending definition metadata_key final), events)
+              | _ ->
+                  let appended = { pending with input = pending.input + stream_end } ;
+                  let entry =
+                    match streamed with
+                    | Some text -> settle appended definition metadata_key text
+                    | None -> appended
+                  ;
+                  ( replace entry,
+                    events
+                    @ [
+                        Ai_tool_stream.Input_delta
+                          {
+                            id = pending.id;
+                            name = pending.name;
+                            text = stream_end;
+                            input = crate::ai_tool_stream::partial_input entry.input;
+                          };
+                      ] )))
+        (state, []) keys
+}
+
+/* Provider metadata marking a call that arrived as a custom tool call. */
+pub fn metadata(item_id: RtAny, custom: RtAny) -> RtAny {
+      if custom then
+        Json.Object [ ("itemId", Json.String item_id); ("custom", Json.Bool true) ]
+      else Json.Object [ ("itemId", Json.String item_id) ]
+}
+
+/* Whether a replayed call keeps its item id: only when it goes
+   out as the type it arrived as. */
+// RT-TODO: compile-loop fix: match arms/application
+pub fn keeps_item_id(native: RtAny, key: RtAny, custom: RtAny) -> RtAny {
+      let arrived =
+        match native with
+        | Some value -> (
+            match crate::json::find key value with
+            | Some entry -> crate::json::find "custom" entry = Some (Json.Bool true)
+            | None -> false)
+        | None -> false
+      ;
+      arrived = custom
+}

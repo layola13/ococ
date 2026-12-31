@@ -1,0 +1,724 @@
+// Ported from lib/media_lowering.ml (ococ 0.1.249).
+// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
+// transliteration. RT-TODO marks signature types (RtTodo), record-literal
+// struct names, labelled/optional args, multiline application and brace
+// placement for the compile/fix loop. Strings/SQL preserved verbatim.
+use super::*;
+// RT-TODO: rt_* helpers are copy-phase stdlib shims (OCaml semantics);
+// compile phase replaces with std equivalents / inlines them.
+pub type RtTodo = String;
+pub fn rt_ignore<T>(_x: T) {}
+pub fn rt_try<T, F: FnOnce() -> T>(f: F) -> Result<T, String> { Ok(f()) } // RT-TODO: catch exception as Err
+pub fn rt_string_of_int(v: i64) -> String { v.to_string() }
+pub fn rt_int_of_string(s: &str) -> i64 { s.parse().unwrap_or_else(|_| panic!("int_of_string")) }
+pub fn rt_int_of_string_opt(s: &str) -> Option<i64> { s.parse().ok() }
+pub fn rt_float_of_string(s: &str) -> f64 { s.parse().unwrap_or_else(|_| panic!("float_of_string")) }
+pub fn rt_float_of_string_opt(s: &str) -> Option<f64> { s.parse().ok() }
+pub fn rt_int_of_float(v: f64) -> i64 { v as i64 }
+pub fn rt_float_of_int(v: i64) -> f64 { v as f64 }
+pub fn rt_string_of_float(v: f64) -> String { v.to_string() }
+pub fn rt_string_of_bool(v: bool) -> String { v.to_string() }
+pub fn rt_bool_of_string_opt(s: &str) -> Option<bool> { s.parse().ok() }
+pub fn rt_buffer_create(_n: i64) -> String { String::new() }
+pub fn rt_buffer_contents(b: &str) -> String { b.to_string() }
+pub fn rt_buffer_add_string(b: &mut String, s: &str) { b.push_str(s); }
+pub fn rt_buffer_add_char(b: &mut String, c: u8) { b.push(c as char); }
+pub fn rt_buffer_add_substring(b: &mut String, s: &str, off: i64, len: i64) { b.push_str(&s[off as usize..(off + len) as usize]); }
+pub fn rt_buffer_length(b: &str) -> i64 { b.len() as i64 }
+pub fn rt_buffer_clear(b: &mut String) { b.clear(); }
+pub fn rt_buffer_from(s: &str) -> String { s.to_string() }
+pub fn rt_string_length(s: &str) -> i64 { s.len() as i64 }
+pub fn rt_string_sub(s: &str, off: i64, len: i64) -> String { s[off as usize..(off + len) as usize].to_string() }
+pub fn rt_string_concat(sep: &str, xs: Vec<String>) -> String { xs.join(sep) }
+pub fn rt_string_split_on_char(c: u8, s: &str) -> Vec<String> { s.split(c as char).map(|x| x.to_string()).collect() }
+pub fn rt_string_iter<F: Fn(u8)>(f: F, s: &str) { for c in s.bytes() { f(c); } }
+pub fn rt_string_iteri<F: Fn(i64, u8)>(f: F, s: &str) { for (i, c) in s.bytes().enumerate() { f(i as i64, c); } }
+pub fn rt_string_init<F: Fn(i64) -> u8>(n: i64, f: F) -> String { (0..n).map(|i| f(i) as char).collect() }
+pub fn rt_string_make(n: i64, c: u8) -> String { std::iter::repeat(c as char).take(n as usize).collect() }
+pub fn rt_string_trim(s: &str) -> String { s.trim().to_string() }
+pub fn rt_string_equal(a: &str, b: &str) -> bool { a == b }
+pub fn rt_string_contains(s: &str, c: u8) -> bool { s.bytes().any(|x| x == c) }
+pub fn rt_string_index_opt(s: &str, c: u8) -> Option<i64> { s.bytes().position(|x| x == c).map(|i| i as i64) }
+pub fn rt_string_index_from_opt(s: &str, from: i64, c: u8) -> Option<i64> { s.bytes().skip(from as usize).position(|x| x == c).map(|i| i as i64 + from) }
+pub fn rt_string_rindex_opt(s: &str, c: u8) -> Option<i64> { s.bytes().rposition(|x| x == c).map(|i| i as i64) }
+pub fn rt_string_lowercase_ascii(s: &str) -> String { s.to_ascii_lowercase() }
+pub fn rt_string_uppercase_ascii(s: &str) -> String { s.to_ascii_uppercase() }
+pub fn rt_string_map<F: Fn(u8) -> u8>(f: F, s: &str) -> String { s.bytes().map(|c| f(c) as char).collect() }
+pub fn rt_string_for_all<F: Fn(u8) -> bool>(f: F, s: &str) -> bool { s.bytes().all(|c| f(c)) }
+pub fn rt_string_exists<F: Fn(u8) -> bool>(f: F, s: &str) -> bool { s.bytes().any(|c| f(c)) }
+pub fn rt_string_get(s: &str, i: i64) -> u8 { s.as_bytes()[i as usize] }
+pub fn rt_string_compare(a: &str, b: &str) -> i64 { match a.cmp(b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
+pub fn rt_string_escaped(s: &str) -> String { s.escape_default().to_string() }
+pub fn rt_char_code(c: u8) -> i64 { c as i64 }
+pub fn rt_char_chr(v: i64) -> u8 { v as u8 }
+pub fn rt_char_lowercase_ascii(c: u8) -> u8 { c.to_ascii_lowercase() }
+pub fn rt_char_uppercase_ascii(c: u8) -> u8 { c.to_ascii_uppercase() }
+pub fn rt_list_map<A, B, F: Fn(A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(f).collect() }
+pub fn rt_list_filter_map<A, B, F: Fn(A) -> Option<B>>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().filter_map(f).collect() }
+pub fn rt_list_filter<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> Vec<A> { xs.into_iter().filter(|x| f(x)).collect() }
+pub fn rt_list_iter<A, F: Fn(A)>(f: F, xs: Vec<A>) { for x in xs { f(x); } }
+pub fn rt_list_iteri<A, F: Fn(i64, A)>(f: F, xs: Vec<A>) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); } }
+pub fn rt_list_fold_left<A, B, F: Fn(B, A) -> B>(f: F, init: B, xs: Vec<A>) -> B { xs.into_iter().fold(init, f) }
+pub fn rt_list_fold_right<A, B, F: Fn(A, B) -> B>(f: F, xs: Vec<A>, init: B) -> B { xs.into_iter().rev().fold(init, |acc, x| f(x, acc)) }
+pub fn rt_list_rev_map<A, B, F: Fn(A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().rev().map(f).collect() }
+pub fn rt_list_rev<A>(mut xs: Vec<A>) -> Vec<A> { xs.reverse(); xs }
+pub fn rt_list_length<A>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
+pub fn rt_list_mem_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(a, _)| *a == k) }
+pub fn rt_list_assoc_opt<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
+pub fn rt_list_assoc<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> V { rt_list_assoc_opt(k, xs).unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_list_mem<A: PartialEq>(x: A, xs: Vec<A>) -> bool { xs.contains(&x) }
+pub fn rt_list_exists<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> bool { xs.iter().any(|x| f(x)) }
+pub fn rt_list_for_all<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> bool { xs.iter().all(|x| f(x)) }
+pub fn rt_list_for_all2<A, B, F: Fn(&A, &B) -> bool>(f: F, xs: Vec<A>, ys: Vec<B>) -> bool { xs.len() == ys.len() && xs.iter().zip(ys.iter()).all(|(a, b)| f(a, b)) }
+pub fn rt_list_find_opt<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> Option<A> { xs.into_iter().find(|x| f(x)) }
+pub fn rt_list_find_map<A, B, F: Fn(A) -> Option<B>>(f: F, xs: Vec<A>) -> Option<B> { xs.into_iter().find_map(f) }
+pub fn rt_list_find<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> A { rt_list_find_opt(f, xs).unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_list_nth_opt<A: Clone>(xs: Vec<A>, i: i64) -> Option<A> { xs.get(i as usize).cloned() }
+pub fn rt_list_nth<A: Clone>(xs: Vec<A>, i: i64) -> A { xs[i as usize].clone() }
+pub fn rt_list_mapi<A, B, F: Fn(i64, A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
+pub fn rt_list_concat_map<A, B, F: Fn(A) -> Vec<B>>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().flat_map(f).collect() }
+pub fn rt_list_concat<A>(xs: Vec<Vec<A>>) -> Vec<A> { xs.into_iter().flatten().collect() }
+pub fn rt_list_sort<A, F: Fn(&A, &A) -> i64>(f: F, mut xs: Vec<A>) -> Vec<A> { xs.sort_by(|a, b| f(a, b).cmp(&0)); xs }
+pub fn rt_list_init<A, F: Fn(i64) -> A>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
+pub fn rt_list_partition<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> (Vec<A>, Vec<A>) { xs.into_iter().partition(|x| f(x)) }
+pub fn rt_list_hd<A>(xs: Vec<A>) -> A { xs.into_iter().next().unwrap_or_else(|| panic!("hd")) }
+pub fn rt_list_tl<A>(xs: Vec<A>) -> Vec<A> { xs.into_iter().skip(1).collect() }
+pub fn rt_list_combine<A, B>(xs: Vec<A>, ys: Vec<B>) -> Vec<(A, B)> { xs.into_iter().zip(ys).collect() }
+pub fn rt_list_split<A, B>(xs: Vec<(A, B)>) -> (Vec<A>, Vec<B>) { xs.into_iter().unzip() }
+pub fn rt_array_init<A, F: Fn(i64) -> A>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
+pub fn rt_array_make<A: Clone>(n: i64, x: A) -> Vec<A> { vec![x; n as usize] }
+pub fn rt_array_copy<A: Clone>(xs: &Vec<A>) -> Vec<A> { xs.clone() }
+pub fn rt_array_blit<A: Clone>(src: &Vec<A>, so: i64, dst: &mut Vec<A>, doff: i64, len: i64) { for i in 0..len { dst[(doff + i) as usize] = src[(so + i) as usize].clone(); } }
+pub fn rt_array_length<A>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
+pub fn rt_array_map<A, B, F: Fn(A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { rt_list_map(f, xs) }
+pub fn rt_array_iter<A, F: Fn(A)>(f: F, xs: Vec<A>) { rt_list_iter(f, xs) }
+pub fn rt_array_to_list<A>(xs: Vec<A>) -> Vec<A> { xs }
+pub fn rt_array_of_list<A>(xs: Vec<A>) -> Vec<A> { xs }
+pub fn rt_array_get<A: Clone>(xs: &Vec<A>, i: i64) -> A { xs[i as usize].clone() }
+pub fn rt_array_set<A>(xs: &mut Vec<A>, i: i64, v: A) { xs[i as usize] = v; }
+pub fn rt_array_sort<A, F: Fn(&A, &A) -> i64>(f: F, xs: &mut Vec<A>) { xs.sort_by(|a, b| f(a, b).cmp(&0)); }
+pub fn rt_bytes_make(n: i64, c: u8) -> Vec<u8> { vec![c; n as usize] }
+pub fn rt_bytes_create(n: i64) -> Vec<u8> { vec![0; n as usize] }
+pub fn rt_bytes_set(b: &mut Vec<u8>, i: i64, c: u8) { b[i as usize] = c; }
+pub fn rt_bytes_get(b: &Vec<u8>, i: i64) -> u8 { b[i as usize] }
+pub fn rt_bytes_sub_string(b: &Vec<u8>, off: i64, len: i64) -> String { String::from_utf8_lossy(&b[off as usize..(off + len) as usize]).to_string() }
+pub fn rt_bytes_blit_string(s: &str, so: i64, b: &mut Vec<u8>, doff: i64, len: i64) { b[doff as usize..(doff + len) as usize].copy_from_slice(&s.as_bytes()[so as usize..(so + len) as usize]); }
+pub fn rt_bytes_unsafe_of_string(s: String) -> Vec<u8> { s.into_bytes() }
+pub fn rt_bytes_of_string(s: String) -> Vec<u8> { s.into_bytes() }
+pub fn rt_bytes_to_string(b: Vec<u8>) -> String { String::from_utf8_lossy(&b).to_string() }
+pub fn rt_bytes_length(b: &Vec<u8>) -> i64 { b.len() as i64 }
+pub fn rt_bytes_sub(b: &Vec<u8>, off: i64, len: i64) -> Vec<u8> { b[off as usize..(off + len) as usize].to_vec() }
+pub fn rt_bytes_copy(b: &Vec<u8>) -> Vec<u8> { b.clone() }
+pub fn rt_option_value<A>(x: Option<A>, default: A) -> A { x.unwrap_or(default) }
+pub fn rt_option_map<A, B, F: Fn(A) -> B>(f: F, x: Option<A>) -> Option<B> { x.map(f) }
+pub fn rt_option_bind<A, B, F: Fn(A) -> Option<B>>(x: Option<A>, f: F) -> Option<B> { x.and_then(f) }
+pub fn rt_option_get<A>(x: Option<A>) -> A { x.unwrap_or_else(|| panic!("Option.get")) }
+pub fn rt_option_is_some<A>(x: &Option<A>) -> bool { x.is_some() }
+pub fn rt_option_is_none<A>(x: &Option<A>) -> bool { x.is_none() }
+pub fn rt_option_fold<A, B, F: Fn(B, A) -> B>(f: F, init: B, x: Option<A>) -> B { match x { Some(v) => f(init, v), None => init } }
+pub fn rt_option_to_list<A>(x: Option<A>) -> Vec<A> { x.into_iter().collect() }
+pub fn rt_result_map<A, B, E, F: Fn(A) -> B>(f: F, x: Result<A, E>) -> Result<B, E> { x.map(f) }
+pub fn rt_result_bind<A, B, E, F: Fn(A) -> Result<B, E>>(x: Result<A, E>, f: F) -> Result<B, E> { x.and_then(f) }
+pub fn rt_result_map_error<A, E, F2, F: Fn(E) -> F2>(f: F, x: Result<A, E>) -> Result<A, F2> { x.map_err(f) }
+pub fn rt_hashtbl_create<K, V>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
+pub fn rt_hashtbl_replace<K: std::hash::Hash + Eq, V>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
+pub fn rt_hashtbl_add<K: std::hash::Hash + Eq, V>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); } // RT-TODO: OCaml add shadows, replace semantics differ on find
+pub fn rt_hashtbl_remove<K: std::hash::Hash + Eq, V>(t: &mut std::collections::HashMap<K, V>, k: K) { t.remove(&k); }
+pub fn rt_hashtbl_find_opt<K: std::hash::Hash + Eq, V: Clone>(t: &std::collections::HashMap<K, V>, k: K) -> Option<V> { t.get(&k).cloned() }
+pub fn rt_hashtbl_find<K: std::hash::Hash + Eq, V: Clone>(t: &std::collections::HashMap<K, V>, k: K) -> V { t.get(&k).cloned().unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_hashtbl_mem<K: std::hash::Hash + Eq, V>(t: &std::collections::HashMap<K, V>, k: K) -> bool { t.contains_key(&k) }
+pub fn rt_hashtbl_fold<K, V, A, F: Fn(&K, &V, A) -> A>(f: F, t: &std::collections::HashMap<K, V>, init: A) -> A { t.iter().fold(init, |acc, (k, v)| f(k, v, acc)) }
+pub fn rt_hashtbl_iter<K, V, F: Fn(&K, &V)>(f: F, t: &std::collections::HashMap<K, V>) { for (k, v) in t { f(k, v); } }
+pub fn rt_hashtbl_length<K, V>(t: &std::collections::HashMap<K, V>) -> i64 { t.len() as i64 }
+pub fn rt_hashtbl_clear<K, V>(t: &mut std::collections::HashMap<K, V>) { t.clear(); }
+pub fn rt_hashtbl_copy<K: Clone, V: Clone>(t: &std::collections::HashMap<K, V>) -> std::collections::HashMap<K, V> { t.clone() }
+pub fn rt_int64_to_string(v: i64) -> String { v.to_string() }
+pub fn rt_int64_of_string(s: &str) -> i64 { rt_int_of_string(s) }
+pub fn rt_int64_of_string_opt(s: &str) -> Option<i64> { s.parse().ok() }
+pub fn rt_int64_of_int(v: i64) -> i64 { v }
+pub fn rt_int64_to_int(v: i64) -> i64 { v }
+pub fn rt_int64_compare(a: i64, b: i64) -> i64 { match a.cmp(&b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
+pub fn rt_float_is_nan(v: f64) -> bool { v.is_nan() }
+pub fn rt_float_is_integer(v: f64) -> bool { v.fract() == 0.0 }
+pub fn rt_float_is_finite(v: f64) -> bool { v.is_finite() }
+pub fn rt_filename_concat(a: &str, b: &str) -> String { std::path::Path::new(a).join(b).to_string_lossy().to_string() }
+pub fn rt_filename_dirname(p: &str) -> String { std::path::Path::new(p).parent().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| ".".to_string()) }
+pub fn rt_filename_basename(p: &str) -> String { std::path::Path::new(p).file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default() }
+pub fn rt_sys_file_exists(p: &str) -> bool { std::path::Path::new(p).exists() }
+pub fn rt_sys_getenv_opt(k: &str) -> Option<String> { std::env::var(k).ok() }
+pub fn rt_sys_getenv(k: &str) -> String { std::env::var(k).unwrap_or_else(|_| panic!("Not_found")) }
+pub fn rt_sys_getcwd() -> String { std::env::current_dir().unwrap_or_default().to_string_lossy().to_string() }
+pub fn rt_sys_remove(p: &str) { let _ = std::fs::remove_file(p); }
+pub fn rt_sys_is_directory(p: &str) -> bool { std::path::Path::new(p).is_dir() }
+pub fn rt_sys_readdir(p: &str) -> Vec<String> { std::fs::read_dir(p).map(|rd| rd.filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().to_string())).collect()).unwrap_or_default() }
+pub fn rt_sys_time() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
+pub fn rt_lazy_force<A>(x: A) -> A { x } // RT-TODO: Lazy.t representation
+pub fn rt_digest_string(_s: &str) -> String { panic!("RT-STUB: Digest.string (MD5) not in std") }
+pub fn rt_digest_to_hex(_s: &str) -> String { panic!("RT-STUB: Digest.to_hex") }
+pub fn rt_fun_protect<A, F: FnOnce() -> A, G: FnOnce()>(finally: G, f: F) -> A { let r = f(); finally(); r } // RT-TODO: finally on panic
+pub fn rt_mutex_create() -> std::sync::Mutex<()> { std::sync::Mutex::new(()) }
+pub fn rt_mutex_lock(_m: &std::sync::Mutex<()>) { panic!("RT-STUB: Mutex.lock guard lifetime") }
+pub fn rt_mutex_unlock(_m: &std::sync::Mutex<()>) { panic!("RT-STUB: Mutex.unlock guard lifetime") }
+pub fn rt_condition_create() -> std::sync::Condvar { std::sync::Condvar::new() }
+pub fn rt_condition_wait(_c: &std::sync::Condvar, _m: &std::sync::Mutex<()>) { panic!("RT-STUB: Condition.wait") }
+pub fn rt_condition_broadcast(c: &std::sync::Condvar) { c.notify_all(); }
+pub fn rt_condition_signal(c: &std::sync::Condvar) { c.notify_one(); }
+pub fn rt_thread_create<F: FnOnce() + Send + 'static>(f: F) -> std::thread::JoinHandle<()> { std::thread::spawn(f) }
+pub fn rt_thread_delay(secs: f64) { std::thread::sleep(std::time::Duration::from_secs_f64(secs)); }
+pub fn rt_thread_yield() { std::thread::yield_now(); }
+pub fn rt_thread_self() -> std::thread::ThreadId { std::thread::current().id() }
+pub fn rt_thread_id(t: std::thread::ThreadId) -> String { format!("{:?}", t) } // RT-TODO: OCaml int thread id
+pub fn rt_thread_join(h: std::thread::JoinHandle<()>) { let _ = h.join(); }
+pub fn rt_ksprintf<A, F: Fn(String) -> A>(f: F, s: String) -> A { f(s) }
+
+// Media part lowering into provider requests, aligned with
+//   opencode packages/core/src/session/runner/to-llm-message.ts
+//   (userContent / attachmentContent), session/model-request.ts
+//   (unsupportedParts / unsupportedMedia, applied before boundMedia
+//   in prepare) and core/src/pdf.ts (needsPassword).
+//
+//   The canonical part here is the @opencode/ai Message content
+//   subset this replica routes: text and media (MediaPart). User
+//   attachments arrive as Prompt.FileAttachment JSON in
+//   Message.User.files; tool media as Message.ToolFile content.
+//   Adapters lower [part] into their wire shapes. 
+
+pub type Part = crate::ai_core::content_part::ContentPart;
+
+// RT-TODO: open Ai_core.Content_part (opened module; qualify names in compile phase)
+
+pub fn text_part(text: &str) { // RT-TODO: signature types for text_part
+     Text(text)
+}
+
+pub fn media_part(filename: RtTodo, native: RtTodo, asset: RtTodo) { // RT-TODO: signature types for media_part
+     Media /*record*/ { asset, filename, native }
+}
+
+// ---------- FileAttachment decoding ----------
+
+pub struct Attachment {
+    pub data: String,
+    pub mime: String,
+    pub source_uri: Option<String>,
+    // None = inline
+    pub source_inline: bool,
+    // Hash of a stored [media:<hash>] ref this attachment was decoded
+//     from (SessionBlob.noteStored); inline attachments never stored
+//     as blobs have none, so they get no saved path. 
+    pub stored_hash: Option<String>,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub mention_text: Option<String>,
+    // Provider native metadata stored on the file JSON (ai
+//     MediaPart.native, e.g. {openai:{detail:"high"}}); fed through
+//     so Responses image detail survives session storage. Chat
+//     lowering ignores it, as the original. 
+    pub native: Option<crate::message::Json>,
+}
+
+// AttachmentPaths: stored blob hash -> read-only file path, for
+//   attachments decoded from stored refs (SessionBlob.attachmentPaths).
+//   The runner builds it from history while media_blob is on. 
+pub type AttachmentPaths = Vec<(String, String)>;
+
+pub fn string_field(name: &str, fields: RtTodo) { // RT-TODO: signature types for string_field
+      match rt_list_assoc_opt(name, fields) /*record*/ {
+      Some(crate::message::Message::String(value)) => { Some(value)
+      } /*close-arm*/
+      _ => { None
+      } /*close-arm*/
+      } /*close-match*/
+}
+
+pub fn is_hash(value: &str) { // RT-TODO: signature types for is_hash
+      rt_string_length(value) == 64
+      &&
+      let go = |i|
+        i == 64
+        || ((value.as_bytes()[(i) as usize] >= b'0' && value.as_bytes()[(i) as usize] <= b'9')
+            || (value.as_bytes()[(i) as usize] >= b'a' && value.as_bytes()[(i) as usize] <= b'f'))
+           && go((i + 1))
+    ;
+      go(0)
+}
+
+pub fn stored_hash_of_uri(__arg: RtTodo) { // RT-TODO: signature types for stored_hash_of_uri
+    match __arg { /*function*/
+      Some(uri)
+        when rt_string_length(uri) > 6 && rt_string_sub(uri, 0, 6) == "media:"
+             && is_hash (rt_string_sub(uri, 6, (rt_string_length(uri) - 6))) ->
+          Some (rt_string_sub(uri, 6, (rt_string_length(uri) - 6)))
+      } /*close-arm*/
+      _ => { None
+    } /*close-arm*/
+    } /*close-function*/
+}
+
+pub fn read_file_base64(path: &str) { // RT-TODO: signature types for read_file_base64
+      match rt_try(|| {
+        let ic = open_in_bin path;
+        let bytes = really_input_string ic((in_channel_length ic));
+        close_in ic;
+        Some (crate::ai_core::media::base64_encode(bytes))
+      })) /*record*/ { /*try*/
+      _ => { None
+      } /*close-arm*/
+      } /*close-try*/
+}
+
+pub fn attachment_of_json(paths: RtTodo) { // RT-TODO: signature types for attachment_of_json
+     match __arg /*record*/ { /*function*/
+      crate::message::Message::Object(fields) => { (
+          let stored_hash = stored_hash_of_uri((string_field("uri", fields)));
+          let data =
+            match string_field("data", fields) {
+            Some(_) as data => { data
+            } /*close-arm*/
+            None => { (
+                // A stored ref hydrates from its blob file; a missing
+//               blob reads as the unavailable placeholder, as
+//               SessionBlob.hydrate. 
+                match (stored_hash, paths) {
+                Some(hash), Some(paths) => { (
+                    match rt_list_assoc_opt(hash, paths) {
+                    Some(path) => { read_file_base64(path)
+                    } /*close-arm*/
+                    None => { None)
+                    } /*close-arm*/
+                    } /*close-match*/
+                } /*close-arm*/
+                _ => { None)
+                } /*close-arm*/
+                } /*close-match*/
+            } /*close-arm*/
+            } /*close-match*/
+    ;
+          match (data, string_field("mime", fields)) {
+          Some(data), Some(mime) => { 
+              let (source_uri, source_inline) =
+                match rt_list_assoc_opt("source", fields) {
+                Some(crate::message::Message::Object(source)) => { 
+                    ( string_field("uri", source),
+                      string_field("type", source) == Some("inline") )
+                } /*close-arm*/
+                _ => { (None, stored_hash != None)
+                } /*close-arm*/
+                } /*close-match*/
+    ;
+              let mention_text =
+                match rt_list_assoc_opt("mention", fields) {
+                Some(crate::message::Message::Object(mention)) => { string_field("text", mention)
+                } /*close-arm*/
+                _ => { None
+                } /*close-arm*/
+                } /*close-match*/
+    ;
+              Some
+                {
+                  data,
+                  mime,
+                  source_uri,
+                  source_inline,
+                  stored_hash, name: string_field("name", fields), description: string_field("description", fields),
+                  mention_text, native: rt_list_assoc_opt("native", fields),
+                }
+          } /*close-arm*/
+          None, Some(mime) if stored_hash <> None => { 
+              let unavailable =
+                format!("[media unavailable: %s]")
+                  (match string_field("name", fields) {
+                   Some(name) => { format!("%s (%s)", name, mime)
+                   } /*close-arm*/
+                   None => { mime)
+                  } /*close-arm*/
+                  } /*close-match*/
+    ;
+              Some
+                {
+     data: crate::ai_core::media::base64_encode(unavailable), mime: "text/plain", source_uri: None, source_inline: true, stored_hash: None, name: string_field("name", fields), description: string_field("description", fields), mention_text:
+                    (match rt_list_assoc_opt("mention", fields) {
+                     Some(crate::message::Message::Object(mention)) => { 
+                         string_field("text", mention)
+                     } /*close-arm*/
+                     _ => { None),
+                    } /*close-arm*/
+                    } /*close-match*/
+     native: rt_list_assoc_opt("native", fields),
+                }
+          } /*close-arm*/
+          _ => { None)
+          } /*close-arm*/
+          } /*close-match*/
+      } /*close-arm*/
+      _ => { None
+     } /*close-arm*/
+     } /*close-function*/
+}
+
+pub fn attachments_of_files(paths: RtTodo, files: Vec<RtTodo>) { // RT-TODO: signature types for attachments_of_files
+      rt_option_value(files) /*default*/ Vec::new()  /*|>*/  rt_list_filter_map((attachment_of_json(paths)))
+}
+
+// Stored hashes named by user attachments in [messages], in order.
+pub fn stored_hashes(messages: Vec<RtTodo>) { // RT-TODO: signature types for stored_hashes
+      rt_list_concat_map
+        (match __arg /*record*/ { /*function*/
+          crate::message::Message::User /*record pat*/ { files, .. } => { 
+              rt_option_value(files) /*default*/ Vec::new()
+               /*|>*/  rt_list_filter_map (match __arg { /*function*/
+                   crate::message::Message::Object(fields) => { 
+                       stored_hash_of_uri((string_field("uri", fields)))
+                   } /*close-arm*/
+                   _ => { None)
+              } /*close-arm*/
+              } /*close-function*/
+          } /*close-arm*/
+          _ => { Vec::new())
+        } /*close-arm*/
+        } /*close-function*/
+        messages
+}
+
+// ---------- to-llm-message attachment content ----------
+
+pub static image_mimes = vec![ "image/png", "image/jpeg", "image/gif", "image/webp" ]; // RT-TODO: lazy static init
+
+pub fn is_media_attachment(file: Attachment) { // RT-TODO: signature types for is_media_attachment
+      rt_list_mem(file.mime, image_mimes)
+      || file.mime == "application/pdf"
+      || rt_list_mem(file.mime) crate::mime::audio_video
+}
+
+pub fn can_inline(file: Attachment) { // RT-TODO: signature types for can_inline
+      file.mime == "text/plain"
+      || file.mime == "application/x-directory"
+      || is_media_attachment(file)
+}
+
+// Buffer.from(data, "base64").toString("utf8")
+pub fn decode_text(data: RtTodo) { // RT-TODO: signature types for decode_text
+     crate::mime::base64_decode(data)
+}
+
+pub fn attachment_location(file: Attachment) { // RT-TODO: signature types for attachment_location
+      match file.source_uri {
+      None => { None
+      } /*close-arm*/
+      Some(uri) => { 
+          let prefix = "file://";
+          let n = rt_string_length(prefix);
+          if
+            rt_string_length(uri) < n
+            || rt_string_lowercase_ascii((rt_string_sub(uri, 0, n))) != prefix
+          { None
+          } else /*record*/ {
+            let rest = rt_string_sub(uri, n, (rt_string_length(uri) - n));
+            // fileURLToPath: host must be empty or localhost
+            let path =
+              if rt_string_length(rest) > 0 && rest.as_bytes()[(0) as usize] == b'/' { Some(rest)
+              } else {
+                match rt_string_index_opt(rest, b'/') {
+                Some(i)
+                  when rt_string_lowercase_ascii((rt_string_sub(rest(0, i))))
+                       == "localhost" ->
+                    Some (rt_string_sub(rest, i, (rt_string_length(rest) - i)))
+                } /*close-arm*/
+                _ => { None
+                } /*close-arm*/
+                } /*close-match*/
+              } /*close-if*/
+    ;
+            rt_option_map
+              (|path|
+                // percent-decode
+                let buf = rt_buffer_create((rt_string_length(path)));
+                let hex = |c|
+                  if c >= b'0' && c <= b'9' { rt_char_code(c) - rt_char_code(b'0')
+                  } else { if c >= b'a' && c <= b'f' { rt_char_code(c) - rt_char_code(b'a') + 10
+                  } else { if c >= b'A' && c <= b'F' { rt_char_code(c) - rt_char_code(b'A') + 10
+                  } else { -1
+                  } /*close-if*/
+    ;
+                let go = |i|
+                  if i < rt_string_length(path) { {
+                    if
+                      path.as_bytes()[(i) as usize] == b'%'
+                      && i + 2 < rt_string_length(path)
+                      && hex path.as_bytes()[(i + 1) as usize] >= 0
+                      && hex path.as_bytes()[(i + 2) as usize] >= 0
+                    { {
+                      rt_buffer_add_char(buf)
+                        (rt_char_chr ((hex path.as_bytes()[(i + 1) as usize] << 4) | hex path.as_bytes()[(i + 2) as usize]));
+                      go((i + 3))
+                    }
+                    } else { {
+                      rt_buffer_add_char(buf) path.as_bytes()[(i) as usize];
+                      go((i + 1))
+                    }
+                  } /*close-if*/
+                  }
+    ;
+                go(0);
+                rt_buffer_contents(buf))
+              path
+      } /*close-arm*/
+      } /*close-match*/
+}
+
+pub fn text_attachment(file: Attachment) { // RT-TODO: signature types for text_attachment
+      let label =
+        match file.name {
+        Some(name) => { name
+        } /*close-arm*/
+        None => { (
+            match file.source_uri {
+            Some(uri) => { uri
+            } /*close-arm*/
+            None => { "inline attachment")
+            } /*close-arm*/
+            } /*close-match*/
+        } /*close-arm*/
+        } /*close-match*/
+    ;
+      let lines =
+        vec![ "Attached file: " + /*^*/ label ]
+        + /*@*/ (match file.description {
+           Some(description) => { vec![ "Description: " + /*^*/ description ]
+           } /*close-arm*/
+           None => { Vec::new())
+        } /*close-arm*/
+        } /*close-match*/
+        + /*@*/ vec![ "", decode_text(file.data) ]
+    ;
+      Text(("\n\n" + /*^*/ rt_string_concat("\n", lines)))
+}
+
+pub fn directory_attachment(file: Attachment) { // RT-TODO: signature types for directory_attachment
+      let label =
+        match attachment_location(file) {
+        Some(location) => { location
+        } /*close-arm*/
+        None => { (
+            match file.name {
+            Some(name) => { name
+            } /*close-arm*/
+            None => { (
+                match file.source_uri {
+                Some(uri) => { uri
+                } /*close-arm*/
+                None => { "directory"))
+                } /*close-arm*/
+                } /*close-match*/
+            } /*close-arm*/
+            } /*close-match*/
+        } /*close-arm*/
+        } /*close-match*/
+    ;
+      let lines =
+        vec![ "Attached directory: " + /*^*/ label ]
+        + /*@*/ (match file.description {
+           Some(description) => { vec![ "Description: " + /*^*/ description ]
+           } /*close-arm*/
+           None => { Vec::new())
+        } /*close-arm*/
+        } /*close-match*/
+        + /*@*/ (if file.data == "" { Vec::new() } else { vec![ "", decode_text(file.data) ])
+        } /*close-if*/
+    ;
+      Text(("\n\n" + /*^*/ rt_string_concat("\n", lines)))
+}
+
+pub fn media_of_attachment(file: Attachment) { // RT-TODO: signature types for media_of_attachment
+      Media
+        /*record*/ { asset: crate::ai_core::media::base64(file.data, file.mime), filename: file.name, native: file.native,
+        }
+}
+
+pub fn get_filename(path: &str) { // RT-TODO: signature types for get_filename
+      match rt_string_rindex_opt(path, b'/') {
+      Some(i) => { rt_string_sub(path, (i + 1), (rt_string_length(path) - i - 1))
+      } /*close-arm*/
+      None => { path
+      } /*close-arm*/
+      } /*close-match*/
+}
+
+pub fn media_label(file: Attachment, label_all_inline: RtTodo) { // RT-TODO: signature types for media_label
+      if !file.source_inline { None
+      } else /*record*/ {
+        let mention_name =
+          match file.mention_text {
+          Some(mention)
+            when rt_string_length(mention) > 0 && mention.as_bytes()[(0) as usize] == b'@' ->
+              Some (rt_string_sub(mention, 1, (rt_string_length(mention) - 1)))
+          } /*close-arm*/
+          _ => { None
+          } /*close-arm*/
+          } /*close-match*/
+    ;
+        match mention_name /*record*/ {
+        Some(mention_name) => { (
+            let mention = rt_option_get(file.mention_text);
+            match file.name {
+            Some(name)
+              when name != mention_name && get_filename(name) != mention_name ->
+                Some (format!("Attached file (%s): %s", mention, name))
+            } /*close-arm*/
+            _ => { 
+                Some
+                  ("Attached file: "
+                  + /*^*/ rt_option_value(file.name) /*default*/ mention_name))
+            } /*close-arm*/
+            } /*close-match*/
+        } /*close-arm*/
+        None => { 
+            if !label_all_inline { None
+            } else {
+              match file.mention_text {
+              Some(mention) => { (
+                  match file.name {
+                  Some(name) => { 
+                      Some (format!("Attached file (%s): %s", mention, name))
+                  } /*close-arm*/
+                  None => { Some ("Attached file: " + /*^*/ mention))
+                  } /*close-arm*/
+                  } /*close-match*/
+              } /*close-arm*/
+              None => { (
+                  match file.name {
+                  Some(name) => { Some ("Attached file: " + /*^*/ name)
+                  } /*close-arm*/
+                  None => { None)
+                  } /*close-arm*/
+                  } /*close-match*/
+              } /*close-arm*/
+              } /*close-match*/
+            } /*close-if*/
+        } /*close-arm*/
+        } /*close-match*/
+      } /*close-if*/
+}
+
+pub fn file_extension(file: Attachment) { // RT-TODO: signature types for file_extension
+      let from_name =
+        match file.name /*record*/ {
+        None => { ""
+        } /*close-arm*/
+        Some(name) => { (
+            match rt_string_rindex_opt(name, b'.') {
+            Some(i)
+              when i > 0
+                   && (match rt_string_rindex_opt(name, b'/') {
+                       Some(slash) => { i > slash + 1
+                       } /*close-arm*/
+                       None => { true) ->
+                   } /*close-arm*/
+                   } /*close-match*/
+                rt_string_sub(name, i, (rt_string_length(name) - i))
+            } /*close-arm*/
+            _ => { "")
+            } /*close-arm*/
+            } /*close-match*/
+        } /*close-arm*/
+        } /*close-match*/
+    ;
+      let valid =
+        rt_string_length(from_name) >= 2
+        && rt_string_length(from_name) <= 9
+        &&
+        let go = |i|
+          i == rt_string_length(from_name)
+          || ((from_name.as_bytes()[(i) as usize] >= b'A' && from_name.as_bytes()[(i) as usize] <= b'Z')
+              || (from_name.as_bytes()[(i) as usize] >= b'a' && from_name.as_bytes()[(i) as usize] <= b'z')
+              || (from_name.as_bytes()[(i) as usize] >= b'0' && from_name.as_bytes()[(i) as usize] <= b'9'))
+             && go((i + 1))
+    ;
+        go(1)
+    ;
+      if valid { Some(from_name)
+      } else {
+        let mime = crate::mime::essence(file.mime);
+        match
+          rt_list_find_opt((|(_, candidate)| candidate == mime)) crate::mime::extensions
+        with
+        | Some (extension, _) -> Some ("." + /*^*/ extension)
+        | None -> (
+            match rt_list_assoc_opt(mime) crate::mime::extension_aliases {
+            Some(extension) => { Some ("." + /*^*/ extension)
+            } /*close-arm*/
+            None => { None)
+            } /*close-arm*/
+            } /*close-match*/
+      } /*close-if*/
+}
+
+// storedFile: names the read-only stored file, with the copy hint.
+pub fn stored_file(file: Attachment, saved_path: RtTodo, viewable: RtTodo) { // RT-TODO: signature types for stored_file
+      let label =
+        rt_string_concat(" ")
+          (rt_list_filter_map
+             (|part| part)
+             vec![
+               Some (if viewable { "The attached file" } else { "File"),
+               } /*close-if*/
+               rt_option_map((|name| "\"" + /*^*/ name + /*^*/ "\""), file.name),
+               rt_option_map((|mention| "(" + /*^*/ mention + /*^*/ ")"), file.mention_text),
+             ])
+    ;
+      let copy_hint =
+        match file_extension(file) {
+        Some(extension) => { "copy it to a path ending in " + /*^*/ extension
+        } /*close-arm*/
+        None => { "copy it"
+        } /*close-arm*/
+        } /*close-match*/
+    ;
+      Text
+        (rt_string_concat(" ")
+           (rt_list_filter_map
+              (|line| line)
+              vec![
+                Some
+                  (format!("%s %s saved, read-only, at \"%s\" (%s).", label)
+                     (if viewable { "is also" } else { "is")
+                     } /*close-if*/
+                     saved_path(file.mime)),
+                (if viewable { None
+                 } else { Some("Read it with your file tools when you need its contents.")),
+                } /*close-if*/
+                Some
+                  (format!("To edit or move it, %s and make the copy writable.")
+                     copy_hint),
+              ]))
+}
+
+pub fn saved_path(paths: RtTodo, file: Attachment) { // RT-TODO: signature types for saved_path
+      match (paths, file.stored_hash) /*record*/ {
+      Some(paths), Some(hash) => { rt_list_assoc_opt(hash, paths)
+      } /*close-arm*/
+      _ => { None
+      } /*close-arm*/
+      } /*close-match*/
+}
+
+// Stateless language-model transcription parts ride user files
+//   with a native marker (cli language_generate_of): text markers
+//   lower verbatim, media markers lower as MediaPart whatever
+//   the mime, in exact sequence and without attachment labels.
+//   The caller already validated modality, so unsupportedParts
+//   and boundMedia exempt them (below / media_limit_wire). 
+pub fn transcription_part(file: Attachment) { // RT-TODO: signature types for transcription_part
+      match file.native /*record*/ {
+      Some(crate::message::Message::Object(fields)) => { (
+          match rt_list_assoc_opt("opencode", fields) {
+          Some(crate::message::Message::Object(inner)) => { string_field("transcriptionPart", inner)
+          } /*close-arm*/
+          _ => { None)
+          } /*close-arm*/
+          } /*close-match*/
+      } /*close-arm*/
+      _ => { None
+      } /*close-arm*/
+      } /*close-match*/
+}

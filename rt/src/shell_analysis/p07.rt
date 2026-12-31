@@ -1,0 +1,826 @@
+// Ported from lib/shell_analysis.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+pub fn passwd_homes(_unit: ()) {
+    /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
+        let ic = (open_in)("/etc/passwd");
+        {
+            let mut homes = Box::new(Vec::new());
+            {
+                /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(while true {
+                    {
+                        let line = (input_line)(ic);
+                        match line.split(b':' as char).map(|x| x.to_string()).collect::<Vec<_>>() {
+                            /* RT-TODO: cons pattern head/tail */ [name, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [home, ..] /* tail: _ */ */ */ */ */ */ if ((name != "") && (home != "")) => { *homes = { let mut v = vec![(name, home)]; v.extend((*homes)); v }; },
+                            _ => (),
+                        }
+                    };
+                }) })() {
+                    Ok(__v) => __v,
+                    Err(__exn) => match __exn {
+                        End_of_file => (),
+                    },
+                };
+                {
+                    (close_in)(ic);
+                    (*homes)
+                }
+            }
+        }
+    }) })() {
+        Ok(__v) => __v,
+        Err(__exn) => match __exn {
+            Sys_error(_) => Vec::new(),
+        },
+    }
+}
+
+pub fn normalize_path(path: _) {
+    {
+        let absolute = (((path.len() as i64) > 0) && (path[(0) as usize] == b'/'));
+        {
+            fn go(acc: _, __arg: _) {
+                match __arg {
+                    [] => { let mut v = acc.clone(); v.reverse(); v },
+                    /* RT-TODO: cons pattern head/tail */ ["" | ".", ..] /* tail: rest */ => (go)(acc, rest),
+                    /* RT-TODO: cons pattern head/tail */ ["..", ..] /* tail: rest */ => match acc {
+                        /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: tail */ => (go)(tail, rest),
+                        [] => (go)(Vec::new(), rest),
+                    },
+                    /* RT-TODO: cons pattern head/tail */ [part, ..] /* tail: rest */ => (go)({ let mut v = vec![part]; v.extend(acc); v }, rest),
+                }
+            }
+            {
+                let joined = (go)(Vec::new(), path.split(b'/' as char).map(|x| x.to_string()).collect::<Vec<_>>()).join(&"/");
+                if absolute {
+                    format!("{}{}", "/", joined)
+                } else {
+                    if (joined == "") {
+                        "."
+                    } else {
+                        joined
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn expand_known_directory(cwd: _, home: _, unquoted_tilde: _, value: _) {
+    if (value.contains(b'$' as char) || value.contains(b'`' as char)) {
+        None
+    } else {
+        {
+            let resolved = value.chars().map(|c| (|c| if (c == '\u{0}') {
+                b'$'
+            } else {
+                c
+            })(c as u8) as char).collect::<String>();
+            if (((resolved.len() as i64) > 0) && (resolved[(0) as usize] == b'~')) {
+                match home {
+                    None => Some(if unquoted_tilde {
+                        resolved
+                    } else {
+                        format!("{}{}", "./", resolved)
+                    }),
+                    Some(home) => if (resolved == "~") {
+                        Some(home)
+                    } else {
+                        if (((resolved.len() as i64) > 1) && (resolved[(1) as usize] == b'/')) {
+                            Some((normalize_path)(format!("{}{}", home, resolved[(1) as usize..((1) + (((resolved.len() as i64) - 1))) as usize].to_string())))
+                        } else {
+                            if unquoted_tilde {
+                                if (resolved == "~+") {
+                                    Some(cwd)
+                                } else {
+                                    if (((resolved.len() as i64) > 2) && (resolved[(0) as usize..((0) + (3)) as usize].to_string() == "~+/")) {
+                                        Some((normalize_path)(format!("{}{}", cwd, resolved[(2) as usize..((2) + (((resolved.len() as i64) - 2))) as usize].to_string())))
+                                    } else {
+                                        {
+                                            // ~user, ~-, ~+1, ~0
+                                            let rest = resolved[(1) as usize..((1) + (((resolved.len() as i64) - 1))) as usize].to_string();
+                                            {
+                                                let name_end = {
+                                                    let mut i = Box::new(0);
+                                                    {
+                                                        while (((*i) < (rest.len() as i64)) && (((is_name_char)(rest[((*i)) as usize]) || (rest[((*i)) as usize] == b'.')) || (rest[((*i)) as usize] == b'-'))) {
+                                                            { *i += 1; };
+                                                        };
+                                                        (*i)
+                                                    }
+                                                };
+                                                {
+                                                    let name = rest[(0) as usize..((0) + (name_end)) as usize].to_string();
+                                                    {
+                                                        let tail = rest[(name_end) as usize..((name_end) + (((rest.len() as i64) - name_end))) as usize].to_string();
+                                                        if (((name == "") && (rest != "")) && ((rest[(0) as usize] == b'+') || (rest[(0) as usize] == b'-'))) {
+                                                            None
+                                                        } else {
+                                                            if ((tail != "") && (tail[(0) as usize] != b'/')) {
+                                                                Some(resolved)
+                                                            } else {
+                                                                if (((((name == "") || (name == "-")) || (name == "+")) || name.bytes().all(|c| ((c >= b'0') && (c <= b'9')))) || ((((name.len() as i64) > 1) && ((name[(0) as usize] == b'+') || (name[(0) as usize] == b'-'))) && name[(1) as usize..((1) + (((name.len() as i64) - 1))) as usize].to_string().bytes().all(|c| ((c >= b'0') && (c <= b'9'))))) {
+                                                                    None
+                                                                } else {
+                                                                    match (passwd_homes)(()).iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()) {
+                                                                        Some(user_home) => Some(format!("{}{}", user_home, tail)),
+                                                                        None => None,
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Some(resolved)
+                            }
+                        }
+                    },
+                }
+            } else {
+                Some(resolved)
+            }
+        }
+    }
+}
+
+/* Directory targets of a cd-family command. [complete] means every
+   operand resolved, so the command itself needs no shell resource.  */
+pub fn directory_args(cwd: _, home: _, parts: _) {
+    match parts {
+        // parts: (text, raw) list starting at the cd word
+        [] => (Vec::new(), false),
+        /* RT-TODO: cons pattern head/tail */ [(head, _), ..] /* tail: rest */ => {
+            let head = head.to_ascii_lowercase();
+            if ((head == "popd") || (head == "pop-location")) {
+                (Vec::new(), false)
+            } else {
+                {
+                    let mut end_of_options = Box::new(false);
+                    {
+                        let operands = rest.iter().cloned().filter(|x| (|__p0| {
+                            let (text, _raw) = __p0;
+                            if (*end_of_options) {
+                                true
+                            } else {
+                                if (text == "--") {
+                                    {
+                                        { *end_of_options = true; };
+                                        false
+                                    }
+                                } else {
+                                    if (text == "-") {
+                                        true
+                                    } else {
+                                        (!(((text.len() as i64) > 0) && (text[(0) as usize] == b'-')))
+                                    }
+                                }
+                            }
+                        })(x.clone())).collect::<Vec<_>>();
+                        if (operands == Vec::new()) {
+                            (Vec::new(), false)
+                        } else {
+                            {
+                                let resolved = operands.iter().cloned().map(|__p0| {
+                                    let (text, raw) = __p0;
+                                    if (text == "-") {
+                                        None
+                                    } else {
+                                        {
+                                            let value = if (is_static_word)(raw) {
+                                                text.chars().map(|c| (|c| if (c == b'$') {
+                                                    '\u{0}'
+                                                } else {
+                                                    c
+                                                })(c as u8) as char).collect::<String>()
+                                            } else {
+                                                "$"
+                                            };
+                                            (expand_known_directory)(cwd, home, (((raw.len() as i64) > 0) && (raw[(0) as usize] == b'~')), value)
+                                        }
+                                    }
+                                }).collect::<Vec<_>>();
+                                {
+                                    let directories = resolved.iter().cloned().filter_map(|x| x).collect::<Vec<_>>();
+                                    (directories, ((directories.len() as i64) == (operands.len() as i64)))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    }
+}
+
+pub fn unwrap_directory_command(raw_words: _, parts: Vec<(String, String)>) {
+    match raw_words {
+        /* RT-TODO: cons pattern head/tail */ [head, ..] /* tail: _ */ if cwd_commands.contains(&head) => Some(parts),
+        _ => {
+            fn go(index: _, words: Vec<String>, parts: Vec<(String, String)>) {
+                match words {
+                    /* RT-TODO: cons pattern head/tail */ ["builtin" | "command", ..] /* tail: rest */ => {
+                        let wrapper = words.first().cloned().unwrap_or_else(|| panic!("Failure hd"));
+                        {
+                            fn skip_flags(words: Vec<String>, parts: Vec<(String, String)>) {
+                                match words {
+                                    /* RT-TODO: cons pattern head/tail */ [flag, ..] /* tail: rest */ if (((flag.len() as i64) > 0) && (flag[(0) as usize] == b'-')) => if (flag == "--") {
+                                        (rest, match parts {
+                                            /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: tl */ => tl,
+                                            [] => Vec::new(),
+                                        })
+                                    } else {
+                                        if (((wrapper == "command") && ((flag.len() as i64) > 1)) && (flag.contains(b'v' as char) || flag.contains(b'V' as char))) {
+                                            (Vec::new(), Vec::new())
+                                        } else {
+                                            (skip_flags)(rest, match parts {
+                                                /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: tl */ => tl,
+                                                [] => Vec::new(),
+                                            })
+                                        }
+                                    },
+                                    _ => (words, parts),
+                                }
+                            }
+                            {
+                                let (words, parts) = (skip_flags)(rest, match parts {
+                                    /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: tl */ => tl,
+                                    [] => Vec::new(),
+                                });
+                                (go)((index + 1), words, parts)
+                            }
+                        }
+                    },
+                    /* RT-TODO: cons pattern head/tail */ [head, ..] /* tail: _ */ if ((index > 0) && cwd_commands.contains(&head)) => Some(parts),
+                    _ => None,
+                }
+            }
+            (go)(0, raw_words, parts)
+        },
+    }
+}
+
+// ---------- PowerShell parse (parse.ts powershell branch) ----------
+#[derive(Clone, Debug, PartialEq)]
+pub struct PsPart {
+    pub part_type: String,
+    pub part_text: String,
+    pub part_raw: String,
+}
+
+pub fn ps_replace_all(s: _, pat: _, repl: _) {
+    {
+        let m = (pat.len() as i64);
+        {
+            let mut b = String::with_capacity(((s.len() as i64)) as usize);
+            {
+                let mut i = Box::new(0);
+                {
+                    while ((*i) < (s.len() as i64)) {
+                        if ((((*i) + m) <= (s.len() as i64)) && (s[((*i)) as usize..(((*i)) + (m)) as usize].to_string() == pat)) {
+                            {
+                                { b.push_str(&repl); };
+                                { *i = ((*i) + m); }
+                            }
+                        } else {
+                            {
+                                { b.push(s[((*i)) as usize] as char); };
+                                { *i += 1; }
+                            }
+                        };
+                    };
+                    b.clone()
+                }
+            }
+        }
+    }
+}
+
+pub fn ps_contains_sub(s: _, pat: _) {
+    {
+        let m = (pat.len() as i64);
+        {
+            fn find(i: _) {
+                (((i + m) <= (s.len() as i64)) && ((s[(i) as usize..((i) + (m)) as usize].to_string() == pat) || (find)((i + 1))))
+            }
+            (find)(0)
+        }
+    }
+}
+
+pub fn ps_parts(item: Command, words: _) {
+    words.iter().cloned().enumerate().map(|(i, x)| (|index, raw| {
+        let text = if ((!(ps_contains_sub)(raw, "`$")) && ((raw.contains(b'\'' as char) || raw.contains(b'"' as char)) || raw.contains(b'`' as char))) {
+            match item.words.get((index) as usize).cloned() {
+                Some(w) => w,
+                None => raw,
+            }
+        } else {
+            (ps_replace_all)(raw, "`$", "\u{0}")
+        };
+        {
+            let is_param = (((((raw.len() as i64) >= 2) && (raw[(0) as usize] == b'-')) && ((((ps_is_letter)(raw[(1) as usize]) && ((raw[(1) as usize] as i64) < 0x80)) || (raw[(1) as usize] == b'_')) || (raw[(1) as usize] == b'?'))) && {
+                fn go(i: _) {
+                    (((i >= (raw.len() as i64)) || (raw[(i) as usize] == b':')) || (((((ps_is_word)(raw[(i) as usize]) && ((raw[(i) as usize] as i64) < 0x80)) || (raw[(i) as usize] == b'?')) || (raw[(i) as usize] == b'-')) && (go)((i + 1))))
+                }
+                (go)(2)
+            });
+            if (!is_param) {
+                vec![PsPart { part_type: "word", part_text: text, part_raw: raw }]
+            } else {
+                match text.find(b':' as char).map(|i| i as i64) {
+                    Some(colon) if ((colon + 1) < (text.len() as i64)) => {
+                        let raw_colon = raw.find(b':' as char).map(|i| i as i64);
+                        vec![PsPart { part_type: "command_parameter", part_text: text[(0) as usize..((0) + (colon)) as usize].to_string(), part_raw: match raw_colon {
+                            Some(rc) => raw[(0) as usize..((0) + (rc)) as usize].to_string(),
+                            None => raw,
+                        } }, PsPart { part_type: "word", part_text: text[((colon + 1)) as usize..(((colon + 1)) + ((((text.len() as i64) - colon) - 1))) as usize].to_string(), part_raw: match raw_colon {
+                            Some(rc) => raw[((rc + 1)) as usize..(((rc + 1)) + ((((raw.len() as i64) - rc) - 1))) as usize].to_string(),
+                            None => raw,
+                        } }]
+                    },
+                    Some(colon) => vec![PsPart { part_type: "command_parameter", part_text: text[(0) as usize..((0) + (colon)) as usize].to_string(), part_raw: raw }],
+                    None => vec![PsPart { part_type: "command_parameter", part_text: text, part_raw: raw }],
+                }
+            }
+        }
+    })(i as i64, x)).collect::<Vec<_>>().concat()
+}
+
+pub fn ps_has_dot_wildcard(raw: _) {
+    {
+        let mut quote = Box::new(None);
+        {
+            let mut segment_started = Box::new(false);
+            {
+                let mut segment_leading_dot = Box::new(false);
+                {
+                    let mut segment_glob = Box::new(false);
+                    {
+                        let mut has_quote_escape = Box::new(false);
+                        {
+                            let mut has_unquoted_glob = Box::new(false);
+                            {
+                                fn record(char: _, unquoted_glob: _) {
+                                    {
+                                        if unquoted_glob {
+                                            { *has_unquoted_glob = true; };
+                                        };
+                                        if ((*has_quote_escape) && (*has_unquoted_glob)) {
+                                            true
+                                        } else {
+                                            if ((char == b'/') || (char == b'\\')) {
+                                                {
+                                                    { *segment_started = false; };
+                                                    {
+                                                        { *segment_leading_dot = false; };
+                                                        {
+                                                            { *segment_glob = false; };
+                                                            false
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                {
+                                                    if (!(*segment_started)) {
+                                                        {
+                                                            { *segment_started = true; };
+                                                            { *segment_leading_dot = (char == b'.'); }
+                                                        };
+                                                    };
+                                                    {
+                                                        if unquoted_glob {
+                                                            { *segment_glob = true; };
+                                                        };
+                                                        ((*segment_leading_dot) && (*segment_glob))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                {
+                                    let n = (raw.len() as i64);
+                                    {
+                                        fn go(i: _) {
+                                            if (i >= n) {
+                                                false
+                                            } else {
+                                                {
+                                                    let c = raw[(i) as usize];
+                                                    {
+                                                        let next = if ((i + 1) < n) {
+                                                            raw[((i + 1)) as usize]
+                                                        } else {
+                                                            '\u{0}'
+                                                        };
+                                                        match (*quote) {
+                                                            Some(b'\'') => if ((c == b'\'') && (next == b'\'')) {
+                                                                ((record)(b'\'', false) || (go)((i + 2)))
+                                                            } else {
+                                                                if (c == b'\'') {
+                                                                    {
+                                                                        { *quote = None; };
+                                                                        (go)((i + 1))
+                                                                    }
+                                                                } else {
+                                                                    ((record)(c, false) || (go)((i + 1)))
+                                                                }
+                                                            },
+                                                            Some(b'"') => if (c == b'`') {
+                                                                {
+                                                                    { *has_quote_escape = true; };
+                                                                    if (*has_unquoted_glob) {
+                                                                        true
+                                                                    } else {
+                                                                        (go)((i + 2))
+                                                                    }
+                                                                }
+                                                            } else {
+                                                                if ((c == b'"') && (next == b'"')) {
+                                                                    ((record)(b'"', false) || (go)((i + 2)))
+                                                                } else {
+                                                                    if (c == b'"') {
+                                                                        {
+                                                                            { *quote = None; };
+                                                                            (go)((i + 1))
+                                                                        }
+                                                                    } else {
+                                                                        ((record)(c, false) || (go)((i + 1)))
+                                                                    }
+                                                                }
+                                                            },
+                                                            _ => if (c == b'`') {
+                                                                ((record)(next, false) || (go)((i + 2)))
+                                                            } else {
+                                                                if ((c == b'\'') || (c == b'"')) {
+                                                                    {
+                                                                        { *quote = Some(c); };
+                                                                        (go)((i + 1))
+                                                                    }
+                                                                } else {
+                                                                    ((record)(c, (((c == b'*') || (c == b'?')) || (c == b'['))) || (go)((i + 1)))
+                                                                }
+                                                            },
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        (go)(0)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn ps_flag_body(text: _) {
+    {
+        // strip leading - and trailing : , lowercase
+        let s = text.to_ascii_lowercase();
+        {
+            let s = if (((s.len() as i64) > 0) && (s[(0) as usize] == b'-')) {
+                s[(1) as usize..((1) + (((s.len() as i64) - 1))) as usize].to_string()
+            } else {
+                s
+            };
+            if (((s.len() as i64) > 0) && (s[(((s.len() as i64) - 1)) as usize] == b':')) {
+                s[(0) as usize..((0) + (((s.len() as i64) - 1))) as usize].to_string()
+            } else {
+                s
+            }
+        }
+    }
+}
+
+pub fn ps_is_prefix_of(body: _, full: _) {
+    (((body.len() as i64) <= (full.len() as i64)) && (full[(0) as usize..((0) + ((body.len() as i64))) as usize].to_string() == body))
+}
+
+pub fn ps_literal_flag(text: _) {
+    {
+        let body = (ps_flag_body)(text);
+        (((body == "lp") || (((body.len() as i64) >= 1) && (ps_is_prefix_of)(body, "literalpath"))) || (((body.len() as i64) >= 3) && (ps_is_prefix_of)(body, "pspath")))
+    }
+}
+
+pub fn ps_stack_flag(text: _) {
+    {
+        let body = (ps_flag_body)(text);
+        (((body == "st") || (body == "stack")) || (((body.len() as i64) > 5) && (ps_is_prefix_of)(body, "stackname")))
+    }
+}
+
+pub fn ps_path_flag(text: _) {
+    {
+        let body = (ps_flag_body)(text);
+        vec!["p", "pa", "pat", "path"].contains(&body)
+    }
+}
+
+pub fn ps_dirname(shell: _) {
+    {
+        fn last_sep(i: _) {
+            if (i < 0) {
+                None
+            } else {
+                if ((shell[(i) as usize] == b'/') || (shell[(i) as usize] == b'\\')) {
+                    Some(i)
+                } else {
+                    (last_sep)((i - 1))
+                }
+            }
+        }
+        match (last_sep)(((shell.len() as i64) - 1)) {
+            Some(0) => shell[(0) as usize..((0) + (1)) as usize].to_string(),
+            Some(i) => shell[(0) as usize..((0) + (i)) as usize].to_string(),
+            None => ".",
+        }
+    }
+}
+
+pub fn ps_expand_known(home: _, value: _) {
+    if ((value.contains(b'$' as char) || value.contains(b'`' as char)) || (ps_starts)(value, 0, "(")) {
+        None
+    } else {
+        {
+            let resolved = value.chars().map(|c| (|c| if (c == '\u{0}') {
+                b'$'
+            } else {
+                c
+            })(c as u8) as char).collect::<String>();
+            if (ps_starts)(resolved, 0, "~") {
+                match home {
+                    None => Some(resolved),
+                    Some(home) => if (resolved == "~") {
+                        Some(home)
+                    } else {
+                        if ((ps_starts)(resolved, 0, "~/") || (ps_starts)(resolved, 0, "~\\")) {
+                            Some(format!("{}{}", home, resolved[(1) as usize..((1) + (((resolved.len() as i64) - 1))) as usize].to_string()))
+                        } else {
+                            Some(resolved)
+                        }
+                    },
+                }
+            } else {
+                Some(resolved)
+            }
+        }
+    }
+}
+
+pub fn ps_replace_env(cwd: _, home: _, shell: _, text: _) {
+    {
+        // $env:NAME / ${env:NAME} / $HOME $PWD $PSHOME (braced or bare)
+        let n = (text.len() as i64);
+        {
+            let mut b = String::with_capacity((n) as usize);
+            {
+                let mut i = Box::new(0);
+                {
+                    fn name_at(j: _) {
+                        {
+                            let mut k = Box::new(j);
+                            {
+                                while (((*k) < n) && ((ps_is_word)(text[((*k)) as usize]) && ((text[((*k)) as usize] as i64) < 0x80))) {
+                                    { *k += 1; };
+                                };
+                                (text[(j) as usize..((j) + (((*k) - j))) as usize].to_string(), (*k))
+                            }
+                        }
+                    }
+                    {
+                        while ((*i) < n) {
+                            if ((text[((*i)) as usize] == b'$') && (((*i) + 1) < n)) {
+                                if (text[(((*i) + 1)) as usize] == b'{') {
+                                    match text[(((*i) + 2)) as usize..].find(b'}' as char).map(|i| i as i64 + ((*i) + 2)) {
+                                        Some(close) => {
+                                            let inner = text[(((*i) + 2)) as usize..((((*i) + 2)) + (((close - (*i)) - 2))) as usize].to_string();
+                                            {
+                                                let lower = inner.to_ascii_lowercase();
+                                                if ((ps_starts)(lower, 0, "env:") && ((inner.len() as i64) > 4)) {
+                                                    if (home != None) {
+                                                        {
+                                                            let key = inner[(4) as usize..((4) + (((inner.len() as i64) - 4))) as usize].to_string();
+                                                            { b.push_str(&match std::env::var(key).ok() {
+                                                                Some(v) => v,
+                                                                None => "",
+                                                            }); }
+                                                        }
+                                                    } else {
+                                                        {
+                                                            { b.push_str(&text[((*i)) as usize..(((*i)) + (((close + 1) - (*i)))) as usize]); };
+                                                            { *i = (close + 1); }
+                                                        }
+                                                    }
+                                                } else {
+                                                    if vec!["home", "pwd", "pshome"].contains(&lower) {
+                                                        {
+                                                            match (lower, home) {
+                                                                ("pwd", _) => { b.push_str(&cwd); },
+                                                                ("home", Some(h)) => { b.push_str(&h); },
+                                                                ("pshome", Some(_)) => { b.push_str(&(ps_dirname)(shell)); },
+                                                                _ => { b.push_str(&text[((*i)) as usize..(((*i)) + (((close + 1) - (*i)))) as usize]); },
+                                                            };
+                                                            { *i = (close + 1); }
+                                                        }
+                                                    } else {
+                                                        {
+                                                            { b.push(text[((*i)) as usize] as char); };
+                                                            { *i += 1; }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        None => {
+                                            { b.push(text[((*i)) as usize] as char); };
+                                            { *i += 1; }
+                                        },
+                                    }
+                                } else {
+                                    {
+                                        let (name, j) = (name_at)(((*i) + 1));
+                                        {
+                                            let lower = name.to_ascii_lowercase();
+                                            if (((lower == "env") && (j < n)) && (text[(j) as usize] == b':')) {
+                                                {
+                                                    let (key, k) = (name_at)((j + 1));
+                                                    if ((key != "") && ((ps_is_letter)(key[(0) as usize]) || (key[(0) as usize] == b'_'))) {
+                                                        if (home != None) {
+                                                            { b.push_str(&match std::env::var(key).ok() {
+                                                                Some(v) => v,
+                                                                None => "",
+                                                            }); }
+                                                        } else {
+                                                            {
+                                                                { b.push_str(&text[((*i)) as usize..(((*i)) + ((k - (*i)))) as usize]); };
+                                                                { *i = k; }
+                                                            }
+                                                        }
+                                                    } else {
+                                                        {
+                                                            { b.push(text[((*i)) as usize] as char); };
+                                                            { *i += 1; }
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                if vec!["home", "pwd", "pshome"].contains(&lower) {
+                                                    {
+                                                        let boundary = (((j >= n) || (text[(j) as usize] == b'\\')) || (text[(j) as usize] == b'/'));
+                                                        if boundary {
+                                                            {
+                                                                match (lower, home) {
+                                                                    ("pwd", _) => { b.push_str(&cwd); },
+                                                                    ("home", Some(h)) => { b.push_str(&h); },
+                                                                    ("pshome", Some(_)) => { b.push_str(&(ps_dirname)(shell)); },
+                                                                    _ => { b.push_str(&text[((*i)) as usize..(((*i)) + ((j - (*i)))) as usize]); },
+                                                                };
+                                                                { *i = j; }
+                                                            }
+                                                        } else {
+                                                            {
+                                                                { b.push(text[((*i)) as usize] as char); };
+                                                                { *i += 1; }
+                                                            }
+                                                        }
+                                                    }
+                                                } else {
+                                                    {
+                                                        { b.push(text[((*i)) as usize] as char); };
+                                                        { *i += 1; }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                {
+                                    { b.push(text[((*i)) as usize] as char); };
+                                    { *i += 1; }
+                                }
+                            };
+                        };
+                        b.clone()
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn ps_directory_argument(cwd: _, home: _, shell: _, value: _) {
+    {
+        let text = {
+            let n = (value.len() as i64);
+            if (((n >= 2) && ((value[(0) as usize] == b'"') || (value[(0) as usize] == b'\''))) && (value[((n - 1)) as usize] == value[(0) as usize])) {
+                value[(1) as usize..((1) + ((n - 2))) as usize].to_string()
+            } else {
+                value
+            }
+        };
+        (ps_expand_known)(home, (ps_replace_env)(cwd, home, shell, text))
+    }
+}
+
+pub fn ps_directory_args(cwd: _, home: _, shell: _, parts: _) {
+    match parts {
+        [] => (Vec::new(), false),
+        /* RT-TODO: cons pattern head/tail */ [head, ..] /* tail: rest */ => if vec!["popd", "pop-location"].contains(&head.part_text.to_ascii_lowercase()) {
+            (Vec::new(), false)
+        } else {
+            {
+                let mut directories = Box::new(Vec::new());
+                {
+                    let mut path_flag = Box::new(false);
+                    {
+                        let mut literal_flag = Box::new(false);
+                        {
+                            let mut end_of_parameters = Box::new(false);
+                            {
+                                let mut saw_operand = Box::new(false);
+                                {
+                                    let mut complete = Box::new(true);
+                                    {
+                                        let mut stopped = Box::new(false);
+                                        {
+                                            { for x in rest.iter().cloned() { (|part| if (!(*stopped)) {
+                                                if ((!(*end_of_parameters)) && (part.part_text == "--")) {
+                                                    { *end_of_parameters = true; }
+                                                } else {
+                                                    if (*path_flag) {
+                                                        {
+                                                            { *saw_operand = true; };
+                                                            {
+                                                                let value = if ((!(*literal_flag)) && (((ps_has_dot_wildcard)(part.part_raw) || (part.part_text == "-")) || (part.part_text == "+"))) {
+                                                                    None
+                                                                } else {
+                                                                    (ps_directory_argument)(cwd, home, shell, part.part_text)
+                                                                };
+                                                                {
+                                                                    match value {
+                                                                        Some(v) => { *directories = { let mut v = (*directories).clone(); v.extend(vec![v]); v }; },
+                                                                        None => { *complete = false; },
+                                                                    };
+                                                                    {
+                                                                        { *path_flag = false; };
+                                                                        { *literal_flag = false; }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    } else {
+                                                        if ((!(*end_of_parameters)) && (part.part_type == "command_parameter")) {
+                                                            if (ps_stack_flag)(part.part_text) {
+                                                                {
+                                                                    { *complete = false; };
+                                                                    { *stopped = true; }
+                                                                }
+                                                            } else {
+                                                                {
+                                                                    { *literal_flag = (ps_literal_flag)(part.part_text); };
+                                                                    { *path_flag = ((*literal_flag) || (ps_path_flag)(part.part_text)); }
+                                                                }
+                                                            }
+                                                        } else {
+                                                            {
+                                                                { *saw_operand = true; };
+                                                                {
+                                                                    let value = if ((ps_has_dot_wildcard)(part.part_raw) || ((!(*end_of_parameters)) && ((part.part_raw == "-") || (part.part_raw == "+")))) {
+                                                                        None
+                                                                    } else {
+                                                                        (ps_directory_argument)(cwd, home, shell, part.part_text)
+                                                                    };
+                                                                    match value {
+                                                                        Some(v) => { *directories = { let mut v = (*directories).clone(); v.extend(vec![v]); v }; },
+                                                                        None => { *complete = false; },
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                };
+                                            })(x); } };
+                                            ((*directories), ((*saw_operand) && (*complete)))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    }
+}

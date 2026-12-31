@@ -1,0 +1,191 @@
+// Ported from lib/tui_notty.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+/* stdin readable: without this the mid-turn poller never
+       consumes terminal input at all (esc/mouse sat in the tty
+       buffer until the turn ended)  */
+pub fn reader_event(reader: _, term: _, timeout: _) -> Option<TermEvent> {
+    {
+        fn loop_(deadline: _, zero_reads: _) {
+            match (decoder_next)(reader.decoder) {
+                Some(event) => {
+                    { reader.exceptional_streak = 0; };
+                    {
+                        match event {
+                            /* useKeyboard(onFocus): a key proves the terminal has
+           focus even if no focus-in report ever arrived  */
+                            Key(_) | Mouse(_) | Paste(_) => (note_terminal_focus)(true),
+                            _ => (),
+                        };
+                        Some(event)
+                    }
+                },
+                None => match (take_resize)(reader, term) {
+                    resize @ Some(_) => {
+                        { reader.exceptional_streak = 0; };
+                        resize
+                    },
+                    None => {
+                        let wait = match deadline {
+                            None => (-1.0),
+                            Some(deadline) => std::cmp::max(0.0, (deadline - std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0))),
+                        };
+                        {
+                            /* Windows has no SIGWINCH to interrupt the wait:
+               cap each slice so the size poll at the top of the
+               loop (take_resize) observes a console resize
+               within 100ms even with no deadline.  POSIX keeps
+               the single blocking select.  */
+                            let wait = if (crate::platform::is_windows && ((wait < 0.0) || (wait > 0.1))) {
+                                0.1
+                            } else {
+                                wait
+                            };
+                            {
+                                fn read_and_feed(next_zero_reads: _) {
+                                    {
+                                        (reassert_console_raw_mode)(());
+                                        {
+                                            /* before read: a console that fell back to cooked
+                 mode since the last idle tick is raw again
+                 before this read (Windows only, throttled).  */
+                                            let mut buffer = vec![0u8; (8192) as usize];
+                                            {
+                                                let count = /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(stub_unix_read(crate::unix::stdin, buffer, 0, 8192)) })() {
+                                                    Ok(__v) => __v,
+                                                    Err(__exn) => match __exn {
+                                                        crate::unix::Unix_error(err, _, _) => {
+                                                            crate::debug_log::logf("tui reader: stdin read error %s", stub_unix_error_message(err));
+                                                            0
+                                                        },
+                                                    },
+                                                };
+                                                {
+                                                    crate::debug_log::logf("tui reader: stdin read count=%d", count);
+                                                    if (count == 0) {
+                                                        Some(End)
+                                                    } else {
+                                                        {
+                                                            (decoder_feed)(reader.decoder, String::from_utf8_lossy(&buffer[(0) as usize..((0) + (count)) as usize]).to_string());
+                                                            (loop_)(deadline, next_zero_reads)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                if ((wait == 0.0) && (deadline != None)) {
+                                    if ((zero_reads < 32) && (stdin_readable_now)(())) {
+                                        {
+                                            (check_console_focus)(());
+                                            (read_and_feed)((zero_reads + 1))
+                                        }
+                                    } else {
+                                        None
+                                    }
+                                } else {
+                                    match crate::platform::process::select(vec![crate::unix::stdin], Vec::new(), Vec::new(), wait) {
+                                        /* Zero-timeout poll (motion drain, key batching):
+                 bytes already queued in the console/tty but not
+                 yet read must still be consumed, or coalescing
+                 only sees the decoder queue and a motion/key
+                 flood is stepped one read-chunk per loop turn
+                 with a frame between chunks.  Bounded so a
+                 continuous flood cannot trap the caller past
+                 its deadline.  */
+                                        ([], _, exceptional) => {
+                                            (reassert_console_raw_mode)(());
+                                            {
+                                                (check_console_focus)(());
+                                                {
+                                                    if (crate::platform::is_windows && (exceptional != Vec::new())) {
+                                                        {
+                                                            { reader.exceptional_streak = (reader.exceptional_streak + 1); };
+                                                            if (reader.exceptional_streak > 8) {
+                                                                {
+                                                                    { reader.exceptional_streak = 0; };
+                                                                    { let _ = crate::platform::process::select(Vec::new(), Vec::new(), Vec::new(), 0.01); }
+                                                                };
+                                                            }
+                                                        };
+                                                    };
+                                                    match (take_resize)(reader, term) {
+                                                        /* idle tick (Windows slices are capped at
+                     100ms above): keep the console raw even
+                     when no key ever arrives to trigger the
+                     read-path re-assert.  */
+                                                        /* Exceptional-only on Windows: non-byte console
+                     records (focus/resize/key-up/menu) were
+                     discarded and nothing is readable.  This
+                     used to fall into the plain timeout branch
+                     indistinguishably; a continuous generator
+                     (resize storm, focus flapping) then spun
+                     the loop at full CPU, starving input.  The
+                     stub now drains the whole non-byte head, so
+                     one return empties the queue; if returns
+                     still repeat back-to-back, sleep briefly
+                     instead of spinning.  */
+                                                        /* idle timeout: re-check the size before
+                     reporting nothing, so a missed SIGWINCH
+                     still reflows within one idle tick  */
+                                                        resize @ Some(_) => {
+                                                            { reader.exceptional_streak = 0; };
+                                                            resize
+                                                        },
+                                                        None => if (crate::platform::is_windows && ((deadline == None) || (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) < deadline.unwrap_or(0.0)))) {
+                                                            (loop_)(deadline, zero_reads)
+                                                        } else {
+                                                            None
+                                                        },
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        _ => {
+                                            (check_console_focus)(());
+                                            {
+                                                { reader.exceptional_streak = 0; };
+                                                (read_and_feed)(zero_reads)
+                                            }
+                                        },
+                                        /* RT-TODO: exception pattern */ crate::unix::Unix_error(crate::unix::EINTR, _, _) => (loop_)(deadline, zero_reads),
+                                    }
+                                }
+                            }
+                        }
+                    },
+                },
+            }
+        }
+        {
+            /* SIGWINCH interrupts the select; loop back
+                     to take_resize at the top  */
+            let deadline = timeout.map(|timeout| (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) + timeout));
+            (loop_)(deadline, 0)
+        }
+    }
+}
+
+// RT-STUB: Condition.create
+pub fn stub_condition_create(_a0: _) -> _ { panic!("RT-STUB: Condition.create") }
+// RT-STUB: Condition.signal
+pub fn stub_condition_signal(_a0: _) -> _ { panic!("RT-STUB: Condition.signal") }
+// RT-STUB: Condition.wait
+pub fn stub_condition_wait(_a0: _, _a1: _) -> _ { panic!("RT-STUB: Condition.wait") }
+// RT-STUB: Mutex.create
+pub fn stub_mutex_create(_a0: _) -> _ { panic!("RT-STUB: Mutex.create") }
+// RT-STUB: Mutex.lock
+pub fn stub_mutex_lock(_a0: _) -> _ { panic!("RT-STUB: Mutex.lock") }
+// RT-STUB: Mutex.unlock
+pub fn stub_mutex_unlock(_a0: _) -> _ { panic!("RT-STUB: Mutex.unlock") }
+// RT-STUB: Thread.create
+pub fn stub_thread_create(_a0: _, _a1: _) -> _ { panic!("RT-STUB: Thread.create") }
+// RT-STUB: Unix.error_message
+pub fn stub_unix_error_message(_a0: _) -> _ { panic!("RT-STUB: Unix.error_message") }
+// RT-STUB: Unix.isatty
+pub fn stub_unix_isatty(_a0: _) -> _ { panic!("RT-STUB: Unix.isatty") }
+// RT-STUB: Unix.read
+pub fn stub_unix_read(_a0: _, _a1: _, _a2: _, _a3: _) -> _ { panic!("RT-STUB: Unix.read") }
+// RT-STUB: Unix.write
+pub fn stub_unix_write(_a0: _, _a1: _, _a2: _, _a3: _) -> _ { panic!("RT-STUB: Unix.write") }

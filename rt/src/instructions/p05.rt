@@ -1,0 +1,684 @@
+// Ported from lib/instructions.ml (ococ 0.1.249) — part 5:
+// parse_markdown frontmatter dispatch + block parser (node/map/seq).
+use super::p01::*;
+use super::p02::*;
+use super::p03::*;
+use super::p04::*;
+use crate::json::Json;
+use std::collections::{HashMap, VecDeque};
+
+#[derive(Clone, Copy, PartialEq)]
+enum Engine {
+    Yaml,
+    Json,
+    Js,
+    Unknown,
+}
+
+pub fn indent_of(line: &str) -> i64 {
+    line.bytes().take_while(|c| *c == b' ').count() as i64
+}
+pub fn is_blank(line: &str) -> bool {
+    let trimmed = trim(line);
+    trimmed.is_empty() || trimmed.starts_with('#')
+}
+
+pub struct MdParser {
+    pub lines: VecDeque<String>,
+}
+
+impl MdParser {
+    pub fn peek(&mut self) -> Option<String> {
+        while matches!(self.lines.front(), Some(line) if is_blank(line)) {
+            self.lines.pop_front();
+        }
+        self.lines.front().cloned()
+    }
+    pub fn advance(&mut self) {
+        self.lines.pop_front();
+    }
+    pub fn entry_of(&self, text: &str) -> Option<(String, String)> {
+        // key: value, where the key is a plain or quoted token.
+        let length = text.len();
+        let bytes = text.as_bytes();
+        if length > 0 && (bytes[0] == b'"' || bytes[0] == b'\'') {
+            let quote = bytes[0];
+            let mut index = 1;
+            let close = loop {
+                if index >= length {
+                    break None;
+                } else if bytes[index] == quote {
+                    break Some(index);
+                } else {
+                    index += 1;
+                }
+            };
+            match close {
+                Some(index)
+                    if index + 1 < length && bytes[index + 1] == b':' =>
+                {
+                    let key = yaml_unquote(&text[..index + 1]).unwrap_or_default();
+                    Some((key, text[index + 2..].to_string()))
+                }
+                _ => None,
+            }
+        } else {
+            // Plain keys may contain spaces; the colon must be
+            // followed by a space or end of line (key:value is a
+            // plain scalar in YAML).
+            let mut colon = None;
+            for index in 0..length {
+                if bytes[index] == b':'
+                    && (index + 1 == length
+                        || bytes[index + 1] == b' '
+                        || bytes[index + 1] == b'\t')
+                {
+                    colon = Some(index);
+                    break;
+                }
+            }
+            let colon = colon?;
+            let key = trim(&text[..colon]);
+            if key.is_empty()
+                || yaml_nonprintable(key)
+                || key.starts_with('[')
+                || key.starts_with('{')
+                || matches!(key.as_bytes()[0], b'@' | b'`' | b'%' | b',' | b']' | b'}')
+                || (key.starts_with('-') && key.len() > 1 && key.as_bytes()[1] == b' ')
+            {
+                None
+            } else {
+                Some((key.to_string(), text[colon + 1..].to_string()))
+            }
+        }
+    }
+    pub fn block_scalar(&mut self, header: &str, indent: i64) -> String {
+        // | / > with chomping (- strip, + keep, default clip),
+        // an explicit indent digit, and an optional comment.
+        let folded = header.starts_with('>');
+        #[derive(Clone, Copy, PartialEq)]
+        enum Chomp {
+            Strip,
+            Keep,
+            Clip,
+        }
+        // Only the indicator characters count; a - or + in the
+        // trailing comment is not chomping (par171).
+        let mut chomp = Chomp::Clip;
+        for c in header.bytes().skip(1) {
+            match c {
+                b'-' => {
+                    chomp = Chomp::Strip;
+                    break;
+                }
+                b'+' => {
+                    chomp = Chomp::Keep;
+                    break;
+                }
+                b'1'..=b'9' => continue,
+                _ => break,
+            }
+        }
+        let mut explicit_indent: Option<i64> = None;
+        for c in header.bytes().skip(1) {
+            if (b'1'..=b'9').contains(&c) {
+                explicit_indent = Some(indent + (c - 48) as i64);
+                break;
+            } else if c == b'#' {
+                break;
+            }
+        }
+        let mut collected: Vec<String> = Vec::new();
+        let mut block_indent = explicit_indent;
+        loop {
+            match self.lines.front() {
+                None => break,
+                Some(line) => {
+                    if trim(line).is_empty() {
+                        collected.push(String::new());
+                        self.lines.pop_front();
+                    } else if indent_of(line) > indent {
+                        if block_indent.is_none() {
+                            block_indent = Some(indent_of(line));
+                        }
+                        collected.push(line.clone());
+                        self.lines.pop_front();
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+        let at_document_end = self.lines.is_empty();
+        let dedent = block_indent.unwrap_or(indent + 2);
+        let body: Vec<String> = collected
+            .iter()
+            .map(|line| {
+                if line.len() as i64 >= dedent {
+                    line[dedent as usize..].to_string()
+                } else if trim(line).is_empty() {
+                    String::new()
+                } else {
+                    line[indent_of(line) as usize..].to_string()
+                }
+            })
+            .collect();
+        let trailing_blanks =
+            body.iter().rev().take_while(|line| line.is_empty()).count() as i64;
+        let mut core = body.clone();
+        while matches!(core.last(), Some(line) if line.is_empty()) {
+            core.pop();
+        }
+        let text = if folded {
+            // Fold single newlines to spaces; blank lines and
+            // more-indented lines keep their breaks.
+            fn fold(acc: String, lines: &[String]) -> String {
+                match lines {
+                    [] => acc,
+                    [line] => format!("{}{}", acc, line),
+                    [line, next, rest @ ..] => {
+                        let mut tail = vec![next.clone()];
+                        tail.extend(rest.iter().cloned());
+                        if line.is_empty() {
+                            // The break before a blank line was already
+                            // emitted; extra blanks add one each.
+                            if next.is_empty() {
+                                fold(format!("{}\n", acc), &tail)
+                            } else {
+                                fold(acc, &tail)
+                            }
+                        } else if next.is_empty() {
+                            fold(format!("{}{}\n", acc, line), &tail)
+                        } else if line.starts_with(' ') || next.starts_with(' ') {
+                            fold(format!("{}{}\n", acc, line), &tail)
+                        } else {
+                            fold(format!("{}{} ", acc, line), &tail)
+                        }
+                    }
+                }
+            }
+            fold(String::new(), &core)
+        } else {
+            core.join("\n")
+        };
+        match chomp {
+            Chomp::Strip => text,
+            Chomp::Clip => {
+                if text.is_empty() {
+                    text
+                } else {
+                    format!("{}\n", text)
+                }
+            }
+            Chomp::Keep => {
+                if text.is_empty() {
+                    "\n".repeat(trailing_blanks as usize)
+                } else if at_document_end {
+                    // Trailing blank lines at the end of the
+                    // frontmatter document lose one break in
+                    // js-yaml (par160 dual-serve).
+                    format!("{}{}", text, "\n".repeat(trailing_blanks.max(1) as usize))
+                } else {
+                    format!("{}\n{}", text, "\n".repeat(trailing_blanks as usize))
+                }
+            }
+        }
+    }
+    pub fn parse_node(&mut self, indent: i64) -> Option<YamlValue> {
+        let line = match self.peek() {
+            None => return Some(YamlValue::YNull),
+            Some(line) => line,
+        };
+        let line_indent = indent_of(&line);
+        if line_indent < indent {
+            return Some(YamlValue::YNull);
+        }
+        let text = line[line_indent as usize..].to_string();
+        if text.starts_with('{') || text.starts_with('[') {
+            // A flow collection as the whole node, e.g. a
+            // flow-map frontmatter (par171).
+            self.advance();
+            let mut joined = text;
+            while flow_open(&joined) {
+                match self.lines.pop_front() {
+                    None => break,
+                    Some(line) => {
+                        joined = format!("{}\n{}", joined, line);
+                    }
+                }
+            }
+            match yaml_scalar(&joined) {
+                YamlValue::YInvalid => None,
+                value => Some(value),
+            }
+        } else if text == "-" || text.starts_with("- ") {
+            self.parse_sequence(line_indent)
+        } else if self.entry_of(&text).is_some()
+            || text == "?"
+            || text.starts_with("? ")
+        {
+            self.parse_mapping(line_indent)
+        } else {
+            None
+        }
+    }
+    pub fn parse_mapping(&mut self, indent: i64) -> Option<YamlValue> {
+        let mut acc: Vec<(String, YamlValue)> = Vec::new();
+        loop {
+            let line = match self.peek() {
+                None => return yaml_finish_map(acc),
+                Some(line) => line,
+            };
+            let line_indent = indent_of(&line);
+            if line_indent != indent {
+                return yaml_finish_map(acc);
+            }
+            let text = line[line_indent as usize..].to_string();
+            if text == "?" || text.starts_with("? ") {
+                // Explicit key: ? key, then : value.
+                self.advance();
+                let key_text = if text == "?" {
+                    String::new()
+                } else {
+                    trim(&text[2..]).to_string()
+                };
+                // An alias key with a property, or an
+                // undefined alias key, is a parse error
+                // (par743).
+                let key = match yaml_alias_key(&key_text) {
+                    None => return None,
+                    Some(_) => match yaml_scalar(&key_text) {
+                        YamlValue::YString(value) => value,
+                        YamlValue::YBool(value) => value.to_string(),
+                        YamlValue::YNumber(value) => number_text(value),
+                        _ => key_text.clone(),
+                    },
+                };
+                let colon_line = match self.peek() {
+                    Some(line)
+                        if indent_of(&line) == indent
+                            && (trim(&line) == ":"
+                                || trim(&line).starts_with(": ")) =>
+                    {
+                        Some(line)
+                    }
+                    _ => None,
+                };
+                match colon_line {
+                    Some(line) => {
+                        self.advance();
+                        let trimmed = trim(&line).to_string();
+                        let raw_value = if trimmed == ":" {
+                            String::new()
+                        } else {
+                            trimmed[2..].to_string()
+                        };
+                        let value = self.parse_value(false, indent, trim(&raw_value))?;
+                        acc.push((key, value));
+                    }
+                    None => acc.push((key, YamlValue::YNull)),
+                }
+            } else {
+                let (key, raw_value) = self.entry_of(&text)?;
+                let key = yaml_alias_key(&key)?;
+                self.advance();
+                // markdown.ts sanitize only rewrites a
+                // top-level line whose key matches
+                // [a-zA-Z_][a-zA-Z0-9_]* (par729).
+                let sanitize = indent == 0
+                    && !key.is_empty()
+                    && (key.as_bytes()[0] == b'_'
+                        || key.as_bytes()[0].is_ascii_alphabetic())
+                    && key
+                        .bytes()
+                        .all(|c| c == b'_' || c.is_ascii_alphanumeric());
+                let value = self.parse_value(sanitize, indent, trim(&raw_value))?;
+                acc.push((key, value));
+            }
+        }
+    }
+    pub fn parse_sequence(&mut self, indent: i64) -> Option<YamlValue> {
+        let mut acc: Vec<YamlValue> = Vec::new();
+        loop {
+            let line = match self.peek() {
+                None => return Some(YamlValue::YList(acc)),
+                Some(line) => line,
+            };
+            let line_indent = indent_of(&line);
+            let text = if line_indent <= line.len() as i64 {
+                line[line_indent as usize..].to_string()
+            } else {
+                String::new()
+            };
+            if line_indent != indent || !(text == "-" || text.starts_with("- ")) {
+                return Some(YamlValue::YList(acc));
+            }
+            self.advance();
+            let item_text = if text == "-" {
+                String::new()
+            } else {
+                trim(&text[2..]).to_string()
+            };
+            // A mapping starting on the dash line continues at
+            // the item's content indent.
+            let item_indent = indent + 2;
+            let value = if item_text.is_empty() {
+                self.parse_node(indent + 1)?
+            } else if {
+                // An anchored/tagged flow collection is
+                // one node, not a mapping whose key is
+                // the prefix text (par729).
+                let (anchor, tag, bare) = yaml_split_prefix(&item_text);
+                (anchor.is_some() || tag.is_some())
+                    && !bare.is_empty()
+                    && (bare.starts_with('[') || bare.starts_with('{'))
+            } || self.entry_of(&item_text).is_none()
+            {
+                self.parse_value(false, indent, &item_text)?
+            } else {
+                self.lines.push_front(format!(
+                    "{}{}",
+                    " ".repeat(item_indent as usize),
+                    item_text
+                ));
+                self.parse_mapping(item_indent)?
+            };
+            acc.push(value);
+        }
+    }
+}
+
+// Indentation-based YAML subset for frontmatter: block mappings and
+// sequences, flow collections (possibly multi-line), block scalars,
+// quoted and plain scalars. Returns [None] for unparseable
+// frontmatter; no frontmatter yields empty fields and the whole
+// content as body.
+pub fn parse_markdown(content: &str) -> Option<(Frontmatter, String)> {
+    yaml_anchors.lock().unwrap().clear();
+    // gray-matter strips a UTF-8 BOM before frontmatter detection.
+    let content = content.strip_prefix('\u{feff}').unwrap_or(content);
+    let lines: Vec<String> = content.split('\n').map(|s| s.to_string()).collect();
+    fn strip_cr(line: &str) -> &str {
+        line.strip_suffix('\r').unwrap_or(line)
+    }
+    // gray-matter opening delimiter: [---] plus an optional engine
+    // name (yaml/yml/Yaml, json, js/javascript; par160 dual-serve).
+    // [----] is not a delimiter; an unknown engine is unparseable.
+    // The closing delimiter is any line starting [---], and the
+    // rest of that line leads the body (par141/par160).
+    let starts_dashes = |line: &str| line.len() >= 3 && &line[..3] == "---";
+    let opening: Option<Engine> = match lines.first() {
+        Some(first) => {
+            let first = strip_cr(first);
+            if starts_dashes(first)
+                && (first.len() == 3 || first.as_bytes()[3] != b'-')
+            {
+                let lang = trim(&first[3..]);
+                Some(match lang {
+                    "" | "yaml" | "yml" | "Yaml" => Engine::Yaml,
+                    "json" => Engine::Json,
+                    "js" | "javascript" => Engine::Js,
+                    _ => Engine::Unknown,
+                })
+            } else {
+                None
+            }
+        }
+        None => None,
+    };
+    if !content.contains('\n') && starts_dashes(content) {
+        // A lone [---] line, or a CR-only file ending in CR, yields
+        // empty frontmatter and empty body; otherwise the opener is
+        // unclosed (par160 dual-serve).
+        if content == "---" || content.ends_with('\r') {
+            return Some((
+                Frontmatter { fields: Vec::new(), metadata: Vec::new() },
+                String::new(),
+            ));
+        }
+        return None;
+    }
+    let engine = match opening {
+        None => {
+            return Some((
+                Frontmatter { fields: Vec::new(), metadata: Vec::new() },
+                content.to_string(),
+            ))
+        }
+        Some(Engine::Unknown) => return None,
+        Some(engine) => engine,
+    };
+    // find_close over rest lines
+    let mut yaml_lines: Vec<String> = Vec::new();
+    let mut body_lines: Option<Vec<String>> = None;
+    for (i, line) in lines.iter().enumerate().skip(1) {
+        if starts_dashes(strip_cr(line)) {
+            // The body starts right after the three dashes, so
+            // trailing spaces on the closing delimiter lead the
+            // content (gray-matter, par141 dual-serve).
+            let stripped = strip_cr(line);
+            let rest = &stripped[3..];
+            let mut body: Vec<String> = Vec::new();
+            if !rest.is_empty() {
+                body.push(rest.to_string());
+            }
+            body.extend(lines[i + 1..].iter().cloned());
+            body_lines = Some(body);
+            break;
+        }
+        yaml_lines.push(strip_cr(line).to_string());
+    }
+    let body_lines = body_lines?;
+    match engine {
+        Engine::Json | Engine::Js => {
+            let text = yaml_lines.join("\n");
+            fn of_json(value: &Json) -> YamlValue {
+                match value {
+                    Json::Null => YamlValue::YNull,
+                    Json::Bool(value) => YamlValue::YBool(*value),
+                    Json::Number(raw) => {
+                        YamlValue::YNumber(raw.parse::<f64>().unwrap_or(0.0))
+                    }
+                    Json::String(value) => YamlValue::YString(value.clone()),
+                    Json::Array(items) => {
+                        YamlValue::YList(items.iter().map(of_json).collect())
+                    }
+                    Json::Object(entries) => YamlValue::YMap(
+                        entries
+                            .iter()
+                            .map(|(key, value)| (key.clone(), of_json(value)))
+                            .collect(),
+                    ),
+                }
+            }
+            let fields: Option<Vec<(String, YamlValue)>> = match engine {
+                Engine::Json => {
+                    // gray-matter json is strict JSON.parse, not
+                    // JSONC: reject comments and trailing commas
+                    // outside strings.
+                    let bytes = text.as_bytes();
+                    let mut strict = true;
+                    let (mut index, mut in_string, mut escaped) = (0, false, false);
+                    while index < text.len() {
+                        if in_string {
+                            if escaped {
+                                escaped = false;
+                            } else if bytes[index] == b'\\' {
+                                escaped = true;
+                            } else if bytes[index] == b'"' {
+                                in_string = false;
+                            }
+                            index += 1;
+                        } else if bytes[index] == b'"' {
+                            in_string = true;
+                            index += 1;
+                        } else if bytes[index] == b'/'
+                            && index + 1 < text.len()
+                            && (bytes[index + 1] == b'/'
+                                || bytes[index + 1] == b'*')
+                        {
+                            strict = false;
+                            break;
+                        } else if bytes[index] == b',' {
+                            let mut next = index + 1;
+                            while next < text.len()
+                                && matches!(bytes[next], b' ' | b'\t' | b'\n' | b'\r')
+                            {
+                                next += 1;
+                            }
+                            if next < text.len()
+                                && (bytes[next] == b'}' || bytes[next] == b']')
+                            {
+                                strict = false;
+                                break;
+                            }
+                            index += 1;
+                        } else {
+                            index += 1;
+                        }
+                    }
+                    if !strict {
+                        None
+                    } else {
+                        match crate::json::parse(&text) {
+                            Ok(Json::Object(entries)) => Some(
+                                entries
+                                    .iter()
+                                    .map(|(key, value)| {
+                                        (key.clone(), of_json(value))
+                                    })
+                                    .collect(),
+                            ),
+                            _ => None,
+                        }
+                    }
+                }
+                Engine::Js => {
+                    // The original evaluates [return <text>]: a line
+                    // terminator (or // comment) before the first
+                    // token triggers ASI and returns undefined
+                    // (par171).
+                    #[derive(PartialEq)]
+                    enum Leading {
+                        Empty,
+                        Asi,
+                        Token,
+                    }
+                    fn leading(text: &str, mut index: usize) -> Leading {
+                        let bytes = text.as_bytes();
+                        loop {
+                            if index >= text.len() {
+                                return Leading::Empty;
+                            }
+                            match bytes[index] {
+                                b' ' | b'\t' | b'\n' | b'\r' => index += 1,
+                                b'/' if index + 1 < text.len()
+                                    && bytes[index + 1] == b'/' =>
+                                {
+                                    return Leading::Asi;
+                                }
+                                b'/' if index + 1 < text.len()
+                                    && bytes[index + 1] == b'*' =>
+                                {
+                                    let mut i = index + 2;
+                                    loop {
+                                        if i + 1 >= text.len() {
+                                            return Leading::Empty;
+                                        } else if bytes[i] == b'\n' {
+                                            return Leading::Asi;
+                                        } else if bytes[i] == b'*'
+                                            && bytes[i + 1] == b'/'
+                                        {
+                                            index = i + 2;
+                                            break;
+                                        } else {
+                                            i += 1;
+                                        }
+                                    }
+                                }
+                                _ => return Leading::Token,
+                            }
+                        }
+                    }
+                    if leading(&text, 0) != Leading::Token {
+                        None
+                    } else {
+                        let text = trim(&text).to_string();
+                        let text = if text.ends_with(';') {
+                            trim(&text[..text.len() - 1]).to_string()
+                        } else {
+                            text
+                        };
+                        let text = if text.len() >= 2
+                            && text.starts_with('(')
+                            && text.ends_with(')')
+                        {
+                            trim(&text[1..text.len() - 1]).to_string()
+                        } else {
+                            text
+                        };
+                        match parse_flow(true, &js_preprocess(&text)) {
+                            Some((YamlValue::YMap(entries), rest))
+                                if rest.is_empty() =>
+                            {
+                                Some(entries)
+                            }
+                            _ => None,
+                        }
+                    }
+                }
+                _ => None,
+            };
+            let fields = fields?;
+            let metadata = match fields
+                .iter()
+                .find(|(key, _)| key == "metadata")
+                .map(|(_, value)| value)
+            {
+                Some(YamlValue::YMap(entries)) => entries.clone(),
+                _ => Vec::new(),
+            };
+            Some((Frontmatter { fields, metadata }, body_lines.join("\n")))
+        }
+        Engine::Unknown => None,
+        Engine::Yaml => {
+            let mut parser = MdParser {
+                lines: yaml_lines.iter().cloned().collect(),
+            };
+            match parser.parse_node(0) {
+                Some(YamlValue::YMap(fields)) if parser.peek().is_none() => {
+                    let metadata = match fields
+                        .iter()
+                        .find(|(key, _)| key == "metadata")
+                        .map(|(_, value)| value)
+                    {
+                        Some(YamlValue::YMap(entries)) => entries.clone(),
+                        _ => Vec::new(),
+                    };
+                    Some((Frontmatter { fields, metadata }, body_lines.join("\n")))
+                }
+                Some(YamlValue::YNull)
+                    if yaml_lines.iter().all(|line| is_blank(line))
+                        && parser.peek().is_none() =>
+                {
+                    Some((
+                        Frontmatter { fields: Vec::new(), metadata: Vec::new() },
+                        body_lines.join("\n"),
+                    ))
+                }
+                _ => None,
+            }
+        }
+    }
+}
+
+pub fn snapshot_anchors() -> HashMap<String, YamlValue> {
+    yaml_anchors.lock().unwrap().clone()
+}
+pub fn restore_anchors(snapshot: &HashMap<String, YamlValue>) {
+    let mut anchors = yaml_anchors.lock().unwrap();
+    anchors.clear();
+    for (key, value) in snapshot {
+        anchors.insert(key.clone(), value.clone());
+    }
+}

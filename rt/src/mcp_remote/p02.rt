@@ -1,0 +1,789 @@
+// Ported from lib/mcp_remote.ml (ococ 0.1.249), part 2:
+// OAuth discovery/metadata, registration, authorization
+// request/callback, token exchange/refresh negotiation.
+
+use super::*;
+use crate::json::Json;
+
+// ---------- OAuth discovery / metadata ----------
+
+pub const CLIENT_METADATA_URL: &str = "https://opencode.ai/oauth/opencode/client.json";
+pub const REFRESH_AHEAD_MS: i64 = 30_000;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ServerMetadata {
+    pub issuer: Option<String>,
+    pub authorization_endpoint: Option<String>,
+    pub token_endpoint: Option<String>,
+    pub registration_endpoint: Option<String>,
+    pub scopes_supported: Vec<String>,
+    pub client_id_metadata_document_supported: bool,
+    pub token_endpoint_auth_methods_supported: Vec<String>,
+}
+
+pub fn string_field(fields: &[(String, Json)], key: &str) -> Option<String> {
+    match assoc(fields, key) {
+        Some(Json::String(text)) => Some(text.clone()),
+        _ => None,
+    }
+}
+
+pub fn string_list_field(fields: &[(String, Json)], key: &str) -> Vec<String> {
+    match assoc(fields, key) {
+        Some(Json::Array(items)) => items
+            .iter()
+            .filter_map(|item| match item {
+                Json::String(text) => Some(text.clone()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+// token_endpoint_auth_methods_supported absent (or not a string
+// array) decodes as [], meaning "undeclared": it is not evidence
+// that "none" is supported (the CIMD check below requires an
+// explicit "none"), and token auth negotiation applies its
+// undeclared default instead. The identity and MCP test fixtures
+// both omit the field.
+pub fn decode_server_metadata(value: &Json) -> Option<ServerMetadata> {
+    let fields = fields_of(value)?;
+    Some(ServerMetadata {
+        issuer: string_field(fields, "issuer"),
+        authorization_endpoint: string_field(fields, "authorization_endpoint"),
+        token_endpoint: string_field(fields, "token_endpoint"),
+        registration_endpoint: string_field(fields, "registration_endpoint"),
+        scopes_supported: string_list_field(fields, "scopes_supported"),
+        client_id_metadata_document_supported: match assoc(
+            fields,
+            "client_id_metadata_document_supported",
+        ) {
+            Some(Json::Bool(flag)) => *flag,
+            _ => false,
+        },
+        token_endpoint_auth_methods_supported: string_list_field(
+            fields,
+            "token_endpoint_auth_methods_supported",
+        ),
+    })
+}
+
+// Discovery issuer validation (McpOAuth.discoverMetadata over the
+// SDK's discoverAuthorizationServerMetadata): RFC 8414 section 3.3
+// holds the metadata issuer to the authorization server URL it was
+// discovered for. The SDK compares against that URL as parsed
+// (hence the trailing slash URL parsing adds to an origin), and
+// opencode's slashOnly retry additionally forgives one trailing
+// slash the server adds to its own issuer, and nothing else: the
+// MCP fixture's issuer "/" is accepted, "/other" is an issuer
+// mismatch. Net effect, implemented here: normalize the expected
+// URL the way URL parsing does (scheme/host case, default port,
+// origin path), then compare with at most one trailing slash
+// stripped from each side. The received issuer is compared as
+// published, not normalized.
+pub fn strip_one_trailing_slash(text: &str) -> &str {
+    strip_trailing_slash(text)
+}
+
+fn strip_default_port(scheme: &str, authority: &str) -> String {
+    let suffix = match scheme {
+        "https" => ":443",
+        "http" => ":80",
+        _ => "",
+    };
+    if !suffix.is_empty()
+        && authority.len() > suffix.len()
+        && authority.ends_with(suffix)
+    {
+        authority[..authority.len() - suffix.len()].to_string()
+    } else {
+        authority.to_string()
+    }
+}
+
+pub fn normalize_expected_issuer(expected: &str) -> String {
+    match parse_url(expected) {
+        None => expected.to_string(),
+        Some(parts) => {
+            let scheme = parts.scheme.to_ascii_lowercase();
+            let authority = strip_default_port(
+                &scheme,
+                &parts.authority.to_ascii_lowercase(),
+            );
+            let path = if parts.path == "/" { "" } else { &parts.path };
+            let mut out = format!("{}://{}{}", scheme, authority, path);
+            if let Some(query) = &parts.query {
+                out.push('?');
+                out.push_str(query);
+            }
+            out
+        }
+    }
+}
+
+// The origin URL parsing reports: scheme and authority
+// lowercased, userinfo dropped, the scheme's default port
+// dropped.
+pub fn normalized_origin(parts: &UrlParts) -> String {
+    let scheme = parts.scheme.to_ascii_lowercase();
+    let authority = match parts.authority.rfind('@') {
+        Some(at) => &parts.authority[at + 1..],
+        None => &parts.authority,
+    };
+    let authority =
+        strip_default_port(&scheme, &authority.to_ascii_lowercase());
+    format!("{}://{}", scheme, authority)
+}
+
+// Entra's multi-tenant authorities (common, organizations) name
+// the literal {tenantid} template as the issuer, which the
+// plain comparison rejects. Forgive the tenant segment on the
+// same origin and nothing else: the expected authority URL must
+// be http(s) with no userinfo, query, or fragment and a
+// non-empty first path segment, and the received issuer must
+// be that origin with only the first segment replaced by
+// {tenantid}, the remaining segments verbatim (trailing slash
+// included).
+pub fn tenant_template(expected: &str, received: &str) -> bool {
+    let parts = match parse_url(expected) {
+        None => return false,
+        Some(parts) => parts,
+    };
+    let scheme = parts.scheme.to_ascii_lowercase();
+    if (scheme != "https" && scheme != "http")
+        || parts.authority.contains('@')
+        || parts.query.is_some()
+        || expected.contains('#')
+    {
+        return false;
+    }
+    let segments: Vec<&str> = parts.path.split('/').collect();
+    match segments.as_slice() {
+        ["", tenant, rest @ ..] if !tenant.is_empty() => {
+            let mut want = format!("{}/{{tenantid}}", normalized_origin(&parts));
+            for segment in rest {
+                want.push('/');
+                want.push_str(segment);
+            }
+            received == want
+        }
+        _ => false,
+    }
+}
+
+pub fn issuer_matches(expected: &str, received: &str) -> bool {
+    strip_one_trailing_slash(&normalize_expected_issuer(expected))
+        == strip_one_trailing_slash(received)
+        || tenant_template(expected, received)
+}
+
+// oauth.ts loggedFetch: OAuth requests to the server's own
+// origin carry its configured headers, which a gateway in
+// front of it (Cloudflare Access) may require; other origins
+// never receive them. A request header overrides a configured
+// one of the same name, case-insensitively.
+pub fn same_origin(left: &str, right: &str) -> bool {
+    match (parse_url(left), parse_url(right)) {
+        (Some(left), Some(right)) => {
+            let http = |parts: &UrlParts| {
+                let scheme = parts.scheme.to_ascii_lowercase();
+                scheme == "https" || scheme == "http"
+            };
+            http(&left)
+                && http(&right)
+                && normalized_origin(&left) == normalized_origin(&right)
+        }
+        _ => false,
+    }
+}
+
+pub fn oauth_headers(
+    server_url: &str,
+    configured: &[(String, String)],
+    url: &str,
+    request_headers: &[(String, String)],
+) -> Vec<(String, String)> {
+    if configured.is_empty() || !same_origin(server_url, url) {
+        return request_headers.to_vec();
+    }
+    let overridden = |name: &str| {
+        request_headers
+            .iter()
+            .any(|(request_name, _)| {
+                request_name.to_ascii_lowercase() == name.to_ascii_lowercase()
+            })
+    };
+    let mut out: Vec<(String, String)> = configured
+        .iter()
+        .filter(|(name, _)| !overridden(name))
+        .cloned()
+        .collect();
+    out.extend(request_headers.iter().cloned());
+    out
+}
+
+pub fn validate_metadata_issuer(
+    expected: &str,
+    metadata: &ServerMetadata,
+) -> Result<(), String> {
+    match &metadata.issuer {
+        Some(received) if issuer_matches(expected, received) => Ok(()),
+        Some(received) => Err(format!(
+            "Issuer mismatch: expected {}, received {}",
+            normalize_expected_issuer(expected),
+            received
+        )),
+        None => Err(format!(
+            "Issuer mismatch: expected {}, received no issuer",
+            normalize_expected_issuer(expected)
+        )),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResourceMetadata {
+    pub resource: Option<String>,
+    pub authorization_servers: Vec<String>,
+    pub scopes_supported: Vec<String>,
+}
+
+pub fn decode_resource_metadata(value: &Json) -> Option<ResourceMetadata> {
+    let fields = fields_of(value)?;
+    Some(ResourceMetadata {
+        resource: string_field(fields, "resource"),
+        authorization_servers: string_list_field(fields, "authorization_servers"),
+        scopes_supported: string_list_field(fields, "scopes_supported"),
+    })
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Discovery {
+    pub authorization_server: String,
+    pub metadata: Option<ServerMetadata>,
+    pub resource: Option<String>,
+}
+
+// OCaml registration_kind polymorphic variants `Static/`Cimd/`Dynamic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegistrationKind {
+    Static,
+    Cimd,
+    Dynamic,
+}
+
+// CIMD needs the server to advertise it and accept public clients,
+// and a configured client_id / redirect_uri always wins.
+pub fn registration_kind(
+    oauth: &crate::mcp::OauthSetting,
+    metadata: Option<&ServerMetadata>,
+) -> RegistrationKind {
+    let configured = match oauth {
+        crate::mcp::OauthSetting::OauthConfig(config) => config.clone(),
+        crate::mcp::OauthSetting::OauthDefault
+        | crate::mcp::OauthSetting::OauthDisabled => crate::mcp::Oauth {
+            client_id: None,
+            client_secret: None,
+            scope: None,
+            callback_port: None,
+            redirect_uri: None,
+            auth_server_metadata_url: None,
+        },
+    };
+    if configured.client_id.is_some() {
+        RegistrationKind::Static
+    } else if configured.redirect_uri.is_none()
+        && match metadata {
+            Some(metadata) => {
+                metadata.client_id_metadata_document_supported
+                    && metadata
+                        .token_endpoint_auth_methods_supported
+                        .iter()
+                        .any(|m| m == "none")
+            }
+            None => false,
+        }
+    {
+        RegistrationKind::Cimd
+    } else {
+        RegistrationKind::Dynamic
+    }
+}
+
+// provider() clientMetadata
+pub fn client_metadata(
+    redirect_uris: &[String],
+    scope: Option<&str>,
+    has_secret: bool,
+) -> Json {
+    let mut fields = vec![
+        (
+            "redirect_uris".to_string(),
+            Json::Array(
+                redirect_uris
+                    .iter()
+                    .map(|uri| Json::String(uri.clone()))
+                    .collect(),
+            ),
+        ),
+        ("client_name".to_string(), Json::String("opencode".to_string())),
+        (
+            "client_uri".to_string(),
+            Json::String("https://opencode.ai".to_string()),
+        ),
+        (
+            "logo_uri".to_string(),
+            Json::String(
+                "https://opencode.ai/web-app-manifest-512x512.png".to_string(),
+            ),
+        ),
+        (
+            "grant_types".to_string(),
+            Json::Array(vec![
+                Json::String("authorization_code".to_string()),
+                Json::String("refresh_token".to_string()),
+            ]),
+        ),
+        (
+            "response_types".to_string(),
+            Json::Array(vec![Json::String("code".to_string())]),
+        ),
+        (
+            "token_endpoint_auth_method".to_string(),
+            Json::String(
+                if has_secret {
+                    "client_secret_post"
+                } else {
+                    "none"
+                }
+                .to_string(),
+            ),
+        ),
+    ];
+    if let Some(scope) = scope {
+        fields.push(("scope".to_string(), Json::String(scope.to_string())));
+    }
+    Json::Object(fields)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClientInformation {
+    pub client_id: String,
+    pub client_secret: Option<String>,
+    pub redirect_uris: Option<Vec<String>>,
+    pub raw: Json,
+}
+
+pub fn decode_client_information(value: &Json) -> Option<ClientInformation> {
+    let fields = fields_of(value)?;
+    let client_id = string_field(fields, "client_id")?;
+    Some(ClientInformation {
+        client_id,
+        client_secret: string_field(fields, "client_secret"),
+        redirect_uris: match assoc(fields, "redirect_uris") {
+            Some(Json::Array(_)) => {
+                Some(string_list_field(fields, "redirect_uris"))
+            }
+            _ => None,
+        },
+        raw: value.clone(),
+    })
+}
+
+// A client without registered redirect URIs (CIMD) is not tied to
+// one port; otherwise every redirect of this login must be listed.
+pub fn covers_redirects(client: &ClientInformation, registered: &[String]) -> bool {
+    match &client.redirect_uris {
+        None => true,
+        Some(uris) => registered.iter().all(|uri| uris.contains(uri)),
+    }
+}
+
+pub fn loopback_redirects(port: i64, path: &str) -> Vec<String> {
+    vec![
+        format!("http://127.0.0.1:{}{}", port, path),
+        format!("http://localhost:{}{}", port, path),
+    ]
+}
+
+// ---------- authorization request / callback ----------
+
+#[allow(clippy::too_many_arguments)]
+pub fn authorization_url(
+    endpoint: &str,
+    client_id: &str,
+    redirect_uri: &str,
+    scope: Option<&str>,
+    state: &str,
+    verifier: &str,
+    resource: Option<&str>,
+) -> String {
+    let mut params: Vec<(String, String)> = vec![
+        ("response_type".to_string(), "code".to_string()),
+        ("client_id".to_string(), client_id.to_string()),
+        ("redirect_uri".to_string(), redirect_uri.to_string()),
+        ("state".to_string(), state.to_string()),
+        ("code_challenge".to_string(), code_challenge(verifier)),
+        ("code_challenge_method".to_string(), "S256".to_string()),
+    ];
+    if let Some(scope) = scope {
+        params.push(("scope".to_string(), scope.to_string()));
+    }
+    if let Some(resource) = resource {
+        params.push(("resource".to_string(), resource.to_string()));
+    }
+    let separator = if endpoint.contains('?') { "&" } else { "?" };
+    format!("{}{}{}", endpoint, separator, form_encode(&params))
+}
+
+// redirectToAuthorization guards the scheme and adds Google's
+// access_type=offline when absent.
+pub fn prepare_authorization_url(server_url: &str, url: &str) -> Result<String, String> {
+    match parse_url(url) {
+        Some(parts) if parts.scheme == "http" || parts.scheme == "https" => {
+            let host = match parts.authority.find(':') {
+                Some(i) => &parts.authority[..i],
+                None => &parts.authority,
+            };
+            if host == "accounts.google.com"
+                && !query_params(url)
+                    .iter()
+                    .any(|(key, _)| key == "access_type")
+            {
+                Ok(format!(
+                    "{}{}access_type=offline",
+                    url,
+                    if url.contains('?') { "&" } else { "?" }
+                ))
+            } else {
+                Ok(url.to_string())
+            }
+        }
+        Some(parts) => Err(format!(
+            "MCP server \"{}\" returned a {}: authorization URL; only http and https are supported",
+            server_url, parts.scheme
+        )),
+        None => Err(format!(
+            "MCP server \"{}\" returned an invalid authorization URL",
+            server_url
+        )),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Callback {
+    CallbackCode {
+        code: String,
+        iss: Option<String>,
+        host: Option<String>,
+    },
+    CallbackWait, // no OAuth parameters: keep waiting
+    CallbackCancelled,
+    CallbackError(String),
+}
+
+pub fn parse_callback(state: &str, host: Option<&str>, url: &str) -> Callback {
+    let params: Vec<(String, String)> = query_params(url)
+        .into_iter()
+        .map(|(key, value)| (key, percent_decode(&value)))
+        .collect();
+    let get = |key: &str| {
+        params
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value.clone())
+    };
+    if let Some(description) = get("error_description") {
+        return Callback::CallbackError(description);
+    }
+    if let Some(error) = get("error") {
+        if error == "access_denied" && get("state").as_deref() == Some(state) {
+            return Callback::CallbackCancelled;
+        }
+        return Callback::CallbackError(error);
+    }
+    match (get("state"), get("code")) {
+        (None, None) => Callback::CallbackWait,
+        (Some(returned), _) if returned != state => {
+            Callback::CallbackError("OAuth state mismatch".to_string())
+        }
+        (_, None) => {
+            Callback::CallbackError("Missing authorization code".to_string())
+        }
+        (_, Some(code)) => Callback::CallbackCode {
+            code,
+            iss: get("iss"),
+            host: host.map(|h| h.to_string()),
+        },
+    }
+}
+
+// ---------- token exchange / refresh ----------
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tokens {
+    pub access_token: String,
+    pub refresh_token: Option<String>,
+    pub expires_in: Option<i64>,
+    pub scope: Option<String>,
+    pub token_type: Option<String>,
+    pub issuer: Option<String>,
+}
+
+pub fn decode_tokens(value: &Json) -> Result<Tokens, String> {
+    let fields = match fields_of(value) {
+        Some(fields) => fields,
+        None => return Err("OAuth token response was not an object".to_string()),
+    };
+    match string_field(fields, "access_token") {
+        Some(access_token) => Ok(Tokens {
+            access_token,
+            refresh_token: string_field(fields, "refresh_token"),
+            expires_in: match assoc(fields, "expires_in") {
+                Some(value) => crate::json::as_int(value),
+                None => None,
+            },
+            scope: string_field(fields, "scope"),
+            token_type: string_field(fields, "token_type"),
+            issuer: string_field(fields, "issuer"),
+        }),
+        None => Err(
+            "OAuth token response did not include an access_token".to_string(),
+        ),
+    }
+}
+
+// Token-endpoint client authentication, as the SDK's
+// exchangeAuthorization / refreshAuthorization negotiate it from
+// the metadata's token_endpoint_auth_methods_supported. The
+// originals pass the SDK a client_information of just client_id
+// plus client_secret when configured (identity oidc.ts client();
+// mcp/oauth.ts provider() also declares
+// token_endpoint_auth_method client_secret_post / none in the
+// registration metadata), and neither fixture declares
+// token_endpoint_auth_methods_supported or uses a secret, so the
+// secret cases are inferred (推定):
+// - no secret (or an empty one, which oidc.ts client() drops):
+//   "none", the body carries client_id only;
+// - a method the registration settled on
+//   (token_endpoint_auth_method in the stored client information)
+//   wins over negotiation, since the server registered the client
+//   for that method -- this keeps a dynamically registered
+//   client_secret_post client on post even when basic is also
+//   advertised;
+// - otherwise, with a secret, client_secret_basic is preferred
+//   when advertised (推定: RFC 6749's recommended method), then
+//   client_secret_post, then "none" when that is all the server
+//   advertises (the secret is then not sent);
+// - when the server declares no methods, or none this client can
+//   use (e.g. only private_key_jwt), the fallback is
+//   client_secret_post (推定: the SDK's backwards-compatible
+//   default, matching the method oauth.ts registers and this
+//   replica's previous behavior; RFC 8414's own default of basic
+//   is not assumed).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TokenAuthMethod {
+    ClientSecretBasic,
+    ClientSecretPost,
+    TokenAuthNone,
+}
+
+pub fn token_auth_method_name(method: TokenAuthMethod) -> &'static str {
+    match method {
+        TokenAuthMethod::ClientSecretBasic => "client_secret_basic",
+        TokenAuthMethod::ClientSecretPost => "client_secret_post",
+        TokenAuthMethod::TokenAuthNone => "none",
+    }
+}
+
+pub fn token_auth_method_of_name(name: &str) -> Option<TokenAuthMethod> {
+    match name {
+        "client_secret_basic" => Some(TokenAuthMethod::ClientSecretBasic),
+        "client_secret_post" => Some(TokenAuthMethod::ClientSecretPost),
+        "none" => Some(TokenAuthMethod::TokenAuthNone),
+        _ => None,
+    }
+}
+
+pub fn select_token_auth_method(
+    supported: &[String],
+    registered_method: Option<&str>,
+    client_secret: Option<&str>,
+) -> TokenAuthMethod {
+    match client_secret {
+        None | Some("") => TokenAuthMethod::TokenAuthNone,
+        Some(_) => {
+            match registered_method.and_then(token_auth_method_of_name) {
+                Some(method) => method,
+                None => {
+                    if supported.iter().any(|m| m == "client_secret_basic") {
+                        TokenAuthMethod::ClientSecretBasic
+                    } else if supported.iter().any(|m| m == "client_secret_post") {
+                        TokenAuthMethod::ClientSecretPost
+                    } else if !supported.is_empty()
+                        && supported.iter().any(|m| m == "none")
+                    {
+                        TokenAuthMethod::TokenAuthNone
+                    } else {
+                        TokenAuthMethod::ClientSecretPost
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The headers and body fields that authenticate the client.
+// Basic carries the credentials in the Authorization header only
+// (推定: client_id is not repeated in the body), each part
+// percent-encoded before base64 as RFC 6749 section 2.3.1
+// requires; post and none put client_id (and the secret) in the
+// body and send no header.
+pub fn token_client_auth(
+    supported: &[String],
+    registered_method: Option<&str>,
+    client_id: &str,
+    client_secret: Option<&str>,
+) -> (Vec<(String, String)>, Vec<(String, String)>) {
+    match select_token_auth_method(supported, registered_method, client_secret) {
+        TokenAuthMethod::ClientSecretBasic => {
+            let secret = client_secret.unwrap_or("");
+            (
+                vec![(
+                    "Authorization".to_string(),
+                    format!(
+                        "Basic {}",
+                        base64_encode(&format!(
+                            "{}:{}",
+                            url_encode(client_id),
+                            url_encode(secret)
+                        ))
+                    ),
+                )],
+                Vec::new(),
+            )
+        }
+        TokenAuthMethod::ClientSecretPost => (
+            Vec::new(),
+            vec![
+                ("client_id".to_string(), client_id.to_string()),
+                (
+                    "client_secret".to_string(),
+                    client_secret.unwrap_or("").to_string(),
+                ),
+            ],
+        ),
+        TokenAuthMethod::TokenAuthNone => (
+            Vec::new(),
+            vec![("client_id".to_string(), client_id.to_string())],
+        ),
+    }
+}
+
+pub fn registered_token_auth_method(client: &ClientInformation) -> Option<String> {
+    match fields_of(&client.raw) {
+        Some(fields) => string_field(fields, "token_endpoint_auth_method"),
+        None => None,
+    }
+}
+
+// A full token request: grant fields (without client auth) plus
+// the negotiated client authentication. Returns (headers, body);
+// callers must send both, since basic lives in the header.
+pub fn token_request(
+    supported: &[String],
+    client: &ClientInformation,
+    fields: &[(String, String)],
+) -> (Vec<(String, String)>, String) {
+    let (headers, auth_fields) = token_client_auth(
+        supported,
+        registered_token_auth_method(client).as_deref(),
+        &client.client_id,
+        client.client_secret.as_deref(),
+    );
+    let mut all = fields.to_vec();
+    all.extend(auth_fields);
+    (headers, form_encode(&all))
+}
+
+// Body-only form for callers that cannot send the auth header
+// yet: negotiation is limited to what a body can express, so a
+// secret goes as client_secret_post (or "none" without one),
+// exactly as before. Callers with discovery metadata should use
+// token_request so basic is available.
+#[allow(clippy::too_many_arguments)]
+pub fn token_request_body(
+    grant: &str,
+    client: &ClientInformation,
+    redirect_uri: Option<&str>,
+    code: Option<&str>,
+    verifier: Option<&str>,
+    refresh_token: Option<&str>,
+    scope: Option<&str>,
+    resource: Option<&str>,
+) -> String {
+    let (_, auth_fields) = token_client_auth(
+        &[],
+        None,
+        &client.client_id,
+        client.client_secret.as_deref(),
+    );
+    let mut fields: Vec<(String, String)> =
+        vec![("grant_type".to_string(), grant.to_string())];
+    fields.extend(auth_fields);
+    if let Some(code) = code {
+        fields.push(("code".to_string(), code.to_string()));
+    }
+    if let Some(uri) = redirect_uri {
+        fields.push(("redirect_uri".to_string(), uri.to_string()));
+    }
+    if let Some(verifier) = verifier {
+        fields.push(("code_verifier".to_string(), verifier.to_string()));
+    }
+    if let Some(token) = refresh_token {
+        fields.push(("refresh_token".to_string(), token.to_string()));
+    }
+    if let Some(scope) = scope {
+        fields.push(("scope".to_string(), scope.to_string()));
+    }
+    if let Some(resource) = resource {
+        fields.push(("resource".to_string(), resource.to_string()));
+    }
+    form_encode(&fields)
+}
+
+// A token endpoint error response as the SDK's OAuthError
+// (parseErrorResponse): the code is the body's "error", the
+// message its error_description. 推定 from the fixtures: a body
+// that is not an OAuth error object (the MCP fixture's HTML 400)
+// yields code server_error, and a description, when present, is
+// the message (the invalid_client row's page shows it); without
+// one the message is the code itself.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OauthError {
+    pub code: String,
+    pub message: String,
+    pub uri: Option<String>,
+}
+
+pub fn parse_oauth_error(body: &str) -> OauthError {
+    let server_error = OauthError {
+        code: "server_error".to_string(),
+        message: "server_error".to_string(),
+        uri: None,
+    };
+    match crate::json::parse(body) {
+        Ok(Json::Object(fields)) => match string_field(&fields, "error") {
+            Some(code) if !code.is_empty() => OauthError {
+                message: match string_field(&fields, "error_description") {
+                    Some(description) if !description.is_empty() => description,
+                    _ => code.clone(),
+                },
+                code,
+                uri: string_field(&fields, "error_uri"),
+            },
+            _ => server_error,
+        },
+        _ => server_error,
+    }
+}

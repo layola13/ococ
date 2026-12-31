@@ -1,0 +1,648 @@
+// Ported from lib/tool_media.ml (ococ 0.1.249).
+//
+// generate_image / generate_video leaves, mirroring
+// tool/plugin/image-generate.ts and video-generate.ts in the
+// original tree: names, descriptions, input field descriptions,
+// model resolution (configured default preference with fallback
+// note for image, silent fallback for video), aspect validation,
+// started-job wording and background-result notices. Both tools
+// register only while a model of their type is available and
+// experimental.<kind>_generate is not false, with
+// options.codemode {pinned:true}: inside Code Mode, listed with
+// a signature in the catalog. Execution (permission, input media
+// loading, background job, save, notice delivery) is the host
+// handler the CLI wires; this module is the pure leaf.
+
+use crate::json::Json;
+
+pub fn started_hint(offered: bool) -> &'static str {
+    if offered {
+        "Keep working on other tasks, or call `wait` when you have nothing else to do."
+    } else {
+        "Work on other tasks, or briefly tell the user what you started and end your response."
+    }
+}
+
+// session/background-result.ts render
+pub fn background_notice(kind: &str, id: &str, state: &str, body: &str) -> String {
+    format!(
+        "<background-result kind=\"{}\" id=\"{}\" state=\"{}\">\n{}\n</background-result>",
+        kind, id, state, body
+    )
+}
+
+// ---------- model resolution ----------
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Model {
+    pub provider_id: String,
+    pub id: String,
+    pub variants: Vec<String>,
+    pub input: Vec<String>, // capabilities.input
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Configured {
+    pub provider_id: String,
+    pub model: String,
+    pub variant: Option<String>,
+    pub duration: Option<i64>,
+}
+
+// experimental.image_generate / video_generate: false disables,
+// an object may carry a default model selection (short string or
+// explicit object, ConfigModel.Selection) and, for video, a
+// default duration. Read per field from the last config document
+// that sets it (the caller passes that document's value).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Setting {
+    Disabled,
+    Enabled(Option<Configured>),
+}
+
+pub fn setting_of_json(value: Option<&Json>) -> Setting {
+    match value {
+        Some(Json::Bool(false)) => Setting::Disabled,
+        Some(value @ Json::Object(_)) => {
+            let configured = match crate::json::find("model", value) {
+                Some(selection) => match crate::config_model::decode(selection) {
+                    Ok(selection) => Some(Configured {
+                        provider_id: selection.provider_id,
+                        model: selection.model,
+                        variant: selection.variant,
+                        duration: crate::json::find("duration", value)
+                            .and_then(|v| crate::json::as_int(v)),
+                    }),
+                    Err(_) => None,
+                },
+                None => None,
+            };
+            Setting::Enabled(configured)
+        }
+        _ => Setting::Enabled(None),
+    }
+}
+
+// Model.Ref.parse: providerID/modelID[#variant]; the model id may
+// itself contain slashes.
+pub fn parse_ref(input: &str) -> Option<(String, String, Option<String>)> {
+    let slash = input.find('/')?;
+    let provider_id = &input[..slash];
+    let rest = &input[slash + 1..];
+    if provider_id.is_empty() || rest.is_empty() || provider_id.contains('#') {
+        return None;
+    }
+    match rest.find('#') {
+        None => Some((provider_id.to_string(), rest.to_string(), None)),
+        Some(hash) => {
+            let id = &rest[..hash];
+            let variant = &rest[hash + 1..];
+            if id.is_empty() || variant.is_empty() || variant.contains('#') {
+                None
+            } else {
+                Some((
+                    provider_id.to_string(),
+                    id.to_string(),
+                    Some(variant.to_string()),
+                ))
+            }
+        }
+    }
+}
+
+pub fn ref_string(model: &Model, variant: Option<&str>) -> String {
+    let mut out = format!("{}/{}", model.provider_id, model.id);
+    if let Some(variant) = variant {
+        out.push('#');
+        out.push_str(variant);
+    }
+    out
+}
+
+pub fn accepts_images(model: &Model) -> bool {
+    model
+        .input
+        .iter()
+        .any(|item| item.starts_with("image"))
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Resolved {
+    pub model: Model,
+    pub variant: Option<String>,
+    pub note: String,
+}
+
+// resolveModel shared shape; [kind] is "image" or "video".
+// Image: a configured default that can't serve the call falls
+// back automatically and says so in [note]. Video: silent.
+pub fn resolve(
+    kind: &str,
+    available: &[Model],
+    configured: Option<&Configured>,
+    session_provider: Option<&str>,
+    images: bool,
+    input: Option<&str>,
+) -> Result<Resolved, String> {
+    let find = |provider_id: &str, id: &str| -> Option<&Model> {
+        available
+            .iter()
+            .find(|model| model.provider_id == provider_id && model.id == id)
+    };
+    match input {
+        Some("") => resolve(kind, available, configured, session_provider, images, None),
+        Some(input) => match parse_ref(input) {
+            None => Err(format!(
+                "Invalid model \"{}\". Use \"providerID/modelID\" or \"providerID/modelID#variant\".",
+                input
+            )),
+            Some((provider_id, id, variant)) => match find(&provider_id, &id) {
+                None => Err(format!(
+                    "Model \"{}/{}\" is not an available {} model. Use the models tool with type: \"{}\" to see what is available.",
+                    provider_id, id, kind, kind
+                )),
+                Some(model) => {
+                    if variant.is_some()
+                        && !model.variants.contains(variant.as_ref().unwrap())
+                    {
+                        Err(if model.variants.is_empty() {
+                            format!(
+                                "Model \"{}/{}\" has no variants. Omit the variant.",
+                                provider_id, id
+                            )
+                        } else {
+                            format!(
+                                "Variant \"{}\" is not available for \"{}/{}\". Available: {}.",
+                                variant.as_ref().unwrap(),
+                                provider_id,
+                                id,
+                                model.variants.join(", ")
+                            )
+                        })
+                    } else if kind == "image" && images && !accepts_images(model) {
+                        let capable: Vec<&Model> = available
+                            .iter()
+                            .filter(|m| accepts_images(m))
+                            .enumerate()
+                            .filter(|(index, _)| *index < 3)
+                            .map(|(_, m)| m)
+                            .collect();
+                        Err(if capable.is_empty() {
+                            format!(
+                                "Model \"{}/{}\" does not accept input images, and no available image model does.",
+                                provider_id, id
+                            )
+                        } else {
+                            format!(
+                                "Model \"{}/{}\" does not accept input images. Image models that do: {}.",
+                                provider_id,
+                                id,
+                                capable
+                                    .iter()
+                                    .map(|model| {
+                                        format!("{}/{}", model.provider_id, model.id)
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            )
+                        })
+                    } else {
+                        Ok(Resolved {
+                            model: model.clone(),
+                            variant,
+                            note: String::new(),
+                        })
+                    }
+                }
+            },
+        },
+        None => {
+            let preferred = configured.and_then(|configured| {
+                find(&configured.provider_id, &configured.model)
+            });
+            let variant_missing = match (configured, preferred) {
+                (Some(Configured { variant: Some(variant), .. }), Some(model)) => {
+                    !model.variants.contains(variant)
+                }
+                _ => false,
+            };
+            let preferred_serves = match preferred {
+                Some(model) => {
+                    !variant_missing
+                        && (kind != "image" || !images || accepts_images(model))
+                }
+                None => false,
+            };
+            if preferred_serves {
+                Ok(Resolved {
+                    model: preferred.unwrap().clone(),
+                    variant: configured.and_then(|c| c.variant.clone()),
+                    note: String::new(),
+                })
+            } else {
+                let candidates: Vec<&Model> = if kind == "image" && images {
+                    available.iter().filter(|m| accepts_images(m)).collect()
+                } else {
+                    available.iter().collect()
+                };
+                let model = match candidates.iter().find(|model| {
+                    Some(model.provider_id.as_str()) == session_provider
+                }) {
+                    Some(model) => Some(*model),
+                    None => candidates.first().copied(),
+                };
+                match model {
+                    None => Err(if kind == "image" && images {
+                        "None of the available image models accept input images."
+                            .to_string()
+                    } else {
+                        format!("No {} model is available.", kind)
+                    }),
+                    Some(model) => {
+                        let note = match (kind, configured) {
+                            ("image", Some(configured)) => {
+                                let mut ref_ = format!(
+                                    "{}/{}",
+                                    configured.provider_id, configured.model
+                                );
+                                if let Some(variant) = &configured.variant {
+                                    ref_.push('#');
+                                    ref_.push_str(variant);
+                                }
+                                let reason = if preferred.is_none() {
+                                    "isn't available".to_string()
+                                } else if variant_missing {
+                                    format!(
+                                        "has no variant \"{}\"",
+                                        configured.variant.as_ref().unwrap()
+                                    )
+                                } else {
+                                    "doesn't accept input images".to_string()
+                                };
+                                format!(
+                                    " {} {}; used {}/{}.",
+                                    ref_, reason, model.provider_id, model.id
+                                )
+                            }
+                            _ => String::new(),
+                        };
+                        Ok(Resolved {
+                            model: model.clone(),
+                            variant: None,
+                            note,
+                        })
+                    }
+                }
+            }
+        }
+    }
+}
+
+// configuredDuration: the default length only goes with the
+// configured model.
+pub fn configured_duration(configured: Option<&Configured>, model: &Model) -> Option<i64> {
+    match configured {
+        Some(configured)
+            if configured.provider_id == model.provider_id
+                && configured.model == model.id =>
+        {
+            configured.duration
+        }
+        _ => None,
+    }
+}
+
+// ImageAspect / VideoAspectRatio: "width:height" numbers, video
+// also "auto".
+pub fn valid_aspect(value: &str) -> bool {
+    // Original regex ^\d+(?:\.\d+)?:\d+(?:\.\d+)?$
+    fn number(text: &str) -> bool {
+        fn digits(s: &str) -> bool {
+            !s.is_empty() && s.chars().all(|c| c >= '0' && c <= '9')
+        }
+        let parts: Vec<&str> = text.split('.').collect();
+        match parts.as_slice() {
+            [whole] => digits(whole),
+            [whole, frac] => digits(whole) && digits(frac),
+            _ => false,
+        }
+    }
+    let parts: Vec<&str> = value.split(':').collect();
+    match parts.as_slice() {
+        [width, height] => number(width) && number(height),
+        _ => false,
+    }
+}
+
+pub fn valid_video_aspect(value: &str) -> bool {
+    value == "auto" || valid_aspect(value)
+}
+
+// ---------- generate_image ----------
+
+pub mod image {
+    pub const NAME: &str = "generate_image";
+    pub const ID: &str = "opencode.tool.image-generate";
+    pub const MAX_INPUT_BYTES: i64 = 20 * 1024 * 1024;
+
+    pub fn input_types() -> Vec<&'static str> {
+        vec!["image/png", "image/jpeg", "image/webp", "image/gif"]
+    }
+
+    pub fn extensions() -> Vec<(&'static str, &'static str)> {
+        vec![
+            ("image/png", ".png"),
+            ("image/jpeg", ".jpg"),
+            ("image/webp", ".webp"),
+            ("image/gif", ".gif"),
+            ("image/svg+xml", ".svg"),
+            ("image/avif", ".avif"),
+            ("image/heic", ".heic"),
+            ("image/heif", ".heif"),
+            ("image/bmp", ".bmp"),
+            ("image/tiff", ".tiff"),
+        ]
+    }
+
+    pub fn format_list() -> String {
+        let mut unique: Vec<&str> = Vec::new();
+        for (_, ext) in extensions() {
+            if !unique.contains(&ext) {
+                unique.push(ext);
+            }
+        }
+        match unique.as_slice() {
+            [] => String::new(),
+            [only] => only.to_string(),
+            _ => {
+                let (last, rest) = unique.split_last().unwrap();
+                format!("{} or {}", rest.join(", "), last)
+            }
+        }
+    }
+
+    pub fn description() -> String {
+        [
+            "Generates a new image, or edits existing ones.",
+            "Only call this when the user asks you to create or edit an image. If you think an image would help but the user didn't ask for one, ask them first instead of generating it.",
+            "Images you pass are used as the source to edit, or as references for style and subject.",
+            "Each call makes one image. For several images, call it once per image.",
+            "It runs in the background: the call starts a job and returns right away, and you are notified automatically when the image is saved, with its path. Never poll, sleep, or check for the file while you wait.",
+            "Don't repeat a request unless the user asks.",
+        ]
+        .join("\n")
+    }
+
+    pub fn field_descriptions() -> Vec<(&'static str, &'static str)> {
+        vec![
+            (
+                "prompt",
+                "What to create, or for edits, what to change. Be specific about subject, style, composition and any text that should appear in the image.",
+            ),
+            (
+                "images",
+                "Images to edit, or to use as references for style and subject when creating a new image, in order (up to 16). Local file paths (relative to the session directory or absolute) or http(s) URLs.",
+            ),
+            ("aspect", "Aspect ratio as \"width:height\", such as \"16:9\" or \"1:1\"."),
+            ("resolution", "Output size tier, such as \"1K\", \"2K\", or \"4K\"."),
+            (
+                "model",
+                "NEVER set this unless the user explicitly asks for a particular image model or variant. The value is written as \"providerID/modelID\", or \"providerID/modelID#variant\" to include a variant. Do not guess the ID: look it up with the models tool using type: \"image\", filtering to your own provider first.",
+            ),
+            (
+                "path",
+                "Where to save the image, relative to the session directory or absolute. The extension is replaced with the image's real format, and existing files are overwritten. Further images from the same request go next to it with -1, -2, … before the extension. Defaults to a new file in the session's temp folder.",
+            ),
+        ]
+    }
+
+    pub fn notice(id: &str, state: &str, body: &str) -> String {
+        super::background_notice("image", id, state, body)
+    }
+
+    pub fn started_output(
+        id: &str,
+        ref_: &str,
+        stem: &str,
+        note: &str,
+        wait: bool,
+    ) -> String {
+        [
+            format!(
+                "Image job {} started in the background with {}. It will be saved as {} with the extension of its real format ({}); the notice gives the exact path.{}",
+                id,
+                ref_,
+                stem,
+                format_list(),
+                note
+            ),
+            "You will be notified automatically when it finishes or fails.".to_string(),
+            "DO NOT sleep, poll, check whether the file exists, or request the same image again while it runs.".to_string(),
+            super::started_hint(wait).to_string(),
+        ]
+        .join("\n")
+    }
+
+    pub fn finished_output(
+        written: &[String],
+        total: i64,
+        ref_: &str,
+        warnings: &[String],
+        failed: Option<(&str, &str)>,
+    ) -> String {
+        // [failed] is (file, reason) when saving a later image stopped;
+        // [total] counts every output the model returned.
+        let count = written.len();
+        let mut lines: Vec<String> = vec![match failed {
+            Some((file, reason)) => format!(
+                "Saved {} of {} images: {} ({}); stopped at {}: {}.",
+                count,
+                total,
+                written.join(", "),
+                ref_,
+                file,
+                reason
+            ),
+            None => {
+                if count == 1 {
+                    format!(
+                        "Image request finished. Saved image: {} ({}).",
+                        written[0], ref_
+                    )
+                } else {
+                    format!(
+                        "Image request finished. Saved {} images: {} ({}).",
+                        count,
+                        written.join(", "),
+                        ref_
+                    )
+                }
+            }
+        }];
+        lines.extend(
+            warnings
+                .iter()
+                .map(|warning| format!("Note: {}.", warning)),
+        );
+        lines.push(
+            if failed.is_some() {
+                if count == 1 {
+                    "Use the read tool on the saved path to view the image."
+                } else {
+                    "Use the read tool on the saved paths to view the images."
+                }
+            } else if count == 1 {
+                "Use the read tool on this path to view the image."
+            } else {
+                "Use the read tool on these paths to view the images."
+            }
+            .to_string(),
+        );
+        lines.join("\n")
+    }
+}
+
+// ---------- generate_video ----------
+
+pub mod video {
+    pub const NAME: &str = "generate_video";
+    pub const ID: &str = "opencode.tool.video-generate";
+    pub const MAX_INPUT_BYTES: i64 = 100 * 1024 * 1024;
+
+    pub fn url_types() -> Vec<(&'static str, &'static str)> {
+        vec![
+            ("mp4", "video/mp4"),
+            ("mov", "video/quicktime"),
+            ("webm", "video/webm"),
+            ("mp3", "audio/mpeg"),
+            ("wav", "audio/wav"),
+            ("m4a", "audio/mp4"),
+            ("ogg", "audio/ogg"),
+            ("flac", "audio/flac"),
+        ]
+    }
+
+    pub fn url_type(url: &str) -> Option<&'static str> {
+        // Original regex: first .ext followed by ?# or end.
+        let bytes = url.as_bytes();
+        let n = bytes.len();
+        let mut i = 0usize;
+        while i < n {
+            if bytes[i] != b'.' {
+                i += 1;
+                continue;
+            }
+            let mut j = i + 1;
+            while j < n
+                && ((bytes[j] >= b'a' && bytes[j] <= b'z')
+                    || (bytes[j] >= b'A' && bytes[j] <= b'Z')
+                    || (bytes[j] >= b'0' && bytes[j] <= b'9'))
+            {
+                j += 1;
+            }
+            if j == i + 1 {
+                i += 1;
+                continue;
+            }
+            if j < n && bytes[j] != b'?' && bytes[j] != b'#' {
+                i += 1;
+                continue;
+            }
+            let extension = url[i + 1..j].to_ascii_lowercase();
+            match url_types()
+                .into_iter()
+                .find(|(ext, _)| *ext == extension.as_str())
+            {
+                Some((_, hit)) => return Some(hit),
+                None => {
+                    i += 1;
+                    continue;
+                }
+            }
+        }
+        None
+    }
+
+    pub fn description() -> String {
+        [
+            "Generates a video from a prompt, optionally starting or ending on given images and guided by reference images, videos or audio.",
+            "Only call this when the user asks for a video: videos are slow and expensive.",
+            "It runs in the background, and you are notified with every saved file when it finishes. Never poll, sleep, or check for the file while you wait.",
+        ]
+        .join("\n")
+    }
+
+    pub fn field_descriptions() -> Vec<(&'static str, &'static str)> {
+        vec![
+            (
+                "prompt",
+                "What happens in the video. Describe the subject, action, camera movement, style and, when sound is on, any dialogue or sound.",
+            ),
+            (
+                "start",
+                "Image the video starts on exactly. A local file path (relative to the session directory or absolute) or an http(s) URL.",
+            ),
+            ("end", "Image the video ends on exactly. A local file path or an http(s) URL."),
+            (
+                "references",
+                "Images, videos or audio that guide the subject, style, motion or voice without being shown as-is. Local file paths or http(s) URLs.",
+            ),
+            ("duration", "Length in seconds."),
+            (
+                "aspect",
+                "Aspect ratio as \"width:height\", such as \"16:9\" or \"9:16\", or \"auto\" to follow the start image.",
+            ),
+            ("resolution", "Output resolution, such as \"480p\", \"720p\", \"1080p\" or \"4k\"."),
+            ("sound", "Whether the video has generated sound. Unset uses the model's default."),
+            (
+                "model",
+                "NEVER set this unless the user explicitly asks for a particular video model or variant. The value is written as \"providerID/modelID\", or \"providerID/modelID#variant\" to include a variant. Do not guess the ID: look it up with the models tool using type: \"video\", filtering to your own provider first.",
+            ),
+            (
+                "path",
+                "Where to save the video, relative to the session directory or absolute, usually ending in .mp4. An existing file is overwritten. Further videos from the same job go next to it with -1, -2, … before the extension. Defaults to a new file in the session's temp folder.",
+            ),
+        ]
+    }
+
+    pub fn notice(id: &str, state: &str, body: &str) -> String {
+        super::background_notice("video", id, state, body)
+    }
+
+    pub fn started_output(
+        id: &str,
+        ref_: &str,
+        model_given: bool,
+        file: &str,
+        wait: bool,
+    ) -> String {
+        [
+            format!(
+                "Video job {} started in the background{}. It will be saved to {}; if the model returns more than one video, the others are saved next to it with -1, -2, … added to the name.",
+                id,
+                if model_given {
+                    String::new()
+                } else {
+                    format!(" with {}", ref_)
+                },
+                file
+            ),
+            "You will be notified automatically when it finishes or fails. Videos usually take a few minutes.".to_string(),
+            "DO NOT sleep, poll, check whether the file exists, or request the same video again while it runs.".to_string(),
+            super::started_hint(wait).to_string(),
+        ]
+        .join("\n")
+    }
+
+    pub fn finished_output(files: &[String]) -> String {
+        if files.len() == 1 {
+            format!("Video request finished. Saved video: {}.", files[0])
+        } else {
+            format!(
+                "Video request finished. Saved {} videos: {}.",
+                files.len(),
+                files.join(", ")
+            )
+        }
+    }
+}

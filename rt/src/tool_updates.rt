@@ -1,0 +1,98 @@
+// Ported from lib/tool_updates.ml (ococ 0.1.249)
+/* Port of opencode packages/ai/src/tool-updates.ts (read as text
+   only): tool entries, foldTools, flattenTools, withdrawnTools.
+   planToolUpdates / foldToolUpdates / mapToolUpdates live in
+   Ai_loop, which owns the request/message records they rewrite. */
+
+pub struct Definition {
+    pub name: String,
+    pub description: String,
+    pub input_schema: crate::json::t,
+    pub output_schema: crate::json::t option,
+}
+
+pub enum Entry {
+    Definition(definition),
+    Namespace({ name : String; tools : entry list }),
+    
+}
+pub fn define(output_schema: Option<_>, name: _, description: _, input_schema: _) {
+  Definition { name; description; input_schema; output_schema }
+
+}
+pub fn namespace(name: _, tools: _) {
+    Namespace { name; tools }
+
+}
+pub fn entry_name() {
+    function
+  Definition definition => definition.name
+  Namespace { name; _ } => name
+
+/* Apply one change: removals first, then additions replace a
+   same-named tool in place or append. Later additions of one name
+   win. */
+}
+pub fn fold_tools(tools: entry list, add: entry list, remove: string list, __arg3: _ /*RT-TODO: pattern :*/, entry: _, list: _) {
+  let mut added = 
+    list::fold_left
+      (fun acc tool ->
+        let mut name = entry_name tool;
+        (name, tool) /*RT-TODO: cons ::*/ , list::remove_assoc name acc)
+      [] add
+    /*RT-TODO: pipe |>*/ list::rev
+  let mut kept = 
+    tools
+    /*RT-TODO: pipe |>*/ list::filter (|tool| !(list::mem (entry_name tool) remove))
+    /*RT-TODO: pipe |>*/ list::map (|tool|
+           match list::assoc_opt (entry_name tool) added {
+           Some replacement => replacement
+           None => tool)
+  let mut names = list::map entry_name kept;
+  kept
+  /*RT-TODO: list append @*/ + list::filter_map
+      (fun (name, tool) -> if list::mem name names { None } else { Some tool)
+      added
+
+/* Lower namespaces to flat definitions; leaf names join their
+   namespace path with `_`. Later duplicates win, keeping the first
+   position (Map semantics). */
+}
+pub fn flatten_tools(tools: entry list, __arg1: _ /*RT-TODO: pattern :*/, definition: _, list: _) {
+  let go = |path, tools| {  };
+    list::concat_map
+      (match __arg { // RT-TODO: function
+        Namespace { name; tools } => go (path /*RT-TODO: list append @*/ + [ name ]) tools
+        Definition definition => 
+            if path = [] { [ definition ]
+            } else {
+              [
+                {
+                  definition { // RT-TODO: with
+                  name = String::concat "_" (path /*RT-TODO: list append @*/ + [ definition.name ]);
+                };
+              ])
+      tools
+  let mut flat = go [] tools;
+  let mut order = 
+    list::fold_left
+      (fun acc (d : definition) ->
+        if list::mem d.name acc { acc } else { acc /*RT-TODO: list append @*/ + [ d.name ])
+      [] flat
+  list::map
+    (|name|
+      list::find (fun (d : definition) -> d.name = name) (list::rev flat))
+    order
+
+}
+pub fn tool_names(tools: _) {
+  list::map (fun (d : definition) -> d.name) (flatten_tools tools)
+
+/* Flattened names in [before] that [after] no longer has, including
+   tools a redefined namespace drops. */
+}
+pub fn withdrawn_tools(before: _, after: _) {
+  let mut kept = tool_names after;
+  list::filter (|name| !(list::mem name kept)) (tool_names before)
+
+}

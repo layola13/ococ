@@ -1,0 +1,695 @@
+// Ported from lib/mcp_remote.ml (ococ 0.1.249), part 6:
+// prompts/resources catalog, MCP Events / Skills.
+
+use super::*;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use crate::json::Json;
+
+// ---------- prompts / resources catalog ----------
+
+// Resources/templates validate strictly (par181), like local.
+pub fn catalog_list<T: Clone>(
+    strict: Option<bool>,
+    capability: &str,
+    method_name: &str,
+    key: &str,
+    decode: &dyn Fn(&str, &Json) -> Option<T>,
+    timeout_ms: i64,
+    client: &Arc<Client>,
+) -> Result<Vec<T>, McpRemoteError> {
+    let strict = strict.unwrap_or(false);
+    if !advertised(client, capability) {
+        return Ok(Vec::new());
+    }
+    let invalid = || {
+        McpRemoteError::Transport("Invalid MCP catalog response".to_string())
+    };
+    retrying(timeout_ms, &|| {
+        let mut cursor: Option<String> = None;
+        let mut acc: Vec<T> = Vec::new();
+        loop {
+            let params = match &cursor {
+                Some(cursor) => Json::Object(vec![(
+                    "cursor".to_string(),
+                    Json::String(cursor.clone()),
+                )]),
+                None => Json::Object(Vec::new()),
+            };
+            match request(&[], client, timeout_ms, method_name, &params)? {
+                Json::Object(fields) => {
+                    let decoded: Option<Vec<T>> = match assoc(&fields, key) {
+                        Some(Json::Array(items)) => {
+                            let mapped: Vec<Option<T>> = items
+                                .iter()
+                                .map(|item| decode(&client.name, item))
+                                .collect();
+                            if strict && mapped.iter().any(|m| m.is_none()) {
+                                None
+                            } else {
+                                Some(mapped.into_iter().flatten().collect())
+                            }
+                        }
+                        _ => {
+                            if strict {
+                                None
+                            } else {
+                                Some(Vec::new())
+                            }
+                        }
+                    };
+                    let cursor_ok = !strict
+                        || (crate::mcp::meta_ok(&fields)
+                            && match assoc(&fields, "nextCursor") {
+                                None | Some(Json::String(_)) => true,
+                                Some(_) => false,
+                            });
+                    match (decoded, cursor_ok) {
+                        (Some(items), true) => {
+                            acc.extend(items);
+                            match string_field(&fields, "nextCursor") {
+                                Some(next) if !next.is_empty() => {
+                                    cursor = Some(next)
+                                }
+                                _ => return Ok(acc),
+                            }
+                        }
+                        _ => return Err(invalid()),
+                    }
+                }
+                _ => {
+                    if strict {
+                        return Err(invalid());
+                    }
+                    return Ok(acc);
+                }
+            }
+        }
+    })
+}
+
+pub fn prompts_list(
+    timeout_ms: i64,
+    client: &Arc<Client>,
+) -> Result<Vec<crate::mcp::Prompt>, McpRemoteError> {
+    catalog_list(
+        None,
+        "prompts",
+        "prompts/list",
+        "prompts",
+        &|server, item| crate::mcp::decode_prompt(server, item),
+        timeout_ms,
+        client,
+    )
+}
+
+pub fn resources_list(
+    timeout_ms: i64,
+    client: &Arc<Client>,
+) -> Result<Vec<crate::mcp::Resource>, McpRemoteError> {
+    catalog_list(
+        Some(true),
+        "resources",
+        "resources/list",
+        "resources",
+        &|server, item| crate::mcp::decode_resource(server, item),
+        timeout_ms,
+        client,
+    )
+}
+
+pub fn resource_templates_list(
+    timeout_ms: i64,
+    client: &Arc<Client>,
+) -> Result<Vec<crate::mcp::ResourceTemplate>, McpRemoteError> {
+    catalog_list(
+        Some(true),
+        "resources",
+        "resources/templates/list",
+        "resourceTemplates",
+        &|server, item| crate::mcp::decode_resource_template(server, item),
+        timeout_ms,
+        client,
+    )
+}
+
+pub fn prompt_get(
+    elicitation: Option<Arc<crate::mcp::ElicitationHandler>>,
+    timeout_ms: i64,
+    client: &Arc<Client>,
+    name: &str,
+    args: &[(String, String)],
+) -> Result<crate::mcp::PromptResult, McpRemoteError> {
+    let params = Json::Object(vec![
+        ("name".to_string(), Json::String(name.to_string())),
+        (
+            "arguments".to_string(),
+            Json::Object(
+                args.iter()
+                    .map(|(key, value)| {
+                        (key.clone(), Json::String(value.clone()))
+                    })
+                    .collect(),
+            ),
+        ),
+    ]);
+    match request_input(elicitation, client, timeout_ms, "prompts/get", &params)? {
+        raw @ Json::Object(_) => {
+            let fields = fields_of(&raw).unwrap();
+            Ok(crate::mcp::PromptResult {
+                description: string_field(fields, "description"),
+                messages: match assoc(fields, "messages") {
+                    Some(Json::Array(items)) => items
+                        .iter()
+                        .filter_map(|item| match item {
+                            Json::Object(message) => {
+                                match (
+                                    string_field(message, "role"),
+                                    assoc(message, "content"),
+                                ) {
+                                    (Some(role), Some(content)) => {
+                                        Some(crate::mcp::PromptMessage {
+                                            role,
+                                            content: content.clone(),
+                                        })
+                                    }
+                                    _ => None,
+                                }
+                            }
+                            _ => None,
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                },
+                raw,
+            })
+        }
+        raw => Ok(crate::mcp::PromptResult {
+            description: None,
+            messages: Vec::new(),
+            raw,
+        }),
+    }
+}
+
+pub fn read_resource(
+    elicitation: Option<Arc<crate::mcp::ElicitationHandler>>,
+    timeout_ms: i64,
+    client: &Arc<Client>,
+    uri: &str,
+) -> Result<Option<crate::mcp::ResourceContent>, McpRemoteError> {
+    if !advertised(client, "resources") {
+        return Ok(None);
+    }
+    let result = retrying(timeout_ms, &|| {
+        request_input(
+            elicitation.clone(),
+            client,
+            timeout_ms,
+            "resources/read",
+            &Json::Object(vec![(
+                "uri".to_string(),
+                Json::String(uri.to_string()),
+            )]),
+        )
+    })?;
+    match &result {
+        Json::Object(fields) => Ok(Some(crate::mcp::ResourceContent {
+            server: client.name.clone(),
+            uri: uri.to_string(),
+            contents: match assoc(fields, "contents") {
+                Some(Json::Array(items)) => items
+                    .iter()
+                    .filter_map(|item| crate::mcp::decode_resource_part(item))
+                    .collect(),
+                _ => Vec::new(),
+            },
+        })),
+        _ => Ok(Some(crate::mcp::ResourceContent {
+            server: client.name.clone(),
+            uri: uri.to_string(),
+            contents: Vec::new(),
+        })),
+    }
+}
+
+// ---------- MCP Events / Skills on a remote connection ----------
+
+pub fn events_offered(client: &Client) -> bool {
+    client.declare_events.get()
+        && client.modern.get()
+        && crate::mcp::extension_offered(
+            &client.capabilities.get(),
+            crate::mcp::events_extension,
+        )
+}
+
+pub fn skills_offered(client: &Client) -> bool {
+    client.declare_skills.get()
+        && advertised(client, "resources")
+        && crate::mcp::extension_offered(
+            &client.capabilities.get(),
+            crate::mcp::skills_extension,
+        )
+}
+
+pub fn events_list(
+    timeout_ms: i64,
+    client: &Arc<Client>,
+) -> Result<Vec<crate::mcp::EventType>, McpRemoteError> {
+    if !events_offered(client) {
+        return Err(McpRemoteError::Rpc(format!(
+            "MCP server {} offers no events",
+            client.name
+        )));
+    }
+    retrying(timeout_ms, &|| {
+        let mut index: i64 = 0;
+        let mut cursor: Option<String> = None;
+        let mut acc: Vec<Json> = Vec::new();
+        let raw = loop {
+            if index >= 100 {
+                break acc;
+            }
+            let params = match &cursor {
+                Some(cursor) => Json::Object(vec![(
+                    "cursor".to_string(),
+                    Json::String(cursor.clone()),
+                )]),
+                None => Json::Object(Vec::new()),
+            };
+            match request(&[], client, timeout_ms, "events/list", &params)? {
+                Json::Object(fields) => {
+                    let items = match assoc(&fields, "events") {
+                        Some(Json::Array(items)) => items.clone(),
+                        _ => Vec::new(),
+                    };
+                    acc.extend(items);
+                    match string_field(&fields, "nextCursor") {
+                        Some(next) => {
+                            index += 1;
+                            cursor = Some(next);
+                        }
+                        None => break acc,
+                    }
+                }
+                _ => break acc,
+            }
+        };
+        let mut known: HashMap<String, crate::mcp::KnownEvent> = HashMap::new();
+        for entry in &raw {
+            if let Some(event_type) = crate::mcp::decode_event_type(entry) {
+                if let Some(known_entry) =
+                    crate::mcp::known_event_of(&event_type)
+                {
+                    known.insert(event_type.name.clone(), known_entry);
+                }
+            }
+        }
+        let mut types: Vec<crate::mcp::EventType> = known
+            .values()
+            .map(|entry| entry.event_type.clone())
+            .collect();
+        client.event_types.set(known);
+        types.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(types)
+    })
+}
+
+// OCaml module-load side effect:
+//   let () = events_relist_hook :=
+//     fun client -> ignore (events_list ~timeout_ms:30_000 client)
+// RT-TODO: call install_events_relist_hook() at module/crate
+// init in the compile phase.
+pub fn install_events_relist_hook() {
+    set_events_relist_hook(Arc::new(|client: &Arc<Client>| {
+        let _ = events_list(30_000, client);
+    }));
+}
+
+pub fn events_check(
+    timeout_ms: i64,
+    client: &Arc<Client>,
+    name: &str,
+    arguments: Option<&Json>,
+) -> Result<(), crate::mcp::EventError> {
+    let known = match client.event_types.with(|m| m.get(name).cloned()) {
+        Some(known) => Some(known),
+        None => match events_list(timeout_ms, client) {
+            Ok(_) => client.event_types.with(|m| m.get(name).cloned()),
+            Err(_) => None,
+        },
+    };
+    match known {
+        Some(known)
+            if known
+                .event_type
+                .delivery
+                .iter()
+                .any(|d| d == "push") =>
+        {
+            if (known.arguments_match)(
+                arguments.unwrap_or(&Json::Object(Vec::new())),
+            ) {
+                Ok(())
+            } else {
+                Err(crate::mcp::EventError::EventRejected {
+                    code: -32602,
+                    message: format!(
+                        "Arguments for {} do not match its inputSchema",
+                        name
+                    ),
+                })
+            }
+        }
+        _ => Err(crate::mcp::EventError::EventRejected {
+            code: -32023,
+            message: format!(
+                "No push event type {} on MCP server {}",
+                name, client.name
+            ),
+        }),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn events_stream(
+    timeout_ms: i64,
+    client: &Arc<Client>,
+    name: &str,
+    arguments: Option<&Json>,
+    cursor: Option<Option<&str>>,
+    max_age_ms: Option<i64>,
+    on_message: &dyn Fn(&crate::mcp::EventMessage),
+) -> Result<(), crate::mcp::EventError> {
+    events_check(timeout_ms, client, name, arguments)?;
+    let mut fields: Vec<(String, Json)> =
+        vec![("name".to_string(), Json::String(name.to_string()))];
+    if let Some(arguments) = arguments {
+        fields.push(("arguments".to_string(), arguments.clone()));
+    }
+    match cursor {
+        Some(Some(cursor)) => {
+            fields.push(("cursor".to_string(), Json::String(cursor.to_string())))
+        }
+        Some(None) => fields.push(("cursor".to_string(), Json::Null)),
+        None => {}
+    }
+    match (cursor, max_age_ms) {
+        (Some(Some(_)), None) => fields.push((
+            "maxAgeMs".to_string(),
+            Json::Number("3600000".to_string()),
+        )),
+        (_, Some(max_age)) => fields.push((
+            "maxAgeMs".to_string(),
+            Json::Number(max_age.to_string()),
+        )),
+        _ => {}
+    }
+    let params = Json::Object(fields);
+    let headers = match client.event_types.with(|m| m.get(name).cloned()) {
+        Some(known) => match crate::mcp::header_params(&known.event_type.input_schema)
+        {
+            Ok(params) => crate::mcp::param_headers(
+                &params,
+                arguments.unwrap_or(&Json::Object(Vec::new())),
+            ),
+            Err(_) => Vec::new(),
+        },
+        None => Vec::new(),
+    };
+    let mut retried = false;
+    loop {
+        let id = client.next_id.get();
+        // request() allocates its own id; pre-register under the
+        // id it will take so notifications route here.
+        let stream = Arc::new(crate::mcp::create_event_stream(name));
+        client
+            .event_streams
+            .with_mut(|m| m.insert(id, Arc::clone(&stream)));
+        let outcome: Arc<
+            std::sync::Mutex<Option<Result<Json, McpRemoteError>>>,
+        > = Arc::new(std::sync::Mutex::new(None));
+        let worker = {
+            let client = Arc::clone(client);
+            let outcome = Arc::clone(&outcome);
+            let stream = Arc::clone(&stream);
+            let headers = headers.clone();
+            let params = params.clone();
+            std::thread::spawn(move || {
+                let result =
+                    request(&headers, &client, timeout_ms, "events/stream", &params);
+                *outcome.lock().unwrap() = Some(result);
+                crate::mcp::poke_event_stream(&stream);
+            })
+        };
+        let finish = |client: &Client,
+                      stream: &Arc<crate::mcp::EventStream>,
+                      result: Result<(), crate::mcp::EventError>|
+         -> Result<(), crate::mcp::EventError> {
+            client.event_streams.with_mut(|m| m.remove(&id));
+            let _ = std::panic::catch_unwind(|| unix_close(stream.wake_r));
+            let _ = std::panic::catch_unwind(|| unix_close(stream.wake_w));
+            result
+        };
+        // Returns Some(result) to finish, None to retry the attempt.
+        let attempt_result: Option<Result<(), crate::mcp::EventError>> = loop {
+            let messages: Vec<crate::mcp::EventMessage> = {
+                let mut queue = stream.queue.lock().unwrap();
+                let drained: Vec<_> = queue.drain(..).collect();
+                drained
+            };
+            for message in &messages {
+                match message {
+                    crate::mcp::EventMessage::EventEvent {
+                        name: event_name,
+                        data,
+                        ..
+                    } => {
+                        let known =
+                            client.event_types.with(|m| m.get(name).cloned());
+                        if event_name == name
+                            && known
+                                .as_ref()
+                                .map(|known| (known.data_match)(data))
+                                .unwrap_or(false)
+                        {
+                            on_message(message);
+                        }
+                    }
+                    _ => on_message(message),
+                }
+            }
+            if let Some(error) = stream.terminated.get() {
+                let _ = worker.join();
+                break Some(finish(
+                    client,
+                    &stream,
+                    Err(crate::mcp::EventError::EventTerminated(error)),
+                ));
+            }
+            let outcome_now = outcome.lock().unwrap().clone();
+            match outcome_now {
+                Some(Ok(_)) => {
+                    let _ = worker.join();
+                    break Some(finish(client, &stream, Ok(())));
+                }
+                Some(Err(error)) => {
+                    let _ = worker.join();
+                    match error {
+                        McpRemoteError::RpcCode { code, .. }
+                            if !retried
+                                && code == crate::mcp::header_mismatch_code =>
+                        {
+                            let _ = finish(client, &stream, Ok(()));
+                            match events_list(timeout_ms, client) {
+                                Ok(_) => break None,
+                                Err(error) => {
+                                    break Some(Err(
+                                        crate::mcp::EventError::EventFailed(
+                                            error_to_string(&error),
+                                        ),
+                                    ))
+                                }
+                            }
+                        }
+                        McpRemoteError::RpcCode { code, message }
+                            if [-32601, -32602, -32023, -32024, -32026]
+                                .contains(&code) =>
+                        {
+                            break Some(finish(
+                                client,
+                                &stream,
+                                Err(crate::mcp::EventError::EventRejected {
+                                    code,
+                                    message,
+                                }),
+                            ));
+                        }
+                        error => {
+                            break Some(finish(
+                                client,
+                                &stream,
+                                Err(crate::mcp::EventError::EventFailed(
+                                    error_to_string(&error),
+                                )),
+                            ));
+                        }
+                    }
+                }
+                None => {
+                    let silence_deadline = stream.last_heard.get()
+                        + stream.silence_ms.get() as f64 / 1000.0;
+                    let remaining = silence_deadline - now_secs();
+                    if remaining <= 0.0 {
+                        break Some(finish(
+                            client,
+                            &stream,
+                            Err(crate::mcp::EventError::EventFailed(format!(
+                                "MCP server {} stopped sending event stream heartbeats",
+                                client.name
+                            ))),
+                        ));
+                    }
+                    if let Ok(true) =
+                        platform_process_select_readable(stream.wake_r, remaining)
+                    {
+                        let mut chunk = [0u8; 64];
+                        let _ = unix_read(stream.wake_r, &mut chunk);
+                    }
+                }
+            }
+        };
+        match attempt_result {
+            Some(result) => return result,
+            None => retried = true,
+        }
+    }
+}
+
+pub fn skills_list(
+    timeout_ms: i64,
+    client: &Arc<Client>,
+) -> Result<Vec<crate::mcp::Skill>, McpRemoteError> {
+    if !skills_offered(client) {
+        return Err(McpRemoteError::Rpc(format!(
+            "MCP server {} does not offer skills",
+            client.name
+        )));
+    }
+    retrying(timeout_ms, &|| {
+        match request(
+            &[],
+            client,
+            timeout_ms,
+            "skills/list",
+            &Json::Object(Vec::new()),
+        )? {
+            Json::Object(fields) => Ok(match assoc(&fields, "skills") {
+                Some(Json::Array(items)) => crate::mcp::decode_skills(items),
+                _ => Vec::new(),
+            }),
+            _ => Ok(Vec::new()),
+        }
+    })
+}
+
+pub fn skills_get(
+    timeout_ms: i64,
+    client: &Arc<Client>,
+    uri: &str,
+) -> Result<crate::mcp::Skill, McpRemoteError> {
+    if !skills_offered(client) {
+        return Err(McpRemoteError::Rpc(format!(
+            "MCP server {} does not offer skills",
+            client.name
+        )));
+    }
+    match request(
+        &[],
+        client,
+        timeout_ms,
+        "skills/get",
+        &Json::Object(vec![("uri".to_string(), Json::String(uri.to_string()))]),
+    )? {
+        result @ Json::Object(_) => {
+            let fields = fields_of(&result).unwrap();
+            let entry = match assoc(fields, "skill") {
+                Some(entry) => entry.clone(),
+                None => result.clone(),
+            };
+            match crate::mcp::decode_skill(&entry) {
+                Some(skill) => Ok(skill),
+                None => Err(McpRemoteError::Rpc(format!(
+                    "Invalid MCP skill entry for {}",
+                    uri
+                ))),
+            }
+        }
+        _ => Err(McpRemoteError::Rpc(format!(
+            "Invalid MCP skill entry for {}",
+            uri
+        ))),
+    }
+}
+
+// OCaml skills_read polymorphic-variant errors `Failed / `Mismatch.
+#[derive(Clone, Debug)]
+pub enum SkillsReadError {
+    Failed(String),
+    Mismatch(crate::mcp::SkillMismatch),
+}
+
+pub fn skills_read(
+    timeout_ms: i64,
+    client: &Arc<Client>,
+    skill: &crate::mcp::Skill,
+    ref_: Option<&str>,
+) -> Result<crate::mcp::SkillFile, SkillsReadError> {
+    let uri = crate::mcp::skill_file_uri(skill, ref_);
+    match read_resource(None, timeout_ms, client, &uri) {
+        Err(error) => Err(SkillsReadError::Failed(error_to_string(&error))),
+        Ok(None) => Err(SkillsReadError::Failed(format!(
+            "MCP server {} offers no resources",
+            client.name
+        ))),
+        Ok(Some(content)) => {
+            let file = content.contents.iter().find_map(|part| match part {
+                crate::mcp::ResourcePart::ResourceText {
+                    uri: part_uri,
+                    text,
+                    ..
+                } if *part_uri == uri => Some(crate::mcp::SkillFile {
+                    uri: uri.clone(),
+                    text: Some(text.clone()),
+                    blob: None,
+                }),
+                crate::mcp::ResourcePart::ResourceBlob {
+                    uri: part_uri,
+                    blob,
+                    ..
+                } if *part_uri == uri => Some(crate::mcp::SkillFile {
+                    uri: uri.clone(),
+                    text: None,
+                    blob: Some(blob.clone()),
+                }),
+                _ => None,
+            });
+            match file {
+                None => Err(SkillsReadError::Failed(format!(
+                    "MCP skill file {} was not served",
+                    uri
+                ))),
+                Some(file) => {
+                    match crate::mcp::verify_skill_file(skill, &uri, &file) {
+                        Ok(file) => Ok(file),
+                        Err(mismatch) => {
+                            Err(SkillsReadError::Mismatch(mismatch))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

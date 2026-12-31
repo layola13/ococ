@@ -1,0 +1,379 @@
+// Ported from lib/mini.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+/* Wait for one key. [timeout] bounds the wait (None = the next
+   key or a resize, surfaced as Other so loops repaint); a
+   timeout returns None so the caller can tick/drain events.
+   EOF surfaces as Eof once the queue drains, never a busy loop.  */
+pub fn read_key_timeout(fd: _, timeout: _) {
+    {
+        let start_size = (terminal_size)(());
+        {
+            let deadline = timeout.map(|seconds| (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) + seconds));
+            {
+                fn loop_(_unit: ()) {
+                    match (*input_queue) {
+                        /* RT-TODO: cons pattern head/tail */ [key, ..] /* tail: rest */ => {
+                            { *input_queue = rest; };
+                            Some(key)
+                        },
+                        [] => {
+                            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+                            {
+                                let wait = match deadline {
+                                    None => 0.25,
+                                    Some(deadline) => std::cmp::min(0.25, std::cmp::max(0.0, (deadline - now))),
+                                };
+                                if (wait <= 0.0) {
+                                    None
+                                } else {
+                                    match crate::platform::process::select(vec![fd], Vec::new(), Vec::new(), wait) {
+                                        ([], _, _) => if ((terminal_size)(()) != start_size) {
+                                            Some(Other)
+                                        } else {
+                                            if (input_decoder.pending != "") {
+                                                {
+                                                    { *input_queue = (flush_decoder)(input_decoder); };
+                                                    (loop_)(())
+                                                }
+                                            } else {
+                                                (loop_)(())
+                                            }
+                                        },
+                                        // partial sequence went idle: lone esc etc.
+                                        _ => {
+                                            let mut buf = vec![0u8; (8192) as usize];
+                                            match stub_unix_read(fd, buf, 0, (buf.len() as i64)) {
+                                                0 => if (input_decoder.pending != "") {
+                                                    {
+                                                        { *input_queue = { let mut v = (flush_decoder)(input_decoder).clone(); v.extend(vec![Eof]); v }; };
+                                                        (loop_)(())
+                                                    }
+                                                } else {
+                                                    Some(Eof)
+                                                },
+                                                got => {
+                                                    { *input_queue = (feed_decoder)(input_decoder, String::from_utf8_lossy(&buf[(0) as usize..((0) + (got)) as usize]).to_string()); };
+                                                    if ((*input_queue) == Vec::new()) {
+                                                        match crate::platform::process::select(vec![fd], Vec::new(), Vec::new(), 0.025) {
+                                                            // incomplete sequence: brief grace for the rest
+                                                            ([], _, _) => {
+                                                                { *input_queue = (flush_decoder)(input_decoder); };
+                                                                (loop_)(())
+                                                            },
+                                                            _ => (loop_)(()),
+                                                            /* RT-TODO: exception pattern */ crate::unix::Unix_error(crate::unix::EINTR, _, _) => (loop_)(()),
+                                                        }
+                                                    } else {
+                                                        (loop_)(())
+                                                    }
+                                                },
+                                                /* RT-TODO: exception pattern */ crate::unix::Unix_error(crate::unix::EINTR, _, _) => (loop_)(()),
+                                            }
+                                        },
+                                        /* RT-TODO: exception pattern */ crate::unix::Unix_error(crate::unix::EINTR, _, _) => if ((terminal_size)(()) != start_size) {
+                                            Some(Other)
+                                        } else {
+                                            (loop_)(())
+                                        },
+                                    }
+                                }
+                            }
+                        },
+                    }
+                }
+                (loop_)(())
+            }
+        }
+    }
+}
+
+pub fn read_key(fd: _) {
+    match (read_key_timeout)(fd, None) {
+        Some(key) => key,
+        None => Other,
+    }
+}
+
+pub fn fail(message: _) {
+    {
+        eprint!("\u{1b}[91m\u{1b}[1mError: \u{1b}[0m{}\n", message);
+        1
+    }
+}
+
+pub fn read_all_stdin(_unit: ()) {
+    {
+        let mut buf = String::with_capacity((256) as usize);
+        {
+            /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(while true {
+                /* RT-TODO: stdlib Buffer.add_channel */ crate::ocaml_std::buffer::add_channel(buf, stdin, 256);
+            }) })() {
+                Ok(__v) => __v,
+                Err(__exn) => match __exn {
+                    End_of_file => (),
+                },
+            };
+            buf.clone()
+        }
+    }
+}
+
+/* Split-footer loop skeleton: scrollback is printed once and only
+   appended to; the footer region is repainted in place. No alternate
+   screen, so terminal scrollback keeps the transcript.  */
+pub fn run(session: _, options: _) {
+    let options = options.unwrap_or(default_options);
+    match (validate_options)(options) {
+        Error(message) => (fail)(message),
+        Ok(()) => if (!stub_unix_isatty(crate::unix::stdout)) {
+            (fail)("opencode mini requires a TTY stdout")
+        } else {
+            {
+                let piped = if stub_unix_isatty(crate::unix::stdin) {
+                    None
+                } else {
+                    Some((read_all_stdin)(()))
+                };
+                {
+                    let initial = (merge_input)(piped, options.prompt);
+                    {
+                        let (input_fd, close_input) = if stub_unix_isatty(crate::unix::stdin) {
+                            (crate::unix::stdin, |()| ())
+                        } else {
+                            /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
+                                let fd = stub_unix_openfile(crate::platform::terminal::controlling_terminal_path, vec![crate::unix::O_CLOEXEC, crate::unix::O_RDONLY], 0);
+                                (fd, |()| stub_unix_close(fd))
+                            }) })() {
+                                Ok(__v) => __v,
+                                Err(__exn) => match __exn {
+                                    crate::unix::Unix_error(_) => (crate::unix::stdin, |()| ()),
+                                },
+                            }
+                        };
+                        if ((!stub_unix_isatty(crate::unix::stdin)) && (input_fd == crate::unix::stdin)) {
+                            (fail)("opencode mini requires a controlling terminal for input")
+                        } else {
+                            {
+                                let options = if (options.directory == "") {
+                                    { directory: std::env::current_dir().map(|p| p.to_string_lossy().to_string()).unwrap_or_default(), ..options.clone() }
+                                } else {
+                                    options
+                                };
+                                {
+                                    let mut state = Box::new((create)(options, session));
+                                    {
+                                        match initial {
+                                            Some(text) if ((trim)(text) != "") => {
+                                                { *state = { input: text, cursor: 0, ..(*state).clone() }; };
+                                                {
+                                                    let (next, _) = (submit)((*state));
+                                                    { *state = next; }
+                                                }
+                                            },
+                                            _ => (),
+                                        };
+                                        {
+                                            /* Windows: console VT raw mode (Enter is CR, ctrl+c
+             is a byte); POSIX: the exact termios transform.  */
+                                            let term_mode = crate::platform::terminal::create(input_fd, crate::platform::terminal::Raw_no_isig, |original| { c_icanon: false, c_echo: false, c_isig: false, c_ixon: false, c_icrnl: false, c_vmin: 1, c_vtime: 0, ..original.clone() });
+                                            {
+                                                let mut footer_height = Box::new(0);
+                                                {
+                                                    let mut parked_row = Box::new(0);
+                                                    {
+                                                        fn to_frame_top(_unit: ()) {
+                                                            if ((*footer_height) > 0) {
+                                                                print!("\r\u{1b}[{}A", (*parked_row));
+                                                            }
+                                                        }
+                                                        {
+                                                            fn paint_footer(_unit: ()) {
+                                                                {
+                                                                    let (width, height) = (terminal_size)(());
+                                                                    {
+                                                                        (to_frame_top)(());
+                                                                        {
+                                                                            let lines = (footer_lines)(width, height, (*state));
+                                                                            {
+                                                                                { for x in lines.iter().cloned() { (|line| print!("{}", format!("{}{}", "\r\u{1b}[2K", format!("{}{}", line, "\r\n"))))(x); } };
+                                                                                {
+                                                                                    { *footer_height = (lines.len() as i64); };
+                                                                                    {
+                                                                                        let (row, col) = (prompt_cursor)(width, height, (*state));
+                                                                                        {
+                                                                                            { *parked_row = row; };
+                                                                                            {
+                                                                                                print!("\u{1b}[{}A\r", ((lines.len() as i64) - row));
+                                                                                                {
+                                                                                                    if (col > 0) {
+                                                                                                        print!("\u{1b}[{}C", col);
+                                                                                                    };
+                                                                                                    (flush)(stdout)
+                                                                                                }
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                            {
+                                                                fn append_scrollback(lines: _) {
+                                                                    {
+                                                                        (to_frame_top)(());
+                                                                        {
+                                                                            { for x in lines.iter().cloned() { (|line| print!("{}", format!("{}{}", "\r\u{1b}[2K", format!("{}{}", line, "\r\n"))))(x); } };
+                                                                            {
+                                                                                { *footer_height = 0; };
+                                                                                (paint_footer)(())
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                                {
+                                                                    crate::platform::terminal::apply(term_mode);
+                                                                    {
+                                                                        print!("{}", "\u{1b}[?2004h\u{1b}[?1004h");
+                                                                        {
+                                                                            (flush)(stdout);
+                                                                            {
+                                                                                fn restore(_unit: ()) {
+                                                                                    {
+                                                                                        print!("{}", "\u{1b}[?2004l\u{1b}[?1004l");
+                                                                                        {
+                                                                                            (flush)(stdout);
+                                                                                            {
+                                                                                                crate::platform::terminal::restore(term_mode);
+                                                                                                (close_input)(())
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                                {
+                                                                                    /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
+                                                                                        let (width, _) = (terminal_size)(());
+                                                                                        {
+                                                                                            { for x in (scrollback_lines)(width, (*state)).iter().cloned() { (print_endline)(x); } };
+                                                                                            {
+                                                                                                (paint_footer)(());
+                                                                                                {
+                                                                                                    fn loop_(_unit: ()) {
+                                                                                                        {
+                                                                                                            let key = (read_key)(input_fd);
+                                                                                                            {
+                                                                                                                if (key == Focus_in) {
+                                                                                                                    {
+                                                                                                                        print!("{}", "\u{1b}[?2004h\u{1b}[?1004h");
+                                                                                                                        (flush)(stdout)
+                                                                                                                    };
+                                                                                                                };
+                                                                                                                {
+                                                                                                                    /* Focus-in after switching away: re-assert paste/
+                  focus modes a terminal may have dropped while
+                  unfocused; the footer repaint below follows.  */
+                                                                                                                    let (next, action) = (step)((*state), key);
+                                                                                                                    {
+                                                                                                                        let submitted = match action {
+                                                                                                                            Submit(text) | Shell_submit(text) => Some(text),
+                                                                                                                            _ => None,
+                                                                                                                        };
+                                                                                                                        {
+                                                                                                                            { *state = next; };
+                                                                                                                            match action {
+                                                                                                                                Exit => (),
+                                                                                                                                Clear_screen => {
+                                                                                                                                    print!("{}", "\u{1b}[H\u{1b}[2J");
+                                                                                                                                    {
+                                                                                                                                        { *footer_height = 0; };
+                                                                                                                                        {
+                                                                                                                                            { *parked_row = 0; };
+                                                                                                                                            {
+                                                                                                                                                let (width, _) = (terminal_size)(());
+                                                                                                                                                {
+                                                                                                                                                    { for x in (scrollback_lines)(width, (*state)).iter().cloned() { (print_endline)(x); } };
+                                                                                                                                                    {
+                                                                                                                                                        (paint_footer)(());
+                                                                                                                                                        (loop_)(())
+                                                                                                                                                    }
+                                                                                                                                                }
+                                                                                                                                            }
+                                                                                                                                        }
+                                                                                                                                    }
+                                                                                                                                },
+                                                                                                                                _ => {
+                                                                                                                                    match submitted {
+                                                                                                                                        Some(text) => {
+                                                                                                                                            let (width, _) = (terminal_size)(());
+                                                                                                                                            (append_scrollback)((entry_lines)(width, options.mono, Entry { kind: User, text, detail: "" }))
+                                                                                                                                        },
+                                                                                                                                        None => (paint_footer)(()),
+                                                                                                                                    };
+                                                                                                                                    (loop_)(())
+                                                                                                                                },
+                                                                                                                            }
+                                                                                                                        }
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                        }
+                                                                                                    }
+                                                                                                    (loop_)(())
+                                                                                                }
+                                                                                            }
+                                                                                        }
+                                                                                    }) })() {
+                                                                                        Ok(__v) => __v,
+                                                                                        Err(__exn) => match __exn {
+                                                                                            e => {
+                                                                                                (restore)(());
+                                                                                                panic!("{:?}", e) /* reraise */
+                                                                                            },
+                                                                                        },
+                                                                                    };
+                                                                                    {
+                                                                                        (restore)(());
+                                                                                        {
+                                                                                            if ((!(*state).first) && options.splash_show) {
+                                                                                                {
+                                                                                                    let (width, _) = (terminal_size)(());
+                                                                                                    { for x in (exit_splash_lines)(width, (*state)).iter().cloned() { (print_endline)(x); } }
+                                                                                                };
+                                                                                            };
+                                                                                            0
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    }
+}
+
+// RT-STUB: Unix.close
+pub fn stub_unix_close(_a0: _) -> _ { panic!("RT-STUB: Unix.close") }
+// RT-STUB: Unix.isatty
+pub fn stub_unix_isatty(_a0: _) -> _ { panic!("RT-STUB: Unix.isatty") }
+// RT-STUB: Unix.openfile
+pub fn stub_unix_openfile(_a0: _, _a1: _, _a2: _) -> _ { panic!("RT-STUB: Unix.openfile") }
+// RT-STUB: Unix.read
+pub fn stub_unix_read(_a0: _, _a1: _, _a2: _, _a3: _) -> _ { panic!("RT-STUB: Unix.read") }
+// RT-STUB: Unix.write
+pub fn stub_unix_write(_a0: _, _a1: _, _a2: _, _a3: _) -> _ { panic!("RT-STUB: Unix.write") }

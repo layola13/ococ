@@ -1,0 +1,701 @@
+pub fn apply_history_entry(state: _, entry: history_entry, cursor_at_end: _) {
+  {
+    state { // RT-TODO: with
+    text = entry.text;
+    mode = entry.mode;
+    pasted = entry.pasted;
+    mentions = entry.mentions;
+    files = entry.files;
+    cursor = (if cursor_at_end { String::length entry.text } else { 0);
+    anchor = None;
+    autocomplete = None;
+    goal_col = None;
+    /* history recall is input.setText(item.text): the textarea
+       undo/redo stacks do not survive it */
+    undo = [];
+    redo = [];
+  }
+
+/* prompt/history.tsx appendPrompt + draft-stash.ts
+   appendToSessionPrompt: a restored prompt (undo/revert) is
+   appended after anything already typed, separated by a blank
+   line, in normal mode; its chips shift by the separator offset
+   and the draft's own chips stay. Cursor lands at the end
+   (composer.set gotoBufferEnd). The append is recorded for redo
+   unless [redoable] is false (a fork's restored prompt, a queued
+   undo: no revert is staged for redo to take back). */
+}
+pub fn append_entry((redoable: Option<_>) {
+    true) state (entry : history_entry) =
+  let mut offset = 
+    if state.text = "" { 0 } else { String::length state.text + 2
+  /* appendPrompt shifts every mention that is present, empty
+     text included; only an absent mention stays. Absent is the
+     empty text at (0, 0) here (entry_of_json's mentionless
+     shape), so an empty-text range elsewhere is a present
+     mention and shifts like any other. */
+  let shift_mention = |m| {  };
+    if m.text = "" && m.start = 0 && m.stop = 0 { m
+    } else { { m { // RT-TODO: with start = m.start + offset; stop = m.stop + offset }
+  let shift_file = |f| {  };
+    if f.label = "" && f.start = 0 && f.stop = 0 { f
+    } else { { f { // RT-TODO: with start = f.start + offset; stop = f.stop + offset }
+  let mut text = 
+    if state.text = "" { entry.text
+    } else { state.text + "\n\n" + entry.text
+  {
+    state { // RT-TODO: with
+    text;
+    cursor = String::length text;
+    anchor = None;
+    mode = Normal;
+    pasted =
+      state.pasted
+      /*RT-TODO: list append @*/ + list::map
+          (fun (p : pasted) ->
+            { p { // RT-TODO: with start = p.start + offset; stop = p.stop + offset })
+          entry.pasted;
+    mentions = state.mentions /*RT-TODO: list append @*/ + list::map shift_mention entry.mentions;
+    files = state.files /*RT-TODO: list append @*/ + list::map shift_file entry.files;
+    autocomplete = None;
+    history_index = 0;
+    draft = None;
+    goal_col = None;
+    /* appendToSessionPrompt is composer.set: input.setText,
+       so the textarea undo/redo stacks do not survive it */
+    undo = [];
+    redo = [];
+    restored =
+      (if redoable && entry.text != "" {
+         state.restored /*RT-TODO: list append @*/ + [ (entry.text, offset) ]
+       } else { state.restored);
+  }
+
+/* prompt/history.tsx removePrompt (draft-stash.ts
+   clearRestoredSessionPrompt on redo): take back the restored
+   segment only where append_entry recorded putting it, leaving
+   anything typed after it; an edited or moved segment, and an
+   identical segment typed by hand elsewhere, stay. The blank
+   separator before it goes only while it is still there. Chips
+   inside the removed range go with it; later chips shift left
+   by the removed span. A removal is a composer.set: cursor at
+   the end, history navigation reset. */
+}
+pub fn remove_restored_at(state: _, text: _, at: _) {
+  let mut n = String::length state.text and m = String::length text;
+  if
+    text = "" || at < 0 || at + m > n
+    || String::sub state.text at m != text
+  { state
+  } else {
+    let mut stop = at + m;
+    let mut separator = 
+      at >= 2 && String::sub state.text (at - 2) 2 = "\n\n"
+    let mut start = if separator { at - 2 } else { at;
+    let mut prefix = String::sub state.text 0 start;
+    let mut suffix = String::sub state.text stop (n - stop);
+    let mut joiner = 
+      if
+        prefix != "" && suffix != ""
+        && !(String::ends_with /*~*/suffix: "\n" prefix)
+        && !(String::starts_with /*~*/prefix: "\n" suffix)
+      { "\n\n"
+      } else { ""
+    let mut next_text = prefix + joiner + suffix;
+    /* removePrompt's move, not a plain delta shift: each offset
+       goes through promptOffsetIndex (the last grapheme boundary
+       at most the offset, so a stale offset past the text clamps
+       to its end and a negative one to 0), then the result is
+       measured over text.slice(0, start + joiner + oldIndex -
+       end) -- a negative slice end counts back from the new
+       text's end.  An empty range sitting exactly at [start]
+       (the separator's first byte) escapes the overlap drop and
+       lands there, never at a negative offset; a range after
+       the segment on a grapheme boundary shifts by the delta
+       exactly as before. */
+    let mut boundaries = 
+      let _ = |__arg0, acc| {  };
+        list::fold_left
+          (fun (at, acc) grapheme ->
+            let mut next = at + String::length grapheme;
+            (next, next /*RT-TODO: cons ::*/ , acc))
+          (0, [ 0 ]) (crate::tui_util::graphemes state.text)
+      list::rev acc
+    let move = |offset| {  };
+      let mut old_index = 
+        list::fold_left
+          (fun best boundary ->
+            if boundary <= offset { boundary } else { best)
+          0 boundaries
+      let mut index = start + String::length joiner + (old_index - stop);
+      let mut len = String::length next_text;
+      if index >= 0 { min index len } else { max (len + index) 0
+    let shift_range = |range_start, range_stop| {  };
+      if range_start < stop && range_stop > start { None
+      } else { if range_start < start { Some (range_start, range_stop)
+      } else { Some (move range_start, move range_stop)
+    {
+      state { // RT-TODO: with
+      text = next_text;
+      cursor = String::length next_text;
+      anchor = None;
+      pasted =
+        list::filter_map
+          (fun (p : pasted) ->
+            option::map
+              (fun (start, stop) -> { p { // RT-TODO: with start; stop })
+              (shift_range p.start p.stop))
+          state.pasted;
+      /* removePrompt likewise: a part { // RT-TODO: with no mention stays, a
+         present empty-text mention overlapping the segment drops
+         with it and a later one shifts; absent is empty text at
+         (0, 0), as in append_entry */
+      mentions =
+        list::filter_map
+          (fun (mention : mention) ->
+            if mention.text = "" && mention.start = 0 && mention.stop = 0
+            { Some mention
+            } else {
+              option::map
+                (fun (start, stop) -> { mention { // RT-TODO: with start; stop })
+                (shift_range mention.start mention.stop))
+          state.mentions;
+      files =
+        list::filter_map
+          (fun (f : file_chip) ->
+            if f.label = "" && f.start = 0 && f.stop = 0 { Some f
+            } else {
+              option::map
+                (fun (start, stop) -> { f { // RT-TODO: with start; stop })
+                (shift_range f.start f.stop))
+          state.files;
+      autocomplete = None;
+      history_index = 0;
+      draft = None;
+      goal_col = None;
+      /* clearRestoredSessionPrompt is composer.set too:
+         input.setText clears the undo/redo stacks */
+      undo = [];
+      redo = [];
+    }
+
+/* Take back the newest recorded segment { // RT-TODO: with [entry]'s text;
+   with no record (never appended here, or already forgotten)
+   nothing leaves, as clearRestoredSessionPrompt with no entries. */
+}
+pub fn remove_restored(state: _, entry: history_entry) {
+  let take = |acc| { match __arg { // RT-TODO: function };
+    [] => None
+    | (text, at) /*RT-TODO: cons ::*/ , rest when text = entry.text ->
+        Some (at, list::rev (list::rev acc /*RT-TODO: list append @*/ + rest))
+    | item /*RT-TODO: cons ::*/ , rest => take (item /*RT-TODO: cons ::*/ , acc) rest
+  match take [] (list::rev state.restored) {
+  None => state
+  Some (at, restored) => 
+      remove_restored_at { state { // RT-TODO: with restored } entry.text at
+
+/* clearRestoredSessionPrompt: every recorded segment leaves,
+   newest first, and the record is dropped either way. */
+}
+pub fn clear_restored(state: _) {
+  let mut state = 
+    list::fold_left
+      (fun state (text, at) -> remove_restored_at state text at)
+      state (list::rev state.restored)
+  { state { // RT-TODO: with restored = [] }
+
+/* Record a restored segment appended outside append_entry (the
+   text-only revert settle), at the offset it was put. */
+}
+pub fn record_restored(state: _, text: _, at: _) {
+  if text = "" { state
+  } else { { state { // RT-TODO: with restored = state.restored /*RT-TODO: list append @*/ + [ (text, at) ] }
+
+/* Chips are virtual extmarks (restoreExtmarksFromPrompt marks
+   every part whose mention text is non-empty; pasteAttachment /
+   pasteText / insertPart create the same marks). A mentionless
+   or empty-text part has no mark and steps as plain text. */
+}
+pub fn chip_ranges(state: _) {
+  list::filter_map
+    (fun (p : pasted) ->
+      if p.label != "" && p.start < p.stop { Some (p.start, p.stop)
+      } else { None)
+    state.pasted
+  /*RT-TODO: list append @*/ + list::filter_map
+      (fun (m : mention) ->
+        if m.text != "" && m.start < m.stop { Some (m.start, m.stop)
+        } else { None)
+      state.mentions
+  /*RT-TODO: list append @*/ + list::filter_map
+      (fun (f : file_chip) ->
+        if f.label != "" && f.start < f.stop { Some (f.start, f.stop)
+        } else { None)
+      state.files
+
+/* A vertical move whose target lands strictly inside a virtual
+   extmark leaves the cursor outside it: up (and the wheel step
+   up) to the label's start -- extmark-wheel, and
+   extmark-wrapped-up, where up from the end of a mention
+   wrapped over three rows moves before the mention -- down to
+   its end, the forward edge. Landing exactly on an edge stays.
+   The remembered goal column is the caller's to keep. */
+}
+pub fn snap_vertical(state: _, direction: _, target: _) {
+  match
+    list::filter
+      (fun (start, stop) -> start < target && target < stop)
+      (chip_ranges state)
+  { // RT-TODO: with
+  [] => target
+  ranges => 
+      if direction < 0 {
+        list::fold_left (fun acc (start, _) -> min acc start) target ranges
+      } else { list::fold_left (fun acc (_, stop) -> max acc stop) target ranges
+
+/* The mouse ending inside a virtual extmark likewise leaves the
+   cursor outside it (cli-rs parity extmark-mouse, deviation
+   OT2064: TS moves the cursor already on the press): a click to
+   the label's nearer edge, a drag to the side it came from, a
+   double-click selecting the whole label with the cursor at its
+   end. Landing exactly on an edge stays. A pasted label's press
+   expands it instead (prompt/index.tsx onMouseDown), but a drag
+   ending inside one snaps like any other mark. */
+}
+pub fn mouse_snap_nearer(state: _, offset: _) {
+  match
+    list::filter
+      (fun (start, stop) -> start < offset && offset < stop)
+      (chip_ranges state)
+  { // RT-TODO: with
+  [] => offset
+  ranges => 
+      let mut start = 
+        list::fold_left (fun acc (start, _) -> min acc start) offset ranges
+      let mut stop = 
+        list::fold_left (fun acc (_, stop) -> max acc stop) offset ranges
+      if offset - start <= stop - offset { start } else { stop
+
+}
+pub fn mouse_snap_from(state: _, from: _, offset: _) {
+  match
+    list::filter
+      (fun (start, stop) -> start < offset && offset < stop)
+      (chip_ranges state)
+  { // RT-TODO: with
+  [] => offset
+  ranges => 
+      let mut start = 
+        list::fold_left (fun acc (start, _) -> min acc start) offset ranges
+      let mut stop = 
+        list::fold_left (fun acc (_, stop) -> max acc stop) offset ranges
+      if from <= start { start
+      } else { if from >= stop { stop
+      } else { mouse_snap_nearer state offset
+
+/* The mark a double-click at [offset] selects whole: the press
+   cell sits on the label, its first cell included. */
+}
+pub fn chip_span_at(state: _, offset: _) {
+  match
+    list::filter
+      (fun (start, stop) -> start <= offset && offset < stop)
+      (chip_ranges state)
+  { // RT-TODO: with
+  [] => None
+  ranges => 
+      Some
+        ( list::fold_left (fun acc (start, _) -> min acc start) offset ranges,
+          list::fold_left (fun acc (_, stop) -> max acc stop) offset ranges )
+
+/* prompt.history.previous: up first moves within the textarea; only at
+   offset 0 does it recall history. On the first visual row but not offset
+   0, up jumps to offset 0. */
+/* input.move.up alone (prompt.history.previous unbound): cursor
+   movement only, no history recall at offset 0. */
+}
+pub fn move_up_cursor(state: _) {
+  if state.cursor = 0 { state
+  } else {
+    let mut index = visual_row_index state state.cursor;
+    if index = 0 { { state { // RT-TODO: with cursor = 0; anchor = None }
+    } else {
+      let mut col = 
+        option::value state.goal_col
+          /*~*/default: (visual_col state state.cursor)
+      let rs = |__arg0, re| { list::nth (visual_rows state) (index - 1) in };
+      {
+        state { // RT-TODO: with
+        cursor = snap_vertical state (-1) (offset_at_visual_col state rs re col);
+        anchor = None;
+        goal_col = Some col;
+      }
+
+}
+pub fn history_previous(state: _) {
+  if state.cursor != 0 { move_up_cursor state
+  } else {
+    match history_move state (-1) {
+    None => state
+    Some (entry, state) => apply_history_entry state entry false
+
+}
+pub fn move_down_cursor(state: _) {
+  let mut len = String::length state.text;
+  if state.cursor = len { state
+  } else {
+    let mut rows = visual_rows state;
+    let mut index = visual_row_index state state.cursor;
+    if index >= list::length rows - 1 {
+      { state { // RT-TODO: with cursor = len; anchor = None }
+    } else {
+      let mut col = 
+        option::value state.goal_col
+          /*~*/default: (visual_col state state.cursor)
+      let rs = |__arg0, re| { list::nth rows (index + 1) in };
+      {
+        state { // RT-TODO: with
+        cursor = snap_vertical state 1 (offset_at_visual_col state rs re col);
+        anchor = None;
+        goal_col = Some col;
+      }
+
+}
+pub fn history_next(state: _) {
+  let mut len = String::length state.text;
+  if state.cursor != len { move_down_cursor state
+  } else {
+    match history_move state 1 {
+    None => state
+    Some (entry, state) => apply_history_entry state entry true
+
+/* --- paste (prompt/index.tsx pasteInputText) --- */
+
+}
+pub fn strip_ansi(s: _) {
+  let mut buf = buffer::create (String::length s);
+  let mut n = String::length s;
+  /* C1 introducers (U+0090/98/9B/9D/9E/9F) start the same
+     sequences as their ESC forms; paste.rs strips those too. */
+  let c1 = |i| {  };
+    if i + 1 < n && u8::code s[i] = 0xC2 {
+      match u8::code s[i + 1] {
+      0x90 | 0x98 | 0x9B | 0x9D | 0x9E | 0x9F as cp => Some cp
+      _ => None
+    } else { None
+  let is_st = |j| {  };
+    (s[j] = '\027' && j + 1 < n && s[j + 1] = b'\\')
+    || (j + 1 < n && u8::code s[j] = 0xC2 && u8::code s[j + 1] = 0x9C)
+  let go = |i| {  };
+    if i < n {
+      if s[i] = '\027' && i + 1 < n && s[i + 1] = b'[' || c1 i = Some 0x9B
+      { {
+        let skip = |j| {  };
+          if j < n && !(s[j] >= b'@' && s[j] <= b'~') { skip (j + 1)
+          } else { j + 1
+        go (skip (i + 2))
+}
+      } else { if
+        (s[i] = '\027' && i + 1 < n
+         && (s[i + 1] = b'P' || s[i + 1] = b'X' || s[i + 1] = b'^'
+             || s[i + 1] = b'_'))
+        || (match c1 i with Some (0x90 | 0x98 | 0x9E | 0x9F) => true | _ => false)
+      { {
+        /* DCS/SOS/PM/APC string sequences end at ST */
+        let skip = |j| {  };
+          if j >= n { n
+          } else { if is_st j { j + 2
+          } else { skip (j + 1)
+        go (skip (i + 2))
+      }
+      } else { if
+        (s[i] = '\027' && i + 1 < n && s[i + 1] = b']') || c1 i = Some 0x9D
+      { {
+        let skip = |j| {  };
+          if j >= n { n
+          } else { if s[j] = '\007' { j + 1
+          } else { if is_st j { j + 2
+          } else { skip (j + 1)
+        go (skip (i + 2))
+      }
+      } else { if s[i] = '\027' { {
+        /* nF/Fs escape sequences (e.g. ESC ( B charset, ESC =):
+           intermediates 0x20-0x2F then a final 0x30-0x7E */
+        let skip = |j| {  };
+          if j < n && s[j] >= b' ' && s[j] <= b'/' { skip (j + 1) } else { j
+        let mut j = skip (i + 1);
+        go (if j < n && s[j] >= b'0' && s[j] <= b'~' { j + 1 } else { j)
+      }
+      } else { {
+        buffer::add_char buf s[i];
+        go (i + 1)
+      }
+  go 0;
+  buffer::contents buf
+
+pub fn normalize_newlines(s: _) {
+  let mut buf = buffer::create (String::length s);
+  let mut n = String::length s;
+  let go = |i| {  };
+    if i < n {
+      if s[i] = b'\r' { {
+        buffer::add_char buf b'\n';
+        go (if i + 1 < n && s[i + 1] = b'\n' { i + 2 } else { i + 1)
+}
+      } else { {
+        buffer::add_char buf s[i];
+        go (i + 1)
+      }
+  go 0;
+  buffer::contents buf
+
+pub fn count_lines(s: _) {
+  let go = |i, acc| {  };
+    if i >= String::length s { acc
+    } else { go (i + 1) (if s[i] = b'\n' { acc + 1 } else { acc)
+  go 0 1
+
+}
+pub fn paste(state: _, raw: _) {
+  let mut normalized = normalize_newlines (strip_ansi raw);
+  let mut content = trim_unicode normalized;
+  let mut line_count = count_lines content;
+  if (line_count >= 3 || utf16_length content > 150) && *state.paste_full {
+    /* Pasting the same folded text again next to its chip expands it. */
+    let mut adjacent = 
+      list::find_opt
+        (fun (p : pasted) ->
+          (p.stop = state.cursor || p.stop + 1 = state.cursor)
+          && p.text = content)
+        state.pasted
+    match adjacent {
+    Some p => 
+        /* expandPastedText: setSelection(start, end) then one
+           insertText, so one undo restores the folded chip */
+        replace state p.start p.stop p.text
+    None => 
+        let mut label = format! "[Pasted ~%d lines]" line_count;
+        let mut start = 
+          match selection_range state with Some (a, _) -> a | None -> state.cursor
+        let mut state = insert_text state (label + " ");
+        {
+          state { // RT-TODO: with
+          pasted =
+            state.pasted
+            /*RT-TODO: list append @*/ + [ { text = content; label; start; stop = start + String::length label } ];
+        }
+  } else { insert_text state normalized
+
+/* pasteAttachment: insert [Image N] label + space, chip carries uri */
+}
+pub fn insert_file_chip(description: Option<_>, server: Option<_>, state: _, uri: _, name: _, path: _, label: _) {
+  let mut start = 
+    match selection_range state with Some (a, _) -> a | None -> state.cursor
+  let mut state = insert_text state (label + " ");
+  {
+    state { // RT-TODO: with
+    files =
+      state.files
+      /*RT-TODO: list append @*/ + [
+          {
+            uri;
+            name;
+            description;
+            path;
+            server;
+            label;
+            start;
+            stop = start + String::length label;
+          };
+        ];
+  }
+
+/* pasteText for SVG: folded chip { // RT-TODO: with [SVG: name] label */
+}
+pub fn insert_pasted_chip(state: _, text: _, label: _) {
+  let mut start = 
+    match selection_range state with Some (a, _) -> a | None -> state.cursor
+  let mut state = insert_text state (label + " ");
+  {
+    state { // RT-TODO: with
+    pasted =
+      state.pasted /*RT-TODO: list append @*/ + [ { text; label; start; stop = start + String::length label } ];
+  }
+
+/* expandTrackedPastedText: submission/editor text { // RT-TODO: with chips expanded. */
+}
+pub fn expanded_text(state: _) {
+  expand_tracked state.text
+    (list::map (fun (p : pasted) -> (p.start, p.stop, p.text)) state.pasted)
+
+/* --- autocomplete triggers (prompt/display.ts) --- */
+
+/* parse.rs mention/slash triggers: the char before must be
+   Unicode whitespace and the query holds none. */
+}
+pub fn has_whitespace(s: _) {
+  let go = |i| {  };
+    i < String::length s
+    && (is_whitespace_cp (cp_at s i) || go (next_cp s i))
+  go 0
+
+}
+pub fn before_is_whitespace(s: _, index: _) {
+  index = 0 || is_whitespace_cp (cp_at s (prev_cp s index))
+
+}
+pub fn mention_trigger(text: _, cursor: _) {
+  let mut before = String::sub text 0 cursor;
+  let find = |i| {  };
+    if i < 0 { None
+    } else { if before[i] = b'@' { Some i
+    } else { find (i - 1)
+  match find (String::length before - 1) {
+  None => None
+  Some index => 
+      let mut query = String::sub before index (String::length before - index);
+      let mut before_ok = before_is_whitespace before index;
+      let mut has_ws = has_whitespace query;
+      if before_ok && *has_ws { Some index } else { None
+
+}
+pub fn slash_trigger(text: _, cursor: _) {
+  let mut before = String::sub text 0 cursor;
+  let find = |i| {  };
+    if i < 0 { None
+    } else { if before[i] != b'/' { find (i - 1)
+    } else {
+      let mut query = String::sub before i (String::length before - i);
+      let mut before_ok = before_is_whitespace before i;
+      if *before_ok { find (i - 1)
+      } else {
+        let mut has_ws = has_whitespace query;
+        let mut inner_slash = 
+          String::length query > 1
+          && (let rec go j =
+                j < String::length query && (query[j] = b'/' || go (j + 1))
+              go 1)
+        if has_ws || inner_slash { None } else { Some i
+  find (String::length before - 1)
+
+/* prompt/parse.ts parseSlashHead(text, /\s/): the head must start
+   at offset 0 (a leading space makes it an ordinary prompt), the
+   separator is any JS whitespace, and arguments are verbatim
+   after that one separator. "/" alone has an empty name. */
+}
+pub fn slash_head_js(text: _) {
+  if text = "" || text[0] != b'/' { None
+  } else {
+    let find = |i| {  };
+      if i >= String::length text { None
+      } else { if is_whitespace_cp (cp_at text i) { Some (i, next_cp text i)
+      } else { find (next_cp text i)
+    match find 1 {
+    None => Some (String::sub text 1 (String::length text - 1), "")
+    Some (split, after) => 
+        Some
+          ( String::sub text 1 (split - 1),
+            String::sub text after (String::length text - after) )
+
+/* prompt/autocomplete.tsx: fuzzysort.go over value (trimEnd),
+   description for slash commands only, and aliases joined with a
+   space; threshold 0.5 for references, 0 for commands, limit 10;
+   a prefix or alias match doubles the score. User-ordered
+   deviation (2026-12-26): plugin command families (/cxu-...,
+   /cxu-relay-...) outgrew the limit, so command prefix matches are
+   never truncated -- all of them list first (the popup scrolls),
+   and non-prefix fuzzy matches only fill the list up to the
+   original 10. Reference filtering keeps the original limit.
+   The scoreFn's
+   1 + frecency factor reads obj.path, which no non-file option
+   carries -- skills, reference aliases, agents and commands are
+   built without one (the alias's name is the inserted part's
+   path, counted by updateFrecency on a pick, not the option's),
+   and file options with a path are appended pre-ranked, never
+   fuzzied -- so frecency never reorders this list (par462;
+   Rust autocomplete/mod.rs rank() likewise reads item.path,
+   None for every ranked item). */
+}
+pub fn fuzzy_score(query: _, target: _) {
+    crate::fuzzy::single_score query target
+
+}
+pub fn trim_end(s: _) {
+    trim_end_unicode s
+
+}
+pub fn starts_with(prefix: _, s: _) {
+  String::length s >= String::length prefix
+  && String::sub s 0 (String::length prefix) = prefix
+
+}
+pub fn matched_alias(query: _, opt: completion_option) {
+  if starts_with ("/" + query) opt.display { None
+  } else {
+    match list::find_opt (|alias| alias = query) opt.aliases {
+    Some _ as found => found
+    None => list::find_opt (fun alias -> starts_with query alias) opt.aliases
+
+}
+pub fn filter_options(mode: _, query: _, options: _) {
+  if query = "" { options
+  } else { {
+    let mut arr = array::of_list options;
+    let mut threshold = match mode with Reference -> 0.5 | Command | Directory -> 0.0;
+    let mut prefix = match mode with Reference -> "@" | Command | Directory -> "/";
+    /* autocomplete.tsx: search and target both strip a #line-range
+       suffix; the target is value ?? display (non-file options carry
+       no value, so "@agent" / "/command" with the prefix). */
+    let mut search = crate::tui_util::strip_file_line_range query;
+    let target = |opt| {  };
+      crate::tui_util::strip_file_line_range
+        (trim_end
+           (if starts_with prefix opt.display { opt.display } else { opt.value))
+    let is_prefix = |opt| {  };
+      starts_with (prefix + query) (target opt)
+      || matched_alias query opt != None
+    /* command mode ranks every candidate so no prefix match can
+       fall below the cut; reference/directory keep limit 10 */
+    let mut limit = 
+      match mode {
+      Command => list::length options
+      Reference | Directory => 10
+    crate::fuzzy::go threshold limit
+      /*~*/keys: (fun (opt : completion_option) ->
+        [
+          Some (target opt);
+          (match mode with Command -> opt.description | Reference | Directory -> None);
+          Some (String::concat " " opt.aliases);
+        ])
+      /*~*/score_fn: (fun _scores combined index ->
+        if is_prefix arr.(index) { combined * 2.0 } else { combined)
+      search options
+    /*RT-TODO: pipe |>*/ list::map (|i| arr.(i))
+    /*RT-TODO: pipe |>*/ (|ranked|
+         match mode {
+         Reference | Directory => ranked
+         Command => 
+             /* prefix matches first, all of them; fuzzy matches
+                fill only up to the original 10 rows total */
+             let prefix_matches = |__arg0, rest| { list::partition is_prefix ranked in };
+             let mut fill = max 0 (10 - list::length prefix_matches);
+             prefix_matches
+             /*RT-TODO: list append @*/ + list::filteri (fun i _ -> i < fill) rest)
+    /*RT-TODO: pipe |>*/ list::map (fun (opt : completion_option) ->
+           match matched_alias query opt {
+           None => opt
+           Some alias => 
+               let mut shown = "/" + alias;
+               {
+                 opt { // RT-TODO: with
+                 display =
+                   shown
+                   + String::make
+                       (max 0
+                          (utf16_length opt.display - utf16_length shown))
+                       b' ';
+               })
+}
+
+/* reference-completion.ts mentionSearchBase: strip a complete
+   #start(-end)? suffix and a bare trailing # while typing. */

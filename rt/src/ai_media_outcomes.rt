@@ -1,0 +1,267 @@
+// Ported from lib/ai_media_outcomes.ml (ococ 0.1.249)
+/* Media call outcomes (opencode packages/ai
+   test/media-outcomes.test.ts, compaction-http.test.ts and
+   stream-sequence.test.ts, read as text only): a Google media
+   answer cut off or filtered fails typed, with the partial text
+   callers branch on; collecting a media stream without its finish
+   event is a retryable incomplete-stream Provider failure; a
+   compaction checkpoint replays as the first input item; stream
+   event sequences are chunk-size invariant. */
+
+pub struct Outcome {
+     reason : String; partial : Option<String> }
+    
+}
+pub fn field(name: _) {
+    function
+  crate::json::Object fields => list::assoc_opt name fields
+  _ => None
+
+}
+pub fn string_field(name: _, json: _) {
+  match field name json with Some (crate::json::String value) -> Some value | _ -> None
+
+/* Google generateContent document: candidates[0] finishReason and
+   the modality part (speech inlineData / transcription text). */
+}
+pub fn google_media_outcome(modality: _, body: _) {
+  let mut candidate = 
+    match field "candidates" body {
+    | Some (crate::json::Array (first /*RT-TODO: cons ::*/ , _)) => Some first
+    _ => None
+  let mut finish = 
+    option::bind candidate (|candidate|
+        string_field "finishReason" candidate)
+  let mut parts = 
+    match option::bind candidate (field "content") {
+    Some content => (
+        match field "parts" content {
+        Some (crate::json::Array parts) => parts
+        _ => [])
+    None => []
+  let mut partial_text = 
+    match modality {
+    "transcription" => 
+        list::find_map
+          (|part|
+            option::bind (field "audioTranscription" part)
+              (string_field "text"))
+          parts
+    _ => Some ""
+  match finish {
+  Some "MAX_TOKENS" => 
+      Error { reason = "Incomplete"; partial = partial_text }
+  Some ("SAFETY" | "PROHIBITED_CONTENT" | "BLOCKLIST" | "SPII") => 
+      Error { reason = "ContentFilter"; partial = None }
+  Some ("STOP" | "FINISH_REASON_UNSPECIFIED") => Ok ()
+  _ => 
+      /* No finish reason: a cut-off/incomplete answer. */
+      Error { reason = "Provider"; partial = None }
+
+/* collect{Image,Speech,Transcription}Response without a finish
+   event: typed incomplete stream, retryable. */
+}
+pub struct CollectError {
+     reason : String; problem : String; retryable : bool }
+    
+}
+pub fn collect_media_response(events: _) {
+  if list::exists (|event| event = "finish") events { Ok events
+  } else {
+    Error
+      { reason = "Provider"; problem = "incomplete-stream"; retryable = true }
+
+/* collect{Image,Speech,Transcription}Response: the modality
+   wording of the incomplete-stream failure. */
+}
+pub fn collect_response(modality: _, events: _) {
+  match collect_media_response events {
+  Ok events => Ok events
+  Error error => 
+      Error
+        {
+          error { // RT-TODO: with
+          problem =
+            format! "The %s stream completed without a finish event"
+              modality;
+        }
+
+/* Compaction over HTTP: the compact call is not streamed, its
+   checkpoint output replays verbatim as the first input item of
+   the next streamed call, and a tool result follows its call. */
+}
+pub fn compaction_checkpoint(body: _) {
+  match field "output" body {
+  | Some (crate::json::Array (first /*RT-TODO: cons ::*/ , _)) => Some first
+  _ => None
+
+}
+pub fn replay_input(checkpoint: _, items: _) {
+    checkpoint /*RT-TODO: cons ::*/ , items
+
+}
+pub fn tool_result_item(id: _, output: _) {
+  crate::json::Object
+    [
+      ("type", crate::json::String "function_call_output");
+      ("call_id", crate::json::String id);
+      ("output", crate::json::String output);
+    ]
+
+/* Stream-sequence equivalence: feeding the same SSE bytes in any
+   chunking yields the same payload sequence. The framer buffers
+   partial lines across chunks. */
+}
+pub fn chunk_bytes(bytes: _, size: _) {
+  let mut length = String::length Vec<u8>;
+  let go = |offset, acc| {  };
+    if offset >= length { list::rev acc
+    } else {
+      let mut take = min size (length - offset);
+      go (offset + take) (String::sub Vec<u8> offset take /*RT-TODO: cons ::*/ , acc)
+  if size <= 0 { [ Vec<u8> ] } else { go 0 []
+
+}
+pub fn sse_payloads_of_chunks(chunks: _) {
+  let mut buffer = buffer::create 256;
+  list::iter (buffer::add_string buffer) chunks;
+  match
+    crate::stream::parse_all_result /*~*/include_done: true (buffer::contents buffer)
+  { // RT-TODO: with
+  Ok payloads => payloads
+  Error _ => []
+
+/* collectImageResponse / collectTranscriptionResponse over the
+   provider stream events (openai-images.ts / openai-transcription.ts
+   onEvent + finish): partial/delta events fold away, the completed
+   / done event is the finish; a stream ending without one is the
+   retryable incomplete-stream failure, never an empty success.
+   Unknown event types are ignored; an error event fails with the
+   route's stream-failed wording. */
+
+}
+pub fn sse_events(body: _) {
+  (match crate::stream::parse_all_result body {
+   Ok payloads => payloads
+   Error _ => [])
+  /*RT-TODO: pipe |>*/ list::filter_map (|payload|
+         match crate::json::parse payload with Ok json -> Some json | Error _ -> None)
+
+}
+pub fn is_sse_body(body: _) {
+  let starts = |prefix| {  };
+    String::length body >= String::length prefix
+    && String::sub body 0 (String::length prefix) = prefix
+  starts "data:" || starts "event:" || starts ":"
+  ||
+  let contains = |i| {  };
+    i + 6 <= String::length body
+    && (String::sub body i 6 = "\ndata:" || contains (i + 1))
+  contains 0
+
+}
+pub struct ImageCollect {
+    pub images: (String * String) list; /* (b64, output_format) */,
+    pub usage: crate::json::t option,
+}
+
+pub fn collect_image_events(route_name: _, events: _) {
+  let go = |images, usage| { match __arg { // RT-TODO: function };
+    [] => 
+        if images = [] {
+          Error
+            {
+              reason = "Provider";
+              problem = "The image stream completed without a finish event";
+              retryable = true;
+            }
+        } else { Ok { images = list::rev images; usage }
+    | event /*RT-TODO: cons ::*/ , rest => (
+        match string_field "type" event {
+        Some ("image_generation.completed" | "image_edit.completed") => (
+            match string_field "b64_json" event {
+            Some b64 => 
+                let mut format = 
+                  option::value (string_field "output_format" event)
+                    /*~*/default: "png"
+                go ((b64, format) /*RT-TODO: cons ::*/ , images)
+                  (match field "usage" event {
+                   Some _ as usage => usage
+                   None => usage)
+                  rest
+            None => go images usage rest)
+        Some "error" => 
+            let mut message = 
+              match field "error" event {
+              Some error => string_field "message" error
+              None => None
+            Error
+              {
+                reason = "Provider";
+                problem =
+                  format! "%s stream failed: %s" route_name
+                    (option::value message /*~*/default: "unknown error");
+                retryable = false;
+              }
+        _ => go images usage rest)
+  go [] None events
+
+}
+pub struct TranscriptionCollect {
+    pub text: String,
+    pub language: Option<String>,
+    pub duration: Option<f64>,
+    pub usage: crate::json::t option,
+}
+
+pub fn collect_transcription_events(route_name: _, events: _) {
+  let go = |transcript| { match __arg { // RT-TODO: function };
+    [] => (
+        match transcript {
+        Some transcript => Ok transcript
+        None => 
+            Error
+              {
+                reason = "Provider";
+                problem =
+                  "The transcription stream completed without a finish event";
+                retryable = true;
+              })
+    | event /*RT-TODO: cons ::*/ , rest => (
+        match string_field "type" event {
+        Some "transcript.text.done" => 
+            go
+              (Some
+                 {
+                   text =
+                     option::value (string_field "text" event) /*~*/default: "";
+                   language =
+                     option::map String::lowercase_ascii
+                       (string_field "language" event);
+                   duration =
+                     (match field "durationSeconds" event {
+                      Some (crate::json::Number raw) => float_of_string_opt raw
+                      _ => (
+                          match field "duration" event {
+                          Some (crate::json::Number raw) => float_of_string_opt raw
+                          _ => None));
+                   usage = field "usage" event;
+                 })
+              rest
+        Some "error" => 
+            let mut message = 
+              match field "error" event {
+              Some error => string_field "message" error
+              None => None
+            Error
+              {
+                reason = "Provider";
+                problem =
+                  format! "%s stream failed: %s" route_name
+                    (option::value message /*~*/default: "unknown error");
+                retryable = false;
+              }
+        _ => go transcript rest)
+  go None events
+
+}

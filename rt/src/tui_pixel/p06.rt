@@ -1,0 +1,844 @@
+// Ported from lib/tui_pixel.ml (ococ 0.1.249).
+// RT-TODO (copy phase, compile phase fixes): inferred parameter types
+// (`_` placeholders), missing return types, record struct names marked
+// at site, recursive local fn captures, slice patterns for OCaml list
+// cons, RefCell for OCaml ref, try/with exception mapping at site,
+// labelled/optional args of external modules (own-module calls are
+// reconstructed to positional with None/Some), String/Vec ownership.
+// Part p06 of tui_pixel (split at top-level declaration boundaries).
+use super::*;
+
+pub fn select_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut frame: Option<i64>, mut animations: Option<_>, mut theme: crate::tui_theme::Tui_theme,
+mut width: i64, mut height: i64, mut footer_hovered: Option<_>, mut state: crate::tui_dialog::State) {
+    let new_designs = new_designs.unwrap_or_else(|| true);
+    let frame = frame.unwrap_or_else(|| 0);
+    let animations = animations.unwrap_or_else(|| true);
+    {
+        let mut bg = theme.dialog_background_base;
+        {
+            let mut state = if /* legacy: no search-in-title, no reserved detail area */ new_designs {
+                state
+            }
+            else {
+                {
+                    let mut __r = state.clone();
+                    __r.search_in_title = false;
+                    __r.options = state.options.into_iter().map((|item| {
+                        let mut __r = item.clone();
+                        __r.detail = None;
+                        __r
+                    }))
+                    .collect::<Vec<_>>();
+                    __r
+                }};
+            {
+                let mut lay = crate::tui_dialog::layout(width, height, state);
+                {
+                    let mut bw = lay.box_width;
+                    {
+                        let mut list_inset = /* generic confirm/alert/prompt/show dialogs keep DIALOG_INSET; select dialogs line up with the list gutter */ crate::tui_dialog::inset_of(state);
+                        {
+                            let mut inner = std::cmp::max(0, ((bw - ((2 * list_inset)))));
+                            {
+                                let inset_row = |img| exact(bg, bw, (notty_image::height(img)), (notty_image::hcat(vec![fill(list_inset, (notty_image::height(img)), bg), exact(bg, inner, (notty_image::height(img)), img), fill(list_inset, (notty_image::height(img)), bg)])));
+                                {
+                                    let search_row = |placeholder| {
+                                        let mut shown_text = if (state.filter == "".to_string()) {
+                                            placeholder
+                                        }
+                                        else {
+                                            if state.mask_filter {
+                                                "********".to_string()
+                                            }
+                                            else {
+                                                state.filter
+                                            }};
+                                        {
+                                            let mut fg = if (state.filter == "".to_string()) {
+                                                theme.text_muted
+                                            }
+                                            else {
+                                                theme.base
+                                            };
+                                            {
+                                                let mut input_bg = theme.focused;
+                                                {
+                                                    let mut input_w = std::cmp::max(0, (((inner - 3) - 2)));
+                                                    {
+                                                        let mut shown = crate::tui::truncate(input_w, shown_text);
+                                                        notty_image::hcat(vec![exact(Some(input_bg), input_w, 1, (text(fg, Some(input_bg), None, input_w, shown))), fill(2, 1, bg), text(Some(theme.text_muted),
+                                                        bg, None, 3, "esc".to_string())])
+                                                    }}}}};
+                                    {
+                                        let mut header = if state.search_in_title {
+                                            inset_row((search_row(state.title_placeholder)))
+                                        }
+                                        else {
+                                            {
+                                                let mut title_row = header_image(new_designs, None, None, None, None, None, None, None, theme, inner, state.title);
+                                                {
+                                                    let mut description = match if (/* body message renders in the list area below; a prompt description is always shown, a select header description only under new designs */ crate::tui_dialog::body_message(state) != None) {
+                                                        None
+                                                    }
+                                                    else {
+                                                        if (state.hide_list || new_designs) {
+                                                            state.description
+                                                        }
+                                                        else {
+                                                            None
+                                                        }}
+                                                    {
+                                                        Some(text) if (text != "".to_string()) => {
+                                                            vec![paragraph(Some(theme.text_muted), bg, None, inner, text)]
+                                                        },
+                                                        Some(_) | None => {
+                                                            vec![]
+                                                        },};
+                                                    inset_row((notty_image::vcat((concat_vec(vec![title_row], concat_vec(description, (if (!state.render_filter) {
+                                                        vec![]
+                                                    }
+                                                    else {
+                                                        vec![fill(inner, 1, bg), /* search input below the title, esc stays in header */ ( {
+                                                            let mut input_bg = theme.focused;
+                                                            {
+                                                                let mut fg = if (state.filter == "".to_string()) {
+                                                                    theme.text_muted
+                                                                }
+                                                                else {
+                                                                    theme.base
+                                                                };
+                                                                if (state.hide_list && state.multiline_filter) {
+                                                                    /* multiline textbox: one masked row per line, at least 3 rows */ notty_image::vcat(((crate::tui_dialog::prompt_lines(state)).into_iter().map((|line| exact(Some(input_bg), inner, 1, (text(fg, Some(input_bg), None, inner, line))))).collect::<Vec<_>>()))
+                                                                }
+                                                                else {
+                                                                    {
+                                                                        let mut shown_text = if state.hide_list {
+                                                                            crate::tui_dialog::prompt_display(state)
+                                                                        }
+                                                                        else {
+                                                                            if (state.filter == "".to_string()) {
+                                                                                state.title_placeholder
+                                                                            }
+                                                                            else {
+                                                                                if state.mask_filter {
+                                                                                    "********".to_string()
+                                                                                }
+                                                                                else {
+                                                                                    state.filter
+                                                                                }}};
+                                                                        exact(Some(input_bg), inner, 1, (text(fg, Some(input_bg), None, inner, shown_text)))
+                                                                    }}}})]})))))))}}};
+                                        {
+                                            let mut first_current_category = match /* ui/select.rs option_line: every copy in the first copy's category is marked current, copies elsewhere are not */ state.current {
+                                                None => { None },
+                                                Some(value) => {
+                                                    (crate::tui_dialog::visible_options(state)).into_iter().find_map((|item| if (item.value == value) {
+                                                        Some(item.category)
+                                                    }
+                                                    else {
+                                                        None
+                                                    }))},};
+                                            {
+                                                let row_images = |index, item| {
+                                                    let mut active = (((!state.locked)) && (index == state.selected));
+                                                    {
+                                                        let mut current = (item.current || (match state.current {
+                                                            Some(value) => {
+                                                                ((value == item.value) && (first_current_category == Some(item.category)))
+                                                            },
+                                                            None => {
+                                                                false
+                                                            },}));
+                                                        {
+                                                            let mut row_bg = if /* ui/select.rs option_row: an option's own bg/fg apply only on the active row */ active {
+                                                                item.row_bg.unwrap_or(theme.focused)
+                                                            }
+                                                            else {
+                                                                bg
+                                                            };
+                                                            {
+                                                                let mut title_fg = if item.title_muted {
+                                                                    theme.text_muted
+                                                                }
+                                                                else {
+                                                                    if active {
+                                                                        item.row_fg.unwrap_or(theme.focused)
+                                                                    }
+                                                                    else {
+                                                                        if (current && (!new_designs)) {
+                                                                            theme.selected
+                                                                        }
+                                                                        else {
+                                                                            theme.text_base
+                                                                        }}};
+                                                                {
+                                                                    let mut secondary_fg = if active {
+                                                                        if new_designs {
+                                                                            theme.focused
+                                                                        }
+                                                                        else {
+                                                                            title_fg
+                                                                        }}
+                                                                    else {
+                                                                        theme.text_muted
+                                                                    };
+                                                                    {
+                                                                        let mut footer_fg = match /* ui/select.rs option_row: footer_fg wins and stays on the active row; footerColor only off the active row */ item.footer_fg {
+                                                                            Some(color) => {
+                                                                                color
+                                                                            },
+                                                                            None => {
+                                                                                if active {
+                                                                                    secondary_fg
+                                                                                }
+                                                                                else {
+                                                                                    if item.footer_danger {
+                                                                                        theme.base
+                                                                                    }
+                                                                                    else {
+                                                                                        if item.footer_warning {
+                                                                                            theme.base
+                                                                                        }
+                                                                                        else {
+                                                                                            if item.footer_success {
+                                                                                                theme.base
+                                                                                            }
+                                                                                            else {
+                                                                                                if item.footer_info {
+                                                                                                    theme.base
+                                                                                                }
+                                                                                                else {
+                                                                                                    secondary_fg
+                                                                                                }}}}}},};
+                                                                        {
+                                                                            let mut description = crate::tui_dialog::option_description(state, item);
+                                                                            {
+                                                                                let mut footer_lines = /* ui/select.rs option_row: title (61 chars) and description form one text; a multi-line title/description/footer takes that many rows, footer beside them from the top, its cell as wide as its widest line */ ((crate::tui_dialog::option_footer(state, item)).unwrap_or("".to_string())).split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>();
+                                                                                {
+                                                                                    let mut footer_width = footer_lines.into_iter().fold(0, (|acc, line| std::cmp::max(acc, (crate::tui::text_width(line)))));
+                                                                                    {
+                                                                                        let mut budget = ((((bw - list_inset) - list_inset) + item.footer_overhang) - (if (footer_width == 0) {
+                                                                                            0
+                                                                                        }
+                                                                                        else {
+                                                                                            (footer_width + 1)
+                                                                                        }));
+                                                                                        {
+                                                                                            let mut title_lines = (crate::tui_dialog::shown_title(item)).split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>();
+                                                                                            {
+                                                                                                let mut text_lines = match description {
+                                                                                                    None => {
+                                                                                                        title_lines.into_iter().map((|line| (line, "".to_string()))).collect::<Vec<_>>()
+                                                                                                    },
+                                                                                                    Some(text) => {
+                                                                                                        (match text.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>() {
+                                                                                                            [] => {
+                                                                                                                title_lines.into_iter().map((|line| (line, "".to_string()))).collect::<Vec<_>>()
+                                                                                                            },
+                                                                                                            [first, rest @ ..] => {
+                                                                                                                {
+                                                                                                                    let mut attach = |__arg| match __arg {
+                                                                                                                        [] => {
+                                                                                                                            vec![("".to_string(), format!("{}{}", " ".to_string(), first))]
+                                                                                                                        },
+                                                                                                                        [last] => {
+                                                                                                                            vec![(last, format!("{}{}", " ".to_string(), first))]
+                                                                                                                        },
+                                                                                                                        [line, lines @ ..] => {
+                                                                                                                            cons((line, "".to_string()), attach(lines))
+                                                                                                                        },};
+                                                                                                                    concat_vec(attach(title_lines), rest.into_iter().map((|line| ("".to_string(), line))).collect::<Vec<_>>())
+                                                                                                                }},})},};
+                                                                                                {
+                                                                                                    let mut (marker, marker_fg) = match item.gutter {
+                                                                                                        Some(glyph) => {
+                                                                                                            /* sessionStatusGutter / dialog-open gutters: attention !/? warning (focused color on the active row), pin slot digit accent[200], current/open-tab ●/▪ formfield.selected, running spinner takes the row color; the connect ✓ stays success; a failed plugin's x is feedback error (plugins.tsx). The ◐ sentinel is the running spinner, never drawn itself (dialog-session-list sessionStatusGutter). */ ((if (glyph == "◐".to_string()) {
+                                                                                                                crate::tui_dialog::spinner_glyph(frame, animations)
+                                                                                                            }
+                                                                                                            else {
+                                                                                                                glyph
+                                                                                                            }),
+                                                                                                            if (glyph == "✓".to_string()) {
+                                                                                                                /* dialogs/integration: the connected check is always feedback success */ theme.base
+                                                                                                            }
+                                                                                                            else {
+                                                                                                                if (glyph == "x".to_string()) {
+                                                                                                                    theme.base
+                                                                                                                }
+                                                                                                                else {
+                                                                                                                    if ((glyph == "!".to_string()) || (glyph == "?".to_string())) {
+                                                                                                                        if active {
+                                                                                                                            theme.focused
+                                                                                                                        }
+                                                                                                                        else {
+                                                                                                                            theme.base
+                                                                                                                        }}
+                                                                                                                    else {
+                                                                                                                        if ((((glyph.len() as i64) == 1) && (glyph.as_bytes()[(0) as usize] >= b'1')) && (glyph.as_bytes()[(0) as usize] <= b'9')) {
+                                                                                                                            crate::tui_theme::hue_get(theme.accent, 200)
+                                                                                                                        }
+                                                                                                                        else {
+                                                                                                                            if ((glyph == "●".to_string()) || (glyph == "▪".to_string())) {
+                                                                                                                                theme.selected
+                                                                                                                            }
+                                                                                                                            else {
+                                                                                                                                if (current && (!active)) {
+                                                                                                                                    theme.selected
+                                                                                                                                }
+                                                                                                                                else {
+                                                                                                                                    title_fg
+                                                                                                                                }}}}}})},
+                                                                                                        None => {
+                                                                                                            if current {
+                                                                                                                ((if new_designs {
+                                                                                                                    "▪".to_string()
+                                                                                                                }
+                                                                                                                else {
+                                                                                                                    "●".to_string()
+                                                                                                                }),
+                                                                                                                if new_designs {
+                                                                                                                    theme.selected
+                                                                                                                }
+                                                                                                                else {
+                                                                                                                    title_fg
+                                                                                                                })}
+                                                                                                            else {
+                                                                                                                (" ".to_string(), title_fg)
+                                                                                                            }},};
+                                                                                                    {
+                                                                                                        let mut height = std::cmp::max(((text_lines.len() as i64)), ((footer_lines.len() as i64)));
+                                                                                                        (0..(height)).map((|i| {
+                                                                                                            let mut (title_line, description_line) = match text_lines.get((i) as usize).cloned() {
+                                                                                                                Some(pair) => {
+                                                                                                                    pair
+                                                                                                                },
+                                                                                                                None => {
+                                                                                                                    ("".to_string(), "".to_string())
+                                                                                                                },};
+                                                                                                            {
+                                                                                                                let mut footer_text = if crate::tui_dialog::footer_visible(active, item) {
+                                                                                                                    (footer_lines.get((i) as usize).cloned()).unwrap_or("".to_string())
+                                                                                                                }
+                                                                                                                else {
+                                                                                                                    "".to_string()
+                                                                                                                };
+                                                                                                                {
+                                                                                                                    let ellipsize = |budget, text| if (/* Ellipsis, never a hard cut mid-value at the box edge (theme colour hexes sliced). */ budget <= 0) {
+                                                                                                                        "".to_string()
+                                                                                                                    }
+                                                                                                                    else {
+                                                                                                                        if (crate::tui::text_width(text) <= budget) {
+                                                                                                                            text
+                                                                                                                        }
+                                                                                                                        else {
+                                                                                                                            if (budget == 1) {
+                                                                                                                                "…".to_string()
+                                                                                                                            }
+                                                                                                                            else {
+                                                                                                                                format!("{}{}", crate::tui::truncate(((budget - 1)), text), "…".to_string())
+                                                                                                                            }}};
+                                                                                                                    {
+                                                                                                                        let mut title_shown = ellipsize((std::cmp::max(0, budget)), title_line);
+                                                                                                                        {
+                                                                                                                            let mut description_shown = {
+                                                                                                                                let mut rest = (budget - crate::tui::text_width(title_shown));
+                                                                                                                                ellipsize(rest, description_line)
+                                                                                                                            };
+                                                                                                                            {
+                                                                                                                                let mut description_img = match /* ui/select.rs description spans (automations columns): each span keeps its color; the active row takes the row's secondary color for uncolored spans */ (i, item.description_spans) {
+                                                                                                                                    (0, Some(spans)) => {
+                                                                                                                                        {
+                                                                                                                                            let mut rest = std::cmp::max(0, (((budget - crate::tui::text_width(title_shown)) - 1)));
+                                                                                                                                            {
+                                                                                                                                                fn render(mut rest: Vec<_>, mut __arg: _) {
+                                                                                                                                                    match __arg {
+                                                                                                                                                        [] => {
+                                                                                                                                                            vec![]
+                                                                                                                                                        },
+                                                                                                                                                        [(cell, color), spans @ ..] => {
+                                                                                                                                                            {
+                                                                                                                                                                let mut shown = crate::tui::truncate(rest, cell);
+                                                                                                                                                                cons(text(Some(/* a span color of its own stays on the highlighted row */ (match color {
+                                                                                                                                                                    Some(color) => {
+                                                                                                                                                                        color
+                                                                                                                                                                    },
+                                                                                                                                                                    None => {
+                                                                                                                                                                        secondary_fg
+                                                                                                                                                                    },})),
+                                                                                                                                                                Some(row_bg), None, (crate::tui::text_width(shown)), shown), render((std::cmp::max(0, ((rest - crate::tui::text_width(shown))))), spans))
+                                                                                                                                                            }},}}
+                                                                                                                                                /* RT-TODO: recursive local fn captures */;
+                                                                                                                                                notty_image::hcat((cons(text(Some(secondary_fg), Some(row_bg), None, 1, " ".to_string()), render(rest, spans))))
+                                                                                                                                            }}},
+                                                                                                                                    _ => {
+                                                                                                                                        text(Some(secondary_fg), Some(row_bg), None, (crate::tui::text_width(description_shown)), description_shown)
+                                                                                                                                    },};
+                                                                                                                                {
+                                                                                                                                    let mut title_img = match /* ui/select.rs option_row: title spans keep their own colors, clipped to the row budget like the plain title */ crate::tui_dialog::title_span_line_segments(item, i) {
+                                                                                                                                        Some(segments) => {
+                                                                                                                                            {
+                                                                                                                                                fn render(mut budget: _, mut __arg: _) {
+                                                                                                                                                    match __arg {
+                                                                                                                                                        [] => {
+                                                                                                                                                            vec![]
+                                                                                                                                                        },
+                                                                                                                                                        [(part, span_color), rest @ ..] => {
+                                                                                                                                                            {
+                                                                                                                                                                let mut shown = crate::tui::truncate(budget, part);
+                                                                                                                                                                cons(text(Some((match span_color {
+                                                                                                                                                                    Some(span_color) => {
+                                                                                                                                                                        span_color
+                                                                                                                                                                    },
+                                                                                                                                                                    None => {
+                                                                                                                                                                        title_fg
+                                                                                                                                                                    },})),
+                                                                                                                                                                Some(row_bg), Some(((active && (!new_designs)))), (crate::tui::text_width(shown)), shown), render((std::cmp::max(0, ((budget - crate::tui::text_width(shown))))), rest))
+                                                                                                                                                            }},}}
+                                                                                                                                                /* RT-TODO: recursive local fn captures */;
+                                                                                                                                                notty_image::hcat((render((std::cmp::max(0, budget)), segments)))
+                                                                                                                                            }},
+                                                                                                                                        None => {
+                                                                                                                                            text(Some(title_fg), Some(row_bg), Some(((active && (!new_designs)))), (crate::tui::text_width(title_shown)), title_shown)
+                                                                                                                                        },};
+                                                                                                                                    {
+                                                                                                                                        let mut used = ((list_inset + notty_image::width(title_img)) + notty_image::width(description_img));
+                                                                                                                                        {
+                                                                                                                                            let mut gap = std::cmp::max(0, (((((bw - list_inset) + item.footer_overhang) - footer_width) - used)));
+                                                                                                                                            exact(Some(row_bg), bw, 1, (notty_image::hcat(vec![text(Some((match item.row_bg {
+                                                                                                                                                Some(color) => {
+                                                                                                                                                    color
+                                                                                                                                                },
+                                                                                                                                                None => {
+                                                                                                                                                    theme.focused
+                                                                                                                                                },})),
+                                                                                                                                            Some(row_bg), None, 1, (if (((i == 0) && active) && new_designs) {
+                                                                                                                                                "┃".to_string()
+                                                                                                                                            }
+                                                                                                                                            else {
+                                                                                                                                                " ".to_string()
+                                                                                                                                            })),
+                                                                                                                                            fill(1, 1, row_bg), text(Some(marker_fg), Some(row_bg), None, 1, (if (i == 0) {
+                                                                                                                                                marker
+                                                                                                                                            }
+                                                                                                                                            else {
+                                                                                                                                                " ".to_string()
+                                                                                                                                            })),
+                                                                                                                                            fill(1, 1, row_bg), title_img, description_img, fill(gap, 1, row_bg), text(Some(footer_fg), Some(row_bg), Some(item.footer_bold), (crate::tui::text_width(footer_text)), footer_text), fill((std::cmp::max(0, ((footer_width - crate::tui::text_width(footer_text))))), 1, row_bg)])))
+                                                                                                                                        }}}}}}}}}))
+                                                                                                        .collect::<Vec<_>>()
+                                                                                                    }}}}}}}}}}}}}};
+                                                {
+                                                    let mut all_entries = /* Render only the visible window: building a Notty image for every option made each frame (and each Down/filter/ Esc key) O(n) in row images -- a 13.5k-entry git panel took seconds per keypress. Entry heights are the units layout computed scroll_offset/list_height in. */ crate::tui_dialog::entries(state);
+                                                    {
+                                                        let mut entry_images = {
+                                                            let mut window_start = lay.scroll_offset;
+                                                            {
+                                                                let mut window_end = (window_start + lay.list_height);
+                                                                {
+                                                                    let mut render_entry = |__arg| match __arg {
+                                                                        crate::tui_dialog::Category((title, first)) => {
+                                                                            concat_vec((if first {
+                                                                                vec![]
+                                                                            }
+                                                                            else {
+                                                                                vec![fill(bw, 1, bg)]
+                                                                            }),
+                                                                            (title.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>()).into_iter().map((|line| exact(bg, bw, 1, (notty_image::hcat(vec![fill(((list_inset - if new_designs {
+                                                                                0
+                                                                            }
+                                                                            else {
+                                                                                1
+                                                                            })),
+                                                                            1, bg), text(Some((if new_designs {
+                                                                                theme.text_muted
+                                                                            }
+                                                                            else {
+                                                                                crate::tui_theme::hue_get(theme.accent, 200)
+                                                                            })),
+                                                                            bg, Some(true), (std::cmp::max(0, ((bw - list_inset)))), line)]))))).collect::<Vec<_>>())
+                                                                        },
+                                                                        crate::tui_dialog::Option_row((index, item)) => {
+                                                                            row_images(index, item)
+                                                                        },
+                                                                        crate::tui_dialog::Detail_line(detail) => {
+                                                                            vec![exact(bg, bw, 1, (notty_image::hcat(vec![fill(list_inset, 1, bg), /* ui/select.rs: details cut in the middle to the content width (min(dialog, terminal) - 12) */ text(theme.text_muted, bg, inner, (crate::tui_dialog::truncate_middle_chars((crate::tui_dialog::details_width(width, state)), detail)))])))]
+                                                                        },};
+                                                                    {
+                                                                        fn drop(mut count: i64, mut images: Vec<_>) {
+                                                                            if (count <= 0) {
+                                                                                images
+                                                                            }
+                                                                            else {
+                                                                                match images {
+                                                                                    [] => {
+                                                                                        vec![]
+                                                                                    },
+                                                                                    [_, rest @ ..] => {
+                                                                                        drop(((count - 1)), rest)
+                                                                                    },}}}
+                                                                        /* RT-TODO: recursive local fn captures */;
+                                                                        {
+                                                                            fn take(mut count: i64, mut images: Vec<_>) {
+                                                                                if (count <= 0) {
+                                                                                    vec![]
+                                                                                }
+                                                                                else {
+                                                                                    match images {
+                                                                                        [] => {
+                                                                                            vec![]
+                                                                                        },
+                                                                                        [image, rest @ ..] => {
+                                                                                            cons(image, take(((count - 1)), rest))
+                                                                                        },}}}
+                                                                            /* RT-TODO: recursive local fn captures */;
+                                                                            {
+                                                                                fn go(mut offset: i64, mut acc: Vec<_>, mut __arg: _) {
+                                                                                    match __arg {
+                                                                                        [] => {
+                                                                                            {
+                                                                                                let mut __v = acc;
+                                                                                                __v.reverse();
+                                                                                                __v
+                                                                                            }},
+                                                                                        [entry, rest @ ..] => {
+                                                                                            {
+                                                                                                let mut height = crate::tui_dialog::entry_height(state, entry);
+                                                                                                if (((offset + height) <= window_start) || (offset >= window_end)) {
+                                                                                                    go(((offset + height)), acc, rest)
+                                                                                                }
+                                                                                                else {
+                                                                                                    {
+                                                                                                        let mut images = take(((window_end - std::cmp::max(offset, window_start))), drop((std::cmp::max(0, ((window_start - offset)))), render_entry(entry)));
+                                                                                                        go(((offset + height)), ( {
+                                                                                                            let mut __v = images;
+                                                                                                            __v.reverse();
+                                                                                                            concat_vec(__v, acc)
+                                                                                                        }),
+                                                                                                        rest)
+                                                                                                    }}}},}}
+                                                                                /* RT-TODO: recursive local fn captures */;
+                                                                                go(0, vec![], all_entries)
+                                                                            }}}}}};
+                                                        {
+                                                            let mut list = if state.hide_list {
+                                                                match crate::tui_dialog::body_window(width, height, state) {
+                                                                    [] => { fill(bw, 0, bg) },
+                                                                    lines => {
+                                                                        inset_row((notty_image::vcat((lines.into_iter().map((|line| text(Some(theme.text_muted), bg, None, inner, line))).collect::<Vec<_>>()))))
+                                                                    },}}
+                                                            else {
+                                                                if (all_entries == vec![]) {
+                                                                    {
+                                                                        let mut message = format!("{}{}", /* dialogs/model.rs empty view spinner, as the line renderer draws it */ (if (state.empty_spinner && (!((state.render_filter && (state.filter != "".to_string()))))) {
+                                                                            format!("{}{}", crate::tui_dialog::spinner_glyph(frame, animations), " ".to_string())
+                                                                        }
+                                                                        else {
+                                                                            "".to_string()
+                                                                        }),
+                                                                        crate::tui_dialog::empty_message(state));
+                                                                        inset_row((paragraph(Some((if state.empty_error {
+                                                                            theme.base
+                                                                        }
+                                                                        else {
+                                                                            theme.text_muted
+                                                                        })),
+                                                                        bg, None, inner, message)))
+                                                                    }}
+                                                                else {
+                                                                    exact(bg, bw, lay.list_height, (notty_image::vcat(entry_images)))
+                                                                }};
+                                                            {
+                                                                let mut detail = if (lay.detail_height == 0) {
+                                                                    vec![]
+                                                                }
+                                                                else {
+                                                                    {
+                                                                        let mut text = (crate::tui_dialog::detail_text(width, height, lay.list_height, state)).unwrap_or(" ".to_string());
+                                                                        vec![fill(bw, 1, bg), inset_row((paragraph(Some(theme.dialog_footer_text_muted), bg, None, inner, text)))]
+                                                                    }};
+                                                                {
+                                                                    let mut tail = match (state.buttons, state.footer_text, state.footer_actions) {
+                                                                        [_, (_, _, _) @ ..] => {
+                                                                            {
+                                                                                let mut rendered = (|__x| __x.into_iter().enumerate().map(|(__i, __x)| ((|index, label| {
+                                                                                    let mut active = (index == state.selected);
+                                                                                    {
+                                                                                        let mut button_bg = if active {
+                                                                                            theme.focused
+                                                                                        }
+                                                                                        else {
+                                                                                            bg
+                                                                                        };
+                                                                                        text(Some((if active {
+                                                                                            theme.focused
+                                                                                        }
+                                                                                        else {
+                                                                                            theme.text_muted
+                                                                                        })),
+                                                                                        Some(button_bg), None, ((crate::tui::text_width(label) + 2)), (format!("{}{}", " ".to_string(), format!("{}{}", label, " ".to_string()))))
+                                                                                    }}))
+                                                                                (__i as i64, __x)).collect::<Vec<_>>(), /* DialogButtons: right-aligned, active highlighted, paddingLeft/Right 1 per button */ state.buttons);
+                                                                                {
+                                                                                    let mut total = state.buttons.into_iter().fold(0, (|acc, label| ((acc + crate::tui::text_width(label)) + 2)));
+                                                                                    vec![fill(bw, 1, bg), exact(bg, bw, 1, (notty_image::hcat(vec![fill((std::cmp::max(0, (((bw - list_inset) - total)))), 1, bg), notty_image::hcat(rendered), fill(list_inset, 1, bg)]))),
+                                                                                    fill(bw, 1, bg)]
+                                                                                }}},
+                                                                        ([], Some(footer), []) => {
+                                                                            vec![fill(bw, 1, bg), inset_row((paragraph(Some(theme.text_muted), bg, None, inner, footer))), fill(bw, 1, bg)]
+                                                                        },
+                                                                        (_, _, []) => {
+                                                                            vec![fill(bw, 1, bg)]
+                                                                        },
+                                                                        (_, _, actions) => {
+                                                                            {
+                                                                                let mut band = if /* DialogFooter cells: secondary left / primary right, narrow secondary column, new-designs band + hover pad, legacy plain. Same geometry as footer_action_at. */ new_designs {
+                                                                                    theme.dialog_background_raised_high
+                                                                                }
+                                                                                else {
+                                                                                    bg
+                                                                                };
+                                                                                {
+                                                                                    let mut cells = crate::tui_dialog::footer_cells(new_designs, 1, bw, width, state.footer_secondary, actions);
+                                                                                    {
+                                                                                        let mut rows = cells.into_iter().fold(1, (|acc, (_, row, _, _)| std::cmp::max(acc, ((row + 1)))));
+                                                                                        {
+                                                                                            let mut pad = if new_designs {
+                                                                                                1
+                                                                                            }
+                                                                                            else {
+                                                                                                0
+                                                                                            };
+                                                                                            {
+                                                                                                let render_row = |row| {
+                                                                                                    let mut row_cells = {
+                                                                                                        let mut __v = (|__x| __x.into_iter().filter(|__x| ((|(_, r, _, _)| (r == row)))(__x.clone())).collect::<Vec<_>>(), cells);
+                                                                                                        __v.sort_by(|__x, __y| ((|(_, _, a, _), (_, _, b, _)| compare(a, b)))(__x.clone(), __y.clone()).cmp(&0));
+                                                                                                        __v
+                                                                                                    };
+                                                                                                    {
+                                                                                                        let mut (segments, _) = row_cells.into_iter().fold((vec![], 0), (|(segments, cursor), (index, _, cx, w)| {
+                                                                                                            let mut (title, key) = actions[(index) as usize].clone();
+                                                                                                            {
+                                                                                                                let mut cell_bg = if (new_designs && (footer_hovered == Some(index))) {
+                                                                                                                    theme.dialog_action_hovered
+                                                                                                                }
+                                                                                                                else {
+                                                                                                                    band
+                                                                                                                };
+                                                                                                                {
+                                                                                                                    let mut gap = std::cmp::max(0, ((cx - cursor)));
+                                                                                                                    {
+                                                                                                                        let mut label = notty_image::hcat(vec![fill(pad, 1, cell_bg), text(Some(theme.text_base), Some(cell_bg), None, (crate::tui::text_width(title)), title), (if (key == "".to_string()) {
+                                                                                                                            blank(0, 1)
+                                                                                                                        }
+                                                                                                                        else {
+                                                                                                                            text(Some(theme.text_muted), Some(cell_bg), None, ((1 + crate::tui::text_width(key))), (format!("{}{}", " ".to_string(), key)))
+                                                                                                                        }),
+                                                                                                                        fill(pad, 1, cell_bg)]);
+                                                                                                                        (concat_vec(segments, vec![fill(gap, 1, band), label]), (cx + w))
+                                                                                                                    }}}}));
+                                                                                                        exact(Some(band), bw, 1, (notty_image::hcat(segments)))
+                                                                                                    }};
+                                                                                                concat_vec(vec![fill(bw, 1, bg)], concat_vec((if new_designs {
+                                                                                                    vec![fill(bw, 1, band)]
+                                                                                                }
+                                                                                                else {
+                                                                                                    vec![]
+                                                                                                }),
+                                                                                                concat_vec((0..(rows)).map(render_row).collect::<Vec<_>>(), vec![fill(bw, 1, (if new_designs {
+                                                                                                    band
+                                                                                                }
+                                                                                                else {
+                                                                                                    bg
+                                                                                                }))])))}}}}}},};
+                                                                    {
+                                                                        let mut box_ = notty_image::vcat((concat_vec(vec![fill(bw, 1, bg), header, fill(bw, 1, bg), list], concat_vec(detail, tail))));
+                                                                        {
+                                                                            let mut base = match base {
+                                                                                Some(base) => {
+                                                                                    exact(None, width, height, base)
+                                                                                },
+                                                                                None => {
+                                                                                    blank(width, height)
+                                                                                },};
+                                                                            overlay(lay.box_x, lay.box_y, box_, base)
+                                                                        }}}}}}}}}}}}}}}}}}}
+
+// ---------- ui/dialog-prompt.tsx (rename) ----------
+
+#[derive(Clone)]
+pub struct PromptLayout {
+    pub prompt_box_x: i64,
+    pub prompt_box_y: i64,
+    pub prompt_box_width: i64,
+    pub prompt_input_y: i64,
+    pub prompt_button_y: i64,
+    pub prompt_button_x: i64,
+    pub prompt_button_width: i64,
+}
+
+// Submit button left edge
+
+pub fn prompt_layout(mut width: i64, mut height: i64, mut busy: Option<bool>) {
+    let busy = busy.unwrap_or_else(|| false);
+    {
+        let mut bw = box_width(width, crate::tui_dialog::Medium);
+        {
+            let mut box_x = std::cmp::max(0, ((((width - bw)) / 2)));
+            {
+                let mut box_y = int_of_float(((((float_of_int(height) / 4.0))).ceil()));
+                {
+                    let mut body_height = if busy {
+                        3
+                    }
+                    else {
+                        1
+                    };
+                    PromptLayout {
+                        prompt_box_x: box_x, prompt_box_y: box_y, prompt_box_width: bw, prompt_input_y: (box_y + 3), prompt_button_y: (((box_y + 3) + body_height) + 1), prompt_button_x: (((box_x + bw) - inset) - 8),
+                        prompt_button_width: 8
+                    }}}}}}
+
+// DialogPrompt new-designs: header, textarea height 1 wrapMode
+// none (placeholder muted, value formfield.base, busy disabled +
+// spinner line), DialogButtons [Submit] active right-aligned.
+// Long values scroll horizontally to keep the cursor visible.
+
+pub fn prompt_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut description: Option<String>, mut hints: Option<Vec<_>>, mut fit: Option<bool>,
+mut size: Option<i64>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut busy: Option<bool>, mut busy_text: Option<_>, mut title: String,
+mut placeholder: _, mut value: _, mut cursor: _) {
+    let new_designs = new_designs.unwrap_or_else(|| true);
+    let hints = hints.unwrap_or_else(|| vec![]);
+    let fit = fit.unwrap_or_else(|| false);
+    let size = size.unwrap_or_else(|| crate::tui_dialog::Medium);
+    let busy = busy.unwrap_or_else(|| false);
+    let busy_text = busy_text.unwrap_or_else(|| "Working…".to_string());
+    {
+        let mut bg = theme.dialog_background_base;
+        {
+            let mut bw = box_width(width, size);
+            {
+                let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
+                {
+                    let mut input = if (value == "".to_string()) {
+                        row(bg, inner, (text(Some(theme.text_muted), bg, None, inner, placeholder)))
+                    }
+                    else {
+                        {
+                            let mut cursor = std::cmp::max(0, (std::cmp::min(cursor, ((value.len() as i64)))));
+                            {
+                                let mut before = value[(0) as usize..((0) + (cursor)) as usize].to_string();
+                                {
+                                    let mut offset = std::cmp::max(0, ((crate::tui::text_width(before) - std::cmp::max(0, ((inner - 1))))));
+                                    {
+                                        let mut shown = {
+                                            fn drop(mut s: String, mut cells: _) {
+                                                if ((/* drop [offset] cells from the front */ cells <= 0) || (s == "".to_string())) {
+                                                    s
+                                                }
+                                                else {
+                                                    {
+                                                        let mut head = crate::tui::truncate(1, s);
+                                                        {
+                                                            let mut head = if (head == "".to_string()) {
+                                                                first_codepoint(s)
+                                                            }
+                                                            else {
+                                                                head
+                                                            };
+                                                            drop((s[(((head.len() as i64))) as usize..((((head.len() as i64))) + ((((s.len() as i64) - (head.len() as i64))))) as usize].to_string()), ((cells - std::cmp::max(1, (crate::tui::text_width(head))))))
+                                                        }}}}
+                                            /* RT-TODO: recursive local fn captures */;
+                                            crate::tui::truncate(inner, (drop(value, offset)))
+                                        };
+                                        row(bg, inner, (text(Some((if busy {
+                                            theme.disabled
+                                        }
+                                        else {
+                                            theme.base
+                                        })),
+                                        bg, None, inner, shown)))
+                                    }}}}};
+                    {
+                        let mut body = {
+                            let mut main = if busy {
+                                notty_image::vcat(vec![input, fill(inner, 1, bg), row(bg, inner, /* ui/prompt.rs apply_busy: the busy line reads "⋯ {busy_text}" (the TS Spinner's glyph) */ (text(Some(theme.text_muted), bg, None, inner, (format!("{}{}", "⋯ ".to_string(), busy_text)))))])
+                            }
+                            else {
+                                input
+                            };
+                            match description {
+                                None => { main },
+                                Some(build) => {
+                                    /* description box gap 1 above the textarea */ notty_image::vcat(vec![build(inner), fill(inner, 1, bg), main])
+                                },}};
+                        {
+                            let mut buttons = buttons_image(theme, inner, hints, 0, vec![(crate::i18n::tr("Submit".to_string()))]);
+                            {
+                                let mut legacy_footer = if /* legacy: DialogFooter submit + extra actions, or "processing…" while busy */ busy {
+                                    (vec![("processing…".to_string(), "".to_string())], vec![])
+                                }
+                                else {
+                                    (concat_vec(vec![("submit".to_string(), "enter".to_string())], hints), vec![])
+                                };
+                                dialog_image(base, new_designs, None, None, None, None, None, None, None, None, None, legacy_footer, None, fit, theme, width, height, crate::tui_dialog::Medium,
+                                false, title, body, None, buttons)
+                            }}}}}}}}
+
+pub fn prompt_cursor(mut width: i64, mut height: i64, mut value: _, mut cursor: _) {
+    {
+        let mut lay = prompt_layout(width, height, None);
+        {
+            let mut bw = lay.prompt_box_width;
+            {
+                let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
+                {
+                    let mut cursor = std::cmp::max(0, (std::cmp::min(cursor, ((value.len() as i64)))));
+                    {
+                        let mut before = value[(0) as usize..((0) + (cursor)) as usize].to_string();
+                        {
+                            let mut col = std::cmp::min((crate::tui::text_width(before)), (std::cmp::max(0, ((inner - 1)))));
+                            (((lay.prompt_box_x + inset) + col), lay.prompt_input_y)
+                        }}}}}}}
+
+// ---------- component/dialog-integration.tsx subviews ----------
+// LinkRows: at most two rows, broken where a URL would wrap.
+
+pub fn connect_link_rows_image(mut theme: crate::tui_theme::TuiTheme, mut width: i64, mut url: String) {
+    {
+        let mut bg = theme.dialog_background_base;
+        notty_image::vcat((|__x| __x.into_iter().map((|line| row(bg, width, (text(Some(theme.link), bg, None, width, line))))).collect::<Vec<_>>(), crate::connect::link_rows((((width + ((2 * inset))) + 2)), url)))
+    }}
+
+pub fn connect_description_image(mut theme: crate::tui_theme::TuiTheme, mut width: i64, mut instructions: Option<_>, mut notice: Option<_>, mut url: Option<String>,
+mut error: Option<_>, mut extra: Option<_>) {
+    {
+        let mut bg = theme.dialog_background_base;
+        {
+            let mut parts = concat_vec((match instructions {
+                Some(text) => { vec![paragraph(Some(theme.text_muted), bg, None, width, text)] },
+                None => {
+                    vec![]
+                },}),
+            concat_vec((match notice {
+                Some(text) => { vec![paragraph(Some(theme.text_muted), bg, None, width, text)] },
+                None => {
+                    vec![]
+                },}),
+            concat_vec((match url {
+                Some(url) => { vec![connect_link_rows_image(theme, width, url)] },
+                None => {
+                    vec![]
+                },}),
+            concat_vec((match extra {
+                Some(text) => { vec![paragraph(Some(theme.text_muted), bg, None, width, text)] },
+                None => {
+                    vec![]
+                },}),
+            (match error {
+                Some(text) => { vec![paragraph(Some(theme.base), bg, None, width, text)] },
+                None => {
+                    vec![]
+                },})))));
+            gap_rows(bg, width, parts)
+        }}}

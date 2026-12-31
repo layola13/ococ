@@ -1,0 +1,813 @@
+// Ported from lib/tool_hooks.ml (ococ 0.1.249)
+// Websearch module, part 3 (assembled in tool_hooks.rt index).
+// Provider execution over the injected transport; [credential]
+// is the active key credential, [user_agent] App.useragent.
+
+use super::p02::env_secret;
+use super::p03::*;
+use super::p04::*;
+use crate::json::Json;
+
+// OCaml: execute_provider transport ~user_agent ~credential
+//        (provider : provider) ~query
+pub fn execute_provider(
+    transport: &Transport,
+    user_agent: &str,
+    credential: Option<&str>,
+    provider: &Provider,
+    query: &str,
+) -> Result<Vec<SearchResult>, ExecuteError> {
+    let bearer: Vec<(String, String)> = match credential {
+        Some(key) => vec![(
+            "Authorization".to_string(),
+            format!("Bearer {}", key),
+        )],
+        None => Vec::new(),
+    };
+    match provider.id.as_str() {
+        "exa" => {
+            let url = match credential {
+                Some(key) => format!(
+                    "https://mcp.exa.ai/mcp?exaApiKey={}",
+                    env_secret::uri_encoded(key)
+                ),
+                None => "https://mcp.exa.ai/mcp".to_string(),
+            };
+            match mcp_call(
+                transport,
+                &url,
+                "web_search_exa",
+                Json::Object(vec![
+                    ("query".to_string(), Json::String(query.to_string())),
+                    ("numResults".to_string(), Json::Number("8".to_string())),
+                ]),
+                &[],
+            ) {
+                Err(error) => Err(error),
+                Ok(None) => Ok(Vec::new()),
+                Ok(Some(result)) => {
+                    // TextOutput schema decode failure fails the call.
+                    match strict_text_content(&result) {
+                        None => Err(execute_error(
+                            None,
+                            None,
+                            None,
+                            "Exa web search response was invalid".to_string(),
+                        )),
+                        Some(text) => Ok(match text {
+                            Some(text) => parse_exa_results(&text),
+                            None => Vec::new(),
+                        }),
+                    }
+                }
+            }
+        }
+        "tavily" => {
+            let mut headers = vec![
+                ("User-Agent".to_string(), user_agent.to_string()),
+                ("X-Client-Name".to_string(), "opencode2".to_string()),
+            ];
+            match credential {
+                Some(key) => headers.push((
+                    "Authorization".to_string(),
+                    format!("Bearer {}", key),
+                )),
+                None => headers.push((
+                    "X-Tavily-Access-Mode".to_string(),
+                    "keyless".to_string(),
+                )),
+            }
+            match transport(
+                "https://api.tavily.com/search",
+                "application/json",
+                &headers,
+                &Json::Object(vec![
+                    ("query".to_string(), Json::String(query.to_string())),
+                    (
+                        "search_depth".to_string(),
+                        Json::String("basic".to_string()),
+                    ),
+                    (
+                        "chunks_per_source".to_string(),
+                        Json::Number("3".to_string()),
+                    ),
+                    ("max_results".to_string(), Json::Number("8".to_string())),
+                ]),
+            ) {
+                Err(message) => Err(execute_error(None, None, None, message)),
+                Ok((status, response_headers, body)) => {
+                    if status < 200 || status >= 300 {
+                        Err(execute_error(
+                            Some(status),
+                            header_value(&response_headers, "retry-after"),
+                            None,
+                            format!(
+                                "Tavily web search request failed (HTTP {})",
+                                status
+                            ),
+                        ))
+                    } else {
+                        match crate::json::parse(&body) {
+                            Ok(parsed) => {
+                                // SearchResponse schema: every result needs string
+                                // title/url/content; one bad item fails the whole
+                                // response (schemaBodyJson).
+                                match crate::json::find("results", &parsed) {
+                                    Some(Json::Array(items)) => {
+                                        let results: Vec<
+                                            Option<SearchResult>,
+                                        > = items
+                                            .iter()
+                                            .map(|item| match item {
+                                                Json::Object(fields) => {
+                                                    match (
+                                                        strict_string(fields, "url"),
+                                                        strict_string(fields, "title"),
+                                                        strict_string(fields, "content"),
+                                                    ) {
+                                                        (
+                                                            Some(url),
+                                                            Some(title),
+                                                            Some(content),
+                                                        ) => Some(make_result(
+                                                            url,
+                                                            Some(title),
+                                                            non_empty(Some(content)),
+                                                            None,
+                                                        )),
+                                                        _ => None,
+                                                    }
+                                                }
+                                                _ => None,
+                                            })
+                                            .collect();
+                                        if results.iter().any(|r| r.is_none())
+                                        {
+                                            Err(execute_error(
+                                                None,
+                                                None,
+                                                None,
+                                                "Tavily web search response was invalid".to_string(),
+                                            ))
+                                        } else {
+                                            Ok(results
+                                                .into_iter()
+                                                .filter_map(|r| r)
+                                                .collect())
+                                        }
+                                    }
+                                    _ => Err(execute_error(
+                                        None,
+                                        None,
+                                        None,
+                                        "Tavily web search response was invalid".to_string(),
+                                    )),
+                                }
+                            }
+                            Err(_) => Err(execute_error(
+                                None,
+                                None,
+                                None,
+                                "Tavily web search response was invalid"
+                                    .to_string(),
+                            )),
+                        }
+                    }
+                }
+            }
+        }
+        "parallel" => {
+            let mut headers =
+                vec![("User-Agent".to_string(), user_agent.to_string())];
+            headers.extend(bearer);
+            match mcp_call(
+                transport,
+                "https://search.parallel.ai/mcp",
+                "web_search",
+                Json::Object(vec![
+                    (
+                        "objective".to_string(),
+                        Json::String(query.to_string()),
+                    ),
+                    (
+                        "search_queries".to_string(),
+                        Json::Array(vec![Json::String(query.to_string())]),
+                    ),
+                ]),
+                &headers,
+            ) {
+                Err(error) => Err(error),
+                Ok(None) => Ok(Vec::new()),
+                Ok(Some(result)) => {
+                    // McpOutput schema: TextOutput plus structuredContent
+                    // with a results array; every item needs a string url,
+                    // string-or-null title/publish_date, and an excerpts
+                    // array of strings. One bad item fails the whole
+                    // response (decodeUnknownEffect in WebSearchMcp.call).
+                    let invalid = || {
+                        execute_error(
+                            None,
+                            None,
+                            None,
+                            "Parallel web search response was invalid"
+                                .to_string(),
+                        )
+                    };
+                    match (
+                        strict_text_content(&result),
+                        crate::json::find("structuredContent", &result),
+                    ) {
+                        (Some(_), Some(structured)) => {
+                            match crate::json::find("results", &structured) {
+                                Some(Json::Array(items)) => {
+                                    let results: Vec<Option<SearchResult>> =
+                                        items
+                                            .iter()
+                                            .map(|item| match item {
+                                                Json::Object(fields) => {
+                                                    let excerpts = match fields
+                                                        .iter()
+                                                        .find(|(k, _)| {
+                                                            k == "excerpts"
+                                                        })
+                                                        .map(|(_, v)| v)
+                                                    {
+                                                        Some(Json::Array(values)) => {
+                                                            let texts: Vec<Option<String>> = values
+                                                                .iter()
+                                                                .map(|v| match v {
+                                                                    Json::String(text) => Some(text.clone()),
+                                                                    _ => None,
+                                                                })
+                                                                .collect();
+                                                            if texts.iter().any(|t| t.is_none()) {
+                                                                None
+                                                            } else {
+                                                                Some(texts.into_iter().filter_map(|t| t).collect())
+                                                            }
+                                                        }
+                                                        _ => None,
+                                                    };
+                                                    match (
+                                                        strict_string(fields, "url"),
+                                                        strict_optional_string(fields, "title"),
+                                                        strict_optional_string(fields, "publish_date"),
+                                                        excerpts,
+                                                    ) {
+                                                        (
+                                                            Some(url),
+                                                            Some(title),
+                                                            Some(publish_date),
+                                                            Some(excerpts),
+                                                        ) => Some(make_result(
+                                                            url,
+                                                            non_empty(title),
+                                                            if excerpts.is_empty() {
+                                                                None
+                                                            } else {
+                                                                non_empty(Some(excerpts.join("\n\n")))
+                                                            },
+                                                            publish_date.and_then(|d| parse_date_ms(&d)),
+                                                        )),
+                                                        _ => None,
+                                                    }
+                                                }
+                                                _ => None,
+                                            })
+                                            .collect();
+                                    if results.iter().any(|r| r.is_none()) {
+                                        Err(invalid())
+                                    } else {
+                                        Ok(results
+                                            .into_iter()
+                                            .filter_map(|r| r)
+                                            .collect())
+                                    }
+                                }
+                                _ => Err(invalid()),
+                            }
+                        }
+                        _ => Err(invalid()),
+                    }
+                }
+            }
+        }
+        "firecrawl" => {
+            let mut headers =
+                vec![("User-Agent".to_string(), user_agent.to_string())];
+            headers.extend(bearer);
+            match mcp_call(
+                transport,
+                "https://mcp.firecrawl.dev/v2/mcp",
+                "firecrawl_search",
+                Json::Object(vec![
+                    ("query".to_string(), Json::String(query.to_string())),
+                    ("limit".to_string(), Json::Number("8".to_string())),
+                ]),
+                &headers,
+            ) {
+                Err(error) => Err(error),
+                Ok(None) => Ok(Vec::new()),
+                Ok(Some(result)) => {
+                    // decodeSearchResponse is an Option decode: any schema
+                    // violation (one bad item included) yields no results
+                    // at all, never the surviving items.
+                    let parsed = strict_text_content(&result)
+                        .and_then(|text| text)
+                        .and_then(|text| crate::json::parse(&text).ok());
+                    Ok(match parsed
+                        .as_ref()
+                        .and_then(|value| crate::json::find("data", value))
+                    {
+                        Some(data) => {
+                            match crate::json::find("web", &data) {
+                                Some(Json::Array(items)) => {
+                                    let results: Vec<Option<SearchResult>> =
+                                        items
+                                            .iter()
+                                            .map(|item| match item {
+                                                Json::Object(fields) => {
+                                                    match (
+                                                        strict_string(fields, "url"),
+                                                        strict_optional_string(fields, "title"),
+                                                        strict_optional_string(fields, "description"),
+                                                    ) {
+                                                        (
+                                                            Some(url),
+                                                            Some(title),
+                                                            Some(description),
+                                                        ) => Some(make_result(
+                                                            url,
+                                                            non_empty(title),
+                                                            non_empty(description),
+                                                            None,
+                                                        )),
+                                                        _ => None,
+                                                    }
+                                                }
+                                                _ => None,
+                                            })
+                                            .collect();
+                                    if results.iter().any(|r| r.is_none()) {
+                                        Vec::new()
+                                    } else {
+                                        results
+                                            .into_iter()
+                                            .filter_map(|r| r)
+                                            .collect()
+                                    }
+                                }
+                                _ => Vec::new(),
+                            }
+                        }
+                        None => Vec::new(),
+                    })
+                }
+            }
+        }
+        "tinyfish" => {
+            let mut headers =
+                vec![("User-Agent".to_string(), user_agent.to_string())];
+            match credential {
+                Some(key) => {
+                    headers.push(("X-API-Key".to_string(), key.to_string()))
+                }
+                None => headers.push((
+                    "X-TinyFish-Access-Mode".to_string(),
+                    "keyless".to_string(),
+                )),
+            }
+            let session_headers =
+                tinyfish_session_headers(transport, headers, credential);
+            match session_headers {
+                Err(error) => Err(error),
+                Ok(headers) => match mcp_call(
+                    transport,
+                    "https://agent.tinyfish.ai/mcp",
+                    "search",
+                    Json::Object(vec![(
+                        "query".to_string(),
+                        Json::String(query.to_string()),
+                    )]),
+                    &headers,
+                ) {
+                    Err(error) => Err(error),
+                    Ok(None) => Ok(Vec::new()),
+                    Ok(Some(result)) => {
+                        // Option decode as Firecrawl: one bad item (url,
+                        // title and snippet are all required strings)
+                        // empties the whole response.
+                        let parsed = strict_text_content(&result)
+                            .and_then(|text| text)
+                            .and_then(|text| crate::json::parse(&text).ok());
+                        Ok(match parsed.as_ref().and_then(|value| {
+                            crate::json::find("results", value)
+                        }) {
+                            Some(Json::Array(items)) => {
+                                let results: Vec<Option<SearchResult>> =
+                                    items
+                                        .iter()
+                                        .map(|item| match item {
+                                            Json::Object(fields) => {
+                                                match (
+                                                    strict_string(fields, "url"),
+                                                    strict_string(fields, "title"),
+                                                    strict_string(fields, "snippet"),
+                                                ) {
+                                                    (
+                                                        Some(url),
+                                                        Some(title),
+                                                        Some(snippet),
+                                                    ) => Some(make_result(
+                                                        url,
+                                                        Some(title),
+                                                        non_empty(Some(snippet)),
+                                                        None,
+                                                    )),
+                                                    _ => None,
+                                                }
+                                            }
+                                            _ => None,
+                                        })
+                                        .collect();
+                                if results.iter().any(|r| r.is_none()) {
+                                    Vec::new()
+                                } else {
+                                    results
+                                        .into_iter()
+                                        .filter_map(|r| r)
+                                        .collect()
+                                }
+                            }
+                            _ => Vec::new(),
+                        })
+                    }
+                },
+            }
+        }
+        _ => Err(execute_error(
+            None,
+            None,
+            None,
+            format!("Unknown web search provider: {}", provider.id),
+        )),
+    }
+}
+
+fn tinyfish_session_headers(
+    transport: &Transport,
+    headers: Vec<(String, String)>,
+    credential: Option<&str>,
+) -> Result<Vec<(String, String)>, ExecuteError> {
+    match credential {
+        None => Ok(headers),
+        Some(_) => {
+            // Keyed requests need the Mcp-Session-Id from
+            // initialize; keyless ones do not.
+            match transport(
+                "https://agent.tinyfish.ai/mcp",
+                "application/json, text/event-stream",
+                &headers,
+                &Json::Object(vec![
+                    ("jsonrpc".to_string(), Json::String("2.0".to_string())),
+                    ("id".to_string(), Json::Number("1".to_string())),
+                    (
+                        "method".to_string(),
+                        Json::String("initialize".to_string()),
+                    ),
+                    (
+                        "params".to_string(),
+                        Json::Object(vec![
+                            (
+                                "protocolVersion".to_string(),
+                                Json::String("2025-06-18".to_string()),
+                            ),
+                            (
+                                "capabilities".to_string(),
+                                Json::Object(Vec::new()),
+                            ),
+                            (
+                                "clientInfo".to_string(),
+                                Json::Object(vec![
+                                    (
+                                        "name".to_string(),
+                                        Json::String("opencode".to_string()),
+                                    ),
+                                    (
+                                        "version".to_string(),
+                                        Json::String("1.0".to_string()),
+                                    ),
+                                ]),
+                            ),
+                        ]),
+                    ),
+                ]),
+            ) {
+                Err(message) => Err(execute_error(None, None, None, message)),
+                Ok((status, response_headers, _)) => {
+                    if status < 200 || status >= 300 {
+                        Err(execute_error(
+                            Some(status),
+                            header_value(&response_headers, "retry-after"),
+                            None,
+                            format!(
+                                "TinyFish initialize request failed (HTTP {})",
+                                status
+                            ),
+                        ))
+                    } else {
+                        match header_value(&response_headers, "mcp-session-id")
+                        {
+                            None => Err(execute_error(
+                                None,
+                                None,
+                                None,
+                                "TinyFish MCP initialize did not return an Mcp-Session-Id header".to_string(),
+                            )),
+                            Some(session) => {
+                                // notifications/initialized goes through the
+                                // same filterStatusOk client: a failure
+                                // fails the search, it is not ignored.
+                                let mut session_headers = headers.clone();
+                                session_headers.push((
+                                    "Mcp-Session-Id".to_string(),
+                                    session.clone(),
+                                ));
+                                match transport(
+                                    "https://agent.tinyfish.ai/mcp",
+                                    "application/json, text/event-stream",
+                                    &session_headers,
+                                    &Json::Object(vec![
+                                        (
+                                            "jsonrpc".to_string(),
+                                            Json::String("2.0".to_string()),
+                                        ),
+                                        (
+                                            "method".to_string(),
+                                            Json::String(
+                                                "notifications/initialized"
+                                                    .to_string(),
+                                            ),
+                                        ),
+                                    ]),
+                                ) {
+                                    Err(message) => Err(execute_error(
+                                        None, None, None, message,
+                                    )),
+                                    Ok((status, response_headers, _)) => {
+                                        if status < 200 || status >= 300 {
+                                            Err(execute_error(
+                                                Some(status),
+                                                header_value(
+                                                    &response_headers,
+                                                    "retry-after",
+                                                ),
+                                                None,
+                                                format!(
+                                                    "TinyFish notifications/initialized request failed (HTTP {})",
+                                                    status
+                                                ),
+                                            ))
+                                        } else {
+                                            let mut out = headers;
+                                            out.push((
+                                                "Mcp-Session-Id".to_string(),
+                                                session,
+                                            ));
+                                            Ok(out)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Hosted OpenCode Web Search (plugin/provider/opencode.ts
+// search()): POST {console}/api/websearch with the Console
+// credential (OAuth access token or API key; external credentials
+// do not resolve), x-org-id when the sign-in chose one, 25s cap
+// in the transport. The response must name the same provider.
+// OCaml: execute_hosted transport ~credential ~query
+pub fn execute_hosted(
+    transport: &Transport,
+    credential: Option<&crate::credential::Value>,
+    query: &str,
+) -> Result<Vec<SearchResult>, ExecuteError> {
+    use crate::credential::Value;
+    match credential {
+        None | Some(Value::External { .. }) => Err(execute_error(
+            None,
+            None,
+            None,
+            "OpenCode Console is not connected".to_string(),
+        )),
+        Some(value) => {
+            let (token, metadata) = match value {
+                Value::OAuth { access, metadata, .. } => {
+                    (access.clone(), metadata.clone())
+                }
+                Value::Key { key, metadata } => {
+                    (key.clone(), metadata.clone())
+                }
+                Value::External { .. } => ("".to_string(), None),
+            };
+            let metadata = metadata.unwrap_or_default();
+            let server = crate::connect::console_server(&metadata);
+            match crate::connect::normalize_server(&server) {
+                Err(message) => Err(execute_error(None, None, None, message)),
+                Ok(server) => {
+                    let mut headers = vec![(
+                        "Authorization".to_string(),
+                        format!("Bearer {}", token),
+                    )];
+                    if let Some(Json::String(org_id)) = metadata
+                        .iter()
+                        .find(|(k, _)| k == "orgID")
+                        .map(|(_, v)| v.clone())
+                    {
+                        headers.push(("x-org-id".to_string(), org_id));
+                    }
+                    match transport(
+                        &format!("{}/api/websearch", server),
+                        "application/json",
+                        &headers,
+                        &Json::Object(vec![
+                            (
+                                "query".to_string(),
+                                Json::String(query.to_string()),
+                            ),
+                            (
+                                "providerID".to_string(),
+                                Json::String(hosted_provider().id),
+                            ),
+                        ]),
+                    ) {
+                        Err(message) => {
+                            Err(execute_error(None, None, None, message))
+                        }
+                        Ok((status, response_headers, body)) => {
+                            if status < 200 || status >= 300 {
+                                Err(execute_error(
+                                    Some(status),
+                                    header_value(
+                                        &response_headers,
+                                        "retry-after",
+                                    ),
+                                    None,
+                                    format!(
+                                        "OpenCode web search request failed (HTTP {})",
+                                        status
+                                    ),
+                                ))
+                            } else {
+                                match crate::json::parse(&body) {
+                                    Ok(json) => {
+                                        hosted_results(&json)
+                                    }
+                                    Err(_) => Err(execute_error(
+                                        None,
+                                        None,
+                                        None,
+                                        "OpenCode web search returned an invalid response".to_string(),
+                                    )),
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn hosted_results(json: &Json) -> Result<Vec<SearchResult>, ExecuteError> {
+    // WebSearch.Response schema: providerID and a
+    // results array of strict Result items; one
+    // bad item fails the whole response.
+    let invalid = || {
+        execute_error(
+            None,
+            None,
+            None,
+            "OpenCode web search returned an invalid response".to_string(),
+        )
+    };
+    match crate::json::find("providerID", json) {
+        Some(Json::String(returned)) if returned != hosted_provider().id => {
+            Err(execute_error(
+                None,
+                None,
+                None,
+                format!(
+                    "OpenCode web search returned provider {} instead of {}",
+                    returned,
+                    hosted_provider().id
+                ),
+            ))
+        }
+        Some(Json::String(_)) => {
+            match crate::json::find("results", json) {
+                Some(Json::Array(items)) => {
+                    let results: Vec<Option<SearchResult>> = items
+                        .iter()
+                        .map(|item| match item {
+                            Json::Object(fields) => {
+                                let published =
+                                    match fields
+                                        .iter()
+                                        .find(|(k, _)| k == "time")
+                                        .map(|(_, v)| v)
+                                    {
+                                        Some(Json::Object(time)) => {
+                                            match time
+                                                .iter()
+                                                .find(|(k, _)| {
+                                                    k == "published"
+                                                })
+                                                .map(|(_, v)| v)
+                                            {
+                                                None => Some(None),
+                                                Some(Json::Number(text)) => {
+                                                    match text
+                                                        .parse::<f64>()
+                                                    {
+                                                        Ok(value)
+                                                            if value
+                                                                .is_finite() =>
+                                                        {
+                                                            Some(Some(value))
+                                                        }
+                                                        _ => None,
+                                                    }
+                                                }
+                                                Some(_) => None,
+                                            }
+                                        }
+                                        _ => None,
+                                    };
+                                match (
+                                    strict_string(fields, "url"),
+                                    strict_optional_string(fields, "title"),
+                                    strict_optional_string(fields, "content"),
+                                    published,
+                                ) {
+                                    (
+                                        Some(url),
+                                        Some(title),
+                                        Some(content),
+                                        Some(published),
+                                    ) => Some(make_result(
+                                        url,
+                                        non_empty(title),
+                                        non_empty(content),
+                                        published,
+                                    )),
+                                    _ => None,
+                                }
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    if results.iter().any(|r| r.is_none()) {
+                        Err(invalid())
+                    } else {
+                        Ok(results.into_iter().filter_map(|r| r).collect())
+                    }
+                }
+                _ => Err(invalid()),
+            }
+        }
+        _ => Err(invalid()),
+    }
+}
+
+// Provider execution with the resolved integration credential:
+// key credentials feed the API-key providers, OAuth access tokens
+// feed only the hosted provider, external credentials resolve to
+// no key (provider.ts: credential?.type === "key").
+// OCaml: execute_provider_credential transport ~user_agent
+//        ~credential (provider : provider) ~query
+pub fn execute_provider_credential(
+    transport: &Transport,
+    user_agent: &str,
+    credential: Option<&crate::credential::Value>,
+    provider: &Provider,
+    query: &str,
+) -> Result<Vec<SearchResult>, ExecuteError> {
+    if provider.id == hosted_provider().id {
+        execute_hosted(transport, credential, query)
+    } else {
+        let key = match credential {
+            Some(crate::credential::Value::Key { key, .. }) => {
+                Some(key.as_str())
+            }
+            _ => None,
+        };
+        execute_provider(transport, user_agent, key, provider, query)
+    }
+}

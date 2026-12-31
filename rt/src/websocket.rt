@@ -1,0 +1,260 @@
+// Ported from lib/websocket.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+/* WebSocket transport (RFC 6455) for the PTY connect routes.
+   The original serves these through Effect's Socket upgrade
+   (packages/server/src/handlers/pty.ts, persistent-pty.ts,
+   pty-socket.ts): outbound frames are raw terminal chunks (binary)
+   or JSON control text, inbound frames are terminal input, and
+   either side closing ends the connection with every exit detaching.
+   This module is only the wire codec: handshake accept key, frame
+   encoding, and an incremental frame parser. */
+pub fn guid() {
+"258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+}
+pub fn base64_encode(s: _) {
+let alphabet =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  let buf = buffer_create ((string_length s + 2) / 3 * 4);
+  let /* RT-TODO: local rec fn */ go i =
+    if i < string_length s { {
+      let a = char_code s.[i];
+      let b = if i + 1 < string_length s { char_code s.[i + 1] } else { 0;
+      let c = if i + 2 < string_length s { char_code s.[i + 2] } else { 0;
+      buffer_add_char buf alphabet.[a lsr 2];
+      buffer_add_char buf alphabet.[((a & 3) lsl 4) | (b lsr 4)];
+      buffer_add_char buf
+        (if i + 1 < string_length s {
+           alphabet.[((b & 15) lsl 2) | (c lsr 6)]
+         } else { '=');
+      buffer_add_char buf
+        (if i + 2 < string_length s { alphabet.[c & 63] } else { '=');
+      go (i + 3)
+    };
+  go 0;
+  buffer_contents buf
+}
+pub fn hex_to_bytes(hex: _) {
+let value c =
+    match c { /* RT-TODO: match arms/close */
+    '0' .. '9' => char_code c - char_code '0'
+    'a' .. 'f' => char_code c - char_code 'a' + 10
+    'A' .. 'F' => char_code c - char_code 'A' + 10
+    _ => 0;
+  string_init (string_length hex / 2) (|i|       char_chr ((value hex.[2 * i] lsl 4) | value hex.[(2 * i) + 1]))
+}
+pub fn accept_key(key: _) {
+base64_encode (hex_to_bytes (crate::project_id::sha1_hex (key + guid)))
+}
+pub fn handshake_response(key: _) {
+"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: \
+   Upgrade\r\nSec-WebSocket-Accept: "
+  + accept_key key + "\r\n\r\n"
+}
+pub type Opcode = Continuation | Text | Binary | Close | Ping | Pong | Other of i64;
+pub fn opcode_of_int() {
+match _arg { /* RT-TODO: function arms/close */
+  0 => Continuation
+  1 => Text
+  2 => Binary
+  8 => Close
+  9 => Ping
+  10 => Pong
+  n => Other n
+}
+pub fn int_of_opcode() {
+match _arg { /* RT-TODO: function arms/close */
+  Continuation => 0
+  Text => 1
+  Binary => 2
+  Close => 8
+  Ping => 9
+  Pong => 10
+  Other n => n
+}
+pub type Frame = { fin : bool; opcode : opcode; payload : String }
+
+/* Server frames are unmasked; payload lengths use the 7/16/64-bit
+   forms. */;
+pub fn encode_frame(fin: _, true: _, opcode: _, payload: _) /* RT-TODO: labelled/optional params */ {
+let len = string_length payload;
+  let buf = buffer_create (len + 10);
+  buffer_add_char buf
+    (char_chr ((if fin { 0x80 } else { 0) | int_of_opcode opcode));
+  if len < 126 { buffer_add_char buf (char_chr len)
+  } } else { if len <= 0xffff { {
+    buffer_add_char buf (char_chr 126);
+    buffer_add_char buf (char_chr (len lsr 8));
+    buffer_add_char buf (char_chr (len & 0xff))
+  }
+  } else { {
+    buffer_add_char buf (char_chr 127);
+    for i in (0..=7).rev() {
+      buffer_add_char buf (char_chr ((len lsr (8 * i)) & 0xff))
+    }
+  };
+  buffer_add_string buf payload;
+  buffer_contents buf
+}
+pub fn text_frame(payload: _) {
+encode_frame Text payload
+}
+pub fn binary_frame(payload: _) {
+encode_frame Binary payload
+}
+pub fn pong_frame(payload: _) {
+encode_frame Pong payload
+}
+pub fn close_frame(reason: _, code: _) /* RT-TODO: labelled/optional params */ {
+let payload =
+    string_make 2 '\x00'  /* RT-TODO: pipe */  bytes_of_string  /* RT-TODO: pipe */  |bytes|     bytes_set bytes 0 (char_chr (code lsr 8));
+    bytes_set bytes 1 (char_chr (code & 0xff));
+    bytes_to_string bytes + reason;
+  encode_frame Close payload
+}
+pub fn close_code(payload: _) {
+if string_length payload >= 2 {
+    Some ((char_code payload.[0] lsl 8) | char_code payload.[1])
+  } else { None
+
+/* Incremental parser: feed raw bytes, get complete frames. Client
+   frames must be masked (RFC 6455 §5.3); unmasked input is a
+   protocol error the caller answers with close 1002. */
+}
+pub struct Parser {
+    pub pending: String,
+}
+pub fn make_parser() {
+{ pending: "" }
+}
+pub type FeedResult = Frames of Vec<frame> | Protocol_error of String;
+pub fn feed(parser: _, chunk: _) {
+let data = parser.pending + chunk;
+  let len = string_length data;
+  let /* RT-TODO: local rec fn */ go offset acc =
+    if len - offset < 2 { {
+      parser.pending = string_sub data offset (len - offset);
+      Frames (list_rev acc)
+    }
+    } else {
+      let b0 = char_code data.[offset];
+      let b1 = char_code data.[offset + 1];
+      let fin = b0 & 0x80 != 0;
+      let opcode = opcode_of_int (b0 & 0x0f);
+      let masked = b1 & 0x80 != 0;
+      let short_len = b1 & 0x7f;
+      let header_len, payload_len =
+        if short_len < 126 { (2, short_len)
+        } } else { if short_len = 126 {
+          if len - offset < 4 { (-1, 0)
+          } else {
+            ( 4,
+              (char_code data.[offset + 2] lsl 8)
+              | char_code data.[offset + 3] )
+        } } else { if len - offset < 10 { (-1, 0)
+        } else {
+          let mut value = 0;
+          for i in 0..=7 {
+            value = (value lsl 8) | char_code data.[offset + 2 + i]
+          };
+          (10, value);
+      if header_len < 0 { {
+        parser.pending = string_sub data offset (len - offset);
+        Frames (list_rev acc)
+      }
+      } } else { if not masked { Protocol_error "unmasked client frame"
+      } } else { if payload_len < 0 || payload_len > 64 * 1024 * 1024 {
+        Protocol_error "frame too large"
+      } else {
+        let mask_offset = offset + header_len;
+        let payload_offset = mask_offset + 4;
+        if len < payload_offset + payload_len { {
+          parser.pending = string_sub data offset (len - offset);
+          Frames (list_rev acc)
+        }
+        } else { {
+          let payload =
+            string_init payload_len (|i|                 char_chr
+                  (char_code data.[payload_offset + i]
+                  ^ char_code data.[mask_offset + (i % 4)]));
+          go (payload_offset + payload_len)
+            ({ fin; opcode; payload }  /* RT-TODO: cons */ +  acc)
+        };
+  go 0 Vec::new()
+
+/* --- client side (par718 editor MCP): RFC 6455 §5.3 client frames
+   MUST be masked; server frames MUST NOT be. [encode_client_frame]
+   masks with the caller's 4-byte key; [feed_client] parses server
+   frames and rejects masked ones as a protocol error. --- */
+}
+pub fn encode_client_frame(mask: _, opcode: _, payload: _) /* RT-TODO: labelled/optional params */ {
+let len = string_length payload;
+  let buf = buffer_create (len + 14);
+  buffer_add_char buf (char_chr (0x80 | int_of_opcode opcode));
+  if len < 126 { buffer_add_char buf (char_chr (0x80 | len))
+  } } else { if len <= 0xffff { {
+    buffer_add_char buf (char_chr (0x80 | 126));
+    buffer_add_char buf (char_chr (len lsr 8));
+    buffer_add_char buf (char_chr (len & 0xff))
+  }
+  } else { {
+    buffer_add_char buf (char_chr (0x80 | 127));
+    for i in (0..=7).rev() {
+      buffer_add_char buf (char_chr ((len lsr (8 * i)) & 0xff))
+    }
+  };
+  buffer_add_string buf mask;
+  string_iteri
+    (|i c|       buffer_add_char buf
+        (char_chr (char_code c ^ char_code mask.[i % 4])))
+    payload;
+  buffer_contents buf
+}
+pub fn feed_client(parser: _, chunk: _) {
+let data = parser.pending + chunk;
+  let len = string_length data;
+  let /* RT-TODO: local rec fn */ go offset acc =
+    if len - offset < 2 { {
+      parser.pending = string_sub data offset (len - offset);
+      Frames (list_rev acc)
+    }
+    } else {
+      let b0 = char_code data.[offset];
+      let b1 = char_code data.[offset + 1];
+      let fin = b0 & 0x80 != 0;
+      let opcode = opcode_of_int (b0 & 0x0f);
+      let masked = b1 & 0x80 != 0;
+      let short_len = b1 & 0x7f;
+      let header_len, payload_len =
+        if short_len < 126 { (2, short_len)
+        } } else { if short_len = 126 {
+          if len - offset < 4 { (-1, 0)
+          } else {
+            ( 4,
+              (char_code data.[offset + 2] lsl 8)
+              | char_code data.[offset + 3] )
+        } } else { if len - offset < 10 { (-1, 0)
+        } else {
+          let mut value = 0;
+          for i in 0..=7 {
+            value = (value lsl 8) | char_code data.[offset + 2 + i]
+          };
+          (10, value);
+      if header_len < 0 { {
+        parser.pending = string_sub data offset (len - offset);
+        Frames (list_rev acc)
+      }
+      } } else { if masked { Protocol_error "masked server frame"
+      } } else { if payload_len < 0 || payload_len > 64 * 1024 * 1024 {
+        Protocol_error "frame too large"
+      } else {
+        let payload_offset = offset + header_len;
+        if len < payload_offset + payload_len { {
+          parser.pending = string_sub data offset (len - offset);
+          Frames (list_rev acc)
+        }
+        } else { {
+          let payload = string_sub data payload_offset payload_len;
+          go (payload_offset + payload_len) ({ fin; opcode; payload }  /* RT-TODO: cons */ +  acc)
+        };
+  go 0 Vec::new()
+}

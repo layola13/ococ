@@ -1,0 +1,267 @@
+// Ported from lib/ai_job_outcomes.ml (ococ 0.1.249)
+// RT-TODO: copy phase: unannotated OCaml params are `_`, labelled/optional
+// args are positional (labels kept as comments), partial applications,
+// closure-captured refs (lowered to mut locals) and record-variant
+// whole-bindings need compile-phase wiring; list patterns are slice
+// patterns; string indexing is byte-wise (char = u8); variant
+// constructors keep module paths pending owning shards.
+use crate::json::Json;
+
+// Job status/result outcomes (opencode packages/ai
+// src/route/media-protocol.ts identity.status/unfinished and the
+// per-protocol STATUS/FAILURE tables, read as text only).
+//
+// An unknown state fails InvalidOutput rather than reading as
+// running, which would poll until the deadline. A failed job's
+// classification defaults to an internal Provider failure.
+// result() on an unfinished job fails JobIncomplete, except a
+// failed job, which fails with its own classified error.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    Running,
+    Completed,
+    Cancelled,
+    Expired,
+    // error reason tag
+    Failed(String),
+    Invalid_output(String),
+}
+
+pub fn state_of(table: _, raw: _) {
+    match table.iter().find(|(__k, _)| *__k == raw).map(|(_, __v)| __v.clone()) {
+        Some(state) => {
+            state
+        }
+        None => {
+            "unknown"
+        }
+    }
+}
+
+pub fn failure_of(table: _, code: _) {
+    match code {
+        Some(code) => {
+            match table.iter().find(|(__k, _)| *__k == code).map(|(_, __v)| __v.clone()) {
+                Some(failure) => {
+                    failure
+                }
+                None => {
+                    "Provider"
+                }
+            }
+        }
+        None => {
+            "Provider"
+        }
+    }
+}
+
+// identity.status
+pub fn status(name: _, table: _, raw: _, failed_tag: _) {
+    match table.iter().find(|(__k, _)| *__k == raw).map(|(_, __v)| __v.clone()) {
+        None => {
+            Invalid_output(format!("{} reported an unknown job status: {:?}", name, raw))
+        }
+        Some("failed") => {
+            Failed(failed_tag)
+        }
+        Some("running") => {
+            Running
+        }
+        Some("completed") => {
+            Completed
+        }
+        Some("cancelled") => {
+            Cancelled
+        }
+        Some("expired") => {
+            Expired
+        }
+        Some(_) => {
+            Invalid_output(format!("{}{}", name, " reported an unknown job status"))
+        }
+    }
+}
+
+// identity.unfinished: what result() fails with
+pub fn result_failure(__arg: _) {
+    match __arg {
+        Failed(tag) => {
+            tag
+        }
+        Invalid_output(_) => {
+            "InvalidOutput"
+        }
+        Running | Cancelled | Expired => {
+            "JobIncomplete"
+        }
+        Completed => {
+            "Completed"
+        }
+    }
+}
+
+pub fn unfinished_message(name: _, id: _, outcome: _) {
+    let mut ended = match outcome {
+        Running => {
+            "has not finished; await it before reading the result"
+        }
+        Cancelled => {
+            "was cancelled"
+        }
+        Expired => {
+            "expired"
+        }
+        _ => {
+            ""
+        }
+    };
+    format!("{} generation {} {}", name, id, ended)
+}
+
+// --- xAI video (protocols/xai-video.ts) ---
+pub static xai_video_status_table: &[(&str, &str)] = &[("pending", "running"), ("queued", "running"), ("running", "running"), ("processing", "running"), ("in_progress", "running"), ("done", "completed"), ("completed", "completed"), ("cancelled", "cancelled"), ("canceled", "cancelled"), ("failed", "failed"), ("expired", "expired")];
+
+pub static xai_video_failure_table: &[(&str, &str)] = &[("invalid_argument", "InvalidRequest"), ("failed_precondition", "InvalidRequest"), ("permission_denied", "Authentication"), ("imagine:content-moderated", "ContentFilter")];
+
+pub fn field_string(body: _, key: _) {
+    match body {
+        Json::Object(fields) => {
+            match fields.iter().find(|(__k, _)| *__k == key).map(|(_, __v)| __v.clone()) {
+                Some(Json::String(value)) => {
+                    Some(value)
+                }
+                _ => {
+                    None
+                }
+            }
+        }
+        _ => {
+            None
+        }
+    }
+}
+
+pub fn field(body: _, key: _) {
+    match body {
+        Json::Object(fields) => {
+            fields.iter().find(|(__k, _)| *__k == key).map(|(_, __v)| __v.clone())
+        }
+        _ => {
+            None
+        }
+    }
+}
+
+pub fn xai_video_status(body: _) {
+    match field_string(body, "status") {
+        None => {
+            Invalid_output("xAI Video returned an invalid response")
+        }
+        Some(raw) => {
+            let mut code = match field(body, "error") {
+                Some(error) => {
+                    field_string(error, "code")
+                }
+                None => {
+                    None
+                }
+            };
+            status(/*~name*/ "xAI Video", /*~table*/ xai_video_status_table, /*~raw*/ raw, /*~failed_tag*/ failure_of(xai_video_failure_table, code))
+        }
+    }
+}
+
+// --- MiniMax video (protocols/minimax-video.ts) ---
+pub static minimax_video_status_table: &[(&str, &str)] = &[("queued", "running"), ("running", "running"), ("succeeded", "completed"), ("failed", "failed"), ("cancelled", "cancelled"), ("expired", "expired")];
+
+pub static minimax_video_failure_table: &[(&str, &str)] = &[("1002", "RateLimit"), ("1004", "Authentication"), ("1026", "ContentFilter"), ("1027", "ContentFilter"), ("1039", "RateLimit"), ("2013", "InvalidRequest"), ("2049", "Authentication")];
+
+// The task document nests under [task]; a task without a status is
+// an invalid response, not a running job.
+pub fn minimax_video_status(body: _) {
+    let mut task = match field(body, "task") {
+        Some(t) => {
+            t
+        }
+        None => {
+            body
+        }
+    };
+    match field_string(task, "status") {
+        None => {
+            Invalid_output("MiniMax Video returned an invalid response")
+        }
+        Some(raw) => {
+            let mut code = match field(task, "error") {
+                Some(error) => {
+                    match field(error, "code") {
+                        Some(Json::Number(n)) => {
+                            Some(n)
+                        }
+                        Some(Json::String(s)) => {
+                            Some(s)
+                        }
+                        _ => {
+                            None
+                        }
+                    }
+                }
+                None => {
+                    None
+                }
+            };
+            status(/*~name*/ "MiniMax Video", /*~table*/ minimax_video_status_table, /*~raw*/ raw, /*~failed_tag*/ failure_of(minimax_video_failure_table, code))
+        }
+    }
+}
+
+// --- Meta video (protocols/meta-video.ts) ---
+pub static meta_video_status_table: &[(&str, &str)] = &[("queued", "running"), ("in_progress", "running"), ("completed", "completed"), ("failed", "failed")];
+
+pub static meta_video_failure_table: &[(&str, &str)] = &[("content_policy_violation", "ContentFilter"), ("invalid_request", "InvalidRequest")];
+
+// Job.status is required; a missing/non-string status is a decode
+// failure, not a running job.
+pub fn meta_video_status(body: _) {
+    match field_string(body, "status") {
+        None => {
+            Invalid_output("Meta Video returned an invalid response")
+        }
+        Some(raw) => {
+            let mut code = match field(body, "error") {
+                Some(error) => {
+                    field_string(error, "code")
+                }
+                None => {
+                    None
+                }
+            };
+            status(/*~name*/ "Meta Video", /*~table*/ meta_video_status_table, /*~raw*/ raw, /*~failed_tag*/ failure_of(meta_video_failure_table, code))
+        }
+    }
+}
+
+// --- Queued image (test/lib/queued-image.ts protocol shape) ---
+pub fn queued_image_status(body: _) {
+    match field_string(body, "status") {
+        None => {
+            Invalid_output("Queued Image returned an invalid response")
+        }
+        Some(raw) => {
+            status(/*~name*/ "Queued Image", /*~table*/ vec![("pending", "running"), ("done", "completed"), ("failed", "failed")], /*~raw*/ raw, /*~failed_tag*/ "Provider")
+        }
+    }
+}
+
+// --- AssemblyAI transcription (protocols/assemblyai-transcription.ts) ---
+pub fn assemblyai_status(body: _) {
+    match field_string(body, "status") {
+        None => {
+            Invalid_output("AssemblyAI returned an invalid response")
+        }
+        Some(raw) => {
+            status(/*~name*/ "AssemblyAI", /*~table*/ vec![("queued", "running"), ("processing", "running"), ("completed", "completed"), ("error", "failed")], /*~raw*/ raw, /*~failed_tag*/ "Provider")
+        }
+    }
+}

@@ -1,0 +1,153 @@
+// Ported from lib/keyed_mutex.ml (ococ 0.1.249).
+// effect/keyed-mutex.ts: one lock per key; same key queues,
+// different keys run independently. Entries are removed when no
+// holder or waiter remains; [users] counts holders and waiters so
+// an entry is not removed while a waiter will reuse it. The
+// original is an Effect Semaphore per key; here threads wait on a
+// condition. Interrupting a waiter (Fiber.interrupt in the
+// original) is [cancel_waiter]: the waiter is removed from the
+// queue without dropping the holder's lock and raises
+// [Interrupted] in its own thread.
+//
+// OCaml `exception Interrupted` maps per contract to
+// Result<_, String> with the verbatim name "Interrupted".
+
+use std::collections::HashMap;
+use std::hash::Hash;
+use std::sync::{Condvar, Mutex};
+use std::thread::ThreadId;
+
+pub struct Entry {
+    pub owner: Option<ThreadId>,
+    pub queue: Vec<ThreadId>,
+    pub users: i64,
+}
+
+struct Inner<K> {
+    locks: HashMap<K, Entry>,
+    cancelled: Vec<(K, ThreadId)>,
+}
+
+pub struct KeyedMutex<K> {
+    mutex: Mutex<Inner<K>>,
+    condition: Condvar,
+}
+
+pub fn make<K>() -> KeyedMutex<K> {
+    KeyedMutex {
+        mutex: Mutex::new(Inner {
+            locks: HashMap::new(),
+            cancelled: Vec::new(),
+        }),
+        condition: Condvar::new(),
+    }
+}
+
+pub fn size<K>(t: &KeyedMutex<K>) -> i64 {
+    let inner = t.mutex.lock().unwrap();
+    inner.locks.len() as i64
+}
+
+// Returns Err("Interrupted") when this waiter was cancelled while
+// queued (OCaml: raise Interrupted).
+pub fn acquire<K: Eq + Hash + Clone>(t: &KeyedMutex<K>, key: K) -> Result<(), String> {
+    let self_id = std::thread::current().id();
+    let mut inner = t.mutex.lock().unwrap();
+    {
+        let entry = inner.locks.entry(key.clone()).or_insert(Entry {
+            owner: None,
+            queue: Vec::new(),
+            users: 0,
+        });
+        entry.users += 1;
+        if entry.owner.is_none() && entry.queue.is_empty() {
+            entry.owner = Some(self_id);
+        } else {
+            entry.queue.push(self_id);
+        }
+    }
+    loop {
+        if inner
+            .cancelled
+            .iter()
+            .any(|item| item.0 == key && item.1 == self_id)
+        {
+            inner
+                .cancelled
+                .retain(|item| !(item.0 == key && item.1 == self_id));
+            return Err("Interrupted".to_string());
+        }
+        // The entry must exist while we hold/wait (users > 0); if it
+        // vanished that is the OCaml code's impossible state too.
+        let entry = match inner.locks.get_mut(&key) {
+            Some(entry) => entry,
+            None => return Err("Interrupted".to_string()),
+        };
+        match entry.owner {
+            Some(owner) if owner == self_id => return Ok(()),
+            None => {
+                if entry.queue.first() == Some(&self_id) {
+                    entry.queue.remove(0);
+                    entry.owner = Some(self_id);
+                    return Ok(());
+                }
+                inner = t.condition.wait(inner).unwrap();
+            }
+            Some(_) => {
+                inner = t.condition.wait(inner).unwrap();
+            }
+        }
+    }
+}
+
+pub fn release<K: Eq + Hash>(t: &KeyedMutex<K>, key: &K) {
+    let mut inner = t.mutex.lock().unwrap();
+    let remove = match inner.locks.get_mut(key) {
+        Some(entry) => {
+            entry.owner = None;
+            entry.users -= 1;
+            entry.users == 0
+        }
+        None => false,
+    };
+    if remove {
+        inner.locks.remove(key);
+    }
+    t.condition.notify_all();
+}
+
+// Remove a queued waiter; the holder keeps its lock. Returns
+// false when the thread is not waiting on [key].
+pub fn cancel_waiter<K: Eq + Hash + Clone>(
+    t: &KeyedMutex<K>,
+    key: K,
+    thread_id: ThreadId,
+) -> bool {
+    let mut inner = t.mutex.lock().unwrap();
+    let cancelled = match inner.locks.get_mut(&key) {
+        Some(entry) if entry.queue.contains(&thread_id) => {
+            entry.queue.retain(|id| *id != thread_id);
+            entry.users -= 1;
+            let remove = entry.users == 0;
+            if remove {
+                inner.locks.remove(&key);
+            }
+            inner.cancelled.push((key.clone(), thread_id));
+            true
+        }
+        _ => false,
+    };
+    t.condition.notify_all();
+    cancelled
+}
+
+pub fn with_lock<K: Eq + Hash + Clone, T, F: FnOnce() -> Result<T, String>>(
+    t: &KeyedMutex<K>,
+    key: K,
+    f: F,
+) -> Result<T, String> {
+    acquire(t, key.clone())?;
+    let result = f();
+    release(t, &key);
+    result
+}

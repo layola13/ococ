@@ -1,0 +1,644 @@
+// Ported from lib/provider_transport.ml (ococ 0.1.249)
+// Response state machine, spawn/pooled engines and SSE/provider
+// conveniences, continued from p02 at a declaration boundary.
+
+use super::p01::*;
+use super::p02::*;
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+pub fn validate_timeouts(timeouts: &Timeouts) -> Result<(), Error> {
+    let bad = |value: Option<i64>| matches!(value, Some(ms) if ms < 0);
+    if bad(timeouts.total_ms) || bad(timeouts.headers_ms) || bad(timeouts.chunk_ms) {
+        Err(Error {
+            delivery: Some("not-sent".to_string()),
+            operation: Some("request".to_string()),
+            ..make_error("http.timeout is not a valid timeout", "invalid-request")
+        })
+    } else {
+        Ok(())
+    }
+}
+
+pub fn curl_config_escape(value: &str) -> String {
+    let mut buf = String::with_capacity(value.len() + 8);
+    for c in value.chars() {
+        match c {
+            '"' => buf.push_str("\\\""),
+            '\\' => buf.push_str("\\\\"),
+            '\n' | '\r' => {}
+            c => buf.push(c),
+        }
+    }
+    buf
+}
+
+// content-type is set after caller headers so a stale value cannot
+// win (protocols/shared.ts buildJsonPost). The body length is
+// known, so send content-length like fetch does instead of curl's
+// chunked stdin framing, and suppress curl's Expect: 100-continue,
+// which fetch never sends.
+pub fn request_headers(
+    request: &Request,
+) -> Result<Vec<(String, String)>, Error> {
+    let headers = auth_headers(request)?;
+    let mut headers = headers;
+    for (name, value) in trace_headers() {
+        if header_value(&name, &headers).is_none() {
+            headers.push((name, value));
+        }
+    }
+    let headers = set_header(&headers, "content-type", &request.content_type);
+    let headers = set_header(
+        &headers,
+        "content-length",
+        &request.body.len().to_string(),
+    );
+    Ok(set_header(&headers, "expect", ""))
+}
+
+pub fn curl_config(headers: &[(String, String)]) -> String {
+    headers
+        .iter()
+        .map(|(name, value)| {
+            // An empty value removes curl's internal header of that
+            // name (the "Expect:" form) instead of sending it empty.
+            if value.is_empty() {
+                format!("header = \"{}:\"\n", name)
+            } else {
+                format!(
+                    "header = \"{}: {}\"\n",
+                    name,
+                    curl_config_escape(value)
+                )
+            }
+        })
+        .collect()
+}
+
+pub fn network_code_of_curl_exit(code: i64) -> Option<String> {
+    match code {
+        6 => Some("ENOTFOUND".to_string()),
+        7 => Some("ECONNREFUSED".to_string()),
+        28 => Some("ETIMEDOUT".to_string()),
+        35 | 51 | 58 | 59 | 60 | 64 | 66 | 77 | 80 | 82 | 83 | 90 | 91 => {
+            Some("ERR_TLS_CERT_VERIFICATION_FAILED".to_string())
+        }
+        52 => Some("ConnectionClosed".to_string()),
+        56 => Some("ECONNRESET".to_string()),
+        47 => None, // max redirects: plain network failure
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    AwaitingHeaders,
+    Streaming,
+    CollectingError,
+    CollectingJson,
+}
+
+// POST [request.body] as JSON; on a <400 status, stream body
+// chunks to [on_chunk] as they arrive. A >=400 body is collected
+// and returned as a classified error, matching statusError.
+pub fn simulation_enabled() -> bool {
+    match std::env::var("OPENCODE_SIMULATE") {
+        Ok(value) => value == "1" || value.to_ascii_lowercase() == "true",
+        Err(_) => false,
+    }
+}
+
+// Response state machine shared by both spawn engines
+// (sqrequest one-shot and curl). [poll wait] yields the next
+// raw curl -i shaped bytes, [`Eof] at end of stream, [`Again]
+// when [wait] elapsed with no data, or [`Failed message] for a
+// transport-level failure. [abort] stops the transfer (kills
+// the child); [finish] reaps and returns the exit status plus
+// captured stderr.
+// Esc interrupt latency: the TUI drive registers a check while
+// a turn runs; run_source consults it on every poll slice
+// (capped at 50ms while registered) instead of only when the
+// next stream chunk arrives, so esc-esc aborts a silent /
+// thinking stream at once like the original's async abort.
+// Raising unwinds through the caller's retry layers to the
+// drive, which settles interrupted; abort() cancels the
+// transfer (pool cancel frame / kill spawn).
+//
+// OCaml exceptions Interrupted_stream / Stop_stream /
+// Provider_error / Stream.Framing_error map per contract to
+// this Result channel; send_sse and the provider conveniences
+// catch their own, Interrupted_stream propagates to the drive.
+#[derive(Debug)]
+pub enum StreamException {
+    InterruptedStream,
+    StopStream,
+    ProviderError(Box<crate::provider_openai::Error>),
+    FramingError(String),
+    // Spawn failure (Unix.Unix_error): program + message, caught in
+    // send_stream exactly where the OCaml catches it.
+    UnixError { program: String, message: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Poll {
+    Data(String),
+    Eof,
+    Again,
+    Failed(String, Option<String>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WaitStatus {
+    Exited(i64),
+    Signaled(i64),
+    Stopped(i64),
+}
+
+// Per-thread registry: concurrent session drives each register
+// their own check on their drive thread, and a stream consults
+// only its own thread's check -- one session's esc must not
+// abort another session's stream.
+pub type InterruptCheck = Arc<dyn Fn() -> bool + Send + Sync>;
+pub static INTERRUPT_CHECKS: Mutex<Option<HashMap<std::thread::ThreadId, InterruptCheck>>> =
+    Mutex::new(None);
+
+pub fn set_interrupt_check(check: Option<InterruptCheck>) {
+    let mut guard = INTERRUPT_CHECKS.lock().unwrap();
+    let map = guard.get_or_insert_with(HashMap::new);
+    match check {
+        Some(check) => {
+            map.insert(std::thread::current().id(), check);
+        }
+        None => {
+            map.remove(&std::thread::current().id());
+        }
+    }
+}
+
+pub fn interrupt_check() -> Option<InterruptCheck> {
+    INTERRUPT_CHECKS
+        .lock()
+        .unwrap()
+        .as_ref()
+        .and_then(|map| map.get(&std::thread::current().id()).cloned())
+}
+
+pub fn interrupted() -> bool {
+    match interrupt_check() {
+        Some(check) => check(),
+        None => false,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_source(
+    on_info: Option<&dyn Fn(ResponseInfo)>,
+    request: &Request,
+    on_chunk: &mut dyn FnMut(&str) -> Result<(), StreamException>,
+    poll: &mut dyn FnMut(f64) -> Poll,
+    abort: &dyn Fn(),
+    finish: &mut dyn FnMut() -> (WaitStatus, String),
+) -> Result<Result<ResponseInfo, Error>, StreamException> {
+    let started = now_seconds();
+    let deadline_of = |value: Option<i64>| {
+        value.map(|ms| started + ms as f64 / 1000.0)
+    };
+    let total_deadline = match request.timeouts.total_ms {
+        Some(0) => None,
+        other => deadline_of(other),
+    };
+    let headers_deadline = deadline_of(request.timeouts.headers_ms);
+    let mut last_chunk_at = started;
+    let mut phase = Phase::AwaitingHeaders;
+    let mut header_buf = String::new();
+    let mut status: i64 = 0;
+    let mut resp_headers: Vec<(String, String)> = Vec::new();
+    let mut error_body = String::new();
+    let mut failure: Option<Error> = None;
+    let mut transport_failure: Option<(String, Option<String>)> = None;
+    let mut eof = false;
+
+    // The loop body is a closure so an exception from on_chunk /
+    // interrupt unwinds through abort+finish, as in the OCaml.
+    let run = |phase: &mut Phase,
+               header_buf: &mut String,
+               status: &mut i64,
+               resp_headers: &mut Vec<(String, String)>,
+               error_body: &mut String,
+               failure: &mut Option<Error>,
+               transport_failure: &mut Option<(String, Option<String>)>,
+               eof: &mut bool,
+               last_chunk_at: &mut f64,
+               on_chunk: &mut dyn FnMut(&str) -> Result<(), StreamException>,
+               poll: &mut dyn FnMut(f64) -> Poll|
+     -> Result<(), StreamException> {
+        while !*eof && failure.is_none() {
+            let now = now_seconds();
+            let mut deadlines: Vec<(f64, &str)> = Vec::new();
+            if let Some(d) = total_deadline {
+                deadlines.push((d, "total"));
+            }
+            if *phase == Phase::AwaitingHeaders {
+                if let Some(d) = headers_deadline {
+                    deadlines.push((d, "headers"));
+                }
+            }
+            if *phase != Phase::AwaitingHeaders {
+                if let Some(ms) = request.timeouts.chunk_ms {
+                    deadlines.push((*last_chunk_at + ms as f64 / 1000.0, "chunk"));
+                }
+            }
+            let mut wait = if interrupt_check().is_none() { 1.0 } else { 0.05 };
+            let mut expired: Option<&str> = None;
+            for (deadline, scope) in deadlines {
+                if deadline <= now {
+                    expired = Some(scope);
+                } else {
+                    wait = wait.min(deadline - now);
+                }
+            }
+            if let Some(check) = interrupt_check() {
+                if check() {
+                    return Err(StreamException::InterruptedStream);
+                }
+            }
+            match expired {
+                Some(scope) => {
+                    let (message, ms) = match scope {
+                        "headers" => (
+                            "Timed out waiting for response headers",
+                            request.timeouts.headers_ms,
+                        ),
+                        "chunk" => (
+                            "Timed out waiting for response data",
+                            request.timeouts.chunk_ms,
+                        ),
+                        _ => (
+                            "Timed out waiting for the response to complete",
+                            request.timeouts.total_ms,
+                        ),
+                    };
+                    *failure = Some(Error {
+                        retryable: true,
+                        scope: Some(scope.to_string()),
+                        timeout_ms: ms,
+                        headers: resp_headers.clone(),
+                        operation: Some(
+                            if *phase == Phase::AwaitingHeaders {
+                                "request"
+                            } else {
+                                "read"
+                            }
+                            .to_string(),
+                        ),
+                        ..make_error(message, "timeout")
+                    });
+                }
+                None => match poll(wait) {
+                    Poll::Data(chunk) => {
+                        *last_chunk_at = now_seconds();
+                        feed(
+                            &chunk,
+                            request,
+                            on_info,
+                            phase,
+                            header_buf,
+                            status,
+                            resp_headers,
+                            error_body,
+                            last_chunk_at,
+                            on_chunk,
+                        )?;
+                    }
+                    Poll::Eof => *eof = true,
+                    Poll::Again => {}
+                    Poll::Failed(message, code) => {
+                        *transport_failure = Some((message, code));
+                        *eof = true;
+                    }
+                },
+            }
+        }
+        Ok(())
+    };
+
+    let outcome = run(
+        &mut phase,
+        &mut header_buf,
+        &mut status,
+        &mut resp_headers,
+        &mut error_body,
+        &mut failure,
+        &mut transport_failure,
+        &mut eof,
+        &mut last_chunk_at,
+        on_chunk,
+        poll,
+    );
+    if let Err(exn) = outcome {
+        abort();
+        let _ = finish();
+        return Err(exn);
+    }
+    if failure.is_some() {
+        abort();
+    }
+    let (wait_status, stderr_text) = finish();
+    if let Some(e) = failure {
+        return Ok(Err(e));
+    }
+    if let Some((detail, code)) = transport_failure {
+        if status >= 400 {
+            // executor.ts failedResponse: a body read failure
+            // still classifies by status/headers (429 free-limit
+            // settles, retry-after survives).
+            return Ok(Err(error_of_response(
+                &request.method,
+                &request.url,
+                status,
+                &resp_headers,
+                &error_body,
+            )));
+        }
+        let delivery = match code.as_deref() {
+            Some("ECONNREFUSED" | "ENOTFOUND" | "EAI_AGAIN") => "not-sent",
+            _ => {
+                if status > 0 {
+                    "accepted"
+                } else {
+                    "ambiguous"
+                }
+            }
+        };
+        return Ok(Err(Error {
+            code: code.clone(),
+            retryable: retryable_of(
+                "network",
+                None,
+                &[],
+                &detail,
+                code.as_deref(),
+            ),
+            http: Some(crate::provider_error::HttpContext {
+                url: request.url.clone(),
+                status,
+                headers: resp_headers.clone(),
+            }),
+            delivery: Some(delivery.to_string()),
+            operation: Some(
+                if status > 0 { "read" } else { "request" }.to_string(),
+            ),
+            ..make_error(&detail, "network")
+        }));
+    }
+    match wait_status {
+        WaitStatus::Exited(0) => {
+            if status >= 400 {
+                Ok(Err(error_of_response(
+                    &request.method,
+                    &request.url,
+                    status,
+                    &resp_headers,
+                    &error_body,
+                )))
+            } else if phase == Phase::CollectingJson {
+                let body = error_body.clone();
+                let has_error =
+                    match crate::stream::json::parse_opt(body.trim()) {
+                        Some(json) => {
+                            crate::provider_openai::field("error", &json).is_some()
+                        }
+                        None => false,
+                    };
+                if has_error {
+                    Ok(Err(error_of_response(
+                        &request.method,
+                        &request.url,
+                        status,
+                        &resp_headers,
+                        &body,
+                    )))
+                } else {
+                    if !body.is_empty() {
+                        // OCaml on_chunk here is outside the try: a
+                        // raise propagates without abort/finish.
+                        on_chunk(&body)?;
+                    }
+                    Ok(Ok(ResponseInfo {
+                        status,
+                        headers: resp_headers,
+                    }))
+                }
+            } else if status == 0 {
+                Ok(Err(Error {
+                    retryable: true,
+                    delivery: Some("ambiguous".to_string()),
+                    operation: Some("read".to_string()),
+                    ..make_error(
+                        "Connection lost while reading the response",
+                        "network",
+                    )
+                }))
+            } else {
+                Ok(Ok(ResponseInfo {
+                    status,
+                    headers: resp_headers,
+                }))
+            }
+        }
+        WaitStatus::Exited(code) => {
+            let text = stderr_text.trim();
+            let detail = if text.is_empty() {
+                format!("curl exited with code {}", code)
+            } else {
+                text.to_string()
+            };
+            let net_code = network_code_of_curl_exit(code);
+            let problem = if code == 28 { "timeout" } else { "network" };
+            let delivery = match net_code.as_deref() {
+                Some("ECONNREFUSED" | "ENOTFOUND" | "EAI_AGAIN") => "not-sent",
+                _ => {
+                    if status > 0 {
+                        "accepted"
+                    } else {
+                        "ambiguous"
+                    }
+                }
+            };
+            Ok(Err(Error {
+                code: net_code.clone(),
+                retryable: retryable_of(
+                    problem,
+                    None,
+                    &[],
+                    &detail,
+                    net_code.as_deref(),
+                ),
+                delivery: Some(delivery.to_string()),
+                operation: Some(
+                    if status > 0 { "read" } else { "request" }.to_string(),
+                ),
+                ..make_error(&detail, problem)
+            }))
+        }
+        WaitStatus::Signaled(_) | WaitStatus::Stopped(_) => Ok(Err(Error {
+            retryable: true,
+            delivery: Some("ambiguous".to_string()),
+            operation: Some("read".to_string()),
+            ..make_error(
+                "Connection lost while reading the response",
+                "network",
+            )
+        })),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn feed(
+    chunk: &str,
+    request: &Request,
+    on_info: Option<&dyn Fn(ResponseInfo)>,
+    phase: &mut Phase,
+    header_buf: &mut String,
+    status: &mut i64,
+    resp_headers: &mut Vec<(String, String)>,
+    error_body: &mut String,
+    last_chunk_at: &mut f64,
+    on_chunk: &mut dyn FnMut(&str) -> Result<(), StreamException>,
+) -> Result<(), StreamException> {
+    match phase {
+        Phase::Streaming => on_chunk(chunk),
+        Phase::CollectingError | Phase::CollectingJson => {
+            error_body.push_str(chunk);
+            Ok(())
+        }
+        Phase::AwaitingHeaders => {
+            header_buf.push_str(chunk);
+            loop {
+                let text = header_buf.clone();
+                let sep = find_header_sep(&text);
+                let (i, len) = match sep {
+                    None => return Ok(()),
+                    Some(sep) => sep,
+                };
+                let block = text[..i].to_string();
+                let rest = text[i + len..].to_string();
+                header_buf.clear();
+                let reason = parse_header_block(&block, status, resp_headers);
+                // Interim header blocks curl -i prints before the
+                // real response: 1xx, a proxy CONNECT answer
+                // (200 Connection established, after which the
+                // origin response follows on the tunnel), and
+                // redirect responses curl is following. Taking
+                // the CONNECT 200 as final would stream the real
+                // status line and error body into the protocol
+                // parser, losing e.g. a 429 FreeUsageLimitError
+                // as "stream ended without a finish event". The
+                // pooled host synthesizes a single head frame, so
+                // only the spawn engine can produce these.
+                let interim = (*status >= 100 && *status < 200 && *status != 101)
+                    || (*status == 200
+                        && crate::provider_openai::contains_ci(
+                            &reason,
+                            "connection established",
+                        ))
+                    || (request.follow_redirects
+                        && [301, 302, 303, 307, 308].contains(status)
+                        && header_value("location", resp_headers).is_some());
+                if interim {
+                    *status = 0;
+                    resp_headers.clear();
+                    header_buf.push_str(&rest);
+                    continue;
+                }
+                let content_type =
+                    header_value("content-type", resp_headers).unwrap_or_default();
+                *phase = if *status >= 400 {
+                    Phase::CollectingError
+                } else if crate::provider_openai::contains_ci(
+                    &content_type,
+                    "application/json",
+                ) || crate::provider_openai::contains_ci(&content_type, "+json")
+                {
+                    // A JSON body where a stream was asked for
+                    // is a gateway error envelope even on 2xx;
+                    // collect it so it classifies instead of
+                    // being dropped by the SSE framing. A JSON
+                    // body without an error is replayed below.
+                    Phase::CollectingJson
+                } else {
+                    Phase::Streaming
+                };
+                *last_chunk_at = now_seconds();
+                if let Some(on_info) = on_info {
+                    on_info(ResponseInfo {
+                        status: *status,
+                        headers: resp_headers.clone(),
+                    });
+                }
+                if !rest.is_empty() {
+                    match phase {
+                        Phase::Streaming => on_chunk(&rest)?,
+                        Phase::CollectingError | Phase::CollectingJson => {
+                            error_body.push_str(&rest)
+                        }
+                        Phase::AwaitingHeaders => {}
+                    }
+                }
+                return Ok(());
+            }
+        }
+    }
+}
+
+fn find_header_sep(text: &str) -> Option<(usize, usize)> {
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if i + 4 <= bytes.len() && &bytes[i..i + 4] == b"\r\n\r\n" {
+            return Some((i, 4));
+        }
+        if i + 2 <= bytes.len() && &bytes[i..i + 2] == b"\n\n" {
+            return Some((i, 2));
+        }
+        i += 1;
+    }
+    None
+}
+
+fn parse_header_block(
+    block: &str,
+    status: &mut i64,
+    resp_headers: &mut Vec<(String, String)>,
+) -> String {
+    let mut lines = block.split('\n');
+    let status_line = match lines.next() {
+        Some(line) => line.trim().to_string(),
+        None => return String::new(),
+    };
+    let parts: Vec<&str> = status_line.split(' ').collect();
+    let reason = if parts.len() >= 2 {
+        *status = parts[1].parse().unwrap_or(0);
+        parts[2..].join(" ")
+    } else {
+        *status = 0;
+        String::new()
+    };
+    *resp_headers = lines
+        .filter_map(|line| {
+            let line = line.trim();
+            match line.find(':') {
+                Some(i) if i > 0 => Some((
+                    line[..i].trim().to_ascii_lowercase(),
+                    line[i + 1..].trim().to_string(),
+                )),
+                _ => None,
+            }
+        })
+        .collect();
+    reason
+}
+

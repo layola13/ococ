@@ -1,0 +1,208 @@
+// Ported from lib/ai_tool_stream.ml (ococ 0.1.249)
+
+// ToolStream (opencode packages/ai
+// src/protocols/utils/tool-stream.ts, read as text only): the
+// shared accumulation of streamed tool-call input deltas. A delta
+// starts a tool when its key is new, appends text otherwise, and
+// exposes the cumulative partial input (partial-JSON parsed, {}
+// when unparseable). Finishing parses the final input strictly: a
+// local call with incomplete/malformed input becomes a
+// tool-input-error event, a provider-executed one fails.
+
+pub enum Event {
+    Input_start({ id : String; name : String }),
+    Input_delta({ id : String; name : String; text : String; input : crate::json::Json }),
+    Input_end({ id : String; name : String }),
+    Input_error({ id : String; name : String; raw : String }),
+    Call({ id : String; name : String; input : crate::json::Json; provider_executed : bool; }),
+}
+
+pub struct Entry {
+    pub id: String,
+    pub name: String,
+    pub text: String,
+    pub provider_executed: bool,
+}
+
+pub type State = Vec<String ,  entry>;
+
+pub fn empty<T0, T1>(arg0: T0 /*RT-TODO pattern :*/, state: T1) {
+ Vec::new()
+}
+
+pub fn event_to_json() {
+ match /*RT-TODO function*/
+  Input_start { id; name } =>
+      crate::json::object
+        [
+          ("type", crate::json::string "tool-input-start");
+          ("id", crate::json::string id);
+          ("name", crate::json::string name);
+        ]
+  Input_delta { id; name; text; input } =>
+      crate::json::object
+        [
+          ("type", crate::json::string "tool-input-delta");
+          ("id", crate::json::string id);
+          ("name", crate::json::string name);
+          ("text", crate::json::string text);
+          ("input", input);
+        ]
+  Input_end { id; name } =>
+      crate::json::object
+        [
+          ("type", crate::json::string "tool-input-end");
+          ("id", crate::json::string id);
+          ("name", crate::json::string name);
+        ]
+  Input_error { id; name; raw } =>
+      crate::json::object
+        [
+          ("type", crate::json::string "tool-input-error");
+          ("id", crate::json::string id);
+          ("name", crate::json::string name);
+          ("raw", crate::json::string raw);
+        ]
+  Call { id; name; input; provider_executed } =>
+      crate::json::object
+        ([
+           ("type", crate::json::string "tool-call");
+           ("id", crate::json::string id);
+           ("name", crate::json::string name);
+           ("input", input);
+         ]
+        /*RT-TODO append*/ +         if provider_executed { /*RT-TODO if-then*/ [ ("providerExecuted", crate::json::bool true) ]
+        } else { /*RT-TODO else*/ Vec::new())
+} // RT-TODO: value binding, call-site shape
+
+pub fn partial_input<T0>(text: T0) {
+  if crate::string::trim text = "" { /*RT-TODO if-then*/ crate::json::object Vec::new()
+  } else { /*RT-TODO else*/
+    /*RT-TODO try*/ crate::ai_core::parse_partial text
+    /*RT-TODO with*/ _ -> crate::json::object Vec::new()
+}
+
+pub fn replace<T0, T1, T2>(state: T0, key: T1, entry: T2) {
+  if crate::list::mem_assoc key state { /*RT-TODO if-then*/
+    crate::list::map (|k,, e| if k = key { /*RT-TODO if-then*/ (k, entry) } else { /*RT-TODO else*/ (k, e)) state
+  } else { /*RT-TODO else*/ state /*RT-TODO append*/ + [ (key, entry) ]
+
+// start: register a tool under [key] with its initial input text.
+}
+
+pub fn start<T0, T1, T2, T3, T4, T5>(state: T0, key: T1, id: T2, name: T3, arg4: T4 /*RT-TODO pattern ?(input = "")*/, arg5: T5 /*RT-TODO pattern ?(provider_executed = false)*/) {
+  replace state key { id; name; text:  input; provider_executed }
+}
+
+pub struct Delta {
+    pub d_id: Option<String>,
+    pub d_name: Option<String>,
+    pub d_text: String,
+}
+
+pub fn append_or_start<T0, T1, T2, T4>(arg0: T0 /*RT-TODO pattern ~adapter:_*/, state: T1, key: T2, delta: delta, missing: T4) {
+  match crate::list::assoc_opt key state /*RT-TODO with*/
+  Some entry =>
+      let entry = { entry /*RT-TODO with*/ text = entry.text  /*RT-TODO concat*/ +  delta.d_text } ;
+      Ok
+        ( replace state key entry,
+          [
+            Input_delta
+              {
+                id:  entry.id;
+                name:  entry.name;
+                text:  delta.d_text;
+                input:  partial_input entry.text;
+              };
+          ] )
+  None => (
+      match (delta.d_id, delta.d_name) /*RT-TODO with*/
+      Some id, Some name if /*RT-TODO guard*/ id != "" && name != "" =>
+          let entry =
+            { id; name; text:  delta.d_text; provider_executed:  false }
+          ;
+          Ok
+            ( replace state key entry,
+              [
+                Input_start { id; name };
+                Input_delta
+                  { id; name; text:  delta.d_text; input:  partial_input delta.d_text };
+              ] )
+      _: > Err missing)
+
+// appendExisting: the provider must have started the tool.
+}
+
+pub fn append_existing<T0, T1, T2, T3, T4>(arg0: T0 /*RT-TODO pattern ~adapter:_*/, state: T1, key: T2, text: T3, missing: T4) {
+  match crate::list::assoc_opt key state /*RT-TODO with*/
+  None => Err missing
+  Some entry =>
+      let entry = { entry /*RT-TODO with*/ text = entry.text  /*RT-TODO concat*/ +  text } ;
+      Ok
+        ( replace state key entry,
+          [
+            Input_delta
+              {
+                id:  entry.id;
+                name:  entry.name;
+                text;
+                input:  partial_input entry.text;
+              };
+          ] )
+}
+
+pub fn finish_entry<T0, T1>(entry: T0, final: T1) {
+  let raw = crate::option::value final /*RT-TODO label*/ default: entry.text ;
+  let parsed =
+    if crate::string::trim raw = "" { /*RT-TODO if-then*/ Ok (crate::json::object Vec::new())
+    } else { /*RT-TODO else*/ crate::json::parse raw
+  ;
+  match parsed /*RT-TODO with*/
+  Ok input =>
+      Ok
+        [
+          Input_end { id:  entry.id; name:  entry.name };
+          Call
+            {
+              id:  entry.id;
+              name:  entry.name;
+              input;
+              provider_executed:  entry.provider_executed;
+            };
+        ]
+  Err _ =>
+      if entry.provider_executed { /*RT-TODO if-then*/
+        Err
+          (crate::printf::sprintf "Invalid tool input for {}: {}" entry.name raw)
+      } else { /*RT-TODO else*/
+        Ok
+          [
+            Input_end { id:  entry.id; name:  entry.name };
+            Input_error { id:  entry.id; name:  entry.name; raw };
+          ]
+
+// finish: one tool, removed from state. [final] overrides the
+// accumulated text without losing it for the error raw.
+}
+
+pub fn finish<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ~adapter:_*/, state: T1, key: T2, final: T3) {
+  match crate::list::assoc_opt key state /*RT-TODO with*/
+  None => Ok (state, Vec::new())
+  Some entry =>
+      let state = crate::list::filter (|k,, _| k != key) state ;
+      crate::result::map (|events| (state, events)) (finish_entry entry final)
+
+// finishAll: every tool in insertion order; one malformed local
+// call does not drop valid parallel calls.
+}
+
+pub fn finish_all<T0, T1>(arg0: T0 /*RT-TODO pattern ~adapter:_*/, state: T1) {
+  let /*RT-TODO rec*/ go acc = match /*RT-TODO function*/
+    Vec::new() => Ok (Vec::new(), crate::list::concat (crate::list::rev acc))
+    (_, entry) /*RT-TODO cons*/ :: rest => (
+        match finish_entry entry None /*RT-TODO with*/
+        Ok events => go (events /*RT-TODO cons*/ :: acc) rest
+        Err _ as error => error)
+  ;
+  go Vec::new() state
+}

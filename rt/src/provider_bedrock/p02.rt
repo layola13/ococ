@@ -1,0 +1,857 @@
+// Ported from lib/provider_bedrock.ml (ococ 0.1.249).
+use super::p01::*;
+use crate::ai_core::content_part::Content_part;
+use crate::message::Json;
+use std::collections::HashMap;
+
+// BedrockMedia.lower (protocols/utils/bedrock-media.ts).
+pub struct Media_state {
+    pub document_names: HashMap<String, ()>,
+    pub pending_media: Vec<Json>,
+    pub hoist_images: bool,
+}
+
+pub fn make_media_state(model: &str) -> Media_state {
+    Media_state {
+        document_names: HashMap::new(),
+        pending_media: vec![],
+        hoist_images: !(contains(model, "anthropic.claude-")
+            || contains(model, "amazon.nova-")),
+    }
+}
+
+pub fn image_formats() -> Vec<(&'static str, &'static str)> {
+    vec![("image/png", "png"), ("image/jpeg", "jpeg"),
+        ("image/jpg", "jpeg"), ("image/gif", "gif"),
+        ("image/webp", "webp")]
+}
+
+pub fn audio_formats() -> Vec<(&'static str, &'static str)> {
+    vec![("audio/mpeg", "mp3"), ("audio/mp3", "mp3"),
+        ("audio/wav", "wav"), ("audio/x-wav", "wav"),
+        ("audio/wave", "wav"), ("audio/vnd.wave", "wav"),
+        ("audio/opus", "opus"), ("audio/aac", "aac"),
+        ("audio/x-aac", "x-aac"), ("audio/flac", "flac"),
+        ("audio/x-flac", "flac"), ("audio/mp4", "mp4"),
+        ("audio/ogg", "ogg"), ("audio/mkv", "mkv"),
+        ("audio/mka", "mka"), ("audio/x-matroska", "mka"),
+        ("audio/m4a", "m4a"), ("audio/x-m4a", "m4a"),
+        ("audio/mpga", "mpga"), ("audio/pcm", "pcm"),
+        ("audio/webm", "webm")]
+}
+
+pub fn video_formats() -> Vec<(&'static str, &'static str)> {
+    vec![("video/x-matroska", "mkv"), ("video/quicktime", "mov"),
+        ("video/mp4", "mp4"), ("video/webm", "webm"),
+        ("video/x-flv", "flv"), ("video/mpeg", "mpeg"),
+        ("video/mpg", "mpg"), ("video/x-ms-wmv", "wmv"),
+        ("video/3gpp", "three_gp")]
+}
+
+pub fn document_formats() -> Vec<(&'static str, &'static str)> {
+    vec![("application/pdf", "pdf"), ("text/csv", "csv"),
+        ("application/msword", "doc"),
+        ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx"),
+        ("application/vnd.ms-excel", "xls"),
+        ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx"),
+        ("text/html", "html"), ("text/plain", "txt"),
+        ("text/markdown", "md")]
+}
+
+pub fn assoc_format(formats: &[(&str, &str)], mime: &str) -> Option<String> {
+    formats.iter().find(|(k, _)| *k == mime).map(|(_, v)| v.to_string())
+}
+
+pub fn trim_end(s: &str) -> String {
+    let mut i = s.len();
+    while i > 0 && matches!(s.as_bytes()[i - 1], b' ' | b'\t') { i -= 1; }
+    s[..i].to_string()
+}
+
+pub fn document_name(state: &mut Media_state, filename: Option<&str>) -> String {
+    let base = {
+        let name = filename.unwrap_or("");
+        // replace(/\.[^.]*$/, "")
+        let name = match name.rfind('.') {
+            Some(i) if !name[i + 1..].contains('/') => &name[..i],
+            _ => name,
+        };
+        let mapped: String = name.bytes().map(|c| {
+            if c.is_ascii_alphanumeric()
+                || matches!(c, b' ' | b'(' | b')' | b'[' | b']' | b'-') {
+                c as char
+            } else { ' ' }
+        }).collect();
+        let mut collapsed = String::with_capacity(mapped.len());
+        let mut space = false;
+        for c in mapped.bytes() {
+            if matches!(c, b' ' | b'\t' | b'\n' | b'\r') {
+                if !space { collapsed.push(' '); }
+                space = true;
+            } else {
+                collapsed.push(c as char);
+                space = false;
+            }
+        }
+        let trimmed = collapsed.trim();
+        let sliced = if trimmed.len() > 200 { &trimmed[..200] } else { trimmed };
+        let trimmed = sliced.trim();
+        if trimmed.is_empty() { "document".to_string() }
+        else { trimmed.to_string() }
+    };
+    fn unique(state: &Media_state, base: &str, index: i64) -> String {
+        if index == 1 {
+            if state.document_names.contains_key(base) {
+                unique(state, base, 2)
+            } else { base.to_string() }
+        } else {
+            let suffix = format!(" {}", index);
+            let limit = 200 - suffix.len();
+            let head = if base.len() > limit {
+                trim_end(&base[..limit])
+            } else { base.to_string() };
+            let name = format!("{}{}", head, suffix);
+            if state.document_names.contains_key(&name) {
+                unique(state, base, index + 1)
+            } else { name }
+        }
+    }
+    let name = unique(state, &base, 1);
+    state.document_names.insert(name.clone(), ());
+    name
+}
+
+pub fn media_base64(asset: &crate::ai_core::media::Asset)
+        -> Result<String, String> {
+    match crate::ai_core::media::inline(asset) {
+        Some((_, data, _)) => {
+            if crate::mime::is_valid_base64(&data) {
+                // decode + re-encode normalizes, as Base64.decode/encode
+                Ok(crate::ai_core::media::base64_encode(
+                    &crate::mime::base64_decode(&data)))
+            } else {
+                Err("Bedrock Converse media data must be valid base64".into())
+            }
+        }
+        None => {
+            let source = match &asset.source {
+                crate::ai_core::media::Source::Url { .. } => "url",
+                crate::ai_core::media::Source::Ref { .. } => "ref",
+                _ => "url",
+            };
+            Err(format!(
+                "Bedrock Converse requires inline media (bytes or base64); {} sources must be materialized first",
+                source))
+        }
+    }
+}
+
+pub fn media_source(asset: &crate::ai_core::media::Asset)
+        -> Result<Json, String> {
+    match &asset.source {
+        crate::ai_core::media::Source::Url { url, .. }
+            if url.len() >= 5 && &url[..5] == "s3://" =>
+            Ok(o(vec![("s3Location", o(vec![("uri", s(url))]))])),
+        _ => Ok(o(vec![("bytes", s(&media_base64(asset)?))])),
+    }
+}
+
+pub fn lower_media_part(state: &mut Media_state,
+        asset: &crate::ai_core::media::Asset, filename: Option<&str>)
+        -> Result<Vec<Json>, String> {
+    let mime = asset.media_type.to_ascii_lowercase();
+    let essence = crate::mime::essence(&mime);
+    if let Some(format) = assoc_format(&image_formats(), &mime) {
+        return Ok(vec![o(vec![("image", o(vec![
+            ("format", s(&format)),
+            ("source", o(vec![("bytes", s(&media_base64(asset)?))])),
+        ]))])]);
+    }
+    if mime.len() >= 6 && &mime[..6] == "image/" {
+        return Err(format!(
+            "Bedrock Converse does not support image media type {}",
+            asset.media_type));
+    }
+    if let Some(format) = assoc_format(&audio_formats(), &essence) {
+        return Ok(vec![o(vec![("audio", o(vec![
+            ("format", s(&format)),
+            ("source", media_source(asset)?),
+        ]))])]);
+    }
+    if let Some(format) = assoc_format(&video_formats(), &mime) {
+        return Ok(vec![o(vec![("video", o(vec![
+            ("format", s(&format)),
+            ("source", media_source(asset)?),
+        ]))])]);
+    }
+    if let Some(format) = assoc_format(&document_formats(), &mime) {
+        let name = document_name(state, filename);
+        let block = o(vec![("document", o(vec![
+            ("format", s(&format)),
+            ("name", s(&name)),
+            ("source", o(vec![("bytes", s(&media_base64(asset)?))])),
+        ]))]);
+        return Ok(match filename {
+            Some(filename) if filename != name => vec![
+                text_block(&format!(
+                    "Attached file {} has document label {}.",
+                    crate::json::to_string(&crate::json::Json::String(
+                        filename.to_string())),
+                    crate::json::to_string(&crate::json::Json::String(
+                        name.clone())))),
+                block,
+            ],
+            _ => vec![block],
+        });
+    }
+    Err(format!("Bedrock Converse does not support media type {}",
+        asset.media_type))
+}
+
+pub fn lower_content_blocks(state: &mut Media_state, parts: &[Part])
+        -> Result<Vec<Json>, String> {
+    let mut out = Vec::new();
+    for part in parts {
+        match part {
+            Content_part::Text(text) => {
+                if !text.trim().is_empty() { out.push(text_block(text)); }
+            }
+            Content_part::Media { asset, filename, .. } => {
+                out.extend(lower_media_part(state, asset,
+                    filename.as_deref())?);
+            }
+        }
+    }
+    Ok(out)
+}
+
+pub fn lower_message_with(state: &mut Media_state, message: &Message)
+        -> Result<Option<Json>, String> {
+    match message {
+        Message::System(text) => {
+            if text.trim().is_empty() { Ok(None) } else {
+                Ok(Some(o(vec![
+                    ("role", s("user")),
+                    ("content", Json::Array(vec![text_block(
+                        &crate::provider_openai::wrap_system_update(text))])),
+                ])))
+            }
+        }
+        Message::User(text) => {
+            if text.trim().is_empty() { Ok(None) } else {
+                Ok(Some(o(vec![
+                    ("role", s("user")),
+                    ("content", Json::Array(vec![text_block(text)])),
+                ])))
+            }
+        }
+        Message::User_content(parts) => {
+            let blocks = lower_content_blocks(state, parts)?;
+            if blocks.is_empty() { Ok(None) } else {
+                Ok(Some(o(vec![
+                    ("role", s("user")),
+                    ("content", Json::Array(blocks)),
+                ])))
+            }
+        }
+        Message::Assistant_content(parts) => {
+            if parts.iter().any(|p| matches!(p, Content_part::Media { .. })) {
+                return Err(
+                    "Bedrock Converse assistant messages only support text, reasoning, and tool-call content for now".into());
+            }
+            let blocks: Vec<Json> = parts.iter().filter_map(|p| match p {
+                Content_part::Text(text) if !text.trim().is_empty() =>
+                    Some(text_block(text)),
+                _ => None,
+            }).collect();
+            if blocks.is_empty() { Ok(None) } else {
+                Ok(Some(o(vec![
+                    ("role", s("assistant")),
+                    ("content", Json::Array(blocks)),
+                ])))
+            }
+        }
+        Message::Assistant { text, reasoning, signature, redacted,
+                tool_calls } => {
+            let mut blocks: Vec<Json> = Vec::new();
+            match (signature, redacted) {
+                (None, Some(data)) => blocks.push(o(vec![
+                    ("reasoningContent",
+                     o(vec![("redactedContent", s(data))]))])),
+                (Some(sig_), _) if !sig_.trim().is_empty() =>
+                    blocks.push(o(vec![("reasoningContent", o(vec![
+                        ("reasoningText", o(vec![
+                            ("text", s(reasoning.as_deref().unwrap_or(""))),
+                            ("signature", s(sig_)),
+                        ])),
+                    ]))])),
+                _ => {}
+            }
+            if !text.trim().is_empty() { blocks.push(text_block(text)); }
+            for call in tool_calls {
+                blocks.push(o(vec![("toolUse", o(vec![
+                    ("toolUseId", s(&call.id)),
+                    ("name", s(&truncate_name(&call.name))),
+                    ("input", remove_empty_tool_input_keys(&call.input)),
+                ]))]));
+            }
+            // OCaml prepends then List.rev: same order as pushes above.
+            if blocks.is_empty() { Ok(None) } else {
+                Ok(Some(o(vec![
+                    ("role", s("assistant")),
+                    ("content", Json::Array(blocks)),
+                ])))
+            }
+        }
+        Message::Tool_result { id, content, json, is_error } => {
+            let items = match json {
+                Some(value) => vec![o(vec![("json", value.clone())])],
+                None => vec![text_block(content)],
+            };
+            Ok(Some(o(vec![
+                ("role", s("user")),
+                ("content", Json::Array(vec![o(vec![("toolResult", o(vec![
+                    ("toolUseId", s(id)),
+                    ("content", Json::Array(items)),
+                    ("status", s(if *is_error { "error" } else { "success" })),
+                ]))])])),
+            ])))
+        }
+        Message::Tool_result_content { id, content, is_error } => {
+            let mut items = Vec::new();
+            for part in content {
+                match part {
+                    Content_part::Text(text) => items.push(text_block(text)),
+                    Content_part::Media { asset, filename, .. } =>
+                        items.extend(lower_media_part(state, asset,
+                            filename.as_deref())?),
+                }
+            }
+            let kind = |item: &Json| -> String {
+                match item {
+                    Json::Object(fields) if !fields.is_empty() =>
+                        fields[0].0.clone(),
+                    _ => String::new(),
+                }
+            };
+            let (mut kept, hoisted): (Vec<Json>, Vec<Json>) =
+                items.iter().cloned().partition(|item| {
+                    let k = kind(item);
+                    !(k == "audio" || k == "video"
+                        || (state.hoist_images && k == "image"))
+                });
+            state.pending_media.extend(hoisted);
+            if kept.is_empty() && !items.is_empty() {
+                kept = vec![text_block(
+                    if items.iter().any(|i| kind(i) == "audio") {
+                        "Audio retrieved."
+                    } else if items.iter().any(|i| kind(i) == "video") {
+                        "Video retrieved."
+                    } else { "See attached image." })];
+            }
+            Ok(Some(o(vec![
+                ("role", s("user")),
+                ("content", Json::Array(vec![o(vec![("toolResult", o(vec![
+                    ("toolUseId", s(id)),
+                    ("content", Json::Array(kept)),
+                    ("status", s(if *is_error { "error" } else { "success" })),
+                ]))])])),
+            ])))
+        }
+    }
+}
+
+pub fn lower_message(message: &Message) -> Result<Option<Json>, String> {
+    lower_message_with(&mut make_media_state(""), message)
+}
+
+// module Cache = Ai_core.Cache_policy
+pub use crate::ai_core::cache_policy as cache;
+
+// bedrock-cache.ts: positional cachePoint blocks, Claude support
+// gate, five-minute-only legacy releases.
+pub fn legacy_claude() -> Vec<&'static str> {
+    vec!["anthropic.claude-instant", "anthropic.claude-v1",
+        "anthropic.claude-v2", "anthropic.claude-3-"]
+}
+
+pub fn claude_5m() -> Vec<&'static str> {
+    vec!["anthropic.claude-3-5-sonnet-20241022-v2:0",
+        "anthropic.claude-3-5-haiku-20241022-v1:0",
+        "anthropic.claude-3-7-sonnet-20250219-v1:0",
+        "anthropic.claude-sonnet-4-20250514-v1:0",
+        "anthropic.claude-opus-4-20250514-v1:0",
+        "anthropic.claude-opus-4-1-20250805-v1:0"]
+}
+
+pub fn explicit_of_request(request: &Request) -> cache::Explicit {
+    request.cache_explicit.clone()
+        .unwrap_or(cache::Explicit::Explicit_all)
+}
+
+pub fn cache_supported(request: &Request) -> bool {
+    let declared_tools = match &request.cache_explicit {
+        Some(cache::Explicit::Explicit_targets { targets, .. }) =>
+            targets.iter().any(|t| t == "tools"),
+        _ => false,
+    };
+    let short = claude_5m().iter().any(|m| contains(&request.model, m));
+    declared_tools
+        || (contains(&request.model, "anthropic.claude-")
+            && (short || !legacy_claude().iter()
+                .any(|m| contains(&request.model, m))))
+}
+
+pub fn cache_ttl_1h(request: &Request) -> bool {
+    !claude_5m().iter().any(|m| contains(&request.model, m))
+}
+
+pub fn cache_point_block(request: &Request,
+        breakpoints: &mut cache::Breakpoints,
+        hint: Option<&cache::Hint>) -> Option<Json> {
+    let hint = hint?;
+    if !cache_supported(request) { return None; }
+    if !cache::take(breakpoints) { return None; }
+    let ttl = if hint.ttl.as_deref() == Some("1h")
+            && !cache_ttl_1h(request) {
+        None
+    } else { hint.ttl.clone() };
+    let mut fields = vec![("type".to_string(), s("default"))];
+    if let Some(ttl) = ttl { fields.push(("ttl".into(), s(&ttl))); }
+    Some(o(vec![("cachePoint", obj(fields))]))
+}
+
+pub fn abstract_part(kind: &str) -> cache::Part {
+    cache::Part { kind: kind.to_string(), cache: None }
+}
+
+pub fn abstract_message(message: &Message) -> cache::Message {
+    match message {
+        Message::System(_) => cache::Message {
+            role: "system".into(),
+            content: vec![abstract_part("text")], marker: false },
+        Message::User(_) => cache::Message {
+            role: "user".into(),
+            content: vec![abstract_part("text")], marker: false },
+        Message::User_content(parts) => cache::Message {
+            role: "user".into(),
+            content: parts.iter().map(|p| match p {
+                Content_part::Text(_) => abstract_part("text"),
+                Content_part::Media { .. } => abstract_part("media"),
+            }).collect(),
+            marker: false },
+        Message::Assistant { text, reasoning, signature, redacted,
+                tool_calls } => {
+            let mut content = Vec::new();
+            if reasoning.is_some() || signature.is_some()
+                || redacted.is_some() {
+                content.push(abstract_part("reasoning"));
+            }
+            if !text.trim().is_empty() {
+                content.push(abstract_part("text"));
+            }
+            for _ in tool_calls { content.push(abstract_part("tool-call")); }
+            cache::Message { role: "assistant".into(), content,
+                marker: false }
+        }
+        Message::Assistant_content(parts) => cache::Message {
+            role: "assistant".into(),
+            content: parts.iter().map(|p| match p {
+                Content_part::Text(_) => abstract_part("text"),
+                Content_part::Media { .. } => abstract_part("media"),
+            }).collect(),
+            marker: false },
+        Message::Tool_result { .. } | Message::Tool_result_content { .. } =>
+            cache::Message {
+                role: "tool".into(),
+                content: vec![abstract_part("tool-result")],
+                marker: false },
+    }
+}
+
+pub fn cache_placement(request: &Request) -> cache::Manual {
+    let system: Vec<&String> = request.system.iter()
+        .filter(|s| !s.trim().is_empty()).collect();
+    cache::manual_of_applied(&cache::apply(&cache::with_manual(
+        cache::Input {
+            tools: request.tools.iter().map(|tool| cache::Tool {
+                name: tool.name.clone(), cache: None }).collect(),
+            system: system.iter().map(|_| abstract_part("text")).collect(),
+            messages: request.messages.iter().map(abstract_message).collect(),
+            cache: request.cache.clone(),
+            explicit: explicit_of_request(request),
+        },
+        &request.cache_manual)))
+}
+
+// Budget order tools -> system -> messages; reasoning parts never
+// emit a cachePoint.
+pub fn cache_markers(request: &Request)
+        -> (Vec<Option<Json>>, Vec<Option<Json>>,
+            Vec<Vec<Option<Json>>>) {
+    let placed = cache_placement(request);
+    let mut breakpoints = cache::new_breakpoints();
+    let tool_markers: Vec<Option<Json>> = request.tools.iter().enumerate()
+        .map(|(index, _)| cache_point_block(request, &mut breakpoints,
+            placed.tool_hints.iter().find(|(i, _)| *i == index as i64)
+                .map(|(_, h)| h)))
+        .collect();
+    let system: Vec<&String> = request.system.iter()
+        .filter(|s| !s.trim().is_empty()).collect();
+    let system_markers: Vec<Option<Json>> = system.iter().enumerate()
+        .map(|(index, _)| cache_point_block(request, &mut breakpoints,
+            placed.system_hints.iter().find(|(i, _)| *i == index as i64)
+                .map(|(_, h)| h)))
+        .collect();
+    let message_markers: Vec<Vec<Option<Json>>> = request.messages.iter()
+        .enumerate().map(|(message_index, message)| {
+            abstract_message(message).content.iter().enumerate()
+                .map(|(part_index, part)| {
+                    if part.kind == "reasoning" { None } else {
+                        cache_point_block(request, &mut breakpoints,
+                            placed.message_hints.iter()
+                                .find(|(k, _)| *k == (message_index as i64,
+                                    part_index as i64))
+                                .map(|(_, h)| h))
+                    }
+                }).collect()
+        }).collect();
+    (tool_markers, system_markers, message_markers)
+}
+
+pub fn with_cache_point(marker: Option<Json>, mut blocks: Vec<Json>)
+        -> Vec<Json> {
+    if let Some(block) = marker { blocks.push(block); }
+    blocks
+}
+
+pub fn lower_message_cached(state: &mut Media_state,
+        marker_of: &dyn Fn(i64) -> Option<Json>, message: &Message)
+        -> Result<Option<Json>, String> {
+    match message {
+        Message::System(text) => {
+            if text.trim().is_empty() { Ok(None) } else {
+                Ok(Some(o(vec![
+                    ("role", s("user")),
+                    ("content", Json::Array(with_cache_point(marker_of(0),
+                        vec![text_block(
+                            &crate::provider_openai::wrap_system_update(
+                                text))]))),
+                ])))
+            }
+        }
+        Message::User(text) => {
+            if text.trim().is_empty() { Ok(None) } else {
+                Ok(Some(o(vec![
+                    ("role", s("user")),
+                    ("content", Json::Array(with_cache_point(marker_of(0),
+                        vec![text_block(text)]))),
+                ])))
+            }
+        }
+        Message::User_content(parts) => {
+            let mut blocks = Vec::new();
+            for (index, part) in parts.iter().enumerate() {
+                let part_blocks = match part {
+                    Content_part::Text(text) => {
+                        if text.trim().is_empty() { vec![] }
+                        else { vec![text_block(text)] }
+                    }
+                    Content_part::Media { asset, filename, .. } =>
+                        lower_media_part(state, asset, filename.as_deref())?,
+                };
+                blocks.extend(with_cache_point(
+                    marker_of(index as i64), part_blocks));
+            }
+            if blocks.is_empty() { Ok(None) } else {
+                Ok(Some(o(vec![
+                    ("role", s("user")),
+                    ("content", Json::Array(blocks)),
+                ])))
+            }
+        }
+        Message::Assistant_content(_) => lower_message_with(state, message),
+        Message::Assistant { text, reasoning, signature, redacted,
+                tool_calls } => {
+            let mut blocks: Vec<Json> = Vec::new();
+            let mut part = 0i64;
+            let has_reasoning = reasoning.is_some() || signature.is_some()
+                || redacted.is_some();
+            match (signature, redacted) {
+                (None, Some(data)) => blocks.push(o(vec![
+                    ("reasoningContent",
+                     o(vec![("redactedContent", s(data))]))])),
+                (Some(sig_), _) if !sig_.trim().is_empty() =>
+                    blocks.push(o(vec![("reasoningContent", o(vec![
+                        ("reasoningText", o(vec![
+                            ("text", s(reasoning.as_deref().unwrap_or(""))),
+                            ("signature", s(sig_)),
+                        ])),
+                    ]))])),
+                _ => {}
+            }
+            if has_reasoning { part += 1; }
+            if !text.trim().is_empty() {
+                blocks.push(text_block(text));
+                if let Some(marker) = marker_of(part) { blocks.push(marker); }
+                part += 1;
+            }
+            for call in tool_calls {
+                blocks.push(o(vec![("toolUse", o(vec![
+                    ("toolUseId", s(&call.id)),
+                    ("name", s(&truncate_name(&call.name))),
+                    ("input", remove_empty_tool_input_keys(&call.input)),
+                ]))]));
+                if let Some(marker) = marker_of(part) { blocks.push(marker); }
+                part += 1;
+            }
+            if blocks.is_empty() { Ok(None) } else {
+                Ok(Some(o(vec![
+                    ("role", s("assistant")),
+                    ("content", Json::Array(blocks)),
+                ])))
+            }
+        }
+        Message::Tool_result { id, content, json, is_error } => {
+            let items = match json {
+                Some(value) => vec![o(vec![("json", value.clone())])],
+                None => vec![text_block(content)],
+            };
+            let block = o(vec![("toolResult", o(vec![
+                ("toolUseId", s(id)),
+                ("content", Json::Array(items)),
+                ("status", s(if *is_error { "error" } else { "success" })),
+            ]))]);
+            Ok(Some(o(vec![
+                ("role", s("user")),
+                ("content", Json::Array(
+                    with_cache_point(marker_of(0), vec![block]))),
+            ])))
+        }
+        Message::Tool_result_content { .. } => {
+            match lower_message_with(state, message)? {
+                None => Ok(None),
+                Some(Json::Object(fields)) => Ok(Some(obj(fields.into_iter()
+                    .map(|(key, value)| {
+                        if key == "content" {
+                            match value {
+                                Json::Array(items) => (key, Json::Array(
+                                    with_cache_point(marker_of(0), items))),
+                                other => (key, other),
+                            }
+                        } else { (key, value) }
+                    }).collect()))),
+                Some(other) => Ok(Some(other)),
+            }
+        }
+    }
+}
+
+// Consecutive user turns merge, as in lowerMessages. Hoisted tool
+// media flushes into the previous user turn before the next
+// non-tool message and at the end.
+pub fn lower_messages_gen<F>(model: &str, lower: F, messages: &[Message])
+        -> Result<Vec<Json>, String>
+where F: Fn(&mut Media_state, i64, &Message) -> Result<Option<Json>, String> {
+    let mut state = make_media_state(model);
+    fn role_of(json: &Json) -> String {
+        match json {
+            Json::Object(fields) => match fields.iter()
+                    .find(|(k, _)| k == "role") {
+                Some((_, Json::String(r))) => r.clone(),
+                _ => String::new(),
+            },
+            _ => String::new(),
+        }
+    }
+    fn content_of(json: &Json) -> Vec<Json> {
+        match json {
+            Json::Object(fields) => match fields.iter()
+                    .find(|(k, _)| k == "content") {
+                Some((_, Json::Array(items))) => items.clone(),
+                _ => vec![],
+            },
+            _ => vec![],
+        }
+    }
+    fn merge(mut acc: Vec<Json>, lowered: Json) -> Vec<Json> {
+        // acc is reversed (previous :: rest in OCaml).
+        if let Some(previous) = acc.first() {
+            if role_of(previous) == "user" && role_of(&lowered) == "user" {
+                let mut content = content_of(previous);
+                content.extend(content_of(&lowered));
+                acc[0] = o(vec![("role", s("user")),
+                    ("content", Json::Array(content))]);
+                return acc;
+            }
+        }
+        acc.insert(0, lowered);
+        acc
+    }
+    fn flush(state: &mut Media_state, mut acc: Vec<Json>) -> Vec<Json> {
+        if state.pending_media.is_empty() { return acc; }
+        let pending = std::mem::take(&mut state.pending_media);
+        if let Some(previous) = acc.first() {
+            if role_of(previous) == "user" {
+                let mut content = content_of(previous);
+                content.extend(pending);
+                acc[0] = o(vec![("role", s("user")),
+                    ("content", Json::Array(content))]);
+            }
+        }
+        acc
+    }
+    let mut acc: Vec<Json> = Vec::new();
+    for (index, message) in messages.iter().enumerate() {
+        acc = match message {
+            Message::Tool_result { .. }
+            | Message::Tool_result_content { .. } => acc,
+            _ => flush(&mut state, acc),
+        };
+        if let Some(lowered) = lower(&mut state, index as i64, message)? {
+            acc = merge(acc, lowered);
+        }
+    }
+    let mut out = flush(&mut state, acc);
+    out.reverse();
+    Ok(out)
+}
+
+pub fn lower_messages(model: &str, messages: &[Message])
+        -> Result<Vec<Json>, String> {
+    lower_messages_gen(model,
+        |state, _index, message| lower_message_with(state, message),
+        messages)
+}
+
+pub fn lower_messages_cached(model: &str,
+        message_markers: &[Vec<Option<Json>>], messages: &[Message])
+        -> Result<Vec<Json>, String> {
+    lower_messages_gen(model, |state, index, message| {
+        let marker_of = |part: i64| -> Option<Json> {
+            message_markers.get(index as usize)
+                .and_then(|markers| markers.get(part as usize))
+                .cloned().flatten()
+        };
+        lower_message_cached(state, &marker_of, message)
+    }, messages)
+}
+
+pub fn lower_tool_spec(tool: &Tool) -> Json {
+    let mut fields = vec![("name".to_string(), s(&tool.name))];
+    if !tool.description.trim().is_empty() {
+        fields.push(("description".into(), s(&tool.description)));
+    }
+    fields.push(("inputSchema".into(),
+        o(vec![("json", tool.input_schema.clone())])));
+    o(vec![("toolSpec", obj(fields))])
+}
+
+pub fn lower_tool_choice(choice: &Tool_choice) -> Option<Json> {
+    match choice {
+        Tool_choice::Auto => Some(o(vec![("auto", o(vec![]))])),
+        Tool_choice::None_choice => None,
+        Tool_choice::Required => Some(o(vec![("any", o(vec![]))])),
+        Tool_choice::Tool(name) =>
+            Some(o(vec![("tool", o(vec![("name", s(name))]))])),
+    }
+}
+
+pub fn is_nova2(model: &str) -> bool { contains(model, "amazon.nova-2-") }
+
+pub fn claude_at_least(model: &str, major: i64, minor: i64) -> bool {
+    // anthropic.claude-<family>-<major>-<minor> style ids
+    let start = match model.find("claude-") {
+        Some(i) => i + 7,
+        None => return false,
+    };
+    let rest = &model[start..];
+    let digits: Vec<i64> = rest.split('-').filter_map(|part| {
+        if !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit()) {
+            part.parse::<i64>().ok()
+        } else { None }
+    }).collect();
+    match digits.as_slice() {
+        [m, n, ..] => *m > major || (*m == major && *n >= minor),
+        [m] => *m > major,
+        [] => false,
+    }
+}
+
+pub fn supports_adaptive_thinking(model: &str) -> bool {
+    claude_at_least(model, 4, 6)
+}
+
+pub fn effort_fields(model: &str, effort: &str) -> Vec<(String, Json)> {
+    if contains(model, "anthropic") {
+        vec![("output_config".into(), o(vec![("effort", s(effort))]))]
+    } else if contains(model, "openai.gpt-oss") {
+        vec![("reasoning_effort".into(), s(effort))]
+    } else if contains(model, "openai.") || contains(model, "xai.") {
+        vec![("reasoning".into(), o(vec![("effort", s(effort))]))]
+    } else {
+        vec![("reasoningConfig".into(), o(vec![
+            ("type", s("enabled")),
+            ("maxReasoningEffort", s(effort)),
+        ]))]
+    }
+}
+
+pub fn fit_thinking_budget(budget: i64, max_tokens: Option<i64>) -> i64 {
+    match max_tokens {
+        None => budget,
+        Some(limit) =>
+            crate::provider_anthropic::fit_thinking_budget(budget, limit),
+    }
+}
+
+pub fn opt_field(name: &str, value: Option<Json>,
+        mut fields: Vec<(String, Json)>) -> Vec<(String, Json)> {
+    if let Some(v) = value { fields.push((name.to_string(), v)); }
+    fields
+}
+
+// bedrock-mistral-ids: Mistral models on Converse require 9-char
+// alphanumeric toolUseIds (mistral-tool-id.ts projection, shared
+// with Mistral Chat); other models keep ids verbatim. Valid ids
+// are reserved first so hashed projections never collide.
+pub fn is_mistral_model(model: &str) -> bool {
+    model.to_ascii_lowercase().contains("mistral.")
+}
+
+pub fn project_mistral_tool_ids(model: &str, messages: &[Message])
+        -> Vec<Message> {
+    if !is_mistral_model(model) { return messages.to_vec(); }
+    let mut ids: Vec<String> = Vec::new();
+    for message in messages {
+        match message {
+            Message::Assistant { tool_calls, .. } =>
+                ids.extend(tool_calls.iter().map(|c| c.id.clone())),
+            Message::Tool_result { id, .. } => ids.push(id.clone()),
+            Message::Tool_result_content { id, .. } => ids.push(id.clone()),
+            Message::Assistant_content(_) | Message::System(_)
+            | Message::User(_) | Message::User_content(_) => {}
+        }
+    }
+    let normalize = crate::provider_mistral::tool_id_normalizer(&ids);
+    messages.iter().map(|message| match message {
+        Message::Assistant { text, reasoning, signature, redacted,
+                tool_calls } => Message::Assistant {
+            text: text.clone(), reasoning: reasoning.clone(),
+            signature: signature.clone(), redacted: redacted.clone(),
+            tool_calls: tool_calls.iter().map(|call| {
+                let mut call = call.clone();
+                call.id = normalize(&call.id);
+                call
+            }).collect(),
+        },
+        Message::Tool_result { id, content, json, is_error } =>
+            Message::Tool_result { id: normalize(id),
+                content: content.clone(), json: json.clone(),
+                is_error: *is_error },
+        Message::Tool_result_content { id, content, is_error } =>
+            Message::Tool_result_content { id: normalize(id),
+                content: content.clone(), is_error: *is_error },
+        other => other.clone(),
+    }).collect()
+}

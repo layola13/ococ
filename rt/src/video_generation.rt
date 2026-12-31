@@ -1,0 +1,678 @@
+// Ported from lib/video_generation.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+/* VideoGeneration service (core/src/video-generation.ts): each job
+   is a kv record under [video:<id>] written once the provider
+   accepted it, so a restart resumes polling. One server per
+   database polls and downloads: the holder of the [video-leader]
+   lease (TTL 1min). Every 5s each server drops records 24h after
+   their job finished (a running job counts as finished at its 2h
+   deadline); finished videos are blobs and stay until deleted.
+   The provider's remote id never leaves this service. */
+pub fn prefix() {
+"video:"
+}
+pub fn leader_key() {
+"video-leader"
+}
+pub fn leader_ttl_ms() {
+60_000
+}
+pub fn poll_interval_s() {
+5.0
+}
+pub fn deadline_ms() {
+2 * 60 * 60 * 1000
+}
+pub fn retention_ms() {
+24 * 60 * 60 * 1000
+}
+pub fn unsupported_message() {
+"Video generation is not supported in this runtime"
+
+/* Download failures worth another try (2 retries, exponential 1s). */
+}
+pub fn retryable_reason() {
+match _arg { /* RT-TODO: function arms/close */
+  "provider" | "overloaded" | "rate_limit" => true
+  _ => false
+}
+pub enum Record {
+    Running({
+      remote : String;
+      session_id : Option<String>;
+      name : Option<String>;
+      model : crate::json::Json;
+      location : crate::json::Json;
+      created : i64;
+    }),
+    Completed({
+      blobs : Vec<String>;
+      finished : i64;
+      model : crate::json::Json;
+      location : crate::json::Json;
+      created : i64;
+    }),
+    Error_record({
+      reason : String;
+      error : String;
+      finished : i64;
+      model : crate::json::Json;
+      location : crate::json::Json;
+      created : i64;
+    }),
+}
+pub fn created_of() {
+match _arg { /* RT-TODO: function arms/close */
+  Running r => r.created
+  Completed r => r.created
+  Error_record r => r.created
+}
+pub fn model_of() {
+match _arg { /* RT-TODO: function arms/close */
+  Running r => r.model
+  Completed r => r.model
+  Error_record r => r.model
+}
+pub fn location_of() {
+match _arg { /* RT-TODO: function arms/close */
+  Running r => r.location
+  Completed r => r.location
+  Error_record r => r.location
+
+/* A job that never recorded finishing is treated as finished at
+   its deadline. */
+}
+pub fn expired(record: _, now: _) {
+let finished =
+    match record { /* RT-TODO: match arms/close */
+    Running r => r.created + deadline_ms
+    Completed r => r.finished
+    Error_record r => r.finished;
+  finished + retention_ms <= now
+}
+pub fn encode(record: _) {
+let fields model location created =
+    [
+      ("model", model);
+      ("location", location);
+      ("created", crate::json::Number (string_of_int created));
+    ];
+  match record { /* RT-TODO: match arms/close */
+  Running r =>       crate::json::Object
+        ([
+           ("status", crate::json::String "running");
+           ("remote", crate::json::String r.remote);
+         ]
+        + (match r.session_id { /* RT-TODO: match arms/close */
+           Some id => [ ("sessionID", crate::json::String id) ]
+           None => Vec::new())
+        + (match r.name { /* RT-TODO: match arms/close */
+           Some name => [ ("name", crate::json::String name) ]
+           None => Vec::new())
+        + fields r.model r.location r.created)
+  Completed r =>       crate::json::Object
+        ([
+           ("status", crate::json::String "completed");
+           ("blobs", crate::json::Array (list_map (|id| crate::json::String id) r.blobs));
+           ("finished", crate::json::Number (string_of_int r.finished));
+         ]
+        + fields r.model r.location r.created)
+  Error_record r =>       crate::json::Object
+        ([
+           ("status", crate::json::String "error");
+           ("reason", crate::json::String r.reason);
+           ("error", crate::json::String r.error);
+           ("finished", crate::json::Number (string_of_int r.finished));
+         ]
+        + fields r.model r.location r.created)
+}
+pub fn decode(json: _) {
+let string name =
+    match crate::json::find name json { /* RT-TODO: match arms/close */
+    Some (crate::json::String value) => Some value
+    _ => None;
+  let int name =
+    match crate::json::find name json { /* RT-TODO: match arms/close */
+    Some value => option_map int_of_float (crate::json::as_float value)
+    None => None;
+  match (string "status", crate::json::find "model" json, crate::json::find "location" json, int "created") { /* RT-TODO: match arms/close */
+  Some "running", Some model, Some location, Some created => (
+      match string "remote" { /* RT-TODO: match arms/close */
+      Some remote =>           Some
+            (Running
+               {
+                 remote;
+                 session_id = string "sessionID";
+                 name = string "name";
+                 model;
+                 location;
+                 created;
+               })
+      None => None)
+  Some "completed", Some model, Some location, Some created => (
+      match (crate::json::find "blobs" json, int "finished") { /* RT-TODO: match arms/close */
+      Some (crate::json::Array items), Some finished =>           let blobs =
+            list_filter_map
+              (match _arg { /* RT-TODO: function arms/close */ crate::json::String id => Some id | _ => None)
+              items;
+          if list_length blobs = list_length items {
+            Some (Completed { blobs; finished; model; location; created })
+          } else { None
+      _ => None)
+  Some "error", Some model, Some location, Some created => (
+      match (string "reason", string "error", int "finished") { /* RT-TODO: match arms/close */
+      Some reason, Some error, Some finished =>           Some
+            (Error_record { reason; error; finished; model; location; created })
+      _ => None)
+  _ => None
+
+/* Where the job's [index]th video is saved: the path itself for
+   the first, then [cat-1.mp4], [cat-2.mp4], ... (win32 extname
+   for drive/UNC paths, posix for absolute, host otherwise). */
+}
+pub fn video_path(file: _, index: _) {
+if index = 0 { file
+  } else {
+    let windows =
+      let len = string_length file;
+      (len >= 3
+       && ((file.[0] >= 'A' && file.[0] <= 'Z')
+          || (file.[0] >= 'a' && file.[0] <= 'z'))
+       && file.[1] = ':'
+       && (file.[2] = '\\' || file.[2] = '/'))
+      || (len >= 2 && file.[0] = '\\' && file.[1] = '\\')
+      || (len >= 2 && file.[0] = '/' && file.[1] = '/');
+    let extension =
+      if windows {
+        /* path.win32.extname: last dot after last separator */
+        let /* RT-TODO: local rec fn */ last_sep i =
+          if i < 0 { -1
+          } } else { if file.[i] = '\\' || file.[i] = '/' { i
+          } else { last_sep (i - 1);
+        let sep = last_sep (string_length file - 1);
+        let base =
+          string_sub file (sep + 1) (string_length file - sep - 1);
+        if base = "." || base = ".." { ""
+        } else {
+          match string_rindex_opt base '.' { /* RT-TODO: match arms/close */
+          Some 0 => ""
+          Some dot => string_sub base dot (string_length base - dot)
+          None => ""
+      } else { filename_extension file;
+    string_sub file 0 (string_length file - string_length extension)
+    + printf_sprintf "-%d" index + extension
+
+/* formatVideoMessage / toJobProgress over a running status'
+   progress fields (queue/refining/rendered/window/step/phase). */
+}
+pub struct ProgressFields {
+    pub queue_position: Option<f64>,
+    pub queue_wait_seconds: Option<f64>,
+    pub phase: Option<String>,
+    pub refine_step: Option<f64>,
+    pub refine_total: Option<f64>,
+    pub rendered_seconds: Option<f64>,
+    pub window: Option<f64>,
+    pub total_windows: Option<f64>,
+    pub step: Option<f64>,
+    pub total_steps: Option<f64>,
+    pub progress: Option<f64>,
+    pub eta_seconds: Option<f64>,
+    pub preview_urls: Vec<String>,
+}
+pub fn empty_progress() {
+{
+    queue_position = None;
+    queue_wait_seconds = None;
+    phase = None;
+    refine_step = None;
+    refine_total = None;
+    rendered_seconds = None;
+    window = None;
+    total_windows = None;
+    step = None;
+    total_steps = None;
+    progress = None;
+    eta_seconds = None;
+    preview_urls = Vec::new();
+  }
+}
+pub fn round(value: _) {
+int_of_float (float_round value)
+}
+pub fn format_video_message(status: _) {
+match status.queue_position { /* RT-TODO: match arms/close */
+  Some position when position > 0. =>       let parts = [ printf_sprintf "Queued (#%d)" (round position) ];
+      let parts =
+        match status.queue_wait_seconds { /* RT-TODO: match arms/close */
+        Some wait when wait > 0. =>             parts + [ printf_sprintf "~%ds wait" (round wait) ]
+        _ => parts;
+      Some (string_concat " \xc2\xb7 " parts)
+  _ =>       let refining =
+        match status.phase { /* RT-TODO: match arms/close */
+        Some phase => string_lowercase_ascii phase = "refining"
+        None => false;
+      if refining {
+        match (status.refine_step, status.refine_total) { /* RT-TODO: match arms/close */
+        Some step, Some total =>             Some
+              (printf_sprintf "Refining %d of %d" (round step) (round total))
+        _ => Some "Refining"
+      } else {
+        let parts = Vec::new();
+        let parts =
+          match status.rendered_seconds { /* RT-TODO: match arms/close */
+          Some rendered =>               parts + [ printf_sprintf "%ds rendered" (round rendered) ]
+          None => parts;
+        let parts =
+          match (status.window, status.total_windows) { /* RT-TODO: match arms/close */
+          Some window, Some total =>               parts
+              + [ printf_sprintf "Window %d/%d" (round window) (round total) ]
+          _ => parts;
+        let parts =
+          match (status.step, status.total_steps) { /* RT-TODO: match arms/close */
+          Some step, Some total when total > 0. =>               parts
+              + [ printf_sprintf "Step %d/%d" (round step) (round total) ]
+          _ => parts;
+        if parts != Vec::new() { Some (string_concat " \xc2\xb7 " parts)
+        } else {
+          match status.phase { /* RT-TODO: match arms/close */
+          Some phase when phase != "" =>               Some
+                (string_make 1 (char_uppercase_ascii phase.[0])
+                + string_sub phase 1 (string_length phase - 1))
+          _ => None
+}
+pub fn to_job_progress(status: _, progress_fields: _) {
+let queued =
+    match status.queue_position { /* RT-TODO: match arms/close */ Some p => p > 0. | None => false;
+  let refining =
+    match status.phase { /* RT-TODO: match arms/close */
+    Some phase => string_lowercase_ascii phase = "refining"
+    None => false;
+  let progress, total =
+    match status.progress { /* RT-TODO: match arms/close */
+    Some _ as progress => (progress, None)
+    None =>         if refining {
+          match (status.refine_step, status.refine_total) { /* RT-TODO: match arms/close */
+          Some step, Some total when total > 0. => (Some step, Some total)
+          _ => (None, None)
+        } else {
+          match (status.window, status.total_windows) { /* RT-TODO: match arms/close */
+          Some window, Some total when total > 0. =>               (Some window, Some total)
+          _ => (
+              match (status.step, status.total_steps) { /* RT-TODO: match arms/close */
+              Some step, Some total when total > 0. =>                   (Some step, Some total)
+              _ => (None, None));
+  let number name = match _arg { /* RT-TODO: function arms/close */
+    Some value => [ (name, crate::json::Number (printf_sprintf "%g" value)) ]
+    None => Vec::new();
+  let fields =
+    number "progress" progress + number "total" total
+    + (match format_video_message status { /* RT-TODO: match arms/close */
+       Some message => [ ("message", crate::json::String message) ]
+       None => Vec::new())
+    + (match match status.phase { /* RT-TODO: match arms/close */
+         Some _ as phase => phase
+         None => if queued { Some "queued" } else { None
+       with
+       Some phase => [ ("phase", crate::json::String phase) ]
+       None => Vec::new())
+    + number "etaSeconds" status.eta_seconds
+    +     if status.preview_urls = Vec::new() { Vec::new()
+    } else {
+      [
+        ( "previews",
+          crate::json::Array (list_map (|url| crate::json::String url) status.preview_urls)
+        );
+      ];
+  if fields = Vec::new() { None } else { Some (crate::json::Object fields)
+
+/* ---------- blob storage (blob-store.ts over blob_v2) ---------- */
+}
+pub fn blob_kind_of_mime(mime: _) {
+let has prefix =
+    string_length mime >= string_length prefix
+    && string_sub mime 0 (string_length prefix) = prefix;
+  if has "image/" { "image"
+  } } else { if has "video/" { "video"
+  } } else { if has "audio/" { "audio"
+  } else { "file"
+}
+pub fn mkdir_p(dir: _) {
+let /* RT-TODO: local rec fn */ go path =
+    if path != "/" && path != "." && path != "" && not (sys_file_exists path) { {
+      go (filename_dirname path);
+      unix_mkdir path 0o700
+    };
+  go dir
+}
+pub struct Service {
+    pub db: crate::sqlite_store::SqliteStore,
+    pub blob_dir: String,
+    pub owner: String,
+    pub mutex: mutex_t,
+    pub checking: std::collections::HashMap<String, ()>,
+    pub polling: bool,
+    pub wake: bool,
+}
+pub fn make_service(db: _, blob_dir: _) /* RT-TODO: labelled/optional params */ {
+{
+    db;
+    blob_dir;
+    owner =
+      printf_sprintf "%d-%d-%d" (unix_getpid ())
+        (int_of_float (unix_gettimeofday () * 1000.))
+        (random_int 1_000_000_000);
+    mutex = mutex_create ();
+    checking = hashtbl_create 8;
+    polling = false;
+    wake = false;
+  }
+}
+pub fn blob_file(service: _, hash: _) {
+filename_concat service.blob_dir hash
+
+/* Video downloads land through the generic BlobStore
+   (video-generation.ts blobs.write(stream, {sessionID, name})):
+   the provider mime is the claimed type, the sniffed type wins
+   when the bytes carry one. */
+}
+pub fn write_blob(service: _, session_id: _, name: _, mime: _, bytes: _) /* RT-TODO: labelled/optional params */ {
+match crate::blob_store::write service.db service.blob_dir ?session_id ?name ?mime bytes { /* RT-TODO: match arms/close */
+  Ok info => (
+      match crate::json::find "id" info { /* RT-TODO: match arms/close */
+      Some (crate::json::String id) => Ok id
+      _ => Err "blob write returned no id")
+  Err error => Err (crate::blob_store::error_message error)
+}
+pub fn blob_info(service: _, id: _) {
+match crate::blob_store::get service.db id { /* RT-TODO: match arms/close */
+  Ok info =>       /* A completed video whose file vanished reads as missing. */
+      (match crate::blob_store::find_row service.db id { /* RT-TODO: match arms/close */
+      Some row
+        when crate::blob_store::is_hash row.crate::blob_store::hash
+             && sys_file_exists (blob_file service row.crate::blob_store::hash) =>           Some info
+      _ => None)
+  Err _ => None
+}
+pub fn blob_bytes(service: _, id: _) {
+match crate::blob_store::content service.db service.blob_dir id () { /* RT-TODO: match arms/close */
+  Ok (_, bytes) => Some bytes
+  Err _ => None
+}
+pub fn remove_blob(service: _, id: _) {
+let _ = (crate::blob_store::remove service.db service.blob_dir id)
+
+/* ---------- records ---------- */
+}
+pub fn load(service: _, id: _) {
+match crate::kv::get service.db (prefix + id) { /* RT-TODO: match arms/close */
+  Some json => decode json
+  None => None
+}
+pub fn store(service: _, id: _, record: _) {
+crate::kv::set service.db (prefix + id) (encode record)
+}
+pub fn remove_record(service: _, id: _) {
+crate::kv::remove service.db (prefix + id)
+}
+pub enum Outcome {
+    Completed_outcome(Vec<String>),
+    Error_outcome(String , String
+
+/* Writes the outcome only if the job is still running; one
+   cancelled meanwhile keeps its record and drops what this server
+   downloaded. Returns whether the write landed. */),
+}
+pub fn finish(service: _, id: _, job: _) {
+let record =
+    match outcome { /* RT-TODO: match arms/close */
+    Completed_outcome blobs =>         Completed
+          {
+            blobs;
+            finished = now;
+            model = model_of job;
+            location = location_of job;
+            created = created_of job;
+          }
+    Error_outcome (reason, error) =>         Error_record
+          {
+            reason;
+            error;
+            finished = now;
+            model = model_of job;
+            location = location_of job;
+            created = created_of job;
+          };
+  let updated =
+    match
+      crate::sqlite_store::exec service.db
+        ("UPDATE kv SET value = "
+        + crate::sqlite_store::sql_text (crate::json::to_string (encode record))
+        + ", time_updated = " + string_of_int now + " WHERE key = "
+        + crate::sqlite_store::sql_text (prefix + id)
+        + " AND json_extract(value, '$.status') = 'running' RETURNING key;")
+    with
+    Ok lines => list_exists (|line| string_trim line != "") lines
+    Err _ => false;
+  if (not updated) && match outcome { /* RT-TODO: match arms/close */ Completed_outcome _ => true | _ => false {
+    (match outcome { /* RT-TODO: match arms/close */
+     Completed_outcome blobs =>          list_iter (remove_blob service) blobs
+     Error_outcome _ => ());
+  updated
+
+/* Public job shape (schema/generate.ts VideoJob): running, error
+   with reason, or completed with blob infos (deleted blobs
+   dropped; all gone is NotFound). */
+}
+pub fn public_job(service: _, id: _, now: _) {
+match load service id { /* RT-TODO: match arms/close */
+  None => None
+  Some record when expired record now => None
+  Some (Running _) =>       Some
+        (crate::json::Object
+           [ ("id", crate::json::String id); ("status", crate::json::String "running") ])
+  Some (Error_record r) =>       Some
+        (crate::json::Object
+           [
+             ("id", crate::json::String id);
+             ("status", crate::json::String "error");
+             ("reason", crate::json::String r.reason);
+             ("error", crate::json::String r.error);
+           ])
+  Some (Completed r) =>       let infos = list_filter_map (blob_info service) r.blobs;
+      if infos = Vec::new() { None
+      } else {
+        Some
+          (crate::json::Object
+             [
+               ("id", crate::json::String id);
+               ("status", crate::json::String "completed");
+               ("blobs", crate::json::Array infos);
+             ])
+
+/* ---------- polling ---------- */
+}
+pub struct Downloaded {
+    pub bytes: String,
+    pub mime: String,
+    pub duration_ms: Option<i64>,
+}
+pub enum ProviderStatus {
+    Status_running(progress_fields),
+    Status_completed,
+    Status_failed(String),
+    Status_other(String),
+}
+pub struct Callbacks {
+    pub status: id:String -> record -> Result<provider_status, String,String>,
+    /* RT-TODO: field /* Download every video, all or nothing; error is
+     (reason, message) for the retryable-reason check. */
+  download :
+    id:string -> record -> (downloaded li */
+    pub cancel: id:String -> record -> (),
+    pub progress: id:String -> crate::json::Json -> (),
+}
+pub fn check(service: _, callbacks: _, retry_delay_s: _, id: _, now: _) /* RT-TODO: labelled/optional params */ {
+match load service id { /* RT-TODO: match arms/close */
+  Some (Running r as job) =>       if now >= r.created + deadline_ms {
+        let _ =
+          (finish service id job
+             (Error_outcome
+                ( "unknown",
+                  "The provider had no result 2h after submission" ))
+             now)
+      } else {
+        /* A status read that fails is tried again at the next
+           check: the provider may be briefly unavailable. */
+        let status =
+          match callbacks.status ~id job { /* RT-TODO: match arms/close */
+          Ok status => status
+          Err _ => Status_running empty_progress;
+        (match status { /* RT-TODO: match arms/close */
+         Status_running fields => (
+             match to_job_progress fields { /* RT-TODO: match arms/close */
+             Some progress => callbacks.progress ~id progress
+             None => ())
+         Status_failed message =>              let _ =
+               (finish service id job
+                  (Error_outcome ("failed", message))
+                  now)
+         Status_other other =>              let _ =
+               (finish service id job
+                  (Error_outcome
+                     ( other,
+                       printf_sprintf "The provider reported the job as %s"
+                         other ))
+                  now)
+         Status_completed =>              let /* RT-TODO: local rec fn */ attempt retries_left delay =
+               match callbacks.download ~id job { /* RT-TODO: match arms/close */
+               Ok videos => Ok videos
+               Err (reason, _message)
+                 when retries_left > 0 && retryable_reason reason =>                    if delay > 0. { thread_delay delay;
+                   attempt (retries_left - 1) (delay * 2.)
+               Err (_reason, message) => Err message;
+             let outcome =
+               match attempt 2 retry_delay_s { /* RT-TODO: match arms/close */
+               Err message => Error_outcome ("failed", message)
+               Ok videos =>                    /* All or nothing: a job never reports only some
+                      of its videos; an empty video fails it. */
+                   let mut written = Vec::new();
+                   let mut failure = None;
+                   list_iteri
+                     (|index video|                        if failure = None {
+                         if video.bytes = "" {
+                           failure =
+                             Some "The provider returned an empty video"
+                         } else {
+                           match
+                             write_blob service ?session_id:r.session_id
+                               ~mime:video.mime ?name:
+                                 (option_map
+                                    (|name| video_path name index)
+                                    r.name)
+                               video.bytes
+                           with
+                           Ok blob => written = written + [ blob ]
+                           Err message => failure = Some message)
+                     videos;
+                   (match failure { /* RT-TODO: match arms/close */
+                    Some message =>                         list_iter (remove_blob service) written;
+                        Error_outcome ("failed", message)
+                    None => Completed_outcome written);
+             let _ = (finish service id job outcome now))
+  _ => ()
+
+/* Records that can't be read are removed with the expired ones. A
+   claim that fails counts as not leading, so two servers never
+   poll at once. */
+}
+pub fn tick(service: _, callbacks: _, retry_delay_s: _, now: _) /* RT-TODO: labelled/optional params */ {
+let rows = crate::kv::scan_all service.db ~limit:500. prefix;
+  let running =
+    list_filter_map
+      (|(entry : crate::kv::entry)|         let id =
+          string_sub entry.key (string_length prefix)
+            (string_length entry.key - string_length prefix);
+        match decode entry.value { /* RT-TODO: match arms/close */
+        None =>             crate::kv::remove service.db entry.key;
+            None
+        Some record when expired record now =>             crate::kv::remove service.db entry.key;
+            None
+        Some (Running _) => Some id
+        Some _ => None)
+      rows;
+  let leading =
+    running != Vec::new()
+    &&
+    let lease =
+      crate::kv::Leader_lease.make service.db ~key:leader_key ~owner:service.owner
+        ~ttl:leader_ttl_ms;
+    crate::kv::Leader_lease.claim lease now;
+  if leading {
+    list_iter
+      (|id|         let fresh =
+          mutex_lock service.mutex;
+          let fresh = not (hashtbl_mem service.checking id);
+          if fresh { hashtbl_replace service.checking id ();
+          mutex_unlock service.mutex;
+          fresh;
+        if fresh {
+          let _ =
+            (thread_create
+               (|()|                  (/* RT-TODO: try/exception => Result match */ { check service callbacks ~retry_delay_s id now { /* RT-TODO: match arms/close */ _ => ());
+                 mutex_lock service.mutex;
+                 hashtbl_remove service.checking id;
+                 mutex_unlock service.mutex)
+               ()))
+      running
+}
+pub fn wake(service: _) {
+mutex_lock service.mutex;
+  service.wake = true;
+  mutex_unlock service.mutex
+}
+pub fn start_polling(service: _, callbacks: _, retry_delay_s: _, now_ms: _) /* RT-TODO: labelled/optional params */ {
+mutex_lock service.mutex;
+  let start = not service.polling;
+  if start { service.polling = true;
+  mutex_unlock service.mutex;
+  if start {
+    let _ =
+      (thread_create
+         (|()|            while true {
+             (/* RT-TODO: try/exception => Result match */ { tick service callbacks ~retry_delay_s (now_ms ()) { /* RT-TODO: match arms/close */ _ => ());
+             let /* RT-TODO: local rec fn */ wait waited =
+               mutex_lock service.mutex;
+               let wake = service.wake;
+               service.wake = false;
+               mutex_unlock service.mutex;
+               if wake || waited >= poll_interval_s { ()
+               } else { {
+                 thread_delay 0.1;
+                 wait (waited + 0.1)
+               };
+             wait 0.
+           })
+         ())
+
+/* cancel: recorded cancelled first, the running check stops, and
+   the provider cancel is best-effort forked. */
+}
+pub fn cancel(service: _, callbacks: _, id: _, now: _) {
+match load service id { /* RT-TODO: match arms/close */
+  None => false
+  Some (Running _ as job) =>       let _ =
+        (finish service id job
+           (Error_outcome
+              ("cancelled", "The video generation was cancelled"))
+           now);
+      mutex_lock service.mutex;
+      hashtbl_remove service.checking id;
+      mutex_unlock service.mutex;
+      let _ =
+        (thread_create
+           (|()| /* RT-TODO: try/exception => Result match */ { callbacks.cancel ~id job { /* RT-TODO: match arms/close */ _ => ())
+           ());
+      true
+  Some _ => true
+}

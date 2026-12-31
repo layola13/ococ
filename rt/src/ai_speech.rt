@@ -1,0 +1,429 @@
+// Ported from lib/ai_speech.ml (ococ 0.1.249).
+
+// Speech pure layer ported from opencode packages/ai/test/speech.test.ts
+// (read as text only): audio description by actual requested format,
+// unsupported pre-flight checks, speed validation, usage-header parsing,
+// stream-failure classification, ElevenLabs timestamp records.
+pub struct AudioInfo {
+  pub format: String,
+  pub encoding: Option<String>,
+  pub sample_rate: Option<i64>,
+  pub channels: Option<i64>,
+}
+
+pub struct Described {
+  pub media_type: String,
+  pub info: Option<AudioInfo>,
+}
+
+pub fn mime_of_format(__arg) {
+  match __arg {
+  "wav" => { "audio/wav"
+  } "pcm" => { "audio/pcm"
+  } "opus" => { "audio/ogg"
+  } "aac" => { "audio/aac"
+  } "flac" => { "audio/flac"
+  } "mp3" => { "audio/mpeg"
+  } _ => { "application/octet-stream" } }
+}
+
+// OpenAI: describe in the format the body actually asked for
+// (native/http body response_format wins over the format field).
+pub fn describe_openai(format, native_format) {
+  let format = option::value(native_format, (option::value(format, "mp3")));
+  if format == "pcm" {
+    Described {
+      media_type: "audio/pcm",
+      info:
+        Some(
+          AudioInfo {
+            format: "pcm",
+            encoding: Some("pcm_s16le"),
+            sample_rate: Some(24000),
+            channels: Some(1)
+          })
+    }
+  } else {
+    Described {
+      media_type: mime_of_format(format),
+      info:
+        Some(AudioInfo { format: format, encoding: None, sample_rate: None, channels: None })
+    } }
+}
+
+// Deepgram (deepgram-speech.ts finish): headerless encodings are
+// linear16 (24000 default), mulaw/alaw (8000); raw encodings ride in
+// a default WAV container; default encoding is MP3.
+pub fn describe_deepgram(encoding, container, sample_rate) {
+  let headerless =
+    match encoding {
+      Some("linear16") => { Some(("pcm_s16le", "audio/pcm", 24000))
+    } Some("mulaw") => { Some(("pcm_mulaw", "audio/mulaw", 8000))
+    } Some("alaw") => { Some(("pcm_alaw", "audio/alaw", 8000))
+    } _ => { None
+  } };
+  let container =
+    match container {
+      Some(_) @ container => { container
+    } None => { if headerless == None { None } else { Some("wav")
+  } } };
+  match (headerless, container) {
+    Some((codec, media_type, default_rate)), Some("none") => {
+      Described {
+        media_type: media_type,
+        info:
+          Some(
+            AudioInfo {
+              format: "pcm",
+              encoding: Some(codec),
+              sample_rate: Some((option::value(sample_rate, default_rate))),
+              channels: Some(1)
+            })
+      }
+  } _ => {
+      let format =
+        if container == Some("wav") { "wav"
+        } else { option::value(encoding, "mp3")
+      };
+      Described {
+        media_type: mime_of_format(format),
+        info:
+          Some(
+            AudioInfo { format: format, encoding: None, sample_rate: None, channels: None })
+      } } }
+}
+
+pub fn sample_rate_of_mime(mime) {
+  match mime {
+  None => { None
+  } Some(mime) => { (
+    let lower = string::lowercase_ascii(mime);
+    fn find(i) {
+      if i + 5 > string::length(lower) { None
+      } else if string::sub(lower, i, 5) == "rate=" {
+        let digits = buffer::create(8);
+        fn take(j) {
+          if j < string::length(lower) && lower[j] >= '0' && lower[j] <= '9'
+          { {
+            buffer::add_char(digits, lower[j]);
+            take((j + 1))
+          }
+        } }
+        take((i + 5));
+        int_of_string_opt((buffer::contents(digits)))
+      } else { find((i + 1))
+    } }
+    find(0)) } }
+}
+
+// Google (google-speech.ts finish): WAV stays WAV; anything else is
+// raw PCM at the mime's rate (24000 default), mediaType preserved.
+pub fn describe_google(mime_type) {
+  let sample_rate = option::value((sample_rate_of_mime(mime_type)), 24000);
+  let base =
+    match mime_type {
+      Some(mime) => { (
+        match string::index_opt(mime, ';') {
+          Some(i) => { string::lowercase_ascii((string::trim((string::sub(mime, 0, i)))))
+        } None => { string::lowercase_ascii((string::trim(mime))) } })
+    } None => { ""
+  } };
+  if base == "audio/wav" {
+    Described {
+      media_type: "audio/wav",
+      info:
+        Some(
+          AudioInfo {
+            format: "wav",
+            encoding: None,
+            sample_rate: Some(sample_rate),
+            channels: None
+          })
+    }
+  } else {
+    Described {
+      media_type:
+        option::value(mime_type,
+                   (printf::sprintf("audio/L16;codec=pcm;rate=%d", sample_rate))),
+      info:
+        Some(
+          AudioInfo {
+            format: "pcm",
+            encoding: Some("pcm_s16le"),
+            sample_rate: Some(sample_rate),
+            channels: Some(1)
+          })
+    } }
+}
+
+// ---------- unsupported pre-flight ----------
+pub struct Unsupported {
+  pub operation: String,
+  pub provider: String,
+  pub route: String,
+}
+
+pub fn provider_of_route(__arg) {
+  match __arg {
+  "openai-speech" => { "openai"
+  } "google-speech" => { "google"
+  } "elevenlabs-speech" => { "elevenlabs"
+  } "cartesia-speech" => { "cartesia"
+  } "deepgram-speech" => { "deepgram"
+  } "xai-speech" => { "xai"
+  } other => { other } }
+}
+
+// /^gemini-3\.8-.*-tts(?:-|$)/
+pub fn is_gemini_38_tts(model) {
+  let prefix = "gemini-3.8-";
+  let n = string::length(model) ; let p = string::length(prefix);
+  if n < p || string::sub(model, 0, p) != prefix { false
+  } else {
+    fn go(i) {
+      if i + 4 > n { false
+      } else if
+        string::sub(model, i, 4) == "-tts"
+        && (i + 4 == n || model[i + 4] == '-')
+      { true
+      } else { go((i + 1))
+    } }
+    go(p) }
+}
+
+pub use is_gemini_38_tts as is_gemini_38;
+
+// Returns Some unsupported when the route cannot produce the request;
+// checked before any network I/O. timestamps=false never asks.
+// Field order follows each protocol's `unsupported` list
+// (route/media.ts rejectUnsupported runs before body.from).
+pub fn check_unsupported_full(speed /*RT-TODO optional param type*/, language /*RT-TODO optional param type*/, provider /*RT-TODO optional param type*/, language_allowed /*RT-TODO optional param type*/, route, model, format, timestamps, instructions, voice, stream) {
+  let language_allowed = language_allowed.unwrap_or(false);
+  let speed = option::join(speed);
+  let language = option::join(language);
+  let provider =
+    match provider { Some(provider) => { provider } None => { provider_of_route(route)
+  } };
+  fn mk(operation) { Some(Unsupported { operation: operation, provider: provider, route: route }) }
+  fn present(value) { value != None }
+  match route {
+    "openai-speech" => {
+      if present(language) && !( language_allowed } } }) mk("media.language")
+      else if timestamps { mk("media.timestamps")
+      } else if
+        match format {
+          Some(f) => {
+            !( (list::mem(f, vec!["mp3", "opus", "aac", "flac", "wav", "pcm"])) } } })
+        | None -> false
+           mk("media.format")
+      else None
+  | "google-speech" ->
+      if present(instructions) { mk("media.instructions")
+      } else if present(speed) { mk("media.speed")
+      } else if timestamps { mk("media.timestamps")
+      } else if format == Some("pcm") && is_gemini_38_tts(model) && !( stream })
+           mk("media.format")
+      else if
+        match format { Some(f) => { f != "pcm" } None => { false
+      } } { mk("media.format")
+      } else { None
+  | } "elevenlabs-speech" ->
+      if present(instructions) { mk("media.instructions")
+      } else if stream && format == Some("wav") { mk("media.format")
+      } else { None
+  | "cartesia-speech" ->
+      if present(instructions) { mk("media.instructions")
+      } else if
+        match format {
+          Some(f) => { !( (list::mem(f, vec!["pcm", "wav", "mp3"])) } } } })
+        | None -> false
+           mk("media.format")
+      else if (stream || timestamps) && format != None && format != Some("pcm")
+      { mk("media.format")
+      } else { None
+  | } "deepgram-speech" ->
+      if present(voice) { mk("media.voice")
+      } else if present(language) { mk("media.language")
+      } else if present(instructions) { mk("media.instructions")
+      } else if timestamps { mk("media.timestamps")
+      } else { None
+  | "xai-speech" ->
+      if present(instructions) { mk("media.instructions")
+      } else if
+        match format {
+          Some(f) => {
+            !( (list::mem(f, vec!["mp3", "wav", "pcm", "mulaw", "alaw"])) } } } })
+        | None -> false
+           mk("media.format")
+      else None
+  | _ -> None
+}
+
+pub fn check_unsupported(route, model, format, timestamps, instructions, voice, stream) {
+  check_unsupported_full(route, model, format, timestamps, instructions,
+    voice, stream, ())
+}
+
+pub fn valid_speed(__arg) {
+  match __arg {
+  None => { true
+  } Some(speed) => { speed > 0. && float::is_finite(speed) } }
+}
+
+// Usage headers: empty/whitespace/non-numeric/negative/non-finite
+// are ignored; a trimmed valid number is kept.
+pub fn parse_usage_header(value) {
+  match value {
+  None => { None
+  } Some(raw) => { (
+    let trimmed = string::trim(raw);
+    if trimmed == "" { None
+    } else {
+      match float_of_string_opt(trimmed) {
+        Some(n) if n >= 0. && float::is_finite(n) => { Some(n)
+      } _ => { None } } }) } }
+}
+
+// ---------- stream failure classification ----------
+pub enum StreamError {
+  Provider_incomplete,
+  Invalid_output(String),
+  Invalid_request(String),
+  Content_filter(String),
+}
+
+pub fn classify_openai_frame(frame) {
+  match crate::json::parse(frame) {
+  Error(_) => { Some((Invalid_output(frame)))
+  } Ok(json) => { (
+    match crate::json::find("type", json) {
+      Some((crate::json::String("speech.audio.delta"))) => { (
+        match crate::json::find("audio", json) {
+          Some((crate::json::String(audio))) => {
+// base64 alphabet check
+            let ok =
+              string::for_all(
+                (|c|
+                  (c >= 'A' && c <= 'Z')
+                  || (c >= 'a' && c <= 'z')
+                  || (c >= '0' && c <= '9')
+                  || c == '+' || c == '/' || c == '='),
+                audio)
+            ;
+            if ok { None } else { Some((Invalid_output(frame)))
+        } } _ => { Some((Invalid_output(frame))) } })
+    } _ => { None } }) } }
+}
+
+pub fn classify_cartesia_frame(frame) {
+  match crate::json::parse(frame) {
+  Ok(json) if crate::json::find("type", json) == Some((crate::json::String("error"))) => {
+    let title =
+      match crate::json::find("title", json) {
+        Some((crate::json::String(s))) => { s
+      } _ => { "error"
+    } };
+    let message =
+      match crate::json::find("message", json) {
+        Some((crate::json::String(s))) => { s
+      } _ => { ""
+    } };
+    Some(
+      (Invalid_request(
+         (printf::sprintf("Cartesia stream failed (%s): %s", title, message)))))
+  } _ => { None } }
+}
+
+pub fn classify_google_body(body) {
+  match crate::json::parse(body) {
+  Ok(json) => { (
+    match crate::json::find("promptFeedback", json) {
+      Some(feedback) if crate::json::find("blockReason", feedback) != None => {
+        Some((Content_filter(body)))
+    } _ => { None } })
+  } Error(_) => { None } }
+}
+
+// ---------- ElevenLabs timestamped records (NDJSON, chunk-split) ----------
+pub struct TimestampItem {
+  pub text: String,
+  pub start_seconds: f64,
+  pub end_seconds: f64,
+}
+
+pub struct Record {
+  pub audio_base64: String,
+  pub items: Vec<TimestampItem>,
+}
+
+pub fn parse_record(line) {
+  match crate::json::parse(line) {
+  Error(_) => { None
+  } Ok(json) => {
+    let audio =
+      match crate::json::find("audio_base64", json) {
+        Some((crate::json::String(s))) => { s
+      } _ => { ""
+    } };
+    let items =
+      match crate::json::find("alignment", json) {
+        Some(alignment) => {
+          fn strings(name) {
+            match crate::json::find(name, alignment) {
+              Some((crate::json::Array(values))) => {
+                list::filter_map(
+                  (|__arg| match __arg { crate::json::String(s) => { Some(s) } _ => { None } }),
+                  values)
+            } _ => { vec![]
+          } } }
+          fn floats(name) {
+            match crate::json::find(name, alignment) {
+              Some((crate::json::Array(values))) => {
+                list::filter_map(crate::json::as_float, values)
+            } _ => { vec![]
+          } } }
+          let chars = strings("characters");
+          let starts = floats("character_start_times_seconds");
+          let ends = floats("character_end_times_seconds");
+          list::mapi(
+            (|i, text|
+              TimestampItem {
+                text: text,
+                start_seconds: ({ /*try*/ list::nth(starts, i) } /*catch*/ match __rt_exn { _ => { 0. } }),
+                end_seconds: ({ /*try*/ list::nth(ends, i) } /*catch*/ match __rt_exn { _ => { 0. } })
+              }),
+            chars)
+      } None => { vec![]
+    } };
+    Some(Record { audio_base64: audio, items: items }) } }
+}
+
+// Feed network chunks; complete NDJSON lines yield records in order,
+// each record expands to audio-delta then timestamps events.
+pub fn records_of_chunks(chunks) {
+  let buffer = Box::new("");
+  let records = Box::new(vec![]);
+  list::iter(
+    (|chunk|
+      *buffer = *buffer + chunk;
+      fn drain() {
+        match string::index_opt(*buffer, '\n') {
+          Some(idx) => {
+            let line = string::sub(*buffer, 0, idx);
+            *buffer =
+              string::sub(*buffer, (idx + 1), (string::length(*buffer, - idx, - 1)));
+            (match parse_record((string::trim(line))) {
+               Some(record) => { *records = record::*records
+             } None => { () } });
+            drain(())
+        } None => { ()
+      } } }
+      drain(())),
+    chunks);
+  list::rev(*records)
+}
+
+pub fn event_types_of_records(records) {
+  list::concat_map((|_arg1| vec!["audio-delta", "timestamps"]), records)
+  + vec!["finish"]
+}

@@ -1,0 +1,741 @@
+// Ported from lib/tui_automations.ml (ococ 0.1.249)
+// part 01 of tui_automations
+
+// Automations dialog + working-directory menu, 1:1 with
+// opencode v2.6.6 cli-rs (read as plain text only):
+// - crates/tui/src/dialogs/automations/mod.rs: the list (search
+// in title, columns, footer actions new/toggle/run/delete,
+// armed delete, refused row, running gutter), the open
+// automation in the same frame (last run, schedule + next,
+// action body, last output, f/v/o + row actions, esc back),
+// empty/loading/error texts, dialog size Large / XLarge from
+// 120 columns.
+// - crates/tui/src/dialogs/automations/format.rs: schedule in
+// words (at/every/cron/event/unknown), relative last/next,
+// order (failed, active by next, paused, done), offered
+// actions, run session, fix prompt, expiry, output trimming.
+// - crates/tui/src/dialogs/working_directory.rs +
+// packages/tui/src/ui/working-directory-actions.tsx: the
+// "Working directory" path menu (Copy path / Reveal folder /
+// Workspaces, renderFilter off).
+// - crates/util/src/time.rs: civil date conversion, short_time,
+// month_day, RFC3339 and wall-clock parsing.
+// Pure: rows arrive as Automation.Info JSON (the server's
+// /api/experimental/automation payload), now/zone are inputs.
+
+// ---------- time (util/time.rs) ----------
+
+
+pub enum Zone {
+    Local,
+    Fixed(i64),
+}
+
+
+pub fn months() {
+  vec![ "Jan"; "Feb"; "Mar"; "Apr"; "May"; "Jun"; "Jul"; "Aug"; "Sep";
+     "Oct"; "Nov"; "Dec" ]
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn weekdays() {
+ vec![ "Sun"; "Mon"; "Tue"; "Wed"; "Thu"; "Fri"; "Sat" ]
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn day_names() {
+  vec![ "Sunday"; "Monday"; "Tuesday"; "Wednesday"; "Thursday"; "Friday";
+     "Saturday" ]
+} // RT-TODO: value binding, call-site shape
+
+
+pub struct Datetime {
+    pub year: i64,
+    pub month: i64,
+    pub day: i64,
+    pub hour: i64,
+    pub minute: i64,
+    pub second: i64,
+}
+
+
+pub fn date_from_days<T0>(days: T0) {
+  let days = days + 719_468 ;
+  let era = if days >= 0 { /*RT-TODO if-then*/ days / 146_097 } else { /*RT-TODO else*/ (days - 146_096) / 146_097 ;
+  let day_of_era = days - (era * 146_097) ;
+  let year_of_era =
+    (day_of_era - (day_of_era / 1460) + (day_of_era / 36_524)
+     - (day_of_era / 146_096))
+    / 365
+  ;
+  let day_of_year =
+    day_of_era - ((365 * year_of_era) + (year_of_era / 4) - (year_of_era / 100))
+  ;
+  let shifted = ((5 * day_of_year) + 2) / 153 ;
+  let month = if shifted < 10 { /*RT-TODO if-then*/ shifted + 3 } else { /*RT-TODO else*/ shifted - 9 ;
+  ( (year_of_era + (era * 400) + if month <= 2 { /*RT-TODO if-then*/ 1 } else { /*RT-TODO else*/ 0),
+    month,
+    day_of_year - (((153 * shifted) + 2) / 5) + 1 )
+}
+
+
+pub fn days_of_date<T0, T1, T2>(year: T0, month: T1, day: T2) {
+  let year = year - if month <= 2 { /*RT-TODO if-then*/ 1 } else { /*RT-TODO else*/ 0 ;
+  let era = if year >= 0 { /*RT-TODO if-then*/ year / 400 } else { /*RT-TODO else*/ (year - 399) / 400 ;
+  let year_of_era = year - (era * 400) ;
+  let day_of_year =
+    (((153 * (if month > 2 { /*RT-TODO if-then*/ month - 3 } else { /*RT-TODO else*/ month + 9)) + 2) / 5)
+    + day - 1
+  ;
+  let day_of_era =
+    (year_of_era * 365) + (year_of_era / 4) - (year_of_era / 100)
+    + day_of_year
+  ;
+  (era * 146_097) + day_of_era - 719_468
+}
+
+
+pub fn valid_date<T0, T1, T2>(year: T0, month: T1, day: T2) {
+  let leap = year % 4 = 0 && (year % 100 != 0 || year % 400 = 0) ;
+  let last =
+    match month /*RT-TODO with*/
+    2 => if leap { /*RT-TODO if-then*/ 29 } else { /*RT-TODO else*/ 28
+    4 | 6 | 9 | 11 => 30
+    1 | 3 | 5 | 7 | 8 | 10 | 12 => 31
+    _: > 0
+  ;
+  day >= 1 && day <= last
+}
+
+
+pub fn datetime_of_ms<T0>(ms: T0) {
+  let day_ms = 86_400_000. ;
+  let days = int_of_float (crate::float::floor (ms / day_ms)) ;
+  let time = int_of_float (ms - (float_of_int days * day_ms)) ;
+  let year, month, day = date_from_days days ;
+  {
+    year;
+    month;
+    day;
+    hour:  time / 3_600_000;
+    minute:  time / 60_000 % 60;
+    second:  time / 1000 % 60;
+  }
+
+// Local offset in seconds east of UTC at [ms], from the C library
+// reading (time.rs local_offset via localtime_r, which answers 0
+// when localtime_r fails, as it does for a year the C library
+// cannot read).
+}
+
+
+pub fn local_offset_s<T0>(ms: T0) {
+  let seconds = ms / 1000.0 ;
+  match crate::unix::localtime seconds /*RT-TODO with*/
+  exception crate::unix::unix_error _ => 0
+  tm: >
+      let as_utc =
+        (float_of_int
+           (days_of_date (tm.crate::unix::tm_year + 1900) (tm.tm_mon + 1) tm.tm_mday)
+         * 86_400.)
+        + float_of_int ((tm.tm_hour * 3600) + (tm.tm_min * 60) + tm.tm_sec)
+      ;
+      int_of_float (as_utc - crate::float::floor seconds)
+}
+
+
+pub fn zone_offset<T0, T1>(zone: T0, ms: T1) {
+  match zone /*RT-TODO with*/ Fixed offset -> offset | Local -> local_offset_s ms
+}
+
+
+pub fn at<T0, T1>(zone: T0, ms: T1) {
+  datetime_of_ms (ms + (float_of_int (zone_offset zone ms) * 1000.0))
+
+// util/time.rs Zone::at(at as i64): the float truncates toward
+// zero, NaN reads as the epoch, a value past the i64 range
+// saturates, and an instant whose UTC year is outside the years
+// chrono represents (-262143..262142) has no reading at all.
+// The dialogs fall back on that None -- a far relative date
+// reads "", an expiry is absent, a one-off schedule falls
+// through to its wall clock and then its last run -- where
+// reading the float straight through wrapped it to the epoch.
+}
+
+
+pub fn at_opt<T0, T1>(zone: T0, ms: T1) {
+  let ms =
+    if crate::float::is_nan ms { /*RT-TODO if-then*/ 0L
+    } else { /*RT-TODO else*/ if ms >= 9223372036854775808.0 { /*RT-TODO if-then*/ crate::int64::max_int
+    } else { /*RT-TODO else*/ if ms <= -9223372036854775809.0 { /*RT-TODO if-then*/ crate::int64::min_int
+    } else { /*RT-TODO else*/ crate::int64::of_float ms
+  ;
+  if crate::tui_dialog::ms_in_chrono_range ms { /*RT-TODO if-then*/
+    Some (at zone (crate::int64::to_float ms))
+  } else { /*RT-TODO else*/ None
+}
+
+
+pub fn short_time(when_: datetime) {
+  let hour12 = ((when_.hour + 11) % 12) + 1 ;
+  crate::printf::sprintf "{}:{} {}" hour12 when_.minute
+    (if when_.hour < 12 { /*RT-TODO if-then*/ "AM" } else { /*RT-TODO else*/ "PM")
+}
+
+
+pub fn month_day(when_: datetime) {
+  crate::printf::sprintf "{} {}" months.(when_.month - 1) when_.day
+}
+
+
+pub fn date_time<T0>(when_: T0) {
+ month_day when_  /*RT-TODO concat*/ +  ", "  /*RT-TODO concat*/ +  short_time when_
+}
+
+
+pub fn weekday_index(when_: datetime) {
+  // 1970-01-01 was a Thursday; index 0 = Sunday.
+  let days = days_of_date when_.year when_.month when_.day ;
+  ((days + 4) % 7 + 7) % 7
+}
+
+
+pub fn digits<T0, T1, T2>(text: T0, start: T1, len: T2) {
+  if start + len > crate::string::length text { /*RT-TODO if-then*/ None
+  } else { /*RT-TODO else*/
+    let /*RT-TODO rec*/ go i acc =
+      if i = start + len { /*RT-TODO if-then*/ Some acc
+      } else { /*RT-TODO else*/
+        let c = text.[i] ;
+        if c >= '0' && c <= '9' { /*RT-TODO if-then*/
+          go (i + 1) ((acc * 10) + crate::char::code c - crate::char::code '0')
+        } else { /*RT-TODO else*/ None
+    ;
+    go start 0
+
+// time.rs parse_rfc3339: YYYY-MM-DD[Tt ]HH:MM:SS, optional
+// fraction, then Z/z or ±HH:MM; a leap second counts on.
+}
+
+
+pub fn parse_rfc3339<T0>(text: T0) {
+  let len = crate::string::length text ;
+  if len < 19 { /*RT-TODO if-then*/ None
+  } else { /*RT-TODO else*/ if !(crate::list::mem text.[10] [ 'T'; 't'; ' ' ]) { /*RT-TODO if-then*/ None
+  } else { /*RT-TODO else*/ if
+    !(text.[4] = '-' && text.[7] = '-' && text.[13] = ':' && text.[16] = ':')
+  { /*RT-TODO if-then*/ None
+  } else { /*RT-TODO else*/
+    match
+      ( digits text 0 4,
+        digits text 5 2,
+        digits text 8 2,
+        digits text 11 2,
+        digits text 14 2,
+        digits text 17 2 )
+    /*RT-TODO with*/
+    | Some year, Some month, Some day, Some hour, Some minute, Some second
+      if /*RT-TODO guard*/ valid_date year month day && hour <= 23 && minute <= 59
+           && second <= 60 -> (
+        let rest, frac_ms =
+          if len > 19 && text.[19] = '.' { /*RT-TODO if-then*/
+            let /*RT-TODO rec*/ scan i =
+              if i < len && text.[i] >= '0' && text.[i] <= '9' { /*RT-TODO if-then*/
+                scan (i + 1)
+              } else { /*RT-TODO else*/ i
+            ;
+            let stop = scan 20 ;
+            if stop = 20 { /*RT-TODO if-then*/ (None, 0)
+            } else { /*RT-TODO else*/
+              let frac = crate::string::sub text 20 (stop - 20) ;
+              let padded =
+                if crate::string::length frac >= 3 { /*RT-TODO if-then*/ crate::string::sub frac 0 3
+                } else { /*RT-TODO else*/ frac  /*RT-TODO concat*/ +  crate::string::make (3 - crate::string::length frac) '0'
+              ;
+              ( Some (crate::string::sub text stop (len - stop)),
+                int_of_string padded )
+          } else { /*RT-TODO else*/ (Some (crate::string::sub text 19 (len - 19)), 0)
+        ;
+        match rest /*RT-TODO with*/
+        None => None
+        Some ("Z" | "z") =>
+            let leap = if second = 60 { /*RT-TODO if-then*/ 1 } else { /*RT-TODO else*/ 0 ;
+            let seconds =
+              (days_of_date year month day * 86_400)
+              + (hour * 3600) + (minute * 60) + second - leap
+            ;
+            Some
+              ((float_of_int seconds * 1000.0)
+              + float_of_int ((leap * 1000) + frac_ms))
+        | Some rest
+          if /*RT-TODO guard*/ crate::string::length rest = 6
+               && (rest.[0] = '+' || rest.[0] = '-')
+               && rest.[3] = ':' -> (
+            match (digits rest 1 2, digits rest 4 2) /*RT-TODO with*/
+            Some oh, Some om if /*RT-TODO guard*/ oh <= 23 && om <= 59 =>
+                let offset =
+                  (oh * 3600) + (om * 60)
+                  |> |v| if rest.[0] = '-' { /*RT-TODO if-then*/ -v } else { /*RT-TODO else*/ v
+                ;
+                let leap = if second = 60 { /*RT-TODO if-then*/ 1 } else { /*RT-TODO else*/ 0 ;
+                let seconds =
+                  (days_of_date year month day * 86_400)
+                  + (hour * 3600) + (minute * 60) + second - leap - offset
+                ;
+                Some
+                  ((float_of_int seconds * 1000.0)
+                  + float_of_int ((leap * 1000) + frac_ms))
+            _: > None)
+        Some _ => None)
+    _: > None
+
+// time::parse(text, "%Y-%m-%dT%H:%M"): a wall clock reading.
+}
+
+
+pub fn parse_wall_clock<T0>(text: T0) {
+  if crate::string::length text != 16 { /*RT-TODO if-then*/ None
+  } else { /*RT-TODO else*/ if
+    !(text.[4] = '-' && text.[7] = '-' && text.[10] = 'T' && text.[13] = ':')
+  { /*RT-TODO if-then*/ None
+  } else { /*RT-TODO else*/
+    match
+      ( digits text 0 4,
+        digits text 5 2,
+        digits text 8 2,
+        digits text 11 2,
+        digits text 14 2 )
+    /*RT-TODO with*/
+    | Some year, Some month, Some day, Some hour, Some minute
+      if /*RT-TODO guard*/ valid_date year month day && hour <= 23 && minute <= 59 ->
+        Some { year; month; day; hour; minute; second:  0 }
+    _: > None
+
+// ---------- rows (Automation.Info) ----------
+}
+
+
+pub enum Trigger {
+    At(String),
+    Every(String),
+    Cron(String),
+    Event({ server : String; event : String }),
+    Unknown_trigger(String),
+}
+
+
+pub enum Target {
+    Session_target(String),
+    Subagent_target(String),
+    Unknown_target,
+}
+
+
+pub enum Action {
+    Prompt({ prompt : String; target : target }),
+    Code({ code : String; args : crate::json::Option<t> }),
+    Shell(String),
+    Unknown_action(String),
+}
+
+
+pub enum Status {
+    Active,
+    Paused,
+    Done,
+    Unknown_status,
+}
+
+
+pub enum Outcome {
+    Fired,
+    Late,
+    Skipped,
+    Disabled_outcome,
+    Failed,
+    Expired,
+    Unknown_outcome,
+}
+
+
+pub struct Row {
+    pub id: String,
+    pub name: String,
+    pub directory: String,
+    pub trigger: trigger,
+    pub action: action,
+    pub status: status,
+    pub next_due_at: Option<f64>,
+    pub run_count: i64,
+    pub last_run_at: Option<f64>,
+    pub last_outcome: Option<outcome>,
+    pub last_output: Option<String>,
+    pub expires: Option<f64>,
+    pub running: bool,
+}
+
+
+pub fn string_field<T0, T1>(json: T0, name: T1) {
+  crate::option::bind (crate::json::find name json) crate::json::as_string
+}
+
+
+pub fn float_field<T0, T1>(json: T0, name: T1) {
+ crate::option::bind (crate::json::find name json) crate::json::as_float
+}
+
+
+pub fn row_of_json<T0>(json: T0) {
+  let trigger =
+    match crate::json::find "trigger" json /*RT-TODO with*/
+    Some trigger => (
+        match string_field trigger "type" /*RT-TODO with*/
+        Some "at" => At (crate::option::value (string_field trigger "at") /*RT-TODO label*/ default: "")
+        Some "every" =>
+            Every (crate::option::value (string_field trigger "every") /*RT-TODO label*/ default: "")
+        Some "cron" =>
+            Cron (crate::option::value (string_field trigger "cron") /*RT-TODO label*/ default: "")
+        Some "event" =>
+            Event
+              {
+                server: 
+                  crate::option::value (string_field trigger "server") /*RT-TODO label*/ default: "";
+                event:  crate::option::value (string_field trigger "event") /*RT-TODO label*/ default: "";
+              }
+        Some tag => Unknown_trigger tag
+        None => Unknown_trigger "")
+    None => Unknown_trigger ""
+  ;
+  let action =
+    match crate::json::find "action" json /*RT-TODO with*/
+    Some action => (
+        match string_field action "type" /*RT-TODO with*/
+        Some "prompt" =>
+            let target =
+              match crate::json::find "to" action /*RT-TODO with*/
+              Some target => (
+                  match string_field target "session" /*RT-TODO with*/
+                  Some session => Session_target session
+                  None => (
+                      match string_field target "subagent" /*RT-TODO with*/
+                      Some subagent => Subagent_target subagent
+                      None => Unknown_target))
+              None => Unknown_target
+            ;
+            Prompt
+              {
+                prompt: 
+                  crate::option::value (string_field action "prompt") /*RT-TODO label*/ default: "";
+                target;
+              }
+        Some "code" =>
+            Code
+              {
+                code:  crate::option::value (string_field action "code") /*RT-TODO label*/ default: "";
+                args:  crate::json::find "args" action;
+              }
+        Some "shell" =>
+            Shell (crate::option::value (string_field action "command") /*RT-TODO label*/ default: "")
+        Some tag => Unknown_action tag
+        None => Unknown_action "")
+    None => Unknown_action ""
+  ;
+  {
+    id:  crate::option::value (string_field json "id") /*RT-TODO label*/ default: "";
+    name:  crate::option::value (string_field json "name") /*RT-TODO label*/ default: "";
+    directory:  crate::option::value (string_field json "directory") /*RT-TODO label*/ default: "";
+    trigger;
+    action;
+    status: 
+      (match string_field json "status" /*RT-TODO with*/
+       Some "active" => Active
+       Some "paused" => Paused
+       Some "done" => Done
+       _: > Unknown_status);
+    next_due_at:  float_field json "nextDueAt";
+    run_count: 
+      crate::option::value
+        (crate::option::bind (crate::json::find "runCount" json) crate::json::as_int)
+        /*RT-TODO label*/ default: 0;
+    last_run_at:  float_field json "lastRunAt";
+    last_outcome: 
+      crate::option::map
+        (match /*RT-TODO function*/
+          "fired" => Fired
+          "late" => Late
+          "skipped" => Skipped
+          "disabled" => Disabled_outcome
+          "failed" => Failed
+          "expired" => Expired
+          _: > Unknown_outcome)
+        (string_field json "lastOutcome");
+    last_output:  string_field json "lastOutput";
+    expires:  float_field json "expires";
+    running:  crate::json::find "running" json = Some (crate::json::bool true);
+  }
+
+// ---------- format.rs ----------
+}
+
+
+pub fn minute_ms() {
+ 60_000.
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn hour_ms() {
+ 60.0 * minute_ms
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn day_ms() {
+ 24.0 * hour_ms
+
+// format.rs/mod.rs trim and split_whitespace are Rust's: the
+// Unicode White_Space set, so a no-break space or a vertical
+// tab separates cron fields and trims an at/cron/output text,
+// where String.trim and a space/tab split left them in.
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn trim() {
+ crate::fuzzy::trim_rust
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn split_words() {
+ crate::fuzzy::split_rust_whitespace
+
+// "Every 15 minutes", "Every hour"; a duration it cannot read
+// shows as written.
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn interval<T0>(every: T0) {
+  let every = trim every ;
+  match split_words every /*RT-TODO with*/
+  [ count; unit ] => (
+      let unit = crate::string::lowercase_ascii unit ;
+      // trim_end_matches('s') takes every trailing s, so
+// "hourss" still reads as hours
+      let unit =
+        let stop = (crate::string::length unit) ;
+        while stop > 0 && unit.[stop - 1] = 's' { /*RT-TODO do*/
+          stop -= 1
+        };
+        crate::string::sub unit 0 stop
+      ;
+      let unit =
+        match unit /*RT-TODO with*/
+        "nano" | "nanosecond" => Some "nanosecond"
+        "micro" | "microsecond" => Some "microsecond"
+        "milli" | "millisecond" => Some "millisecond"
+        "second" => Some "second"
+        "minute" => Some "minute"
+        "hour" => Some "hour"
+        "day" => Some "day"
+        "week" => Some "week"
+        _: > None
+      ;
+      // count.parse::<f64>() is the Rust grammar (no hex, no
+// underscores) and {count} is Rust f64 Display: never an
+// exponent, however small or large the count
+      match (unit, crate::connect::parse_form_f64 count) /*RT-TODO with*/
+      Some unit, Some 1.0 => "Every "  /*RT-TODO concat*/ +  unit
+      Some unit, Some count if /*RT-TODO guard*/ crate::float::is_finite count && count > 0.0 =>
+          crate::printf::sprintf "Every {} {}s" (crate::connect::form_number_text count) unit
+      _: > "Every "  /*RT-TODO concat*/ +  every)
+  _: > "Every "  /*RT-TODO concat*/ +  every
+}
+
+
+pub fn ordinal<T0>(day: T0) {
+  let suffix =
+    match (day % 10, day % 100) /*RT-TODO with*/
+    _, (11 | 12 | 13) => "th"
+    1, _ => "st"
+    2, _ => "nd"
+    3, _ => "rd"
+    _: > "th"
+  ;
+  string_of_int day  /*RT-TODO concat*/ +  suffix
+
+// Rust u32 parse: an optional leading + and digits, capped at
+// u32::MAX -- "+5" reads, "0x5" and "1_0" do not, and a step
+// past the cap refuses the field instead of marking one value
+}
+
+
+pub fn parse_u32<T0>(text: T0) {
+  let digits =
+    if crate::string::length text > 0 && text.[0] = '+' { /*RT-TODO if-then*/
+      crate::string::sub text 1 (crate::string::length text - 1)
+    } else { /*RT-TODO else*/ text
+  ;
+  if
+    digits:  ""
+    || !(crate::string::for_all (|c| c >= '0' && c <= '9') digits)
+  { /*RT-TODO if-then*/ None
+  } else { /*RT-TODO else*/
+    let /*RT-TODO rec*/ go i acc =
+      if i >= crate::string::length digits { /*RT-TODO if-then*/ Some acc
+      } else { /*RT-TODO else*/
+        let acc = (acc * 10) + crate::char::code digits.[i] - crate::char::code '0' ;
+        if acc > 4_294_967_295 { /*RT-TODO if-then*/ None } else { /*RT-TODO else*/ go (i + 1) acc
+    ;
+    go 0 0
+
+// The values a cron field takes from 0 to [max].
+}
+
+
+pub fn cron_values<T0, T1>(field: T0, max: T1) {
+  let set = crate::array::make (max + 1) false ;
+  let parse_int = parse_u32 ;
+  let /*RT-TODO rec*/ parts = match /*RT-TODO function*/
+    Vec::new() => Some ()
+    part /*RT-TODO cons*/ :: rest => (
+        let range, every =
+          match crate::string::split_on_char '/' part /*RT-TODO with*/
+          [ range ] => (range, Some 1)
+          [ range; step ] =>
+              ( range,
+                crate::option::bind (parse_int step) (|step|
+                    if step > 0 { /*RT-TODO if-then*/ Some step } else { /*RT-TODO else*/ None) )
+          _: > (part, None)
+        ;
+        match every /*RT-TODO with*/
+        None => None
+        Some every => (
+            let bounds =
+              match range /*RT-TODO with*/
+              "*" => Some (0, max)
+              _: > (
+                  match crate::string::split_on_char '-' range /*RT-TODO with*/
+                  [ single ] =>
+                      crate::option::map (|v| (v, v)) (parse_int single)
+                  [ from; upto ] => (
+                      match (parse_int from, parse_int upto) /*RT-TODO with*/
+                      Some from, Some upto => Some (from, upto)
+                      _: > None)
+                  _: > None)
+            ;
+            match bounds /*RT-TODO with*/
+            Some (from, upto) if /*RT-TODO guard*/ from <= upto && upto <= max =>
+                let /*RT-TODO rec*/ mark value =
+                  if value <= upto { /*RT-TODO if-then*/ {
+                    set.(value) = true;
+                    mark (value + every)
+                  }
+                ;
+                mark from;
+                parts rest
+            _: > None))
+  ;
+  match parts (crate::string::split_on_char ',' field) /*RT-TODO with*/
+  None => None
+  Some () =>
+      Some
+        (crate::list::filteri (|value, _| set.(value)) (crate::list::init (max + 1) crate::fun::id))
+
+// The step of [values] when they run evenly from 0 to [max].
+}
+
+
+pub fn cron_step<T0, T1>(values: T0, max: T1) {
+  match values /*RT-TODO with*/
+  0 /*RT-TODO cons*/ :: next /*RT-TODO cons*/ :: _ =>
+      let /*RT-TODO rec*/ expected value =
+        if value > max { /*RT-TODO if-then*/ Vec::new() } else { /*RT-TODO else*/ value /*RT-TODO cons*/ :: expected (value + next)
+      ;
+      if expected 0 = values { /*RT-TODO if-then*/ Some next } else { /*RT-TODO else*/ None
+  [ 0 ] if /*RT-TODO guard*/ max = 0 => Some 1
+  _: > None
+
+// The days of a cron weekday field in words.
+}
+
+
+pub fn cron_days<T0>(field: T0) {
+  let number text =
+    if text != "" && crate::string::for_all (|c| c >= '0' && c <= '9') text
+    { /*RT-TODO if-then*/ int_of_string_opt text
+    } else { /*RT-TODO else*/ None
+  ;
+  let value text =
+    let named =
+      let /*RT-TODO rec*/ find index =
+        if index >= 7 { /*RT-TODO if-then*/ None
+        } else { /*RT-TODO else*/ if
+          crate::string::lowercase_ascii weekdays.(index)
+          = crate::string::lowercase_ascii text
+        { /*RT-TODO if-then*/ Some index
+        } else { /*RT-TODO else*/ find (index + 1)
+      ;
+      find 0
+    ;
+    match (match named /*RT-TODO with*/ Some _ as v -> v | None -> number text) /*RT-TODO with*/
+    Some value if /*RT-TODO guard*/ value <= 7 => Some value
+    _: > None
+  ;
+  let set = crate::array::make 7 false ;
+  let /*RT-TODO rec*/ parts = match /*RT-TODO function*/
+    Vec::new() => Some ()
+    part /*RT-TODO cons*/ :: rest => (
+        let range, step =
+          match crate::string::split_on_char '/' part /*RT-TODO with*/
+          [ range ] => (range, Some None)
+          [ range; step ] =>
+              ( range,
+                crate::option::map
+                  (|step| Some step)
+                  (crate::option::bind (number step) (|step|
+                       if step >= 1 && step <= 7 { /*RT-TODO if-then*/ Some step } else { /*RT-TODO else*/ None)) )
+          _: > (part, None)
+        ;
+        match step /*RT-TODO with*/
+        None => None
+        Some step => (
+            let bounds =
+              match range /*RT-TODO with*/
+              "*" => Some (0, 7)
+              _: > (
+                  match crate::string::split_on_char '-' range /*RT-TODO with*/
+                  [ single ] =>
+                      crate::option::map
+                        (|v| (v, if step != None { /*RT-TODO if-then*/ 7 } else { /*RT-TODO else*/ v))
+                        (value single)
+                  [ from; upto ] => (
+                      match (value from, value upto) /*RT-TODO with*/
+                      Some from, Some upto => Some (from, upto)
+                      _: > None)
+                  _: > None)
+            ;
+            match bounds /*RT-TODO with*/
+            Some (from, upto) if /*RT-TODO guard*/ from <= upto =>
+                let step = crate::option::value step /*RT-TODO label*/ default: 1 ;
+                let /*RT-TODO rec*/ mark day =
+                  if day <= upto { /*RT-TODO if-then*/ {
+                    set.(day % 7) = true;
+                    mark (day + step)
+                  }
+                ;
+                mark from;
+                parts rest
+            _: > None))
+  ;
+  match parts (crate::string::split_on_char ',' field) /*RT-TODO with*/
+  None => None
+  Some () =>
+      let chosen = crate::list::filteri (|index, _| set.(index)) (crate::list::init 7 crate::fun::id) ;
+      Some
+        (match chosen /*RT-TODO with*/
+         [ 1; 2; 3; 4; 5 ] => "Weekdays"
+         [ 0; 6 ] => "Weekends"
+         [ 0; 1; 2; 3; 4; 5; 6 ] => "Every day"
+         [ one ] => day_names.(one)  /*RT-TODO concat*/ +  "s"
+         _: > crate::string::concat ", " (crate::list::map (|i| weekdays.(i)) chosen))
+
+// A five-field cron expression in words, phrases fullest first.
+}
+

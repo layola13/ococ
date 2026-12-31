@@ -1,0 +1,769 @@
+// Ported from lib/tui_wiring.ml (ococ 0.1.249) — part 07 of 14,
+// source lines 3068-9688 (fragment of run; stitch with neighbouring parts in compile phase).
+// Copy phase: script-assisted OCaml -> Rattle transliteration;
+// RT-TODO marks untranslatable shapes for the compile/fix loop.
+use super::*;
+
+                                        { let mut scroll = 0;
+                                        { let mut paint = | (): () | {
+                                        { let mut (width, height) = crate::notty_unix::term::size((term).clone() /* deref */);
+                                        { let mut lines = crate::tui_screens::crash_lines(width, height, message,
+                                            backtrace, version, (selected((copy_state((scroll).clone() /* deref */)).clone() /* deref */)).clone() /* deref */);
+                                        crate::tui_notty::write_stdout((
+                                            /* a crash mid synchronized frame leaves ?2026h pending and
+                                               the terminal holds this paint too: close sync output before
+                                               painting raw */
+                                            string_cat("\x1b[?2026l\x1b[2J\x1b[H", string_concat("\r\n", lines))))
+                                        }
+                                        }
+                                        }; { fn wait(_unit: ()) {
+                                        { paint(()); match crate::tui_notty::reader_event((reader).clone() /* deref */,
+                                            (term).clone() /* deref */) {
+                                        None | Some(End) => {
+                                        Quit
+                                        }, Some(Resize(_)) => {
+                                        wait(())
+                                        }, Some(event) => {
+                                        ({ let mut key = match event {
+                                            event @ _ /* RT-TODO: type pattern #Notty.Unescape.event */ =>
+                                            { crate::tui_app::event_key_string(event)
+                                            }, _ => { None
+                                            }
+                                            }; match key { None => {
+                                            wait(())
+                                            }, Some(key) => {
+                                            { let mut (ctrl, name) = if (key == "ctrl+c") {
+                                            (true, "c")
+                                            }  else { (false, key)
+                                            }; { let mut action = crate::tui_screens::crash_key((selected(ctrl,
+                                            name)).clone() /* deref */); {
+                                            let mut action = match action {
+                                            crate::tui_screens::TuiScreens::Crash_activate => {
+                                            crate::tui_screens::crash_activate((selected).clone() /* deref */)
+                                            }, action => { action
+                                            }
+                                            }; (match action {
+                                            crate::tui_screens::TuiScreens::Crash_quit => {
+                                            Quit
+                                            }, crate::tui_screens::TuiScreens::Crash_restart => {
+                                            Restart
+                                            }, crate::tui_screens::TuiScreens::Crash_copy => {
+                                            { copy_state = (if crate::tui_effects::copy_to_clipboard(issue_url) {
+                                            crate::tui_screens::TuiScreens::Crash_copied
+                                            }  else { crate::tui_screens::TuiScreens::Crash_copy_failed
+                                            }); wait(())
+                                            }
+                                            }, crate::tui_screens::TuiScreens::Crash_move(next) => {
+                                            { selected = next; wait(())
+                                            }
+                                            }, crate::tui_screens::TuiScreens::Crash_scroll(delta) => {
+                                            { scroll = max_generic(0, (((scroll).clone() /* deref */ + delta))); wait(())
+                                            }
+                                            }, crate::tui_screens::TuiScreens::Crash_scroll_page(delta) =>
+                                            { { let mut (_, height) = crate::notty_unix::term::size((term).clone() /* deref */); {
+                                            scroll = max_generic(0, (((scroll).clone() /* deref */ + ((delta *height))))); wait(())
+                                            }
+                                            }
+                                            }, crate::tui_screens::TuiScreens::Crash_scroll_home => {
+                                            { scroll = 0; wait(())
+                                            }
+                                            }, crate::tui_screens::TuiScreens::Crash_scroll_end => {
+                                            { scroll = max_int; wait(())
+                                            }
+                                            }, crate::tui_screens::TuiScreens::Crash_activate | crate::tui_screens::TuiScreens::Crash_none =>
+                                            { wait(())
+                                            }
+                                            })
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            })
+                                        }
+                                        }
+                                        }
+                                        }
+                                        /* RT-TODO: local rec captures */;
+                                        wait(())
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }; { let mut suspend_term = | (): () | {
+                                        { crate::tui_notty::release_input_reader((reader).clone() /* deref */);
+                                        crate::tui_notty::release_term((term).clone() /* deref */)
+                                        }
+                                        }; { let mut resume_term = | (): () | {
+                                        { term = crate::tui_notty::create_term(((state).clone() /* deref */).screens.mouse_enabled,
+                                            ()); reader = crate::tui_notty::create_input_reader((term).clone() /* deref */);
+                                        prev_input_empty = (!(((state.input.text).clone() /* deref */ == "")));
+                                        crate::tui_notty::invalidate_frame(frame_diff);
+                                        last_drawn_state = None;
+                                        last_draw_at = 0.0;
+                                        program_sent = Vec::new();
+                                        /* the terminal was released for the editor: re-query and re-report program status from scratch */ program_queried = false;
+                                        program_last_sync = 0.0;
+                                        window_title_sent = None
+                                        }
+                                        };
+                                        /* suspending cleared the title and the other program may have set
+                                           its own: send ours again on the next sync */
+                                        { let mut execute_goal_command = | mut text: String /* RT-TODO: param type */ | {
+                                        {
+                                        /* GoalDialog pause/resume/clear via session.command; failure
+                                           toast Failed to update the goal. Shared by the idle loop, the
+                                           busy pending-action path and ask/form navigation: every surface
+                                           that can show the dialog must execute the command, never drop
+                                           it. */
+                                        (match (crate::tui_app::goal_command_hook).clone() /* deref */ {
+                                            Some(hook) => {
+                                            (match hook((crate::session::id((crate::tui_app::tui((state).clone() /* deref */)).session)),
+                                            text, Vec::new(), Vec::new(), Steer) {
+                                            Ok(_) => { ()
+                                            }, Error(message) => {
+                                            state = crate::tui_app::show_toast((state).clone() /* deref */,
+                                            (crate::tui_screens::toast_make("Failed to update the goal", crate::tui_screens::TuiScreens::Toast_error,
+                                            message)))
+                                            }
+                                            })
+                                            }, None => { ()
+                                            }
+                                            }); match hooks.on_refresh_data(Full) {
+                                        Some(data) => { state = refresh_data((state).clone() /* deref */,
+                                            data)
+                                        }, None => { ()
+                                        }
+                                        }
+                                        }
+                                        }; { let mut execute_action_ref =
+                                        /* The shared action executor is defined just before the idle loop
+                                           (it needs drive/refresh/connect polling/plugin dialog); the
+                                           busy pending path, permission ask and form navigation below
+                                           call it through this ref. It is assigned before the loop
+                                           starts, and drive/ask/form only run from the loop, so the
+                                           placeholder is never observed. Actions that must wait for idle
+                                           (external editor) queue here. */
+                                        ref_new(((| mut idle: _, _: String /* RT-TODO: param type */ | {
+                                            true
+                                            }))); { let mut idle_action_queue = Vec::new();
+                                        { let mut plugin_command_busy =
+                                        /* a plugin panel dispatch running on its own thread while a turn
+                                           streams (mid-turn /swarm): one at a time, the dialog presenter
+                                           owns terminal input meanwhile */
+                                        ref_new(false); { let mut plugin_command_mutex =
+                                        /* check-and-set must be atomic: execute_action is reached from
+                                           the drive poller, the permission/form presenters and the idle
+                                           loop on different threads; two spawns would run two panel
+                                           dispatches and the first finisher would clear the flag under
+                                           the second. */
+                                        mutex_create(); { let mut plugin_command_try_acquire = | (): () | {
+                                        { mutex_lock(plugin_command_mutex);
+                                        { let mut acquired = (!(plugin_command_busy).clone() /* deref */);
+                                        if acquired { { plugin_command_busy = true;
+                                        mutex_unlock(plugin_command_mutex);
+                                        acquired
+                                        };
+                                        }
+                                        }
+                                        }
+                                        }; { let mut plugin_command_release = | (): () | {
+                                        { mutex_lock(plugin_command_mutex);
+                                        plugin_command_busy = false;
+                                        mutex_unlock(plugin_command_mutex)
+                                        }
+                                        }; { let mut plugin_command_running = | (): () | {
+                                        { mutex_lock(plugin_command_mutex);
+                                        { let mut running = (plugin_command_busy).clone() /* deref */;
+                                        { mutex_unlock(plugin_command_mutex);
+                                        running
+                                        }
+                                        }
+                                        }
+                                        }; { let mut paste_prev_cr =
+                                        /* bracketed paste CRLF split across reads/batches: a CR already
+                                           landed as newline, the LF half is dropped. Shared by the idle
+                                           loop and the mid-turn drive poller: a paste can start in one
+                                           and end in the other when the turn settles mid-paste. */
+                                        ref_new(false); { let mut burst_text_of_event = | mut event: String /* RT-TODO: param type */ | {
+                                        /* Unbracketed paste: terminals that never send ESC[200~ (or lost
+                                           ?2004) deliver a paste as a flood of plain key events. Stepping
+                                           those one by one -- insert copies the composer string, a frame
+                                           renders every 128 keys, Enter submits each line -- froze the UI
+                                           for minutes on a 40KB paste (measured 77s, user black screen
+                                           3min). A run of >=32 plain text/tab/newline keys already queued
+                                           when the loop wakes is a paste, not typing: collect it whole
+                                           and land it through the bracketed paste path (folded chip, no
+                                           per-line submit). Shorter runs step as ordinary keys in order. */
+                                        if crate::tui_notty::is_return(event) {
+                                        Some("\n")
+                                        }  else { if crate::tui_notty::is_newline(event) {
+                                        Some("\n")
+                                        }  else { match event {
+                                        Key((Tab, mods)) if (((!(crate::tui_notty::has_mod(mods, Ctrl))) && (!(crate::tui_notty::has_mod(mods,
+                                            Meta)))) && (!(crate::tui_notty::has_mod(mods, Shift)))) => {
+                                        Some("\t")
+                                        }, _ => { crate::tui_notty::text_of_event(event)
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }; { let mut collect_burst = | mut first: String /* RT-TODO: param type */ | {
+                                        match burst_text_of_event(first) {
+                                        None => { Events((vec![first], None))
+                                        }, Some(_) => { { let mut events = vec![first];
+                                        { let mut buf = buffer_create(4096);
+                                        { let mut prev_cr = false;
+                                        { let mut add = | mut event: String /* RT-TODO: param type */ | {
+                                        if crate::tui_notty::is_return(event) {
+                                        { { buffer_add_char(buf, '\n');
+                                        prev_cr = true
+                                        }
+                                        }
+                                        }  else { if crate::tui_notty::is_newline(event) {
+                                        { if (!(prev_cr).clone() /* deref */) {
+                                        { buffer_add_char(buf, '\n');
+                                        prev_cr = false
+                                        };
+                                        }
+                                        }
+                                        }  else { { { prev_cr = false;
+                                        match burst_text_of_event(event) {
+                                        Some(text) => { buffer_add_string(buf, text)
+                                        }, None => { ()
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }; { add(first); { let mut other = None;
+                                        { fn drain(_unit: ()) {
+                                        if (buffer_length(buf) >= 4_000_000) {
+                                        ()
+                                        }  else { match crate::tui_notty::reader_event(0.0, (reader).clone() /* deref */,
+                                            (term).clone() /* deref */) {
+                                        Some(event) if (burst_text_of_event(event) != None) => {
+                                        { events = cons(event, (events).clone() /* deref */);
+                                        add(event); drain(())
+                                        }
+                                        }, Some(event) => {
+                                        other = Some(event)
+                                        }, None => { ()
+                                        }
+                                        }
+                                        }
+                                        }
+                                        /* RT-TODO: local rec captures */;
+                                        { drain(()); if (buffer_length(buf) >= 32) {
+                                        Burst((buffer_contents(buf), (other).clone() /* deref */))
+                                        }  else { Events((list_rev((events).clone() /* deref */), (other).clone() /* deref */))
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }; { let mut drive = | mut prompt: String /* RT-TODO: param type */ | {
+                                        { let mut tui_event_actions =
+                                        /* mid-turn terminal events step the drive state itself: typing,
+                                           queueing, dialogs and tab clicks survive stream renders;
+                                           surface-moving actions are deferred by Tui_app.drive and
+                                           applied below once the turn settles */
+                                        /* tui.* external events (schema/tui-event.ts) land mid-turn too:
+                                           apply the whole mailbox at once, hand the drive one action per
+                                           poll and stash the rest for the following polls (50ms cadence). */
+                                        ref_new(Vec::new());
+                                        { let mut poll_event = | mut drive_state: String /* RT-TODO: param type */ | {
+                                        if (((tui_event_actions).clone() /* deref */ == Vec::new()) && crate::tui_app::tui_events_pending(())) {
+                                        { { let mut (next, actions) = crate::tui_app::apply_tui_events(drive_state);
+                                        { mutex_lock(draw_mutex);
+                                        state = next; mutex_unlock(draw_mutex);
+                                        tui_event_actions = actions;
+                                        match actions { /* RT-TODO: cons pattern */ [action, rest @ ..] =>
+                                        { { tui_event_actions = rest;
+                                        (next, action)
+                                        }
+                                        }, [] => { (next, crate::tui_app::TuiApp::Continue)
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }  else { match (tui_event_actions).clone() /* deref */ {
+                                        /* RT-TODO: cons pattern */ [action, rest @ ..] => {
+                                        { tui_event_actions = rest;
+                                        (drive_state, action)
+                                        }
+                                        }, [] => { if crate::tui_notty::reader_pending((reader).clone() /* deref */) {
+                                        { match
+                                        /* Bounded read, never next_event: reader_pending also fires for
+                                           bytes the decoder consumes without an event (mode 1004 focus
+                                           in/out CSI I/O, caps replies). A blocking read then waits for
+                                           the next key while holding the state lock (poll_locked), so
+                                           stream renders queue behind it and the turn stops consuming
+                                           deltas until a keypress -- backgrounding the terminal froze the
+                                           turn for as long as it stayed unfocused (user 2026-12-29, since
+                                           ?1004 was enabled in 0.1.187). No event within the slice =
+                                           Continue; the poller re-checks in 50ms. */
+                                        crate::tui_notty::reader_event(0.01, (reader).clone() /* deref */,
+                                            (term).clone() /* deref */) {
+                                        None => { (drive_state, crate::tui_app::TuiApp::Continue)
+                                        }, Some(first) => {
+                                        { let mut current =
+                                        /* Batch like the idle loop (user 2026-12-30: idle paste fast,
+                                           paste while the model runs froze minutes). The poller cadence
+                                           is 50ms and this used to step ONE event per poll: a 40-line /
+                                           3.2KB bracketed paste needed ~160s of polls, one ticker frame
+                                           per char. Drain everything already queued in this poll instead:
+                                           bracketed paste whole (literal text accumulates in one chunk,
+                                           landed via append_paste_chunk, no frame between chars), plain
+                                           keys while the action stays Continue (unbracketed paste / key
+                                           repeat), bounded by a time slice so a key flood cannot hold the
+                                           state lock against stream renders/spinner for long -- the rest
+                                           lands next poll. A non-Continue action (submit, interrupt,
+                                           paste end, ...) stops the batch and is the one returned, so no
+                                           action is swallowed; events behind it stay queued in order. */
+                                        ref_new(drive_state);
+                                        { let mut result = crate::tui_app::TuiApp::Continue;
+                                        { let mut paste_chunk = buffer_create(4096);
+                                        { let mut flush_paste_chunk = | (): () | {
+                                        if (buffer_length(paste_chunk)> 0) {
+                                        { { let mut text = buffer_contents(paste_chunk);
+                                        { buffer_clear(paste_chunk);
+                                        current = crate::tui_app::append_paste_chunk((current).clone() /* deref */,
+                                            text)
+                                        }
+                                        }
+                                        };
+                                        }
+                                        }; { let mut step = | mut event: String /* RT-TODO: param type */ | {
+                                        { let mut pasting_now = (current.live.app.pasting).clone() /* deref */;
+                                        { let mut paste_text = if (!pasting_now) {
+                                        { { paste_prev_cr = false;
+                                        None
+                                        }
+                                        }
+                                        }  else { if crate::tui_notty::is_return(event) {
+                                        { { paste_prev_cr = true;
+                                        Some("\n")
+                                        }
+                                        }
+                                        }  else { if crate::tui_notty::is_newline(event) {
+                                        if (paste_prev_cr).clone() /* deref */ {
+                                        { { paste_prev_cr = false;
+                                        Some("")
+                                        }
+                                        }
+                                        }  else { Some("\n")
+                                        }
+                                        }  else { { { paste_prev_cr = false;
+                                        crate::tui_notty::text_of_event(event)
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }; match paste_text {
+                                        Some(text) => { { buffer_add_string(paste_chunk, text);
+                                        crate::tui_app::TuiApp::Continue
+                                        }
+                                        }, None => { { flush_paste_chunk(());
+                                        { let mut (next, action) = crate::tui_app::step_term_event((current).clone() /* deref */,
+                                            event); { current = next;
+                                        action
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }; { let mut deadline = (unix_gettimeofday() + 0.025);
+                                        { fn drain(mut event: String /* RT-TODO: param type */, mut plain_left: String /* RT-TODO: param type */) {
+                                        { let mut action = step(event);
+                                        { result = action; {
+                                        let mut pasting = (current.live.app.pasting).clone() /* deref */;
+                                        match action { crate::tui_app::TuiApp::Continue if (pasting || (match event {
+                                            Key(_) => { (plain_left> 0)
+                                            }, _ => { false
+                                            }
+                                            })) => { ({ let mut plain_left =
+                                            /* plain-key slice check every 64 keys: gettimeofday per key
+                                               is noise, but the check itself must not become the cost */
+                                            if pasting { plain_left
+                                            }  else { (plain_left -1)
+                                            }; if ((((!pasting)) && ((plain_left % 64) == 0)) && (unix_gettimeofday()> deadline)) {
+                                            ()
+                                            }  else { if ((pre_events).clone() /* deref */ != Vec::new()) {
+                                            { { let mut queued = list_hd((pre_events).clone() /* deref */); {
+                                            pre_events = list_tl((pre_events).clone() /* deref */); drain(queued,
+                                            plain_left)
+                                            }
+                                            }
+                                            }
+                                            }  else { match crate::tui_notty::reader_event(0.0, (reader).clone() /* deref */,
+                                            (term).clone() /* deref */) {
+                                            Some(queued @ Key(_)) => {
+                                            drain(queued, plain_left)
+                                            }, Some(queued @ Paste(End)) if pasting => {
+                                            drain(queued, plain_left)
+                                            }, Some(queued @ Paste(Start)) if (!pasting) => {
+                                            drain(queued, plain_left)
+                                            }, Some(other) => {
+                                            result = step(other)
+                                            },
+                                            /* mouse/resize/end behind the batch: step it in order and
+                                               return its action rather than stashing it for a later poll */
+                                            None => { ()
+                                            }
+                                            }
+                                            }
+                                            }
+                                            })
+                                        }, _ => { ()
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        /* RT-TODO: local rec captures */;
+                                        let mut pre_events = Vec::new();
+                                        if
+                                        /* unbracketed-paste burst mid-turn: same coalescing as the idle
+                                           loop, lands whole through the paste path, no per-line steer
+                                           submits, no frame per char */
+                                        (current.live.app.pasting).clone() /* deref */ {
+                                        drain(first, 8192)
+                                        }  else { { (match collect_burst(first) {
+                                            Burst((text, other)) => {
+                                            { { let _ = (step((Paste(Start))));
+                                            }; current = crate::tui_app::append_paste_chunk((current).clone() /* deref */,
+                                            text); result = step((Paste(End))); (match other {
+                                            Some(other) => {
+                                            { let mut action = step(other); if (action != crate::tui_app::TuiApp::Continue) {
+                                            result = action;
+                                            }
+                                            }
+                                            }, None => { ()
+                                            }
+                                            })
+                                            }
+                                            }, Events((events, other)) => {
+                                            (match events {
+                                            [] => { ()
+                                            }, /* RT-TODO: cons pattern */ [head, rest @ ..] => {
+                                            { pre_events = list_append(rest, (match other {
+                                            Some(other) => {
+                                            vec![other]
+                                            }, None => { Vec::new()
+                                            }
+                                            })); drain(head, 8192)
+                                            }
+                                            }
+                                            })
+                                            }
+                                            }); flush_paste_chunk(());
+                                        mutex_lock(draw_mutex);
+                                        state = (current).clone() /* deref */;
+                                        mutex_unlock(draw_mutex);
+                                        ((current).clone() /* deref */, (result).clone() /* deref */)
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }  else { (drive_state, crate::tui_app::TuiApp::Continue)
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }; { let mut on_pending_action = | mut action: String /* RT-TODO: param type */,
+                                        mut pending_state: String /* RT-TODO: param type */ | {
+                                        { state = pending_state;
+                                        { let _ = ((execute_action_ref(false, action)).clone() /* deref */);
+                                        }; (state).clone() /* deref */
+                                        }
+                                        }; { let mut ask = | mut request: crate::permission::Request | {
+                                        {
+                                        /* Permission footer: the transport blocks in [ask] while the
+                                           footer is up; drive terminal events here until the user replies
+                                           (once/always/reject), exactly as the original replaces the
+                                           prompt footer with the blocker. */
+                                        crate::tui_app::begin_terminal_ask(());
+                                        /* Own the terminal like the form/plugin presenters: without this
+                                           the drive poller kept reading events alongside this loop, and a
+                                           mid-turn panel spawned from here (sidebar click / slash)
+                                           presented its dialog on another thread while this loop also
+                                           read keys -- Esc and answers split between them. The panel
+                                           thread now waits in begin_terminal_ask until the permission is
+                                           answered. */
+                                        fun_protect(crate::tui_app::end_terminal_ask, ((| (): () | {
+                                            { state = crate::tui_app::set_permission_owner((state).clone() /* deref */,
+                                            (
+                                            /* pending per session like the form: tab switches and dialogs
+                                               stay live while the ask blocks, switching away hides the
+                                               footer and returning re-shows it; view/setting actions
+                                               execute, submits park as steer for their session's drive */
+                                            Some(request.session_id))); {
+                                            fn wait(_unit: ()) {
+                                            if
+                                            /* no frame per pasted char: the paste lands whole at Paste
+                                               End, which repaints (same freeze class as the drive poller,
+                                               user 2026-12-30) */
+                                            (!((state).clone() /* deref */).live.app.pasting) {
+                                            { draw(true, ()); match
+                                            /* Bounded slice so a focus-in (consumed by the decoder, no
+                                               event) still repaints the footer on refocus instead of
+                                               waiting for a keypress. */
+                                            crate::tui_notty::reader_event(0.25, (reader).clone() /* deref */,
+                                            (term).clone() /* deref */) {
+                                            None => { wait(())
+                                            }, Some(event) => {
+                                            { let mut action =
+                                            /* step under the state lock like the main loop and the drive
+                                               poller: an unlocked read-modify-write here raced the
+                                               poller/ticker and could resurrect the composer text a
+                                               submit had just cleared, sending the same prompt twice */
+                                            crate::tui_app::with_state_lock(((| (): () | {
+                                            { let mut (next, action) = crate::tui_app::step_term_event((state).clone() /* deref */,
+                                            event); { state = next; action
+                                            }
+                                            }
+                                            }))); match action {
+                                            crate::tui_app::TuiApp::Permission_reply(reply) => {
+                                            { state = crate::tui_app::set_permission_owner((state).clone() /* deref */,
+                                            None); (reply.decision, reply.message)
+                                            }
+                                            }, crate::tui_app::TuiApp::Submit(text) => {
+                                            { state = crate::tui_app::queue_submitted((state).clone() /* deref */,
+                                            text); wait(())
+                                            }
+                                            }, action => { {
+                                            { let _ = ((execute_action_ref(false, action)).clone() /* deref */);
+                                            }; wait(())
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            };
+                                            }
+                                            }
+                                            /* RT-TODO: local rec captures */; wait(())
+                                            }
+                                            }
+                                            })))
+                                        }
+                                        }; { let mut animating = true;
+                                        { let mut ticker = thread_create(((| (): () | {
+                                            { let mut last_slot_poll_at =
+                                            /* Renderer cadence is 125fps while streaming (8ms ticker +
+                                               8ms draw throttle; user 2026-12-29 asked to unlock the
+                                               ~60fps cap, cxu Electron runs 161fps on the same display):
+                                               token-driven on_render draws alone cap the visible rate at
+                                               the token rate (~20fps) and the throttle drops frames with
+                                               no trailing paint. Unchanged states still skip the render,
+                                               so idle does not spin. The ticker paints the latest state
+                                               every 8ms (frame coalescing); the spinner animation still
+                                               steps on its 40ms interval (ui/spinner.ts), gated by
+                                               elapsed time so glyph speed is unchanged. */
+                                            ref_new(0.0); {
+                                            let mut last_usage_at = 0.0; {
+                                            let mut price_refresh_checked =
+                                            /* OpenRouter price auto-refresh (user 2026-12-31): once, a
+                                               couple of seconds after the ticker (first frame) starts,
+                                               background- check cache age; stale (>24h/missing) fetches
+                                               on its own thread, failure silent + backoff. Never blocks
+                                               the first frame. */
+                                            ref_new(false); {
+                                            let mut ticker_started_at = unix_gettimeofday(); {
+                                            while (animating).clone() /* deref */ {
+                                            { let mut now =
+                                            /* Sleep to the next 40ms animation boundary (capped at the
+                                               8ms stream-paint cadence): a flat 16ms poll quantized the
+                                               40ms knight-rider step to 48-50ms, so the YOYO visibly
+                                               limped even idle. The frame itself is wall-clock derived
+                                               (Tui_live.animation_frame), so a late wake catches up
+                                               instead of slow-motioning. */
+                                            unix_gettimeofday(); {
+                                            let mut to_boundary = ((0.04 - mod_float(now, 0.04)) + 0.001); {
+                                            thread_delay((min_generic(0.008, to_boundary))); if (animating).clone() /* deref */ {
+                                            { { crate::tui_app::with_state_lock((
+                                            /* tick+draw atomically under the draw mutex: an unlocked tick
+                                               could overwrite a fresher stream state with tick(stale),
+                                               freezing the spinner and dropping tokens until the next
+                                               event */
+                                            (| (): () | { {
+                                            mutex_lock(draw_mutex); fun_protect(((| (): () | {
+                                            mutex_unlock(draw_mutex)
+                                            })), ((| (): () | {
+                                            { state = crate::tui_app::apply_goal_changed((state).clone() /* deref */); state = crate::tui_app::apply_btw_results((state).clone() /* deref */); {
+                                            let mut now =
+                                            /* usage refresh walks the whole history; at 60fps under the
+                                               draw lock it starved the spinner on long transcripts. The
+                                               numbers only need 4Hz. */
+                                            unix_gettimeofday(); if ((now -(last_usage_at).clone() /* deref */) >= 0.25) {
+                                            { { { last_usage_at = now; state = refresh_sidebar_usage((state).clone() /* deref */,
+                                            data)
+                                            }
+                                            }; state = crate::tui_app::tick((state).clone() /* deref */); draw_locked(true,
+                                            ())
+                                            };
+                                            }
+                                            }
+                                            }
+                                            })))
+                                            }
+                                            }))); if (((!(price_refresh_checked).clone() /* deref */)) && ((unix_gettimeofday() - ticker_started_at) >= 2.0)) {
+                                            { { { price_refresh_checked = true; {
+                                            let _ = (crate::token_price::maybe_auto_refresh(()));
+                                            }
+                                            }
+                                            }; (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            sync_tab_attention(())
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            ()
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: _ -> () */); (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            sync_program_status(())
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            ()
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: _ -> () */); (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            sync_status_overlays(())
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            ()
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: _ -> () */); (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            sync_session_view(())
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            ()
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: _ -> () */); (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            sync_window_title(())
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            ()
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: _ -> () */); {
+                                            let mut now =
+                                            /* Plugin slots refresh on the idle tick only, so during a
+                                               stream the swarm footer spinner and sidebar counts froze at
+                                               their pre-turn frame. Poll here throttled (125ms while the
+                                               spinner shows, else 1s), outside the state/draw locks; a
+                                               plugin with a panel dispatch in flight serves cached texts
+                                               via try-lock, never blocking. */
+                                            unix_gettimeofday(); {
+                                            let mut spinner_showing = list_exists(((| (_, path, text): String /* RT-TODO: param type */ | {
+                                            ((path == "prompt.footer.indicator") && {
+                                            let mut needle = "swarm "; {
+                                            fn contains(mut i: String /* RT-TODO: param type */) {
+                                            (((i + string_length(needle)) <= string_length(text)) && (((string_sub(text,
+                                            i, (string_length(needle))) == needle) || contains(((i + 1))))))
+                                            }
+                                            /* RT-TODO: local rec captures */; contains(0)
+                                            }
+                                            })
+                                            })), ((state).clone() /* deref */).screens.plugin_slot_texts); if ((now -(last_slot_poll_at).clone() /* deref */) >= (if spinner_showing {
+                                            0.125
+                                            }  else { 1.0
+                                            })) { { { last_slot_poll_at = now; match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            { let mut input = crate::tui_app::plugin_slot_input((state).clone() /* deref */); {
+                                            let mut (texts, events) = hooks.on_plugin_slots(input); if ((texts != ((state).clone() /* deref */).screens.plugin_slot_texts) || (events != Vec::new())) {
+                                            crate::tui_app::with_state_lock(((| (): () | {
+                                            { let mut texts =
+                                            /* the poll can take a plugin round-trip per host; a session
+                                               switch landing meanwhile (tab click, panel open-session)
+                                               must not be overwritten with the previous session's slot
+                                               texts (swarm workers of the old coordinator). Panel events
+                                               are not session-scoped and still apply; the next poll
+                                               re-renders texts. */
+                                            if ((crate::tui_app::tui((state).clone() /* deref */)).session.id == input.session_id) {
+                                            texts
+                                            }  else { ((state).clone() /* deref */).screens.plugin_slot_texts
+                                            }; state = crate::tui_app::apply_plugin_slots((state).clone() /* deref */,
+                                            texts, events)
+                                            }
+                                            })));
+                                            }
+                                            }
+                                            }
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            ()
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: _ -> () */
+                                            }
+                                            };
+                                            }
+                                            }
+                                            }
+                                            };
+                                            }
+                                            }
+                                            };
+                                            }
+                                            }
+                                            }
+                                            };
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            })), ()); fun_protect(((| (): () | {
+                                            { animating = false; thread_join(ticker)
+                                            }
+                                            })), ((| (): () | {
+                                            { fn drive_loop(mut prompt: String /* RT-TODO: param type */) {
+                                            { let mut (next, result) = crate::tui_app::drive(state, ((| _: String /* RT-TODO: param type */ | {
+                                            draw(())
+                                            })), ask, poll_event, on_pending_action, hooks.on_turn_settled,
+                                            transport, (state).clone() /* deref */, prompt); {
+                                            state = next; {
+                                            let mut current_id = /* a submit parked during an ask for the now-current session (no drive of its own) starts here */ crate::session::id((crate::tui_app::tui((state).clone() /* deref */)).session); if crate::tui_app::drive_running(current_id) {
+                                            ()
+                                            }  else { match crate::tui_app::dequeue((match result {
+                                            Error(_) => { true
+                                            }, Ok(()) => { false
+                                            }
+                                            }), (state).clone() /* deref */) {
+                                            (next, crate::tui_app::TuiApp::Submit(text)) => {
+                                            { state = next; drive_loop(text)
+                                            }
+                                            }, (next, _) => {
+                                            state = next
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            /* RT-TODO: local rec captures */; drive_loop(prompt)
+                                            }
+                                            })))
+                                        }

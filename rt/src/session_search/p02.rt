@@ -1,0 +1,644 @@
+pub fn fail(db: _, error: _) {
+  immediate db (||
+      let* raw = read_state db;
+      match current raw {
+      Some state if state.status = Building => 
+          write_state db { state { // RT-TODO: with status = Failed; error = Some error }
+      _ => Ok ())
+
+/* Restarts a failed build from the beginning. */
+}
+pub fn retry(db: _) {
+  immediate db (||
+      let* raw = read_state db;
+      match current raw {
+      Some state if state.status = Failed => 
+          write_state db
+            {
+              state { // RT-TODO: with
+              status = Building;
+              phase = Titles;
+              after = None;
+              processed = 0;
+              skipped = 0;
+              error = None;
+            }
+      _ => Ok ())
+
+}
+pub fn state(db: _) {
+  let* raw = read_state db;
+  Ok (current raw)
+
+/* Drives [ensure] + [build_chunk] to completion (the search-build
+   loop): busy/locked waits, a failing chunk is skipped once, then
+   the build is marked failed. */
+}
+pub fn build_all(db: _) {
+  match ensure db {
+  Error _ as error => error
+  Ok (Unsupported reason) => Error reason
+  Ok Newer => Ok ()
+  Ok (Ready state) => 
+      if state.status != Building { Ok ()
+      } else {
+        let go = |skipped| {  };
+          match build_chunk db /*~*/skip: skipped () {
+          Ok true => Ok ()
+          Ok false => go false
+          Error message => 
+              if skipped {
+                let* () = fail db message;
+                Error message
+              } else { go true
+        go false
+
+/* --- query (search.ts) --- */
+
+}
+pub fn clamp(value: _, low: _, high: _) {
+    min high (max low value)
+
+}
+pub fn format_time(ms: _) {
+  let mut tm = unix::gmtime (i64::to_float ms / 1000.);
+  format! "%04d-%02d-%02d %02d:%02d" (tm.unix::tm_year + 1900)
+    (tm.unix::tm_mon + 1) tm.unix::tm_mday tm.unix::tm_hour tm.unix::tm_min
+
+}
+pub fn normalize_dir(directory: _) {
+  let mut trimmed = 
+    let trim_left = |i| {  };
+      if i < String::length directory
+         && (directory[i] = b' ' || directory[i] = b'\t'
+            || directory[i] = b'\n' || directory[i] = b'\r')
+      { trim_left (i + 1)
+      } else { i
+    let trim_right = |i| {  };
+      if i > 0
+         && (directory[i - 1] = b' ' || directory[i - 1] = b'\t'
+            || directory[i - 1] = b'\n' || directory[i - 1] = b'\r')
+      { trim_right (i - 1)
+      } else { i
+    let mut start = trim_left 0;
+    let mut stop = trim_right (String::length directory);
+    if stop <= start { "" } else { String::sub directory start (stop - start)
+  let mut slashed = String::map (|c| if c = b'\\' { b'/' } else { c) trimmed;
+  let strip = |value| {  };
+    if String::length value > 0 && value[String::length value - 1] = b'/' {
+      strip (String::sub value 0 (String::length value - 1))
+    } else { value
+  let mut stripped = strip slashed;
+  if stripped = "" { "/" } else { stripped
+
+}
+pub fn escape_like(value: _) {
+  value /*RT-TODO: pipe |>*/ |v| replace_all v "\\" "\\\\" /*RT-TODO: pipe |>*/ |v|
+  replace_all v "%" "\\%" /*RT-TODO: pipe |>*/ |v| replace_all v "_" "\\_"
+
+/* Session filter conditions over session_v2 (aliased by the caller
+   through [prefix], "" or "session_v2."). */
+}
+pub fn session_conditions(prefix: _, session_id: Option<_>, project_id: Option<_>, directory: Option<_>, subagents: _) {
+  let mut conditions = ref [];
+  (match session_id {
+  Some id => conditions = (prefix + "id = " + text id) /*RT-TODO: cons ::*/ , *conditions
+  None => ());
+  (match project_id {
+  Some id => conditions = (prefix + "project_id = " + text id) /*RT-TODO: cons ::*/ , *conditions
+  None => ());
+  (match directory {
+  Some directory => 
+      let mut dir = normalize_dir directory;
+      let mut pattern = if dir = "/" { "/%" } else { escape_like dir + "/%";
+      conditions =
+        format! "(%sdirectory = %s OR %sdirectory LIKE %s ESCAPE '\\')"
+          prefix (text dir) prefix (text pattern)
+        /*RT-TODO: cons ::*/ , *conditions
+  None => ());
+  if *subagents {
+    conditions = (prefix + "parent_id IS NULL") /*RT-TODO: cons ::*/ , *conditions;
+  list::rev *conditions
+
+}
+pub fn summary_of_row() {
+    function
+  [ Some id; title; Some directory; Some created; Some updated; parent ] => 
+      let mut title = 
+        match title with Some title when title != "" -> title | _ -> "(untitled)"
+      Some
+        (crate::json::Object
+           ([
+              ("sessionID", crate::json::String id);
+              ("title", crate::json::String title);
+              ("directory", crate::json::String directory);
+              ( "created",
+                crate::json::String
+                  (format_time
+                     (option::value (i64::of_string_opt created) /*~*/default: 0i64)) );
+              ( "updated",
+                crate::json::String
+                  (format_time
+                     (option::value (i64::of_string_opt updated) /*~*/default: 0i64)) );
+            ]
+           /*RT-TODO: list append @*/ + match parent {
+             Some parent => [ ("parentID", crate::json::String parent) ]
+             None => []))
+  _ => None
+
+}
+pub fn summary_columns(prefix: _) {
+  [
+    prefix + "id";
+    prefix + "title";
+    prefix + "directory";
+    prefix + "time_created";
+    prefix + "time_updated";
+    prefix + "parent_id";
+  ]
+
+}
+pub struct Input {
+    pub query: Option<String>,
+    pub project_id: Option<String>,
+    pub session_id: Option<String>,
+    pub directory: Option<String>,
+    pub subagents: Option<bool>,
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
+
+pub fn list_sessions(db: _, input: _) {
+  let mut limit = clamp (option::value input.limit /*~*/default: 20) 1 100;
+  let mut offset = max 0 (option::value input.offset /*~*/default: 0);
+  let mut conditions = 
+    session_conditions /*~*/prefix: "" /*?*/session_id: input.session_id
+      /*?*/project_id: (if input.session_id != None { None } else { input.project_id)
+      /*?*/directory: input.directory
+      /*~*/subagents: 
+        (if input.session_id != None { true
+         } else { option::value input.subagents /*~*/default: false)
+      ()
+  let mut where = 
+    if conditions = [] { ""
+    } else { "WHERE " + String::concat " AND " conditions + " "
+  let* rows =
+    query_rows db (summary_columns "")
+      (format!
+         "FROM session_v2 %sORDER BY time_updated DESC, id DESC LIMIT %d OFFSET %d"
+         where (limit + 1) offset)
+  let mut summaries = list::filter_map summary_of_row rows;
+  let mut page = list::filteri (fun i _ -> i < limit) summaries;
+  Ok
+    (crate::json::Object
+       [
+         ( "sessions", crate::json::Array page );
+         ( "next",
+           if list::length rows > limit {
+             crate::json::Number (string_of_int (offset + limit))
+           } else { crate::json::Null );
+       ])
+
+/* --- snippet terms --- */
+
+/* UTF-8 decode to code points { // RT-TODO: with byte offsets. */
+}
+pub fn codepoints(text: _) {
+  let mut points = ref [];
+  let mut i = ref 0;
+  let mut n = String::length text;
+  while *i < n {
+    let mut b = u8::code text[*i];
+    let len = |__arg0, cp| {  };
+      if b < 0x80 { (1, b)
+      } else { if b < 0xe0 && *i + 1 < n {
+        (2, ((b & 0x1f) << 6) | (u8::code text[*i + 1] & 0x3f))
+      } else { if b < 0xf0 && *i + 2 < n {
+        ( 3,
+          ((b & 0x0f) << 12)
+          ((u8::code text[*i + 1] & 0x3f) << 6)
+          (u8::code text[*i + 2] & 0x3f) )
+      } else { if *i + 3 < n {
+        ( 4,
+          ((b & 0x07) << 18)
+          ((u8::code text[*i + 1] & 0x3f) << 12)
+          ((u8::code text[*i + 2] & 0x3f) << 6)
+          (u8::code text[*i + 3] & 0x3f) )
+      } else { (1, b)
+    points = (*i, len, cp) /*RT-TODO: cons ::*/ , *points;
+    i = *i + len
+  };
+  list::rev *points
+
+}
+pub fn is_letter_or_number(cp: _) {
+  (cp >= 0x30 && cp <= 0x39)
+  || (cp >= 0x41 && cp <= 0x5a)
+  || (cp >= 0x61 && cp <= 0x7a)
+  || cp >= 0xc0
+
+/* Diacritic stripping for the common Latin-1 / Latin Extended-A
+   range (NFD + \p{Diacritic} in the original); combining marks are
+   dropped. */
+}
+pub fn strip_diacritic(cp: _) {
+  if cp >= 0x300 && cp <= 0x36f { None
+  } else { if cp >= 0xc0 && cp <= 0xc5 { Some b'a'
+  } else { if cp = 0xc6 { Some b'a'
+  } else { if cp = 0xc7 { Some b'c'
+  } else { if cp >= 0xc8 && cp <= 0xcb { Some b'e'
+  } else { if cp >= 0xcc && cp <= 0xcf { Some b'i'
+  } else { if cp >= 0xd2 && cp <= 0xd6 { Some b'o'
+  } else { if cp >= 0xd9 && cp <= 0xdc { Some b'u'
+  } else { if cp = 0xdd { Some b'y'
+  } else { if cp >= 0xe0 && cp <= 0xe5 { Some b'a'
+  } else { if cp = 0xe6 { Some b'a'
+  } else { if cp = 0xe7 { Some b'c'
+  } else { if cp >= 0xe8 && cp <= 0xeb { Some b'e'
+  } else { if cp >= 0xec && cp <= 0xef { Some b'i'
+  } else { if cp >= 0xf2 && cp <= 0xf6 { Some b'o'
+  } else { if cp >= 0xf9 && cp <= 0xfc { Some b'u'
+  } else { if cp = 0xfd || cp = 0xff { Some b'y'
+  } else { if cp = 0xf1 { Some b'n'
+  } else { if cp = 0xd1 { Some b'n'
+  } else { None
+
+/* foldText + NFD diacritic strip + lowercase, keeping a map back to
+   original byte offsets. ASCII '^' and '`' are Diacritic and go. */
+}
+pub fn normalize_with_offsets(value: _) {
+  let mut folded = fold_text value;
+  let mut buffer = buffer::create (String::length folded);
+  let mut offsets = ref [];
+  list::iter
+    (fun (offset, len, cp) ->
+      if cp < 128 { (
+        if cp != 94 && cp != 96 { (
+          buffer::add_char buffer (u8::lowercase_ascii (u8::chr cp));
+          offsets = offset /*RT-TODO: cons ::*/ , *offsets))
+      } else {
+        match strip_diacritic cp {
+        Some ascii => 
+            buffer::add_char buffer ascii;
+            offsets = offset /*RT-TODO: cons ::*/ , *offsets
+        None => 
+            if cp >= 0x300 && cp <= 0x36f { ()
+            } else { (
+              buffer::add_substring buffer folded offset len;
+              for _ = 1 to len {
+                offsets = offset /*RT-TODO: cons ::*/ , *offsets
+              }))
+    (codepoints folded);
+  (buffer::contents buffer, array::of_list (list::rev *offsets))
+
+}
+pub fn normalize_text(value: _) {
+    fst (normalize_with_offsets value)
+
+}
+pub fn parse_snippet_terms(query: _) {
+  let mut normalized = normalize_text query;
+  let mut terms = ref [];
+  let mut current = buffer::create 16;
+  let flush = || {  };
+    if buffer::length current > 0 { (
+      let mut term = buffer::contents current;
+      buffer::clear current;
+      if term != "and" && term != "or" && term != "not"
+         && !(list::mem term *terms)
+      { terms = term /*RT-TODO: cons ::*/ , *terms)
+  list::iter
+    (fun (offset, len, cp) ->
+      if is_letter_or_number cp {
+        buffer::add_substring current normalized offset len
+      } else { flush ())
+    (codepoints normalized);
+  flush ();
+  list::sort
+    (fun a b -> compare (String::length b) (String::length a))
+    *terms
+
+/* Strips common English inflection suffixes (including doubled
+   consonants like running -> run) for snippet centering. */
+}
+pub fn stem_prefix(term: _) {
+  let mut suffixes = 
+    [ "ies"; "ing"; "ed"; "es"; "s"; "ly"; "er"; "est"; "tion"; "ment"; "ness" ]
+  let mut stripped = 
+    match
+      list::find_opt
+        (|suffix|
+          String::length term > String::length suffix
+          && String::sub term
+               (String::length term - String::length suffix)
+               (String::length suffix)
+             = suffix
+          && String::length term - String::length suffix >= 3)
+        suffixes
+    { // RT-TODO: with
+    Some suffix => 
+        String::sub term 0 (String::length term - String::length suffix)
+    None => term
+  let mut base = 
+    let mut length = String::length stripped;
+    if length >= 4 {
+      let mut last = stripped[length - 1];
+      if
+        last = stripped[length - 2]
+        && String::contains "bcdfghjklmnpqrstvwxyz" last
+      { String::sub stripped 0 (length - 1)
+      } else { stripped
+    } else { stripped
+  String::sub base 0 (max 3 (String::length base) /*RT-TODO: pipe |>*/ min (String::length base))
+
+}
+pub fn make_snippet(text: _, terms: _) {
+  let normalized = |__arg0, offsets| { normalize_with_offsets text in };
+  let find = |term| {  };
+    let go = |i| {  };
+      if i + String::length term > String::length normalized { None
+      } else { if String::sub normalized i (String::length term) = term { Some i
+      } else { go (i + 1)
+    if term = "" { None } else { go 0
+  let mut exact = list::find_map find terms;
+  let mut at = 
+    match exact {
+    Some _ as at => at
+    None => list::find_map (fun term -> find (stem_prefix term)) terms
+  let mut origin = 
+    match at {
+    Some index if index < array::length offsets => offsets.(index)
+    _ => 0
+  /* Context is in characters in the original; byte offsets here,
+     snapped to code-point boundaries. */
+  let mut start = max 0 (origin - snippet_context);
+  let mut start = 
+    let snap = |i| {  };
+      if i < String::length text && u8::code text[i] & 0xc0 = 0x80 {
+        snap (i + 1)
+      } else { i
+    snap start
+  let mut stop = min (String::length text) (origin + snippet_context);
+  let mut stop = 
+    let snap = |i| {  };
+      if i > start && i < String::length text
+         && u8::code text[i] & 0xc0 = 0x80
+      { snap (i - 1)
+      } else { i
+    snap stop
+  let mut body = String::sub text start (stop - start);
+  let mut body = 
+    let mut buffer = buffer::create (String::length body);
+    let mut pending_space = ref false;
+    String::iter
+      (|c|
+        if c = b' ' || c = b'\t' || c = b'\n' || c = b'\r' {
+          pending_space = buffer::length buffer > 0
+        } else { (
+          if *pending_space { buffer::add_char buffer b' ';
+          pending_space = false;
+          buffer::add_char buffer c))
+      body;
+    buffer::contents buffer
+  (if start > 0 { "…" } else { "") + body
+  + if stop < String::length text { "…" } else { ""
+
+}
+pub fn has_fts_syntax(query: _) {
+  String::contains query b'"' || String::contains query b'*'
+  ||
+  let words =
+    String.split_on_char ' ' query
+    |> List.concat_map (String.split_on_char '\t')
+  in
+  List.exists (fun word -> word = "AND" || word = "OR" || word = "NOT") words
+
+let plain_or_query folded =
+  let terms =
+    String.split_on_char ' ' folded
+    |> List.concat_map (fun part -> String.split_on_char '\t' part)
+    |> List.concat_map (fun part -> String.split_on_char '\n' part)
+    |> List.filter_map (fun raw ->
+           let cleaned = replace_all raw "\"" "" in
+           if
+             list::exists
+               (fun (_, _, cp) -> is_letter_or_number cp)
+               (codepoints cleaned)
+           { Some ("\"" + cleaned + "\"")
+           } else { None)
+  if terms = [] { None } else { Some (String::concat " OR " terms)
+
+}
+pub fn trim_query(query: _) {
+  let left = |i| {  };
+    if i < String::length query
+       && (query[i] = b' ' || query[i] = b'\t' || query[i] = b'\n'
+          || query[i] = b'\r')
+    { left (i + 1)
+    } else { i
+  let right = |i| {  };
+    if i > 0
+       && (query[i - 1] = b' ' || query[i - 1] = b'\t' || query[i - 1] = b'\n'
+          || query[i - 1] = b'\r')
+    { right (i - 1)
+    } else { i
+  let mut start = left 0;
+  let mut stop = right (String::length query);
+  if stop <= start { "" } else { String::sub query start (stop - start)
+
+/* Indexed text of one message row, as extractIndexedText: user
+   text, completed compaction summary, assistant text parts. */
+}
+pub fn extract_indexed_text(type_: _, data: _) {
+  let cap = |value| {  };
+    if String::length value > max_text { String::sub value 0 max_text
+    } else { value
+  match crate::json::parse data {
+  Error _ => ""
+  Ok json => (
+      match type_ {
+      "user" => (
+          match crate::json::find "text" json {
+          Some (crate::json::String text) => cap text
+          _ => "")
+      "compaction" => (
+          match (crate::json::find "status" json, crate::json::find "summary" json) {
+          Some (crate::json::String "completed"), Some (crate::json::String summary) => 
+              cap summary
+          _ => "")
+      "assistant" => (
+          match crate::json::find "content" json {
+          Some (crate::json::Array parts) => 
+              parts
+              /*RT-TODO: pipe |>*/ list::filter_map (|part|
+                     match (crate::json::find "type" part, crate::json::find "text" part) {
+                     Some (crate::json::String "text"), Some (crate::json::String text)
+                       when trim_query text != "" ->
+                         Some (cap text)
+                     _ => None)
+              /*RT-TODO: pipe |>*/ String::concat "\n\n" /*RT-TODO: pipe |>*/ cap
+          _ => "")
+      _ => "")
+
+}
+pub fn search_sessions(db: _, input: _, query: _) {
+  let mut folded = fold_text query;
+  match plain_or_query folded {
+  None => Ok (crate::json::Object [ ("results", crate::json::Array []) ])
+  Some fallback => 
+      let mut limit = clamp (option::value input.limit /*~*/default: 5) 1 20;
+      let mut hit_limit = min 400 (max 100 (limit * 20));
+      let mut filters = 
+        session_conditions /*~*/prefix: "session_v2." /*?*/session_id: input.session_id
+          /*?*/project_id: 
+            (if input.session_id != None { None } else { input.project_id)
+          /*?*/directory: input.directory
+          /*~*/subagents: 
+            (if input.session_id != None { true
+             } else { option::value input.subagents /*~*/default: true)
+          ()
+      let run_match = |expression| {  };
+        query_rows db
+          [ "d.source_id"; "d.session_id"; "bm25(session_search, 3.0, 2.0, 1.5, 1.0)" ]
+          (format!
+             "FROM session_search JOIN session_search_document AS d ON d.id = session_search.rowid JOIN session_v2 ON session_v2.id = d.session_id WHERE session_search MATCH %s%s ORDER BY bm25(session_search, 3.0, 2.0, 1.5, 1.0) LIMIT %d"
+             (text expression)
+             (if filters = [] { ""
+              } else { " AND " + String::concat " AND " filters)
+             hit_limit)
+      let mut raw = if has_fts_syntax folded { folded } else { fallback;
+      let mut hits = 
+        match run_match raw {
+        Ok _ as ok => ok
+        Error _ => 
+            if raw != fallback {
+              match run_match fallback {
+              Ok _ as ok => ok
+              Error _ => Error index_unavailable
+            } else { Error index_unavailable
+      let* hits = hits;
+      /* Group by session in bm25 order, at most [limit] sessions and
+         [max_matches_per_session] sources each. */
+      let mut grouped = ref [];
+      list::iter
+        (match __arg { // RT-TODO: function
+          [ Some source; Some session; _ ] => (
+              match list::assoc_opt session *grouped {
+              Some sources => 
+                  if
+                    list::length *sources < max_matches_per_session
+                    && !(list::mem source *sources)
+                  { sources = *sources /*RT-TODO: list append @*/ + [ source ]
+              None => 
+                  if list::length *grouped < limit {
+                    grouped = *grouped /*RT-TODO: list append @*/ + [ (session, ref [ source ]) ])
+          _ => ())
+        hits;
+      if *grouped = [] { Ok (crate::json::Object [ ("results", crate::json::Array []) ])
+      } else {
+        let mut session_ids = list::map fst *grouped;
+        let in_list = |ids| { String::concat ", " (list::map text ids) in };
+        let* session_rows =
+          query_rows db (summary_columns "")
+            (format! "FROM session_v2 WHERE id IN (%s)"
+               (in_list session_ids))
+        let mut session_map = 
+          list::filter_map
+            (|row|
+              match (row, summary_of_row row) {
+              [ Some id; title; _; created; _; _ ], Some summary => 
+                  Some (id, (summary, title, created))
+              _ => None)
+            session_rows
+        let mut message_ids = 
+          list::concat_map
+            (fun (session, sources) ->
+              list::filter (|source| source != session) *sources)
+            *grouped
+        let* message_rows =
+          if message_ids = [] { Ok []
+          } else {
+            query_rows db
+              [ "id"; "type"; "time_created"; "data" ]
+              (format! "FROM session_message WHERE id IN (%s)"
+                 (in_list message_ids))
+        let mut message_map = 
+          list::filter_map
+            (match __arg { // RT-TODO: function
+              [ Some id; Some type_; Some created; Some data ] => 
+                  Some (id, (type_, created, data))
+              _ => None)
+            message_rows
+        let mut terms = parse_snippet_terms query;
+        let mut results = 
+          list::filter_map
+            (fun (session_id, sources) ->
+              match list::assoc_opt session_id session_map {
+              None => None
+              Some (summary, title, created) => 
+                  let mut matches = 
+                    list::filter_map
+                      (|source|
+                        if source = session_id {
+                          match title {
+                          Some title if title != "" => 
+                              Some
+                                (crate::json::Object
+                                   [
+                                     ("type", crate::json::String "title");
+                                     ( "time",
+                                       crate::json::String
+                                         (format_time
+                                            (option::value
+                                               (option::bind created
+                                                  i64::of_string_opt)
+                                               /*~*/default: 0i64)) );
+                                     ( "snippet",
+                                       crate::json::String (make_snippet title terms) );
+                                   ])
+                          _ => None
+                        } else {
+                          match list::assoc_opt source message_map {
+                          None => None
+                          Some (type_, created, data) => 
+                              let mut text = extract_indexed_text type_ data;
+                              if text = "" { None
+                              } else {
+                                Some
+                                  (crate::json::Object
+                                     [
+                                       ("messageID", crate::json::String source);
+                                       ("type", crate::json::String type_);
+                                       ( "time",
+                                         crate::json::String
+                                           (format_time
+                                              (option::value
+                                                 (i64::of_string_opt created)
+                                                 /*~*/default: 0i64)) );
+                                       ( "snippet",
+                                         crate::json::String (make_snippet text terms)
+                                       );
+                                     ]))
+                      *sources
+                  if matches = [] { None
+                  } else {
+                    match summary {
+                    crate::json::Object fields => 
+                        Some
+                          (crate::json::Object
+                             (fields /*RT-TODO: list append @*/ + [ ("matches", crate::json::Array matches) ]))
+                    other => Some other)
+            *grouped
+        Ok (crate::json::Object [ ("results", crate::json::Array results) ])
+
+/* SessionSearch.search: empty query lists sessions, otherwise FTS. */
+}
+pub fn search(db: _, input: _) {
+  match input.query {
+  None => list_sessions db input
+  Some query => 
+      let mut query = trim_query query;
+      if query = "" { list_sessions db input
+      } else { search_sessions db input query
+
+}

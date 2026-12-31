@@ -1,0 +1,814 @@
+// Ported from lib/provider_media.ml (ococ 0.1.249)
+
+use super::p01::*;
+use super::p02::*;
+use super::p04::*;
+use crate::json::Json;
+
+/* Cartesia (cartesia-speech.ts): SSE endpoint for stream and for
+   timestamps; only raw PCM streams. */
+pub const cartesia_api_version: &str = "2026-08-14";
+
+pub fn cartesia_uses_sse(r: &SpeechRequest) -> bool {
+    r.stream || r.timestamps
+}
+
+pub fn cartesia_speech_path(r: &SpeechRequest) -> String {
+    if cartesia_uses_sse(r) {
+        "/tts/sse".to_string()
+    } else {
+        "/tts/bytes".to_string()
+    }
+}
+
+pub fn cartesia_output_format(r: &SpeechRequest) -> Result<Json, Error> {
+    let route = speech_route("cartesia-speech");
+    let sse = cartesia_uses_sse(r);
+    let format = r
+        .format
+        .clone()
+        .unwrap_or_else(|| if sse { "pcm" } else { "mp3" }.to_string());
+    let container = match format.as_str() {
+        "pcm" => Some("raw"),
+        "wav" => Some("wav"),
+        "mp3" => Some("mp3"),
+        _ => None,
+    };
+    match container {
+        None => unsupported(
+            &route,
+            "media.format",
+            format!(
+                "{} supports the pcm, wav, and mp3 formats, not \"{}\"",
+                route.name, format
+            ),
+        ),
+        Some(container) if sse && container != "raw" => unsupported(
+            &route,
+            "media.format",
+            format!(
+                "{} streams and timestamps only raw PCM; request format \"pcm\" instead of \"{}\"",
+                route.name, format
+            ),
+        ),
+        Some(container) => {
+            let sample_rate = native_number(r, "sampleRate").unwrap_or(44100.0);
+            Ok(obj(vec![
+                kv("container", str_(container)),
+                kv(
+                    "encoding",
+                    if container == "mp3" {
+                        None
+                    } else {
+                        str_(
+                            &native_string(r, "encoding")
+                                .unwrap_or_else(|| "pcm_s16le".to_string()),
+                        )
+                    },
+                ),
+                kv("sample_rate", num(sample_rate)),
+                kv(
+                    "bit_rate",
+                    if container == "mp3" {
+                        num(native_number(r, "bitRate").unwrap_or(128000.0))
+                    } else {
+                        None
+                    },
+                ),
+            ]))
+        }
+    }
+}
+
+pub fn cartesia_speech_body(r: &SpeechRequest) -> Result<Json, Error> {
+    let _route = speech_route("cartesia-speech");
+    match &r.voice {
+        None => Err(Error {
+            operation: "media.invalid".to_string(),
+            message: "Cartesia requires a voice id; pass it as `voice`".to_string(),
+        }),
+        Some(voice) => {
+            let output_format = cartesia_output_format(r)?;
+            Ok(speech_merge(
+                obj(vec![
+                    kv("model_id", str_(&r.model)),
+                    kv("transcript", str_(&r.text)),
+                    kv(
+                        "voice",
+                        Some(obj(vec![
+                            kv("mode", str_("id")),
+                            kv("id", str_(voice)),
+                        ])),
+                    ),
+                    kv("output_format", Some(output_format)),
+                    kv("language", opt_str(&r.language)),
+                    kv(
+                        "generation_config",
+                        r.speed.map(|s| obj(vec![kv("speed", num(s))])),
+                    ),
+                    kv(
+                        "add_timestamps",
+                        if r.timestamps { bool_(true) } else { None },
+                    ),
+                ]),
+                native_without(r, &["sampleRate", "bitRate", "encoding"]),
+                r.http_body.clone(),
+            ))
+        }
+    }
+}
+
+/* Deepgram (deepgram-speech.ts): native options ride the query, not
+   the body; format maps to encoding/container. */
+pub fn deepgram_format_map(format: &str) -> Option<(&'static str, Option<&'static str>)> {
+    match format {
+        "mp3" => Some(("mp3", None)),
+        "wav" => Some(("linear16", Some("wav"))),
+        "pcm" => Some(("linear16", Some("none"))),
+        "opus" => Some(("opus", None)),
+        "flac" => Some(("flac", None)),
+        "aac" => Some(("aac", None)),
+        _ => None,
+    }
+}
+
+pub fn deepgram_audio_format(
+    r: &SpeechRequest,
+) -> (Option<String>, Option<String>) {
+    let mapped = r
+        .format
+        .as_ref()
+        .and_then(|format| deepgram_format_map(format));
+    (
+        match native_string(r, "encoding") {
+            Some(encoding) => Some(encoding),
+            None => mapped.map(|(encoding, _)| encoding.to_string()),
+        },
+        match native_string(r, "container") {
+            Some(container) => Some(container),
+            None => mapped.and_then(|(_, container)| {
+                container.map(|container| container.to_string())
+            }),
+        },
+    )
+}
+
+pub fn deepgram_speech_body(r: &SpeechRequest) -> Result<Json, Error> {
+    let route = speech_route("deepgram-speech");
+    if r.timestamps {
+        return unsupported(
+            &route,
+            "media.timestamps",
+            format!("{} does not return timestamps", route.name),
+        );
+    }
+    if r.format.is_some()
+        && deepgram_format_map(r.format.as_deref().unwrap_or("")).is_none()
+        && native_string(r, "encoding").is_none()
+    {
+        return unsupported(
+            &route,
+            "media.format",
+            format!(
+                "{} has no encoding for format \"{}\"; pass native.encoding",
+                route.name,
+                r.format.as_deref().unwrap_or("")
+            ),
+        );
+    }
+    Ok(merge_native(
+        obj(vec![kv("text", str_(&r.text))]),
+        r.http_body.clone(),
+    ))
+}
+
+pub fn query_scalar(value: &Json) -> Option<String> {
+    match value {
+        Json::String(value) => Some(value.clone()),
+        Json::Number(raw) => match raw.parse::<f64>() {
+            Ok(value) if value.fract() == 0.0 && value.abs() < 1e15 => {
+                Some(format!("{:.0}", value))
+            }
+            _ => Some(raw.clone()),
+        },
+        Json::Bool(value) => Some(if *value { "true" } else { "false" }.to_string()),
+        _ => None,
+    }
+}
+
+/* MediaInput.query: scalars (or scalar arrays) only, String(value);
+   JS object spread keeps first key position, later value wins. */
+pub fn query_of_fields(
+    route_id: &str,
+    fields: &[(String, Json)],
+) -> Result<Vec<(String, Vec<String>)>, Error> {
+    // acc is most-recent-first (OCaml prepends, remove_assoc first).
+    let mut acc: Vec<(String, Vec<String>)> = Vec::new();
+    for (key, value) in fields {
+        match value {
+            Json::Null => {}
+            Json::Array(items) => {
+                let values: Vec<Option<String>> =
+                    items.iter().map(|item| query_scalar(item)).collect();
+                if values.iter().any(|value| value.is_none()) {
+                    return Err(Error {
+                        operation: "media.invalid".to_string(),
+                        message: format!(
+                            "{} cannot send \"{}\" as a query parameter",
+                            route_id, key
+                        ),
+                    });
+                }
+                acc.retain(|(name, _)| name != key);
+                acc.insert(
+                    0,
+                    (
+                        key.clone(),
+                        values.into_iter().flatten().collect(),
+                    ),
+                );
+            }
+            value => match query_scalar(value) {
+                Some(scalar) => {
+                    acc.retain(|(name, _)| name != key);
+                    acc.insert(0, (key.clone(), vec![scalar]));
+                }
+                None => {
+                    return Err(Error {
+                        operation: "media.invalid".to_string(),
+                        message: format!(
+                            "{} cannot send \"{}\" as a query parameter",
+                            route_id, key
+                        ),
+                    })
+                }
+            },
+        }
+    }
+    // remove_assoc + prepend would reorder; rebuild in first-seen order
+    let mut order: Vec<String> = Vec::new();
+    for (key, _) in fields {
+        if !order.contains(key) {
+            order.push(key.clone());
+        }
+    }
+    Ok(order
+        .into_iter()
+        .filter_map(|key| {
+            acc.iter()
+                .find(|(name, _)| *name == key)
+                .map(|(_, values)| (key, values.clone()))
+        })
+        .collect())
+}
+
+pub fn deepgram_speech_query(
+    r: &SpeechRequest,
+) -> Result<Vec<(String, Vec<String>)>, Error> {
+    let (encoding, container) = deepgram_audio_format(r);
+    let native: Vec<(String, Json)> = native_fields_of(&r.native)
+        .into_iter()
+        .filter(|(k, _)| {
+            !["encoding", "container", "sampleRate", "bitRate"].contains(&k.as_str())
+        })
+        .collect();
+    let mut fields = native;
+    fields.push(("model".to_string(), Json::String(r.model.clone())));
+    if let Some(encoding) = encoding {
+        fields.push(("encoding".to_string(), Json::String(encoding)));
+    }
+    if let Some(container) = container {
+        fields.push(("container".to_string(), Json::String(container)));
+    }
+    if let Some(value) = r
+        .native
+        .as_ref()
+        .and_then(|native| crate::json::find("sampleRate", native))
+    {
+        fields.push(("sample_rate".to_string(), value.clone()));
+    }
+    if let Some(value) = r
+        .native
+        .as_ref()
+        .and_then(|native| crate::json::find("bitRate", native))
+    {
+        fields.push(("bit_rate".to_string(), value.clone()));
+    }
+    if let Some(speed) = r.speed {
+        fields.push((
+            "speed".to_string(),
+            Json::Number(fmt_g(speed)),
+        ));
+    }
+    query_of_fields("deepgram-speech", &fields)
+}
+
+/* ElevenLabs (elevenlabs-speech.ts): output_format is a query
+   parameter; voice id in the path; /stream and /with-timestamps
+   suffixes. */
+pub fn elevenlabs_output_format(r: &SpeechRequest) -> Result<String, Error> {
+    let route = speech_route("elevenlabs-speech");
+    let format = match native_string(r, "outputFormat") {
+        Some(format) => Some(format),
+        None => match r.format.as_deref().unwrap_or("mp3") {
+            "mp3" => Some("mp3_44100_128".to_string()),
+            "pcm" => Some("pcm_24000".to_string()),
+            "wav" => Some("wav_24000".to_string()),
+            "opus" => Some("opus_48000_64".to_string()),
+            _ => None,
+        },
+    };
+    match format {
+        None => unsupported(
+            &route,
+            "media.format",
+            format!(
+                "{} has no default output format for \"{}\"; pass native.outputFormat",
+                route.name,
+                r.format.as_deref().unwrap_or("")
+            ),
+        ),
+        Some(format)
+            if r.stream && format.len() >= 4 && starts_with("wav_", &format) =>
+        {
+            unsupported(
+                &route,
+                "media.format",
+                format!(
+                    "{} streams mp3, pcm, opus, ulaw, and alaw but not \"{}\"; use generate for WAV",
+                    route.name, format
+                ),
+            )
+        }
+        Some(format) => Ok(format),
+    }
+}
+
+pub fn elevenlabs_speech_query(
+    r: &SpeechRequest,
+) -> Result<Vec<(String, Vec<String>)>, Error> {
+    match elevenlabs_output_format(r) {
+        Ok(format) => Ok(vec![("output_format".to_string(), vec![format])]),
+        Err(error) => Err(error),
+    }
+}
+
+pub fn encode_uri_component(value: &str) -> String {
+    let mut buf = String::with_capacity(value.len());
+    for c in value.bytes() {
+        match c {
+            b'A'..=b'Z'
+            | b'a'..=b'z'
+            | b'0'..=b'9'
+            | b'-'
+            | b'_'
+            | b'.'
+            | b'~'
+            | b'!'
+            | b'\''
+            | b'('
+            | b')'
+            | b'*' => buf.push(c as char),
+            c => buf.push_str(&format!("%{:02X}", c)),
+        }
+    }
+    buf
+}
+
+pub fn elevenlabs_speech_path(r: &SpeechRequest) -> String {
+    format!(
+        "/v1/text-to-speech/{}{}{}",
+        encode_uri_component(r.voice.as_deref().unwrap_or("")),
+        if r.stream { "/stream" } else { "" },
+        if r.timestamps { "/with-timestamps" } else { "" }
+    )
+}
+
+pub fn elevenlabs_speech_body(r: &SpeechRequest) -> Result<Json, Error> {
+    match &r.voice {
+        None => Err(Error {
+            operation: "media.invalid".to_string(),
+            message: "ElevenLabs requires a voice id; pass it as `voice`".to_string(),
+        }),
+        Some(_) => {
+            elevenlabs_output_format(r)?;
+            Ok(speech_merge(
+                obj(vec![
+                    kv("text", str_(&r.text)),
+                    kv("model_id", str_(&r.model)),
+                    kv("language_code", opt_str(&r.language)),
+                    kv(
+                        "voice_settings",
+                        r.speed.map(|s| obj(vec![kv("speed", num(s))])),
+                    ),
+                ]),
+                native_without(r, &["outputFormat"]),
+                r.http_body.clone(),
+            ))
+        }
+    }
+}
+
+/* xAI (xai-speech.ts): no model field; voice/language defaults;
+   output_format always carries codec + sample_rate. */
+pub fn xai_speech_body(r: &SpeechRequest) -> Result<Json, Error> {
+    let route = speech_route("xai-speech");
+    let format = r.format.clone().unwrap_or_else(|| "mp3".to_string());
+    if !["mp3", "wav", "pcm", "mulaw", "alaw"].contains(&format.as_str()) {
+        return unsupported(
+            &route,
+            "media.format",
+            format!(
+                "{} supports the mp3, wav, pcm, mulaw, and alaw formats, not \"{}\"",
+                route.name, format
+            ),
+        );
+    }
+    Ok(speech_merge(
+        obj(vec![
+            kv("text", str_(&r.text)),
+            kv("voice_id", str_(r.voice.as_deref().unwrap_or("eve"))),
+            kv(
+                "language",
+                str_(r.language.as_deref().unwrap_or("auto")),
+            ),
+            kv(
+                "output_format",
+                Some(obj(vec![
+                    kv("codec", str_(&format)),
+                    kv(
+                        "sample_rate",
+                        num(native_number(r, "sampleRate").unwrap_or(24000.0)),
+                    ),
+                    kv(
+                        "bit_rate",
+                        if format == "mp3" {
+                            native_number(r, "bitRate").and_then(|rate| num(rate))
+                        } else {
+                            None
+                        },
+                    ),
+                ])),
+            ),
+            kv("speed", opt_num(r.speed)),
+            kv(
+                "with_timestamps",
+                if r.timestamps { bool_(true) } else { None },
+            ),
+        ]),
+        native_without(r, &["sampleRate", "bitRate"]),
+        r.http_body.clone(),
+    ))
+}
+
+/* Google (google-speech.ts): native merges into generationConfig,
+   http.body over the whole document; only explicit pcm format. */
+pub fn google_speech_body(r: &SpeechRequest) -> Result<Json, Error> {
+    let route = speech_route("google-speech");
+    if r.timestamps {
+        return unsupported(
+            &route,
+            "media.timestamps",
+            format!("{} does not return timestamps", route.name),
+        );
+    }
+    if r.format.is_some() && r.format.as_deref() != Some("pcm") {
+        return unsupported(
+            &route,
+            "media.format",
+            format!(
+                "{} only accepts raw PCM as an explicit format; omit it to accept the provider's default output",
+                route.name
+            ),
+        );
+    }
+    let generation_config = merge_native(
+        obj(vec![
+            kv(
+                "responseModalities",
+                Some(Json::Array(vec![Json::String("AUDIO".to_string())])),
+            ),
+            kv(
+                "speechConfig",
+                Some(obj(vec![
+                    kv(
+                        "voiceConfig",
+                        r.voice.as_ref().map(|v| {
+                            obj(vec![kv(
+                                "prebuiltVoiceConfig",
+                                Some(obj(vec![kv("voiceName", str_(v))])),
+                            )])
+                        }),
+                    ),
+                    kv("languageCode", opt_str(&r.language)),
+                ])),
+            ),
+        ]),
+        r.native.clone(),
+    );
+    Ok(merge_native(
+        obj(vec![
+            kv(
+                "contents",
+                Some(Json::Array(vec![obj(vec![
+                    kv("role", str_("user")),
+                    kv(
+                        "parts",
+                        Some(Json::Array(vec![obj(vec![kv(
+                            "text",
+                            str_(&r.text),
+                        )])])),
+                    ),
+                ])])),
+            ),
+            kv("generationConfig", Some(generation_config)),
+        ]),
+        r.http_body.clone(),
+    ))
+}
+
+pub fn google_speech_path(model: &str, stream: bool) -> String {
+    if stream {
+        format!("/models/{}:streamGenerateContent?alt=sse", model)
+    } else {
+        format!("/models/{}:generateContent", model)
+    }
+}
+
+// OpenAI speech SSE events
+#[derive(Clone, Debug)]
+pub enum SpeechEvent {
+    SpeechDelta(String), // base64 audio
+    SpeechDone(Option<f64>, Option<f64>, Option<f64>),
+    SpeechUnknown(String),
+}
+
+pub fn decode_speech_event(body: &Json) -> Result<SpeechEvent, Error> {
+    match crate::json::find("type", body) {
+        Some(Json::String(kind)) if kind == "speech.audio.delta" => {
+            match crate::json::find("audio", body) {
+                Some(Json::String(audio)) => {
+                    Ok(SpeechEvent::SpeechDelta(audio.clone()))
+                }
+                _ => Err(Error {
+                    operation: "media.invalid".to_string(),
+                    message: "missing audio".to_string(),
+                }),
+            }
+        }
+        Some(Json::String(kind)) if kind == "speech.audio.done" => {
+            let usage = crate::json::find("usage", body);
+            let field = |name: &str| -> Option<f64> {
+                match usage {
+                    Some(u) => match crate::json::find(name, u) {
+                        Some(v) => crate::json::as_float(v),
+                        None => None,
+                    },
+                    None => None,
+                }
+            };
+            Ok(SpeechEvent::SpeechDone(
+                field("input_tokens"),
+                field("output_tokens"),
+                field("total_tokens"),
+            ))
+        }
+        Some(Json::String(other)) => Ok(SpeechEvent::SpeechUnknown(other.clone())),
+        _ => Err(Error {
+            operation: "media.invalid".to_string(),
+            message: "missing type".to_string(),
+        }),
+    }
+}
+
+// ---------- transcription ----------
+
+#[derive(Clone, Debug)]
+pub struct TranscriptionRequest {
+    pub model: String,
+    pub audio_url: Option<String>,
+    pub language: Option<String>,
+    pub prompt: Option<String>,
+    pub format: Option<String>,
+    // Timestamp granularity (46051850): "segment" | "word".
+    pub timestamps: Option<String>,
+    pub diarize: bool,
+    pub native: Option<Json>,
+}
+
+pub fn transcription_request(
+    model: &str,
+    audio_url: Option<String>,
+    language: Option<String>,
+    prompt: Option<String>,
+    format: Option<String>,
+    timestamps: Option<String>,
+    diarize: Option<bool>,
+    native: Option<Json>,
+) -> TranscriptionRequest {
+    TranscriptionRequest {
+        model: model.to_string(),
+        audio_url,
+        language,
+        prompt,
+        format,
+        timestamps,
+        diarize: diarize.unwrap_or(false),
+        native,
+    }
+}
+
+// multipart field shapes for form routes
+pub fn openai_transcription_fields(
+    r: &TranscriptionRequest,
+) -> Vec<(String, String)> {
+    [
+        ("model", Some(r.model.clone())),
+        ("language", r.language.clone()),
+        ("prompt", r.prompt.clone()),
+        (
+            "response_format",
+            match &r.timestamps {
+                Some(_) => Some("verbose_json".to_string()),
+                None => r.format.clone(),
+            },
+        ),
+        ("timestamp_granularities[]", r.timestamps.clone()),
+    ]
+    .into_iter()
+    .filter_map(|(k, v)| v.map(|v| (k.to_string(), v)))
+    .collect()
+}
+
+pub fn elevenlabs_transcription_fields(
+    r: &TranscriptionRequest,
+) -> Vec<(String, String)> {
+    [
+        ("model_id", Some(r.model.clone())),
+        ("language_code", r.language.clone()),
+        (
+            "diarize",
+            if r.diarize {
+                Some("true".to_string())
+            } else {
+                None
+            },
+        ),
+        ("timestamps_granularity", r.timestamps.clone()),
+    ]
+    .into_iter()
+    .filter_map(|(k, v)| v.map(|v| (k.to_string(), v)))
+    .collect()
+}
+
+pub fn assemblyai_transcription_body(r: &TranscriptionRequest) -> Json {
+    merge_native(
+        obj(vec![
+            kv("audio_url", opt_str(&r.audio_url)),
+            kv("speech_model", str_(&r.model)),
+            kv("language_code", opt_str(&r.language)),
+            kv(
+                "speaker_labels",
+                if r.diarize { bool_(true) } else { None },
+            ),
+        ]),
+        r.native.clone(),
+    )
+}
+
+pub fn deepgram_transcription_query(r: &TranscriptionRequest) -> String {
+    format!(
+        "model={}{}{}&smart_format=true",
+        r.model,
+        match &r.language {
+            Some(l) => format!("&language={}", l),
+            None => String::new(),
+        },
+        if r.diarize { "&diarize=true" } else { "" }
+    )
+}
+
+pub fn google_transcription_body(r: &TranscriptionRequest) -> Json {
+    merge_native(
+        obj(vec![kv(
+            "contents",
+            Some(Json::Array(vec![obj(vec![kv(
+                "parts",
+                Some(Json::Array(vec![
+                    obj(vec![kv(
+                        "text",
+                        str_(r.prompt.as_deref().unwrap_or("Transcribe this audio.")),
+                    )]),
+                    obj(vec![kv(
+                        "fileData",
+                        Some(obj(vec![kv("fileUri", opt_str(&r.audio_url))])),
+                    )]),
+                ])),
+            )])])),
+        )]),
+        r.native.clone(),
+    )
+}
+
+/* One timed piece of a transcript (46051850): a segment or a
+   word, provider start/end seconds. */
+#[derive(Clone, Debug)]
+pub struct TranscriptionTiming {
+    pub text: String,
+    pub start_seconds: f64,
+    pub end_seconds: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct TranscriptionResult {
+    pub text: String,
+    pub language: Option<String>,
+    pub duration: Option<f64>,
+    pub segments: Option<Vec<TranscriptionTiming>>,
+    pub words: Option<Vec<TranscriptionTiming>>,
+}
+
+/* verbose_json segments/words: segment text is trimmed, word
+   text is not; an empty (or all-malformed) array is None. */
+pub fn transcription_timings(
+    body: &Json,
+    name: &str,
+    trim: bool,
+) -> Option<Vec<TranscriptionTiming>> {
+    match crate::json::find(name, body) {
+        Some(Json::Array(items)) => {
+            let timings: Vec<TranscriptionTiming> = items
+                .iter()
+                .filter_map(|item| {
+                    let text = match (
+                        crate::json::find("text", item),
+                        crate::json::find("word", item),
+                    ) {
+                        (Some(Json::String(text)), _) => Some(text.clone()),
+                        (_, Some(Json::String(text))) => Some(text.clone()),
+                        _ => None,
+                    };
+                    match (
+                        text,
+                        crate::json::find("start", item)
+                            .and_then(|v| crate::json::as_float(v)),
+                        crate::json::find("end", item)
+                            .and_then(|v| crate::json::as_float(v)),
+                    ) {
+                        (Some(text), Some(start_seconds), Some(end_seconds)) => {
+                            Some(TranscriptionTiming {
+                                text: if trim {
+                                    text.trim().to_string()
+                                } else {
+                                    text
+                                },
+                                start_seconds,
+                                end_seconds,
+                            })
+                        }
+                        _ => None,
+                    }
+                })
+                .collect();
+            if timings.is_empty() {
+                None
+            } else {
+                Some(timings)
+            }
+        }
+        _ => None,
+    }
+}
+
+pub fn decode_transcription(
+    route: &Route,
+    body: &Json,
+) -> Result<TranscriptionResult, Error> {
+    let text = match (
+        crate::json::find("text", body),
+        crate::json::find("transcript", body),
+    ) {
+        (Some(Json::String(t)), _) => Some(t.clone()),
+        (_, Some(Json::String(t))) => Some(t.clone()),
+        _ => None,
+    };
+    match text {
+        None => invalid(
+            route,
+            &format!("{} returned no transcript", route.name),
+        ),
+        Some(text) => Ok(TranscriptionResult {
+            text,
+            language: match crate::json::find("language", body) {
+                Some(Json::String(l)) => Some(l.clone()),
+                _ => None,
+            },
+            duration: match crate::json::find("duration", body) {
+                Some(v) => crate::json::as_float(v),
+                None => None,
+            },
+            segments: transcription_timings(body, "segments", true),
+            words: transcription_timings(body, "words", false),
+        }),
+    }
+}

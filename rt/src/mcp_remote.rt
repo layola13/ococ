@@ -1,0 +1,16 @@
+// Ported from lib/mcp_remote.ml (ococ 0.1.249).
+// Index: implementation split into mcp_remote/pNN.rt parts.
+
+pub mod p01;
+pub mod p02;
+pub mod p03;
+pub mod p04;
+pub mod p05;
+pub mod p06;
+
+pub use p01::*;
+pub use p02::*;
+pub use p03::*;
+pub use p04::*;
+pub use p05::*;
+pub use p06::*;

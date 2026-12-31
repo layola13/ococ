@@ -1,0 +1,971 @@
+// Ported from lib/tui_app.ml (ococ 0.1.249)
+// Part p40 of tui_app: source lines 31540-32291.
+// RT-TODO: fragment of a larger declaration (step_term_event or a
+// rendering fn); stitch with neighbouring parts in compile phase.
+// Labelled args positional with /*label=*/ markers; record type
+// names guessed from the update base; variant tuple payloads
+// flattened; OCaml == is physical equality, printed as ==; Vec
+// patterns use slice shape; string patterns match String (as_str
+// in compile phase); top-level signatures approximate.
+             None => 0,
+             };
+             panel_scroll(
+             state,
+             Execute_panel,
+             /*total=*/ total,
+             /*max_height=*/ crate::tui_screens::execute_max_height(
+             /*terminal_height=*/ height(state),
+             ),
+             /*vim_keys=*/ false,
+             key,
+             )
+             }
+             }
+         }
+         Alert => {
+             match key {
+             crate::tui_dialog::Enter => (close_dialog(state), Alert_confirm),
+             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             (close_dialog(state), Continue)
+             }
+             _ => (state, Continue),
+             }
+         }
+         Export_options => {
+             let options = state.export_options;
+             if new_designs(state) {
+             match key {
+             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             (close_dialog(state), Continue)
+             }
+             crate::tui_dialog::Char("c") => {
+             (close_dialog(state), Export_confirm(options, "copy".to_string()))
+             }
+             crate::tui_dialog::Enter => {
+             (
+             close_dialog(state),
+             Export_confirm(options, "export".to_string()),
+             )
+             }
+             _ if {
+             bound(state, "dialog.select.prev".to_string(), event)
+             || bound(state, "dialog.select.next".to_string(), event)
+             || bound(state, "dialog.select.page_up".to_string(), event)
+             || bound(state, "dialog.select.page_down".to_string(), event)
+             || bound(state, "dialog.select.home".to_string(), event)
+             || bound(state, "dialog.select.end".to_string(), event)
+             } => {
+/* DialogSelect navigation: moveSelection wrap
+      (page keys jump to the opposite end, not
+      modulo), home/end first/last row */
+             let dialog = crate::tui_screens::export_dialog(
+             /*selected_row=*/ state.export_row,
+             options,
+             );
+             let (dialog, _) = crate::tui_dialog::step_bound(
+             state.screens.keybinds,
+             event_key_string(event),
+             dialog,
+             key,
+             );
+             let row = match crate::tui_dialog::selected_option(dialog) {
+             Some(item) => item.value,
+             None => state.export_row,
+             };
+             (
+             open_panel(
+             State { export_row: row, ..state.clone() },
+             Export_options,
+             ),
+             Continue,
+             )
+             }
+             crate::tui_dialog::Left | crate::tui_dialog::Right | crate::tui_dialog::Char(" ") => {
+             let options = export_change(options, state.export_row);
+/* format switch swaps thinking/tools for
+      sanitize: keep the row if it still exists */
+             let row = if (export_rows(options)).contains(&(state.export_row)) {
+             state.export_row
+             } else {
+             "format".to_string()
+             };
+             (
+             open_panel(
+             State {
+             export_options: options,
+             export_row: row,
+             ..state.clone()
+             },
+             Export_options,
+             ),
+             Continue,
+             )
+             }
+             _ => (state, Continue),
+             }
+             } else {
+             match key {
+             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             (close_dialog(state), Continue)
+             }
+             crate::tui_dialog::Tab => {
+             let by = if crate::tui_notty::is_shift_tab(event) { -(1) } else { 1 };
+             (
+             open_panel(
+             State {
+             export_options: Options {
+             export_active: cycle_in(
+             export_legacy_order(options),
+             options.export_active,
+             by,
+             ),
+             ..options.clone()
+             },
+             ..state.clone()
+             },
+             Export_options,
+             ),
+             Continue,
+             )
+             }
+             crate::tui_dialog::Enter => {
+             match options.export_active {
+             "markdown" | "json" => {
+             (
+             open_panel(
+             State {
+             export_options: Options {
+             export_format: if {
+             options.export_active
+             == "markdown".to_string()
+             } {
+             crate::tui_screens::Export_markdown
+             } else {
+             crate::tui_screens::Export_json
+             },
+             ..options.clone()
+             },
+             ..state.clone()
+             },
+             Export_options,
+             ),
+             Continue,
+             )
+             }
+             "thinking" | "tools" | "sanitize" => {
+             (
+             open_panel(
+             State {
+             export_options: export_change(options, options.export_active),
+             ..state.clone()
+             },
+             Export_options,
+             ),
+             Continue,
+             )
+             }
+             action @ ("copy" | "export") => {
+             (close_dialog(state), Export_confirm(options, action))
+             }
+             _ => (state, Continue),
+             }
+             }
+             _ => (state, Continue),
+             }
+             }
+         }
+         Export_result => {
+             match key {
+             crate::tui_dialog::Enter => (close_dialog(state), Export_result_close),
+             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             (close_dialog(state), Export_result_close)
+             }
+             crate::tui_dialog::Char("c") if new_designs(state) => {
+             (
+             open_panel(
+             State { export_copied: true, ..state.clone() },
+             Export_result,
+             ),
+             Export_result_copy(state.export_path),
+             )
+             }
+             _ => (state, Continue),
+             }
+         }
+         Workspace_changes => {
+             let choose = |choice| (close_dialog(state), Workspace_changes_choice(choice));
+             if new_designs(state) {
+             let confirm_key = (state.workspace_changes_confirm).1;
+             match key {
+             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             (close_dialog(state), Workspace_changes_cancel)
+             }
+             crate::tui_dialog::Enter if confirm_key == "enter".to_string() => {
+             choose("yes".to_string())
+             }
+             crate::tui_dialog::Char(c) if c == confirm_key => {
+             choose("yes".to_string())
+             }
+             _ => (state, Continue),
+             }
+             } else {
+             match key {
+             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             (close_dialog(state), Workspace_changes_cancel)
+             }
+             crate::tui_dialog::Enter => choose(state.workspace_changes_active),
+             crate::tui_dialog::Left => {
+             (
+             open_panel(
+             State {
+             workspace_changes_active: "no".to_string(),
+             ..state.clone()
+             },
+             Workspace_changes,
+             ),
+             Continue,
+             )
+             }
+             crate::tui_dialog::Right => {
+             (
+             open_panel(
+             State {
+             workspace_changes_active: "yes".to_string(),
+             ..state.clone()
+             },
+             Workspace_changes,
+             ),
+             Continue,
+             )
+             }
+             _ => (state, Continue),
+             }
+             }
+         }
+         Status | Usage | Usage_model | Pair => {
+/* dialog-status/pair/usage: esc/ctrl+c only */
+             match key {
+             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             (close_dialog(state), Continue)
+             }
+             _ => (state, Continue),
+             }
+         }
+         Mcp_detail => {
+/* legacy kind, detail now rides Error_details */
+             match key {
+             crate::tui_dialog::Escape => {
+             (State { panel: None, mcp_detail: None, ..state.clone() }, Continue)
+             }
+             crate::tui_dialog::Ctrl_c => (close_dialog(state), Continue),
+             _ => (state, Continue),
+             }
+         }
+         Highlights => {
+             match key {
+             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c | crate::tui_dialog::Enter => {
+             (close_dialog(state), Continue)
+             }
+             _ => {
+             let total = (crate::tui_screens::highlights_lines(/*width=*/ std::cmp::max(1, (width(state) - 8)), state.screens.highlights_items)).len() as i64;
+             let max_height = crate::tui_screens::highlights_max_height(
+             /*terminal_height=*/ height(state),
+             );
+             match
+             crate::tui_screens::scroll_step(
+             /*page=*/ max_height,
+             /*vim_keys=*/ true,
+             state.screen_scroll,
+             total,
+             max_height,
+             key,
+             )
+             {
+             Some(offset) => {
+             (
+             open_panel(
+             State { screen_scroll: offset, ..state.clone() },
+             Highlights,
+             ),
+             Continue,
+             )
+             }
+             None => (state, Continue),
+             }
+             }
+             }
+         }
+         Update => {
+             let update_state = state.screens.update_state;
+             match key {
+             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             (close_dialog(state), Continue)
+             }
+             crate::tui_dialog::Enter => {
+             match
+             crate::tui_screens::update_confirm(
+             update_state,
+             state.update_active,
+             )
+             {
+             crate::tui_screens::Update_none => (state, Continue),
+             action @ crate::tui_screens::Update_skip => {
+             (close_dialog(state), Update_action(action))
+             }
+             action => (state, Update_action(action)),
+             }
+             }
+             crate::tui_dialog::Left => {
+             (
+             open_panel(
+             State {
+             update_active: crate::tui_screens::update_move(
+             update_state,
+             state.update_active,
+             -(1),
+             ),
+             ..state.clone()
+             },
+             Update,
+             ),
+             Continue,
+             )
+             }
+             crate::tui_dialog::Right => {
+             (
+             open_panel(
+             State {
+             update_active: crate::tui_screens::update_move(
+             update_state,
+             state.update_active,
+             1,
+             ),
+             ..state.clone()
+             },
+             Update,
+             ),
+             Continue,
+             )
+             }
+             crate::tui_dialog::Tab => {
+/* dialog-update.tsx: tab/shift+tab cycle buttons */
+             (
+             open_panel(
+             State {
+             update_active: crate::tui_screens::update_move(
+             update_state,
+             state.update_active,
+             if crate::tui_notty::is_shift_tab(event) {
+             -(1)
+             } else {
+             1
+             },
+             ),
+             ..state.clone()
+             },
+             Update,
+             ),
+             Continue,
+             )
+             }
+             _ => (state, Continue),
+             }
+         }
+         Image_preview => {
+             if !(state.media_viewer) {
+/* DialogImagePreview: left/right only; the
+  dialog shell closes on esc/ctrl+c */
+             match key {
+             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             (close_image_preview(state), Continue)
+             }
+             crate::tui_dialog::Left => {
+             (
+             open_panel(
+             State {
+             image_index: crate::tui_screens::image_move(
+             /*count=*/ (state.screens.images).len() as i64,
+             state.image_index,
+             -(1),
+             ),
+             ..state.clone()
+             },
+             Image_preview,
+             ),
+             Continue,
+             )
+             }
+             crate::tui_dialog::Right => {
+             (
+             open_panel(
+             State {
+             image_index: crate::tui_screens::image_move(
+             /*count=*/ (state.screens.images).len() as i64,
+             state.image_index,
+             1,
+             ),
+             ..state.clone()
+             },
+             Image_preview,
+             ),
+             Continue,
+             )
+             }
+             _ => (state, Continue),
+             }
+/* component/media/viewer.tsx modal layer */
+             } else {
+             let item = (state.media_items).get((state.image_index) as usize).cloned();
+             let playable = match item {
+             Some(item) => crate::tui_screens::media_is_playable(item),
+             None => false,
+             };
+             let shift = match event {
+             Key(Arrow(_), mods) => crate::tui_notty::has_mod(mods, Shift),
+             _ => false,
+             };
+             let flash = |state, message| {
+             State { media_osd: Some((message, now + 1.2)), ..state.clone() }
+             };
+             let keep = |state| (open_panel(state, Image_preview), Continue);
+             let go = |direction| {
+             let count = (state.media_items).len() as i64;
+             if count < 2 {
+             (state, Continue)
+             } else {
+             keep(
+             State {
+             image_index: crate::tui_screens::image_move(
+             /*count=*/ count,
+             state.image_index,
+             direction,
+             ),
+             media_position: 0.0,
+             media_playing: true,
+             media_zoom: 1.0,
+             ..state.clone()
+             },
+             )
+             }
+             };
+             let seek = |target, message| {
+             if !(playable) {
+             (state, Continue)
+             } else {
+             let target = std::cmp::max(0.0, (if state.media_duration > 0.0 { std::cmp::min(state.media_duration, target) } else { target }));
+             keep(
+             flash(
+             State { media_position: target, ..state.clone() },
+             message,
+             ),
+             )
+             }
+             };
+             let arrow = |dx, dy| {
+             if state.media_keys && dy != 0 {
+             keep(
+             State {
+             media_keys_scroll: std::cmp::max(0, (state.media_keys_scroll + dy)),
+             ..state.clone()
+             },
+             )
+             } else if {
+             match item {
+             Some(item) => {
+             item.kind == crate::tui_screens::Media_image
+             && state.media_zoom <= 1.0
+             }
+             None => true,
+             }
+             } {
+             (state, Continue)
+             } else if {
+             match item {
+             Some(item) => item.kind == crate::tui_screens::Media_image,
+             None => false,
+             }
+             } {
+             (state, Continue)
+/* pan: no crop surface */
+             } else if dx != 0 {
+             seek(
+             (state.media_position + ((dx) as f64 * 5.0)),
+             (if dx > 0 { "+5s".to_string() } else { "−5s".to_string() }),
+             )
+             } else if !(playable) {
+             (state, Continue)
+             } else {
+             let volume = ((std::cmp::max(0.0, std::cmp::min(1.0, (state.media_volume - ((dy) as f64 * 0.1)))) * 10.0)).round()
+             / 10.0;
+             keep(
+             flash(
+             State { media_volume: volume, ..state.clone() },
+             format!("Volume {}%", (((volume * 100.0)).round()) as i64),
+             ),
+             )
+             }
+             };
+             match key {
+             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c | crate::tui_dialog::Char("q") => {
+             if state.media_keys || state.media_info {
+             keep(
+             State {
+             media_keys: false,
+             media_info: false,
+             ..state.clone()
+             },
+             )
+             } else {
+             (
+             CloseDialog {
+             media_viewer: false,
+             ..close_dialog(state).clone()
+             },
+             Continue,
+             )
+             }
+             }
+             crate::tui_dialog::Left if shift => arrow(-(1), 0),
+             crate::tui_dialog::Right if shift => arrow(1, 0),
+             crate::tui_dialog::Up if shift => arrow(0, -(1)),
+             crate::tui_dialog::Down if shift => arrow(0, 1),
+             crate::tui_dialog::Left | crate::tui_dialog::Page_up | crate::tui_dialog::Char("[") => {
+             go(-(1))
+             }
+             crate::tui_dialog::Right | crate::tui_dialog::Page_down | crate::tui_dialog::Char("]") => {
+             go(1)
+             }
+             crate::tui_dialog::Up => arrow(0, -(1)),
+             crate::tui_dialog::Down => arrow(0, 1),
+             crate::tui_dialog::Char(" ") => {
+             if !(playable) {
+             (state, Continue)
+             } else {
+             keep(
+             State {
+             media_playing: !(state.media_playing),
+             media_position: if {
+             !(state.media_playing)
+             && state.media_duration > 0.0
+             && state.media_position >= state.media_duration
+             } {
+             0.0
+             } else {
+             state.media_position
+             },
+             ..state.clone()
+             },
+             )
+             }
+             }
+             crate::tui_dialog::Char(".") => {
+             if !(playable) {
+             (state, Continue)
+             } else {
+             (|(state, action)| (State { media_playing: false, ..state.clone() }, action))(
+             seek(
+             (((state.media_position * 30.0)).round() + 1.0) / 30.0,
+             "Next frame".to_string(),
+             ),
+             )
+             }
+             }
+             crate::tui_dialog::Char(",") => {
+             if !(playable) {
+             (state, Continue)
+             } else {
+             (|(state, action)| (State { media_playing: false, ..state.clone() }, action))(
+             seek(
+             (((state.media_position * 30.0)).round() - 1.0) / 30.0,
+             "Previous frame".to_string(),
+             ),
+             )
+             }
+             }
+             crate::tui_dialog::Char(digit) if {
+             (digit).len() as i64 == 1
+             && digit.as_bytes()[(0) as usize] >= b'0'
+             && digit.as_bytes()[(0) as usize] <= b'9'
+             } => {
+             let n = (digit.as_bytes()[(0) as usize]) as i64 - (b'0') as i64;
+             if !(playable) {
+             (state, Continue)
+             } else {
+             keep(
+             State {
+             media_position: state.media_duration * (n) as f64 / 10.0,
+             ..state.clone()
+             },
+             )
+             }
+             }
+             crate::tui_dialog::Char("m") => {
+             let muted = !(state.media_muted);
+             keep(
+             flash(
+             State { media_muted: muted, ..state.clone() },
+             if muted {
+             "Muted".to_string()
+             } else {
+             format!("Volume {}%", (((state.media_volume * 100.0)).round()) as i64)
+             },
+             ),
+             )
+             }
+             crate::tui_dialog::Char("l") => {
+             let loop_ = !(state.media_loop);
+             keep(
+             flash(
+             State { media_loop: loop_, ..state.clone() },
+             if loop_ {
+             "Loop on".to_string()
+             } else {
+             "Loop off".to_string()
+             },
+             ),
+             )
+             }
+             crate::tui_dialog::Char("+" | "=") => {
+             let zoom = std::cmp::min(32.0, (state.media_zoom * 1.5));
+             keep(
+             flash(
+             State { media_zoom: zoom, ..state.clone() },
+             format!("Zoom {}%", ((zoom * 100.0)) as i64),
+             ),
+             )
+             }
+             crate::tui_dialog::Char("-") => {
+             let zoom = std::cmp::max(1.0, (state.media_zoom / 1.5));
+             keep(
+             flash(
+             State { media_zoom: zoom, ..state.clone() },
+             if zoom <= 1.0 {
+             "Fit".to_string()
+             } else {
+             format!("Zoom {}%", ((zoom * 100.0)) as i64)
+             },
+             ),
+             )
+             }
+             crate::tui_dialog::Char("r") => {
+             keep(
+             flash(
+             State { media_zoom: 1.0, ..state.clone() },
+             "Fit".to_string(),
+             ),
+             )
+             }
+             crate::tui_dialog::Char("f") => {
+/* fit -> fill -> actual cycle, approximated
+      by the zoom ladder the cell stage shows */
+             let (zoom, label) = if state.media_zoom <= 1.0 {
+             (1.5, "Fill".to_string())
+             } else if state.media_zoom < 3.0 {
+             (3.0, "Actual size".to_string())
+             } else {
+             (1.0, "Fit".to_string())
+             };
+             keep(flash(State { media_zoom: zoom, ..state.clone() }, label))
+             }
+             crate::tui_dialog::Char("i") => {
+             keep(State { media_info: !(state.media_info), ..state.clone() })
+             }
+             crate::tui_dialog::Char("c") => {
+             match
+             (item).and_then(|__x| (crate::tui_screens::media_path)(__x))
+             {
+             Some(path) => (state, Copy_selection(path)),
+             None => keep(flash(state, "No file to copy".to_string())),
+             }
+             }
+             crate::tui_dialog::Char("?") => {
+             keep(
+             State {
+             media_keys: !(state.media_keys),
+             media_keys_scroll: 0,
+             ..state.clone()
+             },
+             )
+             }
+             crate::tui_dialog::Char("p") => media_to_pip(state),
+             _ => (state, Continue),
+             }
+             }
+         }
+         Shell_output => {
+             match key {
+             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             (close_dialog(state), Continue)
+             }
+             crate::tui_dialog::Char("c") | crate::tui_dialog::Char("o") if new_designs(state) => {
+             match state.screens.shell_view {
+             None => (state, Continue),
+             Some(view) => {
+             let (kind, value) = if key == crate::tui_dialog::Char("c".to_string()) {
+             (
+             crate::tui_screens::Shell_copy_command,
+             view.shell_command,
+             )
+             } else {
+             (
+             crate::tui_screens::Shell_copy_output,
+             crate::tui_screens::shell_text(
+             (view.shell_output).unwrap_or("".to_string()),
+             ),
+             )
+             };
+             if value == "".to_string() {
+             (state, Continue)
+             } else {
+             (
+             open_panel(
+             State {
+             shell_copied: Some(kind),
+             ..state.clone()
+             },
+             Shell_output,
+             ),
+             Shell_copy(kind, value),
+             )
+             }
+             }
+             }
+             }
+             _ => {
+             let total = match state.screens.shell_view {
+             Some(view) => {
+             ((crate::tui_screens::shell_text((view.shell_output).unwrap_or("".to_string()))).split((b'\n') as char).map(|__p| __p.to_string()).collect::<Vec<_>>()).len() as i64
+             }
+             None => 0,
+             };
+             let max_height = crate::tui_screens::shell_height(/*terminal_height=*/ height(state));
+             match
+             crate::tui_screens::scroll_step(
+             /*page=*/ max_height,
+             /*vim_keys=*/ false,
+             state.screen_scroll,
+             total,
+             max_height,
+             key,
+             )
+             {
+             Some(offset) => {
+             (
+             open_panel(
+             State { screen_scroll: offset, ..state.clone() },
+             Shell_output,
+             ),
+             Continue,
+             )
+             }
+             None => (state, Continue),
+             }
+             }
+             }
+         }
+         Compact => {
+             match key {
+             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             (close_dialog(state), Continue)
+             }
+             crate::tui_dialog::Enter => {
+             (close_dialog(state), Command("session.compact".to_string()))
+             }
+             _ => (state, Continue),
+             }
+         }
+         Terminal => {
+/* terminals-tab.tsx: composer.terminal.up/down
+wrap through the entries plus the + New
+terminal row; select with nothing selected
+(-1) is a no-op */
+             let len = (state.terminal_entries).len() as i64;
+             match key {
+             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             (close_dialog(state), Continue)
+             }
+             _ if bound(state, "composer.terminal.up".to_string(), event) => {
+             let index = if state.screen_scroll < 0 { 0 } else { state.screen_scroll };
+             (
+             open_panel(
+             State {
+             screen_scroll: (index + len) % (len + 1),
+             ..state.clone()
+             },
+             Terminal,
+             ),
+             Continue,
+             )
+             }
+             _ if bound(state, "composer.terminal.down".to_string(), event) => {
+             (
+             open_panel(
+             State {
+             screen_scroll: (state.screen_scroll + 1) % (len + 1),
+             ..state.clone()
+             },
+             Terminal,
+             ),
+             Continue,
+             )
+             }
+             _ if bound(state, "composer.terminal.select".to_string(), event) => {
+             if state.screen_scroll < 0 {
+             (state, Continue)
+             } else {
+             match
+             (state.terminal_entries).get((state.screen_scroll) as usize).cloned()
+             {
+             Some((id, _)) => {
+             (
+             close_dialog(state),
+             Command(
+             format!("{}{}",
+             "session.terminal:".to_string(),
+             id,
+             ),
+             ),
+             )
+             }
+             None => {
+             (
+             close_dialog(state),
+             Command("session.terminal".to_string()),
+             )
+             }
+             }
+             }
+             }
+             _ => (state, Continue),
+             }
+         }
+         Diff => {
+/* diff-viewer.tsx commands + config/keybind.ts
+diff.* bindings */
+             let (body, file_anchors, hunk_anchors) = diff_body(/*width=*/ diff_view_width(state), state);
+             let total = (body).len() as i64;
+             let view = std::cmp::max(1, (height(state) - 1));
+             let max_scroll = std::cmp::max(0, (total - view));
+             let clamp_scroll = |n| std::cmp::max(0, std::cmp::min(n, max_scroll));
+             let files = state.screens.diff_files;
+             let tree = crate::tui_feature::build_file_tree(files);
+             let ordered = crate::tui_feature::patch_file_indexes(files);
+             let current_file = match state.diff_selected {
+             Some(index) => Some(index),
+             None => {
+             match found {
+             Some(_) => found,
+             None => (ordered).get((0) as usize).cloned(),
+             }
+             }
+             (|found| {)(
+             (((file_anchors).iter().filter(|__x| ((|(_, line)| line <= state.diff_scroll + 1))((*__x).clone())).cloned().collect::<Vec<_>>()).iter().rev().cloned().collect::<Vec<_>>()).iter().find_map(|__x| ((|(index, _)| Some(index)))(__x.clone())),
+             )
+             }
+             };
+             let scroll_to_file = |index| {
+             match
+             (file_anchors).iter().find(|(__k, _)| *__k == (index)).map(|(_, __v)| __v.clone())
+             {
+             Some(line) => {
+             reveal_diff_tree(
+             State {
+             diff_selected: Some(index),
+             diff_exhausted: None,
+             diff_scroll: clamp_scroll((if line > 0 { line - 1 } else { 0 })),
+             diff_hunk: None,
+             diff_expanded: { let mut __v = (([state.diff_expanded, crate::tui_feature::file_parent_directories(tree, index)].concat())).clone(); __v.sort_by(|__a, __b| match (compare)(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, 0 => std::cmp::Ordering::Equal, _ => std::cmp::Ordering::Greater }); __v.dedup(); __v },
+             ..state.clone()
+             },
+             )
+             }
+             None => {
+             reveal_diff_tree(
+             State { diff_selected: Some(index), ..state.clone() },
+             )
+             }
+             }
+             };
+/* selectPatchFile in single-patch: select, reveal
+in the tree, scroll the one patch to its top */
+             let select_single = |index| {
+             reveal_diff_tree(
+             State {
+             diff_selected: Some(index),
+             diff_exhausted: None,
+             diff_scroll: 0,
+             diff_hunk: None,
+             diff_expanded: { let mut __v = (([state.diff_expanded, crate::tui_feature::file_parent_directories(tree, index)].concat())).clone(); __v.sort_by(|__a, __b| match (compare)(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, 0 => std::cmp::Ordering::Equal, _ => std::cmp::Ordering::Greater }); __v.dedup(); __v },
+             ..state.clone()
+             },
+             )
+             };
+             let clear_selection = |state| {
+             State {
+             diff_hunk: None,
+             diff_selected: (if state.diff_single { state.diff_selected } else { None }),
+             ..state.clone()
+             }
+             };
+             let reopen = |state| open_panel(state, Diff);
+             match key {
+             _ if state.diff_menu != None => {
+/* diff-viewer-file-menu.tsx menu layer: return
+    runs toggleFileReviewed, escape/ctrl+c close
+    the menu only (one level) */
+             match key {
+             crate::tui_dialog::Enter => {
+             match state.diff_menu {
+             Some((index, _, _)) => {
+             (reopen(toggle_diff_reviewed(state, index)), Continue)
+             }
+             None => (state, Continue),
+             }
+             }
+             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             (State { diff_menu: None, ..state.clone() }, Continue)
+             }
+             _ => (state, Continue),
+             }
+             }
+             _ if state.diff_help => {
+/* DiffViewerHelpDialog is a dialog over the
+    viewer: esc/ctrl+c close it only, the dialog
+    layer takes the other keys, and its scrollbox
+    scrolls with the diff scroll bindings */
+             let compact = diff_is_compact(/*width=*/ diff_view_width(state), state);
+             let groups = crate::tui_feature::diff_help_groups(
+             /*single=*/ state.diff_single,
+             /*tree=*/ !(compact),
+             /*fullscreen=*/ !(is_home(state)),
+             );
+             let shown = crate::tui_feature::diff_help_height(
+             /*terminal_height=*/ height(state),
+             groups,
+             );
+             let content = (groups).iter().fold(-(1), |__acc, __x| ((|acc, (_, rows)| acc + (rows).len() as i64 + 2))(__acc, __x.clone()));
+             let max_help_scroll = std::cmp::max(0, (content - shown));
+             let scroll_by = |delta| {
+             reopen(
+             State {
+             diff_help_scroll: std::cmp::max(0, std::cmp::min(max_help_scroll, (state.diff_help_scroll + delta))),
+             ..state.clone()
+             },
+             )
+             };
+             match key {
+             crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c => {
+             (
+             reopen(State { diff_help: false, ..state.clone() }),
+             Continue,
+             )
+             }
+             _ if bound(state, "diff.down".to_string(), event) => {
+             (scroll_by(1), Continue)
+             }
+             _ if bound(state, "diff.up".to_string(), event) => {
+             (scroll_by(-(1)), Continue)
+             }
+             _ if bound(state, "diff.page.down".to_string(), event) => {
+             (scroll_by(shown), Continue)
+             }

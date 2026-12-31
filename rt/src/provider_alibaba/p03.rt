@@ -1,0 +1,423 @@
+// Ported from lib/provider_alibaba.ml (ococ 0.1.249), part 3 of 3:
+// Responses body and the three stream parsers.
+
+use super::p01::*;
+use crate::message::Json;
+use crate::provider_anthropic;
+use crate::provider_openai;
+use crate::provider_responses;
+use crate::stream;
+use crate::turn::{self, Event};
+
+// --- Responses (alibaba-responses.ts) ---
+
+#[derive(Clone, Debug)]
+pub struct ResponsesRequest {
+    pub base: provider_responses::Request,
+    pub hosted_tools: Vec<HostedTool>,
+    // Restored hosted items (e.g. web_extractor_call) replayed
+    // verbatim into input.
+    pub hosted_items: Vec<Json>,
+    pub native: Json,
+}
+
+pub fn default_responses_request(
+    model: &str,
+    messages: Vec<provider_openai::Message>,
+) -> ResponsesRequest {
+    ResponsesRequest {
+        base: provider_responses::default_request(provider_id, model, messages),
+        hosted_tools: Vec::new(),
+        hosted_items: Vec::new(),
+        native: Json::Object(Vec::new()),
+    }
+}
+
+pub fn responses_body(request: &ResponsesRequest) -> Result<Json, Error> {
+    let native = &request.native;
+    let reasoning_effort = opt_string(native, "reasoningEffort")?;
+    let enable_thinking = opt_bool(native, "enableThinking")?;
+    let store = opt_bool(native, "store")?;
+    let previous_response_id = opt_string(native, "previousResponseId")?;
+    let conversation = opt_string(native, "conversation")?;
+    let mut base_request = request.base.clone();
+    base_request.options.reasoning_effort = match reasoning_effort {
+        Some(value) => Some(value),
+        None => request.base.options.reasoning_effort.clone(),
+    };
+    base_request.options.store = match store {
+        Some(value) => Some(value),
+        None => request.base.options.store,
+    };
+    let fields = body_fields(&provider_responses::body(&base_request));
+    let fields = if request.hosted_items.is_empty() {
+        fields
+    } else {
+        match fields
+            .iter()
+            .find(|(key, _)| key == "input")
+            .map(|(_, value)| value.clone())
+        {
+            Some(Json::Array(mut input)) => {
+                input.extend(request.hosted_items.iter().cloned());
+                set_field("input", Some(Json::Array(input)), fields)
+            }
+            _ => set_field(
+                "input",
+                Some(Json::Array(request.hosted_items.clone())),
+                fields,
+            ),
+        }
+    };
+    let fields = if request.hosted_tools.is_empty() {
+        fields
+    } else {
+        let hosted_json: Vec<Json> = request
+            .hosted_tools
+            .iter()
+            .map(|tool| {
+                obj(vec![(
+                    "type".to_string(),
+                    str(hosted_tool_type(*tool)),
+                )])
+            })
+            .collect();
+        let existing = match fields
+            .iter()
+            .find(|(key, _)| key == "tools")
+            .map(|(_, value)| value.clone())
+        {
+            Some(Json::Array(tools)) => tools,
+            _ => Vec::new(),
+        };
+        let mut all = hosted_json;
+        all.extend(existing);
+        set_field("tools", Some(Json::Array(all)), fields)
+    };
+    // Model Studio expresses named selection through allowed_tools.
+    let fields = match fields
+        .iter()
+        .find(|(key, _)| key == "tool_choice")
+        .map(|(_, value)| value.clone())
+    {
+        Some(Json::Object(choice))
+            if provider_openai::string_field("type", &obj(choice.clone()))
+                == Some("function".to_string()) =>
+        {
+            set_field(
+                "tool_choice",
+                Some(obj(vec![
+                    ("type".to_string(), str("allowed_tools")),
+                    ("mode".to_string(), str("required")),
+                    (
+                        "tools".to_string(),
+                        Json::Array(vec![obj(choice)]),
+                    ),
+                ])),
+                fields,
+            )
+        }
+        _ => fields,
+    };
+    let fields = set_field(
+        "enable_thinking",
+        enable_thinking.map(Json::Bool),
+        fields,
+    );
+    let fields = set_field(
+        "previous_response_id",
+        previous_response_id.map(|value| str(&value)),
+        fields,
+    );
+    let fields = set_field(
+        "conversation",
+        conversation.map(|value| str(&value)),
+        fields,
+    );
+    let mut fields = fields;
+    fields.reverse();
+    Ok(obj(fields))
+}
+
+// --- stream parsers ---
+
+// Chat framing stops at [DONE]; the shared parser handles the
+// reasoning_content dialect.
+//
+// RT-TODO: stream::parse_all shape: OCaml raises
+// Stream.Framing_error; per contract that is Result<_, String>
+// here, with include_done positional. Parser fields finished /
+// include_raw assumed pub. provider_openai::create_parser
+// optional args assumed positional in declaration order
+// (metadata_key, require_finish_reason, include_raw,
+// custom_tools, reasoning_field) at this and the anthropic /
+// responses create_parser sites below.
+pub fn parse_chat_sse(
+    include_raw: Option<bool>,
+    body: &str,
+) -> Result<Vec<Event>, Error> {
+    let mut parser = provider_openai::create_parser(
+        "alibaba",
+        true,
+        include_raw.unwrap_or(false),
+        Vec::new(),
+        None,
+    );
+    let payloads = match stream::parse_all(true, body) {
+        Ok(payloads) => payloads,
+        Err(message) => {
+            return Err(provider_openai::framing_error(message));
+        }
+    };
+    let mut acc: Vec<Event> = Vec::new();
+    for payload in &payloads {
+        if payload == "[DONE]" {
+            // includeRaw: the [DONE] sentinel is a provider frame.
+            if parser.include_raw {
+                acc.push(turn::raw_of_payload("[DONE]"));
+            }
+            break;
+        }
+        match provider_openai::step(&mut parser, payload) {
+            Ok(events) => {
+                // OCaml prepends reversed events and reverses at
+                // the end; appending in order is the same result.
+                acc.extend(events);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    // OCaml reaches the [] case both at end of input and after
+    // [DONE] (go acc []), so finish handling runs either way.
+    if parser.finished {
+        Ok(acc)
+    } else {
+        match provider_openai::finish_events(&mut parser) {
+            Ok(events) => {
+                acc.extend(events);
+                Ok(acc)
+            }
+            Err(error) => Err(error),
+        }
+    }
+}
+
+// Messages framing ignores unknown SSE event names.
+pub fn messages_step(
+    parser: &mut provider_anthropic::Parser,
+    event: Option<&str>,
+    payload: &str,
+) -> Result<Vec<Event>, Error> {
+    match event {
+        Some(
+            "message_start" | "content_block_start" | "content_block_delta"
+            | "content_block_stop" | "message_delta" | "message_stop"
+            | "ping" | "error",
+        ) => provider_anthropic::step(parser, payload),
+        Some(_) => Ok(Vec::new()),
+        None => provider_anthropic::step(parser, payload),
+    }
+}
+
+pub fn parse_sse_frames(body: &str) -> Vec<(Option<String>, String)> {
+    let mut frames: Vec<(Option<String>, String)> = Vec::new();
+    let mut event: Option<String> = None;
+    let mut data: Vec<String> = Vec::new();
+    for line in body.split('\n') {
+        let line = if line.ends_with('\r') {
+            &line[..line.len() - 1]
+        } else {
+            line
+        };
+        if line.is_empty() {
+            if !data.is_empty() {
+                data.reverse();
+                frames.push((event.clone(), data.join("\n")));
+                data = Vec::new();
+            }
+            event = None;
+        } else if line.len() >= 6 && &line.as_bytes()[0..6] == b"event:" {
+            event = Some(line[6..].trim().to_string());
+        } else if line.len() >= 5 && &line.as_bytes()[0..5] == b"data:" {
+            data.push(line[5..].trim().to_string());
+        }
+    }
+    if !data.is_empty() {
+        data.reverse();
+        frames.push((event, data.join("\n")));
+    }
+    frames
+}
+
+pub fn parse_messages_sse(
+    include_raw: Option<bool>,
+    body: &str,
+) -> Result<Vec<Event>, Error> {
+    let mut parser = provider_anthropic::create_parser(
+        "alibaba",
+        include_raw.unwrap_or(false),
+    );
+    let frames = parse_sse_frames(body);
+    let mut acc: Vec<Event> = Vec::new();
+    for (event, payload) in &frames {
+        match messages_step(&mut parser, event.as_deref(), payload) {
+            Ok(events) => acc.extend(events),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(acc)
+}
+
+// Responses hosted tools: completed hosted items become a
+// provider-executed tool call + result (ResponsesHostedTools.onDone);
+// web_extractor_call is Alibaba's override with urls/goal input.
+pub fn hosted_item_events(item: &Json) -> Option<Vec<Event>> {
+    let type_ = provider_openai::string_field("type", item);
+    let id = provider_openai::string_field("id", item).unwrap_or_default();
+    let definition: Option<(&str, Json)> = match type_.as_deref() {
+        Some("web_search_call") => {
+            let input = field("action", item).unwrap_or_else(|| obj(vec![]));
+            Some(("web_search", input))
+        }
+        Some("code_interpreter_call") => Some((
+            "code_interpreter",
+            obj(provider_openai::opt_field(
+                "container_id",
+                field("container_id", item),
+                provider_openai::opt_field(
+                    "code",
+                    field("code", item),
+                    Vec::new(),
+                ),
+            )),
+        )),
+        Some("web_extractor_call") => {
+            let input_fields =
+                provider_openai::opt_field("urls", field("urls", item), Vec::new());
+            let input_fields = provider_openai::opt_field(
+                "goal",
+                field("goal", item),
+                input_fields,
+            );
+            Some(("web_extractor", obj(input_fields)))
+        }
+        _ => None,
+    };
+    let (name, input) = definition?;
+    let native = Some(vec![(
+        "alibaba".to_string(),
+        obj(vec![("itemId".to_string(), str(&id))]),
+    )]);
+    let result = match field("error", item) {
+        Some(Json::Null) | None => obj(vec![
+            ("type".to_string(), str("json")),
+            ("value".to_string(), item.clone()),
+        ]),
+        Some(error) => obj(vec![
+            ("type".to_string(), str("error")),
+            ("value".to_string(), error),
+        ]),
+    };
+    Some(vec![
+        Event::Tool_call {
+            id: id.clone(),
+            name: name.to_string(),
+            namespace: None,
+            input,
+            providerExecuted: Some(true),
+            native: native.clone(),
+        },
+        Event::Tool_result {
+            id,
+            name: name.to_string(),
+            namespace: None,
+            result,
+            providerExecuted: Some(true),
+            native,
+            metadata: None,
+        },
+    ])
+}
+
+pub struct ResponsesParser {
+    pub inner: provider_responses::Parser,
+    pub include_raw: bool,
+}
+
+pub fn create_responses_parser(
+    include_raw: bool,
+    custom_tools: Vec<(String, crate::ai_freeform::Custom)>,
+) -> ResponsesParser {
+    ResponsesParser {
+        inner: provider_responses::create_parser(
+            "alibaba",
+            false,
+            None,
+            custom_tools,
+        ),
+        include_raw,
+    }
+}
+
+pub fn responses_step_inner(
+    parser: &mut ResponsesParser,
+    payload: &str,
+) -> Result<Vec<Event>, Error> {
+    // RT-TODO: stream::json::parse_opt shape for OCaml
+    // Stream.Json.parse_opt, assumed Option<Json>.
+    match stream::json::parse_opt(payload) {
+        Some(json)
+            if provider_openai::string_field("type", &json)
+                == Some("response.output_item.done".to_string()) =>
+        {
+            match field("item", &json) {
+                Some(item) => match hosted_item_events(&item) {
+                    Some(events) => Ok(events),
+                    None => provider_responses::step(&mut parser.inner, payload),
+                },
+                None => provider_responses::step(&mut parser.inner, payload),
+            }
+        }
+        _ => provider_responses::step(&mut parser.inner, payload),
+    }
+}
+
+pub fn responses_step(
+    parser: &mut ResponsesParser,
+    payload: &str,
+) -> Result<Vec<Event>, Error> {
+    let include_raw = parser.include_raw;
+    turn::with_raw(
+        include_raw,
+        payload,
+        responses_step_inner(parser, payload),
+    )
+}
+
+pub fn parse_responses_sse(
+    include_raw: Option<bool>,
+    custom_tools: Option<Vec<(String, crate::ai_freeform::Custom)>>,
+    body: &str,
+) -> Result<Vec<Event>, Error> {
+    let mut parser = create_responses_parser(
+        include_raw.unwrap_or(false),
+        custom_tools.unwrap_or_default(),
+    );
+    // RT-TODO: stream::parse_all without include_done: assumed
+    // (false, body) positional; OCaml default include_done is
+    // unspecified at this call site.
+    let payloads = match stream::parse_all(false, body) {
+        Ok(payloads) => payloads,
+        Err(message) => {
+            return Err(provider_openai::framing_error(message));
+        }
+    };
+    let mut acc: Vec<Event> = Vec::new();
+    for payload in &payloads {
+        match responses_step(&mut parser, payload) {
+            Ok(events) => acc.extend(events),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(acc)
+}

@@ -1,0 +1,460 @@
+// Ported from lib/runner_multistep.ml (ococ 0.1.249).
+// Shared multi-step runner wiring for the run, TUI and ACP
+// surfaces, aligned with opencode: all three drive the same
+// session execution loop (core session/runner), differing only
+// in how permission asks settle and how the outcome is
+// reported.
+//
+// - run (noninteractive): --auto approves asks once, otherwise
+//   asks auto-reject with feedback so the model continues;
+//   outcome maps to the process exit code.
+// - TUI: autoaccept approves non-required asks once, required
+//   asks still prompt through the interactive callback.
+// - ACP: asks go to the client callback; outcome maps to the
+//   ACP stopReason vocabulary.
+//
+// Tool continuation, retry scheduling and initial title
+// generation live in Session_runner; this layer adds the
+// compaction trigger check before a drain (auto plan from
+// Compaction.plan; the summary itself is produced by the
+// injected summarizer, mirroring the compaction agent call)
+// and unified event/statistics reporting for the surfaces.
+
+use crate::permission::{Reply, Request};
+use crate::session_runner::{Event as RunnerEvent, Outcome};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Surface {
+    Run,
+    Tui,
+    Acp,
+}
+
+pub fn surface_to_string(surface: Surface) -> &'static str {
+    match surface {
+        Surface::Run => "run",
+        Surface::Tui => "tui",
+        Surface::Acp => "acp",
+    }
+}
+
+pub enum PermissionMode {
+    Noninteractive {
+        auto: bool,
+    },
+    Autoaccept {
+        ask: Box<dyn Fn(&Request) -> (Reply, Option<String>)>,
+    },
+    Interactive(Box<dyn Fn(&Request) -> (Reply, Option<String>)>),
+}
+
+pub enum Event {
+    Runner(RunnerEvent),
+    PermissionAsked(Request),
+    CompactionStarted { session_id: String, reason: String },
+    CompactionCompleted { session_id: String, summary: String },
+    CompactionSkipped { session_id: String },
+}
+
+#[derive(Clone, Default)]
+pub struct Stats {
+    pub steps: i64,
+    pub retries: i64,
+    pub titles: i64,
+    pub compactions: i64,
+    pub permission_asks: i64,
+}
+
+pub struct CompactionConfig {
+    pub settings: crate::compaction::Settings,
+    pub limit: crate::compaction::Limit,
+    // Produces the summary text for a compaction prompt; None
+    // settles as a failed compaction and the drain proceeds.
+    pub summarize: Box<dyn Fn(&str) -> Option<String>>,
+}
+
+// OCaml type t. stats/on_event are shared with the emit closure
+// handed to Session_runner (Rc<RefCell<..>> / Rc<dyn Fn>).
+pub struct RunnerMultistep {
+    pub runner: crate::session_runner::SessionRunner,
+    pub store: crate::session_store::SessionStore,
+    pub surface: Surface,
+    pub on_event: Rc<dyn Fn(&Event)>,
+    pub compaction: Option<CompactionConfig>,
+    pub stats: Rc<RefCell<Stats>>,
+    pub last_compaction: Option<(String, String)>,
+}
+
+pub fn ask_of_mode(
+    on_event: Rc<dyn Fn(&Event)>,
+    mode: PermissionMode,
+) -> Box<dyn Fn(&Request) -> (Reply, Option<String>)> {
+    match mode {
+        PermissionMode::Noninteractive { auto } => Box::new(move |request| {
+            on_event(&Event::PermissionAsked(request.clone()));
+            crate::permission::noninteractive_reply(auto, request)
+        }),
+        PermissionMode::Autoaccept { ask } => Box::new(move |request| {
+            match crate::permission::auto_reply(
+                crate::permission::Mode::Autoaccept,
+                request,
+            ) {
+                Some(reply) => (reply, None),
+                None => {
+                    on_event(&Event::PermissionAsked(request.clone()));
+                    ask(request)
+                }
+            }
+        }),
+        PermissionMode::Interactive(ask) => Box::new(move |request| {
+            on_event(&Event::PermissionAsked(request.clone()));
+            ask(request)
+        }),
+    }
+}
+
+// OCaml: create ~surface ~store ~agents ~cwd ~provider
+//        ?title_provider ?sleep_ms ?(on_event = fun _ -> ())
+//        ?compaction ?formatter ?tool_output ?tool_hooks
+//        ~permission_mode ()
+// RT-TODO: exact crate::session_runner::create parameter shape
+// (optionals as Option<..>) from that port.
+pub fn create(
+    surface: Surface,
+    store: crate::session_store::SessionStore,
+    agents: crate::agent::Registry,
+    cwd: String,
+    provider: crate::session_runner::Provider,
+    title_provider: Option<Box<dyn Fn(&str) -> Option<String>>>,
+    sleep_ms: Option<Box<dyn Fn(i64)>>,
+    on_event: Option<Box<dyn Fn(&Event)>>,
+    compaction: Option<CompactionConfig>,
+    formatter: Option<crate::formatter::Formatter>,
+    tool_output: Option<crate::tool_output::ToolOutput>,
+    tool_hooks: Option<
+        Box<dyn Fn(&str, &crate::agent::Info) -> crate::session_runner::ToolHooks>,
+    >,
+    permission_mode: PermissionMode,
+) -> RunnerMultistep {
+    let stats = Rc::new(RefCell::new(Stats {
+        steps: 0,
+        retries: 0,
+        titles: 0,
+        compactions: 0,
+        permission_asks: 0,
+    }));
+    let on_event: Rc<dyn Fn(&Event)> = match on_event {
+        Some(on_event) => Rc::from(on_event),
+        None => Rc::new(|_| {}),
+    };
+    let emit: Rc<dyn Fn(&Event)> = {
+        let stats = stats.clone();
+        let on_event = on_event.clone();
+        Rc::new(move |event: &Event| {
+            {
+                let mut stats = stats.borrow_mut();
+                match event {
+                    Event::Runner(RunnerEvent::StepStarted { .. }) => {
+                        stats.steps += 1
+                    }
+                    Event::Runner(RunnerEvent::RetryScheduled { .. }) => {
+                        stats.retries += 1
+                    }
+                    Event::Runner(RunnerEvent::TitleGenerated { .. }) => {
+                        stats.titles += 1
+                    }
+                    Event::PermissionAsked(_) => stats.permission_asks += 1,
+                    Event::CompactionCompleted { .. } => {
+                        stats.compactions += 1
+                    }
+                    _ => {}
+                }
+            }
+            on_event(event)
+        })
+    };
+    let runner = {
+        let emit = emit.clone();
+        crate::session_runner::create(
+            store.clone(),
+            agents,
+            cwd,
+            provider,
+            title_provider,
+            sleep_ms,
+            Some(Box::new(move |event: &RunnerEvent| {
+                emit(&Event::Runner(event.clone()))
+            })),
+            Some(ask_of_mode(emit.clone(), permission_mode)),
+            formatter,
+            tool_output,
+            None, // shell_select: not threaded by this layer
+            tool_hooks,
+        )
+    };
+    RunnerMultistep {
+        runner,
+        store,
+        surface,
+        on_event: emit,
+        compaction,
+        stats,
+        last_compaction: None,
+    }
+}
+
+pub fn stats(t: &RunnerMultistep) -> Stats {
+    t.stats.borrow().clone()
+}
+
+pub fn last_compaction(t: &RunnerMultistep) -> Option<(String, String)> {
+    t.last_compaction.clone()
+}
+
+pub fn interrupt(t: &RunnerMultistep, session_id: &str) {
+    crate::session_runner::interrupt(&t.runner, session_id)
+}
+
+pub fn is_active(t: &RunnerMultistep, session_id: &str) -> bool {
+    crate::session_runner::is_active(&t.runner, session_id)
+}
+
+pub fn pending(
+    t: &RunnerMultistep,
+    session_id: &str,
+) -> Vec<crate::session_runner::InboxItem> {
+    crate::session_runner::pending(&t.runner, session_id)
+}
+
+// ---------- compaction trigger ----------
+
+pub fn entries_of(
+    session: &crate::session::Session,
+) -> Vec<crate::compaction::Entry> {
+    crate::session::history(session)
+        .into_iter()
+        .map(crate::compaction::Entry::Message)
+        .collect()
+}
+
+// OCaml polymorphic variants `Skipped / `Compacted summary /
+// `Failed.
+pub enum CompactOutcome {
+    Skipped,
+    Compacted(String),
+    Failed,
+}
+
+// Automatic compaction check before a drain: plan against the
+// model ceiling; when due and there is something to summarize,
+// run the injected summarizer. A skipped plan is reported so
+// surfaces can stay quiet exactly like the original.
+pub fn maybe_compact(
+    t: &mut RunnerMultistep,
+    session_id: &str,
+    reason: crate::compaction::TriggerReason,
+) -> CompactOutcome {
+    let (config, session) = match (
+        &t.compaction,
+        crate::session_store::get(&t.store, session_id),
+    ) {
+        (None, _) => return CompactOutcome::Skipped,
+        (_, None) => return CompactOutcome::Skipped,
+        (Some(config), Some(session)) => (config, session),
+    };
+    let entries = entries_of(&session);
+    let model = session.model.clone().unwrap_or(crate::message::ModelRef {
+        id: String::new(),
+        providerID: String::new(),
+        variant: None,
+    });
+    let estimate = crate::compaction::estimate_prompt(&model, &entries);
+    match crate::compaction::plan(
+        &config.settings,
+        &config.limit,
+        &model,
+        reason,
+        &estimate,
+        &entries,
+    ) {
+        crate::compaction::Plan::Skipped => {
+            (t.on_event)(&Event::CompactionSkipped {
+                session_id: session_id.to_string(),
+            });
+            CompactOutcome::Skipped
+        }
+        crate::compaction::Plan::Proceed { split: None, .. } => {
+            (t.on_event)(&Event::CompactionSkipped {
+                session_id: session_id.to_string(),
+            });
+            CompactOutcome::Skipped
+        }
+        crate::compaction::Plan::Proceed { prompt, .. } => {
+            (t.on_event)(&Event::CompactionStarted {
+                session_id: session_id.to_string(),
+                reason: match reason {
+                    crate::compaction::TriggerReason::AutoTrigger => {
+                        "auto".to_string()
+                    }
+                    crate::compaction::TriggerReason::OverflowTrigger => {
+                        "overflow".to_string()
+                    }
+                    crate::compaction::TriggerReason::ManualTrigger => {
+                        "manual".to_string()
+                    }
+                },
+            });
+            match (config.summarize)(&prompt) {
+                Some(summary) => {
+                    t.last_compaction =
+                        Some((session_id.to_string(), summary.clone()));
+                    (t.on_event)(&Event::CompactionCompleted {
+                        session_id: session_id.to_string(),
+                        summary: summary.clone(),
+                    });
+                    CompactOutcome::Compacted(summary)
+                }
+                None => CompactOutcome::Failed,
+            }
+        }
+    }
+}
+
+pub fn compact_now(t: &mut RunnerMultistep, session_id: &str) -> CompactOutcome {
+    maybe_compact(
+        t,
+        session_id,
+        crate::compaction::TriggerReason::ManualTrigger,
+    )
+}
+
+// ---------- shared prompt path ----------
+
+// Admit, run the compaction trigger, then drain: the loop
+// itself (steps, tool continuation, retry, title) is
+// Session_runner's.
+// OCaml: prompt t ~session_id ?id ?delivery text
+pub fn prompt(
+    t: &mut RunnerMultistep,
+    session_id: &str,
+    id: Option<&str>,
+    delivery: Option<crate::session_runner::Delivery>,
+    text: &str,
+) -> Result<Outcome, String> {
+    match crate::session_runner::admit(&t.runner, session_id, id, delivery, text)
+    {
+        Err(error) => Err(error),
+        Ok(_) => {
+            let _ = maybe_compact(
+                t,
+                session_id,
+                crate::compaction::TriggerReason::AutoTrigger,
+            );
+            crate::session_runner::drain(&t.runner, session_id, None)
+        }
+    }
+}
+
+// OCaml: drain t ~session_id ?reach_queue ()
+pub fn drain(
+    t: &mut RunnerMultistep,
+    session_id: &str,
+    reach_queue: Option<bool>,
+) -> Result<Outcome, String> {
+    let _ = maybe_compact(
+        t,
+        session_id,
+        crate::compaction::TriggerReason::AutoTrigger,
+    );
+    crate::session_runner::drain(&t.runner, session_id, reach_queue)
+}
+
+// ---------- surface outcome mapping ----------
+
+pub fn exit_code_of_outcome(outcome: &Outcome) -> i64 {
+    match outcome {
+        Outcome::Succeeded | Outcome::NoWork => 0,
+        Outcome::Failed(_)
+        | Outcome::Interrupted
+        | Outcome::Declined
+        | Outcome::Busy => 1,
+    }
+}
+
+// run surface: prompt and report the process exit code.
+// OCaml: run_prompt t ~session_id ?id text
+pub fn run_prompt(
+    t: &mut RunnerMultistep,
+    session_id: &str,
+    id: Option<&str>,
+    text: &str,
+) -> (i64, Result<Outcome, String>) {
+    match prompt(t, session_id, id, None, text) {
+        Err(message) => (1, Err(message)),
+        Ok(outcome) => (exit_code_of_outcome(&outcome), Ok(outcome)),
+    }
+}
+
+// TUI surface: submit steers into the active run; the outcome
+// drives the footer/idle rendering.
+pub fn tui_submit(
+    t: &mut RunnerMultistep,
+    session_id: &str,
+    text: &str,
+) -> Result<Outcome, String> {
+    prompt(
+        t,
+        session_id,
+        None,
+        Some(crate::session_runner::Delivery::Steer),
+        text,
+    )
+}
+
+pub fn tui_queue(
+    t: &RunnerMultistep,
+    session_id: &str,
+    text: &str,
+) -> Result<crate::session_runner::InboxItem, String> {
+    crate::session_runner::admit(
+        &t.runner,
+        session_id,
+        None,
+        Some(crate::session_runner::Delivery::Queue),
+        text,
+    )
+}
+
+// ACP surface: outcome maps to stopReason; finish/error detail
+// refines length/refusal/cancelled exactly as Acp.stop_reason.
+// OCaml: acp_stop_reason outcome ?finish ?error ()
+pub fn acp_stop_reason(
+    outcome: &Outcome,
+    finish: Option<&str>,
+    error: Option<&str>,
+) -> String {
+    let terminal = match outcome {
+        Outcome::Succeeded | Outcome::NoWork => crate::acp::Terminal::Succeeded,
+        Outcome::Interrupted | Outcome::Declined => {
+            crate::acp::Terminal::Interrupted
+        }
+        Outcome::Failed(_) | Outcome::Busy => crate::acp::Terminal::Failed,
+    };
+    crate::acp::stop_reason(terminal, finish, error)
+}
+
+pub fn acp_prompt(
+    t: &mut RunnerMultistep,
+    session_id: &str,
+    text: &str,
+) -> Result<(Outcome, String), String> {
+    match prompt(t, session_id, None, None, text) {
+        Err(message) => Err(message),
+        Ok(outcome) => {
+            let stop_reason = acp_stop_reason(&outcome, None, None);
+            Ok((outcome, stop_reason))
+        }
+    }
+}

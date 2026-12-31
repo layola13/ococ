@@ -1,0 +1,769 @@
+// Ported from lib/runner_routing.ml (ococ 0.1.249)
+// body_of: per-route request body construction, continued from
+// p03 at a declaration boundary. failwith sites return
+// Err(message) verbatim (see p03 header).
+
+use super::p01::*;
+use super::p03::*;
+use crate::json::Json;
+use crate::message::Json as MessageJson;
+use crate::runner_provider as rp;
+
+pub fn body_of( config: &Config, request: &Request, resolved: &Resolved, ) -> Result<MessageJson, String> {
+    let settings = &resolved.settings;
+    let overlay = &resolved.body_overlay;
+    let max_tokens = rp::apply_output_cap( config.output_cap, match rp::generation_int(
+            &["maxTokens", "max_tokens", "maxOutputTokens"], settings, overlay, ) {
+            Some(value) if value > 0 => Some(value), _ => {
+                if config.request_kind == "title"
+                    || config.request_kind == "generate"
+                {
+                    None
+                } else {
+                    Some(rp::fitted_output_limit( &config.request_kind, if resolved.model.capabilities.tools {
+                            &config.tools
+                        } else {
+                            &[]
+                        }, &resolved.model, request, ))
+                }
+            }
+        }, );
+    let temperature = if resolved.model.capabilities.temperature == Some(false)
+    {
+        None
+    } else {
+        rp::generation_float(&["temperature"], settings, overlay)
+    };
+    let protocol_sanitizer = match resolved.route {
+        Route::Gemini | Route::VertexGemini => Some("gemini".to_string()), _ => {
+            if ["moonshotai", "moonshotai-cn", "kimi-for-coding"]
+                .contains(&resolved.model.provider_id.as_str())
+            {
+                Some("moonshot".to_string())
+            } else {
+                None
+            }
+        }
+    };
+    let tools = if resolved.model.capabilities.tools {
+        crate::provider3_wire::project_tools( crate::provider3_wire::sanitizer_of_settings(settings),
+            protocol_sanitizer.clone(), &resolved.model.model_id, &config.tools, )
+    } else {
+        Vec::new()
+    };
+    let top_p = rp::generation_float(&["topP", "top_p"], settings, overlay);
+    let paths = (config.attachment_paths)(&request.history);
+    let hosted_decls = hosted_declarations(settings, overlay);
+    if (resolved.route == Route::GoogleInteractions
+        || resolved.route == Route::VertexInteractions)
+        && !hosted_decls.is_empty()
+    {
+        return Err( "Google Interactions hosted tools are not supported".to_string()
+        );
+    }
+    let hosted_tools = crate::provider3_wire::validate_hosted( match resolved.route {
+            Route::OpenaiResponses | Route::CloudflareGatewayResponses => {
+                crate::provider3_wire::HostedKind::HostedResponses
+            }
+            Route::VertexResponses
+            | Route::BedrockMantleResponses
+            | Route::VeniceResponses => {
+                crate::provider3_wire::HostedKind::HostedOpenResponses
+            }
+            Route::VeniceChat
+            | Route::CloudflareWorkersChat
+            | Route::CloudflareGatewayChat => {
+                crate::provider3_wire::HostedKind::HostedChat
+            }
+            Route::CloudflareGatewayMessages => {
+                crate::provider3_wire::HostedKind::HostedAnthropic
+            }
+            Route::GoogleInteractions | Route::VertexInteractions => {
+                crate::provider3_wire::HostedKind::HostedChat
+            }
+            Route::AlibabaResponses => {
+                crate::provider3_wire::HostedKind::HostedAlibabaResponses
+            }
+            Route::MetaResponses => {
+                crate::provider3_wire::HostedKind::HostedMetaResponses
+            }
+            Route::MetaMessages => {
+                crate::provider3_wire::HostedKind::HostedMetaMessages
+            }
+            Route::Gemini | Route::VertexGemini => {
+                crate::provider3_wire::HostedKind::HostedGemini
+            }
+            Route::BedrockConverse => {
+                crate::provider3_wire::HostedKind::HostedBedrock
+            }
+            Route::BedrockMantleMessages | Route::VertexMessages => {
+                crate::provider3_wire::HostedKind::HostedAnthropic
+            }
+            Route::VertexMistral => {
+                crate::provider3_wire::HostedKind::HostedMistral
+            }
+            Route::BedrockMantleChat => {
+                crate::provider3_wire::HostedKind::HostedChat
+            }
+        }, &resolved.model.model_id, crate::provider3_wire::sanitizer_of_settings(settings), protocol_sanitizer,
+        &hosted_decls, )?;
+    let hosted_items = rp::hosted_items(request);
+    let hosted_ids: Vec<String> = hosted_items
+        .iter()
+        .filter_map(|item| match item {
+            MessageJson::Object(fields) => fields
+                .iter()
+                .find(|(k, _)| k == "id")
+                .and_then(|(_, v)| match v {
+                    MessageJson::String(id) => Some(id.clone()), _ => None, }), _ => None, })
+        .collect();
+    let async_enabled = crate::ai_async_tools::async_enabled_for_catalog( resolved.model.capabilities.tools_async,
+        matches!( resolved.route, Route::OpenaiResponses
+                | Route::VertexResponses
+                | Route::BedrockMantleResponses
+                | Route::AlibabaResponses
+                | Route::MetaResponses
+                | Route::VeniceResponses
+                | Route::CloudflareGatewayResponses
+        ), &resolved.model.provider_id, &resolved.model.model_id, settings, );
+    let gen_float = |names: &[&str]| rp::generation_float(names, settings, overlay);
+    let gen_int = |names: &[&str]| rp::generation_int(names, settings, overlay);
+    let gen_string = |names: &[&str]| rp::generation_string(names, settings, overlay);
+    let parallel_tool_calls = rp::first_some(vec![
+        rp::json_bool_field("parallelToolCalls", overlay), rp::json_bool_field("parallelToolCalls", settings), ]);
+    let body = match resolved.route {
+        Route::OpenaiResponses
+        | Route::VertexResponses
+        | Route::BedrockMantleResponses
+        | Route::VeniceResponses
+        | Route::CloudflareGatewayResponses => {
+            let native = crate::provider3_wire::responses_native(settings, overlay);
+            // Persistent reasoning is OpenAI-protocol only: generic
+            // Open Responses routes (Vertex/Bedrock/Venice/xAI/
+            // openai-compatible) ignore experimental.persistentReasoning
+            // instead of sending clock/experimental wire fields.
+            let persistent_deadline = if openai_protocol_route(resolved) {
+                crate::provider3_wire::validate_persistent_deadline(&native)?;
+                native.persistent_deadline.clone()
+            } else {
+                None
+            };
+            let persistent_requested = persistent_deadline.is_some();
+            let (keep_effort_markers, frozen_effort) = crate::provider3_wire::effort_plan( match resolved.route {
+                        Route::OpenaiResponses
+                        | Route::CloudflareGatewayResponses => {
+                            crate::effort_updates::Protocol::OpenaiResponses
+                        }
+                        _ => crate::effort_updates::Protocol::OpenResponses, }, &resolved.model.model_id,
+                    crate::provider3_wire::effort_override( &resolved.model, settings, ),
+                    if native.context_management.is_empty() {
+                        None
+                    } else {
+                        Some(MessageJson::Array( native
+                                .context_management
+                                .iter()
+                                .map(|threshold| {
+                                    MessageJson::Object( crate::provider_responses::opt_int_field(
+                                            "compact_threshold", *threshold, vec![( "type".to_string(),
+                                                MessageJson::String( "compaction".to_string(), ), )], ), )
+                                })
+                                .collect(), ))
+                    }, native.reasoning_mode.clone(), crate::provider3_wire::body_reasoning_mode(overlay),
+                    persistent_requested, effort_of(resolved, settings, overlay), &request.history, &request.model, );
+            if persistent_deadline.is_some()
+                && gen_string(&["truncation"]) == Some("auto".to_string())
+            {
+                return Err( "OpenAI persistent reasoning requires truncation: \"disabled\""
+                        .to_string(), );
+            }
+            // statelessResponses (open-responses-options.ts) is a
+            // per-provider default, not a protocol default: minimax.ts,
+            // moonshot.ts and zai-coding-plan.ts mount OpenResponses
+            // without it, so their bodies carry store/include only when
+            // settings or overlay explicitly set them. Every other
+            // package on this branch (openai, azure, xai,
+            // openai-compatible, digitalocean, openrouter,
+            // vercel-ai-gateway, Vertex, Bedrock Mantle, Venice,
+            // Cloudflare gateway) declares statelessResponses.
+            let stateless = ![
+                "@opencode/ai/providers/minimax/responses", "@opencode/ai/providers/moonshot/responses",
+                "@opencode/ai/providers/zai-coding-plan/responses", ]
+            .contains(&resolved.package.as_str());
+            let mut options = crate::provider_responses::default_options();
+            options.store = match rp::first_some(vec![
+                rp::json_bool_field("store", overlay), rp::json_bool_field("store", settings), ]) {
+                Some(explicit) => Some(explicit), None => {
+                    if stateless {
+                        Some(false)
+                    } else {
+                        None
+                    }
+                }
+            };
+            options.metadata = rp::metadata_pairs(settings, overlay);
+            options.safety_identifier = gen_string(&["safetyIdentifier"]);
+            options.include_obfuscation = {
+                let from = |json: &Option<Json>| match rp::json_field( "streamOptions", json, ) {
+                    Some(json) => {
+                        rp::json_bool_field("includeObfuscation", &Some(json))
+                    }
+                    None => None, };
+                match from(overlay) {
+                    Some(value) => Some(value), None => from(settings), }
+            };
+            options.top_logprobs = gen_int(&["topLogprobs"]);
+            options.include = match rp::string_list_field( "include", settings, overlay, ) {
+                Some(explicit) => Some(explicit), None => {
+                    if stateless {
+                        Some(vec!["reasoning.encrypted_content".to_string()])
+                    } else {
+                        None
+                    }
+                }
+            };
+            options.reasoning_effort = frozen_effort;
+            options.reasoning_summary = gen_string(&["reasoningSummary"]);
+            options.text_verbosity = text_verbosity_of(resolved, settings, overlay);
+            options.service_tier = gen_string(&["serviceTier"]);
+            options.truncation = gen_string(&["truncation"]);
+            options.max_tool_calls = gen_int(&["maxToolCalls"]);
+            options.parallel_tool_calls = parallel_tool_calls;
+            let mut req = crate::provider_responses::default_request( &resolved.model.provider_id,
+                &resolved.wire_model_id, rp::openai_messages( paths.as_ref(), Some(&hosted_ids), keep_effort_markers,
+                    async_enabled, true, None, request, ), );
+            req.tools = tools.clone();
+            req.max_output_tokens = max_tokens;
+            req.temperature = temperature;
+            req.top_p = top_p;
+            req.presence_penalty = gen_float(&["presencePenalty", "presence_penalty"]);
+            req.frequency_penalty = gen_float(&["frequencyPenalty", "frequency_penalty"]);
+            req.prompt_cache_key = rp::responses_prompt_cache_key( config, request, &resolved.model.provider_id,
+                &resolved.package, settings, );
+            req.reasoning_mode = native.reasoning_mode.clone();
+            req.reasoning_context = native.reasoning_context.clone();
+            req.context_management = native.context_management.clone();
+            req.persistent_deadline = persistent_deadline;
+            req.hosted_tools = hosted_tools.clone();
+            // Hosted items ride inline at their history position
+            // (Assistant_hosted), not tail-appended.
+            req.hosted_items = Vec::new();
+            // Generic Open Responses adapters (Vertex/Bedrock
+            // Mantle) have no nativeTool: provider-native tool
+            // definitions reject instead of lowering.
+            req.native_tool_key = match resolved.route {
+                Route::VertexResponses
+                | Route::BedrockMantleResponses
+                | Route::VeniceResponses => None, _ => match resolved.model.provider_id.as_str() {
+                    "alibaba" => Some("alibaba".to_string()), "meta" => Some("meta".to_string()),
+                    _ => Some("openai".to_string()), }, };
+            req.freeform_formats = resolved
+                .model
+                .capabilities
+                .tools_freeform
+                .clone()
+                .unwrap_or_default();
+            req.tool_updates = resolved.model.capabilities.tools_updates.clone();
+            req.tool_update_extension = [
+                "openai", "azure", "opencode", "cloudflare-ai-gateway", ]
+            .contains(&resolved.model.provider_id.as_str());
+            req.options = options;
+            crate::provider_responses::body(&req)?
+        }
+        Route::Gemini | Route::VertexGemini => {
+            let thinking_config = {
+                let budget = gen_int(&["thinkingBudget"]);
+                let level = match gen_string(&["thinkingLevel"]) {
+                    Some(level) => Some(level), None => match effort_of(resolved, settings, overlay) {
+                        Some(level)
+                            if ["minimal", "low", "medium", "high"]
+                                .contains(&level.as_str()) => {
+                            Some(level)
+                        }
+                        _ => None, }, };
+                if budget.is_none() && level.is_none() {
+                    None
+                } else {
+                    Some(crate::provider_gemini::ThinkingConfig {
+                        thinking_budget: budget, include_thoughts: Some(true), thinking_level: level, })
+                }
+            };
+            let mut req = crate::provider_gemini::default_request( &resolved.model.provider_id,
+                &resolved.model.model_id, gemini_messages(paths.as_ref(), request)?, );
+            req.system = request
+                .system
+                .iter()
+                .filter(|text| !text.is_empty())
+                .cloned()
+                .collect();
+            req.tools = tools.clone();
+            req.max_tokens = max_tokens;
+            req.temperature = temperature;
+            req.top_p = top_p;
+            req.top_k = gen_int(&["topK", "top_k"]);
+            req.frequency_penalty = gen_float(&["frequencyPenalty", "frequency_penalty"]);
+            req.presence_penalty = gen_float(&["presencePenalty", "presence_penalty"]);
+            req.seed = gen_int(&["seed"]);
+            req.stop = rp::generation_stop(settings, overlay);
+            let mut options = crate::provider_gemini::default_options();
+            options.safety_settings = config.native_safety.as_ref().map(|safety| {
+                MessageJson::Array( safety
+                        .iter()
+                        .map(|(category, threshold)| {
+                            MessageJson::Object(vec![
+                                ( "category".to_string(), MessageJson::String(category.clone()), ), (
+                                    "threshold".to_string(), MessageJson::String(threshold.clone()), ), ])
+                        })
+                        .collect(), )
+            });
+            options.cached_content = gen_string(&["cachedContent"]);
+            options.service_tier = gen_string(&["serviceTier"]);
+            options.thinking_config = thinking_config;
+            req.options = options;
+            crate::provider_gemini::body(&req)
+        }
+        Route::BedrockConverse => {
+            let thinking = gen_int(&["thinkingBudget"]).map(|budget| {
+                crate::provider_bedrock::Thinking::ThinkingEnabled(budget)
+            });
+            let mut req = crate::provider_bedrock::default_request( &resolved.model.model_id,
+                bedrock_messages(paths.as_ref(), request)?, );
+            req.system = rp::anthropic_system(request);
+            req.cache = rp::cache_policy_of_settings(settings);
+            req.cache_explicit = rp::cache_explicit_of_settings(settings);
+            req.tools = tools.clone();
+            req.max_tokens = max_tokens;
+            req.temperature = temperature;
+            req.top_p = top_p;
+            req.top_k = gen_int(&["topK", "top_k"]);
+            req.stop_sequences = rp::generation_stop(settings, overlay);
+            let mut options = crate::provider_bedrock::default_options();
+            options.thinking = thinking;
+            options.block_binding_capability = resolved.model.capabilities.reasoning_block_binding;
+            options.body_thinking_type = match overlay {
+                Some(Json::Object(_)) => {
+                    match rp::json_field("additionalModelRequestFields", overlay)
+                    {
+                        Some(fields) => {
+                            match crate::json::find("thinking", fields) {
+                                Some(thinking) => rp::json_string_field( "type", &Some(thinking), ), None => None, }
+                        }
+                        None => None, }
+                }
+                _ => None, };
+            options.effort = effort_of(resolved, settings, overlay);
+            options.service_tier = gen_string(&["serviceTier"]);
+            req.options = options;
+            crate::provider_bedrock::body(&req)
+        }
+        Route::BedrockMantleChat => {
+            let mut req = crate::provider_openai::default_request( &resolved.model.provider_id,
+                &resolved.model.model_id, rp::openai_messages( paths.as_ref(), None, false, false, false, None,
+                    request, ), );
+            req.base_url = resolved.base_url.clone();
+            req.tools = tools.clone();
+            req.max_tokens = max_tokens;
+            req.temperature = temperature;
+            req.top_p = top_p;
+            req.seed = gen_int(&["seed"]);
+            req.stop = rp::generation_stop(settings, overlay);
+            req.reasoning_effort = effort_of(resolved, settings, overlay);
+            // Mantle Chat is OpenAIChat without an affinity
+            // capability: only compatibility opt-in sends the key.
+            req.prompt_cache_key = rp::chat_prompt_cache_key( config, request, &resolved.model.provider_id,
+                &resolved.package, settings, );
+            req.freeform_formats = resolved
+                .model
+                .capabilities
+                .tools_freeform
+                .clone()
+                .unwrap_or_default();
+            req.system_updates = resolved.model.capabilities.system_updates == Some(true);
+            crate::provider_openai::body(&req)
+        }
+        Route::BedrockMantleMessages => {
+            let (keep_effort_markers, frozen_effort) = crate::provider3_wire::effort_plan(
+                    crate::effort_updates::Protocol::MantleMessages, &resolved.model.model_id,
+                    crate::provider3_wire::effort_override( &resolved.model, settings, ), None, None, None, false,
+                    effort_of(resolved, settings, overlay), &request.history, &request.model, );
+            let mut req = crate::provider_anthropic::default_request( None, &resolved.model.model_id,
+                rp::anthropic_messages( paths.as_ref(), keep_effort_markers, None, request, ), );
+            req.system = rp::anthropic_system(request);
+            req.cache = rp::cache_policy_of_settings(settings);
+            req.cache_explicit = rp::cache_explicit_of_settings(settings);
+            req.tools = tools.clone();
+            req.max_tokens = max_tokens;
+            req.temperature = temperature;
+            req.top_p = top_p;
+            req.top_k = gen_int(&["topK", "top_k"]);
+            req.stop_sequences = rp::generation_stop(settings, overlay);
+            req.output_effort = frozen_effort;
+            req.block_binding_capability = resolved.model.capabilities.reasoning_block_binding;
+            crate::provider_anthropic::body(&req)
+        }
+        Route::AlibabaResponses => {
+            let (keep_effort_markers, frozen_effort) = crate::provider3_wire::effort_plan(
+                    crate::effort_updates::Protocol::OpenResponses, &resolved.model.model_id,
+                    crate::provider3_wire::effort_override( &resolved.model, settings, ), None, None, None, false,
+                    effort_of(resolved, settings, overlay), &request.history, &request.model, );
+            let hosted: Vec<crate::provider_alibaba::HostedTool> = hosted_tools
+                .iter()
+                .filter_map(|tool| {
+                    match crate::provider_openai::string_field("type", tool)
+                        .as_deref()
+                    {
+                        Some("web_search") => {
+                            Some(crate::provider_alibaba::HostedTool::WebSearch)
+                        }
+                        Some("web_extractor") => {
+                            Some(crate::provider_alibaba::HostedTool::WebExtractor)
+                        }
+                        Some("code_interpreter") => Some( crate::provider_alibaba::HostedTool::CodeInterpreter, ),
+                        _ => None, }
+                })
+                .collect();
+            let mut base = crate::provider_responses::default_request( &resolved.model.provider_id,
+                &resolved.model.model_id, rp::openai_messages( paths.as_ref(), Some(&hosted_ids), keep_effort_markers,
+                    false, true, None, request, ), );
+            base.tools = tools.clone();
+            base.max_output_tokens = max_tokens;
+            base.temperature = temperature;
+            base.top_p = top_p;
+            // alibaba-responses.ts extends OpenResponses, whose
+            // lowerGeneration sends the affinity key.
+            base.prompt_cache_key = rp::responses_prompt_cache_key( config, request, &resolved.model.provider_id,
+                &resolved.package, settings, );
+            base.hosted_items = Vec::new();
+            base.freeform_formats = resolved
+                .model
+                .capabilities
+                .tools_freeform
+                .clone()
+                .unwrap_or_default();
+            // providers/alibaba.ts mounts AlibabaResponses without
+            // statelessResponses: no store/include defaults; an
+            // explicit native store still rides through
+            // Provider_alibaba.responses_body.
+            let mut options = crate::provider_responses::default_options();
+            options.reasoning_effort = frozen_effort;
+            base.options = options;
+            match crate::provider_alibaba::responses_body( &crate::provider_alibaba::ResponsesRequest {
+                    base, hosted_tools: hosted, hosted_items: Vec::new(), native: rp::native_json( settings, overlay,
+                        &[
+                            "reasoningEffort".to_string(), "enableThinking".to_string(), "store".to_string(),
+                            "previousResponseId".to_string(), "conversation".to_string(), ], ), }, ) {
+                Ok(body) => body, Err(error) => return Err(error.message), }
+        }
+        Route::MetaResponses => {
+            let (keep_effort_markers, frozen_effort) = crate::provider3_wire::effort_plan(
+                    crate::effort_updates::Protocol::OpenResponses, &resolved.model.model_id,
+                    crate::provider3_wire::effort_override( &resolved.model, settings, ), None, None, None, false,
+                    effort_of(resolved, settings, overlay), &request.history, &request.model, );
+            let mut base = crate::provider_responses::default_request( &resolved.model.provider_id,
+                &resolved.model.model_id, rp::openai_messages( paths.as_ref(), Some(&hosted_ids), keep_effort_markers,
+                    async_enabled, true, None, request, ), );
+            base.max_output_tokens = max_tokens;
+            base.temperature = temperature;
+            base.top_p = top_p;
+            base.presence_penalty = gen_float(&["presencePenalty", "presence_penalty"]);
+            base.frequency_penalty = gen_float(&["frequencyPenalty", "frequency_penalty"]);
+            base.prompt_cache_key = rp::responses_prompt_cache_key( config, request, &resolved.model.provider_id,
+                &resolved.package, settings, );
+            base.hosted_tools = hosted_tools.clone();
+            base.hosted_items = Vec::new();
+            base.native_tool_key = Some(crate::provider_meta::metadata_key());
+            base.freeform_formats = resolved
+                .model
+                .capabilities
+                .tools_freeform
+                .clone()
+                .unwrap_or_default();
+            let mut options = crate::provider_responses::default_options();
+            options.store = rp::first_some(vec![
+                rp::json_bool_field("store", overlay), rp::json_bool_field("store", settings), ]);
+            options.include = rp::string_list_field("include", settings, overlay);
+            options.reasoning_effort = frozen_effort;
+            options.reasoning_summary = gen_string(&["reasoningSummary"]);
+            options.text_verbosity = text_verbosity_of(resolved, settings, overlay);
+            options.service_tier = gen_string(&["serviceTier"]);
+            options.truncation = gen_string(&["truncation"]);
+            options.parallel_tool_calls = parallel_tool_calls;
+            base.options = options;
+            match crate::provider_meta::responses_body( &base, &tools
+                    .iter()
+                    .map(crate::provider_meta::function_tool)
+                    .collect::<Vec<_>>(), ) {
+                Ok(body) => body, Err(error) => return Err(error.message), }
+        }
+        Route::MetaMessages => {
+            let (keep_effort_markers, frozen_effort) = crate::provider3_wire::effort_plan(
+                    crate::effort_updates::Protocol::WrappedMessages, &resolved.model.model_id,
+                    crate::provider3_wire::effort_override( &resolved.model, settings, ), None, None, None, false,
+                    effort_of(resolved, settings, overlay), &request.history, &request.model, );
+            let mut req = crate::provider_anthropic::default_request( Some(&crate::provider_meta::provider_id()),
+                &resolved.model.model_id, rp::anthropic_messages( paths.as_ref(), keep_effort_markers,
+                    Some(&crate::provider_meta::metadata_key()), request, ), );
+            req.system = rp::anthropic_system(request);
+            req.cache = rp::cache_policy_of_settings(settings);
+            req.cache_explicit = rp::cache_explicit_of_settings(settings);
+            req.max_tokens = max_tokens;
+            req.temperature = temperature;
+            req.top_p = top_p;
+            req.top_k = gen_int(&["topK", "top_k"]);
+            req.stop_sequences = rp::generation_stop(settings, overlay);
+            match crate::provider_meta::messages_body( frozen_effort.as_deref(), &req, &tools
+                    .iter()
+                    .map(crate::provider_meta::function_tool)
+                    .collect::<Vec<_>>(), ) {
+                Ok(body) => body, Err(error) => return Err(error.message), }
+        }
+        Route::VertexMistral => {
+            let mut req = crate::provider_mistral::default_request( &resolved.model.provider_id,
+                &resolved.model.model_id, rp::mistral_messages(paths.as_ref(), request), );
+            req.system = request
+                .system
+                .iter()
+                .filter(|text| !text.is_empty())
+                .cloned()
+                .collect();
+            req.tools = tools.clone();
+            req.max_tokens = max_tokens;
+            req.temperature = temperature;
+            req.top_p = top_p;
+            req.frequency_penalty = gen_float(&["frequencyPenalty", "frequency_penalty"]);
+            req.presence_penalty = gen_float(&["presencePenalty", "presence_penalty"]);
+            req.seed = gen_int(&["seed"]);
+            req.stop = rp::generation_stop(settings, overlay);
+            match crate::provider_bedrock::vertex::mistral_body(&req) {
+                Ok(body) => body, Err(error) => return Err(error.message), }
+        }
+        Route::VertexMessages => {
+            let (keep_effort_markers, frozen_effort) = crate::provider3_wire::effort_plan(
+                    crate::effort_updates::Protocol::AnthropicMessages, &resolved.model.model_id,
+                    crate::provider3_wire::effort_override( &resolved.model, settings, ), None, None, None, false,
+                    effort_of(resolved, settings, overlay), &request.history, &request.model, );
+            let mut req = crate::provider_anthropic::default_request( None, &resolved.model.model_id,
+                rp::anthropic_messages( paths.as_ref(), keep_effort_markers, None, request, ), );
+            req.system = rp::anthropic_system(request);
+            req.cache = rp::cache_policy_of_settings(settings);
+            req.cache_explicit = rp::cache_explicit_of_settings(settings);
+            req.tools = tools.clone();
+            req.max_tokens = max_tokens;
+            req.temperature = temperature;
+            req.top_p = top_p;
+            req.top_k = gen_int(&["topK", "top_k"]);
+            req.stop_sequences = rp::generation_stop(settings, overlay);
+            req.output_effort = frozen_effort;
+            req.block_binding_capability = resolved.model.capabilities.reasoning_block_binding;
+            crate::provider_bedrock::vertex::messages_body(&req)
+        }
+        Route::GoogleInteractions | Route::VertexInteractions => {
+            let metadata_key = if resolved.route == Route::VertexInteractions {
+                "vertex"
+            } else {
+                "google"
+            };
+            let mut req = crate::provider_google_inter::default_google_request( &resolved.model.provider_id,
+                    &resolved.wire_model_id, google_messages(paths.as_ref(), metadata_key, request)?, );
+            req.system = request
+                .system
+                .iter()
+                .filter(|text| !text.is_empty())
+                .cloned()
+                .collect();
+            req.tools = tools
+                .iter()
+                .map(|tool| {
+                    crate::provider_google_inter::tool( tool.native.as_ref(), &tool.name, &tool.description,
+                        &tool.input_schema, )
+                })
+                .collect();
+            req.max_tokens = max_tokens;
+            req.temperature = temperature;
+            req.top_p = top_p;
+            req.top_k = gen_int(&["topK", "top_k"]);
+            req.frequency_penalty = gen_float(&["frequencyPenalty", "frequency_penalty"]);
+            req.presence_penalty = gen_float(&["presencePenalty", "presence_penalty"]);
+            req.seed = gen_int(&["seed"]);
+            req.stop = rp::generation_stop(settings, overlay);
+            req.system_updates = resolved.model.capabilities.system_updates == Some(true);
+            req.options = google_options_of(config, resolved, settings, overlay);
+            match crate::provider_google_inter::google_body(&req) {
+                Ok(body) => body, Err(error) => return Err(error.message), }
+        }
+        Route::VeniceChat => {
+            let options = venice_options_of(settings, overlay);
+            // venice-chat.ts: options.promptCacheKey, else the chat
+            // body's clamped affinity key, unless sendsPromptCacheKey
+            // is off (cache none or affinity explicitly false).
+            let cache_none = rp::cache_none_of(settings)
+                || rp::prompt_cache_affinity( &resolved.model.provider_id, &resolved.package, settings,
+                ) == Some(false);
+            let mut req = crate::provider_openai::default_request( &resolved.model.provider_id,
+                &resolved.wire_model_id, rp::openai_messages( paths.as_ref(), None, false, false, false, None,
+                    request, ), );
+            req.base_url = resolved.base_url.clone();
+            req.tools = tools.clone();
+            req.max_tokens = max_tokens;
+            req.temperature = temperature;
+            req.top_p = top_p;
+            req.frequency_penalty = gen_float(&["frequencyPenalty", "frequency_penalty"]);
+            req.presence_penalty = gen_float(&["presencePenalty", "presence_penalty"]);
+            req.seed = gen_int(&["seed"]);
+            req.stop = rp::generation_stop(settings, overlay);
+            req.reasoning_effort = effort_of(resolved, settings, overlay);
+            req.parallel_tool_calls = parallel_tool_calls;
+            req.metadata = rp::metadata_pairs(settings, overlay);
+            req.safety_identifier = gen_string(&["safetyIdentifier"]);
+            req.freeform_formats = resolved
+                .model
+                .capabilities
+                .tools_freeform
+                .clone()
+                .unwrap_or_default();
+            req.system_updates = resolved.model.capabilities.system_updates == Some(true);
+            crate::provider_zai_venice::venice_body( &options,
+                &rp::prompt_cache_key(&rp::request_affinity(config, request)), cache_none,
+                gen_int(&["topK", "top_k"]), &req, &venice_messages(paths.as_ref(), request)?, )
+        }
+        Route::CloudflareWorkersChat | Route::CloudflareGatewayChat => {
+            let mut req = crate::provider_openai::default_request( &resolved.model.provider_id,
+                &resolved.wire_model_id, rp::openai_messages( paths.as_ref(), None, false, false, false, None,
+                    request, ), );
+            req.base_url = resolved.base_url.clone();
+            req.tools = tools.clone();
+            req.max_tokens = max_tokens;
+            req.temperature = temperature;
+            req.top_p = top_p;
+            req.frequency_penalty = gen_float(&["frequencyPenalty", "frequency_penalty"]);
+            req.presence_penalty = gen_float(&["presencePenalty", "presence_penalty"]);
+            req.seed = gen_int(&["seed"]);
+            req.stop = rp::generation_stop(settings, overlay);
+            req.reasoning_effort = effort_of(resolved, settings, overlay);
+            req.service_tier = gen_string(&["serviceTier"]);
+            req.parallel_tool_calls = parallel_tool_calls;
+            req.metadata = rp::metadata_pairs(settings, overlay);
+            req.safety_identifier = gen_string(&["safetyIdentifier"]);
+            req.verbosity = text_verbosity_of(resolved, settings, overlay);
+            // Cloudflare chat is OpenAIChat without an affinity
+            // capability: only compatibility opt-in sends it.
+            req.prompt_cache_key = rp::chat_prompt_cache_key( config, request, &resolved.model.provider_id,
+                &resolved.package, settings, );
+            req.freeform_formats = resolved
+                .model
+                .capabilities
+                .tools_freeform
+                .clone()
+                .unwrap_or_default();
+            req.system_updates = resolved.model.capabilities.system_updates == Some(true);
+            // cloudflare_chat_body injects the replay itself.
+            req.reasoning_replay = false;
+            let body = crate::provider_openai::body(&req);
+            cloudflare_chat_body( &resolved.model.provider_id, resolved.require_assistant_content, request, body, )
+        }
+        Route::CloudflareGatewayMessages => {
+            let (keep_effort_markers, frozen_effort) = crate::provider3_wire::effort_plan(
+                    crate::effort_updates::Protocol::AnthropicMessages, &resolved.model.model_id,
+                    crate::provider3_wire::effort_override( &resolved.model, settings, ), None, None, None, false,
+                    effort_of(resolved, settings, overlay), &request.history, &request.model, );
+            let mut req = crate::provider_anthropic::default_request( Some(&resolved.model.provider_id),
+                &resolved.wire_model_id, rp::anthropic_messages( paths.as_ref(), keep_effort_markers,
+                    Some("cloudflare-ai-gateway"), request, ), );
+            req.system = rp::anthropic_system(request);
+            req.cache = rp::cache_policy_of_settings(settings);
+            req.cache_explicit = rp::cache_explicit_of_settings(settings);
+            req.tools = tools.clone();
+            req.max_tokens = max_tokens;
+            req.temperature = temperature;
+            req.top_p = top_p;
+            req.top_k = gen_int(&["topK", "top_k"]);
+            req.stop_sequences = rp::generation_stop(settings, overlay);
+            req.output_effort = frozen_effort;
+            req.block_binding_capability = resolved.model.capabilities.reasoning_block_binding;
+            crate::provider_anthropic::body(&req)
+        }
+    };
+    let body = match resolved.route {
+        Route::OpenaiResponses
+        | Route::VertexResponses
+        | Route::BedrockMantleResponses
+        | Route::AlibabaResponses
+        | Route::MetaResponses
+        | Route::VeniceResponses
+        | Route::CloudflareGatewayResponses
+        | Route::GoogleInteractions
+        | Route::VertexInteractions => body, Route::Gemini | Route::VertexGemini => {
+            crate::provider3_wire::append_hosted( crate::provider3_wire::AppendKind::GeminiTools, body, &hosted_tools,
+            )
+        }
+        Route::BedrockConverse => crate::provider3_wire::append_hosted(
+            crate::provider3_wire::AppendKind::BedrockToolConfig, body, &hosted_tools, ), Route::BedrockMantleChat
+        | Route::BedrockMantleMessages
+        | Route::VertexMistral
+        | Route::VertexMessages
+        | Route::MetaMessages
+        | Route::VeniceChat
+        | Route::CloudflareWorkersChat
+        | Route::CloudflareGatewayChat
+        | Route::CloudflareGatewayMessages => {
+            crate::provider3_wire::append_hosted( crate::provider3_wire::AppendKind::ToolsArray, body, &hosted_tools,
+            )
+        }
+    };
+    let openrouter_responses = resolved.package == "@opencode/ai/providers/openrouter/responses";
+    let mut strip_keys: Vec<String> = [
+        "accountId", "gatewayId", "gatewayApiKey", "queryParams", "project", "location", "metadata", "cacheTtl",
+        "cacheKey", "skipCache", "collectLog", "parallelToolCalls", "serviceTier", "promptCacheKey",
+        "previousInteractionId", "thinkingLevel", "thinkingSummaries", "safetySettings", ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    strip_keys.extend(crate::provider_zai_venice::venice_native_keys());
+    strip_keys.extend(crate::provider_google_inter::google_native_keys());
+    if openrouter_responses {
+        strip_keys.extend(rp::openrouter_shared_keys());
+    }
+    let overlay = strip_overlay_keys( strip_hosted_overlay(overlay.clone()), &strip_keys, );
+    let mut body = body;
+    if openrouter_responses {
+        for (name, value) in
+            rp::openrouter_shared_options(settings, &resolved.body_overlay)
+        {
+            body = set_field(&name, value, body);
+        }
+    }
+    let body = rp::apply_body_overlay(body, &overlay);
+    let body = if async_enabled {
+        rp::mark_async_responses_body( &config.tools, settings, &request.history, body, )
+    } else {
+        body
+    };
+    Ok(match resolved.route {
+        Route::OpenaiResponses
+        | Route::VertexResponses
+        | Route::BedrockMantleResponses
+        | Route::BedrockMantleChat
+        | Route::BedrockMantleMessages
+        | Route::AlibabaResponses
+        | Route::MetaResponses
+        | Route::MetaMessages
+        | Route::VeniceChat
+        | Route::VeniceResponses
+        | Route::CloudflareWorkersChat
+        | Route::CloudflareGatewayChat
+        | Route::CloudflareGatewayResponses
+        | Route::CloudflareGatewayMessages
+        | Route::GoogleInteractions
+        | Route::VertexInteractions => {
+            rp::force_stream_and_model(body, &resolved.wire_model_id)
+        }
+        Route::Gemini | Route::VertexGemini => {
+            remove_fields(&["model", "stream"], body)
+        }
+        Route::BedrockConverse => set_field( "modelId", MessageJson::String(resolved.model.model_id.clone()),
+            remove_fields(&["model", "stream"], body), ), Route::VertexMistral => {
+            rp::force_stream_and_model(body, &resolved.model.model_id)
+        }
+        Route::VertexMessages => set_field( "stream", MessageJson::Bool(true), set_field( "anthropic_version",
+                MessageJson::String( crate::provider_bedrock::vertex::anthropic_version(), ),
+                remove_fields(&["model"], body), ), ), })
+}

@@ -1,0 +1,878 @@
+// Ported from lib/server_gap.ml (ococ 0.1.249)
+use super::*;
+
+// Server gap handlers, 1:1 semantic replica of opencode.
+// Covers the protocol routes Server_handlers does not own:
+// server.pair/connect (packages/server/src/pairing.ts +
+// handlers/server.ts), experimental.machine.* (handlers/machine.ts),
+// and the remaining groups' handler surface (list/get/create/update/
+// remove envelopes and tagged errors from packages/protocol/src/
+// groups/*.ts + errors.ts). Deep service semantics that need a live
+// worker/runner (machine link frames, generate, voice, space sync)
+// answer with the original tagged errors instead of inventing
+// payloads. PTY / persistent-PTY / shell routes run on the real
+// registries (lib/pty.ml, lib/shell_registry.ml) with websocket
+// connect handled in lib/pty_socket.ml. No route, name or wording
+// is invented here.
+
+pub struct Machine {
+    pub name: String,
+    pub paired: bool,
+    pub online: bool,
+}
+
+// randomUUID (automation ownerID): version-4 shape from urandom.
+pub fn random_uuid(_rt_unit: ()) -> RtValue {
+let bytes = rt_bytes_create(16); 
+  (match rt_try(|| { rt_bytes_blit((crate::platform::process::random_bytes(16)), 0, &mut (bytes), 0, 16) }) { Ok(rt_v) => rt_v, Err(rt_exn) => match rt_exn.as_str() { _ => { 
+
+         let seed = 
+                                ((((rt_gettimeofday(()) * 1_000_000.0)) as i64) ^ rt_getpid(())); 
+
+     for i in 0..=15 { 
+       rt_bytes_set(&mut (bytes), i, 
+         ((((((((seed >> ((((i % 4)) * 8)))) ^ ((i * 37)))) & 0xff)) as u8))) } }  } }); 
+
+  rt_bytes_set(&mut (bytes), 6, 
+    ((((((((rt_bytes_get(bytes, 6)) as i64) & 0x0f)) | 0x40)) as u8))); 
+  rt_bytes_set(&mut (bytes), 8, 
+    ((((((((rt_bytes_get(bytes, 8)) as i64) & 0x3f)) | 0x80)) as u8))); 
+      let hex = std::sync::Arc::new(move |i| { format!("{:02x}", (((rt_bytes_get(bytes, i)) as i64))) }); 
+  rt_string_concat("", 
+    vec![
+      hex(0), hex(1), hex(2), hex(3), "-", hex(4), hex(5), "-", hex(6), hex(7), 
+      "-", hex(8), hex(9), "-", hex(10), hex(11), hex(12), hex(13), hex(14), 
+      hex(15)])
+}
+
+pub struct PushDevice {
+    pub id: String,
+    pub name: String,
+    pub platform: String,
+    pub callback_url: String,
+    pub phone_key: String,
+    pub server_key: String,
+    pub secret: String,
+    pub expires_at: i64,
+    pub default_level: String,
+    pub paused: bool,
+    pub sessions: Vec<(String, crate::json::Json)>,
+    pub created: i64,
+    pub updated: i64,
+}
+
+// Browser tunnel gateway (core/experimental/browser-tunnel.ts):
+// single-use attachment-bound tickets, 30s TTL, at most 2048
+// pending. The binding's on_upgrade receives the binary socket and
+// returns its inbound event handlers.
+pub struct BrowserSocket {
+    pub send_binary: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
+    pub close: std::sync::Arc<dyn Fn(i64, String) -> () + Send + Sync>,
+    pub ping: std::sync::Arc<dyn Fn(()) -> () + Send + Sync>,
+    pub buffered_amount: std::sync::Arc<dyn Fn(()) -> i64 + Send + Sync>,
+    pub ready_state: std::sync::Arc<dyn Fn(()) -> i64 + Send + Sync>,
+    pub terminate: std::sync::Arc<dyn Fn(()) -> () + Send + Sync>,
+}
+
+pub struct BrowserHandlers {
+    pub on_binary: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
+    pub on_text: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
+    pub on_close: std::sync::Arc<dyn Fn(i64, String) -> () + Send + Sync>,
+    pub on_pong: std::sync::Arc<dyn Fn(()) -> () + Send + Sync>,
+}
+
+pub struct BrowserBinding {
+    pub session_id: String,
+    pub connection_id: String,
+    pub generation: i64,
+    pub directory: String,
+    pub workspace_id: Option<String>,
+    pub protocol: i64,
+    pub on_upgrade: std::sync::Arc<dyn Fn(BrowserSocket) -> BrowserHandlers + Send + Sync>,
+    pub expires_at: i64,
+}
+
+pub struct State {
+    pub auth: crate::server_auth::Config,
+    pub machines_enabled: bool,
+    pub pair_denied: Option<String>,
+    pub directory: String,
+    pub project_id: String,
+    pub started_ms: f64,
+  // Locations opened so far (directory, created_ms, active_ms) in
+// open order: debug.location lists them, project.list sorts by
+// active descending. A location opens on the first request that
+// names it (location[directory] / x-opencode-directory); the
+// serve directory is open from the start.
+    pub opened_locations: Vec<(String, f64, f64)>,
+    pub pair_codes: std::sync::Mutex<std::collections::HashMap<String, f64>>,
+    pub machines: std::sync::Mutex<std::collections::HashMap<String, Machine>>,
+    pub collections: std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<Vec<crate::json::Json>>>>>,
+    pub counter: i64,
+    pub policies: Vec<crate::json::Json>,
+    pub flags: crate::json::Json,
+    pub registry: Option<crate::machine_link::Registry>,
+    pub handshakes: i64,
+  // Real PTY / persistent-PTY / shell registries. Lifecycle events
+// queue here for the serve loop to publish on the event bus.
+    pub events: Vec<(String, crate::json::Json, Option<String>, Option<String>)>,
+    pub resolved_projects: std::sync::Mutex<std::collections::HashMap<String, ()>>,
+    pub activated_projects: std::sync::Mutex<std::collections::HashMap<String, ()>>,
+    pub activation_seen: std::sync::Mutex<std::collections::HashMap<String, ()>>,
+    pub pty: std::sync::Mutex<std::collections::HashMap<String, crate::pty::Registry>>,
+    pub persistent_pty: Option<crate::pty::persistent::Registry>,
+    pub shell: std::sync::Mutex<std::collections::HashMap<String, crate::shell_registry::Registry>>,
+    pub tickets: crate::pty::ticket::Ticket,
+    pub migration_status: Option<std::sync::Arc<dyn Fn(()) -> crate::json::Json + Send + Sync>>,
+    pub db: Option<crate::sqlite_store::SqliteStore>,
+  // experimental.machine_relays from the base config (handlers/
+// machine.ts machineRelays), fed to Iroh.listen / configureRelays
+// when the registry is made.
+    pub machine_relays: crate::machine_iroh::Relays,
+  // OPENCODE_PTY_HANDOFF inherited from the replaced server
+// (cli/server-process.ts), fed to Persistent.make.
+    pub pty_handoff: Option<crate::json::Json>,
+  // PushList state (push/list.ts): kv-backed when a database is
+// attached, process tables otherwise. Callback URL and keys are
+// stored, never echoed in device JSON.
+    pub push_settings: crate::json::Json,
+    pub push_devices: std::sync::Mutex<std::collections::HashMap<String, PushDevice>>,
+    pub push_session_bells: std::sync::Mutex<std::collections::HashMap<String, crate::json::Json>>,
+  // Real integration executor (oauth/command attempts), built
+// lazily over this state's credential store.
+    pub oauth_executor: Option<crate::oauth_exec::Executor>,
+  // push:sent records when no database is attached.
+    pub push_sent: std::sync::Mutex<std::collections::HashMap<String, crate::json::Json>>,
+    pub push_watcher: Option<crate::push_sender::Watcher>,
+    pub push_session_lookup: Option<std::sync::Arc<dyn Fn(String) -> Option<crate::push_sender::SessionInfo> + Send + Sync>>,
+    pub push_hook: Option<std::sync::Arc<dyn Fn(crate::push_sender::Notification) -> Result<Option<crate::push_sender::Notification>, String> + Send + Sync>>,
+  // Automation prompt admission, registered by the session
+// handlers that own the store: automation, run number, prompt,
+// target -> (outcome, output, last_message_id) or error.
+    pub automation_prompt: Option<std::sync::Arc<dyn Fn(crate::json::Json, i64, String, crate::json::Json) -> Result<(String, Option<String>, Option<String>), String> + Send + Sync>>,
+    pub browser_tickets: std::sync::Mutex<std::collections::HashMap<String, BrowserBinding>>,
+  // Server-owned local ports page traffic must never reach
+// (gateway reservedLocalPorts; the serve bound port registers).
+    pub browser_reserved_ports: std::sync::Mutex<std::collections::HashMap<i64, ()>>,
+  // Client-hosted MCP servers attached over mcp.client sockets,
+// stacked by name; the most recent live one serves the name
+// (core/mcp/index.ts attach).
+    pub mcp_attached: std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<Vec<crate::mcp::SocketAttach>>>>>,
+  // Automation scheduler (automation.ts): leader lease owner,
+// leadership, RUN_CONCURRENCY slots, in-flight counts (the
+// [running] info flag), Run-now exclusivity, watch delivery
+// serialization and the last SEEN_EVENTS event ids per watch.
+    pub automation_owner: String,
+    pub automation_leadership: RtPoly,
+    pub automation_mutex: std::sync::Arc<std::sync::Mutex<()>>,
+    pub automation_slot_cond: std::sync::Arc<std::sync::Condvar>,
+    pub automation_slots_used: i64,
+    pub automation_inflight: std::sync::Mutex<std::collections::HashMap<String, i64>>,
+    pub automation_manual: std::sync::Mutex<std::collections::HashMap<String, ()>>,
+    pub automation_scheduled: std::sync::Mutex<std::collections::HashMap<String, ()>>,
+    pub automation_delivery: std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<()>>>>,
+    pub automation_seen: std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>,
+  // checkWatch re-authorization, fed by the session layer: item ->
+// server -> Ok, or the InvalidError reason that pauses the watch.
+// Unfed, the placement checks that need no session store still
+// run (see automation_check_watch).
+    pub automation_watch_check: Option<std::sync::Arc<dyn Fn(crate::json::Json, String) -> Result<(), String> + Send + Sync>>,
+  // MCP follow source, fed by the MCP wiring: server -> name ->
+// arguments -> cursor -> on_update -> result. Unfed, watches
+// cannot open and pause with the not-connected wording.
+    pub automation_event_source: Option<std::sync::Arc<dyn Fn(String, String, Option<crate::json::Json>, Option<String>, std::sync::Arc<dyn Fn(AutomationWatchUpdate) -> bool + Send + Sync>) -> Result<(), String> + Send + Sync>>,
+  // Doorbell latch (automation.ts Latch): create/update/resume/
+// run-now-done/scheduled-run-done ring it; the scheduler loop
+// sleeps on it up to MAX_SLEEP/nextWake.
+    pub automation_doorbell_mutex: std::sync::Arc<std::sync::Mutex<()>>,
+    pub automation_doorbell_cond: std::sync::Arc<std::sync::Condvar>,
+    pub automation_doorbell_open: bool,
+  // Open watches (FiberMap watches): id -> generation; removing
+// an entry closes the watch (its delivery stops on the next
+// update, and a blocked follow is abandoned).
+    pub automation_watches: std::sync::Mutex<std::collections::HashMap<String, i64>>,
+    pub automation_watch_generation: i64,
+  // Leader heartbeat fiber (beat): claims every LEADER_TTL/3
+// while this process leads; stopped on demote/release.
+    pub automation_heartbeat_stop: Option<std::sync::Arc<std::sync::Mutex<bool>>>,
+  // execution.wake for rewake, fed by the session layer.
+    pub automation_wake: Option<std::sync::Arc<dyn Fn(String) -> () + Send + Sync>>,
+  // Creating session's agent, fed by the session layer: a watch
+// records it as its authorizing agent (event_position.agent).
+    pub automation_session_agent: Option<std::sync::Arc<dyn Fn(String) -> Option<String> + Send + Sync>>,
+  // Per-directory config (location config): whether automations
+// are enabled for an automation's directory, fed by the cli
+// config loader. None from the hook = no per-directory
+// opinion, fall back to the process flag.
+    pub automation_directory_config: Option<std::sync::Arc<dyn Fn(String) -> Option<bool> + Send + Sync>>,
+  // Automation race guard (Server9): promoted on becoming leader,
+// demoted on losing it; a tick captures the generation and its
+// runs may not start after a demote.
+    pub automation_guard: crate::server9::RaceGuard,
+  // Session asset follow (session/asset.ts): sessions a client
+// listed since this process started, kept current by durable
+// session events. Per-session mutex serializes its writer.
+    pub asset_follows: std::sync::Mutex<std::collections::HashMap<String, crate::server9::Follow>>,
+    pub asset_follow_locks: std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::sync::Mutex<()>>>>,
+  // Asset diff publication, fed by the handlers that own the
+// asset Info shape: type -> session -> row (None = removed id
+// in the type payload is handled by the hook).
+    pub asset_publish: Option<std::sync::Arc<dyn Fn(String, String, crate::sqlite_store::AssetRow) -> () + Send + Sync>>,
+  // Config reload after experimental.config.update writes the
+// global document (core/src/config.ts update reloads before
+// answering, publishing config.updated when entries changed),
+// fed by the serve wiring that owns the config context.
+    pub config_reload: Option<std::sync::Arc<dyn Fn(()) -> () + Send + Sync>>,
+  // Per-location skill registry (handlers/skill.ts skill.list is
+// location-scoped): directory -> Skill.Info rows for that
+// location, fed by the cli skill discovery. Unfed, skill.list
+// answers the static seed for every location.
+    pub skill_provider: Option<std::sync::Arc<dyn Fn(String) -> Vec<crate::json::Json> + Send + Sync>>,
+  // Live MCP registry (handlers/mcp.ts reads the location MCP
+// service): list/add/remove/connect/disconnect/resource catalog
+// and the MCP Apps calls, fed by the cli serve wiring that owns
+// the registry. Unfed, the seeded collections answer.
+    pub mcp_provider: Option<McpProvider>,
+}
+
+
+pub struct McpProvider {
+  // Every entry point takes the request location directory:
+// handlers/mcp.ts reads that location's MCP service, so a
+// server added or configured under one directory is invisible
+// (and not found) under another (dual-serve par151).
+    pub mcp_list: std::sync::Arc<dyn Fn(String) -> Vec<crate::json::Json> + Send + Sync>,
+    pub mcp_add: std::sync::Arc<dyn Fn(String, String, crate::json::Json) -> () + Send + Sync>,
+    pub mcp_remove: std::sync::Arc<dyn Fn(String, String) -> bool + Send + Sync>,
+    pub mcp_connect: std::sync::Arc<dyn Fn(String, String) -> bool + Send + Sync>,
+    pub mcp_disconnect: std::sync::Arc<dyn Fn(String, String) -> bool + Send + Sync>,
+    pub mcp_catalog: std::sync::Arc<dyn Fn(String) -> crate::json::Json + Send + Sync>,
+    pub mcp_app_resource: std::sync::Arc<dyn Fn(String, String, String) -> Result<crate::json::Json, String> + Send + Sync>,
+    pub mcp_app_call: std::sync::Arc<dyn Fn(String, String, String, crate::json::Json) -> Result<crate::json::Json, String> + Send + Sync>,
+}
+
+
+pub enum AutomationWatchUpdate {
+    Watch_pending,
+    Watch_position { cursor: Option<String> },
+    Watch_event { event: crate::json::Json, cursor: Option<String>, truncated: bool },
+}
+
+pub fn record_event(state: &mut State, type_: String, data: crate::json::Json) -> () {
+state.events = rt_list_append(state.events, vec![(type_, data, None, None)])
+}
+
+// Envelope location directory for location-context publishes
+// (project.updated on location activation carries the activated
+// directory, which may differ from the serve directory).
+pub fn record_event_loc(state: &mut State, location: String, type_: String, data: crate::json::Json) -> () {
+state.events = rt_list_append(state.events, vec![(type_, data, None, Some(location))])
+}
+
+// Bus publish with a caller-chosen event id (session.ts shell:
+// the started event id is the shell message id with msg_ swapped
+// to evt_, so the projector fold and clients agree on the
+// message identity).
+pub fn record_event_id(state: &mut State, id: String, type_: String, data: crate::json::Json) -> () {
+state.events = rt_list_append(state.events, vec![(type_, data, Some(id), None)])
+}
+
+pub fn drain_events(state: &mut State) -> () {
+let events = state.events; 
+  state.events = vec![]; 
+  rt_list_map((std::sync::Arc::new(move |_rt_arg0| { let (type_, data, _, _) = _rt_arg0; (type_, data) })), events)
+}
+
+pub fn drain_events_with_id(state: &mut State) -> () {
+let events = state.events; 
+  state.events = vec![]; 
+  events
+}
+
+// PTY and shell registries are per-location (handlers/pty.ts,
+// handlers/shell.ts resolve the location service): a session
+// created under one directory is invisible from another.
+pub fn pty_registry_for(state: &mut State, directory: String) -> RtValue {
+match rt_hashtbl_find_opt(&(state.pty), directory) { 
+    Some(registry) => { registry } 
+    None => { 
+          let registry = 
+        crate::pty::make_registry((std::sync::Arc::new(move |rt_a0, rt_a1| record_event(state, rt_a0, rt_a1))), directory, ()); 
+
+      rt_hashtbl_replace(&(state.pty), directory, registry); 
+      registry }  }
+}
+
+pub fn pty_registry(state: &mut State) -> RtValue {
+pty_registry_for(state, state.directory)
+}
+
+pub fn persistent_registry(state: &mut State) -> RtValue {
+match state.persistent_pty { 
+    Some(registry) => { registry } 
+    None => { 
+          let registry = 
+        crate::pty::persistent::make((std::sync::Arc::new(move |rt_a0, rt_a1| record_event(state, rt_a0, rt_a1))), 
+
+            (rt_filename_concat((crate::platform::paths::current(())).Platform.state, 
+               "pty")), Some(
+                   state.pty_handoff), ()); 
+
+      state.persistent_pty = Some(registry); 
+      registry }  }
+}
+
+pub fn shell_registry_for(state: &mut State, directory: String) -> RtValue {
+match rt_hashtbl_find_opt(&(state.shell), directory) { 
+    Some(registry) => { registry } 
+    None => { 
+          let output_dir = 
+        rt_filename_concat(
+          (rt_filename_concat((crate::platform::paths::current(())).data, 
+             crate::shell_registry::directory_name)), 
+          (if (state.project_id == "") { "global" } else { state.project_id })); 
+
+          let registry = 
+        crate::shell_registry::make((std::sync::Arc::new(move |rt_a0, rt_a1| record_event(state, rt_a0, rt_a1))), output_dir, 
+          directory, ()); 
+
+      rt_hashtbl_replace(&(state.shell), directory, registry); 
+      registry }  }
+}
+
+pub fn shell_registry(state: &mut State) -> RtValue {
+shell_registry_for(state, state.directory)
+}
+
+pub fn poll_registries(state: &mut State) -> () {
+rt_hashtbl_iter((std::sync::Arc::new(move |_, registry| { crate::pty::poll(registry) })), &(state.pty)); 
+  (match state.persistent_pty { 
+     Some(registry) => { crate::pty::persistent::poll(registry) } 
+     None => { () }  }); 
+  rt_hashtbl_iter((std::sync::Arc::new(move |_, registry| { crate::shell_registry::poll(registry) })), &(state.shell))
+}
+
+pub fn make_state(password: Option<String>, machines_enabled: bool, pair_denied: Option<String>, directory: String, project_id: String, _rt_unit: ()) -> State {
+
+  State { 
+           auth: crate::server_auth::Config { password: password, username: "opencode" }, machines_enabled: machines_enabled, pair_denied: pair_denied, directory: directory, project_id: project_id, 
+
+                                started_ms: 
+
+                                (
+                 rt_gettimeofday(()) * 1000.0), 
+                       opened_locations: vec![], pair_codes: 
+                 std::sync::Mutex::new(std::collections::HashMap::new()), machines: 
+               std::sync::Mutex::new(std::collections::HashMap::new()), collections: 
+                  std::sync::Mutex::new(std::collections::HashMap::new()), 
+              counter: 0, 
+               policies: vec![], flags: 
+            crate::json::Json::Object(vec![]), 
+               registry: None, 
+                 handshakes: 0, 
+             events: vec![], resolved_projects: 
+                        std::sync::Mutex::new(std::collections::HashMap::new()), activated_projects: 
+                         std::sync::Mutex::new(std::collections::HashMap::new()), activation_seen: 
+                      std::sync::Mutex::new(std::collections::HashMap::new()), pty: 
+          std::sync::Mutex::new(std::collections::HashMap::new()), 
+                     persistent_pty: None, shell: 
+            std::sync::Mutex::new(std::collections::HashMap::new()), tickets: 
+              crate::pty::ticket::make(()), 
+                       migration_status: None, 
+         db: None, 
+                     machine_relays: None, 
+                  pty_handoff: None, push_settings: 
+                    crate::json::Json::Object(vec![("paused", crate::json::Json::Bool(false))]), push_devices: 
+                   std::sync::Mutex::new(std::collections::HashMap::new()), push_session_bells: 
+                         std::sync::Mutex::new(std::collections::HashMap::new()), 
+                     oauth_executor: None, push_sent: 
+                std::sync::Mutex::new(std::collections::HashMap::new()), 
+                   push_watcher: None, 
+                          push_session_lookup: None, 
+                push_hook: None, 
+                        automation_prompt: None, browser_tickets: 
+                      std::sync::Mutex::new(std::collections::HashMap::new()), browser_reserved_ports: 
+                             std::sync::Mutex::new(std::collections::HashMap::new()), mcp_attached: 
+                   std::sync::Mutex::new(std::collections::HashMap::new()), automation_owner: 
+                       random_uuid(()), 
+                            automation_leadership: RtPoly::Unchecked, automation_mutex: 
+                       std::sync::Arc::new(std::sync::Mutex::new(())), automation_slot_cond: 
+                           std::sync::Arc::new(std::sync::Condvar::new()), 
+                            automation_slots_used: 0, automation_inflight: 
+                          std::sync::Mutex::new(std::collections::HashMap::new()), automation_manual: 
+                        std::sync::Mutex::new(std::collections::HashMap::new()), automation_scheduled: 
+                           std::sync::Mutex::new(std::collections::HashMap::new()), automation_delivery: 
+                          std::sync::Mutex::new(std::collections::HashMap::new()), automation_seen: 
+                      std::sync::Mutex::new(std::collections::HashMap::new()), 
+                             automation_watch_check: None, 
+                              automation_event_source: None, automation_doorbell_mutex: 
+                                std::sync::Arc::new(std::sync::Mutex::new(())), automation_doorbell_cond: 
+                               std::sync::Arc::new(std::sync::Condvar::new()), 
+                               automation_doorbell_open: false, automation_watches: 
+                         std::sync::Mutex::new(std::collections::HashMap::new()), 
+                                automation_watch_generation: 0, 
+                                automation_heartbeat_stop: None, 
+                      automation_wake: None, 
+                               automation_session_agent: None, 
+                                automation_directory_config: None, automation_guard: 
+                       crate::server9::make_guard(()), asset_follows: 
+                    std::sync::Mutex::new(std::collections::HashMap::new()), asset_follow_locks: 
+                         std::sync::Mutex::new(std::collections::HashMap::new()), 
+                    asset_publish: None, 
+                    config_reload: None, 
+                     skill_provider: None, 
+                   mcp_provider: None }
+}
+
+pub static default_state: std::sync::LazyLock<std::sync::Mutex<State>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(make_state(None, false, None, rt_getcwd(()), "", ())));
+
+// Space rows/epoch and machine registry/invitations persist in the
+// shared database (space + machine + kv tables), as in the
+// original Database-backed services. Attach before serving.
+// Filled by the persistence section below (artifact/automation/
+// blob/secret/credential/push load on attach).
+pub static load_persisted_hook: std::sync::LazyLock<std::sync::Mutex<std::sync::Arc<dyn Fn(State, crate::sqlite_store::SqliteStore) -> () + Send + Sync>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(
+      (std::sync::Arc::new(move |_, _| { () }))));
+
+pub fn attach_db(state: &mut State, db: crate::sqlite_store::SqliteStore) -> () {
+state.db = Some(db); 
+  ((*load_persisted_hook.lock().unwrap()).clone())(state, db); 
+  crate::server_media::attach_db(crate::server_media::default_state, db); 
+             match state.registry { 
+    Some(registry) => { crate::machine_link::attach_db(registry, db) } 
+    None => { () }  }
+}
+
+pub fn configure(password: Option<String>, machines_enabled: Option<bool>, pair_denied: Option<String>, directory: Option<String>, project_id: Option<String>, db: Option<crate::sqlite_store::SqliteStore>, machine_relays: Option<RtValue>, pty_handoff: Option<crate::json::Json>, _rt_unit: ()) -> () {
+
+  (match password { 
+     Some(password) => { 
+                    default_state.lock().unwrap().auth = 
+         crate::server_auth::Config { password: Some(password), username: "opencode" } } 
+     None => { () }  }); 
+  (match machines_enabled { 
+     Some(value) => { default_state.lock().unwrap().machines_enabled = value } 
+     None => { () }  }); 
+  (match pair_denied { 
+     Some(message) => { default_state.lock().unwrap().pair_denied = Some(message) } 
+     None => { () }  }); 
+  (match directory { 
+     Some(directory) => { 
+                    default_state.lock().unwrap().directory = directory } 
+     None => { () }  }); 
+  (match project_id { 
+     Some(project_id) => { default_state.lock().unwrap().project_id = project_id } 
+     None => { () }  }); 
+  (match machine_relays { 
+     Some(relays) => { 
+                    default_state.lock().unwrap().machine_relays = relays; 
+       (match default_state.lock().unwrap().registry { 
+          Some(registry) => { 
+            crate::machine_link::configure_relays(registry, 
+              (crate::machine_iroh::relay_mode_of(false, relays))) } 
+          None => { () }  }) } 
+     None => { () }  }); 
+  (match pty_handoff { 
+     Some(handoff) => { default_state.lock().unwrap().pty_handoff = handoff } 
+     None => { () }  }); 
+        match db { Some(db) => { attach_db(&mut *default_state.lock().unwrap(), db) } None => { () }  }
+}
+
+// --- envelopes / errors (same shapes as Server_handlers) ---
+
+pub fn json(status: Option<i64>, value: crate::json::Json) -> crate::http_server::Response {
+crate::http_server::json_response(status, value)
+}
+
+pub fn data(status: Option<i64>, value: crate::json::Json) -> crate::http_server::Response {
+json(status, (crate::json::Json::Object(vec![("data", value)])))
+}
+
+pub fn location_data(state: &mut State, value: crate::json::Json) -> crate::http_server::Response {
+json(None, 
+    (crate::json::Json::Object(
+       vec![
+         ("location", 
+           crate::json::Json::Object(vec![("directory", crate::json::Json::String(state.directory))])), 
+         ("data", value)])))
+}
+
+// RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:515)
+// RT-TODO: list cons pattern matched as slice pattern (lib/server_gap.ml:523)
+// Location resolution (server/src/location.ts): location[directory]
+// query, then x-opencode-directory header, then the server default
+// directory. The response envelope names the resolved location,
+// not the serve directory.
+// Lexical path normalization (location.ts): trailing slash and
+// dot segments collapse, ".." pops, "." alone stays ".", symlinks
+// are NOT resolved here (only the project canonical resolves).
+pub fn normalize_directory(path: String) -> RtValue {
+if (path == "") { path } else { 
+
+        let absolute = (rt_byte_at(&(path), 0) == b'/'); 
+        let parts = 
+
+         rt_list_rev(rt_list_fold_left((std::sync::Arc::new(move |acc, part| { 
+                match (part).as_str() { 
+            "" | "." => { acc } 
+            ".." => { (
+                    match (acc).as_slice() { 
+                     ["..", ..] => { rt_cons("..", acc) } 
+                  [_, rest @ ..] => { rest } 
+                [] => { if absolute { vec![] } else { vec![".."] } }  }) } 
+            part => { rt_cons(part, acc) }  } })), 
+        vec![], (rt_split_on_char(b'/', path)))); 
+
+          match (
+          parts).as_slice() { 
+      [] => { if absolute { "/" } else { "." } } 
+      _ => { rt_concat(&((if absolute { "/" } else { "" })), &(rt_string_concat("/", parts))) }  } }
+}
+
+pub fn requested_directory(state: &mut State, request: &crate::http_server::Request) -> RtValue {
+match crate::http_server::query_param(request, "location[directory]") { 
+    Some(directory) if (directory != "") => { normalize_directory(directory) } 
+    _ => { (match 
+            crate::http_server::header(request, "x-opencode-directory") { 
+        Some(directory) if (directory != "") => { 
+          normalize_directory((crate::http_server::percent_decode(directory))) } 
+        _ => { state.directory }  }) }  }
+}
+
+// persistent-shell configured shell (46334e0f): when a persistent
+// pty create names no command, the host resolves the configured
+// shell for the session's location directory (falling back to the
+// requested directory when the session is unknown); None keeps
+// the pty layer's default command. Ordinary pty.create is not
+// affected.
+pub static configured_shell_hook: std::sync::LazyLock<std::sync::Mutex<std::sync::Arc<dyn Fn(String, String) -> Option<String> + Send + Sync>>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(
+
+      (std::sync::Arc::new(move |_, _| { None }))));
+
+pub fn location_data_for(state: &mut State, request: &crate::http_server::Request, value: crate::json::Json) -> crate::http_server::Response {
+json(None, 
+    (crate::json::Json::Object(
+       vec![
+         ("location", 
+           crate::json::Json::Object(
+             vec![
+               ("directory", 
+                 crate::json::Json::String((requested_directory(state, request))))])), 
+
+         ("data", value)])))
+}
+
+pub fn set_skill_provider(state: &mut State, provider: RtValue) -> () {
+state.skill_provider = Some(provider)
+}
+
+pub fn set_mcp_provider(state: &mut State, provider: RtValue) -> () {
+state.mcp_provider = Some(provider)
+}
+
+pub static no_content: std::sync::LazyLock<std::sync::Mutex<crate::http_server::Response>> = std::sync::LazyLock::new(|| std::sync::Mutex::new(crate::http_server::Response { status: 204, headers: vec![], body: "" }));
+
+// TaggedError encode order follows protocol/errors.ts field order:
+// InvalidRequest/Conflict/ServiceUnavailable/Unknown put message
+// first, Rpc puts type then message then data, the rest put their
+// id fields before message.
+pub fn error(tag: String, fields: Vec<(String, crate::json::Json)>, message: String) -> crate::http_server::Response {
+let status = rt_option_value((crate::protocol::error_status(tag)), 500); 
+      let ordered = 
+          match (tag).as_str() { 
+      "InvalidRequestError" | "ConflictError" | "ServiceUnavailableError" | 
+      "UnknownError" => { 
+                                rt_cons(("message", crate::json::Json::String(message)), fields) } 
+      "RpcError" | "RpcInternalError" => { 
+            let type_field = rt_list_filter((std::sync::Arc::new(move |_rt_arg0| { let (k, _) = _rt_arg0; (k == "type") })), fields); 
+            let rest = rt_list_filter((std::sync::Arc::new(move |_rt_arg0| { let (k, _) = _rt_arg0; (k != "type") })), fields); 
+                   rt_list_append(type_field, rt_list_append(vec![("message", crate::json::Json::String(message))], rest)) } 
+      _ => { rt_list_append(fields, vec![("message", crate::json::Json::String(message))]) }  }; 
+
+  json(status, (crate::json::Json::Object((rt_cons(("_tag", crate::json::Json::String(tag)), ordered)))))
+}
+
+pub fn invalid(field: Option<String>, kind: Option<String>, message: String) -> crate::http_server::Response {
+error("InvalidRequestError", 
+    (
+
+    rt_list_append((match kind { Some(kind) => { vec![("kind", crate::json::Json::String(kind))] } None => { vec![] }  }), 
+
+          match field { 
+      Some(field) => { vec![("field", crate::json::Json::String(field))] } 
+      None => { vec![] }  })), 
+    message)
+}
+
+pub fn forbidden(message: String) -> crate::http_server::Response {
+error("ForbiddenError", vec![], message)
+}
+
+pub fn unauthorized(message: String) -> crate::http_server::Response {
+error("UnauthorizedError", vec![], message)
+}
+
+pub fn unavailable(service: String, message: String) -> crate::http_server::Response {
+error("ServiceUnavailableError", vec![("service", crate::json::Json::String(service))], message)
+}
+
+pub fn unknown_error_ref(_rt_unit: ()) -> RtValue {
+let hex = "0123456789abcdef"; 
+         rt_concat(&("err_"), &(rt_string_init(8, (std::sync::Arc::new(move |_| { rt_byte_at(&(hex), rt_random_int(16)) })))))
+}
+
+// Payload decode failures: message first, then kind:"Payload".
+pub fn payload_error(message: String) -> crate::http_server::Response {
+json(Some(400), 
+    (crate::json::Json::Object(
+       vec![("_tag", crate::json::Json::String("InvalidRequestError")), 
+         ("message", crate::json::Json::String(message)), 
+         ("kind", crate::json::Json::String("Payload"))])))
+}
+
+pub fn parse_body(request: &crate::http_server::Request) -> RtValue {
+let body = crate::http_server::trim(request.body); 
+  if (body == "") { Ok((crate::json::Json::Object(vec![]))) } else { match 
+
+          crate::json::parse_strict(body) { 
+      Ok(value @ crate::json::Json::Object(_)) => { Ok(value) } 
+      Ok(_) => { Error((payload_error("Expected object"))) } 
+      Error(_) => { Error((payload_error("Expected a valid JSON body"))) }  } }
+}
+
+pub fn string_field(payload: crate::json::Json, name: String) -> RtValue {
+match crate::json::find(name, payload) { 
+    Some(crate::json::Json::String(value)) => { Some(value) } 
+    _ => { None }  }
+}
+
+pub fn now_ms(_rt_unit: ()) -> RtValue {
+(((rt_gettimeofday(()) * 1000.0)) as i64)
+}
+
+pub fn random_bytes(count: i64) -> RtValue {
+rt_bytes_to_string((crate::platform::process::random_bytes(count)))
+}
+
+// Home identity (machine/identity.ts): raw 32-byte seed at
+// <data>/machine/home-key, created owner-only, never replaced.
+pub fn load_home_identity(_rt_unit: ()) -> () {
+let paths = crate::platform::paths::current(()); 
+      let dir = rt_filename_concat(paths.data, "machine"); 
+      let file = rt_filename_concat(dir, "home-key"); 
+      let invalid = std::sync::Arc::new(move |reason| { 
+    panic!("{}", 
+      (format!("Cannot use the home key at {}: {}. Every paired machine trusts \
+          this key, so it is never replaced.", 
+
+         file, reason))) }); 
+
+      let seed = 
+    if rt_file_exists(file) { { 
+      { let ic = rt_open_in_bin(file); 
+          let contents = rt_really_input_string(&mut (ic), (rt_in_channel_length(ic))); 
+      rt_close_in(ic); 
+      if (rt_string_length(contents) != 32) { 
+        invalid(
+          (format!("expected 32 bytes, found {}", 
+             (rt_string_length(contents))))) }; 
+      contents }; } } else { 
+
+         { 
+      // Recursive: on a fresh HOME even <data>'s parents
+// (~/.local/share) may not exist yet.
+crate::platform::paths::mkdir_p(dir); 
+          let seed = random_bytes(32); 
+          let fd = 
+        rt_unix_openfile(file, vec![RtUnixConst::OCloexec, RtUnixConst::OWronly, RtUnixConst::OCreat, RtUnixConst::OExcl], 0o600); 
+
+      crate::http_server::write_all(fd, seed); 
+      rt_unix_close(fd); 
+      seed } }; match 
+
+        crate::machine_link::identity_of_seed(
+                                seed) { 
+    Some(identity) => { identity } 
+    None => { invalid("openssl could not derive the Ed25519 public key") }  }
+}
+
+pub fn registry_of(state: &mut State) -> RtValue {
+match state.registry { 
+    Some(registry) => { registry } 
+    None => { 
+          let registry = crate::machine_link::make_registry((load_home_identity(()))); 
+      (match state.db { 
+         Some(db) => { crate::machine_link::attach_db(registry, db) } 
+         None => { () }  }); 
+      // handlers/machine.ts: Iroh.listen(enabled, {relays}) records
+// the relay mode on the registry; without a binding the home
+// logs once and links keep coming over WebSockets only.
+crate::machine_link::configure_relays(registry, 
+        (crate::machine_iroh::relay_mode_of(false, state.machine_relays))); 
+      { let _ = 
+        (crate::machine_iroh::listen(registry, (std::sync::Arc::new(move |_| { true })), 
+                   state.machine_relays, ())); }; 
+      state.registry = Some(registry); 
+      registry }  }
+}
+
+pub fn set_registry(state: &mut State, registry: RtValue) -> () {
+(match state.db { 
+     Some(db) => { crate::machine_link::attach_db(registry, db) } 
+     None => { () }  }); 
+  state.registry = Some(registry)
+}
+
+// Managed policy over the seeded statements (entry order,
+// earliest-loaded wins): handlers/integration.ts requireConnectable
+// and server/src/remote-access.ts.
+pub fn policy_statement(state: &mut State, action: crate::json::Json, resource: RtValue) -> RtValue {
+rt_list_find_map(
+    (std::sync::Arc::new(move |policy| { 
+
+        match (string_field(policy, "action"), 
+          string_field(policy, "resource"), 
+          string_field(policy, "effect")) { (
+
+        Some(a), Some(r), Some(effect)) if 
+                        ((a == action) && crate::permission::wildcard_match(resource, r)) => { 
+          Some(
+            (effect, 
+              rt_option_value((string_field(policy, "message")), 
+                         "Blocked by configuration policy"))) } 
+        _ => { None }  } })), 
+    state.policies)
+}
+
+pub fn policy_effect(state: &mut State, action: crate::json::Json, resource: RtValue) -> RtValue {
+rt_option_map(fst, (policy_statement(state, action, resource)))
+}
+
+pub fn pair_denied_message(state: &mut State) -> RtValue {
+match state.pair_denied { 
+              message @ Some(_) => { message } 
+    None => { match 
+            policy_statement(state, "experimental.server.pair", "*") { 
+        Some(("deny", message)) => { 
+          Some((rt_concat(&(message), &(": remote access is turned off")))) } 
+        _ => { None }  } }  }
+}
+
+// --- server.pair / server.connect (pairing.ts: 16 random bytes
+// base64url, 5 minute TTL, single use, capacity 1000) ---
+
+pub static pair_ttl_seconds: i64 = 300;
+
+pub fn pair_issue(state: &mut State) -> RtValue {
+match pair_denied_message(state) { 
+    Some(message) => { forbidden(message) } 
+    None => { 
+      if (rt_hashtbl_length(&(state.pair_codes)) >= 1000) { 
+        // Cache capacity: oldest entries expire first in the
+// original; drop expired, then refuse like a full cache.
+rt_hashtbl_filter_map_inplace(
+          (std::sync::Arc::new(move |_, expires| { 
+            if (expires > rt_gettimeofday(())) { Some(expires) } else { None } })), &(
+          state.pair_codes)) }; 
+          let code = 
+        crate::server_auth::base64url_encode((random_bytes(16))); 
+
+      rt_hashtbl_replace(&(state.pair_codes), code, 
+        ((rt_gettimeofday(()) + (pair_ttl_seconds as f64)))); 
+      json(None, 
+        (crate::json::Json::Object(
+           vec![
+             ("code", crate::json::Json::String(code)), 
+             ("expires_in", crate::json::Json::Number(((pair_ttl_seconds).to_string())))]))) }  }
+}
+
+// RT-TODO: local recursive fn as inner fn item (captures need fixing) (lib/server_gap.ml:769)
+pub fn pair_connect(state: &mut State, request: &crate::http_server::Request, params: &Vec<(String, String)>) -> RtValue {
+match pair_denied_message(state) { 
+    Some(message) => { forbidden(message) } 
+    None => { (
+      { let code = rt_option_value((rt_list_assoc_opt("code", params)), ""); 
+          let accept = 
+        rt_option_value((crate::http_server::header(request, "accept")), ""); 
+
+          let contains = std::sync::Arc::new(move |hay, needle| { 
+            let lh = rt_string_length(hay); let ln = rt_string_length(needle); 
+                fn go(i: RtValue) -> RtValue { 
+                       (((i + ln) <= lh) && (((rt_string_sub(hay, i, ln) == needle) || go(((i + 1)))))) } 
+
+        go(0) }); 
+      // handlers/server.ts: browser navigations redirect to the web
+// app with the code in the fragment, without consuming it or
+// setting a cookie; JSON redemption consumes it once.
+
+      if contains(accept, "text/html") { 
+        crate::http_server::Response { 
+                               status: 302, 
+
+            headers: vec![
+              ("location", rt_concat(&("/#pair="), &(code))), 
+              ("cache-control", "no-store")], 
+
+                 body: "" } } else { 
+
+            let valid = match 
+
+                rt_hashtbl_find_opt(&(state.pair_codes), code) { 
+            Some(expires) => { 
+              rt_hashtbl_remove(&(state.pair_codes), code); 
+                      (expires > rt_gettimeofday(())) } 
+            None => { false }  }; 
+
+            let token = 
+          if valid { 
+            crate::server_auth::issue_session(state.auth, (now_ms(()))) } else { 
+               None }; 
+
+              match token { 
+          Some(token) => { json(None, (crate::json::Json::Object(vec![("token", crate::json::Json::String(token))]))) } 
+          None => { unauthorized("Pairing link expired or already used") }  } } }) }  }
+}
+
+// --- experimental.machine.* (handlers/machine.ts) ---
+
+pub fn valid_machine_name(name: String) -> bool {
+let len = rt_string_length(name); 
+
+  ((((((len >= 2) && (len <= 63)) && (name != "local")) && (rt_byte_at(&(name), 0) >= b'a')) && (rt_byte_at(&(name), 0) <= b'z')) && 
+     rt_string_for_all(
+       (std::sync::Arc::new(move |c| { 
+                                (((((c >= b'a') && (c <= b'z'))) || (((c >= b'0') && (c <= b'9')))) || (c == b'-')) })), 
+       name))
+}
+
+pub fn machine_disabled(_rt_unit: ()) -> crate::http_server::Response {
+forbidden("Machines are disabled; enable experimental.machines")
+}
+
+pub fn machine_not_found(name: String) -> crate::http_server::Response {
+error("MachineNotFoundError", 
+    vec![("machine", crate::json::Json::String(name))], 
+    (format!("No machine named {}.", (crate::json::to_string((crate::json::Json::String(name)))))))
+}
+
+pub fn machine_info(machine: Machine) -> RtValue {
+crate::json::Json::Object(
+    vec![
+      ("id", crate::json::Json::String(machine.name)), 
+      ("status", 
+        crate::json::Json::Object(
+          vec![
+            ("type", 
+              crate::json::Json::String(
+                (if machine.online { "online" } else { 
+                      if machine.paired { "offline" } else { 
+                      "unpaired" } })))]))])
+}
+
+pub fn machine_list(state: &mut State) -> RtValue {
+if !(state.machines_enabled) { machine_disabled(()) } else { 
+       data(None, (crate::machine_link::list_json((registry_of(state))))) }
+}
+
+pub static invite_ttl_ms: i64 = ((5 * 60) * 1000);
+

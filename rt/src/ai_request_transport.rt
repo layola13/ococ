@@ -1,0 +1,104 @@
+// Ported from lib/ai_request_transport.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+/* Per-request transport fields (opencode packages/ai
+   test/request-transport.test.ts and the http option merging in
+   src/route/client.ts, read as text only): a call that brings its
+   own fetch sends through it, never the client's HTTP client; call
+   headers win over provider headers; call query lands on the URL. */
+pub type FetchChoice = Call_fetch | Client_fetch;
+pub fn choose_fetch(call_fetch: _) /* RT-TODO: labelled/optional params */ {
+if call_fetch { Call_fetch } else { Client_fetch
+
+/* Headers merge per key, later (call) wins; key comparison is
+   case-insensitive like HTTP, the winning spelling is kept. */
+}
+pub fn merge_headers(base: _, overlay: _) {
+let lower = string_lowercase_ascii;
+  let kept =
+    list_filter
+      (|(key, _)|         not (list_exists (|(k, _)| lower k = lower key) overlay))
+      base;
+  kept + overlay
+}
+pub fn header(headers: _, name: _) {
+let lower = string_lowercase_ascii;
+  list_find_map
+    (|(key, value)| if lower key = lower name { Some value } else { None)
+    headers
+
+/* Endpoint render with call query (route/endpoint.ts applyQuery). */
+}
+pub fn render_url(base_url: _, path: _, query: _) /* RT-TODO: labelled/optional params */ {
+crate::ai_core::endpoint_render ~base_url ~path ~query ()
+}
+pub fn render_url_opt(base_url: _, path: _, query: _) /* RT-TODO: labelled/optional params */ {
+crate::ai_core::endpoint_render ?base_url ~path ~query ()
+
+/* Api.with (api-media.test.ts): chained with calls merge query and
+   headers per key (later wins), an explicit undefined field is
+   ignored, and an effect/thunk base URL is read when the request
+   is sent. The API's own query/headers sit under the model's. */
+}
+pub struct ApiConfig {
+    pub base_url: (() -> String) option,
+    pub query: (String , Vec<String>) list,
+    pub headers: (String , String) list,
+    pub max_values: (String -> Option<i64>) option,
+}
+pub fn empty_api() {
+{ base_url: None; query: Vec::new(); headers: Vec::new(); max_values: None }
+}
+pub fn merge_query(base: _, overlay: _) {
+list_filter (|(key, _)| not (list_mem_assoc key overlay)) base
+  + overlay
+}
+pub fn api_with(api: _, base_url: _, query: _, headers: _, max_values: _) /* RT-TODO: labelled/optional params */ {
+{
+    base_url = (match base_url { /* RT-TODO: match arms/close */ Some _ as value => value | None => api.base_url);
+    query =
+      (match query { /* RT-TODO: match arms/close */
+       Some query => merge_query api.query query
+       None => api.query);
+    headers =
+      (match headers { /* RT-TODO: match arms/close */
+       Some headers => merge_headers api.headers headers
+       None => api.headers);
+    max_values =
+      (match max_values { /* RT-TODO: match arms/close */
+       Some _ as value => value
+       None => api.max_values);
+  }
+
+/* Resolve at send time: base URL thunk, API query under call
+   query, API headers under model/call headers. */
+}
+pub fn resolve_api(api: _, path: _, query: _, headers: _) /* RT-TODO: labelled/optional params */ {
+let base_url = option_map (|thunk| thunk ()) api.base_url;
+  ( render_url_opt ?base_url ~path ~query:(merge_query api.query query) (),
+    merge_headers api.headers headers )
+
+/* Embedding maxValues: a fixed cap or picked by model ID; values
+   split into request chunks of at most the cap. */
+}
+pub fn embedding_chunks(max_values: _, model_id: _, values: _) /* RT-TODO: labelled/optional params */ {
+let cap =
+    match max_values { /* RT-TODO: match arms/close */
+    Some pick => pick model_id
+    None => None;
+  match cap { /* RT-TODO: match arms/close */
+  None => [ values ]
+  Some cap when cap <= 0 => [ values ]
+  Some cap =>       let /* RT-TODO: local rec fn */ go acc rest =
+        match rest { /* RT-TODO: match arms/close */
+        Vec::new() => list_rev acc
+        _ =>             let /* RT-TODO: local rec fn */ take n xs =
+              if n = 0 { (Vec::new(), xs)
+              } else {
+                match xs { /* RT-TODO: match arms/close */
+                Vec::new() => (Vec::new(), Vec::new())
+                x  /* RT-TODO: cons */ +  tl =>                     let taken, remaining = take (n - 1) tl;
+                    (x  /* RT-TODO: cons */ +  taken, remaining);
+            let chunk, remaining = take cap rest;
+            go (chunk  /* RT-TODO: cons */ +  acc) remaining;
+      go Vec::new() values
+}

@@ -1,0 +1,500 @@
+// Ported from lib/provider_gemini.ml (ococ 0.1.249)
+// --- stream parser ---
+
+use super::p01::*;
+use crate::message::Json as MessageJson;
+use std::collections::{HashMap, HashSet};
+
+#[derive(Clone, Debug)]
+pub struct Parser {
+    pub route: String,
+    pub metadata_key: String,
+    pub include_raw: bool,
+    pub finish_reason: Option<String>,
+    pub has_tool_calls: bool,
+    pub prompt_feedback: Option<MessageJson>,
+    pub usage: Option<MessageJson>,
+    pub continued_usage: Vec<MessageJson>,
+    pub reasoning_id: Option<String>,
+    pub reasoning_signature: Option<String>,
+    pub text_id: Option<String>,
+    pub text_signature: Option<String>,
+    pub next_reasoning_id: i64,
+    pub next_text_id: i64,
+    // OCaml (string, unit) Hashtbl.t
+    pub seen_call_ids: HashSet<String>,
+    pub generated_ids: i64,
+    pub finished: bool,
+}
+
+// OCaml: create_parser ?(metadata_key = "google")
+//        ?(route = "google/generate-content") ?(include_raw = false) ()
+pub fn create_parser(
+    metadata_key: Option<String>,
+    route: Option<String>,
+    include_raw: Option<bool>,
+) -> Parser {
+    Parser {
+        route: route.unwrap_or_else(|| "google/generate-content".to_string()),
+        metadata_key: metadata_key.unwrap_or_else(|| "google".to_string()),
+        include_raw: include_raw.unwrap_or(false),
+        finish_reason: None,
+        has_tool_calls: false,
+        prompt_feedback: None,
+        usage: None,
+        continued_usage: Vec::new(),
+        reasoning_id: None,
+        reasoning_signature: None,
+        text_id: None,
+        text_signature: None,
+        next_reasoning_id: 0,
+        next_text_id: 0,
+        seen_call_ids: HashSet::new(),
+        generated_ids: 0,
+        finished: false,
+    }
+}
+
+pub fn native_signature(
+    parser: &Parser,
+    signature: Option<&str>,
+) -> Option<Vec<(String, MessageJson)>> {
+    match signature {
+        None => None,
+        Some(signature) => Some(vec![(
+            parser.metadata_key.clone(),
+            obj(vec![("thoughtSignature".to_string(), str_(signature))]),
+        )]),
+    }
+}
+
+// Marks where the transport starts another request for the same
+// response (continuationToken checkpoint). Usage is cumulative
+// within one request, so the next request counts from zero.
+pub fn next_request(parser: &mut Parser) -> Vec<crate::turn::Event> {
+    parser.finish_reason = None;
+    parser.prompt_feedback = None;
+    parser.continued_usage.push(
+        parser
+            .usage
+            .clone()
+            .unwrap_or_else(|| MessageJson::Object(Vec::new())),
+    );
+    parser.usage = None;
+    Vec::new()
+}
+
+pub fn finish_events(parser: &mut Parser) -> Vec<crate::turn::Event> {
+    use crate::turn::Event;
+    let prompt_block_reason = match &parser.finish_reason {
+        Some(_) => None,
+        None => match &parser.prompt_feedback {
+            Some(feedback) => string_field("blockReason", feedback),
+            None => None,
+        },
+    };
+    let finish_reason = match &parser.finish_reason {
+        Some(_) => parser.finish_reason.clone(),
+        None => prompt_block_reason.clone(),
+    };
+    if finish_reason.is_none()
+        && parser.usage.is_none()
+        && parser.continued_usage.is_empty()
+    {
+        Vec::new()
+    } else {
+        let mut events: Vec<Event> = Vec::new();
+        if let Some(id) = parser.reasoning_id.take() {
+            events.push(Event::ReasoningEnd {
+                id,
+                text: None,
+                native: native_signature(
+                    parser,
+                    parser.reasoning_signature.as_deref(),
+                ),
+            });
+            parser.reasoning_signature = None;
+        }
+        if let Some(id) = parser.text_id.take() {
+            events.push(Event::TextEnd {
+                id,
+                text: None,
+                native: native_signature(
+                    parser,
+                    parser.text_signature.as_deref(),
+                ),
+            });
+            parser.text_signature = None;
+        }
+        let reason = match &prompt_block_reason {
+            Some(_) => crate::turn::FinishReason::ContentFilter,
+            None => map_finish_reason(
+                finish_reason.as_deref(),
+                parser.has_tool_calls,
+            ),
+        };
+        let usage = if parser.continued_usage.is_empty() {
+            map_usage(parser.usage.as_ref())
+        } else {
+            let mut continued = parser.continued_usage.clone();
+            continued.push(
+                parser
+                    .usage
+                    .clone()
+                    .unwrap_or_else(|| MessageJson::Object(Vec::new())),
+            );
+            map_continued_usage(&continued)
+        };
+        let native = match &parser.prompt_feedback {
+            None => None,
+            Some(feedback) => Some(vec![(
+                parser.metadata_key.clone(),
+                obj(vec![("promptFeedback".to_string(), feedback.clone())]),
+            )]),
+        };
+        parser.finished = true;
+        events.push(Event::Finish {
+            finish: crate::turn::FinishDetails {
+                reason,
+                detail: None,
+                raw: finish_reason,
+            },
+            usage,
+            native,
+        });
+        events
+    }
+}
+
+fn invalid_event_error(parser: &Parser) -> Error {
+    Error {
+        message: format!("Invalid {} stream event", parser.route),
+        problem: "unknown".to_string(),
+        status: None,
+        code: None,
+        retry_after_ms: None,
+        body: None,
+        http: None,
+        cause: None,
+    }
+}
+
+pub fn step_inner(
+    parser: &mut Parser,
+    payload: &str,
+) -> Result<Vec<crate::turn::Event>, Error> {
+    use crate::turn::Event;
+    let json = match crate::stream::json::parse_opt(payload) {
+        None => return Err(invalid_event_error(parser)),
+        Some(json) => json,
+    };
+    if field("error", &json).is_some() {
+        // error-retention.test.ts: a non-record error (string or
+        // explicit null) is a malformed frame, InvalidOutput with
+        // the raw body retained, not a provider error.
+        return match field("error", &json) {
+            Some(MessageJson::Object(_)) => {
+                Err(error_of_event(Some(payload), &json))
+            }
+            _ => Err(Error {
+                message: format!("Invalid {} stream event", parser.route),
+                problem: "invalid-output".to_string(),
+                status: None,
+                code: None,
+                retry_after_ms: None,
+                body: Some(payload.to_string()),
+                http: None,
+                cause: Some("error: expected record".to_string()),
+            }),
+        };
+    }
+    let candidate = match field("candidates", &json) {
+        Some(MessageJson::Array(items)) => items.into_iter().next(),
+        _ => None,
+    };
+    let finish_reason = match &candidate {
+        Some(candidate) => {
+            terminal_finish_reason(string_field("finishReason", candidate))
+        }
+        None => None,
+    };
+    // optionalNull: explicit null keeps the previous value.
+    if let Some(feedback @ MessageJson::Object(_)) =
+        field("promptFeedback", &json)
+    {
+        parser.prompt_feedback = Some(feedback);
+    }
+    if let Some(usage @ MessageJson::Object(_)) = field("usageMetadata", &json) {
+        parser.usage = Some(usage);
+    }
+    if finish_reason.is_some() {
+        parser.finish_reason = finish_reason.clone();
+    }
+    if let Some(reason) = &finish_reason {
+        if map_finish_reason(Some(reason), parser.has_tool_calls)
+            == crate::turn::FinishReason::Error
+        {
+            return Err(Error {
+                message: format!("Gemini stopped with {}", reason),
+                problem: if recoverable_finish_reasons().contains(&reason.as_str())
+                {
+                    "incomplete-stream".to_string()
+                } else {
+                    "invalid-output".to_string()
+                },
+                status: None,
+                code: Some(reason.clone()),
+                retry_after_ms: None,
+                body: None,
+                http: None,
+                cause: None,
+            });
+        }
+    }
+    let content = match &candidate {
+        Some(candidate) => field("content", candidate),
+        None => None,
+    };
+    let content = match content {
+        None => return Ok(Vec::new()),
+        Some(content) => content,
+    };
+    // Response content role is intentionally strict in the
+    // original: only "user" | "model".
+    let role = string_field("role", &content);
+    if role.is_some()
+        && role.as_deref() != Some("user")
+        && role.as_deref() != Some("model")
+    {
+        return Err(invalid_event_error(parser));
+    }
+    let parts = match field("parts", &content) {
+        Some(MessageJson::Array(parts)) => parts,
+        _ => Vec::new(),
+    };
+    let mut events: Vec<Event> = Vec::new();
+    let mut invalid = false;
+    for part in &parts {
+        let known = field("text", part).is_some()
+            || field("inlineData", part).is_some()
+            || field("functionCall", part).is_some()
+            || field("functionResponse", part).is_some();
+        if !known {
+            continue;
+        }
+        let signature = string_field("thoughtSignature", part);
+        let thought =
+            field("thought", part) == Some(MessageJson::Bool(true));
+        // Each block kind retains the signature attached
+        // to its own parts.
+        match &signature {
+            Some(_) if thought => {
+                parser.reasoning_signature = signature.clone();
+            }
+            Some(_) if field("text", part).is_some() => {
+                parser.text_signature = signature.clone();
+            }
+            _ => {}
+        }
+        if field("inlineData", part).is_some() {
+            // Generated media surfaces as first-class
+            // output in the original; the neutral event
+            // set here has no media event, so keep the
+            // raw part.
+            events.push(Event::Raw(part.clone()));
+            continue;
+        }
+        match (string_field("text", part), field("functionCall", part)) {
+            (Some(text), _) if text != "" => {
+                if thought {
+                    // end_text ()
+                    if let Some(id) = parser.text_id.take() {
+                        events.push(Event::TextEnd {
+                            id,
+                            text: None,
+                            native: native_signature(
+                                parser,
+                                parser.text_signature.as_deref(),
+                            ),
+                        });
+                        parser.text_signature = None;
+                    }
+                    let id = match &parser.reasoning_id {
+                        Some(id) => id.clone(),
+                        None => {
+                            let id = format!(
+                                "reasoning-{}",
+                                parser.next_reasoning_id
+                            );
+                            parser.next_reasoning_id += 1;
+                            parser.reasoning_id = Some(id.clone());
+                            events.push(Event::ReasoningStart {
+                                id: id.clone(),
+                                native: None,
+                            });
+                            id
+                        }
+                    };
+                    events.push(Event::ReasoningDelta {
+                        id,
+                        text,
+                        native: native_signature(parser, signature.as_deref()),
+                    });
+                } else {
+                    // end_reasoning ()
+                    if let Some(id) = parser.reasoning_id.take() {
+                        events.push(Event::ReasoningEnd {
+                            id,
+                            text: None,
+                            native: native_signature(
+                                parser,
+                                parser.reasoning_signature.as_deref(),
+                            ),
+                        });
+                        parser.reasoning_signature = None;
+                    }
+                    let id = match &parser.text_id {
+                        Some(id) => id.clone(),
+                        None => {
+                            let id = format!("text-{}", parser.next_text_id);
+                            parser.next_text_id += 1;
+                            parser.text_id = Some(id.clone());
+                            events.push(Event::TextStart {
+                                id: id.clone(),
+                                native: None,
+                            });
+                            id
+                        }
+                    };
+                    events.push(Event::TextDelta {
+                        id,
+                        text,
+                        native: native_signature(
+                            parser,
+                            parser.text_signature.as_deref(),
+                        ),
+                    });
+                    parser.text_signature = None;
+                }
+            }
+            (_, Some(call)) => {
+                let name = string_field("name", &call).unwrap_or_default();
+                if name == "" {
+                    invalid = true;
+                } else {
+                    let input = field("args", &call)
+                        .unwrap_or_else(|| MessageJson::Object(Vec::new()));
+                    // A repeated supplier id would replay
+                    // as two identical calls, so only the
+                    // first occurrence keeps it; omitted
+                    // ids get a generated unique id.
+                    let supplied = string_field("id", &call);
+                    let duplicate = match &supplied {
+                        Some(id) => parser.seen_call_ids.contains(id),
+                        None => false,
+                    };
+                    if let Some(id) = &supplied {
+                        parser.seen_call_ids.insert(id.clone());
+                    }
+                    let id = match &supplied {
+                        Some(id) if !duplicate => id.clone(),
+                        _ => {
+                            parser.generated_ids += 1;
+                            // Unix.gettimeofday () *. 1e6
+                            let micros = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_micros() as i64)
+                                .unwrap_or(0);
+                            format!("tool_{}_{}", micros, parser.generated_ids)
+                        }
+                    };
+                    // end_reasoning (); end_text ()
+                    if let Some(end_id) = parser.reasoning_id.take() {
+                        events.push(Event::ReasoningEnd {
+                            id: end_id,
+                            text: None,
+                            native: native_signature(
+                                parser,
+                                parser.reasoning_signature.as_deref(),
+                            ),
+                        });
+                        parser.reasoning_signature = None;
+                    }
+                    if let Some(end_id) = parser.text_id.take() {
+                        events.push(Event::TextEnd {
+                            id: end_id,
+                            text: None,
+                            native: native_signature(
+                                parser,
+                                parser.text_signature.as_deref(),
+                            ),
+                        });
+                        parser.text_signature = None;
+                    }
+                    events.push(Event::ToolCall {
+                        id,
+                        name,
+                        namespace: None,
+                        input,
+                        providerExecuted: None,
+                        native: native_signature(parser, signature.as_deref()),
+                    });
+                    parser.has_tool_calls = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    if invalid {
+        Err(invalid_event_error(parser))
+    } else {
+        Ok(events)
+    }
+}
+
+// Parse a whole SSE body; finish events flush at halt, as the
+// original onHalt does.
+pub fn step(
+    parser: &mut Parser,
+    payload: &str,
+) -> Result<Vec<crate::turn::Event>, Error> {
+    crate::turn::with_raw(
+        parser.include_raw,
+        payload,
+        step_inner(parser, payload),
+    )
+}
+
+// OCaml: parse_sse ?metadata_key ?route ?include_raw body
+// try ... with Stream.Framing_error message ->
+//   Error (Provider_openai.framing_error message)
+pub fn parse_sse(
+    metadata_key: Option<String>,
+    route: Option<String>,
+    include_raw: Option<bool>,
+    body: &str,
+) -> Result<Vec<crate::turn::Event>, Error> {
+    let mut parser = create_parser(metadata_key, route, include_raw);
+    // Stream.parse_all raises Framing_error; the Result form is
+    // Stream.parse_all_result (same settlement, see stream.ml).
+    let payloads = match crate::stream::parse_all_result(body) {
+        Ok(payloads) => payloads,
+        Err(message) => {
+            return Err(crate::provider_openai::framing_error(&message))
+        }
+    };
+    let mut acc: Vec<crate::turn::Event> = Vec::new();
+    for payload in &payloads {
+        match step(&mut parser, payload) {
+            Ok(events) => acc.extend(events),
+            Err(e) => return Err(e),
+        }
+    }
+    acc.extend(finish_events(&mut parser));
+    Ok(acc)
+}
+
+// Keep HashMap import anchored for seen_call_ids' OCaml Hashtbl
+// origin note above (HashSet is the unit-valued specialization).
+#[allow(dead_code)]
+fn _hashtbl_origin(_: &HashMap<String, ()>) {}

@@ -1,0 +1,908 @@
+// Ported from lib/tui_notty.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+pub fn note_terminal_focus(focused: _) {
+    {
+        if (focused && ((*terminal_focused) != Some(true))) {
+            { *focus_repaint_pending = true; };
+        };
+        { *terminal_focused = Some(focused); }
+    }
+}
+
+/* Focus proven by key/mouse/paste after focus-out (or never
+     reported) must repaint in full like CSI I does: a terminal
+     that remounted/cleared while unfocused otherwise keeps a
+     black transcript with only changed composer rows painting
+     (diff prev_rows still claims the waterfall is on screen).  */
+/* A fresh term (startup, crash-screen restart) starts with
+   unknown focus: the terminal only reports CSI I/O on a
+   focus CHANGE, so a stale [Some false] from the previous
+   term would make draw skip every frame forever and the
+   re-entered alternate screen stays blank (crash restart
+   white screen). Flag a repaint for the first draw too.  */
+pub fn reset_terminal_focus(_unit: ()) {
+    {
+        { *terminal_focused = None; };
+        { *focus_repaint_pending = true; }
+    }
+}
+
+// OSC 7501 support reply, when the terminal answers the query
+/* RT-TODO: global ref program_status_reported; Mutex cell */ pub static program_status_reported: std::sync::Mutex<_> = std::sync::Mutex::new(false);
+
+/* RT-TODO: global ref color_scheme_reported; Mutex cell */ pub static color_scheme_reported: std::sync::Mutex<_> = std::sync::Mutex::new(None);
+
+/* context/theme.tsx handleMode / renderer.themeMode: the
+   terminal's color scheme (DEC private mode 2031 notifications,
+   CSI ?997;1n dark / ?997;2n light). [None] until the terminal
+   reports; theme.mode=system (or absent) follows this, a
+   dark/light config lock ignores it.  */
+pub fn color_scheme_mode(_unit: ()) -> Option</* RT-TODO: polymorphic variant [Dark, Light] */ _> {
+    match (*color_scheme_reported) {
+        Some(1) => Some(Dark),
+        Some(2) => Some(Light),
+        _ => None,
+    }
+}
+
+pub fn note_caps_mode(mode: _, ps: _) {
+    {
+        let supported = (ps != 0);
+        {
+            { caps_modes.insert(mode, supported); };
+            {
+                { *caps_answered = true; };
+                if (mode == 2026) {
+                    { *sync_reported = Some(supported); };
+                }
+            }
+        }
+    }
+}
+
+pub fn note_sync_reported(supported: _) {
+    {
+        { *sync_reported = Some(supported); };
+        { *caps_answered = true; }
+    }
+}
+
+pub fn note_caps_answered(_unit: ()) {
+    { *caps_answered = true; }
+}
+
+pub fn hex_decode(text: _) {
+    {
+        fn value(c: _) {
+            if ((c >= b'0') && (c <= b'9')) {
+                ((c as i64) - (b'0' as i64))
+            } else {
+                if ((c >= b'a') && (c <= b'f')) {
+                    (((c as i64) - (b'a' as i64)) + 10)
+                } else {
+                    if ((c >= b'A') && (c <= b'F')) {
+                        (((c as i64) - (b'A' as i64)) + 10)
+                    } else {
+                        (-1)
+                    }
+                }
+            }
+        }
+        {
+            let mut buf = String::with_capacity((((text.len() as i64) / 2)) as usize);
+            {
+                fn go(i: _) {
+                    if ((i + 1) < (text.len() as i64)) {
+                        {
+                            let hi = (value)(text[(i) as usize]);
+                            let lo = (value)(text[((i + 1)) as usize]);
+                            {
+                                if ((hi >= 0) && (lo >= 0)) {
+                                    { buf.push((((hi * 16) + lo) as u8) as char); };
+                                };
+                                (go)((i + 2))
+                            }
+                        };
+                    }
+                }
+                {
+                    (go)(0);
+                    buf.clone()
+                }
+            }
+        }
+    }
+}
+
+/* DCS 1 + r <hex key> = <hex value> ; ... : RGB or Tc present
+   means 24-bit color.  */
+pub fn note_xtgettcap(body: _) {
+    {
+        { *caps_answered = true; };
+        if (((body.len() as i64) > 3) && (body[(0) as usize..((0) + (3)) as usize].to_string() == "1+r")) {
+            { for x in body[(3) as usize..((3) + (((body.len() as i64) - 3))) as usize].to_string().split(b';' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned() { (|entry| {
+                let key = match entry.find(b'=' as char).map(|i| i as i64) {
+                    Some(i) => entry[(0) as usize..((0) + (i)) as usize].to_string(),
+                    None => entry,
+                };
+                match (hex_decode)(key) {
+                    "RGB" | "Tc" => { *truecolor_reported = true; },
+                    _ => (),
+                }
+            })(x); } };
+        }
+    }
+}
+
+/* DCS > | <name> <version>: the terminals the original trusts
+   for truecolor by name.  */
+pub fn note_xtversion(body: _) {
+    {
+        { *caps_answered = true; };
+        if (((body.len() as i64) > 2) && (body[(0) as usize..((0) + (2)) as usize].to_string() == ">|")) {
+            {
+                let name = body[(2) as usize..((2) + (((body.len() as i64) - 2))) as usize].to_string();
+                {
+                    { *terminal_version = Some(name); };
+                    {
+                        let lower = name.to_ascii_lowercase();
+                        {
+                            fn contains(sub: _) {
+                                {
+                                    let n = (lower.len() as i64);
+                                    let m = (sub.len() as i64);
+                                    {
+                                        fn go(i: _) {
+                                            (((i + m) <= n) && ((lower[(i) as usize..((i) + (m)) as usize].to_string() == sub) || (go)((i + 1))))
+                                        }
+                                        (go)(0)
+                                    }
+                                }
+                            }
+                            if vec!["kitty", "ghostty", "wezterm", "foot", "xterm", "iterm", "tmux", "contour", "rio", "alacritty", "tabby"].iter().cloned().any(contains) {
+                                { *truecolor_reported = true; };
+                            }
+                        }
+                    }
+                }
+            };
+        }
+    }
+}
+
+/* Startup capability query batch, as the original sends it:
+   DECRQM 1016/2027/2031/1004/2004/2026, XTGETTCAP RGB/Tc,
+   XTVERSION, kitty keyboard + graphics queries, DA1 last as
+   the terminator every terminal answers. Replies are consumed
+   by the input decoder whenever they arrive.  */
+pub fn caps_query() {
+    format!("{}{}", "\u{1b}[?1016$p\u{1b}[?2027$p\u{1b}[?2031$p\u{1b}[?1004$p\u{1b}[?2004$p\u{1b}[?2026$p", format!("{}{}", "\u{1b}P+q524742;5463\u{1b}\\", format!("{}{}", "\u{1b}[>q", format!("{}{}", "\u{1b}[?u", format!("{}{}", "\u{1b}_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\u{1b}\\", format!("{}{}", "\u{1b}[?2031h\u{1b}[?997n", "\u{1b}[c"))))))
+}
+
+/* DEC 2031 color-scheme notifications + DSR ?997 query: the
+     original renderer's themeMode source (waitForThemeMode at
+     startup, THEME_MODE events after). Terminals without it
+     ignore both and theme.mode=system keeps the dark fallback.  */
+pub fn synchronized_output(_unit: ()) {
+    match std::env::var("OPENCODE_SYNC_OUTPUT").ok() {
+        Some("1" | "true") => true,
+        Some("0" | "false") => false,
+        _ => if (multiplexer_session)(()) {
+            false
+        } else {
+            match (*sync_reported) {
+                Some(supported) => supported,
+                None => if (*caps_answered) {
+                    false
+                } else {
+                    (((((vec!["xterm-kitty", "wezterm", "xterm-ghostty", "foot", "contour", "rio", "tabby"].iter().cloned().any(term_has) || (env_set)("KITTY_WINDOW_ID")) || (env_set)("WEZTERM_PANE")) || (env_set)("GHOSTTY_RESOURCES_DIR")) || (env_set)("WT_SESSION")) || match std::env::var("TERM_PROGRAM").ok() {
+                        Some("iTerm.app" | "WezTerm" | "ghostty" | "vscode") => true,
+                        _ => false,
+                    })
+                },
+            }
+        },
+    }
+}
+
+/* Drop SGR sequences identical to the last one emitted: notty
+   restates the full truecolor style at every run and row start,
+   which is roughly a third of a full frame's bytes. Cursor moves
+   do not reset SGR, so a repeat anywhere later is a no-op. On a
+   slow web terminal those bytes are frame time.  */
+/* Truecolor detection following the original: COLORTERM
+   truecolor/24bit or OPENTUI_FORCE_TRUECOLOR=1/true enables
+   24-bit output in every mode; inside GNU Screen neither a reply
+   nor COLORTERM enables it (Screen drops 24-bit colors unless
+   its truecolor setting is on), so Screen stays 256-color. In a
+   remote session only the color-depth keys describe the far
+   endpoint, so TERM_PROGRAM and friends are ignored there. The
+   original also enables rgb from XTGETTCAP RGB/Tc and XTVERSION
+   replies (kitty/Ghostty/WezTerm/foot/XTerm/iTerm2/tmux); the
+   local heuristics below cover the same terminals by name.
+   Without truecolor, quantize SGR to the xterm cube/gray ramp:
+   ESC[38;5;244m is half the bytes of ESC[38;2;128;128;128m, and
+   a full tab-switch frame carries hundreds of them.  */
+pub fn truecolor_terminal(_unit: ()) {
+    if match std::env::var("OPENTUI_FORCE_TRUECOLOR").ok() {
+        Some("1" | "true") => true,
+        _ => false,
+    } {
+        true
+    } else {
+        if (((env_set)("STY") || (term_has)("screen")) && (!(env_set)("TMUX"))) {
+            false
+        } else {
+            if (*truecolor_reported) {
+                true
+            } else {
+                match std::env::var("COLORTERM").ok() {
+                    Some("truecolor" | "24bit" | "yes") => true,
+                    _ => if (remote_session)(()) {
+                        false
+                    } else {
+                        (((((((vec!["xterm-kitty", "xterm-ghostty", "wezterm", "foot", "alacritty", "contour", "rio", "tabby", "mintty"].iter().cloned().any(term_has) || (env_set)("KITTY_WINDOW_ID")) || (env_set)("WEZTERM_PANE")) || (env_set)("GHOSTTY_RESOURCES_DIR")) || (env_set)("WT_SESSION")) || (env_set)("ALACRITTY_WINDOW_ID")) || (env_set)("ALACRITTY_SOCKET")) || match std::env::var("TERM_PROGRAM").ok() {
+                            Some("iTerm.app" | "WezTerm" | "ghostty" | "vscode" | "WarpTerminal" | "Tabby") => true,
+                            _ => false,
+                        })
+                    },
+                }
+            }
+        }
+    }
+}
+
+pub fn quantize_component(v: _) {
+    if (v < 48) {
+        0
+    } else {
+        if (v < 115) {
+            1
+        } else {
+            ((v - 35) / 40)
+        }
+    }
+}
+
+pub fn quantize_rgb(r: _, g: _, b: _) {
+    if ((((r == g) && (g == b)) && (r > 8)) && (r < 248)) {
+        (232 + ((r - 8) / 10))
+    } else {
+        (((16 + (36 * (quantize_component)(r))) + (6 * (quantize_component)(g))) + (quantize_component)(b))
+    }
+}
+
+pub fn quantize_sgr(seq: _) {
+    if (truecolor_terminal)(()) {
+        seq
+    } else {
+        {
+            let body = seq[(2) as usize..((2) + (((seq.len() as i64) - 3))) as usize].to_string();
+            {
+                let parts = body.split(b';' as char).map(|x| x.to_string()).collect::<Vec<_>>();
+                {
+                    fn go(__arg: _) {
+                        match __arg {
+                            /* RT-TODO: cons pattern head/tail */ [kind @ "38" | "48", ..] /* tail: /* RT-TODO: cons pattern head/tail */ ["2", ..] /* tail: /* RT-TODO: cons pattern head/tail */ [r, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [g, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [b, ..] /* tail: rest */ */ */ */ */ => {
+                            let n = (quantize_rgb)((r).parse::<i64>().unwrap_or_else(|_| panic!("int_of_string")), (g).parse::<i64>().unwrap_or_else(|_| panic!("int_of_string")), (b).parse::<i64>().unwrap_or_else(|_| panic!("int_of_string")));
+                            { let mut v = vec![kind]; v.extend({ let mut v = vec!["5"]; v.extend({ let mut v = vec![(n).to_string()]; v.extend((go)(rest)); v }); v }); v }
+                        },
+                            /* RT-TODO: cons pattern head/tail */ [part, ..] /* tail: rest */ => { let mut v = vec![part]; v.extend((go)(rest)); v },
+                            [] => Vec::new(),
+                        }
+                    }
+                    /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(format!("{}{}", "\u{1b}[", format!("{}{}", (go)(parts).join(&";"), "m"))) })() {
+                        Ok(__v) => __v,
+                        Err(__exn) => match __exn {
+                            _ => seq,
+                        },
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn dedup_sgr(text: _) {
+    {
+        let len = (text.len() as i64);
+        {
+            let mut buf = String::with_capacity((len) as usize);
+            {
+                let mut last = Box::new("");
+                {
+                    fn go(i: _) {
+                        if (i < len) {
+                            if (((text[(i) as usize] == '\u{1b}') && ((i + 1) < len)) && (text[((i + 1)) as usize] == b'[')) {
+                                {
+                                    fn skip(j: _) {
+                                        if (j < len) {
+                                            {
+                                                let c = (text[(j) as usize] as i64);
+                                                if ((c >= 0x40) && (c <= 0x7E)) {
+                                                    (j + 1)
+                                                } else {
+                                                    (skip)((j + 1))
+                                                }
+                                            }
+                                        } else {
+                                            j
+                                        }
+                                    }
+                                    {
+                                        let stop = (skip)((i + 2));
+                                        {
+                                            let seq = text[(i) as usize..((i) + ((stop - i))) as usize].to_string();
+                                            {
+                                                let seq = if ((stop > (i + 2)) && (text[((stop - 1)) as usize] == b'm')) {
+                                                    (quantize_sgr)(seq)
+                                                } else {
+                                                    seq
+                                                };
+                                                if ((stop > (i + 2)) && (text[((stop - 1)) as usize] == b'm')) {
+                                                    if (seq != (*last)) {
+                                                        {
+                                                            { buf.push_str(&seq); };
+                                                            { *last = seq; }
+                                                        };
+                                                    }
+                                                } else {
+                                                    {
+                                                        { buf.push_str(&seq); };
+                                                        (go)(stop)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                {
+                                    { buf.push(text[(i) as usize] as char); };
+                                    (go)((i + 1))
+                                }
+                            };
+                        }
+                    }
+                    {
+                        (go)(0);
+                        buf.clone()
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FrameDiff {
+    pub prev_rows: Vec<String>,
+    pub prev_size: (i64, i64),
+    pub prev_cursor: Option<(i64, i64)>,
+    pub prev_cursor_style: Option<i64>,
+    pub force_full: bool,
+}
+
+pub fn create_frame_diff(_unit: ()) {
+    FrameDiff { prev_rows: Vec::new(), prev_size: (0, 0), prev_cursor: None, prev_cursor_style: None, force_full: true }
+}
+
+pub fn invalidate_frame(diff: _) {
+    { diff.force_full = true; }
+}
+
+/* Render.line puts erase (SGR reset + ESC[K) before the final
+   text run of every row; that clear-to-default-bg is the ghost
+   band. The row paints the full frame width, so the erase is
+   never needed.  */
+pub fn strip_erase(row: _) {
+    {
+        let len = (row.len() as i64);
+        {
+            let mut buf = String::with_capacity((len) as usize);
+            {
+                fn go(i: _) {
+                    if (i < len) {
+                        if (((((i + 2) < len) && (row[(i) as usize] == '\u{1b}')) && (row[((i + 1)) as usize] == b'[')) && (row[((i + 2)) as usize] == b'K')) {
+                            (go)((i + 3))
+                        } else {
+                            {
+                                { buf.push(row[(i) as usize] as char); };
+                                (go)((i + 1))
+                            }
+                        };
+                    }
+                }
+                {
+                    (go)(0);
+                    buf.clone()
+                }
+            }
+        }
+    }
+}
+
+pub fn frame_rows(width: _, height: _, image: _) {
+    {
+        let mut buf = String::with_capacity(((width * 4)) as usize);
+        (0..(height)).map(|i| (|y| {
+            { buf.clear(); };
+            {
+                crate::notty::render::to_buffer(buf, crate::notty::cap::ansi, (0, y), (width, 1), image);
+                (strip_erase)(buf.clone())
+            }
+        })(i)).collect::<Vec<_>>()
+    }
+}
+
+/* Span diff within a changed row: a typed character changes one
+   cell of a 160-wide row, but repainting the whole row ships
+   ~350 bytes of padding spaces and truecolor SGR runs to the
+   terminal every keystroke -- on VTE (native Ubuntu) that byte
+   volume, not the ~1ms render, is what makes typing feel heavy.
+   Tokenize old/new rows (escape sequences are zero-width style
+   tokens, other tokens are single codepoints), find the common
+   prefix/suffix, and repaint only the span between them. Both
+   rows paint the full frame width, so equal prefix/suffix widths
+   imply equal span widths: the suffix already on screen stays
+   correctly placed. Style state at the span start is restored by
+   replaying the prefix escape tokens. Fall back to the full row
+   when token widths do not sum to the frame width (grapheme
+   clusters split per codepoint) or when the span ends with a
+   style change that would restyle the suffix.  */
+#[derive(Clone, Debug, PartialEq)]
+pub struct RowToken {
+    pub text: String,
+    pub cells: i64,
+    pub escape: bool,
+}
+
+pub fn row_tokens(row: _) {
+    {
+        let len = (row.len() as i64);
+        {
+            fn go(i: _, acc: _) {
+                if (i >= len) {
+                    { let mut v = acc.clone(); v.reverse(); v }
+                } else {
+                    if (((row[(i) as usize] == '\u{1b}') && ((i + 1) < len)) && (row[((i + 1)) as usize] == b'[')) {
+                        {
+                            fn skip(j: _) {
+                                if (j < len) {
+                                    {
+                                        let c = (row[(j) as usize] as i64);
+                                        if ((c >= 0x40) && (c <= 0x7E)) {
+                                            (j + 1)
+                                        } else {
+                                            (skip)((j + 1))
+                                        }
+                                    }
+                                } else {
+                                    j
+                                }
+                            }
+                            {
+                                let stop = (skip)((i + 2));
+                                (go)(stop, { let mut v = vec![RowToken { text: row[(i) as usize..((i) + ((stop - i))) as usize].to_string(), cells: 0, escape: true }]; v.extend(acc); v })
+                            }
+                        }
+                    } else {
+                        {
+                            let lead = (row[(i) as usize] as i64);
+                            {
+                                let size = if (lead < 0x80) {
+                                    1
+                                } else {
+                                    if (lead >= 0xF0) {
+                                        4
+                                    } else {
+                                        if (lead >= 0xE0) {
+                                            3
+                                        } else {
+                                            if (lead >= 0xC0) {
+                                                2
+                                            } else {
+                                                1
+                                            }
+                                        }
+                                    }
+                                };
+                                {
+                                    let size = std::cmp::min(size, (len - i));
+                                    {
+                                        let text = row[(i) as usize..((i) + (size)) as usize].to_string();
+                                        (go)((i + size), { let mut v = vec![RowToken { text, cells: crate::tui_util::grapheme_width(text), escape: false }]; v.extend(acc); v })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            (go)(0, Vec::new())
+        }
+    }
+}
+
+/* Cell-level diff within a changed row, as the original
+   renderer does: parse both rows into cells (text + absolute
+   SGR state; a wide glyph occupies its cell plus a
+   continuation), then emit only the runs of differing cells,
+   cursor-addressed, merging runs separated by a gap shorter
+   than a cursor move. Two edits at opposite ends of a wide
+   row no longer repaint everything between them. Falls back
+   to the full row when token widths do not sum to the frame
+   width (grapheme clusters split per codepoint).  */
+#[derive(Clone, Debug, PartialEq)]
+pub struct RowCell {
+    pub ctext: String,
+    pub cstyle: String,
+    pub cwide: bool,
+}
+
+pub fn row_cells(row: _, width: _) {
+    {
+        let tokens = (row_tokens)(row);
+        {
+            let mut cells = vec![RowCell { ctext: " ", cstyle: "", cwide: false }; (width) as usize];
+            {
+                let mut style = Box::new("");
+                {
+                    let mut x = Box::new(0);
+                    {
+                        let mut ok = Box::new(true);
+                        {
+                            { for x in tokens.iter().cloned() { (|token| if token.escape {
+                                { *style = token.text; }
+                            } else {
+                                if (token.cells == 0) {
+                                    if ((*x) > 0) {
+                                        {
+                                            // combining mark: attach to the previous cell
+                                            let prev = cells[(((*x) - 1)) as usize];
+                                            { cells[(((*x) - 1)) as usize] = { ctext: format!("{}{}", prev.ctext, token.text), ..prev.clone() }; }
+                                        }
+                                    } else {
+                                        { *ok = false; }
+                                    }
+                                } else {
+                                    if (((*x) + token.cells) > width) {
+                                        { *ok = false; }
+                                    } else {
+                                        {
+                                            { cells[((*x)) as usize] = RowCell { ctext: token.text, cstyle: (*style), cwide: (token.cells > 1) }; };
+                                            {
+                                                if (token.cells > 1) {
+                                                    { cells[(((*x) + 1)) as usize] = RowCell { ctext: "", cstyle: (*style), cwide: true }; };
+                                                };
+                                                { *x = ((*x) + token.cells); }
+                                            }
+                                        }
+                                    }
+                                }
+                            })(x); } };
+                            if ((*ok) && ((*x) == width)) {
+                                Some(cells)
+                            } else {
+                                None
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn row_span_output(width: _, y: _, prev: _, row: _) {
+    {
+        fn full_row(_unit: ()) {
+            format!("{}{}", format!("\u{1b}[{};1H", (y + 1)), row)
+        }
+        match ((row_cells)(prev, width), (row_cells)(row, width)) {
+            (Some(prev_cells), Some(cells)) => {
+                fn changed(x: _) {
+                    ((prev_cells[(x) as usize].ctext != cells[(x) as usize].ctext) || (prev_cells[(x) as usize].cstyle != cells[(x) as usize].cstyle))
+                }
+                {
+                    /* runs of changed cells; merge across an unchanged gap
+         of at most 4 cells (cheaper than a cursor move)  */
+                    let mut runs = Box::new(Vec::new());
+                    {
+                        let mut x = Box::new(0);
+                        {
+                            while ((*x) < width) {
+                                if (changed)((*x)) {
+                                    {
+                                        let start = (*x);
+                                        {
+                                            let mut stop = Box::new(((*x) + 1));
+                                            {
+                                                let mut gap = Box::new(0);
+                                                {
+                                                    while (((*stop) < width) && ((*gap) <= 4)) {
+                                                        if (changed)((*stop)) {
+                                                            { *gap = 0; }
+                                                        } else {
+                                                            {
+                                                                { *gap += 1; };
+                                                                { *stop += 1; }
+                                                            }
+                                                        };
+                                                    };
+                                                    {
+                                                        let stop = ((*stop) - (*gap));
+                                                        {
+                                                            // never split a wide glyph at a run edge
+                                                            let start = if ((start > 0) && (cells[(start) as usize].ctext == "")) {
+                                                                (start - 1)
+                                                            } else {
+                                                                start
+                                                            };
+                                                            {
+                                                                let stop = if ((stop < width) && (cells[(stop) as usize].ctext == "")) {
+                                                                    (stop + 1)
+                                                                } else {
+                                                                    stop
+                                                                };
+                                                                {
+                                                                    { *runs = { let mut v = vec![(start, stop)]; v.extend((*runs)); v }; };
+                                                                    { *x = stop; }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    { *x += 1; }
+                                };
+                            };
+                            match { let mut v = (*runs).clone(); v.reverse(); v } {
+                                [] => "",
+                                runs => {
+                                    let mut buf = String::with_capacity((256) as usize);
+                                    {
+                                        { for x in runs.iter().cloned() { (|__p0| {
+                                            let (start, stop) = __p0;
+                                            {
+                                                { buf.push_str(&format!("\u{1b}[{};{}H", (y + 1), (start + 1))); };
+                                                {
+                                                    let mut style = Box::new("");
+                                                    {
+                                                        for x in start..=(stop - 1) {
+                                                            {
+                                                                let cell = cells[(x) as usize];
+                                                                if (cell.ctext != "") {
+                                                                    {
+                                                                        if (cell.cstyle != (*style)) {
+                                                                            {
+                                                                                { buf.push_str(&cell.cstyle); };
+                                                                                { *style = cell.cstyle; }
+                                                                            };
+                                                                        };
+                                                                        { buf.push_str(&cell.ctext); }
+                                                                    };
+                                                                }
+                                                            };
+                                                        };
+                                                        if ((stop < width) && (cells[(stop) as usize].cstyle != (*style))) {
+                                                            { buf.push_str(&cells[(stop) as usize].cstyle); };
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        })(x); } };
+                                        {
+                                            // restore the style of the unchanged suffix
+                                            let output = buf.clone();
+                                            if ((output.len() as i64) < (row.len() as i64)) {
+                                                output
+                                            } else {
+                                                (full_row)(())
+                                            }
+                                        }
+                                    }
+                                },
+                            }
+                        }
+                    }
+                }
+            },
+            _ => (full_row)(()),
+        }
+    }
+}
+
+pub fn diff_frame_output(diff: _, width: _, height: _, image: _, cursor: _, cursor_style: _) {
+    {
+        let rows = (frame_rows)(width, height, image);
+        {
+            let full = ((diff.force_full || (diff.prev_size != (width, height))) || ((diff.prev_rows.len() as i64) != height));
+            {
+                let changed = {
+                    let mut acc = Box::new(Vec::new());
+                    {
+                        for y in (0..=(height - 1)).rev() {
+                            if (full || (diff.prev_rows[(y) as usize] != rows[(y) as usize])) {
+                                { *acc = { let mut v = vec![y]; v.extend((*acc)); v }; };
+                            };
+                        };
+                        (*acc)
+                    }
+                };
+                if ((((changed == Vec::new()) && (cursor == diff.prev_cursor)) && (cursor_style == diff.prev_cursor_style)) && (!full)) {
+                    ""
+                } else {
+                    {
+                        let mut buf = String::with_capacity((4096) as usize);
+                        {
+                            let sync = (synchronized_output)(());
+                            {
+                                if sync {
+                                    { buf.push_str(&"\u{1b}[?2026h"); };
+                                };
+                                {
+                                    { buf.push_str(&"\u{1b}[?25l"); };
+                                    {
+                                        { for x in changed.iter().cloned() { (|y| if full {
+                                            {
+                                                { buf.push_str(&format!("\u{1b}[{};1H", (y + 1))); };
+                                                { buf.push_str(&rows[(y) as usize]); }
+                                            }
+                                        } else {
+                                            { buf.push_str(&(row_span_output)(width, y, diff.prev_rows[(y) as usize], rows[(y) as usize])); }
+                                        })(x); } };
+                                        {
+                                            match cursor {
+                                                Some(x, y) => {
+                                                    match cursor_style {
+                                                        /* DECSCUSR: config cursor style/blinking (default
+           block blinking = 1); without it the shape is
+           whatever the terminal was left in  */
+                                                        Some(style) => { buf.push_str(&format!("\u{1b}[{} q", style)); },
+                                                        None => (),
+                                                    };
+                                                    { buf.push_str(&format!("\u{1b}[{};{}H\u{1b}[?25h", (y + 1), (x + 1))); }
+                                                },
+                                                None => { buf.push_str(&"\u{1b}[?25l"); },
+                                            };
+                                            {
+                                                if sync {
+                                                    { buf.push_str(&"\u{1b}[?2026l"); };
+                                                };
+                                                {
+                                                    { diff.prev_rows = rows; };
+                                                    {
+                                                        { diff.prev_size = (width, height); };
+                                                        {
+                                                            { diff.prev_cursor = cursor; };
+                                                            {
+                                                                { diff.prev_cursor_style = cursor_style; };
+                                                                {
+                                                                    { diff.force_full = false; };
+                                                                    (dedup_sgr)(buf.clone())
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* One frame, one write loop: a partial Unix.write of a large
+   frame truncates it mid-row and leaves the rest as ghost
+   residue until the next repaint.  Returns whether the whole
+   frame reached the terminal: diff_frame_output already
+   committed prev_rows to the new frame, so a truncated write
+   (EINTR from SIGWINCH, EAGAIN, write returning 0) must make
+   the caller invalidate the diff and repaint in full, or the
+   unwritten rows are never redrawn and stale text lingers.  */
+pub fn write_frame_blocking(text: _) {
+    /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
+        let bytes = text.as_bytes().to_vec();
+        {
+            fn go(offset: _) {
+                if (offset >= (bytes.len() as i64)) {
+                    true
+                } else {
+                    match stub_unix_write(crate::unix::stdout, bytes, offset, ((bytes.len() as i64) - offset)) {
+                        written if (written > 0) => (go)((offset + written)),
+                        _ => false,
+                        /* RT-TODO: exception pattern */ crate::unix::Unix_error(crate::unix::EINTR, _, _) => (go)(offset),
+                    }
+                }
+            }
+            (go)(0)
+        }
+    }) })() {
+        Ok(__v) => __v,
+        Err(__exn) => match __exn {
+            crate::unix::Unix_error(_) => false,
+        },
+    }
+}
+
+/* Frames are written by a dedicated writer thread, never the
+   main loop: on WSL stdout feeds ConPTY/Windows Terminal,
+   which pauses consumption during text selection/scroll, and
+   a blocking write on the UI thread wedged draw, the ticker
+   and the fps counter together -- the whole UI froze (user
+   2026-12-29). Nonblocking stdout is not the answer either:
+   the tty output buffer is a few KB, so most full frames
+   truncated with EAGAIN and repainted in full forever
+   (measured: idle 614KB/6s of full repaints). The queue is
+   bounded: if the terminal is not consuming, frames drop
+   (write_frame returns false, caller invalidates the diff
+   and backs off) instead of piling up stale paints. A
+   writer-side failure surfaces as false on the next call.  */
+pub fn frame_queue() -> crate::queue::Queue<String> {
+    /* RT-TODO: stdlib Queue.create */ crate::ocaml_std::queue::create(())
+}
+
+pub fn frame_queue_mutex() {
+    stub_mutex_create(())
+}
+
+pub fn frame_queue_cond() {
+    stub_condition_create(())
+}
+
+/* RT-TODO: global ref frame_writer_started; Mutex cell */ pub static frame_writer_started: std::sync::Mutex<_> = std::sync::Mutex::new(false);
+
+/* RT-TODO: global ref frame_write_failed; Mutex cell */ pub static frame_write_failed: std::sync::Mutex<_> = std::sync::Mutex::new(false);
+
+pub fn start_frame_writer(_unit: ()) {
+    {
+        stub_mutex_lock(frame_queue_mutex);
+        {
+            if (!(*frame_writer_started)) {
+                {
+                    { *frame_writer_started = true; };
+                    { let _ = stub_thread_create(|()| while true {
+                        {
+                            stub_mutex_lock(frame_queue_mutex);
+                            {
+                                while /* RT-TODO: stdlib Queue.is_empty */ crate::ocaml_std::queue::is_empty(frame_queue) {
+                                    stub_condition_wait(frame_queue_cond, frame_queue_mutex);
+                                };
+                                {
+                                    let text = /* RT-TODO: stdlib Queue.pop */ crate::ocaml_std::queue::pop(frame_queue);
+                                    {
+                                        stub_mutex_unlock(frame_queue_mutex);
+                                        if (!(write_frame_blocking)(text)) {
+                                            {
+                                                stub_mutex_lock(frame_queue_mutex);
+                                                {
+                                                    { *frame_write_failed = true; };
+                                                    {
+                                                        /* RT-TODO: stdlib Queue.clear */ crate::ocaml_std::queue::clear(frame_queue);
+                                                        stub_mutex_unlock(frame_queue_mutex)
+                                                    }
+                                                }
+                                            };
+                                        }
+                                    }
+                                }
+                            }
+                        };
+                    }, ()); }
+                };
+            };
+            stub_mutex_unlock(frame_queue_mutex)
+        }
+    }
+}

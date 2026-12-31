@@ -1,0 +1,256 @@
+// Ported from lib/memdiag.ml (ococ 0.1.249)
+// Memory diagnostics, off unless an environment variable asks for it.
+//
+//   OPENCODE_MEMSTAT=<file>   append one line of Gc.quick_stat every
+//                             second (heap/top-heap words, collections,
+//                             compactions); OPENCODE_MEMSTAT_FULL=1 uses
+//                             Gc.stat (adds live words, walks the heap).
+//   OPENCODE_MEMPROF=<file>   statistical memory profiler (Gc.Memprof,
+//                             sampling rate OPENCODE_MEMPROF_RATE,
+//                             default 1e-4): every 5 s rewrite <file>
+//                             with the live sampled major-heap bytes
+//                             grouped by allocation site (innermost
+//                             frames from this project).
+//
+//   Both run in one background thread that only wakes once a second,
+//   so with neither variable set nothing is started.
+//
+// Rattle has no OCaml Gc / Gc.Memprof / Printexc: those externs are
+// named RT-STUBs below and panic loud if reached (contract). The env
+// gating, dump aggregation/formatting and the 1s thread loop are
+// ported faithfully around them.
+
+use std::collections::HashMap;
+use std::io::Write;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+pub fn words_mb(w: i64) -> f64 {
+    // OCaml Sys.word_size is 64 on this target.
+    (w * (64 / 8)) as f64 / 1048576.0
+}
+
+// live sampled blocks: id -> (samples, site); each sample stands
+// for 1/rate words
+fn live() -> &'static Mutex<HashMap<i64, (i64, String)>> {
+    static LIVE: OnceLock<Mutex<HashMap<i64, (i64, String)>>> = OnceLock::new();
+    LIVE.get_or_init(|| Mutex::new(HashMap::with_capacity(4096)))
+}
+fn next_id() -> &'static Mutex<i64> {
+    static NEXT_ID: OnceLock<Mutex<i64>> = OnceLock::new();
+    NEXT_ID.get_or_init(|| Mutex::new(0))
+}
+
+// The dump thread allocates while it holds [live_lock]; a sampled
+// allocation (or a dealloc callback run by its own GC work) would
+// re-enter the tracker on that thread and self-deadlock, after
+// which every other thread blocks on its next sample (the TUI
+// froze). Callbacks on the dumping thread are dropped instead.
+static DUMPING_THREAD: AtomicI64 = AtomicI64::new(-1);
+
+fn current_thread_id() -> i64 {
+    // RT-TODO: std ThreadId has no stable i64; hash its Debug form so
+    // equality (the only use) is preserved.
+    let text = format!("{:?}", std::thread::current().id());
+    let mut hash: i64 = 0;
+    for byte in text.bytes() {
+        hash = hash.wrapping_mul(31).wrapping_add(byte as i64);
+    }
+    hash
+}
+
+pub fn on_dumper() -> bool {
+    DUMPING_THREAD.load(Ordering::SeqCst) == current_thread_id()
+}
+
+// RT-STUB: Printexc.raw_backtrace / backtrace_slots / Slot.location
+pub struct RawBacktrace {
+    pub slots: Vec<Option<(String, i64)>>, // (filename, line_number)
+}
+
+pub fn site_of_callstack(cs: &RawBacktrace) -> String {
+    let slots = &cs.slots;
+    let mut frames: Vec<String> = Vec::new();
+    // project frames carry their directory (lib/cli.ml); stdlib
+    // frames (list.ml, buffer.ml) do not
+    let skip_runtime = |filename: &str| !filename.contains('/');
+    for slot in slots {
+        if frames.len() < 4 {
+            if let Some((filename, line_number)) = slot {
+                if !skip_runtime(filename) {
+                    frames.push(format!("{}:{}", filename, line_number));
+                }
+            }
+        }
+    }
+    frames.reverse();
+    if frames.is_empty() {
+        "?".to_string()
+    } else {
+        frames.join(" < ")
+    }
+}
+
+// minor allocations that survive are what we want too: track them
+// through promotion.
+// RT-STUB: Gc.Memprof.start (alloc_minor/alloc_major/promote/
+// dealloc_minor/dealloc_major callbacks; track/untrack below keep the
+// OCaml callback bodies so the compile phase only wires the hook)
+pub fn start_memprof_full(rate: f64) {
+    let _ = rate;
+    // track(info): if on_dumper() { None } else {
+    //   let words = info.n_samples;
+    //   let site = site_of_callstack(info.callstack);
+    //   lock live; incr next_id; let id = *next_id;
+    //   live.insert(id, (words, site)); Some(id) }
+    // untrack(id): if !on_dumper() { lock live; live.remove(id); }
+    // promote = |id| Some(id); callstack_size = 24.
+    panic!("RT-STUB: Gc.Memprof.start");
+}
+
+// Track/untrack bodies, kept callable for the future Memprof hook.
+pub fn memprof_track(n_samples: i64, callstack: &RawBacktrace) -> Option<i64> {
+    if on_dumper() {
+        None
+    } else {
+        let words = n_samples;
+        let site = site_of_callstack(callstack);
+        let mut live = live().lock().unwrap();
+        let mut next = next_id().lock().unwrap();
+        *next += 1;
+        let id = *next;
+        live.insert(id, (words, site));
+        Some(id)
+    }
+}
+
+pub fn memprof_untrack(id: i64) {
+    if !on_dumper() {
+        live().lock().unwrap().remove(&id);
+    }
+}
+
+// RT-STUB: Gc.quick_stat / Gc.stat fields
+pub struct GcStat {
+    pub heap_words: i64,
+    pub top_heap_words: i64,
+    pub live_words: i64,
+    pub free_words: i64,
+    pub minor_words: f64,
+    pub major_words: f64,
+    pub minor_collections: i64,
+    pub major_collections: i64,
+    pub compactions: i64,
+    pub heap_chunks: i64,
+}
+
+pub fn gc_quick_stat() -> GcStat {
+    panic!("RT-STUB: Gc.quick_stat");
+}
+
+pub fn gc_stat() -> GcStat {
+    panic!("RT-STUB: Gc.stat");
+}
+
+fn gettimeofday() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+pub fn dump_memprof(file: &str, rate: f64) {
+    let mut by_site: HashMap<String, i64> = HashMap::with_capacity(256);
+    DUMPING_THREAD.store(current_thread_id(), Ordering::SeqCst);
+    {
+        // Fun.protect ~finally: unlock + clear dumping_thread
+        let live = live().lock().unwrap();
+        for (_id, (w, site)) in live.iter() {
+            let prev = by_site.get(site).copied().unwrap_or(0);
+            by_site.insert(site.clone(), prev + w);
+        }
+    }
+    DUMPING_THREAD.store(-1, Ordering::SeqCst);
+    let mut rows: Vec<(i64, String)> =
+        by_site.into_iter().map(|(s, w)| (w, s)).collect();
+    rows.sort_by(|(a, _), (b, _)| b.cmp(a));
+    let total: i64 = rows.iter().map(|(w, _)| *w).sum();
+    // each sample stands for 1/rate words
+    let est = |w: i64| words_mb((w as f64 / rate) as i64);
+    let tmp = format!("{}.tmp", file);
+    let mut oc = std::fs::File::create(&tmp).expect("open_out tmp");
+    let _ = writeln!(
+        oc,
+        "# t={:.1} est_live_MB={:.1} heap_MB={:.1}",
+        gettimeofday(),
+        est(total),
+        words_mb(gc_quick_stat().heap_words)
+    );
+    for (i, (w, s)) in rows.iter().enumerate() {
+        if i < 60 {
+            let _ = writeln!(oc, "{:8.2} MB  {}", est(*w), s);
+        }
+    }
+    drop(oc);
+    std::fs::rename(&tmp, file).expect("Sys.rename tmp file");
+}
+
+pub fn start() {
+    let memstat = std::env::var("OPENCODE_MEMSTAT").ok();
+    let memprof = std::env::var("OPENCODE_MEMPROF").ok();
+    if memstat.is_none() && memprof.is_none() {
+        return;
+    }
+    let rate = match std::env::var("OPENCODE_MEMPROF_RATE") {
+        Ok(r) => r.parse::<f64>().unwrap_or(1e-4),
+        Err(_) => 1e-4,
+    };
+    if memprof.is_some() {
+        start_memprof_full(rate);
+    }
+    let full = std::env::var("OPENCODE_MEMSTAT_FULL").ok().as_deref() == Some("1");
+    let t0 = gettimeofday();
+    std::thread::spawn(move || {
+        let mut n: i64 = 0;
+        loop {
+            std::thread::sleep(Duration::from_secs_f64(1.0));
+            n += 1;
+            if let Some(f) = &memstat {
+                // try ... with _ -> ()
+                let _ = (|| -> std::io::Result<()> {
+                    let s = if full { gc_stat() } else { gc_quick_stat() };
+                    let mut oc = std::fs::OpenOptions::new()
+                        .append(true)
+                        .create(true)
+                        .open(f)?;
+                    writeln!(
+                        oc,
+                        "t={:.1} heap_mb={:.1} top_mb={:.1} live_mb={:.1} \
+                         free_mb={:.1} minor_mw={:.0} major_mw={:.0} minors={} \
+                         majors={} compactions={} chunks={}",
+                        gettimeofday() - t0,
+                        words_mb(s.heap_words),
+                        words_mb(s.top_heap_words),
+                        words_mb(s.live_words),
+                        words_mb(s.free_words),
+                        s.minor_words / 1e6,
+                        s.major_words / 1e6,
+                        s.minor_collections,
+                        s.major_collections,
+                        s.compactions,
+                        s.heap_chunks
+                    )?;
+                    Ok(())
+                })();
+            }
+            if let Some(f) = &memprof {
+                if n % 5 == 0 {
+                    // try dump_memprof f rate with _ -> ()
+                    let f = f.clone();
+                    let _ = std::panic::catch_unwind(move || dump_memprof(&f, rate));
+                }
+            }
+        }
+    });
+}

@@ -1,0 +1,219 @@
+// Ported from lib/session_view.ml (ococ 0.1.249).
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+pub type RtAny = String;
+
+/* Session.view watermark semantics from core/test/session-view.test.ts
+   (read as plain text): viewing copies the observed idle time into
+   viewed without touching updated/recency; a stale watermark never
+   regresses viewed; a watermark newer than idle is ignored;
+   execution succeeded/failed/interrupted(user) set idle+outcome,
+   interrupted(shutdown) leaves both unchanged. */
+
+pub struct Attention {
+    pub idle: Option<int64>,
+    pub viewed: Option<int64>,
+    pub outcome: Option<String>,
+    pub updated: int64,
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn empty(updated: RtAny) -> RtAny {
+     { idle = None; viewed = None; outcome = None; updated }
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn view(attention: RtAny, idle: RtAny) -> RtAny {
+      match attention.idle with
+      | None -> attention
+      | Some current ->
+          if idle > current then attention
+          else
+            let viewed =
+              match attention.viewed with
+              | Some v when v >= idle -> Some v
+              | _ -> Some idle
+            ;
+            { attention with viewed }
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn execution_succeeded(attention: RtAny, now: RtAny) -> RtAny {
+      { attention with idle = Some now; outcome = Some "succeeded" }
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn execution_failed(attention: RtAny, now: RtAny) -> RtAny {
+      { attention with idle = Some now; outcome = Some "failed" }
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn execution_interrupted(attention: RtAny, now: RtAny, reason: RtAny) -> RtAny {
+      if reason = "shutdown" then attention
+      else { attention with idle = Some now; outcome = Some "interrupted" }
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn unread(attention: RtAny) -> RtAny {
+      match (attention.idle, attention.viewed) with
+      | Some idle, Some viewed -> idle > viewed
+      | Some _, None -> true
+      | _ -> false
+}
+
+/* Reactive other-tab unread (context/session-tabs.tsx status()
+   reads data.session.get, a store fed by session events): the
+   local snapshot and a fresh row read merge monotonically --
+   idle/viewed never regress, and the outcome follows whichever
+   idle watermark is newer, so a foreign completion (fresh idle)
+   lights the badge and a foreign acknowledgement (fresh viewed)
+   clears it, while a locally-driven session whose row write lags
+   keeps its in-memory terminal state. */
+// RT-TODO: compile-loop fix: match arms/application
+pub fn merge_attention(local: RtAny, remote: RtAny) -> RtAny {
+      let idle, outcome =
+        match (local.idle, remote.idle) with
+        | Some l, Some r when r > l -> (Some r, remote.outcome)
+        | Some _ as idle, _ -> (idle, local.outcome)
+        | None, idle -> (idle, remote.outcome)
+      ;
+      let viewed =
+        match (local.viewed, remote.viewed) with
+        | Some l, Some r -> Some (max l r)
+        | (Some _ as v), None -> v
+        | None, v -> v
+      ;
+      { idle; viewed; outcome; updated = max local.updated remote.updated }
+}
+
+pub fn attention_of_session(session: Session) -> RtAny {
+      {
+        idle = session.crate::session::time_idle;
+        viewed = session.crate::session::time_viewed;
+        outcome = session.crate::session::outcome;
+        updated = session.crate::session::time_updated;
+      }
+}
+
+/* session-tabs.tsx status.unread: root only, failed outcome is
+   the error badge, anything else activity. */
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn unread_kind(idle: RtAny, viewed: RtAny, outcome: RtAny) -> RtAny {
+      if not (unread { idle; viewed; outcome; updated = 0L }) then None
+      else if outcome = Some "failed" then Some Poly::Error
+      else Some Poly::Activity
+}
+
+/* The session.view acknowledgement effect (session-tabs.tsx):
+   viewed state is server-global, so it runs even with tabs
+   disabled. Only while the terminal is focused (the focused
+   signal starts undefined and the effect requires === true, so
+   the caller passes [focused = Some true], never a default) and
+   a session route is shown; the watermark is recorded before the request
+   so event-driven re-runs don't re-post it. A failure forgets
+   the watermark and retries with backoff (250ms doubling,
+   capped at 5s); a success resets the attempt count. */
+pub struct AckState {
+    pub acknowledged: (String * int64) list,
+    pub attempt: i64,
+    pub retry_at: f64,
+    // RT-TODO field: /* epoch seconds
+    // RT-TODO field: 0 = no retry pending */
+}
+
+pub fn ack_empty() -> RtAny {
+     { acknowledged = []; attempt = 0; retry_at = 0. }
+}
+
+pub fn view_retry_delay(attempt: RtAny) -> RtAny {
+      min (0.25 * (2. ** float_of_int attempt)) 5.
+}
+
+/* Decide whether to post session.view now. Returns the next
+   state (watermark recorded when posting) and the idle
+   watermark to post, if any. */
+// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
+pub fn ack_due(state: RtAny, now: RtAny, focused: RtAny, session_id: RtAny, idle: RtAny, viewed: RtAny) -> RtAny {
+      match idle with
+      | None -> (state, None)
+      | Some idle ->
+          if not focused then (state, None)
+          else if now < state.retry_at then (state, None)
+          else if rt_list_assoc_opt session_id state.acknowledged = Some idle
+          then (state, None)
+          else if
+            not
+              (unread
+                 { idle = Some idle; viewed; outcome = None; updated = 0L })
+          then (state, None)
+          else
+            ( {
+                state with
+                acknowledged =
+                  (session_id, idle)
+                  :: rt_list_filter
+                       (fun (id, _) -> id != session_id)
+                       state.acknowledged;
+              },
+              Some idle )
+}
+
+pub fn ack_succeeded(state: RtAny) -> RtAny {
+     { state with attempt = 0; retry_at = 0. }
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments
+pub fn ack_failed(state: RtAny, now: RtAny, session_id: RtAny, idle: RtAny) -> RtAny {
+      if rt_list_assoc_opt session_id state.acknowledged != Some idle then state
+      else
+        {
+          acknowledged =
+            rt_list_filter (fun (id, _) -> id != session_id) state.acknowledged;
+          attempt = state.attempt + 1;
+          retry_at = now + view_retry_delay state.attempt;
+        }
+}
+
+/* Apply to a live Session.t (server session.view + execution
+   terminal transitions share this path). */
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn apply_view(session: Session, idle: RtAny) -> RtAny {
+      let attention =
+        view
+          {
+            idle = session.crate::session::time_idle;
+            viewed = session.crate::session::time_viewed;
+            outcome = session.crate::session::outcome;
+            updated = session.crate::session::time_updated;
+          }
+          ~idle
+      ;
+      session.crate::session::time_viewed <- attention.viewed
+}
+
+/* projector.ts terminalSummary(advance): a new terminal must
+   advance time_idle even within one millisecond (unread is a
+   strict comparison): max(now, time_idle + 1). Interrupted
+   (shutdown) leaves idle/outcome unchanged (projectIdle). */
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn apply_execution(session: Session, now: RtAny, outcome: RtAny, reason: RtAny) -> RtAny {
+      let attention =
+        {
+          idle = session.crate::session::time_idle;
+          viewed = session.crate::session::time_viewed;
+          outcome = session.crate::session::outcome;
+          updated = session.crate::session::time_updated;
+        }
+      ;
+      let next =
+        match outcome with
+        | "succeeded" -> execution_succeeded attention ~now
+        | "failed" -> execution_failed attention ~now
+        | _ -> execution_interrupted attention ~now ~reason
+      ;
+      (match (next.idle, session.crate::session::time_idle) with
+       | Some idle, Some previous when idle <= previous
+           && not (outcome = "interrupted" && reason = "shutdown") ->
+           session.crate::session::time_idle <- Some (crate::int64::add previous 1L)
+       | _ -> session.crate::session::time_idle <- next.idle);
+      session.crate::session::outcome <- next.outcome
+}

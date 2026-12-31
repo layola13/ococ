@@ -1,0 +1,230 @@
+// Ported from lib/config_watch.ml (ococ 0.1.249).
+// Config watch plan (core/src/config/watch.ts, read as plain text):
+// which directories to watch recursively and which parent entries
+// to watch so missing config candidates appearing/disappearing is
+// observable. The watcher itself stays with the caller.
+use crate::config_discovery::{self, Sources};
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Target {
+    Directory { path: String, ignore: Vec<String> },
+    Entries { path: String, names: Vec<String> },
+}
+
+// FSUtil.ignoredDirectories / ignoreGlobs (util/fs-util.ts).
+pub fn ignored_directories() -> Vec<String> {
+    ["node_modules", ".git", ".venv", "venv", "__pycache__"]
+        .iter().map(|s| s.to_string()).collect()
+}
+
+pub fn ignore_globs() -> Vec<String> {
+    let mut v = ignored_directories();
+    v.push(format!("**/{{{}}}/**", ignored_directories().join(",")));
+    v
+}
+
+// FSUtil.contains: child is parent itself or under it.
+pub fn contains(parent: &str, child: &str) -> bool {
+    let parent = config_discovery::normalize(parent);
+    let child = config_discovery::normalize(child);
+    child == parent
+        || (child.len() > parent.len()
+            && &child[..parent.len()] == parent.as_str()
+            && (parent == "/" || child.as_bytes()[parent.len()] == b'/'))
+}
+
+pub fn dirname(path: &str) -> String {
+    // Filename.dirname
+    match path.rfind('/') {
+        None => ".".to_string(),
+        Some(0) => "/".to_string(),
+        Some(i) => path[..i].to_string(),
+    }
+}
+pub fn basename(path: &str) -> String {
+    // Filename.basename
+    match path.rfind('/') {
+        None => path.to_string(),
+        Some(i) => path[i + 1..].to_string(),
+    }
+}
+pub fn concat(dir: &str, name: &str) -> String {
+    // Filename.concat
+    if dir.is_empty() || dir == "." { name.to_string() }
+    else if dir.ends_with('/') { format!("{}{}", dir, name) }
+    else { format!("{}/{}", dir, name) }
+}
+
+pub fn plan(sources: &Sources) -> Vec<Target> {
+    let mut directories: Vec<String> = Vec::new();
+    if let Some((path, true)) = &sources.system { directories.push(path.clone()); }
+    if let Some(path) = &sources.global { directories.push(path.clone()); }
+    for (path, present) in &sources.project {
+        if *present { directories.push(path.clone()); }
+    }
+    let mut files: Vec<String> = Vec::new();
+    if let Some((path, _)) = &sources.system { files.push(path.clone()); }
+    files.extend(sources.direct.iter().cloned());
+    files.extend(sources.project.iter().map(|(p, _)| p.clone()));
+    files.extend(sources.claude.iter().cloned());
+    files.extend(sources.agents.iter().cloned());
+    if let Some(path) = &sources.explicit { files.push(path.clone()); }
+    // Keep a parent watch for each root so deletion/recreation is
+    // observable; files already covered by a directory watch (other
+    // than the directory itself) need no parent entry.
+    let uncovered: Vec<String> = files.iter().filter(|file| {
+        !directories.iter().any(|directory|
+            file.as_str() != directory.as_str() && contains(directory, file))
+    }).cloned().collect();
+    let mut parents: Vec<(String, Vec<String>)> = Vec::new();
+    for file in &uncovered {
+        let parent = dirname(file);
+        let name = basename(file);
+        match parents.iter().position(|(p, _)| *p == parent) {
+            Some(idx) => {
+                let (p, mut names) = parents.remove(idx);
+                if !names.contains(&name) { names.push(name); }
+                parents.insert(0, (p, names));
+            }
+            None => parents.push((parent, vec![name])),
+        }
+    }
+    // Map.groupBy keeps first-seen parent order; the fold above keeps
+    // it too except a repeated parent moves to the front, so rebuild
+    // in first-seen order.
+    let mut seen: Vec<String> = Vec::new();
+    let mut parents_ordered: Vec<(String, Vec<String>)> = Vec::new();
+    for file in &uncovered {
+        let parent = dirname(file);
+        if seen.contains(&parent) { continue; }
+        seen.push(parent.clone());
+        if let Some((_, names)) = parents.iter().find(|(p, _)| *p == parent) {
+            parents_ordered.push((parent, names.clone()));
+        }
+    }
+    let parents = parents_ordered;
+    let mut targets: Vec<Target> = directories.iter()
+        .map(|path| Target::Directory { path: path.clone(), ignore: ignore_globs() })
+        .collect();
+    for (path, names) in &parents {
+        let mut names = names.clone();
+        names.sort();
+        targets.push(Target::Entries { path: path.clone(), names });
+    }
+    // The original keys the map by JSON.stringify(target): identical
+    // targets collapse, first position wins.
+    let mut seen: Vec<Target> = Vec::new();
+    targets.into_iter().filter(|target| {
+        if seen.contains(target) { false }
+        else { seen.push(target.clone()); true }
+    }).collect()
+}
+
+// ConfigWatch.inputs: paths whose content or presence feeds the
+// loaded config. Case-insensitive everywhere. [real_path] resolves
+// reference files (identity when resolution fails, as in the
+// original orElseSucceed).
+pub fn inputs(sources: &Sources, references: &[String])
+    -> impl Fn(&str) -> bool {
+    inputs_with(|path| path.to_string(), sources, references)
+}
+pub fn inputs_with<F: Fn(&str) -> String>(real_path: F, sources: &Sources,
+        references: &[String]) -> impl Fn(&str) -> bool {
+    fn key(file: &str) -> String {
+        config_discovery::normalize(file).to_ascii_lowercase()
+    }
+    let mut roots: Vec<String> = Vec::new();
+    if let Some((path, _)) = &sources.system { roots.push(path.clone()); }
+    if let Some(path) = &sources.global { roots.push(path.clone()); }
+    roots.extend(sources.project.iter().map(|(p, _)| p.clone()));
+    let mut paths: Vec<String> = roots.clone();
+    for root in &roots {
+        for name in config_discovery::names() {
+            paths.push(config_discovery::join(root, &name));
+        }
+    }
+    paths.extend(sources.direct.iter().cloned());
+    paths.extend(sources.claude.iter().cloned());
+    paths.extend(sources.agents.iter().cloned());
+    if let Some(path) = &sources.explicit { paths.push(path.clone()); }
+    paths.extend(references.iter().cloned());
+    paths.extend(references.iter().map(|r| real_path(r)));
+    let paths: Vec<String> = paths.iter().map(|p| key(p)).collect();
+    move |file: &str| paths.contains(&key(file))
+}
+
+// Polling snapshot over the watch plan (the native watcher in
+// the original, polling here): every config input file under a
+// watched directory, plus directory entries themselves (size
+// -2) so a created/deleted entry is observable, plus missing
+// entry candidates (size -1). Editing an existing config file
+// must change the snapshot: the file's own mtime/size ride
+// along, not just its parent directory's.
+pub fn stat_mtime_size(path: &str) -> Option<(bool, f64, i64)> {
+    // Unix.stat: (is_dir, st_mtime, st_size)
+    let md = std::fs::metadata(path).ok()?;
+    let mtime = md.modified().ok()?
+        .duration_since(std::time::UNIX_EPOCH).ok()?.as_secs_f64();
+    Some((md.is_dir(), mtime, md.len() as i64))
+}
+
+pub fn snapshot(sources: &Sources) -> Vec<(String, f64, i64)> {
+    let is_input = inputs(sources, &[]);
+    let mut files: Vec<(String, f64, i64)> = Vec::new();
+    fn walk(depth: i64, path: &str, is_input: &dyn Fn(&str) -> bool,
+            files: &mut Vec<(String, f64, i64)>) {
+        if depth <= 6 && files.len() < 4000 {
+            if let Some((is_dir, mtime, size)) = stat_mtime_size(path) {
+                if is_dir {
+                    if !ignored_directories().contains(&basename(path)) {
+                        files.push((path.to_string(), mtime, -2));
+                        if let Ok(entries) = std::fs::read_dir(path) {
+                            for entry in entries.flatten() {
+                                walk(depth + 1,
+                                    &concat(path, &entry.file_name().to_string_lossy()),
+                                    is_input, files);
+                            }
+                        }
+                    }
+                } else if is_input(path) {
+                    files.push((path.to_string(), mtime, size));
+                }
+            }
+        }
+    }
+    for target in plan(sources) {
+        match target {
+            Target::Directory { path, .. } => walk(0, &path, &is_input, &mut files),
+            Target::Entries { path, names } => {
+                for name in &names {
+                    let file = concat(&path, name);
+                    if is_input(&file) {
+                        match stat_mtime_size(&file) {
+                            Some((_, mtime, size)) => files.push((file, mtime, size)),
+                            None => files.push((file, -1.0, -1)),
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // List.sort compare (lexicographic path, mtime, size)
+    files.sort_by(|a, b| a.0.cmp(&b.0)
+        .then(a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
+        .then(a.2.cmp(&b.2)));
+    files
+}
+
+// Cheap idle poll: stat the known snapshot entries only. Any
+// mtime/size drift (or a vanished/appeared entry) falls back to
+// the full discover+walk. Directory entries compare mtime only
+// (their size is the -2 marker).
+pub fn unchanged(snapshot: &[(String, f64, i64)]) -> bool {
+    snapshot.iter().all(|(path, mtime, size)| {
+        match stat_mtime_size(path) {
+            None => *mtime == -1.0,
+            Some((_, st_mtime, st_size)) =>
+                st_mtime == *mtime && (*size == -2 || st_size == *size),
+        }
+    })
+}

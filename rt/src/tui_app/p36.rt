@@ -1,0 +1,966 @@
+// Ported from lib/tui_app.ml (ococ 0.1.249)
+// Part p36 of tui_app: source lines 28723-29464.
+// RT-TODO: fragment of a larger declaration (step_term_event or a
+// rendering fn); stitch with neighbouring parts in compile phase.
+// Labelled args positional with /*label=*/ markers; record type
+// names guessed from the update base; variant tuple payloads
+// flattened; OCaml == is physical equality, printed as ==; Vec
+// patterns use slice shape; string patterns match String (as_str
+// in compile phase); top-level signatures approximate.
+           let hit = if x < strip_layout.tabs_width {
+               crate::tui_sidebar::tab_at_vertical(
+                   /*height=*/ h,
+                   /*width=*/ strip_layout.tabs_width,
+                   state.tabs,
+                   y,
+               )
+           } else {
+               None
+           };
+           match kind {
+               Press(Left) => {
+                   match hit {
+                       Some((_, tab)) => {
+                       (
+                       State {
+                       tab_dragging: Some(tab.session_id),
+                       tab_did_drag: false,
+                       tab_preview: None,
+                       ..state.clone()
+                       },
+                       Continue,
+                       )
+                       }
+                       None => (state, Continue),
+                   }
+               }
+               Drag => {
+                   match state.tab_dragging {
+                       Some(source) if (tabs).iter().any(|__x| ((|tab| tab.session_id == source && tab.draft))(__x.clone())) => {
+/* the promoted new-session slot does not drag */
+                       (state, Continue)
+                       }
+                       Some(source) => {
+                       let target = (crate::tui_sidebar::drag_target_vertical(/*height=*/ h, /*width=*/ strip_layout.tabs_width, state.tabs, y)).unwrap_or(0);
+                       let ordered = match state.tab_preview {
+                       Some((id, at)) => crate::tui_sidebar::move_tab(tabs, id, at),
+                       None => tabs,
+                       };
+                       let source_index = // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
+                       let go = |i| {
+                       |__arg| match __arg {
+                       [] => None,
+                       [t, rest @ ..] => {
+                       if t.session_id == source {
+                       Some(i)
+                       } else {
+                       go((i + 1), rest)
+                       }
+                       }
+                       }
+                       };
+                       go(0, ordered);
+                       (
+                       State {
+                       tab_did_drag: true,
+                       tab_preview: if source_index == Some(target) {
+                       state.tab_preview
+                       } else {
+                       Some((source, target))
+                       },
+                       ..state.clone()
+                       },
+                       Continue,
+                       )
+                       }
+                       None => {
+                       let hovered = (hit).map(|__x| ((|(_, tab)| tab.session_id))(__x));
+                       (tab_marquee_enter(/*now=*/ now, state, hovered), Continue)
+                       }
+                   }
+               }
+               Release if state.tab_dragging != None => {
+                   let source = (state.tab_dragging).unwrap();
+/* close glyph: one cell in from the rail right edge on
+      the tab title row, only while hovered (session-tabs
+      rail) */
+                   let close_hit = if state.tab_did_drag {
+                       None
+                   } else {
+                       match hit {
+                       Some((index, tab)) if {
+                       tab.session_id == source
+                       && state.tab_hovered == Some(source)
+                       && x == strip_layout.tabs_width - 2
+                       && strip_layout.tabs_width
+                       >= crate::tui_sidebar::tabs_compact_breakpoint
+                       } => {
+/* title row only, not the detail row */
+                       let head = crate::tui_sidebar::vertical_head_rows(strip_layout.tabs_width);
+                       let scroll = crate::tui_sidebar::vertical_scroll_top(
+                       /*width=*/ strip_layout.tabs_width,
+                       /*height=*/ h,
+                       state.tabs,
+                       );
+                       let row = ((tabs).iter().enumerate().map(|(__i, __x)| ((|i, t| (i, t)))(__i as i64, __x.clone())).collect::<Vec<_>>()).iter().fold(0, |__acc, __x| ((|acc, (i, t)| if i < index { acc + crate::tui_sidebar::vertical_item_rows(strip_layout.tabs_width, t) + 1 } else { acc }))(__acc, __x.clone()));
+                       if y - head + scroll == row { Some(tab) } else { None }
+                       }
+                       _ => None,
+                       }
+                   };
+                   match close_hit {
+                       Some(tab) => {
+                       let (tabs_state, _) = crate::tui_sidebar::close_tab_by_id(state.tabs, tab.session_id);
+                       after_tab_close(
+                       State {
+                       tabs: tabs_state,
+                       tab_hovered: None,
+                       tab_dragging: None,
+                       tab_preview: None,
+                       tab_did_drag: false,
+                       ..state.clone()
+                       },
+                       tab.session_id,
+                       )
+                       }
+                       None => {
+                       let tabs_state = match state.tab_preview {
+                       Some((id, at)) if id == source && state.tab_did_drag => {
+                       Tabs {
+                       tabs: crate::tui_sidebar::move_tab(state.tabs.tabs, id, at),
+                       ..state.tabs.clone()
+                       }
+                       }
+                       _ => state.tabs,
+                       };
+                       let (tabs_state, _) = crate::tui_sidebar::activate(tabs_state, source);
+                       (
+                       sync_tab_window(
+                       State {
+                       tabs: tabs_state,
+                       tab_dragging: None,
+                       tab_preview: None,
+                       tab_did_drag: false,
+                       ..state.clone()
+                       },
+                       ),
+                       Activate_session(source),
+                       )
+                       }
+                   }
+               }
+               Release if plain_click && state.tab_dragging == None => {
+                   if {
+                       crate::tui_sidebar::search_at_vertical(/*width=*/ strip_layout.tabs_width, y)
+                   } {
+                       dispatch_command(state, "session.list".to_string())
+                   } else if {
+                       crate::tui_sidebar::add_at_vertical(
+                       /*height=*/ h,
+                       /*width=*/ strip_layout.tabs_width,
+                       state.tabs,
+                       y,
+                       )
+                   } {
+                       dispatch_command(state, "session.new".to_string())
+                   } else {
+                       (state, Continue)
+                   }
+               }
+               _ => (state, Continue),
+           }
+       } else if {
+/* horizontal tab strip: hover marquee + close \u{00d7},
+click activates (session-tabs.tsx) */
+           strip_layout.tabs_horizontal
+               && state.panel == None
+               && state.dialog == None
+               && state.connect_view == None
+               && (y == 0 || state.tab_dragging != None)
+       } {
+           let tabs = state.tabs.tabs;
+/* hit geometry shared with render_tabs_horizontal:
+  visible window, overflow markers, cell width */
+           let hit = if y == 0 {
+               crate::tui_sidebar::tab_at_horizontal(
+                   /*hold=*/ Some(tab_close_hold_at(/*width=*/ w, state)),
+                   /*previous_start=*/ state.tab_window_start,
+                   /*width=*/ w,
+                   state.tabs,
+                   x,
+               )
+           } else {
+               None
+           };
+           let hovered_tab = (hit).map(|__x| ((|(_, tab, _)| tab))(__x));
+           match kind {
+               Press(Left) if y == 0 => {
+/* session-tabs.tsx onMouseDown: begin potential drag
+      and release the close hold; the hovered close glyph
+      stops propagation, so its press neither drags nor
+      releases (it closes on release, chaining the hold).
+      A close column that is not hovered is a plain tab
+      press: drag begins and the release selects. */
+                   match hit {
+                       Some((_, tab, close_x)) if x == close_x && state.tab_hovered == Some(tab.session_id) => {
+                       (state, Continue)
+                       }
+                       Some((_, tab, _)) => {
+                       (
+                       State {
+                       tab_dragging: Some(tab.session_id),
+                       tab_did_drag: false,
+                       tab_preview: None,
+                       tab_close_hold: None,
+                       ..state.clone()
+                       },
+                       Continue,
+                       )
+                       }
+                       None => {
+                       if {
+                       crate::tui_sidebar::add_at_horizontal(
+                       /*hold=*/ Some(tab_close_hold_at(/*width=*/ w, state)),
+                       /*previous_start=*/ state.tab_window_start,
+                       /*width=*/ w,
+                       state.tabs,
+                       x,
+                       )
+                       } {
+                       (State { tab_close_hold: None, ..state.clone() }, Continue)
+                       } else {
+                       (state, Continue)
+                       }
+                       }
+                   }
+               }
+               Drag => {
+                   match state.tab_dragging {
+                       Some(source) if (tabs).iter().any(|__x| ((|tab| tab.session_id == source && tab.draft))(__x.clone())) => {
+/* drag(): the new-session tab does not drag */
+                       (state, Continue)
+                       }
+                       Some(source) => {
+/* drag(): target index clamped, preview reorder */
+                       let target = (crate::tui_sidebar::drag_target_horizontal(/*hold=*/ Some(tab_close_hold_at(/*width=*/ w, state)), /*previous_start=*/ state.tab_window_start, /*width=*/ w, state.tabs, x)).unwrap_or(0);
+                       let ordered = match state.tab_preview {
+                       Some((id, at)) => crate::tui_sidebar::move_tab(tabs, id, at),
+                       None => tabs,
+                       };
+                       let source_index = // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
+                       let go = |i| {
+                       |__arg| match __arg {
+                       [] => None,
+                       [t, rest @ ..] => {
+                       if t.session_id == source {
+                       Some(i)
+                       } else {
+                       go((i + 1), rest)
+                       }
+                       }
+                       }
+                       };
+                       go(0, ordered);
+                       (
+                       State {
+                       tab_did_drag: true,
+                       tab_preview: if source_index == Some(target) {
+                       state.tab_preview
+                       } else {
+                       Some((source, target))
+                       },
+                       ..state.clone()
+                       },
+                       Continue,
+                       )
+                       }
+                       None => {
+                       let hovered = (hovered_tab).map(|__x| ((|t| t.session_id))(__x));
+                       (tab_marquee_enter(/*now=*/ now, state, hovered), Continue)
+                       }
+                   }
+               }
+               Release if state.tab_dragging != None && state.tab_did_drag => {
+/* release(): move to preview index, select source,
+      suppress the synthetic click on the drop target */
+                   let source = (state.tab_dragging).unwrap();
+                   let tabs_state = match state.tab_preview {
+                       Some((id, at)) if id == source => {
+                       Tabs {
+                       tabs: crate::tui_sidebar::move_tab(state.tabs.tabs, id, at),
+                       ..state.tabs.clone()
+                       }
+                       }
+                       _ => state.tabs,
+                   };
+                   let (tabs_state, _) = crate::tui_sidebar::activate(tabs_state, source);
+                   (
+                       sync_tab_window(
+                       State {
+                       tabs: tabs_state,
+                       tab_dragging: None,
+                       tab_preview: None,
+                       tab_did_drag: false,
+                       ..state.clone()
+                       },
+                       ),
+                       Activate_session(source),
+                   )
+               }
+               Release if plain_click && y == 0 => {
+                   match hit {
+                       None if {
+                       crate::tui_sidebar::add_at_horizontal(
+                       /*hold=*/ Some(tab_close_hold_at(/*width=*/ w, state)),
+                       /*previous_start=*/ state.tab_window_start,
+                       /*width=*/ w,
+                       state.tabs,
+                       x,
+                       )
+                       } => {
+                       dispatch_command(
+                       State { tab_close_hold: None, ..state.clone() },
+                       "session.new".to_string(),
+                       )
+                       }
+                       None => (state, Continue),
+                       Some((_, tab, close_x)) => {
+/* the close mark only renders while hovered;
+          without motion events a click there selects
+          instead of closing invisibly */
+                       if x == close_x && state.tab_hovered == Some(tab.session_id) {
+/* holdCloseCell before tabs.close: snapshot the
+            visible window (the held layout on a chained
+            close) so the neighbour's close glyph stays
+            under the pointer for MOUSE_CLOSE_HOLD_MS */
+                       let hold = crate::tui_sidebar::make_mouse_close_hold(
+                       /*hold=*/ Some(tab_close_hold_at(/*width=*/ w, state)),
+                       /*previous_start=*/ state.tab_window_start,
+                       /*width=*/ w,
+                       state.tabs,
+                       tab.session_id,
+                       x,
+                       );
+                       let (tabs_state, _) = crate::tui_sidebar::close_tab_by_id(state.tabs, tab.session_id);
+                       let (next, action) = after_tab_close(
+                       State {
+                       tabs: tabs_state,
+                       tab_hovered: None,
+                       tab_dragging: None,
+                       tab_preview: None,
+                       tab_close_hold: None,
+                       ..state.clone()
+                       },
+                       tab.session_id,
+                       );
+                       match hold {
+                       Some(hold) if (next.tabs.tabs).iter().any(|__x| ((|t| t.session_id == hold.hold_target))(__x.clone())) => {
+                       match
+                       crate::tui_sidebar::held_tab_layout(hold, next.tabs.tabs)
+                       {
+                       Some(layout) => {
+/* the neighbour slides under the pointer:
+                     it takes the hover (and its marquee)
+                     without waiting for a motion event */
+                       (
+                       tab_marquee_enter(
+                       /*now=*/ now,
+                       Next {
+                       tab_close_hold: Some((hold, now + 5.0, w)),
+                       tab_window_start: layout.hl_start,
+                       ..next.clone()
+                       },
+                       Some(hold.hold_target),
+                       ),
+                       action,
+                       )
+                       }
+                       None => (next, action),
+                       }
+                       }
+                       _ => (next, action),
+                       }
+                       } else {
+                       let (tabs_state, _) = crate::tui_sidebar::activate(state.tabs, tab.session_id);
+                       (
+                       sync_tab_window(
+                       State {
+                       tabs: tabs_state,
+                       tab_dragging: None,
+                       tab_preview: None,
+                       ..state.clone()
+                       },
+                       ),
+                       Activate_session(tab.session_id),
+                       )
+                       }
+                       }
+                   }
+               }
+               _ => (state, Continue),
+           }
+       } else {
+           match state.connect_view {
+               Some(view) => step_connect_mouse(state, view, kind, /*x=*/ x, /*y=*/ y),
+               None => {
+                   match (state.panel, state.dialog) {
+                       (Some((Rename, _)), _) => {
+                       let lay = crate::tui_pixel::prompt_layout(/*width=*/ w, /*height=*/ h, ());
+                       match kind {
+                       Release => {
+                       if {
+                       y == lay.prompt_button_y
+                       && x >= lay.prompt_button_x
+                       && x < lay.prompt_button_x + lay.prompt_button_width
+                       } {
+                       match crate::tui_effects::rename_submit(state.rename_text) {
+                       crate::tui_effects::Rename_noop => (state, Continue),
+                       Rename_submit(title) => {
+/* same target/list update as the keyboard
+               confirm: renaming from the session list
+               targets that row, not the current session */
+                       let session_id = (state.rename_target).unwrap_or(crate::session::id(tui(state).session));
+                       (
+                       close_dialog(
+                       RenameOptimistic {
+                       rename_target: None,
+                       rename_text: "".to_string(),
+                       ..rename_optimistic(state, session_id, title).clone()
+                       },
+                       ),
+                       Rename_submit(session_id, title),
+                       )
+                       }
+                       }
+                       } else if {
+                       y == lay.prompt_box_y + 1
+                       && x
+                       >= lay.prompt_box_x + lay.prompt_box_width
+                       - crate::tui_dialog::dialog_inset
+                       - 3
+                       && x
+                       < lay.prompt_box_x + lay.prompt_box_width
+                       - crate::tui_dialog::dialog_inset
+                       || x < lay.prompt_box_x
+                       || x >= lay.prompt_box_x + lay.prompt_box_width
+                       || y < lay.prompt_box_y
+                       || y >= lay.prompt_button_y + 2
+                       && !(state.dialog_dismiss_blocked)
+                       } {
+                       (close_dialog(state), Continue)
+                       } else {
+                       (state, Continue)
+                       }
+                       }
+                       _ => (state, Continue),
+                       }
+                       }
+                       (Some((pkind @ (Go_upsell | Go_upsell_connect | Btw | Goal_panel | Execute_panel | Alert | Export_options | Export_result | Workspace_changes | File_preview | File_list), _)), _) => {
+/* feature dialogs: wheel scrolls the scrollbox panels,
+     plain click opens a link (ui/link.tsx clickedLink),
+     button labels hover/click like the original
+     onMouseOver/onMouseUp, backdrop/esc closes */
+                       match kind {
+                       Press(Scroll(direction)) if (vec![Btw, Goal_panel, Execute_panel, Workspace_changes, File_preview]).contains(&(pkind)) => {
+                       let (state, delta) = scroll_step(state, direction);
+                       let total = match pkind {
+                       File_preview => {
+                       match state.file_preview {
+                       Some((_, lines, _)) => (lines).len() as i64,
+                       None => 0,
+                       }
+                       }
+                       Btw => {
+/* padded scrollbox total (rendered markdown
+               rows + top/bottom fills), matching the
+               offset scroll_image clamps to */
+                       crate::tui_pixel::btw_scroll_total(
+                       /*theme=*/ theme,
+                       /*width=*/ w,
+                       /*session_label=*/ session_link_label_of(state),
+                       state.btw_answer,
+                       )
+                       }
+                       Workspace_changes => {
+                       (state.workspace_changes).len() as i64
+                       }
+                       _ => 100000,
+                       };
+                       let max_height = match pkind {
+                       File_preview => std::cmp::max(5, (h - 12)),
+                       Btw => {
+                       crate::tui_screens::btw_max_height(/*terminal_height=*/ h)
+                       }
+                       Goal_panel => {
+                       crate::tui_screens::goal_max_height(
+                       /*terminal_height=*/ h,
+                       )
+                       }
+                       Execute_panel => {
+                       crate::tui_screens::execute_max_height(
+                       /*terminal_height=*/ h,
+                       )
+                       }
+                       _ => {
+                       std::cmp::min((state.workspace_changes).len() as i64, 8)
+                       }
+                       };
+                       let offset = std::cmp::max(0, std::cmp::min((state.screen_scroll + delta), std::cmp::max(0, (total - max_height))));
+                       (
+                       open_panel(
+                       State { screen_scroll: offset, ..state.clone() },
+                       pkind,
+                       ),
+                       Continue,
+                       )
+                       }
+                       Drag | Press(Left) | Release if pkind == Export_options && new_designs(state) => {
+/* DialogExportOptionsList is a DialogSelect: mouse
+         move/down moves to the row, mouse up on a row
+         changes its value, footer copy/save trigger,
+         backdrop/esc closes */
+                       let mouse_kind = match kind {
+                       Drag => crate::tui_dialog::Mouse_move,
+                       Press(Left) => crate::tui_dialog::Mouse_down,
+                       _ => crate::tui_dialog::Mouse_up,
+                       };
+                       let dialog = crate::tui_screens::export_dialog(
+                       /*selected_row=*/ state.export_row,
+                       state.export_options,
+                       );
+                       let (dialog, action) = crate::tui_dialog::mouse_step(
+                       /*width=*/ w,
+                       /*height=*/ h,
+                       dialog,
+                       mouse_kind,
+                       /*x=*/ x,
+                       /*y=*/ y,
+                       );
+                       match action {
+                       crate::tui_dialog::Mouse_continue => {
+                       let row = match crate::tui_dialog::selected_option(dialog) {
+                       Some(item) => item.value,
+                       None => state.export_row,
+                       };
+                       (
+                       open_panel(
+                       State { export_row: row, ..state.clone() },
+                       Export_options,
+                       ),
+                       Continue,
+                       )
+                       }
+                       crate::tui_dialog::Mouse_select(row) => {
+                       let options = export_change(state.export_options, row);
+                       let row = if (export_rows(options)).contains(&(row)) {
+                       row
+                       } else {
+                       "format".to_string()
+                       };
+                       (
+                       open_panel(
+                       State {
+                       export_options: options,
+                       export_row: row,
+                       ..state.clone()
+                       },
+                       Export_options,
+                       ),
+                       Continue,
+                       )
+                       }
+                       crate::tui_dialog::Mouse_footer(0) => {
+                       (
+                       close_dialog(state),
+                       Export_confirm(
+                       state.export_options,
+                       "copy".to_string(),
+                       ),
+                       )
+                       }
+                       crate::tui_dialog::Mouse_footer(_) => {
+                       (
+                       close_dialog(state),
+                       Export_confirm(
+                       state.export_options,
+                       "export".to_string(),
+                       ),
+                       )
+                       }
+                       crate::tui_dialog::Mouse_close if {
+                       state.dialog_dismiss_blocked
+                       && !(crate::tui_dialog::close_at(/*width=*/ w, /*height=*/ h, dialog, /*x=*/ x, /*y=*/ y))
+                       } => {
+                       (state, Continue)
+                       }
+                       crate::tui_dialog::Mouse_close => {
+                       (close_dialog(state), Continue)
+                       }
+                       crate::tui_dialog::Mouse_button(_) => (state, Continue),
+                       }
+                       }
+                       Drag | Release => {
+/* session-link.ts onMouseUp inside the btw Answer
+         dialog (useSessionLinks): an exact plain click
+         (press+release same cell, no modifiers, no
+         selection -- tighter than the tolerant
+         plain_click the URL/button paths use, matching
+         the transcript) on a session link clears the
+         dialog stack and navigates, winning over the
+         URL link / button / backdrop handling below */
+                       let btw_session_link = if {
+                       pkind == Btw
+                       && kind == Release
+                       && press_cell == Some((x, y))
+                       && state.text_selection == None
+                       && !((mods).iter().any(|__x| ((|m| m == Ctrl || m == Meta || m == Shift))(__x.clone())))
+                       } {
+                       session_link_click(
+                       /*plain_click=*/ true,
+                       /*dialog_open=*/ true,
+                       crate::tui_pixel::btw_link_at(
+                       /*new_designs=*/ new_designs(state),
+                       /*theme=*/ theme,
+                       /*width=*/ w,
+                       /*height=*/ h,
+                       /*offset=*/ state.screen_scroll,
+                       /*session_label=*/ session_link_label_of(state),
+                       /*question=*/ state.btw_question,
+                       /*answer=*/ state.btw_answer,
+                       /*x=*/ x,
+                       /*y=*/ y,
+                       (),
+                       ),
+                       )
+                       } else {
+                       None
+                       };
+                       match btw_session_link {
+                       Some((clear_dialogs, session_id)) => {
+                       (
+                       if clear_dialogs {
+                       close_dialog(state)
+                       } else {
+                       state
+                       },
+                       Activate_session(session_id),
+                       )
+                       }
+                       None => {
+                       let lines = feature_panel_lines(state, pkind);
+                       let link = if plain_click {
+                       crate::tui_notty::link_at_lines(
+                       lines,
+                       /*x=*/ x,
+                       /*y=*/ y,
+                       )
+                       } else {
+                       None
+                       };
+                       match link {
+                       Some(url) => (state, Open_url(url)),
+                       None => {
+/* button label -> key it triggers */
+                       let buttons = match pkind {
+                       Go_upsell => {
+                       (crate::tui_screens::go_upsell_actions).iter().map(|__x| ((|action| (action, Go(action))))(__x.clone())).collect::<Vec<_>>()
+                       }
+                       Workspace_changes if !(new_designs(state)) => {
+                       vec![
+                       (
+                       "  no  ".to_string(),
+                       Workspace("no".to_string()),
+                       ),
+                       (
+                       "  yes  ".to_string(),
+                       Workspace("yes".to_string()),
+                       ),
+                       ]
+                       }
+                       Workspace_changes => {
+/* new-designs footer actions cancel/confirm
+                    carry onTrigger choose(no/yes) */
+                       let (title, key) = state.workspace_changes_confirm;
+                       vec![
+                       (
+                       "cancel esc".to_string(),
+                       Workspace_footer("no".to_string()),
+                       ),
+                       (
+                       format!("{}{}",
+                       title,
+                       format!("{}{}",
+                       " ".to_string(),
+                       key,
+                       ),
+                       ),
+                       Workspace_footer(
+                       "yes".to_string(),
+                       ),
+                       ),
+                       ]
+                       }
+                       Alert if new_designs(state) => {
+                       vec![("ok enter".to_string(), Key(b'M'))]
+                       }
+                       Alert => {
+                       vec![("   ok   ".to_string(), Key(b'M'))]
+                       }
+                       Export_options if !(new_designs(state)) => {
+/* legacy radio/checkbox rows click too:
+                    format sets active+format, a checkbox
+                    sets active and toggles */
+                       vec![
+                       (
+                       "Markdown".to_string(),
+                       Export_row("markdown".to_string()),
+                       ),
+                       (
+                       "JSON".to_string(),
+                       Export_row("json".to_string()),
+                       ),
+                       (
+                       "Include thinking".to_string(),
+                       Export_row("thinking".to_string()),
+                       ),
+                       (
+                       "Include tools".to_string(),
+                       Export_row("tools".to_string()),
+                       ),
+                       (
+                       "Sanitize sensitive data".to_string(),
+                       Export_row("sanitize".to_string()),
+                       ),
+                       (
+                       crate::i18n::tr(
+                       "Copy".to_string(),
+                       ),
+                       Export("copy".to_string()),
+                       ),
+                       (
+                       crate::i18n::tr(
+                       "Export".to_string(),
+                       ),
+                       Export("export".to_string()),
+                       ),
+                       ]
+                       }
+                       Btw => {
+                       vec![
+                       (
+                       "copy response".to_string(),
+                       Char(b'c'),
+                       ),
+                       ("✓ copied".to_string(), Char(b'c')),
+                       ]
+                       }
+                       Goal_panel => {
+                       vec![
+                       ("pause".to_string(), Char(b'p')),
+                       ("resume".to_string(), Char(b'r')),
+                       ("clear".to_string(), Char(b'x')),
+                       ]
+                       }
+                       Execute_panel => {
+/* execute.rs footer: each action keeps
+                    its on_trigger after copying, so the
+                    "✓ copied" label still re-copies its
+                    own kind; a given body (automation
+                    prompt) renames copy code to its
+                    label */
+                       let label = ((state.execute_given).map(|__x| (snd)(__x))).unwrap_or("Code".to_string());
+                       vec![
+                       (
+                       (crate::tui_screens::execute_copy_action(/*label=*/ label, /*copied=*/ state.execute_copied, crate::tui_screens::Execute_copy_code)).0,
+                       Char(b'c'),
+                       ),
+                       (
+                       (crate::tui_screens::execute_copy_action(/*label=*/ label, /*copied=*/ state.execute_copied, crate::tui_screens::Execute_copy_output)).0,
+                       Char(b'o'),
+                       ),
+                       ]
+                       }
+                       Export_result if new_designs(state) => {
+                       vec![
+                       ("copy path".to_string(), Char(b'c')),
+                       (
+                       "copied u{2713}".to_string(),
+                       Char(b'c'),
+                       ),
+                       ]
+                       }
+                       Export_result => {
+                       vec![
+                       ("   Close   ".to_string(), Key(b'M')),
+                       ]
+                       }
+                       _ => Vec::new(),
+                       };
+                       let hit = (buttons).iter().find(|__x| ((|(label, _)| label_at(lines, label, /*x=*/ x, /*y=*/ y)))((*__x).clone())).cloned();
+                       match (kind, hit) {
+                       (Drag, Some((_, Go(action)))) => {
+/* onMouseOver selects */
+                       (
+                       open_panel(
+                       State {
+                       go_selected: action,
+                       ..state.clone()
+                       },
+                       Go_upsell,
+                       ),
+                       Continue,
+                       )
+                       }
+                       (Drag, Some((_, Workspace(choice)))) => {
+                       (
+                       open_panel(
+                       State {
+                       workspace_changes_active: choice,
+                       ..state.clone()
+                       },
+                       Workspace_changes,
+                       ),
+                       Continue,
+                       )
+                       }
+                       (Release, Some((_, Go(action)))) if plain_click => {
+                       go_upsell_run(
+                       State {
+                       go_selected: action,
+                       ..state.clone()
+                       },
+                       action,
+                       )
+                       }
+                       (Release, Some((_, Workspace(choice)))) if plain_click => {
+                       (
+                       close_dialog(state),
+                       Workspace_changes_choice(choice),
+                       )
+                       }
+                       (Release, Some((_, Workspace_footer(choice)))) if plain_click => {
+                       (
+                       close_dialog(state),
+                       Workspace_changes_choice(choice),
+                       )
+                       }
+                       (Release, Some((_, Export_row(row)))) if plain_click => {
+                       let options = state.export_options;
+                       let options = match row {
+                       "markdown" | "json" => {
+                       Options {
+                       export_active: row,
+                       export_format: if {
+                       row
+                       == "markdown".to_string()
+                       } {
+                       crate::tui_screens::Export_markdown
+                       } else {
+                       crate::tui_screens::Export_json
+                       },
+                       ..options.clone()
+                       }
+                       }
+                       _ => {
+                       ExportChange {
+                       export_active: row,
+                       ..export_change(options, row).clone()
+                       }
+                       }
+                       };
+                       (
+                       open_panel(
+                       State {
+                       export_options: options,
+                       ..state.clone()
+                       },
+                       Export_options,
+                       ),
+                       Continue,
+                       )
+                       }
+                       (Release, Some((_, Export(action)))) if plain_click => {
+                       (
+                       close_dialog(state),
+                       Export_confirm(
+                       state.export_options,
+                       action,
+                       ),
+                       )
+                       }
+                       (Release, Some((_, Char(c)))) if plain_click => {
+                       step_term_event(
+                       /*now=*/ now,
+                       state,
+                       Key(ASCII(c), Vec::new()),
+                       )
+                       }
+                       (Release, Some((_, Key(_)))) if plain_click => {
+                       step_term_event(
+                       /*now=*/ now,
+                       state,
+                       Key(ASCII(b'M'), vec![Ctrl]),
+                       )
+                       }
+                       (Release, _) => {
+/* backdrop / esc label closes; workspace
+                  changes resolves as cancel */
+                       let bw = crate::tui_pixel::box_width(
+                       /*width=*/ w,
+                       match pkind {
+                       Btw => {
+                       crate::tui_dialog::Large
+                       }
+                       Execute_panel => {
+                       crate::tui_dialog::Xlarge
+                       }
+                       _ => crate::tui_dialog::Medium,
+                       },
+                       );
+                       let box_x = std::cmp::max(0, ((w - bw) / 2));
+                       let box_y = if pkind == Go_upsell && h < 22 {
+                       0
+                       } else {
+                       ((((h) as f64 / 4.0)).ceil()) as i64
+                       };
+                       if {
+                       y == box_y + 1
+                       && x
+                       >= box_x + bw
+                       - crate::tui_dialog::dialog_inset
+                       - 3
+                       && x
+                       < box_x + bw
+                       - crate::tui_dialog::dialog_inset
+                       || x < box_x
+                       || x >= box_x + bw
+                       || y < box_y
+                       || y
+                       >= box_y
+                       + 3
+                       + (lines).len() as i64
+                       + 3
+                       && !(state.dialog_dismiss_blocked)
+                       } {
+                       if pkind == Workspace_changes {
+                       (
+                       close_dialog(state),
+                       Workspace_changes_cancel,
+                       )
+                       } else if pkind == Go_upsell_connect {
+                       (
+                       close_dialog(state),
+                       Go_connect_cancel,
+                       )
+                       } else if pkind == Export_result {
+                       (
+                       close_dialog(state),
+                       Export_result_close,
+                       )
+                       } else {
+                       (close_dialog(state), Continue)
+                       }
+                       } else {
+                       (state, Continue)
+                       }
+                       }

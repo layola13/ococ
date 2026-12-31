@@ -1,0 +1,657 @@
+// Ported from lib/blob_store.ml (ococ 0.1.249).
+// Generic blob store, aligned with opencode
+// packages/core/src/blob-store.ts: every blob is a file under
+// <data>/blobs/<sha256>, shared by blobs with the same bytes and
+// read-only (0o400); blob_v2 holds one row per blob. Writes land
+// in <id>.part (0o600), fsync, then publish by rename inside the
+// same transaction as the row insert; a failed write leaves no
+// blob and no file. Remove checks blob_ref_v2 in the same write
+// transaction (InUse), list paginates by (time_created, id)
+// anchor cursors carrying their filter, and released hashes are
+// reclaimed only once no row names them.
+use crate::json::Json;
+use crate::sqlite_store::{self, Db};
+use std::collections::HashMap;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::sync::Mutex;
+
+#[derive(Clone, Debug)]
+pub enum Error {
+    Not_found(String),
+    In_use(String),
+    Invalid_cursor,
+    Unavailable(String),
+}
+
+pub fn error_message(e: &Error) -> String {
+    match e {
+        Error::Not_found(id) => format!("Blob not found: {}", id),
+        Error::In_use(id) =>
+            format!("Blob {} is still referenced by a session", id),
+        Error::Invalid_cursor => "Invalid cursor".to_string(),
+        Error::Unavailable(message) => message.clone(),
+    }
+}
+
+pub fn is_hash(value: &str) -> bool {
+    value.len() == 64
+        && value.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
+// BlobStore.ID: blob_ + 12 hex + 14 alphanumerics.
+pub fn is_id(value: &str) -> bool {
+    value.len() == 5 + 12 + 14
+        && &value[..5] == "blob_"
+        && value[5..17].bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+        && value[17..31].bytes().all(|c| c.is_ascii_alphanumeric())
+}
+
+pub fn create_id() -> String {
+    format!("blob_{}", crate::message::identifier::descending())
+}
+
+pub fn dirname(path: &str) -> &str {
+    match path.rfind('/') {
+        None => ".", Some(0) => "/", Some(i) => &path[..i],
+    }
+}
+pub fn concat(dir: &str, name: &str) -> String {
+    if dir.is_empty() || dir == "." { name.to_string() }
+    else if dir.ends_with('/') { format!("{}{}", dir, name) }
+    else { format!("{}/{}", dir, name) }
+}
+
+pub fn mkdir_p(dir: &str) {
+    fn go(path: &str) {
+        if path != "/" && path != "." && path != ""
+            && !std::path::Path::new(path).exists() {
+            go(dirname(path));
+            match std::fs::create_dir(path) {
+                Ok(()) => { let _ = std::fs::set_permissions(path,
+                    std::fs::Permissions::from_mode(0o700)); }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                // OCaml re-raises other Unix_errors; mkdir_p callers
+                // catch them. RT-TODO: propagate as Result in fix phase.
+                Err(e) => panic!("{}", e),
+            }
+        }
+    }
+    go(dir)
+}
+
+pub fn path(dir: &str, hash: &str) -> String { concat(dir, hash) }
+
+// Stored files are read-only; Windows won't delete or replace a
+// read-only file, so it is made writable again first.
+pub fn unlink(target: &str) {
+    let _ = std::fs::set_permissions(target,
+        std::fs::Permissions::from_mode(0o600));
+    let _ = std::fs::remove_file(target);
+}
+
+// A file already there has the same bytes, so the new one is
+// dropped rather than renamed over it; that includes losing a
+// race to another write of the same bytes.
+pub fn publish(dir: &str, part: &str, hash: &str) -> Result<(), String> {
+    let target = path(dir, hash);
+    if std::path::Path::new(&target).exists() {
+        unlink(part);
+        Ok(())
+    } else {
+        let _ = std::fs::set_permissions(part,
+            std::fs::Permissions::from_mode(0o400));
+        match std::fs::rename(part, &target) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                if std::path::Path::new(&target).exists() {
+                    unlink(part);
+                    Ok(())
+                } else { Err(e.to_string()) }
+            }
+        }
+    }
+}
+
+// Write [bytes] to [part] (0o600, exclusive) and fsync before
+// returning, mirroring handle.writeAll + handle.sync.
+pub fn write_part(part: &str, bytes: &str) -> Result<(), String> {
+    let mut fd = std::fs::OpenOptions::new().write(true).create_new(true)
+        .mode(0o600).open(part).map_err(|e| e.to_string())?;
+    // Fun.protect close on exit: dropping fd.
+    let mut offset = 0usize;
+    while offset < bytes.len() {
+        let written = fd.write(&bytes.as_bytes()[offset..])
+            .map_err(|e| e.to_string())?;
+        offset += written;
+    }
+    fd.sync_all().map_err(|e| e.to_string())
+}
+
+pub fn unavailable(id: &str, cause: &str) -> Error {
+    Error::Unavailable(format!("Could not store blob {}: {}", id, cause))
+}
+
+// BlobStore.stage: make sure the bytes are on disk under their
+// hash, without adding a blob row.
+pub fn stage(dir: &str, bytes: &str) -> Result<String, Error> {
+    let hash = crate::provider_bedrock::sha256_hex(bytes);
+    let run = |hash: &str| -> Result<String, String> {
+        mkdir_p(dir);
+        let target = path(dir, hash);
+        if std::path::Path::new(&target).exists() {
+            // Files stored before they were made read-only become so
+            // here, before a session hands their path out.
+            let _ = std::fs::set_permissions(&target,
+                std::fs::Permissions::from_mode(0o400));
+            Ok(hash.to_string())
+        } else {
+            let part = concat(dir, &format!("{}.part", create_id()));
+            match write_part(&part, bytes).and_then(|()| publish(dir, &part, hash)) {
+                Ok(()) => Ok(hash.to_string()),
+                Err(message) => { unlink(&part); Err(message) }
+            }
+        }
+    };
+    // OCaml catches Unix_error/Sys_error around the whole body.
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&hash))) {
+        Ok(Ok(h)) => Ok(h),
+        Ok(Err(message)) => Err(Error::Unavailable(
+            format!("Could not store blob bytes {}: {}", hash, message))),
+        Err(payload) => Err(Error::Unavailable(format!(
+            "Could not store blob bytes {}: {}",
+            hash, payload.downcast_ref::<String>().cloned()
+                .unwrap_or_else(|| "error".to_string())))),
+    }
+}
+
+// --- rows / Info ---
+
+#[derive(Clone, Debug)]
+pub struct Row {
+    pub id: String,
+    pub session_id: Option<String>,
+    pub hash: String,
+    pub mime: String,
+    pub bytes: String,
+    pub name: Option<String>,
+    pub width: Option<String>,
+    pub height: Option<String>,
+    pub duration_ms: Option<String>,
+    pub metadata: Option<String>,
+    pub created: String,
+    pub updated: String,
+}
+
+pub fn columns() -> Vec<String> {
+    ["id", "session_id", "hash", "mime", "bytes", "name", "width",
+     "height", "duration_ms", "metadata", "time_created", "time_updated"]
+        .iter().map(|s| s.to_string()).collect()
+}
+
+pub fn row_of(fields: &[Option<String>]) -> Option<Row> {
+    match fields {
+        [Some(id), session_id, Some(hash), Some(mime), Some(bytes), name,
+         width, height, duration_ms, metadata, Some(created), Some(updated)] =>
+            Some(Row { id: id.clone(), session_id: session_id.clone(),
+                hash: hash.clone(), mime: mime.clone(), bytes: bytes.clone(),
+                name: name.clone(), width: width.clone(),
+                height: height.clone(), duration_ms: duration_ms.clone(),
+                metadata: metadata.clone(), created: created.clone(),
+                updated: updated.clone() }),
+        _ => None,
+    }
+}
+
+pub fn kind_of_mime(mime: &str) -> &'static str {
+    if mime.starts_with("image/") { "image" }
+    else if mime.starts_with("video/") { "video" }
+    else if mime.starts_with("audio/") { "audio" }
+    else { "file" }
+}
+
+// toInfo: which facts a blob has depends on its type.
+pub fn info_of_row(row: &Row) -> Json {
+    let mut base: Vec<(String, Json)> =
+        vec![("id".into(), Json::String(row.id.clone()))];
+    if let Some(session_id) = &row.session_id {
+        base.push(("sessionID".into(), Json::String(session_id.clone())));
+    }
+    base.push(("mime".into(), Json::String(row.mime.clone())));
+    base.push(("bytes".into(), Json::Number(row.bytes.clone())));
+    if let Some(name) = &row.name {
+        base.push(("name".into(), Json::String(name.clone())));
+    }
+    if let Some(raw) = &row.metadata {
+        if let Ok(value) = crate::json::parse(raw) {
+            base.push(("metadata".into(), value));
+        }
+    }
+    base.push(("time".into(), Json::Object(vec![
+        ("created".into(), Json::Number(row.created.clone())),
+        ("updated".into(), Json::Number(row.updated.clone())),
+    ])));
+    let size: Vec<(String, Json)> = match (&row.width, &row.height) {
+        (Some(width), Some(height)) => vec![("size".into(), Json::Object(vec![
+            ("width".into(), Json::Number(width.clone())),
+            ("height".into(), Json::Number(height.clone())),
+        ]))],
+        _ => vec![],
+    };
+    let duration: Vec<(String, Json)> = match &row.duration_ms {
+        Some(duration) => vec![("durationMs".into(),
+            Json::Number(duration.clone()))],
+        None => vec![],
+    };
+    let kind = kind_of_mime(&row.mime);
+    let extra = match kind {
+        "image" => size,
+        "video" => [size, duration].concat(),
+        "audio" => duration,
+        _ => vec![],
+    };
+    let mut fields = vec![("type".to_string(), Json::String(kind.to_string()))];
+    fields.extend(base);
+    fields.extend(extra);
+    Json::Object(fields)
+}
+
+pub fn find_row(db: &Db, id: &str) -> Option<Row> {
+    match sqlite_store::query_one(db, &columns(),
+        &format!("FROM blob_v2 WHERE id = {}", sqlite_store::sql_text(id))) {
+        Ok(Some(fields)) => row_of(&fields),
+        _ => None,
+    }
+}
+
+pub fn get(db: &Db, id: &str) -> Result<Json, Error> {
+    match find_row(db, id) {
+        Some(row) => Ok(info_of_row(&row)),
+        None => Err(Error::Not_found(id.to_string())),
+    }
+}
+
+// --- write ---
+
+pub fn write(db: &Db, dir: &str, session_id: Option<&str>,
+        name: Option<&str>, mime: Option<&str>, bytes: &str)
+        -> Result<Json, Error> {
+    let id = create_id();
+    let part = concat(dir, &format!("{}.part", id));
+    let cleanup = |part: &str| unlink(part);
+    let run = |id: &str, part: &str| -> Result<Json, Error> {
+        mkdir_p(dir);
+        write_part(part, bytes).map_err(|m| unavailable(id, &m))?;
+        let hash = crate::provider_bedrock::sha256_hex(bytes);
+        let head = &bytes[..std::cmp::min(64, bytes.len())];
+        // The type read from the first bytes wins over the claimed.
+        let mime = match crate::mime::detect_media_type(head) {
+            Some(detected) => detected,
+            None => mime.unwrap_or("application/octet-stream").to_string(),
+        };
+        let now = sqlite_store::now_ms() as i64;
+        let row = Row {
+            id: id.to_string(),
+            session_id: session_id.map(|s| s.to_string()),
+            hash: hash.clone(), mime: mime.clone(),
+            bytes: bytes.len().to_string(),
+            name: name.map(|s| s.to_string()),
+            width: None, height: None, duration_ms: None, metadata: None,
+            created: now.to_string(), updated: now.to_string(),
+        };
+        // The row and the file land together.
+        let landed = sqlite_store::transaction(db, || {
+            match sqlite_store::exec(db, &format!(
+                "INSERT INTO blob_v2 (id, session_id, hash, mime, bytes, \
+                 name, width, height, duration_ms, metadata, time_created, \
+                 time_updated) VALUES ({});",
+                [sqlite_store::sql_text(id),
+                 sqlite_store::sql_text_opt(session_id),
+                 sqlite_store::sql_text(&hash),
+                 sqlite_store::sql_text(&mime),
+                 row.bytes.clone(),
+                 sqlite_store::sql_text_opt(name),
+                 "NULL".into(), "NULL".into(), "NULL".into(), "NULL".into(),
+                 row.created.clone(), row.updated.clone()].join(", "))) {
+                Ok(_) => publish(dir, part, &hash),
+                Err(e) => Err(sqlite_store::error_to_string(&e)),
+            }
+        });
+        match landed {
+            Ok(Ok(())) => Ok(info_of_row(&row)),
+            Ok(Err(message)) => { cleanup(part); Err(unavailable(id, &message)) }
+            Err(error) => { cleanup(part);
+                Err(unavailable(id, &sqlite_store::error_to_string(&error))) }
+        }
+    };
+    // OCaml catches Unix_error/Sys_error around the whole body.
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&id, &part))) {
+        Ok(result) => result,
+        Err(payload) => {
+            cleanup(&part);
+            Err(unavailable(&id, payload.downcast_ref::<String>()
+                .map(|s| s.as_str()).unwrap_or("error")))
+        }
+    }
+}
+
+// --- list with anchor cursors ---
+
+pub fn base64url_encode(s: &str) -> String {
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let bytes = s.as_bytes();
+    let mut buf = String::with_capacity((s.len() + 2) / 3 * 4);
+    let mut i = 0;
+    while i < s.len() {
+        let a = bytes[i] as usize;
+        let b = if i + 1 < s.len() { bytes[i + 1] as usize } else { 0 };
+        let c = if i + 2 < s.len() { bytes[i + 2] as usize } else { 0 };
+        buf.push(alphabet[a >> 2] as char);
+        buf.push(alphabet[((a & 3) << 4) | (b >> 4)] as char);
+        if i + 1 < s.len() {
+            buf.push(alphabet[((b & 15) << 2) | (c >> 6)] as char);
+        }
+        if i + 2 < s.len() { buf.push(alphabet[c & 63] as char); }
+        i += 3;
+    }
+    buf
+}
+
+pub fn base64url_decode(s: &str) -> Option<String> {
+    fn value(c: u8) -> i64 {
+        match c {
+            b'A'..=b'Z' => (c - b'A') as i64,
+            b'a'..=b'z' => (c - b'a') as i64 + 26,
+            b'0'..=b'9' => (c - b'0') as i64 + 52,
+            b'-' => 62,
+            b'_' => 63,
+            _ => -1,
+        }
+    }
+    let n = s.len();
+    if n == 0 || n % 4 == 1 { return None; }
+    let mut buf: Vec<u8> = Vec::with_capacity(n * 3 / 4);
+    let (mut acc, mut bits) = (0i64, 0i64);
+    for i in 0..n {
+        let v = value(s.as_bytes()[i]);
+        if v < 0 { return None; }
+        acc = (acc << 6) | v;
+        bits += 6;
+        if bits >= 8 {
+            buf.push(((acc >> (bits - 8)) & 0xff) as u8);
+            bits -= 8;
+        }
+    }
+    // OCaml Buffer holds raw bytes; cursor text is JSON.
+    Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
+#[derive(Clone, Debug)]
+pub struct Anchor {
+    pub session_id: Option<String>,
+    pub mime: Option<String>,
+    pub time: String,
+    pub id: String,
+    pub previous: bool,
+}
+
+// ListCursor: base64url of JSON {sessionID?,mime?,time,id,
+// direction}; a cursor carries its filter.
+pub fn cursor_of_anchor(anchor: &Anchor) -> String {
+    let mut fields: Vec<(String, Json)> = Vec::new();
+    if let Some(session_id) = &anchor.session_id {
+        fields.push(("sessionID".into(), Json::String(session_id.clone())));
+    }
+    if let Some(mime) = &anchor.mime {
+        fields.push(("mime".into(), Json::String(mime.clone())));
+    }
+    fields.push(("time".into(), Json::Number(anchor.time.clone())));
+    fields.push(("id".into(), Json::String(anchor.id.clone())));
+    fields.push(("direction".into(), Json::String(
+        if anchor.previous { "previous" } else { "next" }.to_string())));
+    base64url_encode(&crate::json::to_string(&Json::Object(fields)))
+}
+
+pub fn anchor_of_cursor(cursor: &str) -> Result<Anchor, Error> {
+    let text = base64url_decode(cursor).ok_or(Error::Invalid_cursor)?;
+    let json = crate::json::parse(&text).map_err(|_| Error::Invalid_cursor)?;
+    let string_field = |name: &str| match crate::json::find(name, &json) {
+        Some(Json::String(value)) => Some(value.clone()),
+        _ => None,
+    };
+    let time = match crate::json::find("time", &json) {
+        Some(Json::Number(value)) => Some(value.clone()),
+        _ => None,
+    };
+    match (time, string_field("id"), string_field("direction")) {
+        (Some(time), Some(id), Some(direction))
+            if is_id(&id)
+                && (direction == "previous" || direction == "next")
+                && time.parse::<i64>().is_ok() =>
+            Ok(Anchor { session_id: string_field("sessionID"),
+                mime: string_field("mime"), time, id,
+                previous: direction == "previous" }),
+        _ => Err(Error::Invalid_cursor),
+    }
+}
+
+pub fn list(db: &Db, session_id: Option<&str>, mime: Option<&str>,
+        limit: Option<i64>, cursor: Option<&str>)
+        -> Result<(Vec<Json>, Option<String>, Option<String>), Error> {
+    let limit = limit.unwrap_or(50);
+    let anchor = match cursor {
+        None => None,
+        Some(cursor) => Some(anchor_of_cursor(cursor)?),
+    };
+    let (session_id, mime): (Option<String>, Option<String>) = match &anchor {
+        Some(anchor) => (anchor.session_id.clone(), anchor.mime.clone()),
+        None => (session_id.map(|s| s.to_string()),
+                 mime.map(|s| s.to_string())),
+    };
+    let previous = anchor.as_ref().map(|a| a.previous).unwrap_or(false);
+    let mut conditions: Vec<String> = Vec::new();
+    if let Some(session_id) = &session_id {
+        conditions.push(format!("session_id = {}",
+            sqlite_store::sql_text(session_id)));
+    }
+    if let Some(mime) = &mime {
+        conditions.push(format!("substr(mime, 1, length({})) = {}",
+            sqlite_store::sql_text(mime), sqlite_store::sql_text(mime)));
+    }
+    if let Some(anchor) = &anchor {
+        let time = sqlite_store::sql_text(&anchor.time);
+        let id = sqlite_store::sql_text(&anchor.id);
+        if previous {
+            conditions.push(format!(
+                "(time_created > CAST({} AS INTEGER) OR (time_created = \
+                 CAST({} AS INTEGER) AND id < {}))", time, time, id));
+        } else {
+            conditions.push(format!(
+                "(time_created < CAST({} AS INTEGER) OR (time_created = \
+                 CAST({} AS INTEGER) AND id > {}))", time, time, id));
+        }
+    }
+    let where_clause = if conditions.is_empty() { String::new() }
+        else { format!("WHERE {} ", conditions.join(" AND ")) };
+    let order = if previous { "ORDER BY time_created ASC, id DESC" }
+        else { "ORDER BY time_created DESC, id ASC" };
+    match sqlite_store::query(db, &columns(),
+            &format!("FROM blob_v2 {}{} LIMIT {}", where_clause, order, limit)) {
+        Err(error) => Err(Error::Unavailable(
+            sqlite_store::error_to_string(&error))),
+        Ok(rows) => {
+            let mut rows: Vec<Row> = rows.iter().filter_map(|r| row_of(r)).collect();
+            if previous { rows.reverse(); }
+            let cursor_for = |direction: bool, row: &Row| cursor_of_anchor(&Anchor {
+                session_id: session_id.clone(), mime: mime.clone(),
+                time: row.created.clone(), id: row.id.clone(),
+                previous: direction });
+            let previous_cursor = rows.first().map(|r| cursor_for(true, r));
+            let next_cursor = rows.last().map(|r| cursor_for(false, r));
+            Ok((rows.iter().map(info_of_row).collect(),
+                previous_cursor, next_cursor))
+        }
+    }
+}
+
+// --- content ---
+
+// The bytes, or the given range of them. A missing file is
+// NotFound even though the row (and get/list) still answer.
+pub fn content(db: &Db, dir: &str, id: &str, range: Option<(i64, i64)>)
+        -> Result<(Row, String), Error> {
+    let row = find_row(db, id)
+        .ok_or_else(|| Error::Not_found(id.to_string()))?;
+    if !is_hash(&row.hash) { return Err(Error::Not_found(id.to_string())); }
+    let target = path(dir, &row.hash);
+    if !std::path::Path::new(&target).exists() {
+        return Err(Error::Not_found(id.to_string()));
+    }
+    let (offset, length) = match range {
+        Some((offset, length)) => (offset, length),
+        None => (0, row.bytes.parse::<i64>().unwrap_or(0)),
+    };
+    let run = || -> std::io::Result<String> {
+        let mut fd = std::fs::File::open(&target)?;
+        fd.seek(SeekFrom::Start(offset as u64))?;
+        let mut buf = vec![0u8; length as usize];
+        let mut filled = 0usize;
+        while filled < length as usize {
+            let read = fd.read(&mut buf[filled..])?;
+            if read == 0 { break; }
+            filled += read;
+        }
+        Ok(String::from_utf8_lossy(&buf[..filled]).into_owned())
+    };
+    match run() {
+        Ok(bytes) => Ok((row, bytes)),
+        Err(_) => Err(Error::Not_found(id.to_string())),
+    }
+}
+
+// --- update / remove ---
+
+pub fn update(db: &Db, id: &str, name: Option<&str>,
+        metadata: Option<&Json>) -> Result<Json, Error> {
+    if name.is_none() && metadata.is_none() { return get(db, id); }
+    if find_row(db, id).is_none() {
+        return Err(Error::Not_found(id.to_string()));
+    }
+    let now = sqlite_store::now_ms() as i64;
+    let mut assignments: Vec<String> = Vec::new();
+    if let Some(name) = name {
+        assignments.push(format!("name = {}", sqlite_store::sql_text(name)));
+    }
+    if let Some(metadata) = metadata {
+        assignments.push(format!("metadata = {}",
+            sqlite_store::sql_text(&crate::json::to_string(metadata))));
+    }
+    assignments.push(format!("time_updated = {}", now));
+    match sqlite_store::exec(db, &format!("UPDATE blob_v2 SET {} WHERE id = {};",
+            assignments.join(", "), sqlite_store::sql_text(id))) {
+        Ok(_) => get(db, id),
+        Err(error) => Err(Error::Unavailable(
+            sqlite_store::error_to_string(&error))),
+    }
+}
+
+// In one write transaction with the reference check, so a write
+// of the same bytes can't land between them and lose its file.
+pub fn remove(db: &Db, dir: &str, id: &str) -> Result<(), Error> {
+    let mut outcome: Result<(), Error> = Err(Error::Not_found(id.to_string()));
+    let result = sqlite_store::transaction(db, || {
+        match sqlite_store::query_one(db, &["blob_id".to_string()],
+                &format!("FROM blob_ref_v2 WHERE blob_id = {} LIMIT 1",
+                    sqlite_store::sql_text(id))) {
+            Ok(Some(_)) => outcome = Err(Error::In_use(id.to_string())),
+            _ => match find_row(db, id) {
+                None => outcome = Err(Error::Not_found(id.to_string())),
+                Some(row) => {
+                    let _ = sqlite_store::exec(db, &format!(
+                        "DELETE FROM blob_v2 WHERE id = {};",
+                        sqlite_store::sql_text(id)));
+                    match sqlite_store::query_one(db, &["id".to_string()],
+                            &format!("FROM blob_v2 WHERE hash = {} LIMIT 1",
+                                sqlite_store::sql_text(&row.hash))) {
+                        Ok(Some(_)) => outcome = Ok(()),
+                        _ => {
+                            if is_hash(&row.hash) { unlink(&path(dir, &row.hash)); }
+                            outcome = Ok(());
+                        }
+                    }
+                }
+            },
+        }
+    });
+    match result {
+        Ok(()) => outcome,
+        Err(error) => Err(Error::Unavailable(
+            sqlite_store::error_to_string(&error))),
+    }
+}
+
+// --- release / reclaim ---
+
+pub static RELEASED: Mutex<Option<HashMap<String, ()>>> = Mutex::new(None);
+pub static RECLAIM_THREAD_STARTED: Mutex<bool> = Mutex::new(false);
+
+pub fn reclaim(db: &Db, dir: &str) {
+    let hashes: Vec<String> = {
+        let mut guard = RELEASED.lock().unwrap();
+        let map = guard.get_or_insert_with(HashMap::new);
+        let hashes: Vec<String> = map.keys().cloned().collect();
+        map.clear();
+        hashes
+    };
+    for hash in hashes {
+        if is_hash(&hash) {
+            // OCaml raises Exit inside the transaction on query error
+            // (rollback); here Err from the closure signals the same.
+            // RT-TODO: transaction closure error channel shape.
+            let result = sqlite_store::transaction(db, || {
+                match sqlite_store::query_one(db, &["id".to_string()],
+                        &format!("FROM blob_v2 WHERE hash = {} LIMIT 1",
+                            sqlite_store::sql_text(&hash))) {
+                    Ok(Some(_)) => Ok(()),
+                    Ok(None) => { unlink(&path(dir, &hash)); Ok(()) }
+                    Err(_) => Err("Exit".to_string()),
+                }
+            });
+            if result.is_err() {
+                // Tried again on the next pass, such as when the
+                // database was busy.
+                RELEASED.lock().unwrap()
+                    .get_or_insert_with(HashMap::new).insert(hash, ());
+            }
+        }
+    }
+}
+
+// Hashes whose rows were deleted inside a transaction that may
+// still roll back: each file goes shortly after (5s reclaim
+// pass), once a fresh transaction finds no row with its hash.
+// Only hashes released here are touched, never the whole folder.
+pub fn release(db: &'static Db, dir: &'static str, hashes: &[String]) {
+    // RT-TODO: db/dir lifetimes for the reclaim thread (Arc in fix phase).
+    {
+        let mut guard = RELEASED.lock().unwrap();
+        let map = guard.get_or_insert_with(HashMap::new);
+        for hash in hashes { map.insert(hash.clone(), ()); }
+    }
+    let start = {
+        let mut started = RECLAIM_THREAD_STARTED.lock().unwrap();
+        let start = !*started;
+        if start { *started = true; }
+        start
+    };
+    if start {
+        std::thread::spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_secs_f64(5.0));
+            let _ = std::panic::catch_unwind(
+                std::panic::AssertUnwindSafe(|| reclaim(db, dir)));
+        });
+    }
+}
+
+pub fn flush_released(db: &Db, dir: &str) { reclaim(db, dir) }

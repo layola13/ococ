@@ -1,0 +1,868 @@
+// Ported from lib/mcp_wiring.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+pub fn remove_server(registry: _, name: _) {
+match find registry name { /* RT-TODO: match arms/close */
+  None => false
+  Some server =>       disconnect server;
+      registry.servers =
+        list_filter (|candidate| candidate.name != name) registry.servers;
+      true
+}
+pub fn disconnect_one(registry: _, name: _) {
+match find registry name { /* RT-TODO: match arms/close */
+  None => false
+  Some server =>       disconnect server;
+      server.status = crate::mcp::Disabled;
+      /* The disabled row drops the serverInfo title (par192). */
+      server.title = None;
+      true
+
+/* ---------- tools for the loop and the provider ---------- */
+}
+pub fn all_tools(registry: _) {
+/* tool/mcp.ts flush: a catalog read runs awaitStartup first. */
+  await_startup registry;
+  list_concat_map (|server| server.tools) registry.servers
+
+/* tool/mcp.ts: with MCP Apps enabled, app-only tools (visibility
+   without "model") are hidden from the model. */
+}
+pub fn model_tools(registry: _) {
+if not registry.apps { all_tools registry
+  } else {
+    list_filter
+      (|tool| list_mem "model" (crate::mcp::app_view tool).crate::mcp::visibility)
+      (all_tools registry)
+
+
+/* ToolDefinition.async / native declared by an MCP server in the
+   tool _meta (ai schema/tools.ts); read through when present. */
+}
+pub fn meta_async(tool: _) {
+match tool.meta { /* RT-TODO: match arms/close */
+  Some meta => (
+      match crate::json::find "async" meta { /* RT-TODO: match arms/close */
+      Some (crate::json::Bool value) => Some value
+      _ => None)
+  None => None
+}
+pub fn meta_native(tool: _) {
+match tool.meta { /* RT-TODO: match arms/close */
+  Some meta => (
+      match crate::json::find "native" meta { /* RT-TODO: match arms/close */
+      Some (crate::json::Object _ as value) => Some value
+      _ => None)
+  None => None
+
+/* ToolDefinition.freeform declared by an MCP server in the tool
+   _meta (ai schema/tools.ts); read through when present. */
+}
+pub fn meta_freeform(tool: _) {
+option_bind tool.meta (|meta|       option_bind (crate::json::find "freeform" meta) crate::ai_freeform::format_of_json)
+}
+pub fn effective_name(tool: _) {
+crate::mcp::tool_name tool.server tool.name
+}
+pub fn find_tool(registry: _, name: _) {
+list_find_opt (|tool| effective_name tool = name) (all_tools registry)
+
+/* Tool_loop registry shape: permission action is the effective
+   name itself. */
+}
+pub fn definitions(registry: _) {
+list_map
+    (|tool|       {
+        crate::tool_loop::name = effective_name tool;
+        id = "mcp." + tool.server + "." + tool.name;
+        description = option_value ~default:"" tool.description;
+        codemode_description = None;
+        permission_action = effective_name tool;
+        codemode = crate::tool_loop::Codemode;
+        namespace = None;
+        leaf_name = effective_name tool;
+        idempotent = false;
+        pinned = false;
+        async_ = meta_async tool;
+        native =
+          option_map
+            (|json|               let /* RT-TODO: local rec fn */ convert : crate::json::Json => crate::message::json = match _arg { /* RT-TODO: function arms/close */
+                crate::json::Null => crate::message::Null
+                crate::json::Bool value => crate::message::Bool value
+                crate::json::Number text => (
+                    match int_of_string_opt text { /* RT-TODO: match arms/close */
+                    Some value => crate::message::Int value
+                    None => (
+                        match float_of_string_opt text { /* RT-TODO: match arms/close */
+                        Some value => crate::message::Float value
+                        None => crate::message::String text))
+                crate::json::String text => crate::message::String text
+                crate::json::Array items => crate::message::Array (list_map convert items)
+                crate::json::Object fields =>                     crate::message::Object
+                      (list_map (|(key, value)| (key, convert value)) fields);
+              convert json)
+            (meta_native tool);
+        freeform = meta_freeform tool;
+      })
+    (model_tools registry)
+}
+pub fn message_json_of_json() {
+match _arg { /* RT-TODO: function arms/close */
+  crate::json::Null => crate::message::Null
+  crate::json::Bool value => crate::message::Bool value
+  crate::json::Number text => (
+      match int_of_string_opt text { /* RT-TODO: match arms/close */
+      Some value => crate::message::Int value
+      None => (
+          match float_of_string_opt text { /* RT-TODO: match arms/close */
+          Some value => crate::message::Float value
+          None => crate::message::String text))
+  crate::json::String text => crate::message::String text
+  crate::json::Array items => crate::message::Array (list_map message_json_of_json items)
+  crate::json::Object fields =>       crate::message::Object
+        (list_map (|(key, value)| (key, message_json_of_json value)) fields)
+}
+pub fn json_of_message_json() {
+match _arg { /* RT-TODO: function arms/close */
+  crate::message::Null => crate::json::Null
+  crate::message::Bool value => crate::json::Bool value
+  crate::message::Int value => crate::json::Number (string_of_int value)
+  crate::message::Float value => crate::json::Number (printf_sprintf "%g" value)
+  crate::message::String text => crate::json::String text
+  crate::message::Array items => crate::json::Array (list_map json_of_message_json items)
+  crate::message::Object fields =>       crate::json::Object
+        (list_map (|(key, value)| (key, json_of_message_json value)) fields)
+
+/* Provider request tools, to append to Runner_provider's tools. */
+}
+pub fn provider_tools(registry: _) {
+list_map
+    (|tool|       {
+        crate::provider_openai::name = effective_name tool;
+        description = option_value ~default:"" tool.description;
+        input_schema = message_json_of_json tool.input_schema;
+        async_ = meta_async tool;
+        native = option_map message_json_of_json (meta_native tool);
+        freeform = meta_freeform tool;
+      })
+    (model_tools registry)
+
+/* ---------- executing one MCP call in the tool loop ---------- */
+}
+pub fn content_of_result(result: _, cp: _, call_result: _) {
+list_map
+    (match _arg { /* RT-TODO: function arms/close */
+      crate::mcp::Text text => crate::message::ToolText { text }
+      crate::mcp::Media { data; mime_type; uri } =>           crate::message::ToolFile
+            {
+              uri =
+                option_value uri
+                  ~default:("data:" + mime_type + ";base64," + data);
+              mime = mime_type;
+              name = None;
+            })
+    result.content
+}
+pub fn error_message_of_result(codemode: _, false: _, result: _) /* RT-TODO: labelled/optional params */ {
+let text =
+    result.content
+    > list_filter_map (match _arg { /* RT-TODO: function arms/close */ crate::mcp::Text text => Some text | crate::mcp::Media _ => None)
+    > string_concat "\n"
+    > string_trim;
+  match result.structured { /* RT-TODO: match arms/close */
+  Some structured when codemode || text = "" => crate::json::to_string structured
+  _ => if text = "" { "MCP tool returned an error" } else { text
+
+/* Dispatch for Tool_loop.execute_call's unknown names: returns
+   None when the name is not a connected MCP tool, so the caller
+   falls through to its own unknown-tool settlement. Permission
+   goes through Tool_loop.authorize, so deny/ask/decline settle
+   exactly like the built-in tools. */
+}
+pub fn execute(registry: _, context: _, call: _) {
+match find_tool registry call.name { /* RT-TODO: match arms/close */
+  Some tool
+    when registry.apps
+         && not (list_mem "model" (crate::mcp::app_view tool).crate::mcp::visibility) =>       None
+  None => None
+  Some tool => (
+      (match find registry tool.server { /* RT-TODO: match arms/close */
+       Some server => ensure_ready registry server
+       None => ());
+      match find registry tool.server { /* RT-TODO: match arms/close */
+      Some ({ connection: Some connection; _ } as server) =>           let settled =
+            /* RT-TODO: try/exception => Result match */ {
+              if call.provider_executed {
+                crate::tool_loop::settle call (crate::tool_loop::Failed crate::tool_loop::result_missing)
+              } } else { if
+                context.crate::tool_loop::last_step
+                && Some call.name != context.ends_turn_tool
+              then
+                crate::tool_loop::failed call "tool.execution"
+                  "Tools are disabled on the last step."
+              } else { {
+                let _ =
+                  (crate::tool_loop::authorize context call
+                     ~action:(effective_name tool) ~resources:[ "*" ]
+                     ~save:(Some [ "*" ]));
+                let timeout =
+                  let server_timeout =
+                    match server.config { /* RT-TODO: match arms/close */
+                    crate::mcp::Local local => local.timeout
+                    crate::mcp::Remote remote => remote.timeout;
+                  option_value ~default:crate::mcp::default_execution_timeout
+                    (crate::mcp::resolve_timeout registry.global_timeout server_timeout)
+                      .execution;
+                let arguments = Some (json_of_message_json call.input);
+                let elicitation = elicitation_handler registry;
+                let call_once connection =
+                  match connection { /* RT-TODO: match arms/close */
+                  Local_client client =>                       result_map_error
+                        (|message| (message, false))
+                        (crate::mcp::tools_call ?elicitation
+                           ~session_id:context.session_id ~timeout_ms:timeout
+                           client ~name:tool.name ~arguments)
+                  Remote_client client => (
+                      match
+                        crate::mcp_remote::tools_call ?elicitation
+                          ~session_id:context.session_id ~timeout_ms:timeout
+                          client ~name:tool.name ~arguments
+                      with
+                      Ok result => Ok result
+                      Err error =>                           (match error { /* RT-TODO: match arms/close */
+                           crate::mcp_remote::Needs_auth _ =>                                server.status =
+                                 crate::mcp_remote::status_of_error error
+                           _ => ());
+                          Err
+                            ( crate::mcp_remote::error_to_string error,
+                              match error { /* RT-TODO: match arms/close */
+                              crate::mcp_remote::Session_expired _
+                              crate::mcp_remote::Request_interrupted _ => true
+                              _ => false ));
+                /* connection.ts recovering(): a session-expired or
+                   interrupted call reconnects once and retries on
+                   the replacement connection. */
+                let result =
+                  match call_once connection { /* RT-TODO: match arms/close */
+                  Err (_, true) => (
+                      match connect registry server { /* RT-TODO: match arms/close */
+                      Ok () => (
+                          match server.connection { /* RT-TODO: match arms/close */
+                          Some replacement =>                               result_map_error fst (call_once replacement)
+                          None =>                               Err
+                                "MCP request was interrupted when the connection was replaced")
+                      Err message => Err message)
+                  Err (message, false) => Err message
+                  Ok result => Ok result;
+                match result { /* RT-TODO: match arms/close */
+                Err message => crate::tool_loop::failed call "tool.execution" message
+                Ok result =>                     if result.is_error {
+                      crate::tool_loop::failed call "tool.execution"
+                        (error_message_of_result ~codemode:context.codemode result)
+                    } else {
+                      crate::tool_loop::settle call
+                        (crate::tool_loop::Completed
+                           {
+                             content = content_of_result result;
+                             metadata =
+                               (let base =
+                                  match result.meta { /* RT-TODO: match arms/close */
+                                  Some meta => (
+                                      match message_json_of_json meta { /* RT-TODO: match arms/close */
+                                      crate::message::Object fields => fields
+                                      _ => Vec::new())
+                                  None => Vec::new();
+                                let view = crate::mcp::app_view tool;
+                                match
+                                  if registry.apps { view.crate::mcp::resource_uri
+                                  } else { None
+                                with
+                                Some resource_uri =>                                     Some
+                                      (base
+                                      + [
+                                          ( "mcpApp",
+                                            message_json_of_json
+                                              (crate::json::Object
+                                                 ([
+                                                    ( "server",
+                                                      crate::json::String tool.server );
+                                                    ( "resourceUri",
+                                                      crate::json::String resource_uri );
+                                                    ( "content",
+                                                      crate::json::Array
+                                                        (list_filter
+                                                           (|block|                                                              match block { /* RT-TODO: match arms/close */
+                                                             crate::json::Object fields => (
+                                                                 match
+                                                                   crate::mcp::string_field
+                                                                     fields "type"
+                                                                 with
+                                                                 Some
+                                                                     ( "text"
+                                                                     "resource_link"
+                                                                     "resource" ) =>                                                                      true
+                                                                 _ => false)
+                                                             _ => false)
+                                                           result.blocks) );
+                                                  ]
+                                                 + (match result.structured { /* RT-TODO: match arms/close */
+                                                    Some structured =>                                                         [ ( "structuredContent",
+                                                            structured ) ]
+                                                    None => Vec::new())
+                                                 +                                                  match result.meta { /* RT-TODO: match arms/close */
+                                                 Some meta =>                                                      [ ("meta", meta) ]
+                                                 None => Vec::new())) );
+                                        ])
+                                None =>                                     if base = Vec::new() { None } else { Some base);
+                             output =
+                               option_map message_json_of_json result.structured;
+                           })
+              }
+            with
+            crate::tool_loop::Blocked_call blocked =>                 crate::tool_loop::failed call "permission.rejected"
+                  (crate::permission::blocked_message blocked)
+            crate::tool_loop::Corrected_call feedback =>                 crate::tool_loop::failed call "permission.rejected" feedback
+            crate::tool_loop::Declined_call => crate::tool_loop::settle call crate::tool_loop::Declined
+            unix_Unix_error (err, _, _) =>                 crate::tool_loop::failed call "unknown" (unix_error_message err)
+            Sys_error message => crate::tool_loop::failed call "unknown" message
+            exn => crate::tool_loop::failed call "tool.execution" (printexc_to_string exn);
+          Some settled
+      Some _server =>           /* tool/mcp.ts: catalog snapshot keeps the tool; permission
+             first, then not-available failure. */
+          Some
+            (/* RT-TODO: try/exception => Result match */ {
+               let _ =
+                 (crate::tool_loop::authorize context call
+                    ~action:(effective_name tool) ~resources:[ "*" ]
+                    ~save:(Some [ "*" ]));
+               crate::tool_loop::failed call "tool.execution"
+                 (printf_sprintf "MCP server \"%s\" is not available"
+                    tool.server)
+             with
+             crate::tool_loop::Blocked_call blocked =>                  crate::tool_loop::failed call "permission.rejected"
+                   (crate::permission::blocked_message blocked)
+             crate::tool_loop::Corrected_call feedback =>                  crate::tool_loop::failed call "permission.rejected" feedback
+             crate::tool_loop::Declined_call =>                  crate::tool_loop::settle call crate::tool_loop::Declined)
+      None => None)
+
+/* execute_calls with MCP dispatch ahead of the built-ins, sharing
+   Tool_loop's concurrent execution and decline settlement. */
+}
+pub fn execute_calls(registry: _, context: _, calls: _) {
+crate::tool_loop::reset_declined context;
+  crate::tool_loop::execute_calls_with
+    (|call|       match execute registry context call { /* RT-TODO: match arms/close */
+      Some settled => settled
+      None => crate::tool_loop::execute_call context call)
+    calls
+
+/* ---------- mcp auth / logout command logic ---------- */
+}
+pub type AuthPlan = {
+  server : server_state;
+  integration_id : String;
+  method_id : String;
+  /* auth.ts: expired credentials warn and re-authenticate
+     directly; valid ones ask first on a TTY. */
+  warning : Option<String>;
+  confirm : Option<String>;
+  previous : crate::credential::Vec<entry>;
+}
+
+/* Choices for the picker: OAuth-capable servers only, sorted by
+   label then integration id, connected when a credential row
+   exists. */;
+pub fn auth_choices(registry: _) {
+crate::mcp_remote::auth_choices
+    (list_filter_map
+       (|server|          option_map
+           (|integration_id|              ( server.name,
+               integration_id,
+               true,
+               ( server.status,
+                 crate::credential::list registry.credentials integration_id != Vec::new() ) ))
+           server.integration_id)
+       registry.servers)
+}
+pub fn plan_auth(interactive: _, true: _, registry: _, name: _) /* RT-TODO: labelled/optional params */ {
+match find registry name { /* RT-TODO: match arms/close */
+  None => Err (crate::mcp_remote::auth_not_found name)
+  Some server => (
+      match credentials_integration server { /* RT-TODO: match arms/close */
+      None => Err (crate::mcp_remote::auth_not_oauth_capable name)
+      Some integration_id =>           let previous = crate::credential::list registry.credentials integration_id;
+          let warning, confirm =
+            if previous = Vec::new() { (None, None)
+            } else {
+              match server.status { /* RT-TODO: match arms/close */
+              crate::mcp::Needs_auth _ => (Some (crate::mcp_remote::auth_expired name), None)
+              _ =>                   if interactive {
+                    (None, Some (crate::mcp_remote::auth_already_valid name))
+                  } else { (None, None);
+          Ok
+            {
+              server;
+              integration_id;
+              method_id =
+                (match server.config { /* RT-TODO: match arms/close */
+                 crate::mcp::Remote { identity: Some identity; _ } =>                      "identity:" + identity
+                 crate::mcp::Remote remote => method_id ~name ~url:remote.url
+                 crate::mcp::Local _ => integration_id);
+              warning;
+              confirm;
+              previous;
+            })
+
+/* auth with no name: non-interactive refuses, no choices prints
+   the example config, otherwise the picker decides. */
+}
+pub enum AuthStart {
+    Auth_no_servers(String),
+    Auth_pick(crate::mcp_remote::Vec<auth_choice>),
+    Auth_plan(auth_plan),
+}
+pub fn start_auth(interactive: _, true: _, registry: _) /* RT-TODO: labelled/optional params */ {
+match _arg { /* RT-TODO: function arms/close */
+  Some name =>       result_map (|plan| Auth_plan plan) (plan_auth ~interactive registry name)
+  None =>       if not interactive { Err crate::mcp_remote::auth_pass_name
+      } else {
+        match auth_choices registry { /* RT-TODO: match arms/close */
+        Vec::new() =>             Ok
+              (Auth_no_servers
+                 (crate::mcp_remote::auth_no_servers + "\n"
+                 + crate::mcp_remote::auth_example_info))
+        choices => Ok (Auth_pick choices)
+
+/* Re-auth replaces the previous sign-in: the new credential keeps
+   the active one's label and the old rows are removed only once
+   it is stored, so a failed attempt keeps them. [authorize] is
+   the injected OAuth flow (Mcp_remote.run_authorize over real
+   discovery/registration/callback steps at the call site). */
+}
+pub fn complete_auth(registry: _, plan: _, authorize: _) /* RT-TODO: labelled/optional params */ {
+match authorize plan { /* RT-TODO: match arms/close */
+  Err _ as error => error
+  Ok value =>       let label =
+        match plan.previous { /* RT-TODO: match arms/close */
+        first  /* RT-TODO: cons */ +  _ => Some first.crate::credential::label
+        Vec::new() => None;
+      let entry =
+        crate::credential::create registry.credentials ?label
+          ~integration_id:plan.integration_id value;
+      list_iter
+        (|previous|           let _ = (crate::credential::remove registry.credentials previous.crate::credential::id))
+        plan.previous;
+      plan.server.credential_id = Some entry.id;
+      Ok entry
+
+/* logout.ts: unknown server fails; a server with no integration
+   or no credential rows reports none stored; otherwise every
+   row is removed. */
+}
+pub fn logout(registry: _, name: _) {
+match find registry name { /* RT-TODO: match arms/close */
+  None => Err (crate::mcp_remote::auth_not_found name)
+  Some server => (
+      match credentials_integration server { /* RT-TODO: match arms/close */
+      None => Ok (crate::mcp_remote::logout_no_credentials name)
+      Some integration_id => (
+          match crate::credential::list registry.credentials integration_id { /* RT-TODO: match arms/close */
+          Vec::new() => Ok (crate::mcp_remote::logout_no_credentials name)
+          rows =>               list_iter
+                (|entry|                   let _ = (crate::credential::remove registry.credentials entry.crate::credential::id))
+                rows;
+              disconnect server;
+              server.status = crate::mcp::Pending;
+              server.credential_id = None;
+              Ok (crate::mcp_remote::logout_removed name)))
+
+/* ---------- prompts / resources service (index.ts Interface) ---------- */
+}
+pub fn not_found(name: _) {
+"MCP server not found: " + name
+}
+pub fn timeouts(registry: _, server: _) {
+let server_timeout =
+    match server.config { /* RT-TODO: match arms/close */
+    crate::mcp::Local local => local.timeout
+    crate::mcp::Remote remote => remote.timeout;
+  crate::mcp::resolve_timeout registry.global_timeout server_timeout
+}
+pub fn catalog_timeout(registry: _, server: _) {
+option_value ~default:crate::mcp::default_catalog_timeout
+    (timeouts registry server).catalog
+}
+pub fn execution_timeout(registry: _, server: _) {
+option_value ~default:crate::mcp::default_execution_timeout
+    (timeouts registry server).execution
+}
+pub fn refresh_prompts(registry: _, server: _) {
+match server.connection { /* RT-TODO: match arms/close */
+  None => ()
+  Some connection =>       let timeout = catalog_timeout registry server;
+      let result =
+        match connection { /* RT-TODO: match arms/close */
+        Local_client client => crate::mcp::prompts_list ~timeout_ms:timeout client
+        Remote_client client =>             result_map_error crate::mcp_remote::error_to_string
+              (crate::mcp_remote::prompts_list ~timeout_ms:timeout client);
+      (match result { /* RT-TODO: match arms/close */
+       Ok prompts =>            server.prompts =
+             list_map (rename_prompt server.name) prompts;
+           (match (server.shared, server.pool_key) { /* RT-TODO: match arms/close */
+            true, Some key =>                 with_pool_lock (|()|                     match hashtbl_find_opt pool_slots key { /* RT-TODO: match arms/close */
+                    Some slot =>                         slot.s_prompts = prompts;
+                        slot.s_prompts_stale = false;
+                        list_iter
+                          (|(_, holder)|                             if holder != server { {
+                              holder.prompts =
+                                list_map (rename_prompt holder.name) prompts;
+                              holder.prompts_stale = false
+                            })
+                          slot.s_holders
+                    None => ())
+            _ => ())
+       Err _ => ());
+      server.prompts_stale = false
+
+/* MCP.prompts: every connected server's listed prompts, sorted by
+   server then name. A list-changed notification relists first. */
+}
+pub fn prompts(registry: _) {
+list_iter
+    (|server| if server.prompts_stale { refresh_prompts registry server)
+    registry.servers;
+  list_concat_map (|server| server.prompts) registry.servers
+  > list_sort (|(a : crate::mcp::prompt) (b : crate::mcp::prompt)|          match string_compare a.server b.server { /* RT-TODO: match arms/close */
+         0 => string_compare a.name b.name
+         order => order)
+
+/* MCP.prompt: unknown server is NotFound, a known but unconnected
+   server resolves to None. */
+}
+pub fn prompt(registry: _, server: _, name: _, args: _) /* RT-TODO: labelled/optional params */ {
+match find registry server { /* RT-TODO: match arms/close */
+  None => Err (not_found server)
+  Some entry => (
+      ensure_ready registry entry;
+      match entry.connection { /* RT-TODO: match arms/close */
+      None => Ok None
+      Some connection =>           let timeout = execution_timeout registry entry;
+          let elicitation = elicitation_handler registry;
+          let result =
+            match connection { /* RT-TODO: match arms/close */
+            Local_client client =>                 crate::mcp::prompt_get ?elicitation ~timeout_ms:timeout client ~name
+                  ~args
+            Remote_client client =>                 result_map_error crate::mcp_remote::error_to_string
+                  (crate::mcp_remote::prompt_get ?elicitation ~timeout_ms:timeout
+                     client ~name ~args);
+          result_map option_some result)
+}
+pub struct ResourceCatalog {
+    pub resources: crate::mcp::Vec<resource>,
+    pub templates: crate::mcp::Vec<resource_template>,
+}
+pub fn empty_catalog() {
+{ resources: Vec::new(); templates: Vec::new() }
+}
+pub fn sort_catalog(catalog: _) {
+{
+    resources =
+      list_sort
+        (|(a : crate::mcp::resource) (b : crate::mcp::resource)|           match string_compare a.server b.server { /* RT-TODO: match arms/close */
+          0 => (
+              match string_compare a.name b.name { /* RT-TODO: match arms/close */
+              0 => string_compare a.uri b.uri
+              order => order)
+          order => order)
+        catalog.resources;
+    templates =
+      list_sort
+        (|(a : crate::mcp::resource_template) (b : crate::mcp::resource_template)|           match string_compare a.server b.server { /* RT-TODO: match arms/close */
+          0 => (
+              match string_compare a.name b.name { /* RT-TODO: match arms/close */
+              0 => string_compare a.uri_template b.uri_template
+              order => order)
+          order => order)
+        catalog.templates;
+  }
+
+/* connection.ts readCatalog: resources and templates together,
+   templates failing lists empty (some servers declare resources
+   without implementing template listing). */
+}
+pub fn catalog_of(registry: _, entry: _, connection: _) {
+let timeout = catalog_timeout registry entry;
+  /* Sequential: resources first, then templates (par181; a tuple
+     would evaluate templates first). */
+  let resources, templates =
+    match connection { /* RT-TODO: match arms/close */
+    Local_client client =>         let resources = crate::mcp::resources_list ~timeout_ms:timeout client;
+        let templates =
+          result_value ~default:Vec::new()
+            (crate::mcp::resource_templates_list ~timeout_ms:timeout client);
+        (resources, templates)
+    Remote_client client =>         let resources =
+          result_map_error crate::mcp_remote::error_to_string
+            (crate::mcp_remote::resources_list ~timeout_ms:timeout client);
+        let templates =
+          result_value ~default:Vec::new()
+            (crate::mcp_remote::resource_templates_list ~timeout_ms:timeout client);
+        (resources, templates);
+  result_map
+    (|resources|       sort_catalog
+        {
+          resources =
+            list_map
+              (|(resource : crate::mcp::resource)|                 { resource with crate::mcp::server = entry.name })
+              resources;
+          templates =
+            list_map
+              (|(template : crate::mcp::resource_template)|                 { template with crate::mcp::server = entry.name })
+              templates;
+        })
+    resources
+
+/* MCP.resources: unknown server is NotFound, unconnected is the
+   empty catalog. */
+}
+pub fn resources(registry: _, server: _) /* RT-TODO: labelled/optional params */ {
+match find registry server { /* RT-TODO: match arms/close */
+  None => Err (not_found server)
+  Some entry => (
+      ensure_ready registry entry;
+      match entry.connection { /* RT-TODO: match arms/close */
+      None => Ok empty_catalog
+      Some connection => catalog_of registry entry connection)
+
+/* MCP.resourceCatalog: every connected server, a failing catalog
+   reads empty, merged and sorted. */
+}
+pub fn resource_catalog(registry: _) {
+registry.servers
+  > list_concat_map (|entry|          match entry.connection { /* RT-TODO: match arms/close */
+         None => Vec::new()
+         Some connection => (
+             match catalog_of registry entry connection { /* RT-TODO: match arms/close */
+             Ok catalog => [ catalog ]
+             Err _ => Vec::new()))
+  > list_fold_left
+       (|acc catalog|          {
+           resources = acc.resources + catalog.resources;
+           templates = acc.templates + catalog.templates;
+         })
+       empty_catalog
+  > sort_catalog
+
+/* MCP.readResource: unknown server is NotFound, unconnected or
+   resources unadvertised resolves to None. */
+}
+pub fn read_resource(registry: _, server: _, uri: _) /* RT-TODO: labelled/optional params */ {
+match find registry server { /* RT-TODO: match arms/close */
+  None => Err (not_found server)
+  Some entry => (
+      ensure_ready registry entry;
+      match entry.connection { /* RT-TODO: match arms/close */
+      None => Ok None
+      Some connection =>           let timeout = execution_timeout registry entry;
+          let elicitation = elicitation_handler registry;
+          (match connection { /* RT-TODO: match arms/close */
+           Local_client client =>                crate::mcp::read_resource ?elicitation ~timeout_ms:timeout client ~uri
+           Remote_client client =>                result_map_error crate::mcp_remote::error_to_string
+                 (crate::mcp_remote::read_resource ?elicitation ~timeout_ms:timeout
+                    client ~uri))
+          > result_map
+               (option_map (|(content : crate::mcp::resource_content)|                     { content with crate::mcp::server = entry.name })))
+
+/* schema/mcp.ts Resource / ResourceTemplate / ResourceContent. */
+}
+pub fn resource_json(resource: _) {
+crate::json::Object
+    ([
+       ("server", crate::json::String resource.server);
+       ("name", crate::json::String resource.name);
+       ("uri", crate::json::String resource.uri);
+     ]
+    + (match resource.description { /* RT-TODO: match arms/close */
+       Some text => [ ("description", crate::json::String text) ]
+       None => Vec::new())
+    +     match resource.mime_type { /* RT-TODO: match arms/close */
+    Some text => [ ("mimeType", crate::json::String text) ]
+    None => Vec::new())
+}
+pub fn resource_template_json(template: _) {
+crate::json::Object
+    ([
+       ("server", crate::json::String template.server);
+       ("name", crate::json::String template.name);
+       ("uriTemplate", crate::json::String template.uri_template);
+     ]
+    + (match template.description { /* RT-TODO: match arms/close */
+       Some text => [ ("description", crate::json::String text) ]
+       None => Vec::new())
+    +     match template.mime_type { /* RT-TODO: match arms/close */
+    Some text => [ ("mimeType", crate::json::String text) ]
+    None => Vec::new())
+}
+pub fn catalog_json(catalog: _) {
+crate::json::Object
+    [
+      ("resources", crate::json::Array (list_map resource_json catalog.resources));
+      ("templates", crate::json::Array (list_map resource_template_json catalog.templates));
+    ]
+}
+pub fn resource_content_json(content: _) {
+let part_json = match _arg { /* RT-TODO: function arms/close */
+    crate::mcp::Resource_text { uri; text; mime_type; meta } =>         crate::json::Object
+          ([
+             ("type", crate::json::String "text");
+             ("uri", crate::json::String uri);
+             ("text", crate::json::String text);
+           ]
+          + (match mime_type { /* RT-TODO: match arms/close */
+             Some text => [ ("mimeType", crate::json::String text) ]
+             None => Vec::new())
+          + (match meta { /* RT-TODO: match arms/close */ Some meta => [ ("_meta", meta) ] | None => Vec::new()))
+    crate::mcp::Resource_blob { uri; blob; mime_type; meta } =>         crate::json::Object
+          ([
+             ("type", crate::json::String "blob");
+             ("uri", crate::json::String uri);
+             ("blob", crate::json::String blob);
+           ]
+          + (match mime_type { /* RT-TODO: match arms/close */
+             Some text => [ ("mimeType", crate::json::String text) ]
+             None => Vec::new())
+          + (match meta { /* RT-TODO: match arms/close */ Some meta => [ ("_meta", meta) ] | None => Vec::new()));
+  crate::json::Object
+    [
+      ("server", crate::json::String content.server);
+      ("uri", crate::json::String content.uri);
+      ("contents", crate::json::Array (list_map part_json content.contents));
+    ]
+
+/* ---------- MCP prompt commands (plugin/command.ts) ---------- */
+}
+pub fn sanitize_command_part(value: _) {
+string_map
+    (|c|       if
+        (c >= 'a' && c <= 'z')
+        || (c >= 'A' && c <= 'Z')
+        || (c >= '0' && c <= '9')
+        || c = '_' || c = '-'
+      then c
+      } else { '_')
+    value
+}
+pub fn prompt_command_name(prompt: _) {
+sanitize_command_part prompt.server + ":"
+  + sanitize_command_part prompt.name
+
+/* command.ts parseArguments: whitespace split keeping quoted
+   strings and [Image N] placeholders whole, quotes trimmed. */
+}
+pub fn parse_arguments(input: _) {
+let length = string_length input;
+  let is_space c = c = ' ' || c = '\t' || c = '\n' || c = '\r';
+  let image_placeholder start =
+    let prefix = "[image";
+    let /* RT-TODO: local rec fn */ matches index =
+      index >= string_length prefix
+      || (start + index < length
+          && char_lowercase_ascii input.[start + index] = prefix.[index]
+          && matches (index + 1));
+    if not (matches 0) { None
+    } else {
+      let mut index = (start + string_length prefix);
+      let mut spaces = 0;
+      while index < length && is_space input.[index] {
+        spaces += 1;
+        index += 1
+      };
+      let mut digits = 0;
+      while index < length && input.[index] >= '0' && input.[index] <= '9' {
+        digits += 1;
+        index += 1
+      };
+      if spaces > 0 && digits > 0 && index < length && input.[index] = ']' { Some (index + 1)
+      } else { None;
+  let trim_quotes token =
+    let length = string_length token;
+    let start = if length > 0 && (token.[0] = '"' || token.[0] = '\'') { 1 } else { 0;
+    let stop =
+      if length > start && (token.[length - 1] = '"' || token.[length - 1] = '\'') { length - 1
+      } else { length;
+    string_sub token start (stop - start);
+  let /* RT-TODO: local rec fn */ scan index acc =
+    if index >= length { list_rev acc
+    } } else { if is_space input.[index] { scan (index + 1) acc
+    } else {
+      match image_placeholder index { /* RT-TODO: match arms/close */
+      Some stop =>           scan stop (trim_quotes (string_sub input index (stop - index))  /* RT-TODO: cons */ +  acc)
+      None =>           let stop =
+            if input.[index] = '"' || input.[index] = '\'' {
+              let quote = input.[index];
+              let /* RT-TODO: local rec fn */ close j =
+                if j >= length { length
+                } } else { if input.[j] = quote { j + 1
+                } else { close (j + 1);
+              close (index + 1)
+            } else {
+              let /* RT-TODO: local rec fn */ word j =
+                if j >= length || is_space input.[j] || input.[j] = '"'
+                   || input.[j] = '\''
+                then j
+                } else { word (j + 1);
+              word index;
+          scan stop (trim_quotes (string_sub input index (stop - index))  /* RT-TODO: cons */ +  acc);
+  scan 0 Vec::new()
+
+/* plugin/command.ts MCP prompt execute: positional arguments map
+   onto the declared arguments, missing required ones fail with
+   usage, optional leftovers are omitted, the result messages join
+   by newline and trim. */
+}
+pub fn execute_prompt_command(registry: _, entry: _) {
+let name = prompt_command_name entry;
+  let args = parse_arguments input;
+  let declared = entry.arguments;
+  let missing =
+    list_filteri
+      (|index (argument : crate::mcp::prompt_argument)|         argument.required = Some true && list_nth_opt args index = None)
+      declared;
+  if missing != Vec::new() {
+    Err
+      (printf_sprintf "/%s needs %s. Usage: /%s %s" name
+         (string_concat ", "
+            (list_map (|(a : crate::mcp::prompt_argument)| a.name) missing))
+         name
+         (string_concat " "
+            (list_map
+               (|(a : crate::mcp::prompt_argument)|                  if a.required = Some true { "<" + a.name + ">"
+                 } else { "[" + a.name + "]")
+               declared)))
+  } else {
+    let supplied =
+      list_filter_map
+        (|(index, (argument : crate::mcp::prompt_argument))|           option_map
+            (|value| (argument.name, value))
+            (list_nth_opt args index))
+        (list_mapi (|index argument| (index, argument)) declared);
+    match prompt registry ~server:entry.server ~name:entry.name ~args:supplied { /* RT-TODO: match arms/close */
+    Err message =>         Err
+          (printf_sprintf "MCP prompt %s:%s failed: %s" entry.server
+             entry.name message)
+    Ok None =>         Err (printf_sprintf "MCP prompt not found: %s:%s" entry.server entry.name)
+    Ok (Some result) =>         Ok
+          (result.messages
+          > list_map (|(message : crate::mcp::prompt_message)|                  crate::mcp::prompt_message_text message.content)
+          > string_concat "\n"  /* RT-TODO: pipe */  string_trim)
+
+/* ---------- MCP Apps / Skills / Events (tool/mcp.ts) ---------- */
+}
+pub type AppAuthorize = action:String ->
+  resources:Vec<String> ->
+  save:Vec<String> ->
+  metadata:crate::json::Json ->
+  [ `Allow | `Declined | `Blocked of String ]
+
+/* connection.ts recovering() for typed remote failures: reconnect
+   once on session-expired/interrupted and retry; needs_auth ends
+   the connection in needs_auth. */;

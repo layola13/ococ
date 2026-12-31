@@ -1,0 +1,702 @@
+pub fn fetch_handle_of(host: _, args: _) {
+  match args {
+  [ crate::message::String handle ] => hashtbl::find_opt host.fetch_handles handle
+  _ => None
+
+}
+pub fn fetch_settle_handle(handle: _) {
+  match handle.settle {
+  None => ()
+  Some settle => 
+      handle.settle <- None;
+      let mut body = buffer::contents handle.collected;
+      let mut fields = 
+        match handle.head_json {
+        crate::message::Object fields => 
+            list::filter (fun (name, _) -> name != "__handle") fields
+            /*RT-TODO: list append @*/ + [ ("body", crate::message::String body) ]
+        other => [ ("body", crate::message::String body); ("head", other) ]
+      settle (crate::message::Object fields)
+
+}
+pub fn fetch_finish(handle: _) {
+  if *handle.done_ { {
+    handle.done_ <- true;
+    (match handle.spawned {
+     Some spawned => 
+         handle.spawned <- None;
+         let mut _ = (crate::http_engine::finish_stream spawned)
+     None => ());
+    fetch_settle_handle handle
+}
+
+pub fn fetch_abort(handle: _) {
+  if *handle.done_ { {
+    handle.done_ <- true;
+    handle.prefix <- "";
+    (match handle.spawned {
+     Some spawned => 
+         handle.spawned <- None;
+         crate::http_engine::abort_stream spawned
+     None => ());
+    fetch_settle_handle handle
+}
+
+pub fn fetch_read_chunk(host: _, args: _) {
+  match fetch_handle_of host args {
+  None => Error "fetch response body is no longer available"
+  Some handle => 
+      if handle.done_ {
+        Ok
+          (crate::message::Object
+             [ ("done", crate::message::Bool true); ("value", crate::message::String "") ])
+      } else { if handle.prefix != "" { {
+        let mut value = handle.prefix;
+        handle.prefix <- "";
+        handle.read_any <- true;
+        buffer::add_string handle.collected value;
+        Ok
+          (crate::message::Object
+             [ ("done", crate::message::Bool false); ("value", crate::message::String value) ])
+}
+      } else {
+        match handle.spawned {
+        None => 
+            fetch_finish handle;
+            Ok
+              (crate::message::Object
+                 [
+                   ("done", crate::message::Bool true);
+                   ("value", crate::message::String "");
+                 ])
+        Some spawned => (
+            match
+              crate::http_engine::read_chunk /*~*/deadline: handle.deadline spawned
+            { // RT-TODO: with
+            Error crate::http_engine::Timeout => 
+                fetch_abort handle;
+                Error
+                  (format! "fetch timed out after %dms"
+                     crate::codemode_fetch::timeout_ms)
+            Error (crate::http_engine::Eof_without_head _) => 
+                fetch_finish handle;
+                Ok
+                  (crate::message::Object
+                     [
+                       ("done", crate::message::Bool true);
+                       ("value", crate::message::String "");
+                     ])
+            Ok None => 
+                fetch_finish handle;
+                Ok
+                  (crate::message::Object
+                     [
+                       ("done", crate::message::Bool true);
+                       ("value", crate::message::String "");
+                     ])
+            Ok (Some value) => 
+                handle.read_any <- true;
+                buffer::add_string handle.collected value;
+                Ok
+                  (crate::message::Object
+                     [
+                       ("done", crate::message::Bool false);
+                       ("value", crate::message::String value);
+                     ]))
+
+pub fn fetch_collect(host: _, args: _) {
+  match fetch_handle_of host args {
+  None => Error "fetch response body is no longer available"
+  Some handle => 
+      if handle.read_any && *handle.done_ {
+        Error "Body is disturbed or locked"
+      } else { if handle.done_ {
+        Ok (crate::message::String (buffer::contents handle.collected))
+      } else { {
+        let mut cap = 64 * 1024 * 1024;
+        let loop = || {  };
+          if buffer::length handle.collected > cap { {
+            fetch_abort handle;
+            Error "fetch response body exceeded the 64MiB limit"
+}
+          } else {
+            match
+              fetch_read_chunk host
+                [ crate::message::String
+                    (match args {
+                     [ crate::message::String handle ] => handle
+                     _ => "") ]
+            { // RT-TODO: with
+            Error _ as error => error
+            Ok (crate::message::Object fields) => (
+                match list::assoc_opt "done" fields {
+                Some (crate::message::Bool true) => 
+                    Ok (crate::message::String (buffer::contents handle.collected))
+                _ => loop ())
+            Ok _ => loop ()
+        /* read_any was just set by the first chunk; collect owns
+           the body from here. */
+        loop ()
+      }
+
+pub fn fetch_body_op(host: _, op: _, args: _) {
+  match op {
+  "fetch_read" => fetch_read_chunk host args
+  "fetch_text" => fetch_collect host args
+  "fetch_json" => (
+      match fetch_collect host args {
+      Error _ as error => error
+      Ok (crate::message::String text) => (
+          match crate::json::parse text {
+          Ok json => Ok (message_of_json json)
+          Error e => Error e.crate::json::message)
+      Ok other => Ok other)
+  "fetch_cancel" => (
+      match fetch_handle_of host args {
+      None => Ok crate::message::Null
+      Some handle => 
+          fetch_abort handle;
+          Ok crate::message::Null)
+  _ => Error ("unknown fetch operation " + op)
+
+/* Register a synthetic live body (journal replay / opencode api):
+   reads serve [body] as one chunk, then done. */
+}
+pub fn fetch_register_synthetic(host: _, json: _, body: _) {
+  host.fetch_counter <- host.fetch_counter + 1;
+  let mut handle_id = format! "fetch-%d" host.fetch_counter;
+  let mut json = 
+    match json {
+    crate::message::Object fields => 
+        crate::message::Object
+          (list::filter
+             (fun (name, _) -> name != "__handle" && name != "body")
+             fields
+          /*RT-TODO: list append @*/ + [ ("__handle", crate::message::String handle_id) ])
+    other => other
+  hashtbl::replace host.fetch_handles handle_id
+    {
+      spawned = None;
+      prefix = body;
+      deadline = unix::gettimeofday () + 3600.0;
+      done_ = false;
+      read_any = false;
+      collected = buffer::create 256;
+      settle = None;
+      head_json = json;
+    };
+  json
+/* Bun.* argument -> bun_call params. */
+}
+pub fn bun_params(method_name: _, args: _) {
+  match args {
+  [ crate::message::String path ] => crate::message::Object [ ("path", crate::message::String path) ]
+  [ crate::message::Object fields ] => crate::message::Object fields
+  [ crate::message::Null ] => crate::message::Object []
+  _ => crate::message::Object [ ("path", crate::message::String "") ]
+  /*RT-TODO: pipe |>*/ |params|
+  if method_name = "bun_glob" && field_of params "cwd" = None {
+    match params {
+    crate::message::Object fields => 
+        crate::message::Object
+          (fields
+          /*RT-TODO: list append @*/ + [
+              ( "cwd",
+                option::value (field_of params "path")
+                  /*~*/default: (crate::message::String ".") );
+            ])
+    other => other
+  } else { params
+
+}
+pub fn agents_unavailable() {
+  Error "agent() and llm() are not available in this session."
+
+/* Direct (non-journaled) extension call for the execute path. */
+}
+pub fn direct_host_call(host: _, method_name: _, args: _) {
+  let diag_result :
+      (crate::message::json, diagnostic) result -> (crate::message::json, String) result =
+    match __arg { // RT-TODO: function
+    Ok json => Ok json
+    Error d => Error d.message
+  match method_name {
+  "fetch" => (
+      match fetch_init args {
+      Error message => Error message
+      Ok (url, method_, headers, body, redirect) => (
+          let mut url = crate::codemode_fetch::strip_fragment url;
+          if String::length url >= 11 && String::sub url 0 11 = "opencode://" {
+            match crate::codemode::api_path url {
+            Error message => Error message
+            Ok path => (
+                let mut authorized = 
+                  match host.api_authorize {
+                  None => Ok ()
+                  Some authorize => authorize url method_ path
+                match authorized {
+                Error message => Error message
+                Ok () => (
+                    match host.api {
+                    None => Error crate::codemode::api_unavailable_message
+                    Some api => (
+                        match
+                          api
+                            {
+                              api_method = method_;
+                              api_path = path;
+                              api_headers = headers;
+                              api_body =
+                                (if method_ = "GET" || method_ = "HEAD"
+                                 { None
+                                 } else { body);
+                            }
+                        { // RT-TODO: with
+                        Ok response => 
+                            Ok
+                              (fetch_register_synthetic host
+                                 (fetch_response_json
+                                    /*~*/reason: response.api_status_text
+                                    /*~*/status: response.api_status
+                                    /*~*/headers: response.api_response_headers
+                                    url /*~*/redirected: false /*~*/body: None ())
+                                 response.api_response_body)
+                        Error d => Error d.message)))
+          } else {
+            match crate::codemode_fetch::validate_initial url {
+            Error message => Error message
+            Ok url => (
+                let mut authorized = 
+                  match host.fetch_authorize {
+                  Some authorize => 
+                      authorize url /*~*/save: (crate::permission::site url)
+                  None => Ok ()
+                match authorized {
+                Error message => Error message
+                Ok () => 
+                    diag_result
+                      (perform_fetch host
+                         /*~*/check: (fun url redirected_from ->
+                           match host.fetch_assert_not_denied {
+                           Some assert_not_denied => 
+                               assert_not_denied url redirected_from
+                           None => Ok ())
+                         url method_ headers body redirect))))
+  ("fetch_read" | "fetch_text" | "fetch_json" | "fetch_cancel") as op => 
+      fetch_body_op host op args
+  ("agent" | "llm" | "agent_start") as kind => (
+      match host.handler.agents {
+      None => agents_unavailable
+      Some agents => 
+          if kind = "agent" { agents.agent args
+          } else { if kind = "llm" { agents.llm args
+          } else { agents.agent_start args)
+  ("worker_ask" | "worker_jobs" | "worker_stop" | "worker_close") as kind
+    -> (
+      match host.handler.agents {
+      None => agents_unavailable
+      Some agents => 
+          let mut op = String::sub kind 7 (String::length kind - 7);
+          agents.worker op args)
+  _ when String::length method_name > 4 && String::sub method_name 0 4 = "bun_"
+    ->
+      diag_result (bun_call host method_name (bun_params method_name args))
+  other => Error ("unknown extension global " + other)
+
+/* Run an OCaml tool-call program in-process (execute path). Same
+   handler, catalog, limits and call records as before; no Bun/Node
+   process is spawned. */
+}
+pub fn execute_ocaml(host: _, session_id: _, mode: _, parsed: _) {
+  let mut logs = ref [];
+  let mut calls = ref [];
+  let mut call_mutex = mutex::create ();
+  let record = |name, status, input| {  };
+    mutex::lock call_mutex;
+    calls = *calls /*RT-TODO: list append @*/ + [ { name; status; input = Some input } ];
+    mutex::unlock call_mutex
+  let mut ctx = 
+    {
+      call_tool =
+        (fun path input ->
+          mutex::lock call_mutex;
+          host.call_count <- host.call_count + 1;
+          let mut count = host.call_count;
+          mutex::unlock call_mutex;
+          match host.limits.max_tool_calls {
+          Some max if count > max => 
+              record path "error" input;
+              Error
+                (format! "Tool call limit of %d exceeded." max)
+          _ => (
+              match resolve_tool host path {
+              None => 
+                  record path "error" input;
+                  Error (unknown_tool host.entries path).message
+              Some tool => 
+                  let mut path = tool.path;
+                  let mut input = 
+                    if tool.freeform {
+                      match input {
+                      crate::message::String s => 
+                          crate::message::Object [ ("input", crate::message::String s) ]
+                      other => other
+                    } else { input
+                  (match host.handler.call_tool path input {
+                   Ok json => 
+                       record path "completed" input;
+                       Ok json
+                   Error d => 
+                       record path "error" input;
+                       Error d.message)));
+      search = (|input| search host.entries input);
+      inputs =
+        (match parsed.crate::codemode::inputs {
+         Some pairs => pairs
+         None => []);
+      session_id;
+      log = (|message| logs = *logs /*RT-TODO: list append @*/ + [ message ]);
+      extensions = crate::codemode::run_extensions mode;
+      host_call = direct_host_call host;
+      bindings =
+        host.seed_bindings
+        /*RT-TODO: list append @*/ + (if mode.repl { repl_get host session_id } else { []);
+      globals = ref [];
+      global_this = mode.repl;
+      directory = host.directory;
+    }
+  host.calls <- [];
+  match
+    with_collector host.diffs (||
+        crate::codemode_ocaml::run_with_bindings ctx parsed.crate::codemode::code)
+  { // RT-TODO: with
+  Ok value, made => 
+      if mode.repl { repl_put host session_id made;
+      let value = |__arg0, __arg1, truncated| {  };
+        truncate_output host.limits value *logs
+      host.calls <- *calls;
+      Success
+        { value; warnings = []; logs; truncated; tool_calls = *calls }
+  Error message, made => 
+      if mode.repl && made != [] { repl_put host session_id made;
+      host.calls <- *calls;
+      Failure
+        {
+          error = diagnostic "ExecutionFailure" message;
+          logs = *logs;
+          truncated = false;
+          tool_calls = *calls;
+        }
+
+/* Run an OCaml program through the journal (program/suspend/resume
+   path): tool/search calls are admitted, limited, hooked and
+   settled exactly as host calls were, so a suspended run resumes
+   by replay (settled calls return recorded outcomes, queued
+   idempotent calls rerun with the same key, started durable calls
+   reconnect through wait(data)). [timeout_ms] is the remaining
+   active-time budget; it is checked before each host call (a pure
+   OCaml computation cannot be preempted in-process). */
+}
+pub fn execute_ocaml_journaled(host: _, run: _, session_id: _, mode: _, timeout_ms: _, parsed: _) {
+  let mut logs = ref [];
+  let mut last_diagnostic = ref None;
+  let mut mutex = mutex::create ();
+  let mut started = unix::gettimeofday ();
+  let call_entry = |method_name, params| {  };
+    let mut timed_out = 
+      match timeout_ms {
+      Some budget
+        when unix::gettimeofday () - started
+             > float_of_int budget / 1000. ->
+          Some
+            (diagnostic "TimeoutExceeded"
+               (match host.limits.timeout_ms {
+               Some total => 
+                   format! "Code Mode execution timed out after %dms."
+                     total
+               None => "Code Mode execution timed out."))
+      _ => None
+    match timed_out {
+    Some d => 
+        mutex::lock mutex;
+        last_diagnostic = Some d;
+        mutex::unlock mutex;
+        (None, Error d)
+    None => 
+        let mut entry = admit host run method_name params;
+        let mut outcome = 
+          if over_limit host run entry {
+            Error
+              (diagnostic "ToolCallLimitExceeded"
+                 (format! "Tool call limit of %d exceeded."
+                    (option::value host.limits.max_tool_calls /*~*/default: 0)))
+          } else { reverse_call host run entry method_name params
+        (match outcome {
+        Error d => 
+            mutex::lock mutex;
+            last_diagnostic = Some d;
+            mutex::unlock mutex
+        Ok _ => ());
+        (Some entry, outcome)
+  let call = |method_name, params| { snd (call_entry method_name params) in };
+  /* Extension globals through the journal: fetch is admitted at
+     fetch_begin (permission + api), the request runs here, and
+     fetch_end settles the entry with the final response so a
+     suspend/resume replays it instead of refetching. */
+  let host_call = |method_name, args| {  };
+    let diag_result :
+        (crate::message::json, diagnostic) result -> (crate::message::json, String) result =
+      match __arg { // RT-TODO: function
+      Ok json => Ok json
+      Error d => Error d.message
+    match method_name {
+    "fetch" => (
+        match fetch_init args {
+        Error message => Error message
+        Ok (url, method_, headers, body, redirect) => (
+            let mut params = 
+              crate::message::Object
+                [
+                  ("url", crate::message::String url);
+                  ("method", crate::message::String method_);
+                  ( "headers",
+                    crate::message::Array
+                      (list::map
+                         (fun (name, value) ->
+                           crate::message::Array
+                             [ crate::message::String name; crate::message::String value ])
+                         headers) );
+                  ( "body",
+                    match body {
+                    Some body => crate::message::String body
+                    None => crate::message::Null );
+                  ("redirect", crate::message::String redirect);
+                  ("args", crate::message::Array args);
+                ]
+            match call_entry "fetch_begin" params {
+            _, Error d => Error d.message
+            _, Ok (crate::message::Object fields)
+              when list::mem_assoc "api" fields -> (
+                match list::assoc_opt "api" fields {
+                Some (crate::message::Object api) => 
+                    let get = |name| { list::assoc_opt name api in };
+                    Ok
+                      (fetch_register_synthetic host
+                         (fetch_response_json
+                            /*~*/reason: 
+                              (match get "statusText" {
+                               Some (crate::message::String t) => t
+                               _ => "")
+                            /*~*/status: 
+                              (match get "status" {
+                               Some (crate::message::Int n) => n
+                               _ => 0)
+                            /*~*/headers: 
+                              (match get "headers" {
+                               Some (crate::message::Array pairs) => 
+                                   list::filter_map
+                                     (match __arg { // RT-TODO: function
+                                       crate::message::Array
+                                           [ crate::message::String n;
+                                             crate::message::String v ] ->
+                                           Some (n, v)
+                                       _ => None)
+                                     pairs
+                               _ => [])
+                            url /*~*/redirected: false /*~*/body: None ())
+                         (match get "body" {
+                          Some (crate::message::String b) => b
+                          _ => ""))
+                _ => Error "fetch: malformed api response")
+            _, Ok (crate::message::Object fields)
+              when list::mem_assoc "replayed" fields -> (
+                match list::assoc_opt "replayed" fields {
+                Some (crate::message::Object final_fields as final) => 
+                    let mut body = 
+                      match list::assoc_opt "body" final_fields {
+                      Some (crate::message::String b) => b
+                      _ => ""
+                    Ok (fetch_register_synthetic host final body)
+                Some final => Ok final
+                None => Error "fetch: malformed replay")
+            Some entry, Ok _ => 
+                let mut outcome = 
+                  perform_fetch host
+                    /* fetch.ts: redirect checks happen inside the
+                       one fetch host call; they must not consume
+                       journal seqs (resume would misalign). */
+                    /*~*/check: (fun url redirected_from ->
+                      match host.fetch_assert_not_denied {
+                      Some assert_not_denied => 
+                          assert_not_denied url redirected_from
+                      None => Ok ())
+                    /*~*/url: (crate::codemode_fetch::strip_fragment url) method_
+                    headers body redirect
+                (match outcome {
+                 Ok (crate::message::Object fields) => (
+                     match list::assoc_opt "__handle" fields {
+                     Some (crate::message::String handle_id) => (
+                         match
+                           hashtbl::find_opt host.fetch_handles handle_id
+                         { // RT-TODO: with
+                         Some handle => 
+                             /* Entry settles when the live body ends
+                                (EOF/cancel/text), with the collected
+                                body, so resume replays it. Until
+                                then a POST stays Running_blocking
+                                (suspend refused, as the original
+                                refuses suspend with a live body)
+                                and a GET stays idempotent. */
+                             handle.settle <-
+                               Some
+                                 (|final|
+                                   settle host run entry (Ok final))
+                         None => settle host run entry outcome)
+                     _ => settle host run entry outcome)
+                 _ => settle host run entry outcome);
+                diag_result outcome
+            None, Ok _ => Error "fetch: not admitted"))
+    ("fetch_read" | "fetch_text" | "fetch_json" | "fetch_cancel") as op => 
+        fetch_body_op host op args
+    ("agent" | "llm" | "agent_start") as kind => 
+        diag_result
+          (call kind (crate::message::Object [ ("args", crate::message::Array args) ]))
+    ("worker_ask" | "worker_jobs" | "worker_stop" | "worker_close") as kind
+      ->
+        let mut op = String::sub kind 7 (String::length kind - 7);
+        let id = |__arg0, rest| {  };
+          match args {
+          | crate::message::String id /*RT-TODO: cons ::*/ , rest => (id, rest)
+          _ => ("", args)
+        diag_result
+          (call "worker"
+             (crate::message::Object
+                [
+                  ("op", crate::message::String op);
+                  ("id", crate::message::String id);
+                  ("args", crate::message::Array rest);
+                ]))
+    _ when
+        String::length method_name > 4
+        && String::sub method_name 0 4 = "bun_" ->
+        diag_result (call method_name (bun_params method_name args))
+    other => Error ("unknown extension global " + other)
+  let mut ctx = 
+    {
+      call_tool =
+        (fun path input ->
+          match
+            call "tool"
+              (crate::message::Object
+                 [ ("path", crate::message::String path); ("input", input) ])
+          { // RT-TODO: with
+          Ok json => Ok json
+          Error d => Error d.message);
+      search =
+        (|input|
+          match call "search" (crate::message::Object [ ("input", input) ]) {
+          Ok json => json
+          Error d => raise (crate::codemode_ocaml::Eval_error d.message));
+      inputs =
+        (match parsed.crate::codemode::inputs with Some pairs -> pairs | None -> []);
+      session_id;
+      log =
+        (|message|
+          mutex::lock mutex;
+          logs = *logs /*RT-TODO: list append @*/ + [ message ];
+          mutex::unlock mutex);
+      extensions = crate::codemode::run_extensions mode;
+      host_call;
+      bindings =
+        host.seed_bindings
+        /*RT-TODO: list append @*/ + (if mode.repl { repl_get host session_id } else { []);
+      globals = ref [];
+      global_this = mode.repl;
+      directory = host.directory;
+    }
+  match
+    with_collector host.diffs (||
+        crate::codemode_ocaml::run_with_bindings ctx parsed.crate::codemode::code)
+  { // RT-TODO: with
+  Ok value, made => 
+      if mode.repl { repl_put host session_id made;
+      let value = |__arg0, __arg1, truncated| { truncate_output host.limits value *logs in };
+      host.calls <- calls_of_run run;
+      Success
+        { value; warnings = []; logs; truncated; tool_calls = host.calls }
+  Error message, made => 
+      if mode.repl && made != [] { repl_put host session_id made;
+      host.calls <- calls_of_run run;
+      let mut error = 
+        match *last_diagnostic {
+        Some d if d.message = message => d
+        _ => diagnostic "ExecutionFailure" message
+      Failure { error; logs = *logs; truncated = false; tool_calls = host.calls }
+
+}
+pub fn execute(host: _, session_id: _, (mode: Option<_>) {
+    crate::codemode::plain_mode) ?bindings ?diffs
+    code =
+  host.seed_bindings <-
+    (match bindings {
+     Some (crate::message::Object fields) => 
+         list::map (fun (name, json) -> (name, crate::codemode_ocaml::Json json)) fields
+     _ => []);
+  (match diffs with Some collector -> host.diffs <- collector | None -> ());
+  host.diffs.diff_calls <-
+    Some
+      (||
+        match host.current_run {
+        Some run => calls_of_run run
+        None => host.calls);
+  host.calls <- [];
+  host.call_count <- 0;
+  match crate::codemode::parse_input_blocks code {
+  Error e => 
+      Failure
+        {
+          error = diagnostic /*~*/line: e.line /*~*/column: e.column e.kind e.message;
+          logs = [];
+          truncated = false;
+          tool_calls = [];
+        }
+  Ok parsed if codemode_language parsed.crate::codemode::code = Ocaml => 
+      execute_ocaml host session_id mode parsed
+  Ok _parsed => js_migration_failure
+
+/* ---------- program / suspend / resume ---------- */
+
+}
+pub struct SuspendedState {
+    pub build: String,
+    pub run_id: String,
+    pub session_id: String,
+    pub code: String,
+    pub source_hash: String,
+    pub bindings: crate::message::json option,
+    pub mode: crate::codemode::mode,
+    pub extensions: Vec<String>,
+    pub limits: limits,
+    pub active_ms: i64,
+    pub admitted: i64,
+    pub seed: i64,
+    pub journal: journal_entry list,
+    /* Snapshot-hook encodings of extension results, by journal seq. */
+    pub host_values: (String * i64 * crate::message::json) list,
+    pub hooked_names: Vec<String>,
+    /* diffs.ts State carried across suspend/resume. */
+    pub diffs: diff_entry list * i64,
+}
+
+pub enum ProgramOutcome {
+    Completed(outcome),
+    Suspended(suspended_state),
+    Interrupted,
+    
+}
+pub enum ProgramStatus {
+    Not_started,
+    Running(host, run_state, f64),
+    Ended((program_outcome, snapshot_error) result),
+    
+}

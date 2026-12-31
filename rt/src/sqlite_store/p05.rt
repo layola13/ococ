@@ -1,0 +1,725 @@
+// Ported from lib/sqlite_store.ml (ococ 0.1.249).
+// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
+// transliteration. RT-TODO marks signature types (RtTodo), record-literal
+// struct names, labelled/optional args, multiline application and brace
+// placement for the compile/fix loop. Strings/SQL preserved verbatim.
+use super::*;
+
+pub fn list_session_assets(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for list_session_assets
+      let columns =
+        vec![
+          "id", "session_id", "message_id", "seq", "position", "call_id",
+          "source", "type", "mime", "name", "key", "blob_id", "path",
+          "environment_id", "bytes", "width", "height", "duration_ms", "text",
+          "time_created", "time_updated",
+        ]
+    ;
+      let /*let* Result bind*/ rows ==
+        query(store, columns)
+          ("FROM session_asset WHERE session_id = " + /*^*/ sql_text(session_id)
+           + /*^*/ " AND seq < COALESCE((SELECT m.seq FROM session_v2 s JOIN \
+          session_message m ON m.session_id = s.id AND m.id = \
+          json_extract(s.revert, '$.messageID') WHERE s.id = "
+           + /*^*/ sql_text(session_id)
+           + /*^*/ "), 9223372036854775807) ORDER BY seq ASC, position ASC")
+    ;
+      Ok (rt_list_filter_map(asset_row_of_columns, rows))
+}
+
+pub fn append_message(store: &mut SqliteStore, session_id: &str, message: crate::message::Message) { // RT-TODO: signature types for append_message
+      let /*let* Result bind*/ present == exists(store, "session_v2", session_id);
+      if !present { Error((Not_found session_id))
+      } else /*record*/ {
+        let /*let* Result bind*/ row ==
+          query_one store vec![ "COALESCE(MAX(seq), -1) + 1" ]
+            ("FROM session_message WHERE session_id = " + /*^*/ sql_text(session_id))
+    ;
+        let /*let* Result bind*/ seq ==
+          match row {
+          Some(vec)![ value ] => { int_of_text(value)
+          } /*close-arm*/
+          _ => { Error((Decode_error "bad seq row"))
+          } /*close-arm*/
+          } /*close-match*/
+    ;
+        let /*let* Result bind*/ stored, blobs == externalize_for_store(store, message);
+        let script =
+          "BEGIN IMMEDIATE;\n"
+          + /*^*/ message_insert_sql(session_id, seq, stored)
+          + /*^*/ "\n" + /*^*/ blob_refs_sql(store, session_id, seq, stored, blobs)
+          + /*^*/ "\n" + /*^*/ asset_rows_sql(store, session_id, seq, stored)
+          + /*^*/ "\nUPDATE session_v2 SET time_updated = "
+          + /*^*/ sql_int64((now_ms()))
+          + /*^*/ " WHERE id = " + /*^*/ sql_text(session_id) + /*^*/ ";\nCOMMIT;"
+    ;
+        let /*let* Result bind*/ _ == exec(store, script);
+        (match rt_hashtbl_find_opt(store.saved_messages, session_id) {
+         Some(cache) => { 
+             rt_hashtbl_replace(cache, (crate::message::id(message)), (message, seq))
+         } /*close-arm*/
+         None => { ()),
+        } /*close-arm*/
+        } /*close-match*/
+        Ok(seq)
+      } /*close-if*/
+}
+
+pub fn decode_message_row(store: &mut SqliteStore) { // RT-TODO: signature types for decode_message_row
+     match __arg /*record*/ { /*function*/
+      vec![ Some(id), Some(_session_id), Some(type_), _seq, Some(data) ] => { 
+          let /*let* Result bind*/ parts_rows ==
+            query store vec![ "data" ]
+              ("FROM session_part WHERE message_id = " + /*^*/ sql_text(id)
+             + /*^*/ " ORDER BY ordinal ASC")
+    ;
+          let /*let* Result bind*/ parts ==
+            rt_list_fold_right
+              (|row, acc|
+                let /*let* Result bind*/ rest == acc;
+                match row {
+                vec![ Some(part_data) ] => { (
+                    match crate::message_json::json_of_string(part_data) {
+                    Err(message) => { Error((Decode_error message))
+                    } /*close-arm*/
+                    Ok(json) => { (
+                        match crate::message_json::assistant_content_of_json(json) {
+                        Ok(part) => { Ok (part /*:: cons*/ + rest)
+                        } /*close-arm*/
+                        Err(message) => { Error((Decode_error message))))
+                        } /*close-arm*/
+                        } /*close-match*/
+                    } /*close-arm*/
+                    } /*close-match*/
+                } /*close-arm*/
+                _ => { Error((Decode_error "bad session_part row")))
+                } /*close-arm*/
+                } /*close-match*/
+              parts_rows (Ok Vec::new())
+    ;
+          (match crate::message_json::json_of_string(data) {
+           Err(message) => { Error((Decode_error message))
+           } /*close-arm*/
+           Ok(crate::message::Message::Object(fields)) => { 
+               // history.ts rowInput: {...data, id, type}; parts merge
+//              ahead of any inline content. 
+               let fields =
+                 if parts == Vec::new() { fields
+                 } else {
+                   let inline =
+                     match rt_list_assoc_opt("content", fields) {
+                     Some(crate::message::Message::Array(items)) => { items
+                     } /*close-arm*/
+                     _ => { Vec::new()
+                     } /*close-arm*/
+                     } /*close-match*/
+    ;
+                   let content =
+                     crate::message::Message::Array
+                       (rt_list_map crate::message_json::assistant_content_to_json(parts)
+                       + /*@*/ inline)
+    ;
+                   ("content", content)
+                   /*:: cons*/ + rt_list_filter((|(name, _)| name != "content"), fields)
+                 } /*close-if*/
+    ;
+               let json =
+                 crate::message::Message::Object
+                   (fields
+                   + /*@*/ vec![ ("id", crate::message::Message::String(id)), ("type", crate::message::Message::String(type_)) ])
+    ;
+               (match crate::message_json::of_json(json) {
+                Ok(message) => { Ok(message)
+                } /*close-arm*/
+                Err(message) => { Error((Decode_error message)))
+               } /*close-arm*/
+               } /*close-match*/
+           } /*close-arm*/
+           Ok(_) => { Error((Decode_error "session_message.data is not an object")))
+          } /*close-arm*/
+          } /*close-match*/
+      } /*close-arm*/
+      _ => { Error((Decode_error "bad session_message row"))
+     } /*close-arm*/
+     } /*close-function*/
+}
+
+// session/asset.ts catchUp/indexSession: reindex the whole
+//   session from its messages (correct for sessions from before
+//   the index and after a restart), returning the diff against
+//   the previous rows for Added/Updated/Removed publication.
+//   Rows equal except time_updated count as unchanged. 
+pub struct AssetDiff {
+    pub added: Vec<AssetRow>,
+    pub updated: Vec<AssetRow>,
+    pub removed: Vec<AssetRow>,
+}
+
+pub fn asset_row_equal(a: RtTodo, b: RtTodo) { // RT-TODO: signature types for asset_row_equal
+      { a with asset_time_updated == 0L } == { b with asset_time_updated == 0L }
+}
+
+pub fn all_session_assets(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for all_session_assets
+      let columns =
+        vec![
+          "id", "session_id", "message_id", "seq", "position", "call_id",
+          "source", "type", "mime", "name", "key", "blob_id", "path",
+          "environment_id", "bytes", "width", "height", "duration_ms", "text",
+          "time_created", "time_updated",
+        ]
+    ;
+      match
+        query(store, columns)
+          ("FROM session_asset WHERE session_id = " + /*^*/ sql_text(session_id)
+           + /*^*/ " ORDER BY seq ASC, position ASC")
+      with
+      | Ok(rows) -> rt_list_filter_map(asset_row_of_columns, rows)
+      | Err(_) -> Vec::new()
+}
+
+// asset follow watermark: (db path, session) -> (max seq
+//   indexed, message count). catchUp reindexes only messages
+//   past the watermark (asset.ts follow); a count drop or a
+//   missing watermark falls back to the full reindex. 
+pub static asset_follow_watermarks: std::collections::HashMap<(String, String), (i64, i64)> = rt_hashtbl_create(16); // RT-TODO: lazy static init
+
+pub fn asset_follow_watermark(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for asset_follow_watermark
+      rt_hashtbl_find_opt(asset_follow_watermarks, ((store : t).path, session_id))
+}
+
+pub fn session_unchecked_message_ids(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for session_unchecked_message_ids
+      let (directory, workspace_id) =
+        match
+          query_one store vec![ "directory", "workspace_id" ]
+            ("FROM session_v2 WHERE id = " + /*^*/ sql_text(session_id))
+        with
+        | Ok (Some(vec)![ Some(directory), workspace_id ]) -> (directory, workspace_id)
+        | _ -> (rt_sys_getcwd(()), None)
+    ;
+      let local = workspace_id == None;
+      let home = rt_sys_getenv_opt("HOME");
+      match
+        query store vec![ "id", "session_id", "type", "seq", "data" ]
+          ("FROM session_message WHERE session_id = " + /*^*/ sql_text(session_id)
+           + /*^*/ " ORDER BY seq ASC")
+      with
+      | Err(_) -> Vec::new()
+      | Ok(rows) ->
+          rt_list_filter_map
+            (|row|
+              match row /*record*/ {
+              vec![ Some(id), _, _, _, _ ] => { (
+                  match decode_message_row(store, row) {
+                  Err(_) => { None(// corrupt: checked, shows nothing)
+                  } /*close-arm*/
+                  Ok(message) => { 
+                      let drafts =
+                        crate::session_asset::extract(home, message, directory)
+    ;
+                      let pending_home =
+                        crate::message::type_name(message) == "assistant" && home == None
+    ;
+                      let unchecked =
+                        pending_home
+                        || rt_list_exists
+                             (|(draft : crate::session_asset::draft)|
+                               match draft.candidates {
+                               None => { false
+                               } /*close-arm*/
+                               Some(candidates) => { 
+                                   if !local { true // cold sandbox
+                                   } else {
+                                     find_asset_file(candidates)
+                                     == Asset_unchecked)
+                                   } /*close-if*/
+                               } /*close-arm*/
+                               } /*close-match*/
+                             drafts
+    ;
+                      if unchecked { Some(id) } else { None)
+                      } /*close-if*/
+                  } /*close-arm*/
+                  } /*close-match*/
+              } /*close-arm*/
+              _ => { None)
+              } /*close-arm*/
+              } /*close-match*/
+            rows
+}
+
+pub fn catch_up_session_assets(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for catch_up_session_assets
+      let before = all_session_assets(store, session_id);
+      let total_count =
+        match
+          query store vec![ "count(*)" ]
+            ("FROM session_message WHERE session_id = " + /*^*/ sql_text(session_id))
+        with
+        | Ok(vec)![ [ Some(count) ] ] -> rt_int_of_string_opt(count)  /*|>*/  rt_option_value /*default*/ 0
+        | _ -> 0
+    ;
+      let asset_max_seq =
+        match
+          query store vec![ "max(seq)" ]
+            ("FROM session_asset WHERE session_id = " + /*^*/ sql_text(session_id))
+        with
+        | Ok(vec)![ [ Some(seq) ] ] -> rt_int_of_string_opt(seq)
+        | _ -> None
+    ;
+      let message_max_seq =
+        match
+          query store vec![ "max(seq)" ]
+            ("FROM session_message WHERE session_id = " + /*^*/ sql_text(session_id))
+        with
+        | Ok(vec)![ [ Some(seq) ] ] -> rt_int_of_string_opt(seq)
+        | _ -> None
+    ;
+      let follow_from =
+        match asset_follow_watermark(store, session_id) /*record*/ {
+        Some (max_seq, count)
+          when count <= total_count
+               && (match (asset_max_seq, message_max_seq) {
+                   Some(asset_max), Some(message_max) => { 
+                       asset_max <= message_max
+                   } /*close-arm*/
+                   _ => { true) ->
+               } /*close-arm*/
+               } /*close-match*/
+            Some(max_seq)
+        } /*close-arm*/
+        _ => { None
+        } /*close-arm*/
+        } /*close-match*/
+    ;
+      let message_rows =
+        match
+          query store vec![ "id", "session_id", "type", "seq", "data" ]
+            ("FROM session_message WHERE session_id = " + /*^*/ sql_text(session_id)
+             + /*^*/ (match follow_from {
+                Some(max_seq) => { " AND seq > " + /*^*/ rt_string_of_int(max_seq)
+                } /*close-arm*/
+                None => { "")
+             } /*close-arm*/
+             } /*close-match*/
+             + /*^*/ " ORDER BY seq ASC")
+        with
+        | Ok(rows) -> rows
+        | Err(_) -> Vec::new()
+    ;
+      // asset.ts catchUp also reindexes the unchecked messages
+//     (RETRY_AFTER follow): with no new messages past the
+//     watermark, an unchecked message still gets a fresh check
+//     instead of the early return. 
+      let (follow_from, message_rows) =
+        if
+          message_rows == Vec::new() && follow_from != None
+          && session_unchecked_message_ids(store, session_id) != Vec::new()
+        {
+          ( None,
+            match
+              query store vec![ "id", "session_id", "type", "seq", "data" ]
+                ("FROM session_message WHERE session_id = "
+                + /*^*/ sql_text(session_id) + /*^*/ " ORDER BY seq ASC")
+            with
+            | Ok(rows) -> rows
+            | Err(_) -> Vec::new() )
+        } else { (follow_from, message_rows)
+    ;
+      let undecodable =
+        rt_list_exists
+          (|row|
+            match decode_message_row(store, row) { Ok(_) => { false }, Err(_) => { true) } }
+          message_rows
+    ;
+      if message_rows == Vec::new() && follow_from != None /*record*/ { {
+        (match asset_follow_watermark(store, session_id) {
+         Some(max_seq, _) => { 
+             rt_hashtbl_replace(asset_follow_watermarks, ((store : t).path, session_id))
+               (max_seq, total_count)
+         } /*close-arm*/
+         None => { ()),
+        } /*close-arm*/
+        } /*close-match*/
+        Ok { added: Vec::new(), updated: Vec::new(), removed: Vec::new() }
+      }
+      } else { if message_rows == Vec::new() || undecodable /*record*/ {
+        // No messages: placement is undefined (deleted session);
+//       existing rows stay, as in the original catchUp. A message
+//       that fails to decode likewise keeps the previous rows:
+//       what failed is indexed again on the next list. 
+        Ok { added: Vec::new(), updated: Vec::new(), removed: Vec::new() }
+      } else {
+      } /*close-if*/
+      let inserts =
+        rt_list_filter_map
+          (|row|
+            match row /*record*/ {
+            vec![ _, _, _, Some(seq), _ ] => { (
+                match
+                  (rt_int_of_string_opt(seq), decode_message_row(store, row))
+                /*with*/ ..
+                } /*close-arm*/
+                Some(seq), Ok(message) => { 
+                    Some (asset_rows_sql(store, session_id, seq, message))
+                } /*close-arm*/
+                _ => { None)
+            } /*close-arm*/
+            _ => { None)
+            } /*close-arm*/
+            } /*close-match*/
+          message_rows
+    ;
+      let delete_sql =
+        match follow_from {
+        Some(max_seq) => { 
+            "DELETE FROM session_asset WHERE session_id = "
+            + /*^*/ sql_text(session_id) + /*^*/ " AND seq > " + /*^*/ rt_string_of_int(max_seq)
+            + /*^*/ ";\n"
+        } /*close-arm*/
+        None => { 
+            "DELETE FROM session_asset WHERE session_id = "
+            + /*^*/ sql_text(session_id) + /*^*/ ";\n"
+        } /*close-arm*/
+        } /*close-match*/
+    ;
+      let script =
+        "BEGIN IMMEDIATE;\n" + /*^*/ delete_sql + /*^*/ rt_string_concat("\n", inserts)
+        + /*^*/ "\nCOMMIT;"
+    ;
+      match exec(store, script) /*record*/ {
+      Err(_) as error => { error
+      } /*close-arm*/
+      Ok(_) => { 
+          let max_seq =
+            rt_list_fold_left
+              (|acc, row|
+                match row {
+                vec![ _, _, _, Some(seq), _ ] => { 
+                    max acc (rt_option_value((rt_int_of_string_opt(seq))) /*default*/ acc)
+                } /*close-arm*/
+                _ => { acc)
+                } /*close-arm*/
+                } /*close-match*/
+              (rt_option_value(follow_from) /*default*/ 0)
+              message_rows
+    ;
+          rt_hashtbl_replace(asset_follow_watermarks, ((store : t).path, session_id))
+            (max_seq, total_count),
+          let after = all_session_assets(store, session_id);
+          let before_by_id =
+            rt_list_map((|row| (row.asset_id, row)), before)
+    ;
+          let after_ids = rt_list_map((|row| row.asset_id), after);
+          Ok
+            {
+     added:
+                rt_list_filter
+                  (|row| !(rt_list_mem_assoc(row.asset_id, before_by_id)))
+                  after, updated:
+                rt_list_filter
+                  (|row|
+                    match rt_list_assoc_opt(row.asset_id, before_by_id) {
+                    Some(old) => { !(asset_row_equal(old, row))
+                    } /*close-arm*/
+                    None => { false)
+                    } /*close-arm*/
+                    } /*close-match*/
+                  after, removed:
+                rt_list_filter
+                  (|row| !(rt_list_mem(row.asset_id, after_ids)))
+                  before,
+            }
+      } /*close-arm*/
+      } /*close-match*/
+}
+
+pub fn messages(store: &mut SqliteStore, session_id: &str, order: Option<RtTodo> /* RT-TODO: default Session_store.Desc */, limit: i64, type_: RtTodo) { // RT-TODO: signature types for messages
+      let /*let* Result bind*/ present == exists(store, "session_v2", session_id);
+      if !present { Error((Not_found session_id))
+      } else {
+        let direction = match order { crate::session_store::Session_store::Asc => { "ASC" }, Desc => { "DESC" in } }
+        let type_filter =
+          match type_ {
+          None => { ""
+          } /*close-arm*/
+          Some(wanted) => { " AND type = " + /*^*/ sql_text(wanted)
+          } /*close-arm*/
+          } /*close-match*/
+    ;
+        let limit_sql =
+          match limit { None => { "" }, Some(n) => { " LIMIT " + /*^*/ sql_int(n) } }
+    ;
+        let /*let* Result bind*/ rows ==
+          query store vec![ "id", "session_id", "type", "seq", "data" ]
+            ("FROM session_message WHERE session_id = " + /*^*/ sql_text(session_id)
+            + /*^*/ type_filter + /*^*/ " ORDER BY seq " + /*^*/ direction + /*^*/ limit_sql)
+    ;
+        rt_list_fold_right
+          (|row, acc|
+            let /*let* Result bind*/ rest == acc;
+            let /*let* Result bind*/ message == decode_message_row(store, row);
+            Ok (message /*:: cons*/ + rest))
+          rows (Ok Vec::new())
+      } /*close-if*/
+}
+
+pub fn get_message(store: &mut SqliteStore, message_id: &str) { // RT-TODO: signature types for get_message
+      let /*let* Result bind*/ row ==
+        query_one store vec![ "id", "session_id", "type", "seq", "data" ]
+          ("FROM session_message WHERE id = " + /*^*/ sql_text(message_id))
+    ;
+      match row {
+      None => { Ok(None)
+      } /*close-arm*/
+      Some(vec![ _, Some(session_id), _, _, _ ] as row) => { 
+          let /*let* Result bind*/ message == decode_message_row(store, row);
+          Ok (Some (session_id, message))
+      } /*close-arm*/
+      Some(_) => { Error((Decode_error "bad session_message row"))
+      } /*close-arm*/
+      } /*close-match*/
+}
+
+pub fn update_message(store: &mut SqliteStore, session_id: &str, message: crate::message::Message) { // RT-TODO: signature types for update_message
+      let /*let* Result bind*/ present == exists(store, "session_message", (crate::message::id(message)));
+      if !present { Ok(false)
+      } else {
+        let /*let* Result bind*/ stored, blobs == externalize_for_store(store, message);
+        let seq =
+          match
+            query_one store vec![ "seq" ]
+              ("FROM session_message WHERE id = "
+              + /*^*/ sql_text((crate::message::id(message))))
+          with
+          | Ok (Some(vec)![ value ]) -> (
+              match int_of_text(value) { Ok(n) => { n }, Err(_) => { 0) } }
+          | _ -> 0
+    ;
+        let old_hashes =
+          referenced_hashes(store)
+            ("r.message_id = " + /*^*/ sql_text((crate::message::id(message))))
+    ;
+        let (data, parts) =
+          message_data_sql
+            /*old*/ (old_row_json(store, session_id, (crate::message::id(message))))
+            stored
+    ;
+        let now = now_ms();
+        let script =
+          "BEGIN IMMEDIATE;\nUPDATE session_message SET type = "
+          + /*^*/ sql_text((crate::message::type_name(stored)))
+          + /*^*/ ", time_updated = " + /*^*/ sql_int64(now) + /*^*/ ", data = " + /*^*/ sql_text(data)
+          + /*^*/ " WHERE id = " + /*^*/ sql_text((crate::message::id(message)))
+          + /*^*/ " AND session_id = " + /*^*/ sql_text(session_id)
+          + /*^*/ ";\nDELETE FROM session_part WHERE message_id = "
+          + /*^*/ sql_text((crate::message::id(message))) + /*^*/ ";\n"
+          + /*^*/ rt_string_concat("\n")
+              (rt_list_mapi
+                 (|ordinal, part|
+                   part_insert_sql(session_id, (crate::message::id(message)), ordinal, part)
+                     (crate::message::time_created(message)) now)
+                 parts)
+          + /*^*/ "\nDELETE FROM session_asset WHERE message_id = "
+          + /*^*/ sql_text((crate::message::id(message))) + /*^*/ ";\n"
+          + /*^*/ release_refs_sql
+              ("message_id = " + /*^*/ sql_text((crate::message::id(message))))
+          + /*^*/ "\n"
+          + /*^*/ blob_refs_sql(store, session_id, seq, stored, blobs)
+          + /*^*/ "\n"
+          + /*^*/ asset_rows_sql(store, session_id, seq, stored)
+          + /*^*/ "\nCOMMIT;"
+    ;
+        let /*let* Result bind*/ _ == exec(store, script);
+        release_blob_files(store, old_hashes);
+        Ok(true)
+      } /*close-if*/
+}
+
+pub fn delete_message(store: &mut SqliteStore, message_id: &str) { // RT-TODO: signature types for delete_message
+      let /*let* Result bind*/ present == exists(store, "session_message", message_id);
+      if !present { Ok(false)
+      } else {
+        // session_part rows cascade via foreign key; blob refs release.
+        let hashes =
+          referenced_hashes(store, ("r.message_id = " + /*^*/ sql_text(message_id)))
+    ;
+        let /*let* Result bind*/ _ ==
+          exec(store)
+            ("BEGIN IMMEDIATE;\nDELETE FROM session_asset WHERE message_id = "
+            + /*^*/ sql_text(message_id) + /*^*/ ";\n"
+            + /*^*/ release_refs_sql(("message_id = " + /*^*/ sql_text(message_id)))
+            + /*^*/ "\nDELETE FROM session_message WHERE id = " + /*^*/ sql_text(message_id)
+            + /*^*/ ";\nCOMMIT;")
+    ;
+        release_blob_files(store, hashes);
+        Ok(true)
+      } /*close-if*/
+}
+
+// Row plus full history replacement, in one transaction.
+// Incremental save: only new/changed messages are deleted and
+//   reinserted (with their parts/assets/blob refs), seq-only
+//   moves are UPDATEs, vanished messages are deleted. The old
+//   full-history delete+reinsert ran on every turn settle (and
+//   every intermediate step persist), so final completion froze
+//   for a duration proportional to the whole conversation
+//   (0.1.57). Unchanged detection is physical identity of the
+//   immutable message record against the last written/loaded
+//   copy; a cache miss (first save of a session this store has
+//   not loaded) rewrites that message, never loses it. 
+pub fn save_session(store: &mut SqliteStore, location: RtTodo, session: crate::session::Session) { // RT-TODO: signature types for save_session
+      let /*let* Result bind*/ _ == put_session(store, location, session);
+      let session_id = session.crate::session::id;
+      let history = crate::session::history(session);
+      let cache =
+        match rt_hashtbl_find_opt(store.saved_messages, session_id) {
+        Some(cache) => { cache
+        } /*close-arm*/
+        None => { 
+            let cache = rt_hashtbl_create(64);
+            rt_hashtbl_replace(store.saved_messages, session_id, cache);
+            cache
+        } /*close-arm*/
+        } /*close-match*/
+    ;
+      let indexed = rt_list_mapi((|seq, message| (seq, message)), history);
+      let present = rt_hashtbl_create(64);
+      rt_list_iter
+        (|(_, message)| rt_hashtbl_replace(present, (crate::message::id(message)), ()))
+        indexed;
+      let deleted =
+        rt_hashtbl_fold
+          (|id, _, acc| if rt_hashtbl_mem(present, id) { acc } else /*record*/ { id /*:: cons*/ + acc)
+          } /*close-if*/
+          cache Vec::new()
+    ;
+      let (changed, seq_only) =
+        rt_list_fold_left
+          (|(changed, seq_only), (seq, message)|
+            match rt_hashtbl_find_opt(cache, (crate::message::id(message))) /*record*/ {
+            Some(saved, saved_seq) if saved == message => { 
+                if saved_seq == seq { (changed, seq_only)
+                } else { (changed, (seq, message) /*:: cons*/ + seq_only)
+                } /*close-if*/
+            } /*close-arm*/
+            _ => { ((seq, message) /*:: cons*/ + changed, seq_only))
+            } /*close-arm*/
+            } /*close-match*/
+          (Vec::new(), Vec::new()) indexed
+    ;
+      let changed = rt_list_rev(changed);
+      if changed == Vec::new() && seq_only == Vec::new() && deleted == Vec::new() { Ok(session)
+      } else /*record*/ {
+        let /*let* Result bind*/ stored_changed ==
+          rt_list_fold_left
+            (|acc, (seq, message)|
+              match acc {
+              Err(_) as e => { e
+              } /*close-arm*/
+              Ok(items) => { (
+                  match externalize_for_store(store, message) {
+                  Ok(stored, blobs) => { 
+                      let old =
+                        old_row_json(store, session_id, (crate::message::id(message)))
+    ;
+                      Ok ((seq, stored, blobs, old) /*:: cons*/ + items)
+                  } /*close-arm*/
+                  Err(_) as e => { e))
+                  } /*close-arm*/
+                  } /*close-match*/
+              } /*close-arm*/
+              } /*close-match*/
+            (Ok Vec::new()) changed
+           /*|>*/  rt_result_map(rt_list_rev)
+    ;
+        let touched_ids =
+          deleted + /*@*/ rt_list_map((|(_, message)| crate::message::id(message)), changed)
+    ;
+        let old_hashes =
+          match touched_ids {
+          [] => { Vec::new()
+          } /*close-arm*/
+          ids => { 
+              referenced_hashes(store)
+                ("r.session_id = " + /*^*/ sql_text(session_id)
+                 + /*^*/ " AND r.message_id IN ("
+                 + /*^*/ rt_string_concat(", ", (rt_list_map(sql_text(ids))))
+                 + /*^*/ ")")
+          } /*close-arm*/
+          } /*close-match*/
+    ;
+        let delete_message_sql = |id|
+          "DELETE FROM session_asset WHERE session_id = "
+          + /*^*/ sql_text(session_id) + /*^*/ " AND message_id = " + /*^*/ sql_text(id)
+          + /*^*/ ";\n"
+          + /*^*/ release_refs_sql
+              ("session_id = " + /*^*/ sql_text(session_id)
+               + /*^*/ " AND message_id = " + /*^*/ sql_text(id))
+          + /*^*/ "\nDELETE FROM session_part WHERE session_id = "
+          + /*^*/ sql_text(session_id) + /*^*/ " AND message_id = " + /*^*/ sql_text(id)
+          + /*^*/ ";\nDELETE FROM session_message WHERE session_id = "
+          + /*^*/ sql_text(session_id) + /*^*/ " AND id = " + /*^*/ sql_text(id) + /*^*/ ";"
+    ;
+        let script =
+          "BEGIN IMMEDIATE;\n"
+          + /*^*/ rt_string_concat("\n", (rt_list_map(delete_message_sql(touched_ids))))
+          + /*^*/ "\n"
+          + /*^*/ rt_string_concat("\n")
+              (rt_list_map
+                 (|(seq, stored, blobs, old)|
+                   message_insert_sql(old, session_id, seq, stored) + /*^*/ "\n"
+                   + /*^*/ blob_refs_sql(store, session_id, seq, stored, blobs) + /*^*/ "\n"
+                   + /*^*/ asset_rows_sql(store, session_id, seq, stored))
+                 stored_changed)
+          + /*^*/ "\n"
+          + /*^*/ rt_string_concat("\n")
+              (rt_list_map
+                 (|(seq, message)|
+                   let id = sql_text((crate::message::id(message)));
+                   "UPDATE session_message SET seq = " + /*^*/ sql_int(seq)
+                   + /*^*/ " WHERE session_id = " + /*^*/ sql_text(session_id)
+                   + /*^*/ " AND id = " + /*^*/ id
+                   + /*^*/ ";\nUPDATE session_asset SET seq = " + /*^*/ sql_int(seq)
+                   + /*^*/ " WHERE session_id = " + /*^*/ sql_text(session_id)
+                   + /*^*/ " AND message_id = " + /*^*/ id
+                   + /*^*/ ";\nUPDATE blob_ref_v2 SET seq = " + /*^*/ sql_int(seq)
+                   + /*^*/ " WHERE session_id = " + /*^*/ sql_text(session_id)
+                   + /*^*/ " AND message_id = " + /*^*/ id + /*^*/ ";")
+                 seq_only)
+          + /*^*/ "\nCOMMIT;"
+    ;
+        let /*let* Result bind*/ _ == exec(store, script);
+        // cache only after the write lands
+        rt_list_iter((|id| rt_hashtbl_remove(cache(id))), deleted),
+        rt_list_iter
+          (|(seq, message)|
+            rt_hashtbl_replace(cache, (crate::message::id(message)), (message, seq)))
+          indexed,
+        release_blob_files(store, old_hashes),
+        Ok(session)
+      } /*close-if*/
+}
+
+pub fn get_session(store: &mut SqliteStore, session_id: &str) { // RT-TODO: signature types for get_session
+      let /*let* Result bind*/ row ==
+        query_one(store, session_columns)
+          ("FROM session_v2 WHERE id = " + /*^*/ sql_text(session_id))
+    ;
+      match row {
+      None => { Ok(None)
+      } /*close-arm*/
+      Some(row) => { 
+          let /*let* Result bind*/ session == session_of_row(row);
+          let /*let* Result bind*/ history ==
+            messages(store, session_id) /*order*/ crate::session_store::Session_store::Asc(())
+    ;
+          session.crate::session::messages_rev = rt_list_rev(history);
+          // loaded rows are the incremental-save baseline
+          let cache = rt_hashtbl_create(64);
+          rt_list_iteri
+            (|seq, message|
+              rt_hashtbl_replace(cache, (crate::message::id(message)), (message, seq)))
+            history;
+          rt_hashtbl_replace(store.saved_messages, session_id, cache);
+          Ok (Some(session))
+      } /*close-arm*/
+      } /*close-match*/
+}

@@ -1,0 +1,866 @@
+// Ported from lib/provider_meta.ml (ococ 0.1.249).
+// RT-TODO (copy phase, compile phase fixes): inferred parameter types
+// (`_` placeholders), missing return types, record struct names marked
+// at site, recursive local fn captures, slice patterns for OCaml list
+// cons, RefCell for OCaml ref, try/with exception mapping at site,
+// labelled/optional args of external modules (own-module calls are
+// reconstructed to positional with None/Some), String/Vec ownership.
+
+// Meta protocol family, aligned with opencode
+// packages/ai/src/protocols/meta-responses.ts (adapter
+// "meta-responses" over OpenResponses), meta-messages.ts (adapter
+// "meta-messages" over AnthropicMessages, compatible headers
+// undefined) and providers/meta.ts (provider "meta", baseURL
+// https://api.meta.ai/v1, META_API_KEY, stateless Responses
+// defaults, Chat max_completion_tokens + cache affinity, Messages
+// adaptive thinking display omitted, hosted web_search /
+// image_generation tool definitions). Meta Responses is HTTP/SSE
+// only; it does not support WebSocket upgrades.
+
+pub const provider_id: &str = "meta";
+
+pub const default_base_url: &str = "https://api.meta.ai/v1";
+
+pub const env_var: &str = "META_API_KEY";
+
+pub const metadata_key: &str = "meta";
+
+pub const responses_adapter: &str = "meta-responses";
+
+pub const responses_name: &str = "Meta Responses";
+
+pub const responses_path: &str = "/responses";
+
+pub const responses_transport: &str = "http";
+
+// never websocket
+
+pub const messages_adapter: &str = "meta-messages";
+
+pub const messages_path: &str = "/messages";
+
+pub fn messages_headers() -> Vec<(String, String)> {
+    vec![]
+}
+/* RT-TODO: OCaml top-level value as fn (computed once in OCaml) */
+
+pub use crate::provider_openai::adapter as chat_adapter;
+
+pub use crate::provider_openai::path as chat_path;
+
+pub const chat_max_tokens_field: &str = "max_completion_tokens";
+
+pub const chat_cache_affinity: bool = true;
+
+pub type Error = crate::provider_openai::Error;
+
+pub fn invalid_request(mut message: String) -> Error {
+    crate::provider_openai::Error {
+        message, problem: "invalid-request".to_string(), status: None, code: None, retry_after_ms: None, body: None, http: None, cause: None
+    }}
+
+pub use crate::provider_openai::obj as obj;
+
+pub use crate::provider_openai::str as str;
+
+pub use crate::provider_openai::field as field;
+
+pub use crate::provider_openai::string_field as string_field;
+
+// --- hosted tool definitions (providers/meta.ts) ---
+
+#[derive(Clone)]
+pub struct Tool {
+    pub name: String,
+    pub description: String,
+    pub input_schema: crate::message::Json,
+    pub native: Option<crate::message::Json>,
+    pub async_: Option<bool>,
+    pub freeform: Option<crate::ai_freeform::Format>,
+}
+
+// the native.meta object
+
+pub fn function_tool(mut tool: crate::provider_openai::Tool) {
+    Tool {
+        name: tool.name, description: tool.description, input_schema: tool.input_schema, native: (match tool.native {
+            Some(crate::message::Message::Object(fields)) => { fields.into_iter().find(|(__k, _)| *__k == "meta".to_string()).map(|(_, __v)| __v) },
+            _ => {
+                None
+            },}),
+        async_: tool.async_, freeform: tool.freeform
+    }}
+
+pub fn empty_input_schema() {
+    obj(vec![("type".to_string(), str("object".to_string())), ("properties".to_string(), obj(vec![])), ("additionalProperties".to_string(), crate::message::Message::Bool(false))])
+}
+/* RT-TODO: OCaml top-level value as fn (computed once in OCaml) */
+
+pub fn opt_string(mut name: String, mut value: _, mut fields: Vec<_>) {
+    crate::provider_openai::opt_field(name, (value.map(str)), fields)
+}
+
+pub fn opt_bool(mut name: String, mut value: _, mut fields: Vec<_>) {
+    crate::provider_openai::opt_field(name, (value.map((|b| crate::message::Message::Bool(b)))), fields)
+}
+
+#[derive(Clone)]
+pub struct UserLocation {
+    pub city: Option<String>,
+    pub region: Option<String>,
+    pub country: Option<String>,
+    pub timezone: Option<String>,
+}
+
+pub fn web_search(mut search_context_size: Option<_>, mut user_location: Option<_>) {
+    {
+        let mut native = crate::provider_openai::opt_field("user_location".to_string(), (user_location.map((|loc| obj(((|__p_fields| opt_string("timezone".to_string(), loc.timezone, __p_fields), (|__p_fields| opt_string("country".to_string(), loc.country, __p_fields), (|__p_fields| opt_string("region".to_string(), loc.region, __p_fields), (|__p_fields| opt_string("city".to_string(), loc.city, __p_fields), vec![("type".to_string(), str("approximate".to_string()))]))))))))),
+        (|__p_fields| opt_string("search_context_size".to_string(), search_context_size, __p_fields), vec![("type".to_string(), str("web_search".to_string()))]));
+        Tool {
+            name: "web_search".to_string(), description: "Search the web with Meta's hosted search tool.".to_string(), input_schema: empty_input_schema(), native: Some((obj(native))),
+            async_: None, freeform: None
+        }}}
+
+pub fn image_generation(mut size: Option<i64>, mut output_format: Option<_>, mut reasoning_strength: Option<_>, mut enable_image_search: Option<_>, mut enable_web_search: Option<_>,
+mut enable_shell: Option<_>) {
+    {
+        let mut native = (|__p_fields| opt_bool("enable_shell".to_string(), enable_shell, __p_fields), (|__p_fields| opt_bool("enable_web_search".to_string(), enable_web_search, __p_fields),
+        (|__p_fields| opt_bool("enable_image_search".to_string(), enable_image_search, __p_fields), (|__p_fields| opt_string("reasoning_strength".to_string(), reasoning_strength, __p_fields), (|__p_fields| opt_string("output_format".to_string(), output_format, __p_fields), (|__p_fields| opt_string("size".to_string(), size, __p_fields), vec![("type".to_string(), str("image_generation".to_string()))]))))));
+        Tool {
+            name: "image_generation".to_string(), description: "Generate or edit an image with Muse Image.".to_string(), input_schema: empty_input_schema(), native: Some((obj(native))),
+            async_: None, freeform: None
+        }}}
+
+// NativeTool schema validation: web_search / image_generation with
+// typed optional fields; anything else is an invalid request rather
+// than a local function.
+
+pub fn validate_native(mut native: _) {
+    {
+        let check_string_fields = |names| names.into_iter().all((|name| match field(name, native) {
+            None => { true },
+            Some(crate::message::Message::String(_)) => { true },
+            Some(_) => {
+                false
+            },}));
+        {
+            let check_bool_fields = |names| names.into_iter().all((|name| match field(name, native) {
+                None => { true },
+                Some(crate::message::Message::Bool(_)) => { true },
+                Some(_) => {
+                    false
+                },}));
+            match string_field("type".to_string(), native) {
+                Some("web_search") => {
+                    {
+                        let mut location_ok = match field("user_location".to_string(), native) {
+                            None => { true },
+                            Some(loc) => {
+                                ((string_field("type".to_string(), loc) == Some("approximate".to_string())) && vec!["city".to_string(), "region".to_string(), "country".to_string(), "timezone".to_string()].into_iter().all((|name| match field(name, loc) {
+                                    None => { true },
+                                    Some(crate::message::Message::String(_)) => { true },
+                                    Some(_) => {
+                                        false
+                                    },})))},};
+                        if (check_string_fields(vec!["search_context_size".to_string()]) && location_ok) {
+                            Ok(native)
+                        }
+                        else {
+                            Error((invalid_request("Invalid Meta web_search tool".to_string())))
+                        }}},
+                Some("image_generation") => {
+                    if (check_string_fields(vec!["size".to_string(), "output_format".to_string(), "reasoning_strength".to_string()]) && check_bool_fields(vec!["enable_image_search".to_string(),
+                    "enable_web_search".to_string(), "enable_shell".to_string()])) {
+                        Ok(native)
+                    }
+                    else {
+                        Error((invalid_request("Invalid Meta image_generation tool".to_string())))
+                    }},
+                _ => {
+                    Error((invalid_request("Unsupported Meta native tool".to_string())))
+                },}}}}
+
+// --- Responses body ---
+
+pub fn set_field(mut name: String, mut value: _, mut __arg: _) {
+    match __arg {
+        crate::message::Message::Object(fields) => {
+            obj((concat_vec(fields.into_iter().filter(|__x| ((|(key, _)| (key != name)))(__x.clone())).collect::<Vec<_>>(), (match value {
+                None => { vec![] },
+                Some(v) => {
+                    vec![(name, v)]
+                },}))))},
+        other => {
+            other
+        },}}
+
+pub fn openai_tool(mut tool: _) {
+    Tool {
+        name: tool.name, description: tool.description, input_schema: tool.input_schema, async_: tool.async_, native: None, freeform: tool.freeform
+    }}
+
+pub fn lower_responses_tool(mut custom: Option<_>, mut tool: _) {
+    match tool.native {
+        None => { Ok((crate::provider_responses::lower_tool(provider_id, custom, (openai_tool(tool))))) },
+        Some(native) => {
+            validate_native(native)
+        },}}
+
+// statelessResponses defaults (store false, include
+// reasoning.encrypted_content); explicit options win, including
+// store true and include [] (omitted).
+
+pub fn responses_body(mut request: crate::provider_responses::Request, mut tools: Vec<_>) {
+    {
+        let mut options = request.options;
+        {
+            let mut options = {
+                let mut __r = options.clone();
+                __r.store = (match options.store {
+                    value @ Some(_) => { value },
+                    None => {
+                        Some(false)
+                    },});
+                __r.include_ = (match options.include_ {
+                    value @ Some(_) => { value },
+                    None => {
+                        Some(vec!["reasoning.encrypted_content".to_string()])
+                    },});
+                __r
+            };
+            {
+                let mut base = crate::provider_responses::body( {
+                    let mut __r = request.clone();
+                    __r.provider = provider_id;
+                    __r.options = options;
+                    __r.tools = vec![];
+                    __r.tool_choice = /* lowered below against the Meta tool list */ None;
+                    __r
+                });
+                if (tools == vec![]) {
+                    Ok(base)
+                }
+                else {
+                    {
+                        let mut custom = crate::provider_responses::custom_tools((tools.into_iter().map(openai_tool).collect::<Vec<_>>()), request.freeform_formats);
+                        {
+                            fn lower(mut acc: Vec<_>, mut __arg: _) {
+                                match __arg {
+                                    [] => {
+                                        Ok(( {
+                                            let mut __v = acc;
+                                            __v.reverse();
+                                            __v
+                                        }))},
+                                    [tool, rest @ ..] => {
+                                        (match lower_responses_tool((custom.into_iter().find(|(__k, _)| *__k == tool.name).map(|(_, __v)| __v)), tool) {
+                                            Ok(lowered) => { lower((cons(lowered, acc)), rest) },
+                                            Error(e) => {
+                                                Error(e)
+                                            },})},}}
+                            /* RT-TODO: recursive local fn captures */;
+                            match lower(vec![], tools) {
+                                Error(e) => { Error(e) },
+                                Ok(lowered) => {
+                                    {
+                                        let mut body = /* Hosted declarations ride in request.hosted_tools and were lowered into base by Provider_responses.body; keep them alongside the function/native tools. */ set_field("tools".to_string(),
+                                        (Some((crate::message::Message::Array((concat_vec(lowered, request.hosted_tools)))))), base);
+                                        {
+                                            let mut body = match request.tool_choice {
+                                                None => { body },
+                                                Some(choice) => {
+                                                    set_field("tool_choice".to_string(), (Some((crate::provider_responses::lower_tool_choice((crate::provider_responses::custom_tools((tools.into_iter().map(openai_tool).collect::<Vec<_>>()), request.freeform_formats)), choice)))),
+                                                    body)
+                                                },};
+                                            Ok(body)
+                                        }}},}}}}}}}}
+
+// Signed image replay handle: replay the handle, not image bytes.
+
+pub fn image_replay_item(mut id: String) {
+    obj(vec![("type".to_string(), str("image_generation_call".to_string())), ("id".to_string(), str(id)), ("status".to_string(), str("completed".to_string())),
+    ("result".to_string(), crate::message::Message::Null)])
+}
+
+pub fn is_image_item(mut json: _) {
+    ((string_field("type".to_string(), json) == Some("image_generation_call".to_string())) && (string_field("id".to_string(), json) != None))
+}
+
+// --- Messages body ---
+
+pub fn lower_messages_tool(mut tool: _) {
+    match tool.native {
+        None => {
+            Ok((obj(vec![("name".to_string(), str(tool.name)), ("description".to_string(), str(tool.description)), ("input_schema".to_string(), tool.input_schema)])))
+        },
+        Some(native) => {
+            (match validate_native(native) {
+                Error(e) => { Error(e) },
+                Ok(native) => {
+                    if (string_field("type".to_string(), native) != Some("web_search".to_string())) {
+                        Error((invalid_request("Unsupported Meta native tool".to_string())))
+                    }
+                    else {
+                        if (field("search_context_size".to_string(), native) != None) {
+                            Error((invalid_request("Meta Messages does not support searchContextSize".to_string())))
+                        }
+                        else {
+                            Ok((obj((crate::provider_openai::opt_field("user_location".to_string(), (field("user_location".to_string(), native)), vec![("type".to_string(), str("web_search".to_string())), ("name".to_string(), str("web_search".to_string()))])))))
+                        }}},})},}}
+
+// Video blocks inside user tool_results hoist to the end of the
+// user message content.
+
+pub fn hoist_videos(mut message: String) {
+    if (string_field("role".to_string(), message) != Some("user".to_string())) {
+        message
+    }
+    else {
+        match field("content".to_string(), message) {
+            Some(crate::message::Message::Array(blocks)) => {
+                {
+                    let mut videos = std::cell::RefCell::new(vec![]);
+                    {
+                        let mut content = blocks.into_iter().map((|block| if (string_field("type".to_string(), block) != Some("tool_result".to_string())) {
+                            block
+                        }
+                        else {
+                            match field("content".to_string(), block) {
+                                Some(crate::message::Message::Array(items)) => {
+                                    {
+                                        let mut (kept, moved) = items.into_iter().partition(|__x| ((|item| (string_field("type".to_string(), item) != Some("video".to_string()))))(__x.clone()));
+                                        {
+                                            {
+                                                *videos.borrow_mut() = concat_vec((*videos.borrow()), moved);
+                                            };
+                                            set_field("content".to_string(), (Some((crate::message::Message::Array(kept)))), block)
+                                        }}},
+                                _ => {
+                                    block
+                                },}}))
+                        .collect::<Vec<_>>();
+                        if ((*videos.borrow()) == vec![]) {
+                            message
+                        }
+                        else {
+                            set_field("content".to_string(), (Some((crate::message::Message::Array((concat_vec(content, (*videos.borrow()))))))), message)
+                        }}}},
+            _ => {
+                message
+            },}}}
+
+// Messages defaults: thinking adaptive display omitted unless the
+// caller set thinking; effort rides output_config.
+
+pub fn messages_body(mut effort: Option<String>, mut request: crate::provider_anthropic::Request, mut tools: Vec<_>) {
+    {
+        let mut base = crate::provider_anthropic::body( {
+            let mut __r = request.clone();
+            __r.tools = vec![];
+            __r.tool_choice = None;
+            __r
+        });
+        {
+            let mut base = match field("messages".to_string(), base) {
+                Some(crate::message::Message::Array(messages)) => {
+                    set_field("messages".to_string(), (Some((crate::message::Message::Array((messages.into_iter().map(hoist_videos).collect::<Vec<_>>()))))), base)
+                },
+                _ => {
+                    base
+                },};
+            {
+                let mut base = if (field("thinking".to_string(), base) != None) {
+                    base
+                }
+                else {
+                    set_field("thinking".to_string(), (Some((obj(vec![("type".to_string(), str("adaptive".to_string())), ("display".to_string(), str("omitted".to_string()))])))),
+                    base)
+                };
+                {
+                    let mut base = match effort {
+                        None => { base },
+                        Some(effort) => {
+                            set_field("output_config".to_string(), (Some((obj(vec![("effort".to_string(), str(effort))])))), base)
+                        },};
+                    if (tools == vec![]) {
+                        Ok(base)
+                    }
+                    else {
+                        {
+                            fn lower(mut acc: Vec<_>, mut __arg: _) {
+                                match __arg {
+                                    [] => {
+                                        Ok(( {
+                                            let mut __v = acc;
+                                            __v.reverse();
+                                            __v
+                                        }))},
+                                    [tool, rest @ ..] => {
+                                        (match lower_messages_tool(tool) {
+                                            Ok(lowered) => { lower((cons(lowered, acc)), rest) },
+                                            Error(e) => {
+                                                Error(e)
+                                            },})},}}
+                            /* RT-TODO: recursive local fn captures */;
+                            match lower(vec![], tools) {
+                                Error(e) => { Error(e) },
+                                Ok(lowered) => {
+                                    {
+                                        let mut body = set_field("tools".to_string(), (Some((crate::message::Message::Array(lowered)))), base);
+                                        {
+                                            let mut body = match request.tool_choice {
+                                                None => { body },
+                                                Some(choice) => {
+                                                    {
+                                                        let mut value = match choice {
+                                                            crate::provider_anthropic::Auto => {
+                                                                obj(vec![("type".to_string(), str("auto".to_string()))])
+                                                            },
+                                                            crate::provider_anthropic::Any => {
+                                                                obj(vec![("type".to_string(), str("any".to_string()))])
+                                                            },
+                                                            crate::provider_anthropic::None_choice => {
+                                                                obj(vec![("type".to_string(), str("none".to_string()))])
+                                                            },
+                                                            crate::provider_anthropic::Tool(name) => {
+                                                                obj(vec![("type".to_string(), str("tool".to_string())), ("name".to_string(), str(name))])
+                                                            },};
+                                                        set_field("tool_choice".to_string(), (Some(value)), body)
+                                                    }},};
+                                            Ok(body)
+                                        }}},}}}}}}}}
+
+// --- Chat body: OpenAIChat with max_completion_tokens (already the
+// OCaml baseline field) and cache affinity; store is omitted for
+// provider "meta". ---
+
+pub fn chat_body(mut request: crate::provider_openai::Request) {
+    crate::provider_openai::body( {
+        let mut __r = request.clone();
+        __r.provider = provider_id;
+        __r
+    })}
+
+// --- Responses stream parser ---
+
+#[derive(Clone)]
+pub struct Parser {
+    pub inner: crate::provider_responses::Parser,
+    pub include_raw: bool,
+    pub completed: std::collections::HashMap<String, ()>,
+    pub output_items: std::collections::HashMap<i64, String>,
+}
+
+pub fn create_parser(mut include_raw: Option<bool>, mut custom_tools: Option<_>) {
+    let include_raw = include_raw.unwrap_or_else(|| false);
+    let custom_tools = custom_tools.unwrap_or_else(|| vec![]);
+    Parser {
+        inner: crate::provider_responses::create_parser(metadata_key, custom_tools, ()), include_raw, completed: std::collections::HashMap::with_capacity((16) as usize),
+        output_items: std::collections::HashMap::with_capacity((16) as usize)
+    }}
+
+pub fn native_item(mut id: String) -> crate::turn::Native {
+    Some(vec![(metadata_key, obj(vec![("itemId".to_string(), str(id))]))])
+}
+
+pub fn event_error(mut message: String) -> Error {
+    crate::provider_openai::Error {
+        message, problem: "invalid-output".to_string(), status: None, code: None, retry_after_ms: None, body: None, http: None, cause: None
+    }}
+
+pub fn decode_base64(mut text: String) {
+    {
+        let mut value_of = |__arg| match __arg {
+            c @ b'A'..=b'Z' => { (((c) as i64) - ((b'A') as i64)) },
+            c @ b'a'..=b'z' => { ((((c) as i64) - ((b'a') as i64)) + 26) },
+            c @ b'0'..=b'9' => { ((((c) as i64) - ((b'0') as i64)) + 52) },
+            b'+' => { 62 },
+            b'/' => { 63 },
+            _ => {
+                (-1)
+            },};
+        {
+            let mut length = (text.len() as i64);
+            if ((length == 0) || ((length % 4) != 0)) {
+                None
+            }
+            else {
+                {
+                    let mut padding = if (text.as_bytes()[((length - 1)) as usize] == b'=') {
+                        if ((length > 1) && (text.as_bytes()[((length - 2)) as usize] == b'=')) {
+                            2
+                        }
+                        else {
+                            1
+                        }}
+                    else {
+                        0
+                    };
+                    {
+                        let mut out = String::with_capacity(((((length / 4) * 3))) as usize);
+                        {
+                            let mut valid = std::cell::RefCell::new(true);
+                            {
+                                for group in 0..=(((length / 4) - 1)) {
+                                    {
+                                        let mut chars = (0..(4)).map((|i| {
+                                            let mut c = text.as_bytes()[(((group * 4) + i)) as usize];
+                                            if (c == b'=') {
+                                                0
+                                            }
+                                            else {
+                                                value_of(c)
+                                            }}))
+                                        .collect::<Vec<_>>();
+                                        if chars.iter().any(|__x| ((|v| (v < 0)))(__x.clone())) {
+                                            {
+                                                {
+                                                    *valid.borrow_mut() = false;
+                                                };
+                                                {
+                                                    let mut triple = (((((chars[(0) as usize].clone() << 18)) | ((chars[(1) as usize].clone() << 12))) | ((chars[(2) as usize].clone() << 6))) | chars[(3) as usize].clone());
+                                                    {
+                                                        {
+                                                            out.push((((((((triple >> 16)) & 0xff))) as u8)) as char);
+                                                        };
+                                                        {
+                                                            out.push((((((((triple >> 8)) & 0xff))) as u8)) as char);
+                                                        };
+                                                        {
+                                                            out.push((((((triple & 0xff))) as u8)) as char);
+                                                        }}}};}};};
+                                if (!(*valid.borrow())) {
+                                    None
+                                }
+                                else {
+                                    {
+                                        let mut bytes = out.clone();
+                                        Some((bytes[(0) as usize..((0) + ((((bytes.len() as i64) - padding)))) as usize].to_string()))
+                                    }}}}}}}}}}
+
+// meta-responses.ts: detectMediaType(data)
+
+pub fn detect_media_type(mut bytes: _) {
+    crate::mime::detect_media_type(bytes)
+}
+
+pub fn hosted_result(mut item: _) {
+    match string_field("type".to_string(), item) {
+        Some("web_search_call") => {
+            (match field("error".to_string(), item) {
+                Some(crate::message::Message::Null) | None => {
+                    Ok((obj(vec![("type".to_string(), str("json".to_string())), ("value".to_string(), item)])))
+                },
+                Some(error) => {
+                    Ok((obj(vec![("type".to_string(), str("error".to_string())), ("value".to_string(), error)])))
+                },})},
+        Some("image_generation_call") => {
+            (match field("error".to_string(), item) {
+                Some(crate::message::Message::Null) | None => {
+                    (match string_field("result".to_string(), item) {
+                        None | Some("") => { Error((event_error("Meta returned an image without data".to_string()))) },
+                        Some(result) => {
+                            (match decode_base64(result) {
+                                None => { Error((event_error("Meta returned invalid image base64".to_string()))) },
+                                Some(bytes) => {
+                                    {
+                                        let mut mime = match string_field("output_format".to_string(), item) {
+                                            Some(format) => { format!("{}{}", "image/".to_string(), format) },
+                                            None => {
+                                                (detect_media_type(bytes)).unwrap_or("application/octet-stream".to_string())
+                                            },};
+                                        Ok((obj(vec![("type".to_string(), str("content".to_string())), ("value".to_string(), crate::message::Message::Array(vec![obj(vec![("type".to_string(), str("file".to_string())), ("uri".to_string(), str((format!("{}{}", "data:".to_string(), format!("{}{}", mime, format!("{}{}", ";base64,".to_string(), result)))))), ("mime".to_string(), str(mime))])]))])))
+                                    }},})},})},
+                Some(error) => {
+                    Ok((obj(vec![("type".to_string(), str("error".to_string())), ("value".to_string(), error)])))
+                },})},
+        _ => {
+            Error((event_error("Meta returned an invalid hosted tool item".to_string())))
+        },}}
+
+pub fn hosted_events(mut item: _) {
+    {
+        let mut id = (string_field("id".to_string(), item)).unwrap_or("".to_string());
+        {
+            let mut (name, input) = match string_field("type".to_string(), item) {
+                Some("web_search_call") => { ("web_search".to_string(), (field("action".to_string(), item)).unwrap_or((obj(vec![])))) },
+                _ => {
+                    ("image_generation".to_string(), obj(vec![]))
+                },};
+            match hosted_result(item) {
+                Error(e) => { Error(e) },
+                Ok(result) => {
+                    Ok(vec![crate::turn::Turn::Tool_call(crate::turn::ToolCall {
+                        id, name, namespace: None, input, providerExecuted: Some(true), native: native_item(id)
+                    }),
+                    crate::turn::Turn::Tool_result(crate::turn::ToolResult {
+                        id, name, namespace: None, result, providerExecuted: Some(true), native: native_item(id), metadata: None
+                    })])},}}}}
+
+pub fn annotations_of(mut item: _) {
+    match field("content".to_string(), item) {
+        Some(crate::message::Message::Array(parts)) => {
+            parts.into_iter().flat_map((|part| match field("annotations".to_string(), part) {
+                Some(crate::message::Message::Array(annotations)) => { annotations },
+                _ => {
+                    vec![]
+                },}))
+            .collect::<Vec<_>>()
+        },
+        _ => {
+            vec![]
+        },}}
+
+pub fn attach_annotations(mut annotations: Vec<_>, mut events: Vec<_>) {
+    if (annotations == vec![]) {
+        events
+    }
+    else {
+        events.into_iter().map((|__arg| match __arg {
+            crate::turn::Turn::Text_end(text_end @ {
+                native, ..
+            })
+            => {
+                {
+                    let mut existing = match native {
+                        Some(fields) => {
+                            (match fields.into_iter().find(|(__k, _)| *__k == metadata_key).map(|(_, __v)| __v) {
+                                Some(crate::message::Message::Object(meta)) => { meta },
+                                _ => {
+                                    vec![]
+                                },})},
+                        None => {
+                            vec![]
+                        },};
+                    crate::turn::Turn::Text_end( {
+                        let mut __r = text_end.clone();
+                        __r.native = Some(vec![(metadata_key, obj((concat_vec(existing, vec![("annotations".to_string(), crate::message::Message::Array(annotations))]))))]);
+                        __r
+                    })}},
+            event => {
+                event
+            },}))
+        .collect::<Vec<_>>()
+    }}
+
+pub fn is_hosted(mut item: _) {
+    match string_field("type".to_string(), item) {
+        Some("web_search_call" | "image_generation_call") => { true },
+        _ => {
+            false
+        },}}
+
+pub fn step_json(mut parser: _, mut json: _) {
+    {
+        let mut kind = string_field("type".to_string(), json);
+        {
+            let mut item = field("item".to_string(), json);
+            {
+                let mut output_index = crate::provider_openai::int_field("output_index".to_string(), json);
+                {
+                    (match (output_index, item) {
+                        (Some(index), Some(item)) => {
+                            (match string_field("id".to_string(), item) {
+                                Some(id) => { hashtbl_replace(parser.output_items, index, id) },
+                                None => {
+                                    ()
+                                },})},
+                        _ => {
+                            ()
+                        },});
+                    match (kind, item) {
+                        (Some("response.output_item.done"), Some(item)) if match (string_field("id".to_string(), item)) {
+                            None => false, Some(__v) => (((|__x| hashtbl_mem(parser.completed, __x))))(__v)
+                        }
+                        => { Ok(vec![]) },
+                        (Some("response.completed"), _) => {
+                            {
+                                let mut output = match /* Recover terminal-only items in order, without duplicating streamed items (Spark changes reasoning IDs in the terminal snapshot; output indices still identify streamed items). */ field("response".to_string(),
+                                json) {
+                                    Some(response) => {
+                                        (match field("output".to_string(), response) {
+                                            Some(crate::message::Message::Array(items)) => { items },
+                                            _ => {
+                                                vec![]
+                                            },})},
+                                    None => {
+                                        vec![]
+                                    },};
+                                {
+                                    fn recover(mut index: i64, mut acc: Vec<_>, mut __arg: _) {
+                                        match __arg {
+                                            [] => {
+                                                Ok(( {
+                                                    let mut __v = acc;
+                                                    __v.reverse();
+                                                    __v
+                                                }))},
+                                            [item, rest @ ..] => {
+                                                {
+                                                    let mut id = string_field("id".to_string(), item);
+                                                    {
+                                                        let mut streamed_id = hashtbl_find_opt(parser.output_items, index);
+                                                        if (match id {
+                                                            None => false, Some(__v) => (((|__x| hashtbl_mem(parser.completed, __x))))(__v)
+                                                        }
+                                                        || match streamed_id {
+                                                            None => false, Some(__v) => (((|__x| hashtbl_mem(parser.completed, __x))))(__v)
+                                                        })
+                                                        {
+                                                            recover(((index + 1)), acc, rest)
+                                                        }
+                                                        else {
+                                                            {
+                                                                let mut done_event = obj(vec![("type".to_string(), str("response.output_item.done".to_string())), ("output_index".to_string(), crate::message::Message::Int(index)),
+                                                                ("item".to_string(), item)]);
+                                                                (match step_json(parser, done_event) {
+                                                                    Error(e) => { Error(e) },
+                                                                    Ok(events) => {
+                                                                        recover(((index + 1)), ( {
+                                                                            let mut __v = events;
+                                                                            __v.reverse();
+                                                                            concat_vec(__v, acc)
+                                                                        }),
+                                                                        rest)
+                                                                    },})}}}}},}}
+                                    /* RT-TODO: recursive local fn captures */;
+                                    (match recover(0, vec![], output) {
+                                        Error(e) => { Error(e) },
+                                        Ok(recovered) => {
+                                            (match crate::provider_responses::step(parser.inner, (crate::provider_openai::json_to_string(json))) {
+                                                Error(e) => { Error(e) },
+                                                Ok(events) => {
+                                                    Ok((concat_vec(recovered, events)))
+                                                },})},})}}},
+                        (Some("response.output_item.done"), Some(item)) if is_hosted(item) => {
+                            (match hosted_events(item) {
+                                Error(e) => { Error(e) },
+                                Ok(events) => {
+                                    {
+                                        (match string_field("id".to_string(), item) {
+                                            Some(id) => { hashtbl_replace(parser.completed, id, ()) },
+                                            None => {
+                                                ()
+                                            },});
+                                        Ok(events)
+                                    }},})},
+                        _ => {
+                            (match crate::provider_responses::step(parser.inner, (crate::provider_openai::json_to_string(json))) {
+                                Error(e) => { Error(e) },
+                                Ok(events) => {
+                                    {
+                                        let mut events = match (kind, item) {
+                                            (Some("response.output_item.done"), Some(item)) if (string_field("type".to_string(), item) == Some("message".to_string())) => {
+                                                attach_annotations((annotations_of(item)), events)
+                                            },
+                                            _ => {
+                                                events
+                                            },};
+                                        {
+                                            (match (kind, item) {
+                                                (Some("response.output_item.done"), Some(item)) => {
+                                                    (match string_field("id".to_string(), item) {
+                                                        Some(id) => {
+                                                            hashtbl_replace(parser.completed, id, ())
+                                                        },
+                                                        None => {
+                                                            ()
+                                                        },})},
+                                                _ => {
+                                                    ()
+                                                },});
+                                            Ok(events)
+                                        }}},})},}}}}}}
+
+pub fn step(mut parser: _, mut payload: String) {
+    crate::turn::with_raw(parser.include_raw, payload, (match crate::stream::json::parse_opt(payload) {
+        None => { Error((event_error("Invalid meta-responses stream event".to_string()))) },
+        Some(json) => {
+            step_json(parser, json)
+        },}))}
+
+pub fn parse_sse(mut include_raw: Option<bool>, mut custom_tools: Option<_>, mut body: _) {
+    match (|| -> Result<_, String> {
+        Ok( {
+            ( {
+                let mut parser = create_parser(include_raw, custom_tools);
+                {
+                    let mut payloads = crate::stream::parse_all(body);
+                    {
+                        fn go(mut acc: Vec<_>, mut __arg: _) {
+                            match __arg {
+                                [] => {
+                                    Ok(( {
+                                        let mut __v = acc;
+                                        __v.reverse();
+                                        __v
+                                    }))},
+                                [payload, rest @ ..] => {
+                                    (match step(parser, payload) {
+                                        Ok(events) => {
+                                            go(( {
+                                                let mut __v = events;
+                                                __v.reverse();
+                                                concat_vec(__v, acc)
+                                            }),
+                                            rest)
+                                        },
+                                        Error(e) => {
+                                            Error(e)
+                                        },})},}}
+                        /* RT-TODO: recursive local fn captures */;
+                        go(vec![], payloads)
+                    }}})})})
+    () {
+        Ok(__v) => __v, crate::stream::Framing_error(message) => {
+            Error((crate::provider_openai::framing_error(message)))
+        },}
+    /* RT-TODO: try/with exception mapping */
+}
+
+// --- Messages stream parser (meta-messages.ts extends
+// AnthropicMessages; hosted web_search arrives as
+// server_tool_use + web_search_tool_result blocks) ---
+
+#[derive(Clone)]
+pub struct MessagesParser {
+    pub inner: crate::provider_anthropic::Parser,
+}
+
+pub fn create_messages_parser(mut include_raw: Option<bool>) {
+    MessagesParser {
+        inner: crate::provider_anthropic::create_parser(metadata_key, include_raw, ())
+    }}
+
+pub fn messages_step(mut parser: _, mut payload: String) {
+    crate::provider_anthropic::step(parser.inner, payload)
+}
+
+pub fn messages_parse_sse(mut include_raw: Option<bool>, mut body: _) {
+    crate::provider_anthropic::parse_sse(metadata_key, include_raw, body)
+}
+
+pub fn messages_finished(mut parser: _) {
+    parser.finished
+}
+
+// ---- copy-phase local helpers (OCaml stdlib shapes used above) ----
+// RT-TODO: replace with crate std helpers / real std equivalents in compile phase.
+pub fn cons<T: Clone>(head: T, tail: Vec<T>) -> Vec<T> {
+    let mut v = vec![head];
+    v.extend(tail);
+    v
+}
+pub fn concat_vec<T: Clone>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> {
+    a.extend(b);
+    a
+}
+pub fn hashtbl_find_opt<K: std::hash::Hash + Eq, V: Clone>(t: &std::collections::HashMap<K, V>, k: &K) -> Option<V> {
+    t.get(k).cloned()
+}
+pub fn hashtbl_mem<K: std::hash::Hash + Eq, V>(t: &std::collections::HashMap<K, V>, k: &K) -> bool {
+    t.contains_key(k)
+}
+pub fn hashtbl_replace<K: std::hash::Hash + Eq, V>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) {
+    t.insert(k, v);
+}

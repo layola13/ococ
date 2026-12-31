@@ -1,0 +1,126 @@
+// Ported from lib/pty_protocol.ml (ococ 0.1.249).
+// pty/protocol.ts (PtyProtocol): wire protocol for PTY websocket
+// transports. Outbound frames are raw UTF-8 terminal chunks. One
+// control frame — a 0x00 byte followed by UTF-8 JSON — carries the
+// absolute output cursor after replay so clients can resume later.
+// Inbound client frames are UTF-8 text or binary; invalid UTF-8
+// input is dropped.
+
+// Replay can be megabytes; send it in bounded frames.
+pub const REPLAY_CHUNK: i64 = 64 * 1024;
+
+pub fn meta_frame(cursor: i64) -> Vec<u8> {
+    let mut frame = vec![0u8];
+    frame.extend_from_slice(format!("{{\"cursor\":{}}}", cursor).as_bytes());
+    frame
+}
+
+// Slicing is by UTF-16 code units in the original (JS string slice);
+// replay text is terminal output, sliced here by byte. A multi-byte
+// character straddling a boundary is split across frames either way
+// and reassembled by concatenation.
+pub fn chunks(data: &[u8]) -> Vec<Vec<u8>> {
+    let length = data.len();
+    let mut acc: Vec<Vec<u8>> = Vec::new();
+    let mut offset = 0usize;
+    while offset < length {
+        let size = std::cmp::min(REPLAY_CHUNK as usize, length - offset);
+        acc.push(data[offset..offset + size].to_vec());
+        offset += size;
+    }
+    acc
+}
+
+// Strict UTF-8 validation, as TextDecoder with fatal: true. Overlong
+// forms, surrogates and code points past U+10FFFF are invalid.
+pub fn valid_utf8(s: &[u8]) -> bool {
+    let length = s.len();
+    let byte = |i: usize| s[i] as i64;
+    let continuation = |i: usize| i < length && byte(i) & 0xC0 == 0x80;
+    let mut i = 0usize;
+    loop {
+        if i >= length {
+            return true;
+        }
+        let b = byte(i);
+        if b < 0x80 {
+            i += 1;
+        } else if (0xC2..=0xDF).contains(&b) {
+            if !continuation(i + 1) {
+                return false;
+            }
+            i += 2;
+        } else if b == 0xE0 {
+            if !(i + 1 < length
+                && (0xA0..=0xBF).contains(&byte(i + 1))
+                && continuation(i + 2))
+            {
+                return false;
+            }
+            i += 3;
+        } else if (0xE1..=0xEC).contains(&b) {
+            if !(continuation(i + 1) && continuation(i + 2)) {
+                return false;
+            }
+            i += 3;
+        } else if b == 0xED {
+            if !(i + 1 < length
+                && (0x80..=0x9F).contains(&byte(i + 1))
+                && continuation(i + 2))
+            {
+                return false;
+            }
+            i += 3;
+        } else if (0xEE..=0xEF).contains(&b) {
+            if !(continuation(i + 1) && continuation(i + 2)) {
+                return false;
+            }
+            i += 3;
+        } else if b == 0xF0 {
+            if !(i + 1 < length
+                && (0x90..=0xBF).contains(&byte(i + 1))
+                && continuation(i + 2)
+                && continuation(i + 3))
+            {
+                return false;
+            }
+            i += 4;
+        } else if (0xF1..=0xF3).contains(&b) {
+            if !(continuation(i + 1) && continuation(i + 2) && continuation(i + 3)) {
+                return false;
+            }
+            i += 4;
+        } else if b == 0xF4 {
+            if !(i + 1 < length
+                && (0x80..=0x8F).contains(&byte(i + 1))
+                && continuation(i + 2)
+                && continuation(i + 3))
+            {
+                return false;
+            }
+            i += 4;
+        } else {
+            return false;
+        }
+    }
+}
+
+pub enum Input {
+    Text(String),
+    Binary(Vec<u8>),
+}
+
+pub fn decode_input(input: Input) -> Option<String> {
+    match input {
+        Input::Text(message) => Some(message),
+        Input::Binary(bytes) => {
+            if valid_utf8(&bytes) {
+                // valid_utf8 above is the strict check; from_utf8
+                // cannot fail on the same bytes.
+                String::from_utf8(bytes).ok()
+            } else {
+                None
+            }
+        }
+    }
+}

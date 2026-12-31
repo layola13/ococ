@@ -1,0 +1,952 @@
+// Ported from lib/instructions.ml (ococ 0.1.249) — part 1:
+// instruction discovery, configured sources, skills scan.
+// Instructions and skills discovery, mirroring opencode:
+// packages/core/src/instruction-discovery.ts,
+// packages/core/src/config/plugin/instruction.ts,
+// packages/core/src/session/instructions.ts,
+// packages/core/src/skill.ts, skill/discovery.ts, skill/instructions.ts,
+// packages/core/src/config/plugin/{skill,skill-file,skill-scan}.ts,
+// packages/core/src/tool/plugin/skill.ts, packages/schema/src/skill.ts.
+// Watchers, remote fetching and plugin transform registration are left to
+// the caller; remote instruction/skill sources take injected fetchers.
+//
+// RT-TODO: cross-module labelled/optional argument shapes are
+// positional here; compile phase aligns with platform /
+// config_discovery / tool_edit owning shards.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+
+pub fn join(a: &str, b: &str) -> String {
+    crate::platform::paths::join(a, b)
+}
+pub fn normalize(path: &str) -> String {
+    crate::config_discovery::normalize(path)
+}
+pub fn resolve(path: &str) -> String {
+    crate::config_discovery::resolve(path)
+}
+
+pub fn read_bytes(path: &str) -> Result<Vec<u8>, String> {
+    std::fs::read(path).map_err(|e| e.to_string())
+}
+
+pub fn is_dir(path: &str) -> bool {
+    std::fs::metadata(path).map(|m| m.is_dir()).unwrap_or(false)
+}
+
+pub fn contains_directory(parent: &str, child: &str) -> bool {
+    let parent = normalize(parent);
+    let child = normalize(child);
+    child == parent
+        || (child.len() > parent.len()
+            && child.starts_with(&format!("{}/", parent)))
+}
+
+// --- instruction files ---
+
+#[derive(Clone, Debug)]
+pub struct File {
+    pub path: String,
+    pub content: String,
+}
+
+// Guidance belongs in context; a file this large is not guidance.
+pub const max_bytes: i64 = 512 * 1024;
+
+#[derive(Clone, Debug)]
+pub enum ReadOutcome {
+    Found(File),
+    Missing,
+    Unavailable,
+}
+
+pub fn read_file(display_path: Option<&str>, path: &str) -> ReadOutcome {
+    let display = display_path.unwrap_or(path).to_string();
+    // Unix.stat + S_REG/size checks; ENOENT/ENOTDIR/EISDIR/EACCES/
+    // EPERM and Sys_error are Missing, other Unix errors Unavailable.
+    let info = match std::fs::metadata(path) {
+        Ok(info) => info,
+        Err(e) => {
+            return match e.raw_os_error() {
+                // ENOENT=2 ENOTDIR=20 EISDIR=21 EACCES=13 EPERM=1 (Linux)
+                Some(2) | Some(20) | Some(21) | Some(13) | Some(1) => {
+                    ReadOutcome::Missing
+                }
+                _ => ReadOutcome::Unavailable,
+            }
+        }
+    };
+    if !info.is_file() {
+        return ReadOutcome::Missing;
+    }
+    if info.len() as i64 > max_bytes {
+        return ReadOutcome::Missing;
+    }
+    match read_bytes(path) {
+        Ok(bytes) => {
+            if bytes.len() as i64 > max_bytes {
+                ReadOutcome::Missing
+            } else {
+                ReadOutcome::Found(File {
+                    path: display,
+                    content: String::from_utf8_lossy(&bytes).into_owned(),
+                })
+            }
+        }
+        Err(_) => ReadOutcome::Missing,
+    }
+}
+
+// CLAUDE.md stands in for AGENTS.md in a directory that has none.
+pub fn filenames(claude: bool) -> Vec<&'static str> {
+    if claude {
+        vec!["AGENTS.md", "CLAUDE.md"]
+    } else {
+        vec!["AGENTS.md"]
+    }
+}
+
+// Directories from [start] upward, stopping inclusively at [stop].
+pub fn ancestors(start: &str, stop: Option<&str>) -> Vec<String> {
+    let mut acc: Vec<String> = Vec::new();
+    let mut dir = start.to_string();
+    loop {
+        let dir_norm = normalize(&dir);
+        acc.push(dir_norm.clone());
+        if stop.map(normalize).as_deref() == Some(dir_norm.as_str()) {
+            break;
+        }
+        let parent = dirname(&dir_norm);
+        if parent == dir_norm {
+            break;
+        }
+        dir = parent;
+    }
+    // OCaml conses each dir then reverses: nearest (start) first.
+    acc
+}
+
+pub fn dirname(path: &str) -> String {
+    // Filename.dirname
+    match path.rfind('/') {
+        None => ".".to_string(),
+        Some(0) => "/".to_string(),
+        Some(i) => {
+            let head = &path[..i];
+            if head.is_empty() { "/".to_string() } else { head.to_string() }
+        }
+    }
+}
+pub fn basename(path: &str) -> String {
+    match path.rfind('/') {
+        None => path.to_string(),
+        Some(i) => path[i + 1..].to_string(),
+    }
+}
+
+pub fn read_first(targets: &[String]) -> ReadOutcome {
+    for target in targets {
+        match read_file(None, target) {
+            ReadOutcome::Missing => continue,
+            outcome => return outcome,
+        }
+    }
+    ReadOutcome::Missing
+}
+
+#[derive(Clone, Debug)]
+pub struct Discovered {
+    pub files: Vec<File>,
+    pub unavailable: bool,
+}
+
+// Nearest directory first; per directory the first existing name wins.
+pub fn discover_up(
+    start: &str,
+    stop: Option<&str>,
+    names: &[&str],
+    exclude: &[String],
+) -> Discovered {
+    let outcomes: Vec<ReadOutcome> = ancestors(start, stop)
+        .iter()
+        .map(|dir| {
+            let targets: Vec<String> = names
+                .iter()
+                .map(|name| join(dir, name))
+                .filter(|target| !exclude.contains(target))
+                .collect();
+            read_first(&targets)
+        })
+        .collect();
+    Discovered {
+        files: outcomes
+            .iter()
+            .filter_map(|o| match o {
+                ReadOutcome::Found(file) => Some(file.clone()),
+                _ => None,
+            })
+            .collect(),
+        unavailable: outcomes
+            .iter()
+            .any(|o| matches!(o, ReadOutcome::Unavailable)),
+    }
+}
+
+// SessionInstructions.discover (local environment): after a
+// successful read, walk ancestors of the target collecting the
+// first instruction file per directory.  External reads are
+// skipped; the walk stops exclusive of the cwd and the location
+// directory (already covered by initial instructions); the
+// directory holding the read file itself is skipped when that
+// file is the top-priority instruction name; files already
+// injected (by path, with lower-priority fallbacks in the same
+// directory) are not re-read.
+pub fn discover_after_read(
+    cwd: &str,
+    location: &str,
+    target: &str,
+    is_directory: bool,
+    external_: bool,
+    names: &[&str],
+    already_injected: &[String],
+) -> Vec<File> {
+    if external_ {
+        return Vec::new();
+    }
+    let resolved = resolve(target);
+    let start = if is_directory {
+        resolved.clone()
+    } else {
+        dirname(&resolved)
+    };
+    let exclusive_stops = [resolve(cwd), resolve(location)];
+    let is_excluded = |dir: &str| {
+        exclusive_stops
+            .iter()
+            .any(|stop| contains_directory(dir, stop))
+    };
+    let mut dirs: Vec<String> = Vec::new();
+    let mut dir = start;
+    loop {
+        if is_excluded(&dir) {
+            break;
+        }
+        let parent = dirname(&dir);
+        dirs.push(dir.clone());
+        if parent == dir {
+            break;
+        }
+        dir = parent;
+    }
+    // OCaml walk conses then reverses: nearest (start) first.
+    let dirs: Vec<String> = dirs
+        .into_iter()
+        .filter(|dir| {
+            is_directory
+                || names.is_empty()
+                || normalize(&join(dir, names[0])) != normalize(&resolved)
+        })
+        .collect();
+    dirs.iter()
+        .filter_map(|dir| {
+            let injected_index = names
+                .iter()
+                .position(|name| already_injected.contains(&join(dir, name)));
+            let candidates: &[&str] = match injected_index {
+                None => names,
+                Some(index) => &names[..index],
+            };
+            let targets: Vec<String> = candidates
+                .iter()
+                .map(|name| join(dir, name))
+                .filter(|target| {
+                    is_directory || normalize(target) != normalize(&resolved)
+                })
+                .collect();
+            match read_first(&targets) {
+                ReadOutcome::Found(file) => Some(file),
+                ReadOutcome::Missing | ReadOutcome::Unavailable => None,
+            }
+        })
+        .collect()
+}
+
+// ~/.claude/CLAUDE.md stands in for the global AGENTS.md when it is missing.
+pub fn global_files(config_dir: &str, home: &str, claude: bool) -> Vec<String> {
+    let mut out = vec![resolve(&join(config_dir, "AGENTS.md"))];
+    if claude {
+        out.push(resolve(&join(home, ".claude/CLAUDE.md")));
+    }
+    out
+}
+
+pub fn global_source(config_dir: &str, home: &str, claude: bool) -> Discovered {
+    match read_first(&global_files(config_dir, home, claude)) {
+        ReadOutcome::Found(file) => Discovered { files: vec![file], unavailable: false },
+        ReadOutcome::Missing => Discovered { files: Vec::new(), unavailable: false },
+        ReadOutcome::Unavailable => Discovered { files: Vec::new(), unavailable: true },
+    }
+}
+
+pub fn render(files: &[File]) -> String {
+    files
+        .iter()
+        .map(|file| format!("Instructions from: {}\n{}", file.path, file.content))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+pub const removed_text: &str = "Previously loaded instructions no longer apply.";
+
+pub fn render_update(previous: &[File], current: &[File]) -> Option<String> {
+    let find = |path: &str, files: &[File]| {
+        files.iter().find(|file| file.path == path).cloned()
+    };
+    let removed: Vec<String> = previous
+        .iter()
+        .filter(|file| find(&file.path, current).is_none())
+        .map(|file| format!("The instructions from {} no longer apply.", file.path))
+        .collect();
+    let added: Vec<String> = current
+        .iter()
+        .filter(|file| find(&file.path, previous).is_none())
+        .map(|file| format!("New instructions apply from:\n{}", render(std::slice::from_ref(file))))
+        .collect();
+    let changed: Vec<String> = current
+        .iter()
+        .filter_map(|after| {
+            match find(&after.path, previous) {
+                Some(before) if before.content != after.content => {
+                    let patch = crate::tool_edit::file_diff(
+                        &after.path,
+                        &before.content,
+                        &after.content,
+                    )
+                    .patch;
+                    let hunk = match patch.find('@') {
+                        Some(index) => patch[index..].trim().to_string(),
+                        None => patch.trim().to_string(),
+                    };
+                    let diff = format!(
+                        "The instructions from {} changed. Here's the diff:\n```diff\n{}\n```",
+                        after.path, hunk
+                    );
+                    let replacement = format!(
+                        "The instructions changed:\n{}",
+                        render(std::slice::from_ref(after))
+                    );
+                    Some(if diff.len() < replacement.len() { diff } else { replacement })
+                }
+                _ => None,
+            }
+        })
+        .collect();
+    let mut parts = removed;
+    parts.extend(added);
+    parts.extend(changed);
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("\n\n"))
+    }
+}
+
+// --- configured instruction sources (paths, globs, URLs) ---
+
+// URL.canParse with protocol http:/https: scheme is case-insensitive,
+// surrounding whitespace is trimmed by the URL parser, and the
+// slashes are optional (http:host/path parses).
+pub fn is_url(source: &str) -> bool {
+    let trimmed = source.trim();
+    match trimmed.find(':') {
+        Some(colon) if colon > 0 => {
+            let scheme = trimmed[..colon].to_ascii_lowercase();
+            (scheme == "http" || scheme == "https") && colon + 1 < trimmed.len()
+        }
+        _ => false,
+    }
+}
+
+pub fn has_glob(text: &str) -> bool {
+    text.bytes().any(|c| c == b'*' || c == b'?' || c == b'[')
+}
+
+// Segment-wise glob: [*] and [?] stay within a segment, [**] crosses.
+pub fn segment_match(pattern: &str, text: &str) -> bool {
+    let p = pattern.as_bytes();
+    let t = text.as_bytes();
+    fn go(p: &[u8], t: &[u8], pi: usize, ti: usize) -> bool {
+        if pi == p.len() {
+            return ti == t.len();
+        }
+        match p[pi] {
+            b'*' => {
+                let mut k = ti;
+                loop {
+                    if k > t.len() {
+                        return false;
+                    }
+                    if go(p, t, pi + 1, k) {
+                        return true;
+                    }
+                    k += 1;
+                }
+            }
+            b'?' => ti < t.len() && go(p, t, pi + 1, ti + 1),
+            c => ti < t.len() && t[ti] == c && go(p, t, pi + 1, ti + 1),
+        }
+    }
+    go(p, t, 0, 0)
+}
+
+pub fn path_match(pattern: &[String], path: &[String]) -> bool {
+    match (pattern.first(), path.first()) {
+        (None, None) => true,
+        (Some(segment), _) if segment == "**" => {
+            path_match(&pattern[1..], path)
+                || (!path.is_empty() && path_match(pattern, &path[1..]))
+        }
+        (Some(segment), Some(part)) => {
+            segment_match(segment, part) && path_match(&pattern[1..], &path[1..])
+        }
+        _ => false,
+    }
+}
+
+pub fn split_path(path: &str) -> Vec<String> {
+    path.split('/')
+        .filter(|part| !part.is_empty())
+        .map(|part| part.to_string())
+        .collect()
+}
+
+// All files under [base] whose path relative to [base] matches [pattern].
+pub fn scan_pattern(base: &str, pattern: &str) -> Vec<String> {
+    let segments = split_path(pattern);
+    let mut prefix: Vec<String> = Vec::new();
+    let mut rest_start = 0;
+    while rest_start < segments.len() && !has_glob(&segments[rest_start]) {
+        prefix.push(segments[rest_start].clone());
+        rest_start += 1;
+    }
+    let rest = &segments[rest_start..];
+    let root = prefix.iter().fold(base.to_string(), |acc, seg| join(&acc, seg));
+    if rest.is_empty() {
+        if std::path::Path::new(&root).exists() && !is_dir(&root) {
+            return vec![root];
+        }
+        return Vec::new();
+    }
+    let mut found: Vec<String> = Vec::new();
+    let mut visited: HashSet<String> = HashSet::new();
+    fn walk(
+        depth: i64,
+        dir: &str,
+        relative: &mut Vec<String>,
+        rest: &[String],
+        visited: &mut HashSet<String>,
+        found: &mut Vec<String>,
+    ) {
+        if depth > 32 {
+            return;
+        }
+        let key = resolve(dir);
+        if visited.contains(&key) {
+            return;
+        }
+        visited.insert(key);
+        let entries: Vec<String> = match std::fs::read_dir(dir) {
+            Ok(read) => read
+                .filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+        for name in entries {
+            let target = join(dir, &name);
+            relative.push(name);
+            if is_dir(&target) {
+                walk(depth + 1, &target, relative, rest, visited, found);
+            } else if path_match(rest, relative) {
+                found.push(target);
+            }
+            relative.pop();
+        }
+    }
+    if is_dir(&root) {
+        walk(0, &root, &mut Vec::new(), rest, &mut visited, &mut found);
+    }
+    found.sort();
+    found
+}
+
+// Relative patterns search upward from the location to the project root;
+// without project discovery they resolve against the global config dir.
+pub fn match_configured(
+    home: &str,
+    start: &str,
+    root: &str,
+    project: bool,
+    global_enabled: bool,
+    config_dir: &str,
+    source: &str,
+) -> Vec<String> {
+    let expanded = if source.len() >= 2 && &source[..2] == "~/" {
+        join(home, &source[2..])
+    } else {
+        source.to_string()
+    };
+    if expanded.starts_with('/') {
+        let directory = dirname(&expanded);
+        if is_dir(&directory) {
+            scan_pattern(&directory, &basename(&expanded))
+        } else {
+            scan_pattern("/", &expanded[1..])
+        }
+    } else if project {
+        ancestors(start, Some(root))
+            .iter()
+            .flat_map(|dir| scan_pattern(dir, &expanded))
+            .collect()
+    } else if !global_enabled {
+        Vec::new()
+    } else {
+        scan_pattern(config_dir, &expanded)
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Options {
+    pub project: bool,
+    pub global: bool,
+    pub claude: bool,
+}
+
+pub const default_options: Options = Options { project: true, global: true, claude: true };
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LoadError {
+    Unavailable,
+}
+
+// Injection order: global, then project nearest-to-farthest, then the
+// configured [instructions] entries in order (each source's matches
+// sorted). A later file with an already-seen path replaces its content
+// but keeps the first position, like the original editor Map.
+pub fn load(
+    options: Options,
+    configured: &[String],
+    fetch_remote: &dyn Fn(&str) -> Option<String>,
+    paths: &crate::platform::paths::Paths,
+    start: &str,
+    root: &str,
+) -> Result<Vec<File>, LoadError> {
+    let start = resolve(start);
+    let root = resolve(root);
+    let home = resolve(&paths.home);
+    let project = options.project && contains_directory(&root, &start);
+    let stop = if contains_directory(&home, &start) { home.clone() } else { root.clone() };
+    let global = if options.global {
+        global_source(&paths.config, &home, options.claude)
+    } else {
+        Discovered { files: Vec::new(), unavailable: false }
+    };
+    let project_files = if project {
+        discover_up(
+            &start,
+            Some(&stop),
+            &filenames(options.claude),
+            &if options.global {
+                Vec::new()
+            } else {
+                global_files(&paths.config, &home, options.claude)
+            },
+        )
+    } else {
+        Discovered { files: Vec::new(), unavailable: false }
+    };
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut configured_files: Vec<File> = Vec::new();
+    let mut configured_unavailable = false;
+    let mut sources: Vec<String> = Vec::new();
+    for source in configured {
+        if !sources.contains(source) {
+            sources.push(source.clone());
+        }
+    }
+    for source in &sources {
+        if is_url(source) {
+            if let Some(content) = fetch_remote(source) {
+                configured_files.push(File { path: source.clone(), content });
+            }
+        } else {
+            let mut matches = match_configured(
+                &home,
+                &start,
+                &root,
+                project,
+                options.global,
+                &paths.config,
+                source,
+            );
+            matches.sort();
+            for item in matches {
+                let resolved = resolve(&item);
+                if !seen.contains(&resolved) {
+                    seen.insert(resolved.clone());
+                    match read_file(None, &resolved) {
+                        ReadOutcome::Found(file) => configured_files.push(file),
+                        ReadOutcome::Missing => {}
+                        ReadOutcome::Unavailable => configured_unavailable = true,
+                    }
+                }
+            }
+        }
+    }
+    if global.unavailable || project_files.unavailable || configured_unavailable {
+        return Err(LoadError::Unavailable);
+    }
+    let mut all = global.files;
+    all.extend(project_files.files);
+    all.extend(configured_files);
+    let mut order: Vec<String> = Vec::new();
+    let mut by_path: HashMap<String, File> = HashMap::new();
+    for file in all {
+        if !by_path.contains_key(&file.path) {
+            order.push(file.path.clone());
+        }
+        by_path.insert(file.path.clone(), file);
+    }
+    Ok(order
+        .iter()
+        .map(|path| by_path.get(path).unwrap().clone())
+        .collect())
+}
+
+// --- skills ---
+
+#[derive(Clone, Debug)]
+pub struct Skill {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub autoinvoke: Option<bool>,
+    pub path: String,
+    pub content: String,
+    pub files: Vec<(String, String)>,
+    pub origin_server: Option<String>,
+}
+
+// Origin version by skill id (skill.ts Origin.version): kept
+// beside the record so approval can save <id>@<version> without
+// widening every skill constructor. Registration overwrites, so
+// a re-listed MCP skill approves against its current version.
+pub static origin_versions: std::sync::Mutex<HashMap<String, String>> =
+    std::sync::Mutex::new(HashMap::new());
+
+pub fn register_origin_version(id: &str, version: &str) {
+    origin_versions
+        .lock()
+        .unwrap()
+        .insert(id.to_string(), version.to_string());
+}
+
+pub fn origin_version_of(id: &str) -> Option<String> {
+    origin_versions.lock().unwrap().get(id).cloned()
+}
+
+pub fn instructions_text(skill: &Skill) -> String {
+    match &skill.origin_server {
+        Some(server) => format!(
+            "This skill comes from MCP server \"{}\", not from this machine.\n\n{}",
+            server, skill.content
+        ),
+        None => skill.content.clone(),
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum Source {
+    Directory_source(String),
+    Url_source(String),
+    Embedded_source(Skill),
+}
+
+pub fn source_key(source: &Source) -> String {
+    match source {
+        Source::Directory_source(path) => format!("directory:{}", path),
+        Source::Url_source(url) => format!("url:{}", url),
+        Source::Embedded_source(skill) => format!("embedded:{}", skill.id),
+    }
+}
+
+pub fn is_safe_segment(value: &str) -> bool {
+    !value.is_empty()
+        && value != "."
+        && value != ".."
+        && !value.bytes().any(|c| c == b'/' || c == b'\\' || c == 0)
+}
+
+// decodeURIComponent: a malformed [%] escape throws, which the
+// original treats as an unsafe segment.
+pub fn decode_uri_component(value: &str) -> Option<String> {
+    fn hex(c: u8) -> Option<u8> {
+        match c {
+            b'0'..=b'9' => Some(c - b'0'),
+            b'a'..=b'f' => Some(c - b'a' + 10),
+            b'A'..=b'F' => Some(c - b'A' + 10),
+            _ => None,
+        }
+    }
+    let bytes = value.as_bytes();
+    let mut buffer: Vec<u8> = Vec::with_capacity(value.len());
+    let mut index = 0;
+    while index < value.len() {
+        if bytes[index] == b'%' {
+            if index + 2 < value.len() {
+                match (hex(bytes[index + 1]), hex(bytes[index + 2])) {
+                    (Some(high), Some(low)) => {
+                        buffer.push(high * 16 + low);
+                        index += 3;
+                    }
+                    _ => return None,
+                }
+            } else {
+                return None;
+            }
+        } else {
+            buffer.push(bytes[index]);
+            index += 1;
+        }
+    }
+    Some(String::from_utf8_lossy(&buffer).into_owned())
+}
+
+// URL.canParse: any [scheme:] prefix parses as an absolute URL, so
+// [a:b] is not a relative path either.
+pub fn has_url_scheme(value: &str) -> bool {
+    match value.find(':') {
+        Some(colon) if colon > 0 => {
+            let scheme = &value[..colon];
+            let alpha = |c: u8| c.is_ascii_alphabetic();
+            alpha(scheme.as_bytes()[0])
+                && scheme
+                    .bytes()
+                    .all(|c| alpha(c) || c.is_ascii_digit() || c == b'+' || c == b'-' || c == b'.')
+        }
+        _ => false,
+    }
+}
+
+// path.win32.isAbsolute, for the spelling without a backslash
+// (that one is already rejected): [C:/x]. The drive-relative [C:x]
+// is not absolute, but URL.canParse claims it as a scheme anyway.
+pub fn is_win32_absolute(value: &str) -> bool {
+    let b = value.as_bytes();
+    value.len() >= 3 && b[1] == b':' && b[2] == b'/' && b[0].is_ascii_alphabetic()
+}
+
+pub fn is_safe_relative_path(value: &str) -> bool {
+    !value.is_empty()
+        && !value.bytes().any(|c| c == b'\\' || c == 0 || c == b'?' || c == b'#')
+        && !has_url_scheme(value)
+        && !is_win32_absolute(value)
+        && !value.starts_with('/')
+        && value.split('/').all(|segment| match decode_uri_component(segment) {
+            Some(decoded) => is_safe_segment(&decoded),
+            None => false,
+        })
+}
+
+pub fn uri(file: Option<&str>, id: &str) -> String {
+    match file {
+        None => format!("skill://{}", id),
+        Some(file) => format!("skill://{}/{}", id, file),
+    }
+}
+
+pub fn is_uri(value: &str) -> bool {
+    value.len() >= 8 && &value[..8] == "skill://"
+}
+
+#[derive(Clone, Debug)]
+pub struct Address {
+    pub address_id: String,
+    pub file: Option<String>,
+    pub address_uri: String,
+}
+
+pub fn parse_address(value: &str) -> Option<Address> {
+    if !is_uri(value) {
+        return None;
+    }
+    let mut trimmed = &value[8..];
+    while trimmed.ends_with('/') && !trimmed.is_empty() {
+        trimmed = &trimmed[..trimmed.len() - 1];
+    }
+    match trimmed.find('/') {
+        None => {
+            if is_safe_segment(trimmed) {
+                Some(Address {
+                    address_id: trimmed.to_string(),
+                    file: None,
+                    address_uri: uri(None, trimmed),
+                })
+            } else {
+                None
+            }
+        }
+        Some(slash) => {
+            let id = &trimmed[..slash];
+            let file = &trimmed[slash + 1..];
+            if is_safe_segment(id) && is_safe_relative_path(file) {
+                Some(Address {
+                    address_id: id.to_string(),
+                    file: Some(file.to_string()),
+                    address_uri: uri(Some(file), id),
+                })
+            } else {
+                None
+            }
+        }
+    }
+}
+
+// Config entries contribute [<dir>/skill] and [<dir>/skills]; configured
+// [skills] items are URLs, [~/] paths, or paths relative to the location.
+pub fn resolve_sources(
+    config_directories: &[String],
+    configured: &[String],
+    home: &str,
+    location: &str,
+) -> Vec<Source> {
+    let mut result: Vec<Source> = Vec::new();
+    let mut add = |source: Source, result: &mut Vec<Source>| {
+        if !result.iter().any(|item| source_key(item) == source_key(&source)) {
+            result.push(source);
+        }
+    };
+    for directory in config_directories {
+        add(Source::Directory_source(join(directory, "skill")), &mut result);
+        add(Source::Directory_source(join(directory, "skills")), &mut result);
+    }
+    for item in configured {
+        if is_url(item) {
+            add(Source::Url_source(item.clone()), &mut result);
+        } else {
+            // config/plugin/skill.ts resolve: ~/ expands against
+            // home, an absolute item is kept verbatim, anything else
+            // is path.join(location.directory, item) -- lexical, so
+            // a relative location (".") yields relative skill paths
+            // ("myskills/..."), not absolutized ones (par182
+            // dual-serve).
+            let expanded = if item.len() >= 2 && &item[..2] == "~/" {
+                crate::config_discovery::node_join(home, &item[2..])
+            } else if item.starts_with('/') {
+                item.clone()
+            } else {
+                crate::config_discovery::node_join(location, item)
+            };
+            add(Source::Directory_source(expanded), &mut result);
+        }
+    }
+    result
+}
+
+// The .claude/.agents compatibility roots load [<root>/skills]
+// each. The compatibility plugin scans the realpath of that
+// directory and parses against it, so skill paths are absolute
+// and symlink-resolved even for a relative location, unlike
+// configured sources (par182 dual-serve).
+pub fn compatibility_directories(claude: &[String], agents: &[String]) -> Vec<String> {
+    claude
+        .iter()
+        .chain(agents.iter())
+        .map(|root| {
+            let directory = join(root, "skills");
+            match std::fs::canonicalize(&directory) {
+                Ok(path) => path.to_string_lossy().into_owned(),
+                Err(_) => directory,
+            }
+        })
+        .collect()
+}
+
+pub const ignored_directories: [&str; 5] =
+    ["node_modules", ".git", ".venv", "venv", "__pycache__"];
+
+#[derive(Clone, Copy, PartialEq)]
+enum ScanKind {
+    Directory,
+    File,
+}
+
+// Breadth-first scan to depth 6: a directory containing SKILL.md yields it
+// and is not descended into; loose [.md] files count only at the root;
+// dot entries and ignored directories are skipped; symlinks are followed.
+pub fn scan_skills(root: &str) -> Vec<String> {
+    let mut files: Vec<String> = Vec::new();
+    let mut queue: VecDeque<(String, i64)> = VecDeque::new();
+    queue.push_back((root.to_string(), 0));
+    while let Some((directory, depth)) = queue.pop_front() {
+        let entries: Vec<String> = match std::fs::read_dir(&directory) {
+            Ok(read) => read
+                .filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+        let children: Vec<(String, String, ScanKind)> = entries
+            .into_iter()
+            .filter_map(|name| {
+                if name.is_empty()
+                    || name.starts_with('.')
+                    || ignored_directories.contains(&name.as_str())
+                {
+                    None
+                } else {
+                    let target = join(&directory, &name);
+                    if is_dir(&target) {
+                        Some((name, target, ScanKind::Directory))
+                    } else if std::path::Path::new(&target).exists() {
+                        Some((name, target, ScanKind::File))
+                    } else {
+                        None
+                    }
+                }
+            })
+            .collect();
+        match children
+            .iter()
+            .find(|(name, _, kind)| *kind == ScanKind::File && name == "SKILL.md")
+        {
+            Some((_, path, _)) => files.push(path.clone()),
+            None => {
+                if depth == 0 {
+                    for (name, path, kind) in &children {
+                        if *kind == ScanKind::File && name.ends_with(".md") {
+                            files.push(path.clone());
+                        }
+                    }
+                }
+                if depth < 6 {
+                    for (_, path, kind) in &children {
+                        if *kind == ScanKind::Directory {
+                            queue.push_back((path.clone(), depth + 1));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // The scan glob yields normalized paths: a source spelled
+    // "/abs/./y" lists skills under "/abs/y/...", while the
+    // source itself stays verbatim for scanning ("/abs/./x/../y"
+    // with no x finds nothing) (par182 dual-serve).
+    let mut out: Vec<String> = files
+        .iter()
+        .map(|f| crate::config_discovery::node_normalize(f))
+        .collect();
+    out.sort();
+    out
+}

@@ -1,0 +1,927 @@
+// Ported from lib/http_server.ml (ococ 0.1.249)
+// part 02 of http_server
+
+pub fn event_types_query<T0>(query: T0) {
+  let elements, objects, bracket_array =
+    crate::list::fold_left
+      (|elements,, objects,, bracket_array, name,, value|
+        if name = "types" { /*RT-TODO if-then*/ (elements /*RT-TODO append*/ + [ value ], objects, bracket_array)
+        } else { /*RT-TODO else*/ if
+          crate::string::length name >= 7
+          && crate::string::sub name 0 6 = "types["
+          && name.[crate::string::length name - 1] = ']'
+        { /*RT-TODO if-then*/
+          let inner = crate::string::sub name 6 (crate::string::length name - 7) ;
+          if
+            inner:  ""
+            || crate::string::for_all (|c| c >= '0' && c <= '9') inner
+          { /*RT-TODO if-then*/ (elements /*RT-TODO append*/ + [ value ], objects, true)
+          } else { /*RT-TODO else*/ (elements, objects + 1, bracket_array)
+        } else { /*RT-TODO else*/ (elements, objects, bracket_array))
+      (Vec::new(), 0, false) query
+  ;
+  (elements, objects, bracket_array || crate::list::length elements > 1)
+
+// Effective value count for the expected-union rendering: the
+// array form renders the shorter union (par149), a lone scalar
+// or object form the longer one.
+}
+
+
+pub fn event_types_message_count<T0>(arg0: T0 /*RT-TODO pattern (elements, objects, array_form)*/) {
+  let count = crate::list::length elements + objects ;
+  if array_form { /*RT-TODO if-then*/ max 2 count } else { /*RT-TODO else*/ count
+}
+
+
+pub fn event_response<T0>(request: T0) {
+  let decoded = event_types_query request.query ;
+  let types, objects, _ = decoded ;
+  if
+    objects > 0
+    || crate::list::exists
+         (|type_| !(crate::protocol::is_subscribe_event_type type_))
+         types
+  { /*RT-TODO if-then*/
+    let response =
+      json_response /*RT-TODO label*/ status: 400
+        (crate::json::object
+           [
+             ("_tag", crate::json::string "InvalidRequestError");
+             ( "message",
+               crate::json::string
+                 (crate::protocol::event_types_expected_message_for
+                    (event_types_message_count decoded)) );
+             ("kind", crate::json::string "Query");
+           ])
+    ;
+    {
+      response /*RT-TODO with*/
+      headers: 
+        response.headers
+        /*RT-TODO append*/ + [ ("vary", "Origin, Accept-Encoding") ];
+    }
+  } else { /*RT-TODO else*/ {
+  stream_counter += 1;
+  let stream = crate::printf::sprintf "stream_{}" stream_counter ;
+  let _types = query_param request "types" ;
+  let event =
+    crate::json::object
+      [
+        ("id", crate::json::string (crate::printf::sprintf "evt_{}" stream_counter));
+        ("type", crate::json::string "server.connected");
+        ("data", crate::json::object [ ("stream", crate::json::string stream) ]);
+      ]
+  ;
+  { status:  200; headers:  sse_headers; body:  event_frame event }
+  }
+}
+
+
+pub fn allowed_methods<T0>(path: T0) {
+  crate::protocol::routes
+  |> crate::list::filter_map (|route|
+         match crate::protocol::match_template route.crate::protocol::path path /*RT-TODO with*/
+         Some _ => Some route.crate::protocol::method_
+         None => None)
+  |> crate::list::sort_uniq crate::string::compare
+
+
+// GET /openapi.json: the HttpApi OpenAPI document (info verbatim
+// from the original; paths from Protocol.routes with operationId
+// and group tag, path params as {name}).
+}
+
+
+pub fn openapi_response() {
+  match crate::openapi::document_text () /*RT-TODO with*/
+  Some text =>
+      {
+        status:  200;
+        headers:  [ ("content-type", "application/json") ];
+        body:  text;
+      }
+  None => openapi_generated_response ()
+
+and openapi_generated_response () =
+  let convert_path path =
+    crate::string::split_on_char '/' path
+    |> crate::list::map (|segment|
+           if crate::string::length segment > 1 && segment.[0] = ':' { /*RT-TODO if-then*/
+             "{"  /*RT-TODO concat*/ +  crate::string::sub segment 1 (crate::string::length segment - 1)  /*RT-TODO concat*/ +  "}"
+           } else { /*RT-TODO else*/ segment)
+    |> crate::string::concat "/"
+  ;
+  let paths =
+    crate::list::fold_left
+      (|acc, route, :, crate::protocol::route|
+        let path = convert_path route.path ;
+        let operation =
+          crate::json::object
+            [
+              ("tags", crate::json::array [ crate::json::string route.group ]);
+              ("operationId", crate::json::string route.operation);
+              ("parameters", crate::json::array Vec::new());
+            ]
+        ;
+        let method_ = crate::string::lowercase_ascii route.method_ ;
+        match crate::list::assoc_opt path acc /*RT-TODO with*/
+        Some (crate::json::object fields) =>
+            (path, crate::json::object (fields /*RT-TODO append*/ + [ (method_, operation) ]))
+            /*RT-TODO cons*/ :: crate::list::remove_assoc path acc
+        _: > (path, crate::json::object [ (method_, operation) ]) /*RT-TODO cons*/ :: acc)
+      Vec::new() crate::protocol::routes
+    |> crate::list::rev
+  ;
+  json_response
+    (crate::json::object
+       [
+         ("openapi", crate::json::string "3.1.0");
+         ( "info",
+           crate::json::object
+             [
+               ("title", crate::json::string "opencode HttpApi");
+               ("version", crate::json::string "0.0.1");
+               ( "description",
+                 crate::json::string
+                   "Experimental HttpApi surface for selected instance routes." );
+             ] );
+         ("paths", crate::json::object paths);
+       ])
+
+// cli services/web-ui.ts serveUI: the shell and static assets
+// are served before API authentication (a signed-out browser
+// gets the sign-in screen); /api, /api/*, /auth/* and
+// /openapi.json go to the API. Missing static assets 404
+// no-store; other paths fall back to index.html with ETag
+// revalidation, CSP and nosniff. The complete web bundle is
+// embedded in the binary (lib/web_bundle.ml, generated from
+// web/), so serve opens a working UI with no sibling files and
+// no runtime download; OPENCODE_WEB_DIR disk assets
+// (app-assets.ts) override it on demand.
+// Embedded web assets (cli app-assets.ts): raw files plus their
+// brotli-compressed variants as embedded at build time. The
+// default is the full bundle from web/; register_web_assets
+// replaces it (tests, alternate bundles).
+}
+
+
+pub fn web_assets<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (string * string)*/, list: T2, ref: T3) {
+ crate::web_bundle::files
+}
+
+
+pub fn web_brotli_assets<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (string * string)*/, list: T2, ref: T3) {
+ Vec::new()
+}
+
+
+pub fn register_web_assets<T0, T1>(files: T0, brotli: T1) {
+  web_assets = files;
+  web_brotli_assets:  brotli
+
+// app-assets.ts diskAssets: OPENCODE_WEB_DIR resolves assets on
+// demand, so a running server picks up the first build, newly
+// generated snippets, removed files and overwritten bytes
+// without restarting. .br/.map never serve from disk, and the
+// target must stay under the root. An explicitly configured disk
+// bundle (OPENCODE_WEB_DIR / registered root) wins over the
+// embedded bytes so a custom UI can be dropped in without
+// rebuilding; a sibling web/ directory only fills gaps.
+}
+
+
+pub fn web_disk_root<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, string: T1, option: T2, ref: T3) {
+ None
+}
+
+
+pub fn register_web_disk_root<T0>(root: T0) {
+  let root = crate::string::trim root ;
+  web_disk_root:  if root = "" { /*RT-TODO if-then*/ None } else { /*RT-TODO else*/ Some root
+}
+
+
+pub fn load_web_bundle_from_env() {
+  match crate::sys::getenv_opt "OPENCODE_WEB_DIR" /*RT-TODO with*/
+  Some root => register_web_disk_root root
+  None => ()
+
+// Default bundle locations beside the executable, mirroring
+// the sqrequest sibling-program layout: a release tarball may
+// ship web/ next to the binary (package/bin/web), one level up
+// (package/web), or under share/opencode/web. OPENCODE_WEB_DIR
+// and an explicitly registered root win.
+}
+
+
+pub fn web_default_roots() {
+  let dirs_of name =
+    if name = "" { /*RT-TODO if-then*/ Vec::new()
+    } else { /*RT-TODO else*/
+      let exe =
+        if crate::filename::is_relative name { /*RT-TODO if-then*/
+          crate::filename::concat (crate::sys::getcwd ()) name
+        } else { /*RT-TODO else*/ name
+      ;
+      let dir = crate::filename::dirname exe ;
+      [
+        crate::filename::concat dir "web";
+        crate::filename::concat (crate::filename::dirname dir) "web";
+        crate::filename::concat (crate::filename::dirname dir) "share/opencode/web";
+      ]
+  ;
+  // Sys.executable_name resolves symlinks; argv[0] keeps the
+// directory the user actually launched from.
+  dirs_of crate::sys::executable_name
+  /*RT-TODO append*/ + (if crate::array::length crate::sys::argv > 0 { /*RT-TODO if-then*/ dirs_of crate::sys::argv.(0) } else { /*RT-TODO else*/ Vec::new())
+}
+
+
+pub fn web_explicit_roots() {
+  match web_disk_root /*RT-TODO with*/
+  Some root => [ root ]
+  None => (
+      match crate::sys::getenv_opt "OPENCODE_WEB_DIR" /*RT-TODO with*/
+      Some root if /*RT-TODO guard*/ crate::string::trim root != "" => [ crate::string::trim root ]
+      _: > Vec::new())
+}
+
+
+pub fn web_disk_roots() {
+  web_explicit_roots ()
+  /*RT-TODO append*/ + crate::list::filter
+      (|root|
+        /*RT-TODO try*/ (crate::unix::stat root).crate::unix::st_kind = crate::unix::s__d_i_r /*RT-TODO with*/ _ -> false)
+      (web_default_roots ())
+}
+
+
+pub fn web_disk_asset_in<T0, T1>(root: T0, key: T1) {
+      let ends suffix =
+        let n = crate::string::length key and m = crate::string::length suffix ;
+        n >= m && crate::string::sub key (n - m) m = suffix
+      ;
+      if key = "" || ends ".br" || ends ".map" { /*RT-TODO if-then*/ None
+      } else { /*RT-TODO else*/
+        // Resolve ./ and ../ segments lexically; refuse escape.
+        let segments =
+          crate::list::fold_left
+            (|acc, segment|
+              match (acc, segment) /*RT-TODO with*/
+              None, _ => None
+              Some Vec::new(), ".." => None
+              Some (_ /*RT-TODO cons*/ :: rest), ".." => Some rest
+              Some acc, ("" | ".") => Some acc
+              Some acc, segment => Some (segment /*RT-TODO cons*/ :: acc))
+            (Some Vec::new()) (crate::string::split_on_char '/' key)
+        ;
+        (match segments /*RT-TODO with*/
+         None | Some Vec::new() => None
+         Some segments =>
+             let target =
+               crate::list::fold_left crate::filename::concat root (crate::list::rev segments)
+             ;
+             (/*RT-TODO try*/
+                if (crate::unix::stat target).crate::unix::st_kind != crate::unix::s__r_e_g { /*RT-TODO if-then*/ None
+                } else { /*RT-TODO else*/
+                  let channel = open_in_bin target ;
+                  let length = in_channel_length channel ;
+                  let body = really_input_string channel length ;
+                  close_in channel;
+                  Some body
+              /*RT-TODO with*/ _ -> None))
+}
+
+
+pub fn web_disk_asset<T0>(key: T0) {
+  crate::list::find_map (|root| web_disk_asset_in root key) (web_disk_roots ())
+}
+
+
+pub fn web_explicit_disk_asset<T0>(key: T0) {
+  crate::list::find_map (|root| web_disk_asset_in root key) (web_explicit_roots ())
+
+// A bundle is usable only when its index.html is present. The
+// embedded bundle always carries one; the check still guards
+// register_web_assets [] and disk-only configurations, where
+// serving a shell whose assets 404 would white-screen.
+}
+
+
+pub fn web_bundle_available() {
+  crate::list::mem_assoc "index.html" web_assets
+  || web_disk_asset "index.html" != None
+
+// Generated favicon.ico (32x32): the original serves a bundled
+// icon at /favicon.ico with immutable caching; our bundle only
+// carries icons/icon.svg, so synthesize the ICO container (BMP
+// DIB, BGRA bottom-up + AND mask) in code instead of embedding
+// binary bytes in the generated web_bundle.ml.
+}
+
+
+pub fn favicon_ico() {
+  let size = 32 ;
+  let pixel x y =
+    // dark rounded square with an amber ring, matching icon.svg
+    let dx = x - 16 and dy = y - 16 ;
+    let dist2 = (dx * dx) + (dy * dy) ;
+    if dist2 <= 100 && dist2 >= 36 { /*RT-TODO if-then*/ (11, 158, 245, 255)
+    } else { /*RT-TODO else*/ (26, 20, 17, 255)
+  ;
+  let buf = crate::buffer::create 4286 ;
+  let u16 v =
+    crate::buffer::add_char buf (crate::char::chr (v & 0xff));
+    crate::buffer::add_char buf (crate::char::chr ((v >> 8) & 0xff))
+  ;
+  let u32 v =
+    u16 (v & 0xffff);
+    u16 ((v >> 16) & 0xffff)
+  ;
+  u16 0; u16 1; u16 1;
+  crate::buffer::add_char buf (crate::char::chr size);
+  crate::buffer::add_char buf (crate::char::chr size);
+  crate::buffer::add_char buf '\x00'; crate::buffer::add_char buf '\x00';
+  u16 1; u16 32;
+  u32 (40 + (size * size * 4) + (size * 4));
+  u32 22;
+  u32 40; u32 size; u32 (size * 2); u16 1; u16 32;
+  u32 0; u32 (size * size * 4); u32 0; u32 0; u32 0; u32 0;
+  for y = size - 1 downto 0 { /*RT-TODO do*/
+    for x = 0 to size - 1 { /*RT-TODO do*/
+      let b, g, r, a = pixel x y ;
+      crate::buffer::add_char buf (crate::char::chr b);
+      crate::buffer::add_char buf (crate::char::chr g);
+      crate::buffer::add_char buf (crate::char::chr r);
+      crate::buffer::add_char buf (crate::char::chr a)
+    }
+  };
+  for _ = 1 to size * 4 { /*RT-TODO do*/ crate::buffer::add_char buf '\x00' };
+  crate::buffer::contents buf
+
+// web-ui.ts handler: URL.parse of request.url against a
+// localhost base decides web-vs-API and serveUI looks assets
+// up by url.pathname. Reproduce that pathname from the raw
+// target: double-slash targets go to the API outright;
+// slash-backslash and double-backslash open an authority (the
+// next segment is the host); absolute http(s) targets drop
+// scheme and authority; backslashes separate segments; dot
+// segments (single, double, and their %2e spellings) resolve
+// while empty segments and trailing slashes survive; percent
+// encoding is preserved, and characters the URL path
+// percent-encode set covers are encoded. Routing itself still
+// sees the decoded, unresolved path.
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn web_pathname<T0>(raw: T0) {
+  let length = crate::string::length raw ;
+  let starts_at index prefix =
+    length >= index + crate::string::length prefix
+    && crate::string::sub raw index (crate::string::length prefix) = prefix
+  ;
+  let is_separator c = c = '/' || c = '\\' ;
+  // Drop an authority: leading separators, then up to the next
+// separator.
+  let drop_authority index =
+    let /*RT-TODO rec*/ skip_separators i =
+      if i < length && is_separator raw.[i] { /*RT-TODO if-then*/ skip_separators (i + 1)
+      } else { /*RT-TODO else*/ i
+    ;
+    let /*RT-TODO rec*/ skip_host i =
+      if i < length && !(is_separator raw.[i]) { /*RT-TODO if-then*/ skip_host (i + 1)
+      } else { /*RT-TODO else*/ i
+    ;
+    let rest = skip_host (skip_separators index) ;
+    if rest >= length { /*RT-TODO if-then*/ "/" } else { /*RT-TODO else*/ crate::string::sub raw rest (length - rest)
+  ;
+  let lower = crate::string::lowercase_ascii raw ;
+  let path =
+    if
+      length >= 2 && is_separator raw.[0] && is_separator raw.[1]
+      && !(starts_at 0 "//")
+    { /*RT-TODO if-then*/ drop_authority 0
+    } else { /*RT-TODO else*/ if
+      crate::string::length lower >= 7 && crate::string::sub lower 0 7 = "http://"
+    { /*RT-TODO if-then*/ drop_authority 5
+    } else { /*RT-TODO else*/ if
+      crate::string::length lower >= 8 && crate::string::sub lower 0 8 = "https://"
+    { /*RT-TODO if-then*/ drop_authority 6
+    } else { /*RT-TODO else*/ raw
+  ;
+  let path =
+    crate::string::map (|c| if c = '\\' { /*RT-TODO if-then*/ '/' } else { /*RT-TODO else*/ c) path
+  ;
+  let path = if path = "" || path.[0] != '/' { /*RT-TODO if-then*/ "/"  /*RT-TODO concat*/ +  path } else { /*RT-TODO else*/ path ;
+  let encode_segment segment =
+    let buf = crate::buffer::create (crate::string::length segment) ;
+    crate::string::iter
+      (|c|
+        let code = crate::char::code c ;
+        if
+          code <= 0x20 || code >= 0x7f
+          || crate::string::contains "\"#<>?^`{}" c
+        { /*RT-TODO if-then*/ crate::printf::bprintf buf "%{}" code
+        } else { /*RT-TODO else*/ crate::buffer::add_char buf c)
+      segment;
+    crate::buffer::contents buf
+  ;
+  let single_dot segment =
+    let lower = crate::string::lowercase_ascii segment ;
+    lower:  "." || lower = "{}"
+  ;
+  let double_dot segment =
+    let lower = crate::string::lowercase_ascii segment ;
+    lower:  ".." || lower = ".{}" || lower = "{}." || lower = "{}{}"
+  ;
+  let segments =
+    match crate::string::split_on_char '/' path /*RT-TODO with*/
+    "" /*RT-TODO cons*/ :: rest => rest
+    segments: > segments
+  ;
+  let /*RT-TODO rec*/ resolve acc = match /*RT-TODO function*/
+    Vec::new() => crate::list::rev acc
+    [ segment ] if /*RT-TODO guard*/ double_dot segment => (
+        match acc /*RT-TODO with*/
+        _ /*RT-TODO cons*/ :: tail => crate::list::rev ("" /*RT-TODO cons*/ :: tail)
+        Vec::new() => [ "" ])
+    [ segment ] if /*RT-TODO guard*/ single_dot segment => crate::list::rev ("" /*RT-TODO cons*/ :: acc)
+    segment /*RT-TODO cons*/ :: rest if /*RT-TODO guard*/ double_dot segment => (
+        match acc /*RT-TODO with*/
+        _ /*RT-TODO cons*/ :: tail => resolve tail rest
+        Vec::new() => resolve Vec::new() rest)
+    segment /*RT-TODO cons*/ :: rest if /*RT-TODO guard*/ single_dot segment => resolve acc rest
+    segment /*RT-TODO cons*/ :: rest => resolve (encode_segment segment /*RT-TODO cons*/ :: acc) rest
+  ;
+  "/"  /*RT-TODO concat*/ +  crate::string::concat "/" (resolve Vec::new() segments)
+}
+
+
+pub fn web_ui_response<T0, T1>(password: T0, request: T1) {
+  let raw_path =
+    match header request "x-raw-path" /*RT-TODO with*/
+    Some raw => raw
+    None => request.path
+  ;
+  let normalized = web_pathname raw_path ;
+  let starts prefix =
+    crate::string::length normalized >= crate::string::length prefix
+    && crate::string::sub normalized 0 (crate::string::length prefix) = prefix
+  ;
+  // preview routes match on the raw path: dot-segment
+// normalization would turn /file-preview/x/../../etc/passwd
+// into the web shell instead of a refusal; the handlers
+// reject every shape but <id>[/raw] themselves
+  let raw_starts prefix =
+    crate::string::length raw_path >= crate::string::length prefix
+    && crate::string::sub raw_path 0 (crate::string::length prefix) = prefix
+  ;
+  if
+    (crate::string::length raw_path >= 2 && crate::string::sub raw_path 0 2 = "//")
+    || normalized = "/api" || starts "/api/" || starts "/auth/"
+    || normalized = "/openapi.json"
+  { /*RT-TODO if-then*/ None
+  } else { /*RT-TODO else*/ if
+    normalized:  "/"
+    && (request.method_ = "GET" || request.method_ = "HEAD")
+    && crate::cxu_web::enabled ()
+  { /*RT-TODO if-then*/
+    // cxu-web on: the serve root is the cxu front-end, not
+// the original web shell (user 2026-12-30 opened
+// localhost:<port> and got the original UI + password
+// prompt). A token query rides along so the shell route
+// can exchange it for the session cookie. Off keeps the
+// original root exactly.
+    let location =
+      match crate::list::assoc_opt "token" request.query /*RT-TODO with*/
+      Some token => "/cxu-web?token="  /*RT-TODO concat*/ +  token
+      None =>
+          if remote_loopback request { /*RT-TODO if-then*/
+            match crate::cxu_web::ensure_token () /*RT-TODO with*/
+            Some token => "/cxu-web?token="  /*RT-TODO concat*/ +  token
+            None => "/cxu-web"
+          } else { /*RT-TODO else*/ "/cxu-web"
+    ;
+    Some
+      { status:  302;
+        headers: 
+          [ ("location", location); ("cache-control", "no-store") ];
+        body:  "" }
+  } else { /*RT-TODO else*/ if normalized = "/cxu-web" || starts "/cxu-web/" { /*RT-TODO if-then*/
+    // cxu-web plugin surface on the serve port (user
+// 2026-12-28): shell before auth like the original web
+// UI, /cxu-web/api/* behind the serve auth, everything
+// 404 while the plugin is off (Cxu_web.enabled gate).
+    if
+      crate::cxu_web::is_api_path normalized
+      && !(authorized ?password request)
+      && !(remote_loopback request
+           && crate::cxu_web_api::credential_ok /*RT-TODO label*/ headers: request.headers
+                /*RT-TODO label*/ query: request.query)
+    { /*RT-TODO if-then*/ Some (unauthorized request)
+    } else { /*RT-TODO else*/ if
+      (normalized = "/cxu-web" || normalized = "/cxu-web/")
+      && (request.method_ = "GET" || request.method_ = "HEAD")
+      && remote_loopback request
+      && crate::cxu_web::enabled ()
+      && !(authorized ?password request)
+      && !(match crate::list::assoc_opt "token" request.query /*RT-TODO with*/
+            Some token => crate::cxu_web::token_ok token
+            None => false)
+    { /*RT-TODO if-then*/
+      // Local no-password entry (user 2026-12-30: cxu-web
+// asked for a login password when the token cookie
+// never landed / plain /cxu-web opened). Loopback
+// peers only: mint/ensure the entry token and bounce
+// through the token exchange, which plants the session
+// cookie. Remote peers keep password/token auth.
+      match crate::cxu_web::ensure_token () /*RT-TODO with*/
+      Some token =>
+          Some
+            { status:  302;
+              headers: 
+                [ ("location", "/cxu-web?token="  /*RT-TODO concat*/ +  token);
+                  ("cache-control", "no-store") ];
+              body:  "" }
+      None => None
+    } else { /*RT-TODO else*/ if
+      (normalized = "/cxu-web" || normalized = "/cxu-web/")
+      && (request.method_ = "GET" || request.method_ = "HEAD")
+      && (match crate::list::assoc_opt "token" request.query /*RT-TODO with*/
+          Some token => crate::cxu_web::token_ok token
+          None => false)
+    { /*RT-TODO if-then*/
+      // Token entry (user 2026-12-30): /cxu-web on opens
+// /cxu-web?token=...; exchange it for the regular
+// session cookie and redirect to the clean URL so the
+// token leaves the address bar/history. The front-end
+// API calls then ride the cookie, no serve password
+// prompt. Invalid/absent token falls through to the
+// shell exactly as before.
+      let cookie_headers =
+        match password /*RT-TODO with*/
+        None | Some "" => Vec::new()
+        Some expected => (
+            let port =
+              match server_port /*RT-TODO with*/
+              Some port => Some port
+              None => (
+                  match header request "host" /*RT-TODO with*/
+                  Some host => (
+                      match crate::string::rindex_opt host ':' /*RT-TODO with*/
+                      Some i =>
+                          int_of_string_opt
+                            (crate::string::sub host (i + 1)
+                               (crate::string::length host - i - 1))
+                      None => None)
+                  None => None)
+            ;
+            match
+              ( port,
+                crate::server_auth::issue_session
+                  { crate::server_auth::password = Some expected;
+                    username:  "opencode" }
+                  /*RT-TODO label*/ now_ms: 
+                    (int_of_float (crate::unix::gettimeofday () * 1000.0)) )
+            /*RT-TODO with*/
+            Some port, Some session =>
+                [ ( "set-cookie",
+                    crate::printf::sprintf
+                      "opencode_session_{}={}; Path=/; HttpOnly; \
+                       SameSite=Lax; Max-Age={}"
+                      port session
+                      crate::server_auth::session_cookie_seconds ) ]
+            _: > Vec::new())
+      ;
+      Some
+        { status:  302;
+          headers: 
+            [ ("location", "/cxu-web");
+              ("cache-control", "no-store") ]
+            /*RT-TODO append*/ + cookie_headers
+            /*RT-TODO append*/ + (match crate::list::assoc_opt "token" request.query /*RT-TODO with*/
+               Some token =>
+                   [ ( "set-cookie",
+                       "cxu_web_token="  /*RT-TODO concat*/ +  token
+                        /*RT-TODO concat*/ +  "; Path=/; HttpOnly; SameSite=Lax" ) ]
+               None => Vec::new());
+          body:  "" }
+    } else { /*RT-TODO else*/
+      match
+        crate::cxu_web::handle /*RT-TODO label*/ method_: request.method_ /*RT-TODO label*/ path: normalized
+          /*RT-TODO label*/ query: request.query /*RT-TODO label*/ body: request.body
+      /*RT-TODO with*/
+      Some (status, content_type, body) =>
+          // Shell for an authorized browser (or a
+// passwordless serve) also plants the cxu
+// credential cookie, so the front-end boot
+// GET /api/session is recognized as cxu traffic
+// instead of falling into the native session
+// list. Unauthenticated shell views get no
+// cookie and boot stays on the login path.
+          let cxu_cookie =
+            if
+              (normalized = "/cxu-web" || normalized = "/cxu-web/")
+              && status = 200 && authorized ?password request
+            { /*RT-TODO if-then*/
+              match crate::cxu_web::ensure_token () /*RT-TODO with*/
+              Some token =>
+                  [ ( "set-cookie",
+                      "cxu_web_token="  /*RT-TODO concat*/ +  token
+                       /*RT-TODO concat*/ +  "; Path=/; HttpOnly; SameSite=Lax" ) ]
+              None => Vec::new()
+            } else { /*RT-TODO else*/ Vec::new()
+          ;
+          Some
+            { status;
+              headers: 
+                [ ("content-type", content_type);
+                  ("cache-control", "no-store") ]
+                /*RT-TODO append*/ + cxu_cookie;
+              body }
+      None => Some { status:  404; headers:  Vec::new(); body:  "" }
+  } else { /*RT-TODO else*/ if raw_starts "/file-preview/" { /*RT-TODO if-then*/
+    // Transcript file-path preview on the same serve port
+// (File_preview); token-gated, registered files only.
+    let query =
+      request.query
+      |> crate::list::map (|k,, v| k  /*RT-TODO concat*/ +  "="  /*RT-TODO concat*/ +  v)
+      |> crate::string::concat "&"
+    ;
+    match crate::file_preview::handle /*RT-TODO label*/ path: raw_path query /*RT-TODO with*/
+    Some (status, content_type, body) =>
+        Some
+          {
+            status;
+            headers: 
+              [ ("content-type", content_type);
+                ("cache-control", "no-store") ];
+            body;
+          }
+    None => Some { status:  404; headers:  Vec::new(); body:  "" }
+  } else { /*RT-TODO else*/ if raw_starts "/image-preview/" { /*RT-TODO if-then*/
+    // Web-container image gallery on the same serve port
+// (Image_web_preview); token-gated, registered files only.
+    let query =
+      request.query
+      |> crate::list::map (|k,, v| k  /*RT-TODO concat*/ +  "="  /*RT-TODO concat*/ +  v)
+      |> crate::string::concat "&"
+    ;
+    match crate::image_web_preview::handle /*RT-TODO label*/ path: raw_path query /*RT-TODO with*/
+    Some (status, content_type, body) =>
+        Some
+          {
+            status;
+            headers: 
+              [ ("content-type", content_type);
+                ("cache-control", "no-store") ];
+            body;
+          }
+    None => Some { status:  404; headers:  Vec::new(); body:  "" }
+  } else { /*RT-TODO else*/
+    let key =
+      crate::string::sub normalized 1 (crate::string::length normalized - 1)
+    ;
+    if !(web_bundle_available ()) { /*RT-TODO if-then*/
+      // app-assets.ts headless mode: an explicit --skip-web-ui
+// build embeds an empty archive and load() returns empty
+// files (immutable) instead of failing, so API routes keep
+// working cleanly. serveUI over empty files: a static-asset
+// path 404s no-store, every other non-API path (any method,
+// favicon included) falls through to the missing
+// index.html and answers an empty 404.
+      if crate::server9::is_static_asset_path key { /*RT-TODO if-then*/
+        Some
+          {
+            status:  404;
+            headers:  [ ("cache-control", "no-store") ];
+            body:  "";
+          }
+      } else { /*RT-TODO else*/ Some { status:  404; headers:  Vec::new(); body:  "" }
+    } else { /*RT-TODO else*/
+    let shell =
+      crate::option::value (crate::openapi::web_shell_text ())
+        /*RT-TODO label*/ default: 
+          "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta \
+           charset=\"utf-8\">\n<meta name=\"viewport\" \
+           content=\"width=device-width, initial-scale=1\">\n<title>OpenCode</title>\n</head>\n<body>\n<div \
+           id=\"root\"></div>\n<script>window.__OPENCODE_API__ \
+           = \"/api\";</script>\n</body>\n</html>\n"
+    ;
+    // Bundle precedence: an explicitly configured disk bundle
+// (OPENCODE_WEB_DIR / registered root with an index.html) is
+// served whole — its missing assets 404 rather than mixing
+// with embedded bytes. Otherwise the embedded bundle wins,
+// and a sibling web/ directory fills any gaps.
+    let explicit_index = web_explicit_disk_asset "index.html" ;
+    let index_html =
+      match explicit_index /*RT-TODO with*/
+      Some _ as hit => hit
+      None => (
+          match crate::list::assoc_opt "index.html" web_assets /*RT-TODO with*/
+          Some _ as hit => hit
+          None => (
+              match web_disk_asset "index.html" /*RT-TODO with*/
+              Some _ as hit => hit
+              None => Some shell))
+    ;
+    let files =
+      ("index.html", crate::option::value index_html /*RT-TODO label*/ default: shell)
+      /*RT-TODO cons*/ :: crate::list::remove_assoc "index.html" web_assets
+    ;
+    // serveUI: a browser that takes brotli gets the embedded
+// bytes as they are; the HTML stays decoded so CSP
+// inspection can read the document directly.
+    let encoded =
+      if
+        explicit_index:  None && key != "index.html"
+        && crate::server9::accepts_brotli (header request "accept-encoding")
+      { /*RT-TODO if-then*/ crate::list::assoc_opt key web_brotli_assets
+      } else { /*RT-TODO else*/ None
+    ;
+    let requested =
+      if explicit_index != None { /*RT-TODO if-then*/ web_explicit_disk_asset key
+      } else { /*RT-TODO else*/
+        match encoded /*RT-TODO with*/
+        Some _ as hit => hit
+        None => (
+            match crate::list::assoc_opt key files /*RT-TODO with*/
+            Some _ as hit => hit
+            None => web_disk_asset key)
+    ;
+    if key = "favicon.ico" && requested = None && explicit_index = None { /*RT-TODO if-then*/
+      if request.method_ != "GET" && request.method_ != "HEAD" { /*RT-TODO if-then*/
+        Some { status:  405; headers:  Vec::new(); body:  "" }
+      } else { /*RT-TODO else*/
+        Some
+          {
+            status:  200;
+            headers: 
+              [
+                ("content-type", "image/vnd.microsoft.icon");
+                ( "cache-control",
+                  "public, max-age=31536000, immutable" );
+                ("vary", "accept-encoding, Origin");
+              ];
+            body:  (if request.method_ = "HEAD" { /*RT-TODO if-then*/ "" } else { /*RT-TODO else*/ favicon_ico);
+          }
+    // favicon.ico is not in the original static set: a bundle
+// without one falls back to the shell (the synthesized icon
+// above only stands in for our embedded bundle).
+    } else { /*RT-TODO else*/ if
+      key != "favicon.ico" && crate::server9::is_static_asset_path key
+      && requested = None
+    { /*RT-TODO if-then*/
+      Some
+        {
+          status:  404;
+          headers:  [ ("cache-control", "no-store") ];
+          body:  "";
+        }
+    } else { /*RT-TODO else*/
+      let name, file =
+        match requested /*RT-TODO with*/
+        Some file => (key, file)
+        None => ("index.html", crate::list::assoc "index.html" files)
+      ;
+      if request.method_ != "GET" && request.method_ != "HEAD" { /*RT-TODO if-then*/
+        Some { status:  405; headers:  Vec::new(); body:  "" }
+      } else { /*RT-TODO else*/
+        let html = name = "index.html" ;
+        let etag =
+          crate::server9::web_etag
+            /*RT-TODO label*/ digest_hex: (crate::provider_bedrock::sha256_hex file)
+            /*RT-TODO label*/ brotli: (encoded != None)
+        ;
+        let csp =
+          if html { /*RT-TODO if-then*/
+            match crate::server9::theme_preload_script file /*RT-TODO with*/
+            Some script =>
+                crate::server9::web_csp
+                  /*RT-TODO label*/ hash: 
+                    (crate::provider_bedrock::base64_encode
+                       (crate::provider_bedrock::sha256_raw script))
+                  ()
+            None => crate::server9::web_csp ()
+          } else { /*RT-TODO else*/ crate::server9::web_csp ()
+        ;
+        let headers =
+          [
+            ("content-type", crate::server9::asset_content_type name);
+            ("cache-control", "no-cache");
+            ("etag", etag);
+            ("content-security-policy", csp);
+            ("x-content-type-options", "nosniff");
+          ]
+          /*RT-TODO append*/ + (if (!html) && crate::list::mem_assoc name web_brotli_assets
+             { /*RT-TODO if-then*/ [ ("vary", "accept-encoding") ]
+             } else { /*RT-TODO else*/ Vec::new())
+          /*RT-TODO append*/ + (if encoded != None { /*RT-TODO if-then*/ [ ("content-encoding", "br") ]
+             } else { /*RT-TODO else*/ Vec::new())
+        ;
+        if
+          crate::server9::if_none_match_matches (header request "if-none-match")
+            etag
+        { /*RT-TODO if-then*/ Some { status:  304; headers; body:  "" }
+        } else { /*RT-TODO else*/
+          Some
+            {
+              status:  200;
+              headers;
+              body:  (if request.method_ = "HEAD" { /*RT-TODO if-then*/ "" } else { /*RT-TODO else*/ file);
+            }
+
+// server/src/cors.ts isAllowedCorsOrigin + Effect
+// HttpMiddleware.cors (maxAge 86400): preflight answers 204
+// before auth/routing, allowed origins echo back, every
+// response varies on Origin. --cors extras register here.
+}
+
+
+pub fn cors_origins<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, string: T1, list: T2, ref: T3) {
+ Vec::new()
+}
+
+
+pub fn set_cors_origins<T0>(origins: T0) {
+ cors_origins = origins
+}
+
+
+pub fn cors_origin_allowed<T0>(origin: T0) {
+  let starts prefix =
+    crate::string::length origin >= crate::string::length prefix
+    && crate::string::sub origin 0 (crate::string::length prefix) = prefix
+  ;
+  starts "http://localhost:" || starts "http://127.0.0.1:"
+  || starts "oc://renderer"
+  || origin = "tauri://localhost" || origin = "http://tauri.localhost"
+  || origin = "https://tauri.localhost"
+  || crate::list::mem origin cors_origins
+  ||
+  // ^https://([a-z0-9-]+\.)*opencode\.ai$
+  let suffix = ".opencode.ai" ;
+  starts "https://"
+  &&
+  let host = crate::string::sub origin 8 (crate::string::length origin - 8) ;
+  host:  "opencode.ai"
+  || (crate::string::length host > crate::string::length suffix
+      && crate::string::sub host
+           (crate::string::length host - crate::string::length suffix)
+           (crate::string::length suffix)
+         = suffix
+      &&
+      let labels =
+        crate::string::sub host 0 (crate::string::length host - crate::string::length suffix)
+      ;
+      labels != ""
+      && crate::string::for_all
+           (|c|
+             (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c = '-'
+             || c = '.')
+           labels)
+}
+
+
+pub fn cors_headers<T0>(request: T0) {
+  match header request "origin" /*RT-TODO with*/
+  // An empty Origin header echoes back empty (dual-serve
+// v2.5.1, par168); a missing one gets no header.
+  Some origin if /*RT-TODO guard*/ origin = "" || cors_origin_allowed origin =>
+      // exposedHeaders etag/vary (2.6.6, server fetch/process)
+      [
+        ("access-control-allow-origin", origin);
+        ("access-control-expose-headers", "etag, vary");
+      ]
+  _: > Vec::new()
+}
+
+
+pub fn preflight_response<T0>(request: T0) {
+  {
+    status:  204;
+    headers: 
+      // CORS middleware order (dual-serve v2.5.1, par201):
+// allow-origin first, then vary, methods, max-age,
+// allow-headers; x-preflight keeps render_response from
+// reordering this middleware-owned block.
+      cors_headers request
+      /*RT-TODO append*/ + [ ( "vary",
+            match header request "access-control-request-headers" /*RT-TODO with*/
+            Some _ => "Origin, Access-Control-Request-Headers"
+            None => "Origin" );
+          ("access-control-allow-methods", "GET, HEAD, PUT, PATCH, POST, DELETE");
+          ("access-control-max-age", "86400") ]
+      /*RT-TODO append*/ + (match header request "access-control-request-headers" /*RT-TODO with*/
+         Some headers => [ ("access-control-allow-headers", headers) ]
+         None => [ ("access-control-allow-headers", "") ])
+      /*RT-TODO append*/ + [ ("x-preflight", "") ];
+    body:  "";
+  }
+
+
+// Endpoints declaring a payload in protocol/groups/*.ts; payload
+// decode (and its 415) only happens for these.
+}
+

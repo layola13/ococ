@@ -1,0 +1,142 @@
+// Ported from lib/live_overlay.ml (ococ 0.1.249)
+
+// Live overlays for locally running assistant messages
+// (core/src/session/runner/live-text.ts and live-tool-metadata.ts,
+// read as plain text). Deltas/progress are only published as
+// ephemeral events, so message reads overlay them onto the running
+// parts; this keeps clients that load a session mid-stream from
+// seeing an empty part or empty metadata.
+
+pub mod live_text {
+    pub fn live<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (string, string)*/, arg2: T2 /*RT-TODO pattern Hashtbl.t*/) {
+     crate::hashtbl::create 16
+    }
+
+    pub fn set<T0, T1>(message_id: T0, text: T1) {
+     crate::hashtbl::replace live message_id text
+    }
+
+    pub fn append<T0, T1>(message_id: T0, delta: T1) {
+      match crate::hashtbl::find_opt live message_id /*RT-TODO with*/
+      None => ()
+      Some text => crate::hashtbl::replace live message_id (text  /*RT-TODO concat*/ +  delta)
+    }
+
+    pub fn clear<T0>(message_id: T0) {
+     crate::hashtbl::remove live message_id
+    }
+
+    pub fn overlay<T0>(message: T0) {
+      match message /*RT-TODO with*/
+      crate::message::assistant m => (
+          match crate::hashtbl::find_opt live m.base.id /*RT-TODO with*/
+          None => message
+          Some text =>
+              let index =
+                let /*RT-TODO rec*/ find position = match /*RT-TODO function*/
+                  Vec::new() => -1
+                  crate::message::text _ /*RT-TODO cons*/ :: rest =>
+                      let later = find (position + 1) rest ;
+                      if later = -1 { /*RT-TODO if-then*/ position } else { /*RT-TODO else*/ later
+                  _ /*RT-TODO cons*/ :: rest => find (position + 1) rest
+                ;
+                find 0 m.content
+              ;
+              if index = -1 { /*RT-TODO if-then*/ message
+              } else { /*RT-TODO else*/
+                crate::message::assistant
+                  {
+                    m /*RT-TODO with*/
+                    content: 
+                      crate::list::mapi
+                        (|position, part|
+                          if position = index { /*RT-TODO if-then*/
+                            match part /*RT-TODO with*/
+                            crate::message::text t => crate::message::text { t /*RT-TODO with*/ text }
+                            other: > other
+                          } else { /*RT-TODO else*/ part)
+                        m.content;
+                  })
+      _: > message
+    }
+}
+
+pub mod live_tool_metadata {
+    pub fn live<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (string, (string, (string * Message.json) list) Hashtbl.t)*/, arg2: T2 /*RT-TODO pattern Hashtbl.t*/) {
+      crate::hashtbl::create 16
+    }
+
+    pub fn set<T0, T1, T2>(message_id: T0, call_id: T1, metadata: T2) {
+      let calls =
+        match crate::hashtbl::find_opt live message_id /*RT-TODO with*/
+        Some calls => calls
+        None =>
+            let calls = crate::hashtbl::create 4 ;
+            crate::hashtbl::replace live message_id calls;
+            calls
+      ;
+      crate::hashtbl::replace calls call_id metadata
+    }
+
+    pub fn clear<T0, T1>(call_id: T0, message_id: T1) {
+      match call_id /*RT-TODO with*/
+      None => crate::hashtbl::remove live message_id
+      Some call_id => (
+          match crate::hashtbl::find_opt live message_id /*RT-TODO with*/
+          None => ()
+          Some calls =>
+              crate::hashtbl::remove calls call_id;
+              if crate::hashtbl::length calls = 0 { /*RT-TODO if-then*/ crate::hashtbl::remove live message_id)
+
+    // { ...state.metadata, ...metadata }: later keys win, first-seen
+// key order kept, matching JS object spread.
+    }
+
+    pub fn merge<T0, T1>(base: T0, overlay: T1) {
+      let merged =
+        crate::list::map
+          (|key,, value|
+            (key, crate::option::value (crate::list::assoc_opt key overlay) /*RT-TODO label*/ default: value))
+          base
+      ;
+      merged
+      /*RT-TODO append*/ + crate::list::filter (|key,, _| !(crate::list::mem_assoc key base)) overlay
+    }
+
+    pub fn overlay<T0>(message: T0) {
+      match message /*RT-TODO with*/
+      crate::message::assistant m => (
+          match crate::hashtbl::find_opt live m.base.id /*RT-TODO with*/
+          None => message
+          Some calls =>
+              crate::message::assistant
+                {
+                  m /*RT-TODO with*/
+                  content: 
+                    crate::list::map
+                      (|part|
+                        match part /*RT-TODO with*/
+                        crate::message::tool t => (
+                            match t.state /*RT-TODO with*/
+                            crate::message::running state => (
+                                match crate::hashtbl::find_opt calls t.id /*RT-TODO with*/
+                                None => part
+                                Some metadata =>
+                                    crate::message::tool
+                                      {
+                                        t /*RT-TODO with*/
+                                        state: 
+                                          crate::message::running
+                                            {
+                                              state /*RT-TODO with*/
+                                              metadata: 
+                                                merge state.metadata metadata;
+                                            };
+                                      })
+                            _: > part)
+                        other: > other)
+                      m.content;
+                })
+      _: > message
+    }
+}

@@ -1,0 +1,67 @@
+// Ported from lib/codex_clean.ml (ococ 0.1.249)
+/* --clean-codex (opencode-fast addition): back up legacy codex
+   plugin state that older versions left behind. The codex-skin
+   plugin is skin-only now; a persisted prompt toggle from an
+   older install must not linger. Only codex-named paths are
+   touched, by rename to a timestamped backup, never deletion;
+   other plugins and config are left alone. */
+
+pub fn timestamp() {
+  let mut t = unix::localtime (unix::gettimeofday ());
+  format! "%04d%02d%02d-%02d%02d%02d" (t.unix::tm_year + 1900)
+    (t.unix::tm_mon + 1) t.unix::tm_mday t.unix::tm_hour t.unix::tm_min
+    t.unix::tm_sec
+
+}
+pub fn backup_path(path: _, stamp: _) {
+  let go = |n| {  };
+    let mut candidate = 
+      if n = 0 { path + ".bak-" + stamp
+      } else { format! "%s.bak-%s-%d" path stamp n
+    if sys::file_exists candidate { go (n + 1) } else { candidate
+  go 0
+
+}
+pub fn targets(config: _, cwd: _) {
+  [
+    filename::concat config "codex-skin.json";
+    filename::concat (filename::concat config "plugin") "codex-skin";
+    filename::concat (filename::concat cwd ".opencode") "codex-skin.json";
+    filename::concat
+      (filename::concat (filename::concat cwd ".opencode") "plugin")
+      "codex-skin";
+  ]
+
+/* Returns the lines to print. */
+}
+pub fn run(config: Option<_>, cwd: Option<_>) {
+  let mut config = 
+    match config {
+    Some config => config
+    None => (crate::platform::paths::current ()).crate::platform::paths::config
+  let mut cwd = option::value cwd /*~*/default: (sys::getcwd ());
+  let mut stamp = timestamp ();
+  let mut seen = hashtbl::create 8;
+  let mut lines = ref [];
+  list::iter
+    (|path|
+      if !(hashtbl::mem seen path) { {
+        hashtbl::add seen path ();
+        if sys::file_exists path { {
+          let mut backup = backup_path path stamp;
+          /*RT-TODO: try*/
+            unix::rename path backup;
+            lines =
+              format! "cleaned %s -> %s" path backup /*RT-TODO: cons ::*/ , *lines
+          { // RT-TODO: with unix::Unix_error (error, _, _) ->
+            lines =
+              format! "failed %s: %s" path
+                (unix::error_message error)
+              /*RT-TODO: cons ::*/ , *lines
+}
+      })
+    (targets config cwd);
+  match list::rev *lines {
+  [] => [ "no legacy codex state found" ]
+  lines => lines
+

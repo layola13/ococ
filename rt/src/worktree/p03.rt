@@ -1,0 +1,82 @@
+// Ported from lib/worktree.ml (ococ 0.1.249), part 03.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+pub fn dialog_delete_failed_title() -> RtAny {
+     "Failed to delete worktree"
+}
+
+/* removedCurrent fallback: last unowned directory */
+// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match
+pub fn dialog_fallback_current(roots: Vec<directory_entry>) -> RtAny {
+      roots
+      |> rt_list_filter (fun (root : directory_entry) -> root.strategy = None)
+      |> rt_list_rev
+      |> (function [] -> None | root :: _ -> Some root.directory)
+}
+
+/* dialog-worktree-name.tsx */
+pub fn name_dialog_title() -> RtAny {
+     "Name worktree"
+}
+
+pub fn name_dialog_placeholder() -> RtAny {
+     "Worktree name"
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn name_dialog_generate_title(new_designs: RtAny) -> RtAny {
+      if new_designs then "generate name" else "generate one"
+}
+
+pub fn name_dialog_generate_command() -> RtAny {
+     "dialog.worktree.generate"
+}
+
+pub fn name_dialog_generate_command_title() -> RtAny {
+     "Generate worktree name"
+}
+
+/* prompt/move.tsx progress + errors */
+pub fn move_progress_creating_worktree() -> RtAny {
+     "Creating worktree"
+}
+
+pub fn move_progress_creating_session() -> RtAny {
+     "Creating session"
+}
+
+pub fn move_progress_submitting() -> RtAny {
+     "Submitting prompt"
+}
+
+pub fn move_error_session_location() -> RtAny {
+     "Unable to determine current session location"
+}
+
+pub fn move_error_project() -> RtAny {
+     "Unable to determine current project"
+}
+
+pub fn move_error_no_directory() -> RtAny {
+     "No worktree directory returned"
+}
+
+pub fn move_error_create_title() -> RtAny {
+     "Creating workspace failed"
+}
+
+/* creating dots cycle 3 -> 1 -> 2 -> 3 every second */
+// RT-TODO: compile-loop fix: nested module/functor
+pub fn creating_dots_next(dots: RtAny) -> RtAny {
+     dots % 3 + 1
+
+    /* Gaps: plugin-registered strategies load through the location/plugin
+       activation path (load_settings is the seam); git repo discovery is
+       rev-parse based, not the original fingerprint/discover walk; the start
+       command failure message is the process layer's, approximated here;
+       dialog rendering (DialogSelect layout, spinner, toasts) stays with
+       the TUI layer — this module carries its semantics/texts, and
+       Worktree_wire.filtered carries the DialogSelect fuzzy scoring. */
+}

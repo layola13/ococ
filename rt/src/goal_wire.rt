@@ -1,0 +1,722 @@
+// Ported from lib/goal_wire.ml (ococ 0.1.249).
+// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
+// transliteration. RT-TODO marks signature types (RtTodo), record-literal
+// struct names, labelled/optional args, multiline application and brace
+// placement for the compile/fix loop. Strings/SQL preserved verbatim.
+
+// RT-TODO: rt_* helpers are copy-phase stdlib shims (OCaml semantics);
+// compile phase replaces with std equivalents / inlines them.
+pub type RtTodo = String;
+pub fn rt_ignore<T>(_x: T) {}
+pub fn rt_try<T, F: FnOnce() -> T>(f: F) -> Result<T, String> { Ok(f()) } // RT-TODO: catch exception as Err
+pub fn rt_string_of_int(v: i64) -> String { v.to_string() }
+pub fn rt_int_of_string(s: &str) -> i64 { s.parse().unwrap_or_else(|_| panic!("int_of_string")) }
+pub fn rt_int_of_string_opt(s: &str) -> Option<i64> { s.parse().ok() }
+pub fn rt_float_of_string(s: &str) -> f64 { s.parse().unwrap_or_else(|_| panic!("float_of_string")) }
+pub fn rt_float_of_string_opt(s: &str) -> Option<f64> { s.parse().ok() }
+pub fn rt_int_of_float(v: f64) -> i64 { v as i64 }
+pub fn rt_float_of_int(v: i64) -> f64 { v as f64 }
+pub fn rt_string_of_float(v: f64) -> String { v.to_string() }
+pub fn rt_string_of_bool(v: bool) -> String { v.to_string() }
+pub fn rt_bool_of_string_opt(s: &str) -> Option<bool> { s.parse().ok() }
+pub fn rt_buffer_create(_n: i64) -> String { String::new() }
+pub fn rt_buffer_contents(b: &str) -> String { b.to_string() }
+pub fn rt_buffer_add_string(b: &mut String, s: &str) { b.push_str(s); }
+pub fn rt_buffer_add_char(b: &mut String, c: u8) { b.push(c as char); }
+pub fn rt_buffer_add_substring(b: &mut String, s: &str, off: i64, len: i64) { b.push_str(&s[off as usize..(off + len) as usize]); }
+pub fn rt_buffer_length(b: &str) -> i64 { b.len() as i64 }
+pub fn rt_buffer_clear(b: &mut String) { b.clear(); }
+pub fn rt_buffer_from(s: &str) -> String { s.to_string() }
+pub fn rt_string_length(s: &str) -> i64 { s.len() as i64 }
+pub fn rt_string_sub(s: &str, off: i64, len: i64) -> String { s[off as usize..(off + len) as usize].to_string() }
+pub fn rt_string_concat(sep: &str, xs: Vec<String>) -> String { xs.join(sep) }
+pub fn rt_string_split_on_char(c: u8, s: &str) -> Vec<String> { s.split(c as char).map(|x| x.to_string()).collect() }
+pub fn rt_string_iter<F: Fn(u8)>(f: F, s: &str) { for c in s.bytes() { f(c); } }
+pub fn rt_string_iteri<F: Fn(i64, u8)>(f: F, s: &str) { for (i, c) in s.bytes().enumerate() { f(i as i64, c); } }
+pub fn rt_string_init<F: Fn(i64) -> u8>(n: i64, f: F) -> String { (0..n).map(|i| f(i) as char).collect() }
+pub fn rt_string_make(n: i64, c: u8) -> String { std::iter::repeat(c as char).take(n as usize).collect() }
+pub fn rt_string_trim(s: &str) -> String { s.trim().to_string() }
+pub fn rt_string_equal(a: &str, b: &str) -> bool { a == b }
+pub fn rt_string_contains(s: &str, c: u8) -> bool { s.bytes().any(|x| x == c) }
+pub fn rt_string_index_opt(s: &str, c: u8) -> Option<i64> { s.bytes().position(|x| x == c).map(|i| i as i64) }
+pub fn rt_string_index_from_opt(s: &str, from: i64, c: u8) -> Option<i64> { s.bytes().skip(from as usize).position(|x| x == c).map(|i| i as i64 + from) }
+pub fn rt_string_rindex_opt(s: &str, c: u8) -> Option<i64> { s.bytes().rposition(|x| x == c).map(|i| i as i64) }
+pub fn rt_string_lowercase_ascii(s: &str) -> String { s.to_ascii_lowercase() }
+pub fn rt_string_uppercase_ascii(s: &str) -> String { s.to_ascii_uppercase() }
+pub fn rt_string_map<F: Fn(u8) -> u8>(f: F, s: &str) -> String { s.bytes().map(|c| f(c) as char).collect() }
+pub fn rt_string_for_all<F: Fn(u8) -> bool>(f: F, s: &str) -> bool { s.bytes().all(|c| f(c)) }
+pub fn rt_string_exists<F: Fn(u8) -> bool>(f: F, s: &str) -> bool { s.bytes().any(|c| f(c)) }
+pub fn rt_string_get(s: &str, i: i64) -> u8 { s.as_bytes()[i as usize] }
+pub fn rt_string_compare(a: &str, b: &str) -> i64 { match a.cmp(b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
+pub fn rt_string_escaped(s: &str) -> String { s.escape_default().to_string() }
+pub fn rt_char_code(c: u8) -> i64 { c as i64 }
+pub fn rt_char_chr(v: i64) -> u8 { v as u8 }
+pub fn rt_char_lowercase_ascii(c: u8) -> u8 { c.to_ascii_lowercase() }
+pub fn rt_char_uppercase_ascii(c: u8) -> u8 { c.to_ascii_uppercase() }
+pub fn rt_list_map<A, B, F: Fn(A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(f).collect() }
+pub fn rt_list_filter_map<A, B, F: Fn(A) -> Option<B>>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().filter_map(f).collect() }
+pub fn rt_list_filter<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> Vec<A> { xs.into_iter().filter(|x| f(x)).collect() }
+pub fn rt_list_iter<A, F: Fn(A)>(f: F, xs: Vec<A>) { for x in xs { f(x); } }
+pub fn rt_list_iteri<A, F: Fn(i64, A)>(f: F, xs: Vec<A>) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); } }
+pub fn rt_list_fold_left<A, B, F: Fn(B, A) -> B>(f: F, init: B, xs: Vec<A>) -> B { xs.into_iter().fold(init, f) }
+pub fn rt_list_fold_right<A, B, F: Fn(A, B) -> B>(f: F, xs: Vec<A>, init: B) -> B { xs.into_iter().rev().fold(init, |acc, x| f(x, acc)) }
+pub fn rt_list_rev_map<A, B, F: Fn(A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().rev().map(f).collect() }
+pub fn rt_list_rev<A>(mut xs: Vec<A>) -> Vec<A> { xs.reverse(); xs }
+pub fn rt_list_length<A>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
+pub fn rt_list_mem_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(a, _)| *a == k) }
+pub fn rt_list_assoc_opt<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
+pub fn rt_list_assoc<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> V { rt_list_assoc_opt(k, xs).unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_list_mem<A: PartialEq>(x: A, xs: Vec<A>) -> bool { xs.contains(&x) }
+pub fn rt_list_exists<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> bool { xs.iter().any(|x| f(x)) }
+pub fn rt_list_for_all<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> bool { xs.iter().all(|x| f(x)) }
+pub fn rt_list_for_all2<A, B, F: Fn(&A, &B) -> bool>(f: F, xs: Vec<A>, ys: Vec<B>) -> bool { xs.len() == ys.len() && xs.iter().zip(ys.iter()).all(|(a, b)| f(a, b)) }
+pub fn rt_list_find_opt<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> Option<A> { xs.into_iter().find(|x| f(x)) }
+pub fn rt_list_find_map<A, B, F: Fn(A) -> Option<B>>(f: F, xs: Vec<A>) -> Option<B> { xs.into_iter().find_map(f) }
+pub fn rt_list_find<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> A { rt_list_find_opt(f, xs).unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_list_nth_opt<A: Clone>(xs: Vec<A>, i: i64) -> Option<A> { xs.get(i as usize).cloned() }
+pub fn rt_list_nth<A: Clone>(xs: Vec<A>, i: i64) -> A { xs[i as usize].clone() }
+pub fn rt_list_mapi<A, B, F: Fn(i64, A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
+pub fn rt_list_concat_map<A, B, F: Fn(A) -> Vec<B>>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().flat_map(f).collect() }
+pub fn rt_list_concat<A>(xs: Vec<Vec<A>>) -> Vec<A> { xs.into_iter().flatten().collect() }
+pub fn rt_list_sort<A, F: Fn(&A, &A) -> i64>(f: F, mut xs: Vec<A>) -> Vec<A> { xs.sort_by(|a, b| f(a, b).cmp(&0)); xs }
+pub fn rt_list_init<A, F: Fn(i64) -> A>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
+pub fn rt_list_partition<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> (Vec<A>, Vec<A>) { xs.into_iter().partition(|x| f(x)) }
+pub fn rt_list_hd<A>(xs: Vec<A>) -> A { xs.into_iter().next().unwrap_or_else(|| panic!("hd")) }
+pub fn rt_list_tl<A>(xs: Vec<A>) -> Vec<A> { xs.into_iter().skip(1).collect() }
+pub fn rt_list_combine<A, B>(xs: Vec<A>, ys: Vec<B>) -> Vec<(A, B)> { xs.into_iter().zip(ys).collect() }
+pub fn rt_list_split<A, B>(xs: Vec<(A, B)>) -> (Vec<A>, Vec<B>) { xs.into_iter().unzip() }
+pub fn rt_array_init<A, F: Fn(i64) -> A>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
+pub fn rt_array_make<A: Clone>(n: i64, x: A) -> Vec<A> { vec![x; n as usize] }
+pub fn rt_array_copy<A: Clone>(xs: &Vec<A>) -> Vec<A> { xs.clone() }
+pub fn rt_array_blit<A: Clone>(src: &Vec<A>, so: i64, dst: &mut Vec<A>, doff: i64, len: i64) { for i in 0..len { dst[(doff + i) as usize] = src[(so + i) as usize].clone(); } }
+pub fn rt_array_length<A>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
+pub fn rt_array_map<A, B, F: Fn(A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { rt_list_map(f, xs) }
+pub fn rt_array_iter<A, F: Fn(A)>(f: F, xs: Vec<A>) { rt_list_iter(f, xs) }
+pub fn rt_array_to_list<A>(xs: Vec<A>) -> Vec<A> { xs }
+pub fn rt_array_of_list<A>(xs: Vec<A>) -> Vec<A> { xs }
+pub fn rt_array_get<A: Clone>(xs: &Vec<A>, i: i64) -> A { xs[i as usize].clone() }
+pub fn rt_array_set<A>(xs: &mut Vec<A>, i: i64, v: A) { xs[i as usize] = v; }
+pub fn rt_array_sort<A, F: Fn(&A, &A) -> i64>(f: F, xs: &mut Vec<A>) { xs.sort_by(|a, b| f(a, b).cmp(&0)); }
+pub fn rt_bytes_make(n: i64, c: u8) -> Vec<u8> { vec![c; n as usize] }
+pub fn rt_bytes_create(n: i64) -> Vec<u8> { vec![0; n as usize] }
+pub fn rt_bytes_set(b: &mut Vec<u8>, i: i64, c: u8) { b[i as usize] = c; }
+pub fn rt_bytes_get(b: &Vec<u8>, i: i64) -> u8 { b[i as usize] }
+pub fn rt_bytes_sub_string(b: &Vec<u8>, off: i64, len: i64) -> String { String::from_utf8_lossy(&b[off as usize..(off + len) as usize]).to_string() }
+pub fn rt_bytes_blit_string(s: &str, so: i64, b: &mut Vec<u8>, doff: i64, len: i64) { b[doff as usize..(doff + len) as usize].copy_from_slice(&s.as_bytes()[so as usize..(so + len) as usize]); }
+pub fn rt_bytes_unsafe_of_string(s: String) -> Vec<u8> { s.into_bytes() }
+pub fn rt_bytes_of_string(s: String) -> Vec<u8> { s.into_bytes() }
+pub fn rt_bytes_to_string(b: Vec<u8>) -> String { String::from_utf8_lossy(&b).to_string() }
+pub fn rt_bytes_length(b: &Vec<u8>) -> i64 { b.len() as i64 }
+pub fn rt_bytes_sub(b: &Vec<u8>, off: i64, len: i64) -> Vec<u8> { b[off as usize..(off + len) as usize].to_vec() }
+pub fn rt_bytes_copy(b: &Vec<u8>) -> Vec<u8> { b.clone() }
+pub fn rt_option_value<A>(x: Option<A>, default: A) -> A { x.unwrap_or(default) }
+pub fn rt_option_map<A, B, F: Fn(A) -> B>(f: F, x: Option<A>) -> Option<B> { x.map(f) }
+pub fn rt_option_bind<A, B, F: Fn(A) -> Option<B>>(x: Option<A>, f: F) -> Option<B> { x.and_then(f) }
+pub fn rt_option_get<A>(x: Option<A>) -> A { x.unwrap_or_else(|| panic!("Option.get")) }
+pub fn rt_option_is_some<A>(x: &Option<A>) -> bool { x.is_some() }
+pub fn rt_option_is_none<A>(x: &Option<A>) -> bool { x.is_none() }
+pub fn rt_option_fold<A, B, F: Fn(B, A) -> B>(f: F, init: B, x: Option<A>) -> B { match x { Some(v) => f(init, v), None => init } }
+pub fn rt_option_to_list<A>(x: Option<A>) -> Vec<A> { x.into_iter().collect() }
+pub fn rt_result_map<A, B, E, F: Fn(A) -> B>(f: F, x: Result<A, E>) -> Result<B, E> { x.map(f) }
+pub fn rt_result_bind<A, B, E, F: Fn(A) -> Result<B, E>>(x: Result<A, E>, f: F) -> Result<B, E> { x.and_then(f) }
+pub fn rt_result_map_error<A, E, F2, F: Fn(E) -> F2>(f: F, x: Result<A, E>) -> Result<A, F2> { x.map_err(f) }
+pub fn rt_hashtbl_create<K, V>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
+pub fn rt_hashtbl_replace<K: std::hash::Hash + Eq, V>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
+pub fn rt_hashtbl_add<K: std::hash::Hash + Eq, V>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); } // RT-TODO: OCaml add shadows, replace semantics differ on find
+pub fn rt_hashtbl_remove<K: std::hash::Hash + Eq, V>(t: &mut std::collections::HashMap<K, V>, k: K) { t.remove(&k); }
+pub fn rt_hashtbl_find_opt<K: std::hash::Hash + Eq, V: Clone>(t: &std::collections::HashMap<K, V>, k: K) -> Option<V> { t.get(&k).cloned() }
+pub fn rt_hashtbl_find<K: std::hash::Hash + Eq, V: Clone>(t: &std::collections::HashMap<K, V>, k: K) -> V { t.get(&k).cloned().unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_hashtbl_mem<K: std::hash::Hash + Eq, V>(t: &std::collections::HashMap<K, V>, k: K) -> bool { t.contains_key(&k) }
+pub fn rt_hashtbl_fold<K, V, A, F: Fn(&K, &V, A) -> A>(f: F, t: &std::collections::HashMap<K, V>, init: A) -> A { t.iter().fold(init, |acc, (k, v)| f(k, v, acc)) }
+pub fn rt_hashtbl_iter<K, V, F: Fn(&K, &V)>(f: F, t: &std::collections::HashMap<K, V>) { for (k, v) in t { f(k, v); } }
+pub fn rt_hashtbl_length<K, V>(t: &std::collections::HashMap<K, V>) -> i64 { t.len() as i64 }
+pub fn rt_hashtbl_clear<K, V>(t: &mut std::collections::HashMap<K, V>) { t.clear(); }
+pub fn rt_hashtbl_copy<K: Clone, V: Clone>(t: &std::collections::HashMap<K, V>) -> std::collections::HashMap<K, V> { t.clone() }
+pub fn rt_int64_to_string(v: i64) -> String { v.to_string() }
+pub fn rt_int64_of_string(s: &str) -> i64 { rt_int_of_string(s) }
+pub fn rt_int64_of_string_opt(s: &str) -> Option<i64> { s.parse().ok() }
+pub fn rt_int64_of_int(v: i64) -> i64 { v }
+pub fn rt_int64_to_int(v: i64) -> i64 { v }
+pub fn rt_int64_compare(a: i64, b: i64) -> i64 { match a.cmp(&b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
+pub fn rt_float_is_nan(v: f64) -> bool { v.is_nan() }
+pub fn rt_float_is_integer(v: f64) -> bool { v.fract() == 0.0 }
+pub fn rt_float_is_finite(v: f64) -> bool { v.is_finite() }
+pub fn rt_filename_concat(a: &str, b: &str) -> String { std::path::Path::new(a).join(b).to_string_lossy().to_string() }
+pub fn rt_filename_dirname(p: &str) -> String { std::path::Path::new(p).parent().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| ".".to_string()) }
+pub fn rt_filename_basename(p: &str) -> String { std::path::Path::new(p).file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default() }
+pub fn rt_sys_file_exists(p: &str) -> bool { std::path::Path::new(p).exists() }
+pub fn rt_sys_getenv_opt(k: &str) -> Option<String> { std::env::var(k).ok() }
+pub fn rt_sys_getenv(k: &str) -> String { std::env::var(k).unwrap_or_else(|_| panic!("Not_found")) }
+pub fn rt_sys_getcwd() -> String { std::env::current_dir().unwrap_or_default().to_string_lossy().to_string() }
+pub fn rt_sys_remove(p: &str) { let _ = std::fs::remove_file(p); }
+pub fn rt_sys_is_directory(p: &str) -> bool { std::path::Path::new(p).is_dir() }
+pub fn rt_sys_readdir(p: &str) -> Vec<String> { std::fs::read_dir(p).map(|rd| rd.filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().to_string())).collect()).unwrap_or_default() }
+pub fn rt_sys_time() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
+pub fn rt_lazy_force<A>(x: A) -> A { x } // RT-TODO: Lazy.t representation
+pub fn rt_digest_string(_s: &str) -> String { panic!("RT-STUB: Digest.string (MD5) not in std") }
+pub fn rt_digest_to_hex(_s: &str) -> String { panic!("RT-STUB: Digest.to_hex") }
+pub fn rt_fun_protect<A, F: FnOnce() -> A, G: FnOnce()>(finally: G, f: F) -> A { let r = f(); finally(); r } // RT-TODO: finally on panic
+pub fn rt_mutex_create() -> std::sync::Mutex<()> { std::sync::Mutex::new(()) }
+pub fn rt_mutex_lock(_m: &std::sync::Mutex<()>) { panic!("RT-STUB: Mutex.lock guard lifetime") }
+pub fn rt_mutex_unlock(_m: &std::sync::Mutex<()>) { panic!("RT-STUB: Mutex.unlock guard lifetime") }
+pub fn rt_condition_create() -> std::sync::Condvar { std::sync::Condvar::new() }
+pub fn rt_condition_wait(_c: &std::sync::Condvar, _m: &std::sync::Mutex<()>) { panic!("RT-STUB: Condition.wait") }
+pub fn rt_condition_broadcast(c: &std::sync::Condvar) { c.notify_all(); }
+pub fn rt_condition_signal(c: &std::sync::Condvar) { c.notify_one(); }
+pub fn rt_thread_create<F: FnOnce() + Send + 'static>(f: F) -> std::thread::JoinHandle<()> { std::thread::spawn(f) }
+pub fn rt_thread_delay(secs: f64) { std::thread::sleep(std::time::Duration::from_secs_f64(secs)); }
+pub fn rt_thread_yield() { std::thread::yield_now(); }
+pub fn rt_thread_self() -> std::thread::ThreadId { std::thread::current().id() }
+pub fn rt_thread_id(t: std::thread::ThreadId) -> String { format!("{:?}", t) } // RT-TODO: OCaml int thread id
+pub fn rt_thread_join(h: std::thread::JoinHandle<()>) { let _ = h.join(); }
+pub fn rt_ksprintf<A, F: Fn(String) -> A>(f: F, s: String) -> A { f(s) }
+
+// Goal plugin wiring aligned with opencode
+//   packages/core/src/plugin/goal.ts (Plugin effect): storage
+//   read/write/replace/settle, rpc get + changed event, /goal
+//   command execute, experimental.idle hook, context reminder hook,
+//   execution-event watchdog, startup sweep.
+//   Pure decisions live in Goal; this layer performs the effects
+//   through injected operations (plugin storage, session
+//   synthetic/prompt/generate/compact, timers), mirroring the
+//   original ctx.storage / ctx.session / ctx.rpc / FiberMap. 
+
+pub struct Storage {
+    pub get: Box<dyn Fn(String) -> Option<crate::json::Json>>,
+    pub set: Box<dyn Fn(String, crate::json::Json) -> ()>,
+    pub remove: Box<dyn Fn(String) -> ()>,
+    pub scan: Box<dyn Fn(String) -> Vec<(String, crate::json::Json)>>,
+}
+
+pub struct PromptInput {
+    pub text: String,
+    pub files: Vec<crate::json::Json>,
+    pub agents: Vec<crate::json::Json>,
+    pub skills: Vec<crate::json::Json>,
+    pub delivery: crate::session_runner::Delivery,
+}
+
+pub struct Ops {
+    pub storage: Storage,
+    pub emit_changed: Box<dyn Fn(String, Option<crate::goal::State>) -> ()>,
+    pub synthetic: Box<dyn Fn(String, String, Option<String>, Vec<(String, crate::message::Json)>, crate::session_runner::Delivery) -> ()>,
+    pub prompt: Box<dyn Fn(String, PromptInput, String, Vec<(String, crate::message::Json)>) -> ()>,
+    pub generate: Box<dyn Fn(String, String) -> Result<String, String>>,
+    pub compact: Box<dyn Fn(String) -> ()>,
+    pub get_session: Box<dyn Fn(String) -> Option<crate::session::Session>>,
+    pub update_title: Box<dyn Fn(String, String) -> ()>,
+    pub history: Box<dyn Fn(String) -> Vec<crate::message::Message>>,
+    // newest first, all stored messages
+    pub now_ms: Box<dyn Fn(()) -> f64>,
+    pub new_id: Box<dyn Fn(()) -> String>,
+    pub boot: String,
+    pub arm_timer: Box<dyn Fn(String, i64, Box<dyn Fn(()) -> ()>) -> ()>,
+    pub disarm_timer: Box<dyn Fn(String) -> ()>,
+    pub has_timer: Box<dyn Fn(String) -> bool>,
+    pub log_warning: Box<dyn Fn(String) -> ()>,
+}
+
+// [compacted] is goal.ts's in-memory Map<Session.ID, string>: one
+//   compaction per round when the reviewer's request overflows,
+//   keyed "goalID:rounds". It is deliberately not persisted; an
+//   entry lives only until the reviewer answers or a second
+//   overflow in the same round pauses the goal. Compaction does
+//   not advance [rounds]; the continuation after a successful
+//   re-judge does. 
+pub struct GoalWire {
+    pub ops: Ops,
+    pub compacted: std::collections::HashMap<String, String>,
+}
+
+// The loaded goal plugin instance, for the server session.command
+//   handler: goal.ts registers /goal through ctx.command.transform
+//   on the same command registry session.command executes, so the
+//   handler needs the instance the plugin load created. The cli
+//   builds exactly one per context (goal_of) and loads it before
+//   serving; the last created wins. 
+pub static current: Box<Option<GoalWire>> = Box::new(None); // RT-TODO: lazy static init
+
+pub fn create(ops: Ops) { // RT-TODO: signature types for create
+      let t = /*record*/ { ops, compacted: rt_hashtbl_create(8) };
+      *current = Some(t);
+      t
+}
+
+// config disable (plugin supervisor remove): the loaded instance
+//   stops being reachable through execute_server_command /
+//   notify_deleted, mirroring scope disposal in the original. 
+pub fn clear_current(t: &mut GoalWire) { // RT-TODO: signature types for clear_current
+      match (*current) { Some(current_t) when current_t == t => /*record*/ { *current = None }, _ => { () } }
+}
+
+pub fn set_current(t: &mut GoalWire) { // RT-TODO: signature types for set_current
+     *current = Some(t)
+}
+
+pub fn read(t: &mut GoalWire, session_id: &str) { // RT-TODO: signature types for read
+      rt_option_bind (t.ops.storage.get (crate::goal::storage_key(session_id)))
+        crate::goal::state_of_json
+}
+
+// rpc get: goal or null
+pub fn rpc_get(t: &mut GoalWire, session_id: &str) { // RT-TODO: signature types for rpc_get
+     read(t, session_id)
+}
+
+pub fn write(t: &mut GoalWire, session_id: &str, goal: RtTodo) { // RT-TODO: signature types for write
+      (match goal {
+       Some(goal) => { 
+           t.ops.storage.set (crate::goal::storage_key(session_id))
+             (crate::goal::state_to_json(goal))
+       } /*close-arm*/
+       None => { t.ops.storage.remove (crate::goal::storage_key(session_id)));
+      } /*close-arm*/
+      } /*close-match*/
+      t.ops.emit_changed session_id(goal)
+}
+
+pub fn replace(t: &mut GoalWire, session_id: &str, expected: RtTodo, next: RtTodo) { // RT-TODO: signature types for replace
+      if crate::goal::replace_applies(expected) /*current*/ (read(t, session_id)) { {
+        write(t, session_id, (Some(next)));
+        true
+      }
+      } else { false
+      } /*close-if*/
+}
+
+pub fn settle(t: &mut GoalWire, session_id: &str, goal: RtTodo, status: RtTodo, reason: RtTodo) { // RT-TODO: signature types for settle
+      rt_ignore
+        (replace(t, session_id, goal)
+           (crate::goal::settle(goal, status, reason, (t.ops.now_ms ()))))
+}
+
+pub fn pause_active(t: &mut GoalWire, session_id: &str, reason: RtTodo) { // RT-TODO: signature types for pause_active
+      match read(t, session_id) /*record*/ {
+      Some(/*record pat*/ { Goal.status = crate::goal::Goal::Active, .. } as goal) => { 
+          settle(t, session_id, goal) crate::goal::Goal::Paused(reason)
+      } /*close-arm*/
+      _ => { ()
+      } /*close-arm*/
+      } /*close-match*/
+}
+
+pub fn metadata(goal_id: RtTodo) { // RT-TODO: signature types for metadata
+      vec![ ("source", crate::message::Message::String("goal")), ("goalID", crate::message::Message::String(goal_id)) ]
+}
+
+// ---- round scan over stored history (newest first, paged 20) ----
+
+pub fn round_message(goal_id: RtTodo, message: crate::message::Message) -> crate::goal::RoundMessage { // RT-TODO: signature types for round_message
+      let marker_id =
+        match (crate::message::base_of(message)).metadata /*record*/ {
+        Some(fields) => { (
+            match rt_list_assoc_opt("goalID", fields) {
+            Some(crate::message::Message::String(id)) => { Some(id)
+            } /*close-arm*/
+            _ => { None)
+            } /*close-arm*/
+            } /*close-match*/
+        } /*close-arm*/
+        None => { None
+        } /*close-arm*/
+        } /*close-match*/
+    ;
+      match message {
+      // Kickoffs with attachments are stored as user messages; only
+//     this goal's marker ends the round. Another goal's user
+//     kickoff still counts as a user message this round. 
+      crate::message::Message::Synthetic(_) | crate::message::Message::User(_)
+        when marker_id == Some(goal_id) ->
+          crate::goal::Goal::Round_marker(goal_id)
+      } /*close-arm*/
+      crate::message::Message::User(m) => { crate::goal::Goal::Round_user(m.text)
+      } /*close-arm*/
+      crate::message::Message::Assistant(m) => /*record*/ { 
+          if
+            rt_list_exists
+              (match __arg { crate::message::Message::Tool(_) => { true }, _ => { false) } }
+              m.content
+          { crate::goal::Goal::Round_assistant_tool
+          } else { crate::goal::Goal::Round_assistant
+      // A completed compaction hides earlier tool calls from the
+//     active context and counts as progress. 
+      } /*close-arm*/
+      crate::message::Message::Compaction /*record pat*/ { status = crate::message::Message::Compaction_completed(_), .. } => { 
+          crate::goal::Goal::Round_compaction_completed
+      } /*close-arm*/
+      _ => { crate::goal::Goal::Round_other
+      } /*close-arm*/
+      } /*close-match*/
+}
+
+pub fn round(t: &mut GoalWire, session_id: &str, goal_id: RtTodo) { // RT-TODO: signature types for round
+      let messages = t.ops.history session_id;
+      let page = |progress, texts, rest|
+        let (chunk, rest) =
+          let take = |n, acc| match __arg /*record*/ { /*function*/
+            [] => { (rt_list_rev(acc), Vec::new())
+            } /*close-arm*/
+            x /*::*/ + xs if n > 0 => { take((n - 1), (x /*:: cons*/ + acc), xs)
+            } /*close-arm*/
+            xs => { (rt_list_rev(acc), xs)
+          } /*close-arm*/
+          } /*close-function*/
+    ;
+          take(20) Vec::new() rest
+    ;
+        match
+          crate::goal::round_page(goal_id, progress, texts)
+            (rt_list_map((round_message(goal_id)), chunk))
+        with
+        | Found /*poly-variant*/ result -> result
+        | More /*poly-variant*/ (progress, texts) ->
+            if rt_list_length(chunk) < 20 { (true, None)
+            } else { page(progress, texts, rest)
+            } /*close-if*/
+    ;
+      page(false) Vec::new() messages
+}
+
+// ---- judge generate: two attempts, overflow distinct ----
+
+pub fn judge(t: &mut GoalWire, session_id: &str, goal: RtTodo, shells: RtTodo, users: RtTodo) { // RT-TODO: signature types for judge
+      let prompt = crate::goal::judge_prompt(goal, shells, users);
+      let attempt() ==
+        match t.ops.generate session_id(prompt) {
+        Err(message) if message == "ContextOverflow" => { Overflow /*poly-variant*/
+        } /*close-arm*/
+        Err(message) => { panic!((Failure(message)))
+        } /*close-arm*/
+        Ok(text) => { 
+            Verdict /*poly-variant*/
+              (crate::goal::usable_verdict(shells, users, (crate::goal::parse_verdict(text))))
+        } /*close-arm*/
+        } /*close-match*/
+    ;
+      match attempt() /*record*/ {
+      Verdict /*poly-variant*/ None => { attempt()
+      } /*close-arm*/
+      result => { result
+      } /*close-arm*/
+      } /*close-match*/
+}
+
+// ---- experimental.idle hook ----
+
+// One idle pass; returns true when it admitted a compaction for
+//   a reviewer overflow. In goal.ts the runner compacts before
+//   going idle and then runs this hook again on the smaller
+//   history, so [idle] re-runs the pass after [ops.compact] (the
+//   cli's compact admission wakes the compaction executor, which
+//   settles the summary before returning). A second overflow in
+//   the same round settles paused instead of compacting again:
+//   the [compacted] key is still set, so the re-run cannot loop
+//   on the same goal. 
+pub fn idle_pass(t: &mut GoalWire, session_id: &str, background: RtTodo) { // RT-TODO: signature types for idle_pass
+      match
+        crate::goal::idle_gate /*goal*/ (read(t, session_id)) /*boot*/ t.ops.boot session_id
+          background
+      with
+      | Some(crate)::goal::Goal::Idle_none -> false
+      | Some (crate::goal::Goal::Idle_settle((status, reason))) -> (
+          match read(t, session_id) {
+          Some(goal) => { 
+              settle(t, session_id, goal, status, reason);
+              false
+          } /*close-arm*/
+          None => { false)
+          } /*close-arm*/
+          } /*close-match*/
+      | Some(_) -> false
+      | None -> (
+          let goal = rt_option_get((read(t, session_id)));
+          let shells = crate::goal::own_shells(session_id, background);
+          let (progress, users) = round(t, session_id, goal.id);
+          let verdict = judge(t, session_id, goal, shells, users);
+          if verdict != Overflow /*poly-variant*/ { rt_hashtbl_remove(t.compacted, session_id);
+          let latest = read(t, session_id);
+          match
+            crate::goal::idle_decide(goal, latest, progress)
+              /*compacted_key*/ (rt_hashtbl_find_opt(t.compacted, session_id))
+              /*now*/ (t.ops.now_ms ()) verdict
+          with
+          } /*close-if*/
+          | crate::goal::Goal::Idle_none | crate::goal::Goal::Idle_wait -> false
+          | crate::goal::Goal::Idle_settle((status, reason)) ->
+              // Non-overflow verdicts already cleared the entry
+//             above; this clears the second-overflow pause. 
+              rt_hashtbl_remove(t.compacted, session_id);
+              (match latest {
+               Some(latest) => { settle(t, session_id, latest, status, reason)
+               } /*close-arm*/
+               None => { ());
+              } /*close-arm*/
+              } /*close-match*/
+              false
+          | crate::goal::Goal::Idle_compact ->
+              let latest = rt_option_get(latest);
+              rt_hashtbl_replace(t.compacted, session_id)
+                (format!("%s:%d", latest.id, latest.rounds));
+              t.ops.compact session_id;
+              true
+          | crate::goal::Goal::Idle_continue(next) -> (
+              match latest /*record*/ {
+              Some(latest) if replace t session_id latest next => { 
+                  let verdict =
+                    match verdict {
+                    Verdict /*poly-variant*/ (Some(verdict)) => { verdict
+                    } /*close-arm*/
+                    _ => { assert false
+                    } /*close-arm*/
+                    } /*close-match*/
+    ;
+                  t.ops.synthetic session_id
+                    /*text*/ 
+                      (crate::goal::continuation(next)
+                         (crate::goal::continuation_feedback(verdict)))
+                    /*description*/ None /*metadata*/ (metadata(next.id))
+                    /*delivery*/ crate::session_runner::Session_runner::Steer,
+                  false
+              } /*close-arm*/
+              _ => { false))
+              } /*close-arm*/
+              } /*close-match*/
+}
+
+pub fn idle(t: &mut GoalWire, session_id: &str, background: RtTodo) { // RT-TODO: signature types for idle
+      match rt_try(|| {
+        while idle_pass(t, session_id, background) {
+          ()
+        }
+      })) { /*try*/
+      Failure(message) => { 
+        t.ops.log_warning ("goal continuation failed: " + /*^*/ message);
+        pause_active(t, session_id) crate::goal::error_pause_reason
+      } /*close-arm*/
+      } /*close-try*/
+}
+
+// ---- context reminder hook: returns messages with reminder
+//   inserted after the first, unless objective already visible ---- 
+
+pub fn context(t: &mut GoalWire, session_id: &str, messages: Vec<RtTodo>) { // RT-TODO: signature types for context
+      let goal = read(t, session_id);
+      // Kickoff/continuation synthetics carry the objective too:
+//     counting only User texts injected a duplicate reminder
+//     beside every kickoff. 
+      let user_texts =
+        rt_list_filter_map
+          (match __arg /*record*/ { /*function*/
+            crate::message::Message::User(m) => { Some(m).text
+            } /*close-arm*/
+            crate::message::Message::Synthetic(m) => { Some(m).text
+            } /*close-arm*/
+            _ => { None)
+          } /*close-arm*/
+          } /*close-function*/
+          messages
+    ;
+      match
+        crate::goal::reminder_index(goal, user_texts)
+          /*message_count*/ (rt_list_length(messages))
+      with
+      | None -> messages
+      | Some(index) ->
+          let goal = rt_option_get(goal);
+          let reminder = crate::message::user((crate::goal::reminder(goal.objective)));
+          let insert = |i| match __arg /*record*/ { /*function*/
+            [] => { vec![ reminder ]
+            } /*close-arm*/
+            x /*::*/ + xs if i == 0 => { reminder /*:: cons*/ + x /*:: cons*/ + xs
+            } /*close-arm*/
+            x /*::*/ + xs => { x /*:: cons*/ + insert((i - 1), xs)
+          } /*close-arm*/
+          } /*close-function*/
+    ;
+          if index == 0 /*record*/ { reminder /*:: cons*/ + messages } else { insert(index, messages)
+          } /*close-if*/
+}
+
+// ---- watchdog: execution events ----
+
+pub fn watch(t: &mut GoalWire, session_id: &str) { // RT-TODO: signature types for watch
+      match read(t, session_id) /*record*/ {
+      Some(/*record pat*/ { Goal.status = crate::goal::Goal::Active, .. } as goal) => { 
+          t.ops.arm_timer session_id /*delay_ms*/ crate::goal::wait_limit_ms (|()|
+              settle(t, session_id, goal) crate::goal::Goal::Paused crate::goal::wait_pause_reason)
+      } /*close-arm*/
+      _ => { ()
+      } /*close-arm*/
+      } /*close-match*/
+}
+
+pub fn touch(t: &mut GoalWire, session_id: &str) { // RT-TODO: signature types for touch
+      match t.ops.get_session session_id {
+      Some(session) => { (
+          match session.crate::session::parentID {
+          None => { ()
+          } /*close-arm*/
+          Some(parent) => { 
+              if t.ops.has_timer /*session_id*/ parent { watch(t, parent)
+              } else { touch(t, parent))
+              } /*close-if*/
+          } /*close-arm*/
+          } /*close-match*/
+      } /*close-arm*/
+      None => { ()
+      } /*close-arm*/
+      } /*close-match*/
+}
+
+pub type ExecutionEvent = RtTodo /* RT-TODO: type [ `Deleted | `Step_started | `Step_ended | `Execution_started | `Execution_succeeded | `Execution_interrupted of string | `Execution_failed of string ] */;
+
+pub fn on_event(t: &mut GoalWire, session_id: &str, event: ExecutionEvent) { // RT-TODO: signature types for on_event
+      match crate::goal::event_action(event) {
+      crate::goal::Goal::Event_none => { ()
+      } /*close-arm*/
+      crate::goal::Goal::Event_watch => { watch(t, session_id)
+      } /*close-arm*/
+      crate::goal::Goal::Event_unwatch => { t.ops.disarm_timer session_id
+      } /*close-arm*/
+      crate::goal::Goal::Event_touch => { touch(t, session_id)
+      } /*close-arm*/
+      crate::goal::Goal::Event_pause(reason) => { pause_active(t, session_id, reason)
+      } /*close-arm*/
+      crate::goal::Goal::Event_deleted => { 
+          t.ops.disarm_timer session_id;
+          t.ops.storage.remove (crate::goal::storage_key(session_id))
+      } /*close-arm*/
+      } /*close-match*/
+}
+
+// ---- startup sweep ----
+
+pub fn sweep(t: &mut GoalWire) { // RT-TODO: signature types for sweep
+      t.ops.storage.scan crate::goal::storage_prefix
+       /*|>*/  rt_list_iter (|(key, value)|
+             let session_id =
+               rt_string_sub(key)
+                 (rt_string_length crate::goal::storage_prefix)
+                 (rt_string_length(key) - rt_string_length crate::goal::storage_prefix)
+    ;
+             let goal = crate::goal::state_of_json(value);
+             match
+               crate::goal::sweep
+                 /*session_exists*/ (t.ops.get_session session_id != None)
+                 goal /*boot*/ t.ops.boot
+             with
+             | crate::goal::Goal::Sweep_drop -> t.ops.storage.remove key
+             | crate::goal::Goal::Sweep_pause ->
+                 settle(t, session_id, (rt_option_get(goal))) crate::goal::Goal::Paused
+                   crate::goal::restart_pause_reason
+             | crate::goal::Goal::Sweep_keep -> ())
+}
+
+// ---- /goal command execute ----
+
+pub const is_root_fallback = crate::session::is_exact_root_fallback;
+
+// Ok true = a kickoff/resume synthetic (or attached prompt) was
+//   admitted and drives a turn; Ok false = pause/clear wrote state
+//   only, no turn (goal.ts: those branches return after write). 
+pub fn execute_outcome(t: &mut GoalWire, session_id: &str, input: PromptInput) { // RT-TODO: signature types for execute_outcome
+      let goal = read(t, session_id);
+      let attached =
+        input.files != Vec::new() || input.agents != Vec::new() || input.skills != Vec::new()
+    ;
+      match
+        crate::goal::command(goal) /*text*/ input.text /*id*/ (t.ops.new_id ())
+          /*boot*/ t.ops.boot /*now*/ (t.ops.now_ms ()) attached()
+      with
+      | crate::goal::Goal::Command_error(message) -> Err(message)
+      | crate::goal::Goal::Write(next) ->
+          write(t, session_id, next);
+          Ok(false)
+      | crate::goal::Goal::Resume(resumed) ->
+          write(t, session_id, (Some(resumed)));
+          // goal.ts resume synthetic carries no delivery: steer,
+//         even when the command arrived queued 
+          t.ops.synthetic session_id /*text*/ (crate::goal::resume_text(resumed))
+            /*description*/ None /*metadata*/ (metadata(resumed.id))
+            /*delivery*/ crate::session_runner::Session_runner::Steer;
+          Ok(true)
+      | crate::goal::Goal::Create(created) ->
+          write(t, session_id, (Some(created)));
+          (match t.ops.get_session session_id /*record*/ {
+           Some(session) if is_root_fallback session => { 
+               t.ops.update_title session_id
+                 /*title*/ (crate::goal::kickoff_title(created.objective))
+           } /*close-arm*/
+           _ => { ()),
+          } /*close-arm*/
+          } /*close-match*/
+          let kickoff = crate::goal::kickoff(created.objective);
+          if attached {
+            t.ops.prompt session_id(input) /*text*/ kickoff
+              /*metadata*/ (metadata(created.id))
+          } else {
+            t.ops.synthetic session_id /*text*/ kickoff
+              /*description*/ (Some (crate::goal::kickoff_description(created.objective)))
+              /*metadata*/ (metadata(created.id)) /*delivery*/ input.delivery;
+          } /*close-if*/
+          Ok(true)
+}
+
+pub fn execute(t: &mut GoalWire, session_id: &str, input: RtTodo) { // RT-TODO: signature types for execute
+      rt_result_map((|_| ()), (execute_outcome(t, session_id, input)))
+}
+
+// Command registration shape for the server command list the TUI
+//   completes from (ctx.command.transform editor.add). 
+pub const command_registration: crate::tui_slash::ServerCommand = /*record*/ {
+    crate::tui_slash::server_name == crate::goal::command_name, server_description: Some(crate)::goal::command_description,
+  };
+
+// session.command invocation for /goal (session/command.ts:
+//   prompt {text, files?, agents?, skills?}, delivery default
+//   "steer"). Returns None when the name is not "goal" or the
+//   goal plugin instance is not loaded, so the caller falls
+//   through to its command registry / CommandNotFound; a goal
+//   command failure is the verbatim Error message goal.ts throws
+//   (usage/describe, "No active goal to pause.", ...), which the
+//   handler wraps as CommandExecutionError. 
+pub fn prompt_input_of_payload(text: &str, payload: RtTodo) -> PromptInput { // RT-TODO: signature types for prompt_input_of_payload
+      let items = |name|
+        match crate::json::find(name, payload) /*record*/ {
+        Some(crate::json::Json::Array(items)) => { items
+        } /*close-arm*/
+        _ => { Vec::new()
+        } /*close-arm*/
+        } /*close-match*/
+    ;
+      /*record*/ {
+        text, files: items("files"), agents: items("agents"), skills: items("skills"), delivery:
+          (match crate::json::find("delivery", payload) {
+           Some(crate::json::Json::String("queue")) => { crate::session_runner::Session_runner::Queue
+           } /*close-arm*/
+           _ => { crate::session_runner::Session_runner::Steer),
+          } /*close-arm*/
+          } /*close-match*/
+      }
+}
+
+// Session deletion drops the goal + watchdog timer now, not at
+//   the next startup sweep. 
+pub fn notify_deleted(session_id: &str) { // RT-TODO: signature types for notify_deleted
+      match (*current) {
+      Some(t) => { on_event(t, session_id, Deleted) /*poly-variant*/
+      } /*close-arm*/
+      None => { ()
+      } /*close-arm*/
+      } /*close-match*/
+}
+
+pub fn execute_server_command(session_id: &str, name: &str, text: &str, payload: RtTodo) { // RT-TODO: signature types for execute_server_command
+      match (*current) /*record*/ {
+      Some(t) if name == crate::goal::command_name => { 
+          Some (execute_outcome(t, session_id, (prompt_input_of_payload(text, payload))))
+      } /*close-arm*/
+      _ => { None
+      } /*close-arm*/
+      } /*close-match*/
+}

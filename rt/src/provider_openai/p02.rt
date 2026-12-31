@@ -1,0 +1,881 @@
+// Ported from lib/provider_openai.ml (ococ 0.1.249), part 2 of 3.
+
+// Chat cache breakpoints belong on text content parts: a marked
+// message's content becomes [{type:"text", text, cache_control}].
+pub fn text_content(text, marker) {
+  match marker {
+  None => { str(text)
+  } Some(cache_control) => {
+    crate::message::Array(
+      vec![
+        obj(
+          vec![
+            ("type", str("text")),
+            ("text", str(text)),
+            ("cache_control", cache_control)
+          ])
+      ]) } }
+}
+
+pub fn lower_message_cached(custom /*RT-TODO optional param type*/, groq /*RT-TODO optional param type*/, replay /*RT-TODO optional param type*/, marker, __arg) {
+  let custom = custom.unwrap_or(vec![]);
+  let groq = groq.unwrap_or(false);
+  let replay = replay.unwrap_or(replay_of_groq(groq));
+  match __arg {
+  System(text) => { obj(vec![("role", str("system")), ("content", text_content(text, marker))])
+  } System_update(text) => {
+    obj(
+      vec![
+        ("role", str("user")),
+        ("content", text_content((wrap_system_update(text)), marker))
+      ])
+  } User(text) => { obj(vec![("role", str("user")), ("content", text_content(text, marker))])
+  } Assistant Assistant { text, reasoning, reasoning_parts, tool_calls } => {
+    lower_assistant(custom, replay,
+
+        (if text == "" && tool_calls != vec![] && marker == None {
+           crate::message::Null
+         } else { text_content(text, marker) }),
+      text, reasoning, reasoning_parts, tool_calls)
+  } User_content(parts) => {
+    obj(
+      vec![("role", str("user")), ("content", lower_user_content(marker, parts))])
+  } Assistant_content(_) @ message => { lower_message(custom, replay, message)
+  } Assistant_compaction(_) @ message => { lower_message(custom, replay, message)
+  } Effort_update(_) @ message => { lower_message(custom, replay, message)
+  } Assistant_hosted(_) @ message => { lower_message(custom, replay, message)
+  } Tool_result Tool_result_content { id, content } => {
+    obj(
+      vec![
+        ("role", str("tool")),
+        ("tool_call_id", str(id)),
+        ("content", text_content(content, marker))
+      ])
+  } Tool_result_content(_) @ message => {
+// The cache marker belongs to the tool-result part; with
+// hoisted media it stays on the tool message text.
+    let base = lower_message(custom, message);
+    (match (marker, base) {
+       Some(_), crate::message::Object(fields) => {
+         obj(
+           (list::map(
+              (|(key, value)|
+                if key == "content" {
+                  match value {
+                    crate::message::String(content) => {
+                      (key, text_content(content, marker))
+                  } other => { (key, other)
+                } } } else { (key, value) }),
+              fields)))
+     } _ => { base } }) } }
+}
+
+// lowerMessages: a tool result with media emits the tool message
+// then a user message carrying the media parts. 2.6.6: hoisted
+// image/video/audio attachments carry a preceding text part with
+// the file name (parallel tool results stay distinguishable);
+// PDF file parts carry file.filename directly, no label.
+pub fn lower_messages_cached(custom /*RT-TODO optional param type*/, groq /*RT-TODO optional param type*/, replay /*RT-TODO optional param type*/, marker, __arg) {
+  let custom = custom.unwrap_or(vec![]);
+  let groq = groq.unwrap_or(false);
+  let replay = replay.unwrap_or(replay_of_groq(groq));
+  match __arg {
+  Tool_result_content Tool_result_content { content, .. } @ message => {
+    let media =
+      list::filter(
+        (|__arg| match __arg { crate::ai_core::content_part::Media(_) => { true } _ => { false } }),
+        content)
+    ;
+    let labelled =
+      list::concat_map(
+        (|__arg| match __arg {
+            crate::ai_core::content_part::Media crate::ai_core::Media { asset, filename: Some(name), .. } => {
+            @ part
+            if name != ""
+                 && crate::mime::essence(asset).crate::ai_core::media::media_type
+                    != "application/pdf"
+              vec![crate::ai_core::content_part::Text(name), part]
+          } part => { vec![part] } }),
+        media)
+    ;
+    lower_message_cached(custom, groq, replay, marker, message)
+    ::(if media == vec![] { vec![]
+        } else {
+          vec![
+            obj(
+              vec![
+                ("role", str("user")),
+                ("content", lower_user_content(None, labelled))
+              ])
+          ] })
+  } message => { vec![lower_message_cached(custom, groq, replay, marker, message)] } }
+}
+
+pub fn has_tool_history(messages) {
+  list::exists(
+  (|__arg| match __arg {
+      Tool_result(_) | Tool_result_content(_) => { true
+    } Assistant Assistant { tool_calls, .. } => { tool_calls != vec![]
+    } _ => { false } }),
+  messages)
+}
+
+pub fn contains_sub(haystack, needle) {
+  let lh = string::length(haystack) ; let ln = string::length(needle);
+  fn go(i) { i + ln <= lh && (string::sub(haystack, i, ln) == needle || go((i + 1))) }
+  ln == 0 || go(0)
+}
+
+// detectMaxTokensField / detectSupportsStore / detectSupportsStrictMode
+// from openai-chat.ts: provider id or baseURL decides.
+pub fn max_tokens_field(request) {
+  let p = string::lowercase_ascii(request.provider);
+  let url = string::lowercase_ascii(request.base_url);
+  fn hit(providers, urls) {
+    list::mem(p, providers) || list::exists((contains_sub(url)), urls)
+  }
+  if
+    hit(
+      vec!["deepseek", "moonshotai", "togetherai", "zai", "zai-coding-plan",
+        "zhipuai", "zhipuai-coding-plan", "nvidia", "cerebras", "chutes",
+        "cloudflare-ai-gateway", "cloudflare-workers-ai", "cohere"],
+      vec!["deepseek.com", "api.moonshot.ai", "api.together.", "api.z.ai",
+        "api.cohere.ai",
+        "open.bigmodel.cn", "integrate.api.nvidia.com", "cerebras.ai",
+        "llm.chutes.ai", "gateway.ai.cloudflare.com", "api.cloudflare.com"])
+  { "max_tokens"
+  } else { "max_completion_tokens" }
+}
+
+pub fn supports_store(request) {
+  let p = string::lowercase_ascii(request.provider);
+  let url = string::lowercase_ascii(request.base_url);
+  p == "openai" || p == "azure"
+  || list::exists((contains_sub(url)),
+       vec!["api.openai.com", ".openai.azure.com", ".cognitiveservices.azure.com",
+         ".services.ai.azure.com"])
+}
+
+pub fn supports_strict_mode(request) {
+  let p = string::lowercase_ascii(request.provider);
+  let url = string::lowercase_ascii(request.base_url);
+  !(
+  (list::mem(p,
+     vec!["moonshotai", "moonshotai-cn", "togetherai", "together",
+       "cloudflare-ai-gateway", "nvidia", "zai", "zai-coding-plan", "alibaba",
+       "cohere"])
+  || list::exists((contains_sub(url)),
+       vec!["api.moonshot.", "api.together.", "gateway.ai.cloudflare.com",
+         "integrate.api.nvidia.com", "api.z.ai", "maas.aliyuncs.com", "dashscope.aliyuncs.com",
+         "api.cohere.ai"])))
+}
+
+pub use crate::ai_core::Cache_policy as cache;
+
+pub fn explicit_of_request(request) {
+  match request.cache_explicit {
+  Some(explicit) => { explicit
+  } None => {
+    let provider = string::lowercase_ascii(request.provider);
+    let url = string::lowercase_ascii(request.base_url);
+    if provider == "digitalocean" || contains_sub(url, "inference.do-ai.run")
+    { crate::ai_core::Cache_policy::Explicit_all
+    } else if provider == "openrouter" || contains_sub(url, "openrouter.ai")
+    { crate::ai_core::Cache_policy::gateway_cache(request.model)
+    } else if
+      provider == "alibaba"
+      && string::length(request.model) >= 4
+      && string::lowercase_ascii((string::sub(request.model, 0, 4))) == "qwen"
+    { crate::ai_core::Cache_policy::qwen
+    } else { crate::ai_core::Cache_policy::No_explicit } } }
+}
+
+// Leading System messages are the request system parts; the rest
+// are conversation messages (later System = wrapped update).
+pub fn split_system(messages) {
+  fn go(index, system, __arg) { match __arg {
+      System(text)::rest => { go((index + 1), (text::system), rest)
+    } rest => { (list::rev(system), index, rest)
+  } } }
+  go(0, vec![], messages)
+}
+
+pub fn abstract_part(kind) -> crate::ai_core::Cache_policy::Part {
+  crate::ai_core::Part { kind: kind, cache: None }
+}
+
+pub fn abstract_message(system_updates /*RT-TODO optional param type*/, __arg) {
+  let system_updates = system_updates.unwrap_or(false);
+  match __arg {
+  System(_) => { crate::ai_core::Message { role: "system", content: vec![abstract_part("text")], marker: false }
+  } System_update(_) => {
+    crate::ai_core::Message {
+      role: (if system_updates { "system" } else { "user" }),
+      content: vec![abstract_part("text")],
+      marker: false
+    }
+  } User(_) => { crate::ai_core::Message { role: "user", content: vec![abstract_part("text")], marker: false }
+  } User_content(parts) => {
+    crate::ai_core::Message {
+      role: "user",
+      content:
+        list::map(
+          (|__arg| match __arg {
+              crate::ai_core::content_part::Text(_) => { abstract_part("text")
+            } crate::ai_core::content_part::Media(_) => { abstract_part("media") } }),
+          parts),
+      marker: false
+    }
+  } Assistant Assistant { text, reasoning, tool_calls, .. } => {
+    crate::ai_core::Message {
+      role: "assistant",
+      content:
+        (match reasoning {
+           Some(_) => { vec![abstract_part("reasoning")]
+         } None => { vec![] } })
+        + (if text != "" { vec![abstract_part("text")] } else { vec![] })
+        + list::map((|_arg1| abstract_part("tool-call")), tool_calls),
+      marker: false
+    }
+  } Assistant_content(parts) => {
+    crate::ai_core::Message {
+      role: "assistant",
+      content:
+        list::map(
+          (|__arg| match __arg {
+              crate::ai_core::content_part::Text(_) => { abstract_part("text")
+            } crate::ai_core::content_part::Media(_) => { abstract_part("media") } }),
+          parts),
+      marker: false
+    }
+  } Assistant_compaction(_) => {
+    crate::ai_core::Message { role: "assistant", content: vec![abstract_part("compaction")], marker: false }
+  } Effort_update(_) => {
+    crate::ai_core::Message { role: "system", content: vec![abstract_part("effort")], marker: false }
+  } Assistant_hosted(_) => {
+    crate::ai_core::Message { role: "assistant", content: vec![abstract_part("hosted")], marker: false }
+  } Tool_result(_) | Tool_result_content(_) => {
+    crate::ai_core::Message { role: "tool", content: vec![abstract_part("tool-result")], marker: false } } }
+}
+
+// applyCachePolicy over the simplified request; returned manual
+// hints are addressed by original message index.
+pub fn cache_placement(request) -> crate::ai_core::Cache_policy::Manual {
+  let (system, offset, rest) = split_system(request.messages);
+  let manual =
+  crate::ai_core::Manual {
+
+    message_hints:
+      list::filter_map(
+        (|((index, part), hint)|
+          if index >= offset { Some(((index(- offset), part), hint))
+          } else { None }),
+        request.cache_manual.message_hints), .. request.cache_manual.clone()
+  }
+  ;
+  let applied =
+  crate::ai_core::Cache_policy::apply(
+    (crate::ai_core::Cache_policy::with_manual(
+       crate::ai_core::Request {
+         tools:
+           list::map(
+             (|tool: Tool| crate::ai_core::Cache_policy::Tool crate::ai_core::Tool { name: tool.name, cache: None }),
+             request.tools),
+         system: list::map((|_arg1| abstract_part("text")), system),
+         messages:
+           list::map(
+             (abstract_message(request.system_updates)),
+             rest),
+         cache: request.cache,
+         explicit: explicit_of_request(request)
+       },
+       manual)))
+  ;
+  let placed = crate::ai_core::Cache_policy::manual_of_applied(applied);
+  crate::ai_core::Manual {
+
+  message_hints:
+    list::map(
+      (|((index, part), hint)| ((index + offset, part), hint)),
+      placed.message_hints), .. placed.clone()
+  }
+}
+
+// Marker decisions in lowering order: system + messages first
+// (lowerMessages), then tools (fromRequest object order), sharing
+// one 4-breakpoint budget. Returns (message markers by original
+// index, tool markers). A marker is only spent on parts the
+// lowering writes cache_control for (text / tool-result).
+pub fn cache_markers(request) {
+  let explicit = explicit_of_request(request);
+  let writer =
+    match request.cache_marker_writer {
+      Some(writer) => { writer
+    } None => { explicit != crate::ai_core::Cache_policy::No_explicit
+  } };
+  if !( writer })(vec![], list::map((|_arg1| None), request.tools))
+  else
+    let placed = cache_placement(request);
+    let breakpoints = crate::ai_core::Cache_policy::new_breakpoints(());
+    let (system, offset, _) = split_system(request.messages);
+    let message_markers =
+      list::mapi(
+        (|index, message|
+          let hint =
+            if index < offset { list::assoc_opt(index, placed.system_hints)
+            } else {
+// text part index within the abstract message
+              let part_index =
+                match message {
+                  Assistant Assistant { text, reasoning, .. } => {
+                    if text == "" { None
+                    } else { Some((if reasoning == None { 0 } else { 1 }))
+                } } System(_) | System_update(_) | User(_) | Tool_result(_) => {
+                | Tool_result_content(_)
+                    Some(0)
+                } Assistant_compaction(_) | Effort_update(_) => {
+                | Assistant_hosted(_) None
+                } Assistant_content(parts) | User_content(parts) => {
+                    fn first_text(index, __arg) { match __arg {
+                        [] => { None
+                      } crate::ai_core::content_part::Text(_)::_ => { Some(index)
+                      } _::rest => { first_text((index + 1), rest)
+                    } } }
+                    first_text(0, parts)
+              } };
+              option::bind(part_index, (|part|
+                  list::assoc_opt((index, part), placed.message_hints)))
+          };
+          drop(system);
+          (index, crate::ai_core::Cache_policy::cache_control(breakpoints, hint))),
+        request.messages)
+    ;
+    let tool_markers =
+      list::mapi(
+        (|index, _arg1|
+          crate::ai_core::Cache_policy::cache_control(breakpoints, (list::assoc_opt(index, placed.tool_hints)))),
+        request.tools)
+    ;
+    (message_markers, tool_markers)
+}
+
+// openai-chat.ts lowerMessages assembly over lowered items:
+// - a reasoning-only / whitespace-only assistant message is
+// omitted (2.6.6);
+// - native system updates (capabilities.systemUpdates) stand as
+// role:"system" and defer across pending tool calls until the
+// last tool result lands (or the next non-tool message);
+// - otherwise a system update merges into the previous user turn
+// (string concat or array append), else stands as its own.
+pub fn blank_assistant(__arg) {
+  match __arg {
+  Assistant Assistant { text, tool_calls: [], .. } => { string::trim(text) == ""
+  } Assistant_content(parts) => {
+    list::for_all(
+      (|__arg| match __arg {
+          crate::ai_core::content_part::Text(text) => { string::trim(text) == ""
+        } crate::ai_core::content_part::Media(_) => { false } }),
+      parts)
+  } _ => { false } }
+}
+
+pub fn assemble_messages(request, lowered) {
+  let acc = Box::new(vec![]);
+  let pending_calls = Box::new(vec![]);
+  let deferred = Box::new(vec![]);
+  fn emit(items) { *acc = list::rev_append(items, *acc) }
+  fn flush_deferred() {
+    emit(*deferred);
+    *deferred = vec![]
+  }
+  fn merge_update(items) {
+    match (items, *acc) {
+      [item], previous::rest => {
+      if string_field("role", previous) == Some("user")(
+        let update_text =
+          match field("content", item) {
+            Some((crate::message::String(text))) => { Some(text)
+          } Some((crate::message::Array([part]))) => { string_field("text", part)
+          } _ => { None
+        } };
+        match (update_text, field("content", previous)) {
+          Some(text), Some((crate::message::String(content))) => {
+            let has_marker =
+              match field("content", item) {
+                Some((crate::message::Array(_))) => { true
+              } _ => { false
+            } };
+            let merged =
+              if has_marker {
+                obj(
+                  vec![
+                    ("role", str("user")),
+                    ("content",
+                      crate::message::Array(
+                        vec![
+                          obj(
+                            vec![
+                              ("type", str("text")), ("text", str(content))
+                            ]),
+                          (match field("content", item) {
+                             Some((crate::message::Array([part]))) => { part
+                           } _ => {
+                               obj(
+                                 vec![
+                                   ("type", str("text")),
+                                   ("text", str(text))
+                                 ]) } })
+                        ]))
+                  ])
+              } else {
+                obj(
+                  vec![
+                    ("role", str("user")),
+                    ("content", str((content + "\n" + text)))
+                  ])
+            };
+            *acc = merged::rest
+        } Some(text), Some((crate::message::Array(parts))) => {
+            let part =
+              match field("content", item) {
+                Some((crate::message::Array([part]))) => { part
+              } _ => { obj(vec![("type", str("text")), ("text", str(text))])
+            } };
+            *acc =
+              obj(
+                vec![
+                  ("role", str("user")),
+                  ("content", crate::message::Array((parts + vec![part])))
+                ])
+              ::rest
+        } _ => { emit(items) } })
+    } _ => { emit(items)
+  } } }
+  list::iter(
+    (|(message, items)|
+      match message {
+        System_update(_) if request.system_updates => {
+          if *pending_calls != vec![] { *deferred = *deferred + items
+          } else { emit(items)
+      } } Tool_result Tool_result_content { id, .. } | Tool_result_content Tool_result_content { id, .. } => {
+          emit(items);
+          *pending_calls = list::filter((|call| call != id), *pending_calls);
+          if *pending_calls == vec![] { flush_deferred(())
+      } } System(_) => { emit(items)
+      } System_update(_) => { merge_update(items)
+      } Assistant Assistant { tool_calls, .. } => {
+          *pending_calls = vec![];
+          flush_deferred(());
+          emit(items);
+          *pending_calls = list::map((|call| call.id), tool_calls)
+      } _ => {
+          *pending_calls = vec![];
+          flush_deferred(());
+          emit(items) } }),
+    lowered);
+  flush_deferred(());
+  list::rev(*acc)
+}
+
+pub fn body(request) {
+  let custom = custom_tools(request.tools, request.freeform_formats);
+  let replay =
+    if !( request.reasoning_replay })
+// Route injects its own replay; keep the plain scalar.
+      ReasoningReplay {
+        metadata_key: request.metadata_key,
+        configured_field: Some("reasoning_content"),
+        require_reasoning: false,
+        openrouter: false
+      }
+    else
+      let configured_field =
+        match request.reasoning_field {
+          Some(_) @ field => { field
+        } None => { if request.groq { Some("reasoning") } else { None
+      } } };
+      let require_reasoning =
+        match request.require_reasoning {
+          Some(value) => { value
+        } None => {
+// lowerMessages: compatibility.requireReasoning, else
+// a configured field or a DeepSeek model/endpoint.
+            configured_field != None
+            || request.provider == "deepseek"
+            || contains_sub((string::lowercase_ascii(request.base_url)), "deepseek.com")
+            || contains_sub((string::lowercase_ascii(request.model)), "deepseek")
+      } };
+      ReasoningReplay {
+        metadata_key: request.metadata_key,
+        configured_field: configured_field,
+        require_reasoning:
+          (if request.groq && request.require_reasoning == None { false
+           } else { require_reasoning }),
+        openrouter: request.openrouter
+      }
+  ;
+  let (message_markers, tool_markers) = cache_markers(request);
+  let fields =
+    vec![
+      ("model", str(request.model)),
+      ("messages",
+        crate::message::Array(
+          (let lowered =
+             list::mapi(
+               (|index, message|
+                 let marker =
+                   option::join((list::assoc_opt(index, message_markers)))
+                 ;
+                 (message,
+                   if blank_assistant(message) { vec![]
+                   } else {
+                     match message {
+                       System_update(text) if request.system_updates => {
+                         vec![
+                           obj(
+                             vec![
+                               ("role", str("system")),
+                               ("content", text_content(text, marker))
+                             ])
+                         ]
+                     } _ => {
+                         lower_messages_cached(custom, request.groq,
+                           replay, marker, message) } } })),
+               request.messages)
+           ;
+           assemble_messages(request, lowered))))
+    ]
+  ;
+  let fields =
+    if request.tools == vec![] {
+      if has_tool_history(request.messages) {
+        fields + vec![("tools", crate::message::Array(vec![]))]
+      } else { fields
+    } else {
+      } fields
+      + vec![
+          ("tools",
+            crate::message::Array(
+              (list::mapi(
+                 (|index, tool: Tool|
+// lowerTool: custom when freeform resolves,
+// else the JSON function tool.
+                   let lowered =
+                     match list::assoc_opt(tool.name, custom) {
+                       Some(custom) => {
+                         vec![
+                           ("type", str("custom")),
+                           ("custom",
+                             obj(
+                               vec![
+                                 ("name", str(tool.name)),
+                                 ("description",
+                                   str(
+                                     (crate::ai_freeform::description(
+                                        crate::ai_freeform::Tool {
+                                          name: tool.name,
+                                          description: tool.description,
+                                          input_schema:
+                                            json_of_message(tool.input_schema),
+                                          freeform: tool.freeform,
+                                          native: tool.native != None
+                                        },
+                                        custom)))),
+                                 ("format",
+                                   match crate::ai_freeform::grammar(custom) {
+                                     Some((syntax, definition)) => {
+                                       obj(
+                                         vec![
+                                           ("type", str("grammar")),
+                                           ("grammar",
+                                             obj(
+                                               vec![
+                                                 ("syntax", str(syntax)),
+                                                 ("definition",
+                                                   str(definition))
+                                               ]))
+                                         ])
+                                   } None => {
+                                       obj(vec![("type", str("text"))]) } })
+                               ]))
+                         ]
+                     } None => {
+                         vec![
+                           ("type", str("function")),
+                           ("function",
+                             obj(
+                               (vec![
+                                  ("name", str(tool.name)),
+                                  ("description", str(tool.description)),
+                                  ("parameters", tool.input_schema)
+                                ]
+                               +
+                               if supports_strict_mode(request) && !( request.groq }) } }; {
+                                 vec![("strict", crate::message::Bool(false))]
+                               } else { vec![]))]
+                         )
+                   };
+                   obj(
+                     (lowered
+                     +
+                     match list::nth_opt(tool_markers, index) {
+                       Some((Some(marker))) => { vec![("cache_control", marker)]
+                     } _ => { vec![] } }))),
+                 request.tools)))]
+        ]
+  in
+// A forced name must be one of the request's tools
+// (empty-tool-choice.test.ts); auto/none/required without
+// active tools are omitted below.
+  (match request.tool_choice {
+     Some((Function(name))) => {
+     if !(
+            (list::exists((fun (tool: tool) -> tool.name == name), request.tools)))
+     ->
+       panic!("{}",
+         (printf::sprintf(
+            "Tool choice names %S, which is not one of the request's tools",
+            name)))
+   | _ -> ());
+  let fields ==
+    match (request.tools, request.tool_choice) with
+    | [], _ | _, None -> fields
+    | _, Some(choice) ->
+        let value ==
+          match choice with
+          | Auto -> str("auto")
+          | None_choice -> str("none")
+          | Required -> str("required")
+          | Function(name) ->
+// lowerToolChoice: custom when the tool goes out
+// custom.
+              if list::mem_assoc(name, custom) then
+                obj(
+                  vec![
+                    ("type", str("custom")),
+                    ("custom", obj(vec![("name", str(name))]))
+                  ])
+              else
+                obj(
+                  vec![
+                    ("type", str("function")),
+                    ("function", obj(vec![("name", str(name))]))
+                  ])
+        in
+        fields + vec![("tool_choice", value)]
+  in
+  let fields == fields + vec![("stream", crate::message::Bool(true))] in
+  let fields ==
+    if request.stream_usage then
+      fields
+      + vec![("stream_options", obj(vec![("include_usage", crate::message::Bool(true))]))]
+    else fields
+  in
+  let fields ==
+    opt_field((max_tokens_field(request)),
+      (option::map((fun i -> crate::message::Int(i)), request.max_tokens)),
+      fields)
+  in
+  let float_opt name value fields ==
+    opt_field(name, (option::map((fun f -> crate::message::Float(f)), value)), fields)
+  in
+  let fields == float_opt("temperature", request.temperature, fields) in
+  let fields == float_opt("top_p", request.top_p, fields) in
+  let fields == float_opt("frequency_penalty", request.frequency_penalty, fields) in
+  let fields == float_opt("presence_penalty", request.presence_penalty, fields) in
+  let fields ==
+    opt_field("seed", (option::map((fun i -> crate::message::Int(i)), request.seed)), fields)
+  in
+  let fields ==
+    opt_field("stop",
+      (option::map(
+         (fun stops -> crate::message::Array((list::map(str, stops)))),
+         request.stop)),
+      fields)
+  in
+  let fields ==
+    opt_field("reasoning_effort", (option::map(str, request.reasoning_effort)), fields)
+  in
+// lowerOptions: store explicit false only where supported;
+// prompt_cache_key only when caller proved affinity support;
+// parallel_tool_calls only with active tools.
+  let fields ==
+    if supports_store(request) then
+      fields + vec![("store", crate::message::Bool((option::value(request.store, false))))]
+    else fields
+  in
+  let fields ==
+    opt_field("prompt_cache_key", (option::map(str, request.prompt_cache_key)), fields)
+  in
+  let fields ==
+    fields
+    + crate::ai_core::Cache_policy::openai_ttl_fields((explicit_of_request(request)), request.cache)
+  in
+  let fields ==
+    opt_field("verbosity", (option::map(str, request.verbosity)), fields)
+  in
+  let fields ==
+    opt_field("service_tier", (option::map(str, request.service_tier)), fields)
+  in
+  let fields ==
+    if request.tools == vec![] then fields
+    else
+      opt_field("parallel_tool_calls",
+        (option::map((fun b -> crate::message::Bool(b)), request.parallel_tool_calls)),
+        fields)
+  in
+  let fields ==
+    if !( request.groq) then fields
+    else
+      let gpt_oss == contains_sub((string::lowercase_ascii(request.model)), "gpt-oss") in
+      let format ==
+        match request.reasoning_format with
+        | Some(_) + value -> value
+        | None ->
+            if request.include_reasoning != None || gpt_oss then None
+            else Some("parsed")
+      in
+      fields
+      |> opt_field("reasoning_format", (option::map(str, format)))
+      |> opt_field("include_reasoning",
+           (option::map((fun b -> crate::message::Bool(b)), request.include_reasoning)))
+      |> opt_field("user", (option::map(str, request.user)))
+  in
+  let fields ==
+    opt_field("metadata",
+      (option::map(
+         (fun pairs -> obj((list::map((fun (k, v) -> (k, str(v))), pairs)))),
+         request.metadata)),
+      fields)
+  in
+  let fields ==
+    opt_field("safety_identifier", (option::map(str, request.safety_identifier)),
+      fields)
+  in
+  obj(fields) } }
+}
+
+// --- error classification (provider-error.ts, full port in
+// Provider_error; this keeps the flat error shape) ---
+pub struct Error {
+  pub message: String,
+  pub problem: String,
+  pub status: Option<i64>,
+  pub code: Option<String>,
+  pub retry_after_ms: Option<i64>,
+  pub body: Option<String>,
+  pub http: Option<crate::provider_error::HttpContext>,
+  pub cause: Option<String>,
+}
+
+// framing.ts decoder failure on a whole SSE body: InvalidOutput,
+// the same settlement send_sse gives the streaming path.
+pub fn framing_error(message) {
+  Error {
+  message: message,
+  problem: "invalid-output",
+  status: None,
+  code: None,
+  retry_after_ms: None,
+  body: None,
+  http: None,
+  cause: None
+  }
+}
+
+pub fn contains_ci(haystack, needle) {
+  let h = string::lowercase_ascii(haystack);
+  let n = string::lowercase_ascii(needle);
+  let lh = string::length(h) ; let ln = string::length(n);
+  fn go(i) {
+    if i + ln > lh { false
+    } else if string::sub(h, i, ln) == n { true
+    } else { go((i + 1))
+  } }
+  ln == 0 || go(0)
+}
+
+// classifyProviderFailure with the full executor context: the raw
+// response body, http status/headers (x-amzn-errortype,
+// x-should-retry) and the parsed retry-after all feed the
+// decision, as in executor.ts. Callers that only have a streamed
+// error frame pass it as [raw_body].
+pub fn classify(message, status /*RT-TODO optional param type*/, code /*RT-TODO optional param type*/, raw_body /*RT-TODO optional param type*/, url /*RT-TODO optional param type*/, headers /*RT-TODO optional param type*/, retry_after_ms /*RT-TODO optional param type*/, cause /*RT-TODO optional param type*/) {
+  let data = None;
+  let http =
+  match (status, headers) {
+    Some(status), Some(headers) => {
+      Some(
+        crate::provider_error::HttpContext {
+          url: option::value(url, ""),
+          status: status,
+          headers:
+            list::map(
+              (|(k, v)| (string::lowercase_ascii(k), v)),
+              headers)
+        })
+  } _ => { None
+  } };
+  let reason =
+  crate::provider_error::classify_provider_failure(message, status, raw_body, data,
+    http, retry_after_ms, ())
+  ;
+  Error {
+  message: message,
+  problem: crate::provider_error::problem_of_reason(reason),
+  status: status,
+  code: (match reason.code { Some(_) => { reason.code } None => { code } }),
+  retry_after_ms: reason.retry_after_ms,
+  body: raw_body,
+  http: http,
+  cause: cause
+  }
+}
+
+// Attach the HTTP context a streamed error frame arrived on
+// (executor withContext): status/headers/url join the retained
+// body; a status the frame itself reported wins.
+pub fn with_http(e: Error, url, status, headers) {
+  Error {
+
+  http:
+    Some(
+      crate::provider_error::HttpContext {
+        url: url,
+        status: status,
+        headers:
+          list::map((|(k, v)| (string::lowercase_ascii(k), v)), headers)
+      }),
+  status: (match e.status { Some(_) => { e.status } None => { Some(status) } }), .. e.clone()
+  }
+}
+
+// --- stream parser ---
+pub struct ToolState {
+  pub id: Option<String>,
+  pub name: Option<String>,
+  pub input: String,
+  pub started: bool,
+  pub custom: bool,
+}
+
+pub struct Parser {
+  pub metadata_key: String,
+  pub custom_tools: Vec<(String, crate::ai_freeform::Custom)>,
+  pub require_finish_reason: bool,
+  pub include_raw: bool,
+  pub text_open: bool,
+  pub reasoning_open: bool,
+  pub reasoning_text_observed: bool,
+  pub reasoning_field: Option<String>,
+  pub reasoning_details: Vec<crate::message::Json>,
+  pub reasoning_details_observed: bool,
+  pub reasoning_opaque: Option<String>,
+  pub refused: bool,
+  pub tools: std::collections::HashMap<i64, ToolState>,
+  pub latest_tool_index: Option<i64>,
+  pub next_tool_index: i64,
+  pub usage: Option<crate::turn::Usage>,
+  pub finish: Option<crate::turn::FinishDetails>,
+  pub finished: bool,
+}

@@ -1,0 +1,574 @@
+pub fn parse_hunk_header_at(line: _, offset: _) {
+  let mut len = String::length line;
+  let digits = |i| {  };
+    let go = |j, acc| {  };
+      if j < len && line[j] >= b'0' && line[j] <= b'9' {
+        go (j + 1) ((acc * 10) + u8::code line[j] - 48)
+      } else { (acc, j)
+    if i < len && line[i] >= b'0' && line[i] <= b'9' { Some (go i 0)
+    } else { None
+  let range = |i| {  };
+    match digits i {
+    None => None
+    Some (start, j) => 
+        if j < len && line[j] = b',' {
+          match digits (j + 1) {
+          Some (count, k) => Some (start, count, k)
+          None => None
+        } else { Some (start, 1, j)
+  if
+    offset + 4 > len || String::sub line offset 4 != "@@ -"
+  { None
+  } else {
+    match range (offset + 4) {
+    Some (old_start, old_count, j)
+      when j + 2 < len && line[j] = b' ' && line[j + 1] = b'+' -> (
+        match range (j + 2) {
+        Some (new_start, new_count, k)
+          when k + 2 < len && String::sub line k 3 = " @@" ->
+            Some (old_start, old_count, new_start, new_count)
+        _ => None)
+    _ => None
+
+}
+pub fn parse_hunk_header(line: _) {
+    parse_hunk_header_at line 0
+
+/* component/patch-diff.tsx gutter minDigits: over every line
+   matching /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm the
+   widest end (start + count - 1, count defaulting to 1) on either
+   side, floored at 1; the width is String(that JS Number).length,
+   so a huge header prints in exponent form ("1e+21" is five
+   cells, Infinity eight).  cli-rs ui/diff.rs last_line read a
+   wider signed/junk-tolerant shape; the TS TUI is the shipped
+   surface, align to TS. */
+}
+pub fn diff_gutter_digits(patch: _) {
+  let mut len = String::length patch;
+  let header_ends = |offset| {  };
+    let digits = |i| {  };
+      let go = |j| {  };
+        if j < len && patch[j] >= b'0' && patch[j] <= b'9' {
+          go (j + 1)
+        } else { j
+      let mut stop = go i;
+      if stop = i { None
+      } else {
+        Some
+          ( float_of_string (String::sub patch i (stop - i)),
+            stop )
+    let range = |i| {  };
+      match digits i {
+      None => None
+      Some (start, j) => 
+          if j < len && patch[j] = b',' {
+            match digits (j + 1) {
+            Some (count, k) => Some (start, count, k)
+            None => None
+          } else { Some (start, 1., j)
+    if
+      offset + 4 > len || String::sub patch offset 4 != "@@ -"
+    { None
+    } else {
+      match range (offset + 4) {
+      Some (old_start, old_count, j)
+        when j + 2 < len && patch[j] = b' ' && patch[j + 1] = b'+' -> (
+          match range (j + 2) {
+          Some (new_start, new_count, k)
+            when k + 2 < len && String::sub patch k 3 = " @@" ->
+              Some
+                ( old_start + old_count - 1.,
+                  new_start + new_count - 1. )
+          _ => None)
+      _ => None
+  let mut widest = 
+    list::fold_left
+      (fun acc offset ->
+        match header_ends offset {
+        Some (old_end, new_end) => 
+            max acc (max old_end new_end)
+        None => acc)
+      1. (js_line_starts patch)
+  String::length (crate::json::js_number_text widest)
+
+/* splitRows: visual rows of one hunk in split view; context and
+   blank lines take one row, "\ No newline" none, and a run of
+   +/- lines takes max(additions, deletions). */
+}
+pub fn split_hunk_rows(hunk: _) {
+  /* splitRows: hunk.replace(/\n$/,"").split("\n").slice(1), so a
+     hunk whose body is one blank line ("@@..@@\n\n") counts that
+     blank row, while "@@..@@\n" and a bare header count none */
+  let mut lines = 
+    let mut trimmed = 
+      if hunk != "" && hunk[String::length hunk - 1] = b'\n' {
+        String::sub hunk 0 (String::length hunk - 1)
+      } else { hunk
+    match String::split_on_char b'\n' trimmed {
+    | _ /*RT-TODO: cons ::*/ , rest => rest
+    [] => []
+  let go = |rows| { match __arg { // RT-TODO: function };
+    [] => rows
+    | line /*RT-TODO: cons ::*/ , rest when line = "" || line[0] = b' ' => go (rows + 1) rest
+    | line /*RT-TODO: cons ::*/ , rest when line[0] = b'\\' => go rows rest
+    /* a line { // RT-TODO: with no diff prefix (junk inside an untrusted tool
+       patch) renders as a context row in the split view
+       (tui_feature split_diff_lines); counting it as one row
+       also keeps the +/- run below from spinning on it */
+    | line /*RT-TODO: cons ::*/ , rest when line[0] != b'+' && line[0] != b'-' ->
+        go (rows + 1) rest
+    lines => 
+        let run = |additions, deletions| { match __arg { // RT-TODO: function };
+          | line /*RT-TODO: cons ::*/ , rest when line != "" && line[0] = b'+' ->
+              run (additions + 1) deletions rest
+          | line /*RT-TODO: cons ::*/ , rest when line != "" && line[0] = b'-' ->
+              run additions (deletions + 1) rest
+          rest => (max additions deletions, rest)
+        let taken = |__arg0, rest| { run 0 0 lines in };
+        go (rows + taken) rest
+  go 0 lines
+
+}
+pub fn split_patch_hunks(patch: _) {
+  /* matchAll(/^@@ -\\d+(?:,\\d+)? \\+\\d+(?:,\\d+)? @@.*$/gm):
+     .* stops at any LineTerminator and $ sits before it, so the
+     header proper is all that must match at a js_line_starts
+     offset; the header field below still runs to the next \n,
+     \r tail included, as patch.slice(start, indexOf("\n")) --
+     the indexOf is over the whole patch, not the hunk slice, so
+     when the next header starts after a bare LineTerminator
+     before any \n, this hunk's header field runs through that
+     header too, up to the \n after it (only a patch with no
+     later \n at all falls back to the hunk end) */
+  let mut starts = 
+    list::filter
+      (|offset| parse_hunk_header_at patch offset != None)
+      (js_line_starts patch)
+  match starts {
+  [] | [ _ ] => [ { hunk_patch = patch; hunk_header = None; hunk_rows = None } ]
+  | first /*RT-TODO: cons ::*/ , _ ->
+      let mut prefix = String::sub patch 0 first;
+      let mut build = match __arg { // RT-TODO: function
+        [] => []
+        [ start ] => [ (start, String::length patch) ]
+        | start /*RT-TODO: cons ::*/ , (next /*RT-TODO: cons ::*/ , _ as rest) => (start, next) /*RT-TODO: cons ::*/ , build rest
+      list::map
+        (fun (start, stop) ->
+          let mut slice = String::sub patch start (stop - start);
+          let mut header = 
+            match String::index_from_opt patch start b'\n' {
+            Some i => String::sub patch start (i - start)
+            None => slice
+          {
+            hunk_patch = prefix + slice;
+            hunk_header = Some header;
+            hunk_rows = Some (split_hunk_rows slice);
+          })
+        (build starts)
+
+/* --- util/permission.ts (presentation subset) --- */
+
+}
+pub struct PermissionPresentation {
+    pub icon: String,
+    pub title: String,
+    pub lines: Vec<String>,
+}
+
+pub fn wildcard_directory(value: _) {
+  match String::index_opt value b'*' {
+  None => value
+  Some wildcard => 
+      let mut prefix = String::sub value 0 wildcard;
+      let mut all_slashes = 
+        prefix != ""
+        && String::for_all (|c| c = b'\\' || c = b'/') prefix
+      let mut drive_root = 
+        String::length prefix = 3
+        && ((prefix[0] >= b'a' && prefix[0] <= b'z')
+            || (prefix[0] >= b'A' && prefix[0] <= b'Z'))
+        && prefix[1] = b':'
+        && (prefix[2] = b'\\' || prefix[2] = b'/')
+      if all_slashes || drive_root { prefix
+      } else {
+        let mut len = ref (String::length prefix);
+        while
+          *len > 0 && (prefix[*len - 1] = b'\\' || prefix[*len - 1] = b'/')
+        {
+          len -= 1
+        };
+        String::sub prefix 0 *len
+
+}
+pub fn permission_presentation(action: _, resources: _, metadata: _) {
+  let meta = |key| { option::value (list::assoc_opt key metadata) /*~*/default: "" in };
+  match action {
+  "external_directory" => 
+      let mut raw = 
+        match (meta "parentDir", meta "filepath", resources) {
+        | "", "", first /*RT-TODO: cons ::*/ , _ => first
+        "", filepath, _ if filepath != "" => filepath
+        parent_dir, _, _ => parent_dir
+      {
+        icon = "←";
+        title = "Access external directory " + wildcard_directory raw;
+        lines = list::map (|item| "- " + item) resources;
+      }
+  "webfetch" => 
+      let mut url = meta "url";
+      {
+        icon = "%";
+        title = "WebFetch " + url;
+        lines = (if url = "" { [] } else { [ "URL: " + url ]);
+      }
+  "websearch" => 
+      let mut query = meta "query";
+      {
+        icon = "◈";
+        title =
+          (if query = "" { "Web Search"
+           } else { "Web Search \"" + query + "\"");
+        lines = (if query = "" { [] } else { [ "Query: " + query ]);
+      }
+  "artifact_publish" => 
+      {
+        icon = "↑";
+        title =
+          format! "Publish \"%s\" to %s (%s)" (meta "title")
+            (meta "destination") (meta "visibility");
+        lines = [];
+      }
+  "doom_loop" => 
+      {
+        icon = "⟳";
+        title = "Continue after repeated failures";
+        lines = [ "This keeps the session running despite repeated failures." ];
+      }
+  "shell" => 
+      {
+        icon = "#";
+        title = "Shell command";
+        lines = list::map (|item| "- " + item) resources;
+      }
+  _ => 
+      {
+        icon = "⚙";
+        title = "Call tool " + action;
+        lines = [ "Tool: " + action ];
+      }
+
+}
+pub fn permission_always_lines(action: _, save: _) {
+  match save {
+  [ "*" ] => 
+      [ format! "This will always allow %s for this project." action ]
+  _ => 
+      "This will always allow the following patterns for this project."
+      /*RT-TODO: cons ::*/ , list::map (|item| "- " + item) save
+
+}
+pub fn permission_option_label() {
+    function
+  "once" => (crate::i18n::tr "Allow once")
+  "always" => "Always allow"
+  "reject" => "Reject"
+  "confirm" => "Confirm"
+  _ => (crate::i18n::tr "Cancel")
+
+/* routes/session/permission.tsx permissionSemanticLabel:
+   title ?? action, so an empty title is kept, not replaced */
+}
+pub fn permission_semantic_label(action: _, title: _) {
+  "Permission required: "
+  + (match title with Some title -> title | None -> action)
+
+/* --- util/error-details.ts --- */
+
+}
+pub fn error_details(title: _, error: _, context: Option<_>, diagnostic_ref: Option<_>) {
+  let mut text = 
+    String::concat "\n"
+      ([ title ]
+      /*RT-TODO: list append @*/ + (match context with Some context -> [ context ] | None -> [])
+      /*RT-TODO: list append @*/ + [ "Error: " + error ]
+      /*RT-TODO: list append @*/ + (match diagnostic_ref {
+         Some ref_ => [ "Reference: " + ref_ ]
+         None => []))
+  let mut prompt = 
+    String::concat "\n\n"
+      ([
+         "Investigate why this OpenCode component failed in the current \
+          project.";
+         text;
+       ]
+      /*RT-TODO: list append @*/ + (match diagnostic_ref {
+         Some ref_ => 
+             [
+               format!
+                 "Find the server log entry matching reference %s and \
+                  inspect its original cause. If the server logs are not \
+                  accessible from this session, say so and ask for the \
+                  matching log entry; do not infer the cause from the \
+                  reference alone."
+                 ref_;
+             ]
+         None => [])
+      /*RT-TODO: list append @*/ + [
+          "Inspect the relevant project and global OpenCode \
+           configuration, startup or loading behavior, required \
+           environment variables or credentials, dependencies, and logs. \
+           Identify the root cause and recommend a fix. Do not expose \
+           credentials.";
+        ])
+  (text, prompt)
+
+/* --- util/presentation.ts epilogue rows (wordmark omitted) --- */
+
+}
+pub fn epilogue_rows(session: Option<_>, updated_version: Option<_>) {
+  match (session, updated_version) {
+  None, None => None
+  _ => 
+      let mut update = 
+        match updated_version {
+        Some version => [ "  Run opencode to use " + version ]
+        None => []
+      let mut session_rows = 
+        match session {
+        Some (title, session_id) => 
+            [
+              "  Session   " + title;
+              "  Continue  opencode -s " + session_id;
+            ]
+        None => []
+      Some (update /*RT-TODO: list append @*/ + session_rows)
+
+/* --- util/collapse-tool-output.ts collapseToolOutput --- */
+
+}
+pub fn collapse_tool_output(output: _, max_lines: _, max_chars: _) {
+  let mut lines = String::split_on_char b'\n' output;
+  let mut char_count = list::length (codepoints output);
+  if list::length lines <= max_lines && char_count <= max_chars {
+    (output, false)
+  } else {
+    let mut visible = list::filteri (fun i _ -> i < max_lines) lines;
+    let mut visible = 
+      if list::length lines > max_lines && visible != [] {
+        list::mapi
+          (fun i line ->
+            if i = list::length visible - 1 { line + "…" } else { line)
+          visible
+      } else { visible
+    let mut preview = String::concat "\n" visible;
+    let mut preview_chars = codepoints preview;
+    if list::length preview_chars > max_chars {
+      ( String::concat ""
+          (list::filteri
+             (fun i _ -> i < max 0 (max_chars - 1))
+             (list::map snd preview_chars))
+        + "…",
+        true )
+    } else { (preview, true)
+
+/* util/collapse-tool-output.ts collapseTail: the tail of the
+   output under an "(N earlier lines)" label, char-truncated from
+   the front of the kept tail. */
+}
+pub fn collapse_tail(output: _, max_lines: _, max_chars: _) {
+  let mut lines = String::split_on_char b'\n' output;
+  if
+    list::length lines <= max_lines
+    && list::length (codepoints output) <= max_chars
+  { output
+  } else {
+    let mut count = max 1 (list::length lines - max 0 (max_lines - 1));
+    let mut label = 
+      format! "(%d earlier %s)" count
+        (if count = 1 { "line" } else { "lines")
+    if max_lines <= 1 { label
+    } else {
+      let mut kept = 
+        list::filteri
+          (fun i _ -> i >= list::length lines - (max_lines - 1))
+          lines
+      let mut preview = codepoints (String::concat "\n" kept);
+      let mut available = max_chars - list::length (codepoints label) - 1;
+      if available <= 0 { label
+      } else {
+        let mut tail = 
+          list::filteri
+            (fun i _ -> i >= list::length preview - available)
+            preview
+        label + "\n" + String::concat "" (list::map snd tail)
+
+/* util/collapse-tool-output.ts collapseShellCommand: the command
+   counts wrapped lines at [line_width] cells (a newline or a wrap
+   both start a line) and stops at [max_lines], ending in "…"
+   (dropping the last kept grapheme first when the line is full). */
+}
+pub fn collapse_shell_command(input: _, max_lines: _, line_width: _) {
+  let mut visible = ref [];
+  let mut lines = ref 1;
+  let mut width = ref 0;
+  let mut overflow = 
+    list::exists
+      (|segment|
+        if segment = "\n" {
+          if *lines >= max_lines { true
+          } else { {
+            visible = segment /*RT-TODO: cons ::*/ , *visible;
+            lines += 1;
+            width = 0;
+            false
+}
+        } else {
+          let mut next = string_width segment;
+          if *width + next > line_width {
+            if *lines >= max_lines { true
+            } else { {
+              lines += 1;
+              width = next;
+              visible = segment /*RT-TODO: cons ::*/ , *visible;
+              false
+            }
+          } else { {
+            visible = segment /*RT-TODO: cons ::*/ , *visible;
+            width = *width + next;
+            false
+          })
+      (graphemes input)
+  if *overflow { (input, false, *lines)
+  } else { {
+    (if *width >= line_width {
+       match *visible {
+       | removed /*RT-TODO: cons ::*/ , rest ->
+           visible = rest;
+           if removed != "\n" { width = *width - string_width removed
+       [] => ());
+    (String::concat "" (list::rev *visible) + "…", true, *lines)
+  }
+
+/* util/collapse-tool-output.ts collapseShellOutput: command and
+   output share the line/char budget; the output keeps its tail. */
+pub fn collapse_shell_output(input: _, output: _, max_lines: _, max_chars: _) {
+  if input = "" {
+    let _ = |__arg0, overflow| { collapse_tool_output output max_lines max_chars in };
+    ( input,
+      (if overflow { collapse_tail output max_lines max_chars
+       } else { output),
+      overflow )
+  } else {
+    let mut command_lines = min 2 max_lines;
+    let mut line_chars = max 1 (max_chars / max 1 max_lines);
+    let command = |__arg0, __arg1, command_line_count| {  };
+      collapse_shell_command input command_lines line_chars
+    if output = "" { (command, output, command_overflow)
+    } else {
+      let mut lines = max 1 (max_lines - command_line_count - 1);
+      let mut chars = 
+        max 1 (max_chars - list::length (codepoints command) - 2)
+      let _ = |__arg0, overflow| { collapse_tool_output output lines chars in };
+      ( command,
+        (if overflow { collapse_tail output lines chars } else { output),
+        command_overflow || overflow )
+
+/* --- prompt/parse.ts --- */
+
+}
+pub struct FileLineRange {
+    pub base: String,
+    pub line_range: (f64 * Option<f64>) option,
+}
+
+pub fn parse_file_line_range(input: _) {
+  match String::rindex_opt input b'#' {
+  None => { base = input; line_range = None }
+  Some hash if hash <= 0 => { base = input; line_range = None }
+  Some hash => 
+      let mut tail = 
+        String::sub input (hash + 1) (String::length input - hash - 1)
+      let digits = |s| {  };
+        s != ""
+        && String::for_all (|c| c >= b'0' && c <= b'9') s
+      /* parseFileLineRange: Number(match[1]) is a JS double, not
+         a saturating integer -- "#5000000000" stays 5000000000
+         and a huge field prints in exponent form (or Infinity).
+         "#0-" keeps end = 0 (Number("")), so it is the single
+         line 0, while "#7-" runs to the end of the file. */
+      let number = |text| {  };
+        match float_of_string_opt text {
+        Some value => value
+        None => f64::infinity
+      let mut parsed = 
+        match String::split_on_char b'-' tail {
+        [ start ] if digits start => 
+            let mut start = number start;
+            Some (start, Some start)
+        [ start; "" ] if digits start => 
+            let mut start = number start;
+            Some (start, if start = 0. { Some 0. } else { None)
+        [ start; end_ ] if digits start && digits end_ => 
+            let mut start = number start;
+            let mut end_ = number end_;
+            Some (start, if end_ >= start { Some end_ } else { None)
+        _ => None
+      (match parsed {
+       None => { base = input; line_range = None }
+       Some range => 
+           {
+             base = String::sub input 0 hash;
+             line_range = Some range;
+           })
+
+}
+pub fn strip_file_line_range(input: _) {
+    (parse_file_line_range input).base
+
+/* Default separator is space/tab/newline; [any_whitespace] widens it
+   to all \s (the frontend-specific separator argument), the full JS
+   whitespace set (NBSP/U+3000/U+FEFF included, U+0085 not). The end
+   index counts UTF-16 code units, as the JS string index does. */
+}
+pub fn parse_slash_head((any_whitespace: Option<_>) {
+    false) text =
+  if !(starts_with "/" text) { None
+  } else {
+    let is_sep = |cp| {  };
+      cp = 0x20 || cp = 0x09 || cp = 0x0A
+      || (any_whitespace && is_js_whitespace cp)
+    let find = |i, units| {  };
+      if i >= String::length text { None
+      } else {
+        let cp = |__arg0, step| { decode text i in };
+        if is_sep cp { Some (i, step, units)
+        } else { find (i + step) (units + if cp >= 0x10000 { 2 } else { 1)
+    match find 1 1 {
+    None => 
+        let mut units = 
+          list::fold_left
+            (fun acc (cp, _) -> acc + if cp >= 0x10000 { 2 } else { 1)
+            0 (codepoints text)
+        Some (String::sub text 1 (String::length text - 1), "", units)
+    Some (split, step, units) => 
+        Some
+          ( String::sub text 1 (split - 1),
+            String::sub text (split + step)
+              (String::length text - split - step),
+            units )
+
+/* --- prompt/traits.ts --- */
+
+}
+pub fn prompt_traits(mode: _, autocomplete_visible: _) {
+  let mut capture = 
+    if mode = "normal" {
+      Some
+        (if autocomplete_visible {
+           [ "escape"; "navigate"; "submit"; "tab" ]
+         } else { [ "tab" ])
+    } else { None
+  let mut status = if mode = "shell" { Some "SHELL" } else { None;
+  (capture, status)
+
+}

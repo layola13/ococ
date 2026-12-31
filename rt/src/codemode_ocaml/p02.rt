@@ -1,0 +1,653 @@
+// Ported from lib/codemode_ocaml.ml (ococ 0.1.249).
+// ---------- evaluator ----------
+use super::p01::*;
+use crate::message::Json;
+use std::sync::{Arc, Mutex};
+
+// RT-TODO: context callbacks are OCaml functions; boxed Fn traits
+// here (call_tool/host_call also need Sync for `all` threads).
+pub struct Context {
+    pub call_tool: Box<dyn Fn(&str, &Json) -> Result<Json, String> + Send + Sync>,
+    pub search: Box<dyn Fn(&Json) -> Json + Send + Sync>,
+    pub inputs: Vec<(String, String)>,
+    pub session_id: String,
+    pub log: Box<dyn Fn(&str) + Send + Sync>,
+    // Extension globals present (Codemode.run_extensions): "fetch"
+    // always, "agents" / "bun" / "path" by mode. A global whose
+    // extension is absent is unbound, as in the original.
+    pub extensions: Vec<String>,
+    // Host extension call: method ("fetch" | "agent" | "llm" |
+    // "agent_start" | "worker_ask" | "worker_jobs" | "worker_stop" |
+    // "worker_close" | "bun_*") and its argument list, journaled by
+    // the caller exactly like the original reverse calls.
+    pub host_call: Box<dyn Fn(&str, &[Json]) -> Result<Json, String> + Send + Sync>,
+    // Repl bindings carried in from earlier calls (empty when the
+    // repl extension is off).
+    pub bindings: Vec<(String, Value)>,
+    // Session globalThis properties (codemode.ts experimental.session:
+    // a real globalThis saved with the session; bare names nothing
+    // declares read and write its properties). [global_this] is the
+    // session/repl mode; a one-shot program has none, as in the
+    // original. Seeded from the persisted [globalThis] binding by
+    // run_with_bindings and collected back when written.
+    pub globals: Arc<Mutex<Vec<(String, Json)>>>,
+    pub global_this: bool,
+    // Session working directory for Path.resolve/relative
+    // (path.ts workingContext); "" = no Location.
+    pub directory: String,
+}
+
+pub fn assoc<'a, T>(name: &str, env: &'a [(String, T)]) -> Option<&'a T> {
+    env.iter().find(|(k, _)| k == name).map(|(_, v)| v)
+}
+pub fn remove_assoc<T: Clone>(name: &str, env: &[(String, T)])
+        -> Vec<(String, T)> {
+    env.iter().filter(|(k, _)| k != name).cloned().collect()
+}
+
+pub fn json_of_value(value: &Value) -> Result<Json, String> {
+    match value {
+        Value::Json(json) => Ok(json.clone()),
+        Value::Response(json, _) => Ok(json.clone()),
+        Value::Closure(..) | Value::Builtin(_) =>
+            Err("function value is not JSON data".into()),
+    }
+}
+
+pub fn truthy(json: &Json) -> bool {
+    match json {
+        Json::Bool(b) => *b,
+        Json::Null => false,
+        Json::Int(0) => false,
+        Json::String(s) if s.is_empty() => false,
+        _ => true,
+    }
+}
+
+pub fn as_float(json: &Json) -> Result<f64, String> {
+    match json {
+        Json::Int(i) => Ok(*i as f64),
+        Json::Float(f) => Ok(*f),
+        _ => Err("expected a number".into()),
+    }
+}
+
+pub fn as_string(json: &Json) -> String {
+    match json {
+        Json::String(s) => s.clone(),
+        Json::Int(i) => i.to_string(),
+        Json::Float(f) => format_g(*f),
+        Json::Bool(b) => b.to_string(),
+        other => string_of_json_message(other),
+    }
+}
+
+pub fn eval(ctx: &Context, env: &Env, expr: &Expr) -> Result<Value, String> {
+    match expr {
+        Expr::Lit(json) => Ok(Value::Json(json.clone())),
+        Expr::Var(name) => {
+            if let Some(value) = assoc(name, env) {
+                return Ok(value.clone());
+            }
+            if name == "globalThis" && ctx.global_this {
+                return Ok(Value::Json(Json::Object(
+                    ctx.globals.lock().unwrap().clone())));
+            }
+            if ctx.global_this
+                && name != "session_id" && name != "sessionID"
+                && name != "inputs"
+                && assoc(name, &ctx.globals.lock().unwrap()).is_some() {
+                // A bare name nothing declares reads the session
+                // globalThis property of that name, ahead of extension
+                // globals (codemode.ts experimental.session).
+                let globals = ctx.globals.lock().unwrap();
+                return Ok(Value::Json(assoc(name, &globals).unwrap().clone()));
+            }
+            let has = |ext: &str| ctx.extensions.iter().any(|e| e == ext);
+            match name.as_str() {
+                "search" | "all" | "log" | "json_of_string"
+                | "string_of_json" => Ok(Value::Builtin(name.clone())),
+                "fetch" if has("fetch") => Ok(Value::Builtin(name.clone())),
+                "fetch_read" | "fetch_text" | "fetch_json" | "fetch_cancel"
+                    if has("fetch") => Ok(Value::Builtin(name.clone())),
+                "agent" | "llm" | "agent_start" | "worker_ask"
+                | "worker_jobs" | "worker_stop" | "worker_close"
+                    if has("agents") => Ok(Value::Builtin(name.clone())),
+                "session_id" | "sessionID" =>
+                    Ok(Value::Json(Json::String(ctx.session_id.clone()))),
+                "inputs" => Ok(Value::Json(Json::Object(ctx.inputs.iter()
+                    .map(|(k, v)| (k.clone(), Json::String(v.clone())))
+                    .collect()))),
+                _ => Err(format!("unbound value {}", name)),
+            }
+        }
+        Expr::Assign(name, e) => {
+            if !ctx.global_this {
+                Err("unbound value globalThis".into())
+            } else {
+                let value = eval(ctx, env, e)?;
+                let json = json_of_value(&value)?;
+                let mut globals = ctx.globals.lock().unwrap();
+                let rest = remove_assoc(name, &globals);
+                *globals = std::iter::once((name.clone(), json))
+                    .chain(rest).collect();
+                Ok(value)
+            }
+        }
+        Expr::Tool(path) => Ok(Value::Builtin(format!("tool:{}", path))),
+        Expr::Builtin_expr(name) => {
+            // Path.sep / Path.delimiter are values, not functions
+            match name.as_str() {
+                "path_sep" | "path_delimiter" | "path_posix_sep"
+                | "path_posix_delimiter" | "path_win32_sep"
+                | "path_win32_delimiter" => {
+                    if !ctx.extensions.iter().any(|e| e == "path") {
+                        Err("unbound value Path".into())
+                    } else {
+                        let flavor = if name.len() > 11
+                            && &name[5..11] == "win32_" {
+                            crate::codemode_path::Flavor::Win32
+                        } else { crate::codemode_path::Flavor::Posix };
+                        Ok(Value::Json(Json::String(
+                            if name.ends_with("delimiter") {
+                                crate::codemode_path::delimiter(flavor)
+                            } else { crate::codemode_path::sep(flavor) })))
+                    }
+                }
+                _ => Ok(Value::Builtin(name.clone())),
+            }
+        }
+        Expr::Field(e, field) => {
+            match eval(ctx, env, e)? {
+                Value::Response(json, handle) => match field.as_str() {
+                    "body" => match (ctx.host_call)("fetch_text",
+                            &[Json::String(handle)]) {
+                        Ok(json) => Ok(Value::Json(json)),
+                        Err(message) => Err(message),
+                    },
+                    "text" | "json" | "read" | "cancel" =>
+                        Ok(Value::Builtin(format!("fetch_{}:{}", field, handle))),
+                    _ => match &json {
+                        Json::Object(fields) => Ok(Value::Json(
+                            assoc(field, fields).cloned().unwrap_or(Json::Null))),
+                        _ => Ok(Value::Json(Json::Null)),
+                    },
+                },
+                value => match json_of_value(&value)? {
+                    Json::Object(fields) => Ok(Value::Json(
+                        assoc(field, &fields).cloned().unwrap_or(Json::Null))),
+                    _ => Err(format!("field access .{} on a non-object", field)),
+                },
+            }
+        }
+        Expr::Index(e, idx) => {
+            let target = json_of_value(&eval(ctx, env, e)?)?;
+            let index = json_of_value(&eval(ctx, env, idx)?)?;
+            match (&target, &index) {
+                (Json::Array(items), Json::Int(i)) => {
+                    if *i >= 0 && (*i as usize) < items.len() {
+                        Ok(Value::Json(items[*i as usize].clone()))
+                    } else { Ok(Value::Json(Json::Null)) }
+                }
+                (Json::Object(fields), Json::String(key)) => Ok(Value::Json(
+                    assoc(key, fields).cloned().unwrap_or(Json::Null))),
+                (Json::String(s), Json::Int(i)) => {
+                    if *i >= 0 && (*i as usize) < s.len() {
+                        Ok(Value::Json(Json::String(
+                            (s.as_bytes()[*i as usize] as char).to_string())))
+                    } else { Ok(Value::Json(Json::Null)) }
+                }
+                _ => Err("invalid index operation".into()),
+            }
+        }
+        Expr::List_lit(items) | Expr::Tuple(items) => {
+            let mut out = Vec::new();
+            for e in items { out.push(json_of_value(&eval(ctx, env, e)?)?); }
+            Ok(Value::Json(Json::Array(out)))
+        }
+        Expr::Record(fields) => {
+            let mut out = Vec::new();
+            for (k, e) in fields {
+                out.push((k.clone(), json_of_value(&eval(ctx, env, e)?)?));
+            }
+            Ok(Value::Json(Json::Object(out)))
+        }
+        Expr::Let(name, bound, body) => {
+            let value = eval(ctx, env, bound)?;
+            let mut env2 = vec![(name.clone(), value)];
+            env2.extend(env.iter().cloned());
+            eval(ctx, &env2, body)
+        }
+        Expr::If(cond, then_e, else_e) => {
+            if truthy(&json_of_value(&eval(ctx, env, cond)?)?) {
+                eval(ctx, env, then_e)
+            } else { eval(ctx, env, else_e) }
+        }
+        Expr::Fun(param, body) =>
+            Ok(Value::Closure(param.clone(), body.clone(), env.clone())),
+        Expr::Seq(first, rest) => {
+            eval(ctx, env, first)?;
+            eval(ctx, env, rest)
+        }
+        Expr::Unop(op, e) if op == "not" => Ok(Value::Json(Json::Bool(
+            !truthy(&json_of_value(&eval(ctx, env, e)?)?)))),
+        Expr::Unop(op, e) if op == "-" => {
+            match json_of_value(&eval(ctx, env, e)?)? {
+                Json::Int(i) => Ok(Value::Json(Json::Int(-i))),
+                Json::Float(f) => Ok(Value::Json(Json::Float(-f))),
+                _ => Err("unary - on a non-number".into()),
+            }
+        }
+        Expr::Unop(op, _) => Err(format!("unknown unary operator {}", op)),
+        Expr::Binop(op, left, right) if op == "&&" => {
+            if truthy(&json_of_value(&eval(ctx, env, left)?)?) {
+                Ok(Value::Json(Json::Bool(
+                    truthy(&json_of_value(&eval(ctx, env, right)?)?))))
+            } else { Ok(Value::Json(Json::Bool(false))) }
+        }
+        Expr::Binop(op, left, right) if op == "||" => {
+            if truthy(&json_of_value(&eval(ctx, env, left)?)?) {
+                Ok(Value::Json(Json::Bool(true)))
+            } else {
+                Ok(Value::Json(Json::Bool(
+                    truthy(&json_of_value(&eval(ctx, env, right)?)?))))
+            }
+        }
+        Expr::Binop(op, left, right) => {
+            let l = json_of_value(&eval(ctx, env, left)?)?;
+            let r = json_of_value(&eval(ctx, env, right)?)?;
+            Ok(Value::Json(binop(op, &l, &r)?))
+        }
+        Expr::App(f, arg) => {
+            let f = eval(ctx, env, f)?;
+            apply(ctx, env, &f, arg)
+        }
+    }
+}
+
+pub fn binop(op: &str, l: &Json, r: &Json) -> Result<Json, String> {
+    match op {
+        "^" => Ok(Json::String(format!("{}{}", as_string(l), as_string(r)))),
+        "+" | "-" | "*" | "/" | "mod" => match (l, r) {
+            (Json::Int(a), Json::Int(b)) => Ok(Json::Int(match op {
+                "+" => a + b,
+                "-" => a - b,
+                "*" => a * b,
+                "/" => if *b == 0 {
+                    return Err("division by zero".into());
+                } else { a / b },
+                _ => if *b == 0 {
+                    return Err("mod by zero".into());
+                } else { a % b },
+            })),
+            _ => {
+                let (a, b) = (as_float(l)?, as_float(r)?);
+                Ok(Json::Float(match op {
+                    "+" => a + b,
+                    "-" => a - b,
+                    "*" => a * b,
+                    "/" => a / b,
+                    _ => a % b, // mod_float
+                }))
+            }
+        },
+        "=" => Ok(Json::Bool(l == r)),
+        "<>" => Ok(Json::Bool(l != r)),
+        "<" => Ok(Json::Bool(as_float(l)? < as_float(r)?)),
+        ">" => Ok(Json::Bool(as_float(l)? > as_float(r)?)),
+        "<=" => Ok(Json::Bool(as_float(l)? <= as_float(r)?)),
+        ">=" => Ok(Json::Bool(as_float(l)? >= as_float(r)?)),
+        _ => Err(format!("unknown operator {}", op)),
+    }
+}
+
+pub fn apply(ctx: &Context, env: &Env, f: &Value, arg_expr: &Expr)
+        -> Result<Value, String> {
+    match f {
+        Value::Closure(param, body, captured) => {
+            let arg = eval(ctx, env, arg_expr)?;
+            let mut env2 = vec![(param.clone(), arg)];
+            env2.extend(captured.iter().cloned());
+            eval(ctx, &env2, body)
+        }
+        Value::Builtin(name) => apply_builtin(ctx, env, name, arg_expr),
+        Value::Json(_) | Value::Response(..) =>
+            Err("attempt to call a non-function value".into()),
+    }
+}
+
+pub fn apply_builtin(ctx: &Context, env: &Env, name: &str, arg_expr: &Expr)
+        -> Result<Value, String> {
+    let arg = |ctx: &Context| eval(ctx, env, arg_expr);
+    let arg_json = |ctx: &Context| -> Result<Json, String> {
+        json_of_value(&eval(ctx, env, arg_expr)?)
+    };
+    if name.len() > 5 && &name[..5] == "tool:" {
+        let path = &name[5..];
+        return match (ctx.call_tool)(path, &arg_json(ctx)?) {
+            Ok(json) => Ok(Value::Json(json)),
+            Err(message) => Err(message),
+        };
+    }
+    match name {
+        "lostNative" => Err(
+            "This binding was a function saved from an earlier session and            cannot be called; redefine it.".into()),
+        "search" => Ok(Value::Json((ctx.search)(&arg_json(ctx)?))),
+        "log" => {
+            (ctx.log)(&as_string(&arg_json(ctx)?));
+            Ok(Value::Json(Json::Null))
+        }
+        "json_of_string" => match parse_json_message(&as_string(&arg_json(ctx)?)) {
+            Ok(json) => Ok(Value::Json(json)),
+            Err(e) => Err(format!("json_of_string: {}", e)),
+        },
+        "string_of_json" => Ok(Value::Json(Json::String(
+            string_of_json_message(&arg_json(ctx)?)))),
+        "all" => match arg_expr {
+            Expr::List_lit(thunks) => {
+                // Independent calls on threads, results in order.
+                // RT-TODO: scoped threads sharing ctx/env (fix phase
+                // may need Arc<Context>); sequential fallback shape
+                // kept semantically identical except concurrency.
+                let mut results = vec![Json::Null; thunks.len()];
+                let mut failures: Vec<Option<String>> =
+                    vec![None; thunks.len()];
+                std::thread::scope(|scope| {
+                    let mut handles = Vec::new();
+                    for thunk in thunks {
+                        handles.push(scope.spawn(move || {
+                            let f = eval(ctx, env, thunk)?;
+                            json_of_value(&apply(ctx, env, &f,
+                                &Expr::Lit(Json::Null))?)
+                        }));
+                    }
+                    for (i, h) in handles.into_iter().enumerate() {
+                        match h.join() {
+                            Ok(Ok(json)) => results[i] = json,
+                            Ok(Err(message)) => failures[i] = Some(message),
+                            Err(_) => failures[i] =
+                                Some("thread panicked".into()),
+                        }
+                    }
+                });
+                match failures.into_iter().flatten().next() {
+                    Some(message) => Err(message),
+                    None => Ok(Value::Json(Json::Array(results))),
+                }
+            }
+            _ => Err("all takes a list of fun () -> .. thunks".into()),
+        },
+        "fetch" | "agent" | "llm" | "agent_start" | "worker_ask"
+        | "worker_jobs" | "worker_stop" | "worker_close" => {
+            let args: Vec<Json> = match (name, arg_json(ctx)?) {
+                ("fetch", Json::String(url)) => vec![Json::String(url)],
+                ("fetch", Json::Object(fields)) => {
+                    match assoc("url", &fields) {
+                        Some(Json::String(url)) => vec![
+                            Json::String(url.clone()),
+                            Json::Object(remove_assoc("url", &fields))],
+                        _ => return Err("fetch needs a url string".into()),
+                    }
+                }
+                ("agent" | "llm", Json::String(prompt)) =>
+                    vec![Json::String(prompt)],
+                ("agent" | "llm", Json::Object(fields)) => {
+                    match assoc("prompt", &fields) {
+                        Some(Json::String(prompt)) => vec![
+                            Json::String(prompt.clone()),
+                            Json::Object(remove_assoc("prompt", &fields))],
+                        _ => return Err(
+                            format!("{} needs a prompt string", name)),
+                    }
+                }
+                ("agent_start", Json::Null) => vec![Json::Object(vec![])],
+                ("agent_start", options @ Json::Object(_)) => vec![options],
+                ("worker_ask" | "worker_jobs" | "worker_stop"
+                 | "worker_close", Json::Object(fields)) => {
+                    match assoc("id", &fields) {
+                        Some(Json::String(id)) => {
+                            let rest = remove_assoc("id", &fields);
+                            if name == "worker_ask" {
+                                match assoc("prompt", &rest) {
+                                    Some(Json::String(prompt)) => vec![
+                                        Json::String(id.clone()),
+                                        Json::String(prompt.clone()),
+                                        Json::Object(
+                                            remove_assoc("prompt", &rest))],
+                                    _ => return Err(
+                                        "worker_ask needs a prompt string"
+                                            .into()),
+                                }
+                            } else { vec![Json::String(id.clone())] }
+                        }
+                        _ => return Err(format!("{} needs an id string", name)),
+                    }
+                }
+                _ => return Err(format!("{}: invalid argument", name)),
+            };
+            match (ctx.host_call)(name, &args) {
+                Ok(json @ Json::Object(_)) if name == "fetch" => {
+                    let fields = if let Json::Object(f) = &json { f.clone() }
+                        else { vec![] };
+                    match assoc("__handle", &fields) {
+                        Some(Json::String(handle)) =>
+                            Ok(Value::Response(json, handle.clone())),
+                        _ => Ok(Value::Json(json)),
+                    }
+                }
+                Ok(json) => Ok(Value::Json(json)),
+                Err(message) => Err(message),
+            }
+        }
+        "fetch_read" | "fetch_text" | "fetch_json" | "fetch_cancel" => {
+            let op = name;
+            let handle = match arg(ctx)? {
+                Value::Response(_, handle) => handle,
+                Value::Json(Json::String(handle)) => handle,
+                Value::Json(Json::Object(fields)) => {
+                    match assoc("__handle", &fields) {
+                        Some(Json::String(handle)) => handle.clone(),
+                        _ => return Err(
+                            format!("{} needs a fetch response", op)),
+                    }
+                }
+                _ => return Err(format!("{} needs a fetch response", op)),
+            };
+            match (ctx.host_call)(op, &[Json::String(handle)]) {
+                Ok(json) => Ok(Value::Json(json)),
+                Err(message) => Err(message),
+            }
+        }
+        _ if (name.len() > 11
+                && (&name[..11] == "fetch_text:" || &name[..11] == "fetch_json:"
+                    || &name[..11] == "fetch_read:"))
+            || (name.len() > 13 && &name[..13] == "fetch_cancel:") => {
+            let colon = name.find(':').unwrap();
+            let op = &name[..colon];
+            let handle = &name[colon + 1..];
+            match (ctx.host_call)(op, &[Json::String(handle.to_string())]) {
+                Ok(json) => Ok(Value::Json(json)),
+                Err(message) => Err(message),
+            }
+        }
+        _ if name.len() > 5 && &name[..5] == "path_" => {
+            if !ctx.extensions.iter().any(|e| e == "path") {
+                Err("unbound value Path".into())
+            } else {
+                let rest = &name[5..];
+                let (flavor, f, base) = if rest.len() > 6
+                        && &rest[..6] == "posix_" {
+                    (crate::codemode_path::Flavor::Posix, &rest[6..],
+                     "/".to_string())
+                } else if rest.len() > 6 && &rest[..6] == "win32_" {
+                    (crate::codemode_path::Flavor::Win32, &rest[6..],
+                     "\\".to_string())
+                } else {
+                    (crate::codemode_path::Flavor::Posix, rest,
+                     ctx.directory.clone())
+                };
+                if (f == "resolve" || f == "relative") && base.is_empty() {
+                    Err("Code Mode path needs a Location.".into())
+                } else {
+                    match crate::codemode_path::call(flavor, &base, f,
+                            &arg_json(ctx)?) {
+                        Ok(json) => Ok(Value::Json(json)),
+                        Err(message) => Err(message),
+                    }
+                }
+            }
+        }
+        _ if name.len() > 4 && &name[..4] == "bun_" => {
+            if !ctx.extensions.iter().any(|e| e == "bun") {
+                Err("unbound value Bun".into())
+            } else {
+                match (ctx.host_call)(name, &[arg_json(ctx)?]) {
+                    Ok(json) => Ok(Value::Json(json)),
+                    Err(message) => Err(message),
+                }
+            }
+        }
+        "List.length" => match arg_json(ctx)? {
+            Json::Array(items) =>
+                Ok(Value::Json(Json::Int(items.len() as i64))),
+            _ => Err("List.length on a non-list".into()),
+        },
+        "String.length" => Ok(Value::Json(Json::Int(
+            as_string(&arg_json(ctx)?).len() as i64))),
+        "List.map" | "List.filter" => Ok(partial_list(name, arg(ctx)?)),
+        "String.concat" => Ok(partial_concat(&as_string(&arg_json(ctx)?))),
+        "__apply_concat" => {
+            let sep = match assoc("__sep", env) {
+                Some(Value::Json(Json::String(s))) => s.clone(),
+                _ => String::new(),
+            };
+            match arg_json(ctx)? {
+                Json::Array(items) => Ok(Value::Json(Json::String(
+                    items.iter().map(as_string).collect::<Vec<_>>()
+                        .join(&sep)))),
+                _ => Err("String.concat on a non-list".into()),
+            }
+        }
+        _ if name.len() > 13 && &name[..13] == "__apply_list:" => {
+            let kind = &name[13..];
+            let f = match assoc("__fn", env) {
+                Some(f) => f.clone(),
+                None => return Err("internal partial state lost".into()),
+            };
+            match arg_json(ctx)? {
+                Json::Array(items) => {
+                    let mut apply_item = |item: &Json|
+                            -> Result<Json, String> {
+                        json_of_value(&apply(ctx, env, &f,
+                            &Expr::Lit(item.clone()))?)
+                    };
+                    if kind == "List.map" {
+                        let mut out = Vec::new();
+                        for item in &items { out.push(apply_item(item)?); }
+                        Ok(Value::Json(Json::Array(out)))
+                    } else {
+                        let mut out = Vec::new();
+                        for item in &items {
+                            if truthy(&apply_item(item)?) {
+                                out.push(item.clone());
+                            }
+                        }
+                        Ok(Value::Json(Json::Array(out)))
+                    }
+                }
+                _ => Err(format!("{} on a non-list", kind)),
+            }
+        }
+        _ => Err(format!("unknown builtin {}", name)),
+    }
+}
+
+pub fn partial_list(name: &str, f: Value) -> Value {
+    Value::Closure("__items".into(),
+        Box::new(Expr::App(
+            Box::new(Expr::Builtin_expr(format!("__apply_list:{}", name))),
+            Box::new(Expr::Var("__items".into())))),
+        vec![("__fn".into(), f)])
+}
+
+pub fn partial_concat(sep: &str) -> Value {
+    Value::Closure("__items".into(),
+        Box::new(Expr::App(
+            Box::new(Expr::Builtin_expr("__apply_concat".into())),
+            Box::new(Expr::Var("__items".into())))),
+        vec![("__sep".into(), Value::Json(Json::String(sep.to_string())))])
+}
+
+// Run a program seeded with [ctx.bindings]; returns the result and
+// the top-level let bindings the program made (redeclaration
+// replaces, later wins), for the repl to persist. A binding whose
+// value is a closure/builtin is returned as-is; the caller turns
+// it into a LostNative placeholder when saving.
+// Parse errors fail before anything runs (repl.ts failedBeforeRun:
+// no bindings change); runtime errors keep the bindings made
+// before the error, as the original commits them.
+// exception Parse_failure of string -> distinguished below.
+pub fn run_with_bindings(ctx: &Context, code: &str)
+        -> (Result<Json, String>, Vec<(String, Value)>) {
+    let mut collected: Vec<(String, Value)> = Vec::new();
+    // Seed globalThis from the persisted binding of that name; an
+    // untouched one is not collected back, so an empty session stays
+    // empty (repl.ts isUntouchedGlobalThis / hasNoUserBindings).
+    let seed_globals: Vec<(String, Json)> = if ctx.global_this {
+        match assoc("globalThis", &ctx.bindings) {
+            Some(Value::Json(Json::Object(fields))) => fields.clone(),
+            _ => vec![],
+        }
+    } else { vec![] };
+    *ctx.globals.lock().unwrap() = seed_globals.clone();
+    let program = match parse(code) {
+        Ok(program) => program,
+        // Parse_failure: no bindings change.
+        Err(message) => return (Err(message), vec![]),
+    };
+    fn top(ctx: &Context, env: &Env, expr: &Expr,
+            collected: &mut Vec<(String, Value)>)
+            -> Result<Value, String> {
+        match expr {
+            Expr::Let(name, bound, body) => {
+                let value = eval(ctx, env, bound)?;
+                // [let globalThis = {..}] replaces the session globals,
+                // as the seeded declaration did in older sessions.
+                if name == "globalThis" && ctx.global_this {
+                    if let Value::Json(Json::Object(fields)) = &value {
+                        *ctx.globals.lock().unwrap() = fields.clone();
+                    }
+                }
+                let rest = remove_assoc(name, collected);
+                *collected = std::iter::once((name.clone(), value.clone()))
+                    .chain(rest).collect();
+                let mut env2 = vec![(name.clone(), value)];
+                env2.extend(env.iter().cloned());
+                top(ctx, &env2, body, collected)
+            }
+            Expr::Seq(first, rest) => {
+                eval(ctx, env, first)?;
+                top(ctx, env, rest, collected)
+            }
+            expr => eval(ctx, env, expr),
+        }
+    }
+    let bindings: Env = if ctx.global_this {
+        remove_assoc("globalThis", &ctx.bindings)
+    } else { ctx.bindings.clone() };
+    let result = top(ctx, &bindings, &program, &mut collected)
+        .and_then(|value| json_of_value(&value));
+    // finish
+    let globals_now = ctx.globals.lock().unwrap().clone();
+    if ctx.global_this && globals_now != seed_globals {
+        let rest = remove_assoc("globalThis", &collected);
+        collected = std::iter::once(("globalThis".to_string(),
+            Value::Json(Json::Object(globals_now)))).chain(rest).collect();
+    }
+    collected.reverse();
+    (result, collected)
+}
+
+pub fn run(ctx: &Context, code: &str) -> Result<Json, String> {
+    run_with_bindings(ctx, code).0
+}

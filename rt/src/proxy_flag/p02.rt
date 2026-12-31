@@ -1,0 +1,299 @@
+// Ported from lib/proxy_flag.ml (ococ 0.1.249)
+// part 02 of proxy_flag
+
+pub fn proxy_host_port<T0>(value: T0) {
+  let value =
+    match scheme_of value /*RT-TODO with*/
+    Some _ => value
+    None => "http://"  /*RT-TODO concat*/ +  value
+  ;
+  let scheme = crate::option::value (scheme_of value) /*RT-TODO label*/ default: "http" ;
+  let rest =
+    crate::string::sub value
+      (crate::string::length scheme + 3)
+      (crate::string::length value - crate::string::length scheme - 3)
+  ;
+  let authority =
+    match crate::string::index_opt rest '/' /*RT-TODO with*/
+    Some i => crate::string::sub rest 0 i
+    None => rest
+  ;
+  let hostport =
+    match crate::string::rindex_opt authority '@' /*RT-TODO with*/
+    Some at =>
+        crate::string::sub authority (at + 1) (crate::string::length authority - at - 1)
+    None => authority
+  ;
+  let default_port =
+    match scheme /*RT-TODO with*/
+    "https" => 443
+    "socks5" | "socks5h" => 1080
+    _: > 80
+  ;
+  if starts_with hostport "[" { /*RT-TODO if-then*/
+    match crate::string::index_opt hostport ']' /*RT-TODO with*/
+    Some close =>
+        let host = crate::string::sub hostport 1 (close - 1) ;
+        let port =
+          if close + 2 < crate::string::length hostport && hostport.[close + 1] = ':'
+          { /*RT-TODO if-then*/
+            int_of_string_opt
+              (crate::string::sub hostport (close + 2)
+                 (crate::string::length hostport - close - 2))
+          } else { /*RT-TODO else*/ Some default_port
+        ;
+        crate::option::map (|port| (host, port)) port
+    None => None
+  } else { /*RT-TODO else*/
+    match crate::string::rindex_opt hostport ':' /*RT-TODO with*/
+    Some i if /*RT-TODO guard*/ i > 0 =>
+        crate::option::map
+          (|port| (crate::string::sub hostport 0 i, port))
+          (int_of_string_opt
+             (crate::string::sub hostport (i + 1)
+                (crate::string::length hostport - i - 1)))
+    _: > if hostport = "" { /*RT-TODO if-then*/ None } else { /*RT-TODO else*/ Some (hostport, default_port)
+
+// TCP connect only -- no request is sent, no credentials leave
+// the machine.
+}
+
+
+pub fn tcp_connectable<T0, T1>(host: T0, port: T1) {
+  /*RT-TODO try*/
+    let addr =
+      /*RT-TODO try*/ crate::unix::inet_addr_of_string host
+      /*RT-TODO with*/ Failure _ -> (crate::unix::gethostbyname host).crate::unix::h_addr_list.(0)
+    ;
+    let sock = crate::unix::socket crate::unix::p_f__i_n_e_t crate::unix::s_o_c_k__s_t_r_e_a_m 0 ;
+    crate::fun::protect
+      /*RT-TODO label*/ finally: (|| /*RT-TODO try*/ crate::unix::close sock /*RT-TODO with*/ _ -> ())
+      (||
+        crate::unix::set_nonblock sock;
+        /*RT-TODO try*/
+          crate::unix::connect sock (crate::unix::a_d_d_r__i_n_e_t (addr, port));
+          true
+        /*RT-TODO with*/
+        crate::unix::unix_error (crate::unix::e_i_n_p_r_o_g_r_e_s_s, _, _) => (
+            match crate::platform::process::select Vec::new() [ sock ] Vec::new() 2.0 /*RT-TODO with*/
+            _, _ /*RT-TODO cons*/ :: _, _ => crate::unix::getsockopt_error sock = None
+            _: > false)
+        crate::unix::unix_error _ => false)
+  /*RT-TODO with*/ _ -> false
+}
+
+
+pub fn system_proxy_connectable() {
+  match system_proxy_value () /*RT-TODO with*/
+  None => false
+  Some value => (
+      match proxy_host_port value /*RT-TODO with*/
+      Some (host, port) => tcp_connectable host port
+      None => false)
+}
+
+
+pub fn unset_all_proxy_env() {
+  crate::list::iter unset_env
+    [ "http_proxy"; "https_proxy"; "all_proxy"; "HTTP_PROXY";
+      "HTTPS_PROXY"; "ALL_PROXY" ]
+}
+
+
+pub fn prompt_choice<T0, T1>(default: T0, options: T1) {
+  crate::list::iter
+    (|key,, label| prerr_endline (crate::printf::sprintf "  {}) {}" key label))
+    options;
+  prerr_string (crate::printf::sprintf "[proxy] 请选择 [{}] (回车 = {}): "
+                  (crate::string::concat "/" (crate::list::map fst options)) default);
+  flush stderr;
+  match (/*RT-TODO try*/ Some (input_line stdin) /*RT-TODO with*/ End_of_file -> None) /*RT-TODO with*/
+  None => default
+  Some line =>
+      let line = crate::string::trim line ;
+      if line = "" { /*RT-TODO if-then*/ default
+      } else { /*RT-TODO else*/ if crate::list::mem_assoc line options { /*RT-TODO if-then*/ line
+      } else { /*RT-TODO else*/ default
+}
+
+
+pub fn prompt_node<T0>(skip_label: T0) {
+  prerr_string
+    (crate::printf::sprintf
+       "[proxy] 输入节点链接 (vless:// vmess:// trojan:// ss:// \
+        hysteria2://，或 sing-box outbound JSON)，直接回车{}\n\
+        [proxy] (输入不回显): "
+       skip_label);
+  flush stderr;
+  // Windows: console echo off (line input kept); POSIX: the
+// exact echo-off termios, absent on a non-tty stdin.
+  let term_mode =
+    /*RT-TODO try*/
+      Some
+        (crate::platform::terminal::create crate::unix::stdin /*RT-TODO label*/ windows: crate::platform::terminal::echo_off
+           (|term| { term /*RT-TODO with*/ crate::unix::c_echo = false }))
+    /*RT-TODO with*/ crate::unix::unix_error _ -> None
+  ;
+  (match term_mode /*RT-TODO with*/
+   Some mode => (/*RT-TODO try*/ crate::platform::terminal::apply mode /*RT-TODO with*/ crate::unix::unix_error _ -> ())
+   None => ());
+  let line =
+    /*RT-TODO try*/ Some (input_line stdin) /*RT-TODO with*/ End_of_file -> None
+  ;
+  (match term_mode /*RT-TODO with*/
+   Some mode =>
+       (/*RT-TODO try*/ crate::platform::terminal::restore mode /*RT-TODO with*/ crate::unix::unix_error _ -> ());
+       prerr_newline ()
+   None => ());
+  match line /*RT-TODO with*/
+  None => None
+  Some line =>
+      let line = crate::string::trim line ;
+      if line = "" { /*RT-TODO if-then*/ None } else { /*RT-TODO else*/ Some line
+
+// Custom input: node link -> generated config (random free
+// port) -> start sing-box. Empty input reuses a saved config
+// when there is one, else falls back to [on_skip].
+}
+
+
+pub fn custom_flow<T0, T1, T2>(bin: T0, existing: T1, on_skip: T2) {
+  if existing = None { /*RT-TODO if-then*/
+    prerr_endline
+      (crate::printf::sprintf "[proxy] 未找到 sing-box 配置 (将保存到 {})。"
+         (config_target ()));
+  if !(crate::unix::isatty crate::unix::stdin) { /*RT-TODO if-then*/ {
+    prerr_endline "[proxy] 非交互终端，跳过节点输入。";
+    on_skip ()
+  }
+  } else { /*RT-TODO else*/
+    match
+      prompt_node
+        /*RT-TODO label*/ skip_label: 
+          (if existing != None { /*RT-TODO if-then*/ "使用已保存的 sing-box 配置"
+           } else { /*RT-TODO else*/ "跳过")
+    /*RT-TODO with*/
+    None => (
+        match (bin, existing) /*RT-TODO with*/
+        Some bin, Some config => (
+            match port_of_config config /*RT-TODO with*/
+            Some port => start_sing_box bin config port
+            None =>
+                Err
+                  (crate::printf::sprintf
+                     "--proxy: no listen_port found in sing-box \
+                      config {}"
+                     config))
+        _: > on_skip ())
+    Some node => (
+        match outbound_of_node node /*RT-TODO with*/
+        Err message =>
+            Err ("--proxy: "  /*RT-TODO concat*/ +  message  /*RT-TODO concat*/ +  " (node not saved)")
+        Ok outbound => (
+            let port = free_port () ;
+            let target = config_target () ;
+            match
+              write_config target (config_of_outbound port outbound)
+            /*RT-TODO with*/
+            Err _ as e => e
+            Ok () => (
+                prerr_endline
+                  (crate::printf::sprintf "[proxy] 配置已保存到 {}。" target);
+                match bin /*RT-TODO with*/
+                None =>
+                    Err
+                      "--proxy: sing-box 未安装，安装后重新运行 \
+                       --proxy 即可使用已保存的配置"
+                Some bin => start_sing_box bin target port)))
+}
+
+
+pub fn direct() {
+  unset_all_proxy_env ();
+  prerr_endline "[proxy] 本次直连 (direct connection)。";
+  Ok ()
+
+// Chosen system configuration: verify connectivity first.
+}
+
+
+pub fn system_flow<T0, T1>(bin: T0, existing: T1) {
+  let host_port =
+    match system_proxy_value () /*RT-TODO with*/
+    Some value => proxy_host_port value
+    None => None
+  ;
+  (match host_port /*RT-TODO with*/
+   Some (host, port) =>
+       prerr_endline
+         (crate::printf::sprintf "[proxy] 检查系统代理连通性 {}:{} ..." host port)
+   None => prerr_endline "[proxy] 检查系统代理连通性 ...");
+  if system_proxy_connectable () { /*RT-TODO if-then*/ {
+    prerr_endline "[proxy] 系统代理连通，使用系统代理配置。";
+    Ok ()
+  }
+  } else { /*RT-TODO else*/ {
+    prerr_endline "[proxy] 系统代理无法连通 (system proxy unreachable)。";
+    if !(crate::unix::isatty crate::unix::stdin) { /*RT-TODO if-then*/ {
+      prerr_endline "[proxy] 非交互终端，改为直连。";
+      direct ()
+    }
+    } else { /*RT-TODO else*/
+      match
+        prompt_choice /*RT-TODO label*/ default: "3"
+          [ ("1", "继续使用系统代理配置");
+            ("2", "自定义输入节点 (sing-box)");
+            ("3", "直连") ]
+      /*RT-TODO with*/
+      "1" =>
+          prerr_endline "[proxy] 继续使用系统代理配置。";
+          Ok ()
+      "2" => custom_flow bin existing /*RT-TODO label*/ on_skip: direct
+      _: > direct ()
+  }
+
+// Bare --proxy flow:
+// 1. check sing-box (missing -> install guidance);
+// 2. system proxy configured -> choose system / custom;
+// system choice is connectivity-checked, unreachable
+// offers continue-system / custom input / direct;
+// 3. no system proxy -> saved sing-box config is reused,
+// otherwise custom input (skip = direct).
+}
+
+
+pub fn apply_auto() {
+  let bin = find_sing_box () ;
+  let existing = existing_config () ;
+  if bin = None { /*RT-TODO if-then*/ print_install_guidance ();
+  if system_proxy_present () { /*RT-TODO if-then*/
+    if !(crate::unix::isatty crate::unix::stdin) { /*RT-TODO if-then*/ system_flow bin existing
+    } else { /*RT-TODO else*/ {
+      prerr_endline "[proxy] 检测到系统代理配置。";
+      match
+        prompt_choice /*RT-TODO label*/ default: "1"
+          [ ("1", "使用系统代理配置");
+            ("2", "自定义输入节点 (sing-box)") ]
+      /*RT-TODO with*/
+      "2" => custom_flow bin existing /*RT-TODO label*/ on_skip: direct
+      _: > system_flow bin existing
+    }
+  } else { /*RT-TODO else*/
+    match (bin, existing) /*RT-TODO with*/
+    Some bin, Some config => (
+        match port_of_config config /*RT-TODO with*/
+        Some port => start_sing_box bin config port
+        None =>
+            Err
+              (crate::printf::sprintf
+                 "--proxy: no listen_port found in sing-box config {}"
+                 config))
+    _: > custom_flow bin existing /*RT-TODO label*/ on_skip: direct
+}
+
+
+pub fn apply() {
+ match /*RT-TODO function*/
+  Explicit value => apply_explicit value
+  Auto => apply_auto ()
+} // RT-TODO: value binding, call-site shape

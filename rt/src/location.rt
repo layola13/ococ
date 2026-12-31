@@ -1,0 +1,52 @@
+// Ported from lib/location.ml (ococ 0.1.249).
+// RT-TODO: parameter/return types not annotated in OCaml are inferred
+//   approximately in this copy phase; pin exact types in compile phase.
+// location.ts: a bound location resolves its project and vcs
+// through Project.resolve. A remote workspace location does not
+// probe host git metadata: the project is the directory itself
+// and there is no vcs. Local non-directory paths are not
+// persisted as project rows.
+#[derive(Clone)]
+pub struct Vcs {
+    pub type_: String,
+    pub store: String,
+}
+#[derive(Clone)]
+pub struct Project {
+    pub id: String,
+    pub directory: String,
+    pub canonical: String,
+}
+#[derive(Clone)]
+pub struct ResolvedProject {
+    pub project: Project,
+    pub vcs: Option<Vcs>,
+}
+#[derive(Clone)]
+pub struct Ref_ {
+    pub directory: String,
+    pub workspace_id: Option<String>,
+}
+#[derive(Clone)]
+pub struct Location {
+    pub directory: String,
+    pub workspace_id: Option<String>,
+    pub project: Project,
+    pub vcs: Option<Vcs>,
+}
+pub fn is_dir(path: String) -> bool {
+    // Unix.stat + S_DIR, with Unix_error mapped to false.
+    std::fs::metadata(&path).map(|meta| meta.is_dir()).unwrap_or(false)
+}
+
+pub fn bind(host_available: bool /* ~host_available */, resolve: std::sync::Arc<dyn Fn(String, bool, bool) -> ResolvedProject + Send + Sync> /* ~resolve */, ref_: Ref_) -> Location {
+    let local = ((ref_.workspace_id == None) && host_available);
+    let persist = ((ref_.workspace_id != None) || ((local && is_dir(ref_.directory))));
+    let resolved = resolve(ref_.directory, persist, local);
+    Location { directory: ref_.directory, workspace_id: ref_.workspace_id, project: resolved.project, vcs: resolved.vcs }
+}
+
+// Project.resolve for a remote workspace: no host probing.
+pub fn resolve_remote(directory: String, _persist: bool, _local: bool) -> ResolvedProject {
+    ResolvedProject { project: Project { id: "global".to_string(), directory: directory.clone(), canonical: directory }, vcs: None }
+}

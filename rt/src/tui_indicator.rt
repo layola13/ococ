@@ -1,0 +1,140 @@
+// Ported from lib/tui_indicator.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+/* Info-bar indicator registry (user 2026-12-28 /icon-mean):
+   every icon on the composer info bar must declare what it
+   means. Core indicators register here; plugins inherit the
+   same interface through Plugin_sdk.set_indicator_meta_provider,
+   which publishes entries on the meta slot below. The
+   /icon-mean panel aggregates core + plugin entries from
+   this single source, so the legend can never drift from
+   the icons actually shown. A footer claim with no declared
+   entry is listed as undeclared instead of being silently
+   unexplained. */
+pub struct Entry {
+    pub icon: String,
+    pub name: String,
+    pub meaning: String,
+    pub command: String,
+    pub state: String,
+    /* RT-TODO: field /* "on" / "off" / free-form live state */ */
+}
+pub fn meta_path() {
+"prompt.footer.indicator.meta"
+}
+pub fn footer_path() {
+"prompt.footer.indicator"
+}
+pub fn core_entries(memory: _) /* RT-TODO: labelled/optional params */ {
+[
+    {
+      icon = "🧠";
+      name = "memory";
+      meaning = "Global memory is on; answers can use saved memory";
+      command = "/memory on|off|status";
+      state = (if memory { "on" } else { "off");
+    };
+    {
+      icon = "│";
+      name = "separator";
+      meaning = "Separates plugin status icons from the main hints";
+      command = "-";
+      state = "-";
+    };
+    {
+      icon = "ctrl+p";
+      name = "commands";
+      meaning = "Open the command palette";
+      command = "ctrl+p";
+      state = "-";
+    };
+    {
+      icon = "shift+tab";
+      name = "agents";
+      meaning = "Cycle the active agent";
+      command = "shift+tab";
+      state = "-";
+    };
+  ]
+}
+pub fn entry_of_json(json: _) {
+let field key =
+    match crate::json::find key json { /* RT-TODO: match arms/close */
+    Some (crate::json::String value) => value
+    _ => "";
+  let icon = field "icon" and name = field "name";
+  if icon = "" && name = "" { None
+  } else {
+    Some
+      {
+        icon;
+        name;
+        meaning = field "meaning";
+        command = field "command";
+        state = field "state";
+      }
+
+/* Plugin entries arrive as JSON on the meta slot. */
+}
+pub fn plugin_entries(slot_texts: _) {
+slot_texts
+  > list_filter_map (|(_placement, path, text)|          if path != meta_path { None
+         } else {
+           match crate::json::parse text { /* RT-TODO: match arms/close */
+           Ok (crate::json::Array items) =>                Some (list_filter_map entry_of_json items)
+           _ => None)
+  > list_concat
+}
+pub fn strip_ansi(text: _) {
+let buf = buffer_create (string_length text);
+  let /* RT-TODO: local rec fn */ go i =
+    if i < string_length text {
+      if text.[i] = '\027' {
+        /* skip CSI sequence */
+        let /* RT-TODO: local rec fn */ skip j =
+          if j < string_length text {
+            let c = text.[j];
+            if (c >= '@' && c <= '~') && j > i + 1 { go (j + 1)
+            } else { skip (j + 1);
+        skip (i + 1)
+      } else { {
+        buffer_add_char buf text.[i];
+        go (i + 1)
+      };
+  go 0;
+  buffer_contents buf
+
+/* Footer claims whose tokens no entry declares: surfaced in
+   the legend as undeclared (plugin did not inherit the
+   indicator interface), never silently dropped. */
+}
+pub fn undeclared_entries(declared: _, slot_texts: _) /* RT-TODO: labelled/optional params */ {
+let declared_icons = list_map (|e| e.icon) declared;
+  slot_texts
+  > list_filter_map (|(_placement, path, text)|          if path != footer_path { None
+         } else { Some (strip_ansi text))
+  > list_concat_map (string_split_on_char ' ')
+  > list_filter (|token| string_trim token != "")
+  > list_filter (|token| not (list_mem token declared_icons))
+  > list_sort_uniq string_compare
+  > list_map (|token|          {
+           icon = token;
+           name = "(undeclared)";
+           meaning =
+             "Plugin indicator without declared meaning; the \
+              plugin must register indicator metadata";
+           command = "-";
+           state = "on";
+         })
+}
+pub fn all_entries(memory: _, slot_texts: _) /* RT-TODO: labelled/optional params */ {
+let plugin = plugin_entries slot_texts;
+  let core = core_entries ~memory;
+  core + plugin
+  + undeclared_entries ~declared:(core + plugin) slot_texts
+}
+pub fn lines(entries: _) {
+list_map
+    (|e|       printf_sprintf "%s  %s [%s] — %s  (%s)" e.icon e.name e.state
+        e.meaning e.command)
+    entries
+}

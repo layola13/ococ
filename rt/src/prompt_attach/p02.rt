@@ -1,0 +1,534 @@
+// Ported from lib/prompt_attach.ml (ococ 0.1.249).
+// file:// decode, pasted-path normalization/parsing, attach
+// resolution, oversized-video detection, attachment labels.
+
+use crate::json;
+use crate::tui_input::{self, FileChip};
+
+use super::p01::*;
+
+// decodeFileURL (non-win32): a local file:// URL as a path; None
+// for a foreign host, an encoded separator, or a malformed escape,
+// so the caller keeps the pasted text as it stands. The URL's
+// query and fragment are not part of the path.
+pub fn decode_file_url(value: &str) -> Option<String> {
+    if value.len() < 7 || &value.as_bytes()[..7] != b"file://" {
+        return None;
+    }
+    // new URL(value) semantics for the file scheme: ASCII tab
+    // and newline are removed anywhere, the host is lowercased
+    // (LOCALHOST is local), a backslash separates path segments
+    // like a slash, dot segments fold (the %2e spellings too),
+    // and the query/fragment are not part of the pathname.
+    let value: String = value
+        .chars()
+        .filter(|&c| c != '\t' && c != '\n' && c != '\r')
+        .collect();
+    let rest = &value[7..];
+    let stop = match (index_opt(rest, b'?'), index_opt(rest, b'#')) {
+        (Some(a), Some(b)) => a.min(b),
+        (Some(a), None) => a,
+        (None, Some(b)) => b,
+        (None, None) => rest.len(),
+    };
+    let rest = &rest[..stop];
+    let separator = match (index_opt(rest, b'/'), index_opt(rest, b'\\')) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (Some(a), None) => Some(a),
+        (None, found) => found,
+    };
+    // the URL host parser percent-decodes before comparing, so
+    // file://%6cocalhost/... is local; a host that decodes to
+    // anything else (localhost. included) stays foreign
+    let local_host = |host: &str| -> bool {
+        match percent_decode(host) {
+            Some(decoded) => {
+                let decoded = decoded.to_ascii_lowercase();
+                decoded.is_empty() || decoded == "localhost"
+            }
+            None => false,
+        }
+    };
+    let path = match separator {
+        None => {
+            if local_host(rest) {
+                Some("/".to_string())
+            } else {
+                None
+            }
+        }
+        Some(slash) => {
+            if local_host(&rest[..slash]) {
+                Some(
+                    rest[slash..]
+                        .chars()
+                        .map(|c| if c == '\\' { '/' } else { c })
+                        .collect(),
+                )
+            } else {
+                None
+            }
+        }
+    }?;
+    let lower = path.to_ascii_lowercase();
+    if lower.contains("%2f") || lower.contains("%5c") {
+        return None;
+    }
+    // WHATWG path normalization: "." and ".." segments
+    // (including %2e spellings) fold, never past the root,
+    // and a trailing dot segment keeps the trailing slash;
+    // empty segments stay, so the pathname of
+    // file:///a//b.png is /a//b.png and file:////a is //a
+    // (a ".." after an empty segment pops that segment)
+    let path = {
+        let segments = split_on_char(&path, b'/');
+        let segments: Vec<String> = match segments.split_first() {
+            Some((first, rest)) if first.is_empty() => rest.to_vec(),
+            _ => segments,
+        };
+        let is_dot = |segment: &str| {
+            let segment = segment.to_ascii_lowercase();
+            segment == "." || segment == "%2e"
+        };
+        let is_dotdot = |segment: &str| {
+            let segment = segment.to_ascii_lowercase();
+            segment == ".."
+                || segment == ".%2e"
+                || segment == "%2e."
+                || segment == "%2e%2e"
+        };
+        let mut acc: Vec<String> = Vec::new();
+        let last_index = segments.len().saturating_sub(1);
+        for (i, segment) in segments.iter().enumerate() {
+            if i == last_index && (is_dot(segment) || is_dotdot(segment)) {
+                if is_dotdot(segment) {
+                    acc.pop();
+                }
+                acc.push(String::new());
+            } else if is_dot(segment) {
+                // skip
+            } else if is_dotdot(segment) {
+                acc.pop();
+            } else {
+                acc.push(segment.clone());
+            }
+        }
+        format!("/{}", acc.join("/"))
+    };
+    let decoded = percent_decode_strict(&path)?;
+    // decodeURIComponent throws on a percent-decoded pathname
+    // that is not valid UTF-8 (%FF, an overlong %C0%AF, a
+    // surrogate %ED%A0%80, a truncated sequence), so the
+    // paste keeps its text instead of naming a file with
+    // those bytes. utf8_lossy is the identity exactly on
+    // valid UTF-8.
+    if utf8_lossy(&decoded) == decoded {
+        Some(decoded)
+    } else {
+        None
+    }
+}
+
+// Percent-decode returning None on malformed escapes; decoded
+// bytes must be valid UTF-8 to survive as a String (see the
+// decodeURIComponent note above).
+fn percent_decode_strict(path: &str) -> Option<String> {
+    let pb = path.as_bytes();
+    let hex = |c: u8| -> Option<u8> {
+        if c.is_ascii_digit() {
+            Some(c - b'0')
+        } else if (b'a'..=b'f').contains(&c) {
+            Some(c - b'a' + 10)
+        } else if (b'A'..=b'F').contains(&c) {
+            Some(c - b'A' + 10)
+        } else {
+            None
+        }
+    };
+    let mut buf: Vec<u8> = Vec::with_capacity(pb.len());
+    let mut i = 0;
+    while i < pb.len() {
+        if pb[i] == b'%' {
+            if i + 2 >= pb.len() {
+                return None;
+            }
+            match (hex(pb[i + 1]), hex(pb[i + 2])) {
+                (Some(hi), Some(lo)) => {
+                    buf.push(hi * 16 + lo);
+                    i += 3;
+                }
+                _ => return None,
+            }
+        } else {
+            buf.push(pb[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(buf).ok()
+}
+
+// normalizePastedFilepath (non-win32): strip quotes, file:// decode,
+// WSL drive mapping, backslash unescape (a backslash before a line
+// terminator is not an escape, as /\\(.)/ stops there)
+pub fn normalize_filepath(value: &str) -> String {
+    let vb = value.as_bytes();
+    let n = vb.len();
+    let mut a = 0;
+    let mut b = n;
+    while a < n && (vb[a] == b'\'' || vb[a] == b'"') {
+        a += 1;
+    }
+    while b > a && (vb[b - 1] == b'\'' || vb[b - 1] == b'"') {
+        b -= 1;
+    }
+    let raw = &value[a..b];
+    if let Some(path) = decode_file_url(raw) {
+        return path;
+    }
+    let rb = raw.as_bytes();
+    if rb.len() >= 3
+        && rb[1] == b':'
+        && (rb[2] == b'\\' || rb[2] == b'/')
+        && ((b'A'..=b'Z').contains(&rb[0]) || (b'a'..=b'z').contains(&rb[0]))
+    {
+        return format!(
+            "/mnt/{}/{}",
+            (rb[0] as char).to_ascii_lowercase(),
+            raw[3..]
+                .chars()
+                .map(|c| if c == '\\' { '/' } else { c })
+                .collect::<String>()
+        );
+    }
+    let line_terminator = |i: usize| -> bool {
+        rb[i] == b'\n'
+            || rb[i] == b'\r'
+            || (i + 2 < rb.len()
+                && rb[i] == 0xe2
+                && rb[i + 1] == 0x80
+                && (rb[i + 2] == 0xa8 || rb[i + 2] == 0xa9))
+    };
+    let mut buf: Vec<u8> = Vec::with_capacity(rb.len());
+    let mut i = 0;
+    while i < rb.len() {
+        if rb[i] == b'\\' && i + 1 < rb.len() && !line_terminator(i + 1) {
+            buf.push(rb[i + 1]);
+            i += 2;
+        } else {
+            buf.push(rb[i]);
+            i += 1;
+        }
+    }
+    text(&buf)
+}
+
+// JS /\s/ at a byte offset, safe on a truncated UTF-8 tail
+pub fn js_whitespace_at(value: &str, i: usize) -> bool {
+    let byte = value.as_bytes()[i] as i64;
+    if byte < 0x80 {
+        tui_input::is_whitespace_cp(byte)
+    } else {
+        let width = if byte < 0xE0 {
+            2
+        } else if byte < 0xF0 {
+            3
+        } else {
+            4
+        };
+        i + width <= value.len()
+            && tui_input::is_whitespace_cp(tui_input::cp_at(value, i))
+    }
+}
+
+// parsePastedFilepaths: shell-ish split with quotes/escapes.
+// Comment lines of a file:// list are skipped, and each path is
+// only file://-decoded: the WSL drive mapping and quote stripping
+// of normalizePastedFilepath apply to a single pasted path, not to
+// entries of a list. Empty for an open quote or over 32 paths.
+pub fn parse_filepaths(value: &str) -> Vec<String> {
+    let contains_file_url = value.contains("file://");
+    let value_owned;
+    let value = if !contains_file_url {
+        value
+    } else {
+        value_owned = split_on_char(value, b'\n')
+            .into_iter()
+            .filter_map(|line| {
+                let line = if ends_with(&line, "\r") {
+                    line[..line.len() - 1].to_string()
+                } else {
+                    line
+                };
+                // trimStart is JS whitespace: NBSP/U+3000/U+FEFF too
+                let mut start = 0;
+                while start < line.len() && js_whitespace_at(&line, start) {
+                    start = tui_input::next_cp(&line, start) as usize;
+                }
+                if start < line.len() && line.as_bytes()[start] == b'#' {
+                    None
+                } else {
+                    Some(line)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        &value_owned
+    };
+    let mut result: Vec<String> = Vec::new();
+    let mut current: Vec<u8> = Vec::with_capacity(64);
+    let mut quote: Option<u8> = None;
+    let mut ok = true;
+    let vb = value.as_bytes();
+    let n = vb.len();
+    let mut push = |current: &mut Vec<u8>, result: &mut Vec<String>| {
+        if !current.is_empty() {
+            let path = text(current);
+            result.push(decode_file_url(&path).unwrap_or(path));
+            current.clear();
+        }
+    };
+    let mut i = 0;
+    while i < n && ok {
+        let c = vb[i];
+        match quote {
+            Some(q) => {
+                if c == q {
+                    quote = None;
+                    i += 1;
+                } else if c == b'\\' && q == b'"' && i + 1 < n {
+                    current.push(vb[i + 1]);
+                    i += 2;
+                } else {
+                    current.push(c);
+                    i += 1;
+                }
+            }
+            None => {
+                if c == b'\'' || c == b'"' {
+                    quote = Some(c);
+                    i += 1;
+                } else if c == b'\\' && i + 1 < n {
+                    current.push(vb[i + 1]);
+                    i += 2;
+                } else if js_whitespace_at(value, i) {
+                    // /\s/ separator: JS whitespace, not ASCII only
+                    push(&mut current, &mut result);
+                    if result.len() as i64 > MAX_PASTED_FILEPATHS {
+                        ok = false;
+                    }
+                    i = tui_input::next_cp(value, i) as usize;
+                } else {
+                    current.push(c);
+                    i += 1;
+                }
+            }
+        }
+    }
+    if quote.is_some() || !ok {
+        Vec::new()
+    } else {
+        push(&mut current, &mut result);
+        if result.len() as i64 > MAX_PASTED_FILEPATHS {
+            Vec::new()
+        } else {
+            result
+        }
+    }
+}
+
+pub fn is_web_url(path: &str) -> bool {
+    starts_with(path, "http://") || starts_with(path, "https://")
+}
+
+pub fn is_video_mime(mime: &str) -> bool {
+    starts_with(mime, "video/")
+}
+
+// mayAttach: whether the paste names files resolve could attach,
+// by extension alone; reads nothing. The paste flow only warns
+// about an oversized video when this holds.
+pub fn may_attach(video: bool, text_: &str) -> bool {
+    let pasted = tui_input::trim_unicode(text_);
+    let filepath = normalize_filepath(&pasted);
+    if is_web_url(&filepath) {
+        return false;
+    }
+    let attachable = |path: &str| match mime_of_path(path) {
+        Some(mime) => !is_video_mime(mime) || video,
+        None => false,
+    };
+    if attachable(&filepath) {
+        true
+    } else {
+        let paths = parse_filepaths(&pasted);
+        paths.len() > 1 && paths.iter().all(|p| attachable(p))
+    }
+}
+
+// resolvePastedAttachments: single path, else multi-path within the
+// shared 20MB budget; any failure leaves the paste as text
+pub fn resolve_pasted(video: bool, text_: &str) -> Option<Vec<Attachment>> {
+    let pasted = tui_input::trim_unicode(text_);
+    let filepath = normalize_filepath(&pasted);
+    if is_web_url(&filepath) {
+        return None;
+    }
+    if let Some(attachment) =
+        read_local(video, &filepath, MAX_LOCAL_ATTACHMENT_BYTES)
+    {
+        return Some(vec![attachment]);
+    }
+    let filepaths = parse_filepaths(&pasted);
+    if filepaths.len() <= 1 {
+        return None;
+    }
+    let mut remaining = MAX_LOCAL_ATTACHMENT_BYTES;
+    let mut acc: Vec<Attachment> = Vec::new();
+    for candidate in &filepaths {
+        let attachment = read_local(video, candidate, remaining)?;
+        let size = match &attachment {
+            Attachment::SvgText { content, .. } => content.len() as i64,
+            Attachment::FileData { uri, path, .. } if starts_with(uri, "file:") => {
+                // video: budget on the stat size
+                std::fs::metadata(path).map(|m| m.len() as i64).unwrap_or(0)
+            }
+            Attachment::FileData { uri, .. } => {
+                // the shared budget counts raw bytes: the
+                // base64 payload decoded, padding off
+                let payload = match index_opt(uri, b',') {
+                    Some(comma) => &uri[comma + 1..],
+                    None => "",
+                };
+                let padding = if ends_with(payload, "==") {
+                    2
+                } else if ends_with(payload, "=") {
+                    1
+                } else {
+                    0
+                };
+                payload.len() as i64 / 4 * 3 - padding
+            }
+        };
+        remaining -= size;
+        acc.push(attachment);
+    }
+    Some(acc)
+}
+
+// oversizedPastedVideo: the video that takes an otherwise
+// attachable paste over the limit, so the paste stays text and the
+// caller can warn. The first file that crosses the limit decides:
+// when it is not a video there is no warning, even if a later
+// video also crosses, and a single-path reading whose sizes are
+// known settles the question without the list reading.
+pub fn oversized_video(text_: &str) -> Option<String> {
+    enum Check {
+        Unknown,
+        Settled(Option<String>),
+    }
+    let pasted = tui_input::trim_unicode(text_);
+    let check = |files: &[String]| -> Check {
+        if files.is_empty() {
+            return Check::Unknown;
+        }
+        let sizes: Vec<Option<i64>> = files
+            .iter()
+            .map(|file| match mime_of_path(file) {
+                None => None,
+                Some(_) => stat_size_regular(file),
+            })
+            .collect();
+        if sizes.iter().any(|s| s.is_none()) {
+            return Check::Unknown;
+        }
+        let mut total = 0i64;
+        for (file, size) in files.iter().zip(sizes.iter()) {
+            total += size.unwrap_or(0);
+            if total > MAX_LOCAL_ATTACHMENT_BYTES {
+                return Check::Settled(match mime_of_path(file) {
+                    Some(mime) if is_video_mime(mime) => Some(file.clone()),
+                    _ => None,
+                });
+            }
+        }
+        Check::Settled(None)
+    };
+    match check(&[normalize_filepath(&pasted)]) {
+        Check::Settled(found) => found,
+        Check::Unknown => match check(&parse_filepaths(&pasted)) {
+            Check::Settled(found) => found,
+            Check::Unknown => None,
+        },
+    }
+}
+
+// prompt/attachment.ts promptAttachmentLabel: [Image N]/[PDF N]/
+// [Video N], N past highest existing; a pasted local video stays
+// file: until sent. An identical image (same uri and
+// [name, description] metadata) reuses its existing label
+// instead of taking a new number.
+pub fn contains_bytes(haystack: &str, needle: &str) -> bool {
+    needle.is_empty() || haystack.contains(needle)
+}
+
+pub fn label_for(
+    name: Option<&str>,
+    description: Option<&str>,
+    files: &[FileChip],
+    uri: &str,
+) -> Option<String> {
+    let kind = if starts_with(uri, "data:image/") {
+        Some("Image")
+    } else if starts_with(uri, "data:application/pdf;") {
+        Some("PDF")
+    } else if starts_with(uri, "data:video/")
+        || {
+            let lower = uri.to_ascii_lowercase();
+            starts_with(&lower, "file:")
+                // /^file:.*\.(mp4|mov|m4v)$/i: "." stops at every JS line
+                // terminator, U+2028/U+2029 included
+                && !contains_byte(uri, b'\n')
+                && !contains_byte(uri, b'\r')
+                && !contains_bytes(uri, "\u{2028}")
+                && !contains_bytes(uri, "\u{2029}")
+                && [".mp4", ".mov", ".m4v"]
+                    .iter()
+                    .any(|ext| ends_with(&lower, ext))
+        }
+    {
+        Some("Video")
+    } else {
+        None
+    }?;
+    if kind == "Image" {
+        if let Some(existing) = files.iter().find(|f| {
+            f.uri == uri
+                && f.name.as_deref() == name
+                && f.description.as_deref() == description
+                && !f.label.is_empty()
+        }) {
+            return Some(existing.label.clone());
+        }
+    }
+    let prefix = format!("[{} ", kind);
+    let mut highest = 0.0f64;
+    for f in files {
+        let label = &f.label;
+        if label.len() > prefix.len()
+            && starts_with(label, &prefix)
+            && label.as_bytes()[label.len() - 1] == b']'
+        {
+            let digits = &label[prefix.len()..label.len() - 1];
+            if !digits.is_empty() && digits.bytes().all(|c| c.is_ascii_digit()) {
+                // Number(match[1]): a JS double, so a huge recalled
+                // label counts on from its rounded value
+                highest = highest.max(digits.parse::<f64>().unwrap_or(0.0));
+            }
+        }
+    }
+    Some(format!(
+        "[{} {}]",
+        kind,
+        json::js_number_text(highest + 1.0)
+    ))
+}

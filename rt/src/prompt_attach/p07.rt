@@ -1,0 +1,553 @@
+// Ported from lib/prompt_attach.ml (ococ 0.1.249).
+// Restored prompt entries (prompt/restore.ts + codec.ts) and
+// frecency (prompt/frecency.tsx) helpers.
+//
+// RT-TODO: crate::message shape (Message::User{..} plus its JSON
+// value type Value) is pinned by that module's port.
+
+use crate::json::Json;
+use crate::message::{Message, Value};
+use crate::tui_input::{self, HistoryEntry};
+use crate::platform;
+
+use super::p01::*;
+use super::p06::entry_of_json;
+
+// prompt/mention.ts promptMentionsToCells (restore.ts applies
+// it): the web composer stores mention ranges as string
+// indexes (UTF-16 units), the TUI as its own offsets; a range
+// that covers its text as string indexes but has no occurrence
+// of the text already sitting at that offset is converted.
+// ococ's composer offsets are byte offsets, so the conversion
+// target is the byte offset of the string index. A range
+// already in composer offsets, a stale range, and a
+// mentionless part stay as written.
+pub fn mentions_to_byte_offsets(entry: &HistoryEntry) -> HistoryEntry {
+    let text_ = &entry.text;
+    let units = tui_input::utf16_length(text_);
+    // byte offset of a UTF-16 index; None inside a surrogate pair,
+    // where a JS slice would hold a lone surrogate and could not
+    // equal the mention text
+    let byte_of_unit = |target: i64| -> Option<i64> {
+        let mut byte = 0i64;
+        let mut unit = 0i64;
+        loop {
+            if unit == target {
+                return Some(byte);
+            }
+            if byte as usize >= text_.len() {
+                return None;
+            }
+            let width = if tui_input::cp_at(text_, byte as usize) >= 0x10000 {
+                2
+            } else {
+                1
+            };
+            if unit + width > target {
+                return None;
+            }
+            byte = tui_input::next_cp(text_, byte as usize);
+            unit += width;
+        }
+    };
+    // JS String.slice index normalization
+    let normalize = |index: i64| -> i64 {
+        if index < 0 {
+            (units + index).max(0)
+        } else {
+            index.min(units)
+        }
+    };
+    let convert = |start: i64, stop: i64, mention_text: &str| -> (i64, i64) {
+        if mention_text.is_empty() {
+            return (start, stop);
+        }
+        match (
+            byte_of_unit(normalize(start)),
+            byte_of_unit(normalize(stop)),
+        ) {
+            (Some(from), Some(upto))
+                if upto >= from
+                    && text_.as_bytes()[from as usize..upto as usize]
+                        == *mention_text.as_bytes() =>
+            {
+                // occurrence_at: is there an occurrence exactly at
+                // the recorded (byte) start offset?
+                let h = text_.len();
+                let n = mention_text.len();
+                let mut from_search = 0usize;
+                let mut occurrence = false;
+                while from_search + n <= h {
+                    match text_[from_search..].find(mention_text) {
+                        None => break,
+                        Some(rel) => {
+                            let at = from_search + rel;
+                            if at as i64 == start {
+                                occurrence = true;
+                                break;
+                            }
+                            from_search = at + 1;
+                        }
+                    }
+                }
+                if occurrence {
+                    (start, stop)
+                } else {
+                    (from, upto)
+                }
+            }
+            _ => (start, stop),
+        }
+    };
+    let mut entry = entry.clone();
+    for m in entry.mentions.iter_mut() {
+        let (start, stop) = convert(m.start, m.stop, &m.text.clone());
+        m.start = start;
+        m.stop = stop;
+    }
+    for f in entry.files.iter_mut() {
+        let (start, stop) = convert(f.start, f.stop, &f.label.clone());
+        f.start = start;
+        f.stop = stop;
+    }
+    entry
+}
+
+// client mediaHashFromUri: media: + lowercase hex sha256
+pub fn media_hash_of_uri(uri: &str) -> Option<String> {
+    if uri.len() == 70
+        && starts_with(uri, "media:")
+        && uri[6..]
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+    {
+        Some(uri[6..].to_string())
+    } else {
+        None
+    }
+}
+
+pub fn default_blob_dir() -> String {
+    concat_path(&platform::paths_current().data, "blobs")
+}
+
+// SessionBlob.read's file side: bytes under <data>/blobs/<hash>.
+// A legacy pre-blob-store row lives only in the sqlite blob
+// table and reads as missing here.
+pub fn read_media_blob(blob_dir: Option<&str>, hash: &str) -> Option<String> {
+    let dir = blob_dir
+        .map(|d| d.to_string())
+        .unwrap_or_else(default_blob_dir);
+    let path = concat_path(&dir, hash);
+    let meta = std::fs::metadata(&path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let data = std::fs::read(&path).ok()?;
+    Some(text(&data))
+}
+
+pub fn restored_file_uri(fields: &[(String, Value)]) -> Option<String> {
+    let string_field = |key: &str| -> Option<String> {
+        match fields.iter().find(|(k, _)| k == key) {
+            Some((_, Value::String(value))) => Some(value.clone()),
+            _ => None,
+        }
+    };
+    match fields.iter().find(|(k, _)| k == "source") {
+        Some((_, Value::Object(source)))
+            if matches!(
+                source.iter().find(|(k, _)| k == "type"),
+                Some((_, Value::String(t))) if t == "uri"
+            ) =>
+        {
+            match source.iter().find(|(k, _)| k == "uri") {
+                Some((_, Value::String(uri))) => Some(uri.clone()),
+                _ => string_field("uri"),
+            }
+        }
+        _ => string_field("uri"),
+    }
+}
+
+// Hashes of media refs in a user message whose blob cannot be
+// read back, in file order.
+pub fn restored_media_missing(
+    blob_dir: Option<&str>,
+    read_media: Option<&dyn Fn(&str) -> Option<String>>,
+    message: &Message,
+) -> Vec<String> {
+    let read = |hash: &str| -> Option<String> {
+        match read_media {
+            Some(f) => f(hash),
+            None => read_media_blob(blob_dir, hash),
+        }
+    };
+    match message {
+        Message::User { files, .. } => files
+            .clone()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|file| match file {
+                Value::Object(fields) => match restored_file_uri(fields) {
+                    Some(uri) => match media_hash_of_uri(&uri) {
+                        Some(hash) if read(&hash).is_none() => Some(hash),
+                        _ => None,
+                    },
+                    None => None,
+                },
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+// restore.ts missing-media warning wording
+pub fn missing_media_warning(count: i64) -> Option<String> {
+    if count <= 0 {
+        None
+    } else if count == 1 {
+        Some(
+            "An image in this message is no longer stored, so it can't be restored"
+                .to_string(),
+        )
+    } else {
+        Some(format!(
+            "{} images in this message are no longer stored, so they can't be restored",
+            count
+        ))
+    }
+}
+
+pub fn restored_prompt_entry(
+    blob_dir: Option<&str>,
+    read_media: Option<&dyn Fn(&str) -> Option<String>>,
+    message: &Message,
+) -> Option<HistoryEntry> {
+    let read = |hash: &str| -> Option<String> {
+        match read_media {
+            Some(f) => f(hash),
+            None => read_media_blob(blob_dir, hash),
+        }
+    };
+    fn json_of_message(value: &Value) -> Json {
+        match value {
+            Value::Null => Json::Null,
+            Value::Bool(v) => Json::Bool(*v),
+            Value::Int(v) => Json::Number(v.to_string()),
+            Value::Float(v) => {
+                Json::Number(crate::json::js_number_text(*v))
+            }
+            Value::String(v) => Json::String(v.clone()),
+            Value::Array(items) => {
+                Json::Array(items.iter().map(json_of_message).collect())
+            }
+            Value::Object(fields) => Json::Object(
+                fields
+                    .iter()
+                    .map(|(k, v)| (k.clone(), json_of_message(v)))
+                    .collect(),
+            ),
+        }
+    }
+    let string_field = |fields: &[(String, Value)], key: &str| -> Option<String> {
+        match fields.iter().find(|(k, _)| k == key) {
+            Some((_, Value::String(value))) => Some(value.clone()),
+            _ => None,
+        }
+    };
+    let file_json = |file: &Value| -> Option<Json> {
+        let fields = match file {
+            Value::Object(fields) => fields,
+            _ => return None,
+        };
+        let uri = match fields.iter().find(|(k, _)| k == "source") {
+            Some((_, Value::Object(source)))
+                if string_field(source, "type").as_deref() == Some("uri") =>
+            {
+                string_field(source, "uri")
+            }
+            _ => match string_field(fields, "uri") {
+                Some(uri) => Some(uri),
+                None => {
+                    let mime_ = string_field(fields, "mime")
+                        .unwrap_or_else(|| {
+                            "application/octet-stream".to_string()
+                        });
+                    string_field(fields, "data")
+                        .map(|data| format!("data:{};base64,{}", mime_, data))
+                }
+            },
+        };
+        // codec.ts restoredPromptInput: a media:<hash> file
+        // reads back into a data: uri under its recorded mime;
+        // a missing blob leaves the file out
+        let uri = match uri {
+            Some(uri) => match media_hash_of_uri(&uri) {
+                None => Some(uri),
+                Some(hash) => match read(&hash) {
+                    None => None,
+                    Some(bytes_) => {
+                        let mime_ = string_field(fields, "mime")
+                            .unwrap_or_else(|| {
+                                "application/octet-stream".to_string()
+                            });
+                        Some(format!(
+                            "data:{};base64,{}",
+                            mime_,
+                            base64(&bytes_)
+                        ))
+                    }
+                },
+            },
+            None => None,
+        }?;
+        let mut out = vec![("uri".to_string(), Json::String(uri))];
+        if let Some(name) = string_field(fields, "name") {
+            out.push(("name".to_string(), Json::String(name)));
+        }
+        if let Some(description) = string_field(fields, "description") {
+            out.push((
+                "description".to_string(),
+                Json::String(description),
+            ));
+        }
+        if let Some((_, mention)) =
+            fields.iter().find(|(k, _)| k == "mention")
+        {
+            out.push(("mention".to_string(), json_of_message(mention)));
+        }
+        Some(Json::Object(out))
+    };
+    match message {
+        Message::User {
+            text: msg_text,
+            files,
+            agents,
+            skills,
+            ..
+        } => {
+            let entry = entry_of_json(&Json::Object(vec![
+                ("text".to_string(), Json::String(msg_text.clone())),
+                (
+                    "files".to_string(),
+                    Json::Array(
+                        files
+                            .clone()
+                            .unwrap_or_default()
+                            .iter()
+                            .filter_map(file_json)
+                            .collect(),
+                    ),
+                ),
+                (
+                    "agents".to_string(),
+                    Json::Array(
+                        agents
+                            .clone()
+                            .unwrap_or_default()
+                            .iter()
+                            .map(json_of_message)
+                            .collect(),
+                    ),
+                ),
+                (
+                    "skills".to_string(),
+                    Json::Array(
+                        skills
+                            .clone()
+                            .unwrap_or_default()
+                            .iter()
+                            .map(json_of_message)
+                            .collect(),
+                    ),
+                ),
+                ("pasted".to_string(), Json::Array(Vec::new())),
+            ]))?;
+            Some(mentions_to_byte_offsets(&entry))
+        }
+        _ => None,
+    }
+}
+
+pub fn write_history(path: &str, entries: &[HistoryEntry]) {
+    // try ... with _ -> ()
+    let mut out = String::new();
+    for entry in entries {
+        out.push_str(&super::p06::entry_to_json(entry).to_string());
+        out.push('\n');
+    }
+    let _ = std::fs::write(path, out);
+}
+
+// --- frecency (prompt/frecency.tsx) ---
+// insertPart counts a file/reference mention in
+// state/frecency.jsonl; the provider loads it on mount, keeps
+// the latest entry per path, sorts by lastOpen descending,
+// caps at 1000 and rewrites the retained lines. The ranking
+// factor score*(1+frecency) reads obj.path, which only the
+// reference aliases carry among non-file options.
+#[derive(Clone, Debug)]
+pub struct FrecencyEntry {
+    pub frecency_path: String,
+    pub frequency: f64,
+    pub last_open: f64,
+    // the line as read, when it was not written by updateFrecency:
+    // the provider rewrites JSON.stringify(entry) verbatim, so a
+    // non-string path or non-number frequency/lastOpen survives
+    // the rewrite in its original shape
+    pub frecency_raw: Option<Json>,
+}
+
+pub const MAX_FRECENCY_ENTRIES: i64 = 1000;
+pub fn max_frecency_entries() -> i64 {
+    MAX_FRECENCY_ENTRIES
+}
+pub fn frecency_path(state_dir: &str) -> String {
+    concat_path(state_dir, "frecency.jsonl")
+}
+
+// JS String(value) for a JSON value: an array joins with ","
+// (null elements empty, nested arrays joining recursively --
+// String([[1,2],3]) is "1,2,3", String([[null]]) is ""), an
+// object is "[object Object]".
+pub fn js_string_of_json(value: &Json) -> String {
+    match value {
+        Json::String(text_) => text_.clone(),
+        Json::Null => "null".to_string(),
+        Json::Bool(flag) => {
+            if *flag {
+                "true".to_string()
+            } else {
+                "false".to_string()
+            }
+        }
+        Json::Number(raw) => crate::json::js_number_text(
+            raw.parse::<f64>().unwrap_or(f64::NAN),
+        ),
+        Json::Array(items) => items
+            .iter()
+            .map(|item| match item {
+                Json::Null => String::new(),
+                item => js_string_of_json(item),
+            })
+            .collect::<Vec<_>>()
+            .join(","),
+        Json::Object(_) => "[object Object]".to_string(),
+    }
+}
+
+// JS Number(string): blank is 0, Infinity keeps its sign, an
+// unsigned 0x/0b/0o literal parses in its radix, and the decimal
+// grammar has no underscores or hex-float exponent -- so
+// "0b101" is 5 while "1_000" and "0x1p4" are NaN, where
+// float_of_string would read them the other way round.
+pub fn js_number_of_string(text_: &str) -> f64 {
+    let text_ = tui_input::trim_unicode(text_);
+    let tb = text_.as_bytes();
+    let n = tb.len();
+    if text_.is_empty() {
+        return 0.0;
+    }
+    if text_ == "Infinity" || text_ == "+Infinity" {
+        return f64::INFINITY;
+    }
+    if text_ == "-Infinity" {
+        return f64::NEG_INFINITY;
+    }
+    if n > 2
+        && tb[0] == b'0'
+        && matches!(tb[1], b'x' | b'X' | b'b' | b'B' | b'o' | b'O')
+    {
+        let radix: i64 = match tb[1] {
+            b'x' | b'X' => 16,
+            b'b' | b'B' => 2,
+            _ => 8,
+        };
+        let digit = |c: u8| -> i64 {
+            if c.is_ascii_digit() {
+                (c - b'0') as i64
+            } else if (b'a'..=b'f').contains(&c) {
+                (c - b'a' + 10) as i64
+            } else if (b'A'..=b'F').contains(&c) {
+                (c - b'A' + 10) as i64
+            } else {
+                radix
+            }
+        };
+        let mut acc = 0.0f64;
+        for &c in &tb[2..] {
+            let d = digit(c);
+            if d >= radix {
+                return f64::NAN;
+            }
+            acc = acc * radix as f64 + d as f64;
+        }
+        return acc;
+    }
+    let mut i = 0usize;
+    let digits = |i: &mut usize| -> bool {
+        let start = *i;
+        while *i < n && tb[*i].is_ascii_digit() {
+            *i += 1;
+        }
+        *i > start
+    };
+    if i < n && (tb[i] == b'+' || tb[i] == b'-') {
+        i += 1;
+    }
+    let whole = digits(&mut i);
+    let fraction = if i < n && tb[i] == b'.' {
+        i += 1;
+        digits(&mut i)
+    } else {
+        false
+    };
+    let exponent = if i < n && (tb[i] == b'e' || tb[i] == b'E') {
+        i += 1;
+        if i < n && (tb[i] == b'+' || tb[i] == b'-') {
+            i += 1;
+        }
+        digits(&mut i)
+    } else {
+        true
+    };
+    if (whole || fraction) && exponent && i == n {
+        text_.parse::<f64>().unwrap_or(f64::NAN)
+    } else {
+        f64::NAN
+    }
+}
+
+// JS Number(value) for a JSON value: null/bool coerce, a string
+// parses, an array joins then parses, an object is NaN, a
+// missing field is undefined -> NaN.
+pub fn js_number_of_json(value: Option<&Json>) -> f64 {
+    match value {
+        None => f64::NAN,
+        Some(Json::Null) => 0.0,
+        Some(Json::Bool(flag)) => {
+            if *flag {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        Some(Json::Number(raw)) => raw.parse::<f64>().unwrap_or(f64::NAN),
+        Some(Json::String(text_)) => js_number_of_string(text_),
+        Some(value @ Json::Array(_)) => {
+            js_number_of_string(&js_string_of_json(value))
+        }
+        Some(Json::Object(_)) => f64::NAN,
+    }
+}
+
+// result[entry.path]: the property key String(entry.path), with
+// a missing path (or a scalar line) keying "undefined"
+pub fn frecency_key_of_json(json: &Json) -> String {
+    match json.find("path") {
+        None => "undefined".to_string(),
+        Some(value) => js_string_of_json(value),
+    }
+}

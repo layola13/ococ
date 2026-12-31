@@ -1,0 +1,254 @@
+// Ported from lib/mcp_resilience.ml (ococ 0.1.249)
+/* MCP resilience (core/src/mcp/resilience.ts): retry backoff for a
+   dropped or never-connected server, and the saved tool listing a
+   server keeps across a drop or restart (kv key mcp/tools/<sha256>,
+   30-day TTL pruned once per pool). */
+
+pub struct Retained {
+    pub tools: crate::mcp::tool list,
+    pub instructions: Option<String>,
+    pub skills: crate::mcp::skill list,
+}
+
+pub struct Retry {
+     failures : i64; retry_at : i64 }
+    
+}
+pub fn backoff_ms() {
+    1_000
+}
+pub fn max_backoff_ms() {
+    10_000
+
+}
+pub fn next_retry(previous: _, now: _) {
+  let mut failures = (match previous with Some r -> r.failures | None -> 0) + 1;
+  {
+    failures;
+    retry_at =
+      now + min (backoff_ms * (1 << (failures - 1))) max_backoff_ms;
+  }
+
+}
+pub fn cold_start_backoff_ms() {
+    2_000
+}
+pub fn cold_start_retries() {
+    6
+
+/* Backoff for a server that never connected: 2s, 8s, 32s, 128s,
+   512s, 2048s, then no more retries. */
+}
+pub fn next_cold_start_retry(previous: _, now: _) {
+  let mut failures = (match previous with Some r -> r.failures | None -> 0) + 1;
+  if failures > cold_start_retries { None
+  } else {
+    let mut pow4 = function 0 -> 1 | n -> 4 * pow4 (n - 1);
+    Some
+      {
+        failures;
+        retry_at = now + (cold_start_backoff_ms * pow4 (failures - 1));
+      }
+
+}
+pub fn saved_prefix() {
+    "mcp/tools/"
+}
+pub fn saved_ttl_ms() {
+    30 * 24 * 60 * 60 * 1000
+
+/* Canonical JSON: object keys sorted recursively
+   (util/canonical-json.ts). */
+}
+pub fn canonical_json() {
+    function
+  crate::json::Array items => 
+      "[" + String::concat "," (list::map canonical_json items) + "]"
+  crate::json::Object fields => 
+      let mut fields = 
+        list::sort (fun (a, _) (b, _) -> String::compare a b) fields
+      "{"
+      + String::concat ","
+          (list::map
+             (fun (key, value) ->
+               crate::json::to_string (crate::json::String key) + ":" + canonical_json value)
+             fields)
+      + "}"
+  value => crate::json::to_string value
+
+}
+pub fn non_empty() {
+    function
+  None => crate::json::Null
+  Some [] => crate::json::Null
+  Some pairs => 
+      crate::json::Object (list::map (fun (k, v) -> (k, crate::json::String v)) pairs)
+
+}
+pub fn opt_string() {
+    function Some text -> crate::json::String text | None -> crate::json::Null
+
+/* Cache key for a server's saved tool listing: hashes only fields
+   that can change which tools or instructions are returned, leaving
+   out app version, timeouts, protocol, and OAuth transport
+   settings. */
+}
+pub fn saved_key(workspace_id: Option<_>, credential: Option<_>, cwd: Option<_>, config: Mcp.server_config) {
+  let mut body = 
+    match config {
+    crate::mcp::Remote remote => 
+        crate::json::Object
+          [
+            ("workspaceID", opt_string workspace_id);
+            ("type", crate::json::String "remote");
+            ("url", crate::json::String remote.url);
+            ("credential", opt_string credential);
+            ("headers", non_empty remote.headers);
+            ("codemode", crate::json::Bool (remote.codemode != Some false));
+            /* Transport and enablement settings do not change which
+               tools a server lists. */
+            ("timeout", crate::json::Null);
+            ("protocol", crate::json::Null);
+            ("oauth", crate::json::Null);
+            ("disabled", crate::json::Null);
+            ("pool", crate::json::Null);
+            /* Servers that use an identity save no listing, so the
+               key leaves it out and stays as it was. */
+          ]
+    crate::mcp::Local local => 
+        crate::json::Object
+          [
+            ("workspaceID", opt_string workspace_id);
+            ("type", crate::json::String "local");
+            ("command", crate::json::Array (list::map (|p| crate::json::String p) local.command));
+            ("cwd", opt_string cwd);
+            ("environment", non_empty local.environment);
+            ("timeout", crate::json::Null);
+            ("protocol", crate::json::Null);
+            ("disabled", crate::json::Null);
+            ("pool", crate::json::Null);
+            ("codemode", crate::json::Null);
+          ]
+  saved_prefix + crate::provider_bedrock::sha256_hex (canonical_json body)
+
+/* ---------- saved listing codec (resilience.ts Saved schema) ---------- */
+
+}
+pub fn tool_to_json(tool: Mcp.tool) {
+  crate::json::Object
+    ([ ("name", crate::json::String tool.name) ]
+    /*RT-TODO: list append @*/ + (match tool.title {
+       Some title => [ ("title", crate::json::String title) ]
+       None => [])
+    /*RT-TODO: list append @*/ + (match tool.description {
+       Some description => [ ("description", crate::json::String description) ]
+       None => [])
+    /*RT-TODO: list append @*/ + [ ("inputSchema", tool.input_schema) ]
+    /*RT-TODO: list append @*/ + (match tool.output_schema {
+       Some schema => [ ("outputSchema", schema) ]
+       None => [])
+    /*RT-TODO: list append @*/ + (match tool.annotations {
+       Some annotations => [ ("annotations", annotations) ]
+       None => [])
+    /*RT-TODO: list append @*/ + (match tool.meta {
+       Some meta => [ ("_meta", meta) ]
+       None => []))
+
+}
+pub fn encode_saved(updated: _, retained: retained) {
+  crate::json::Object
+    ([ ("updated", crate::json::Number (string_of_int updated)) ]
+    /*RT-TODO: list append @*/ + (match retained.instructions {
+       Some instructions => [ ("instructions", crate::json::String instructions) ]
+       None => [])
+    /*RT-TODO: list append @*/ + [
+        ( "skills",
+          crate::json::Array (list::map (fun (skill : crate::mcp::skill) -> skill.raw) retained.skills) );
+        ( "tools",
+          crate::json::Array (list::map tool_to_json retained.tools) );
+      ])
+
+}
+pub fn string_field(fields: _, name: _) {
+  match list::assoc_opt name fields {
+  Some (crate::json::String value) => Some value
+  _ => None
+
+}
+pub fn object_field(fields: _, name: _) {
+  match list::assoc_opt name fields {
+  Some (crate::json::Object _ as value) => Some value
+  _ => None
+
+/* One saved tool: name and an object inputSchema { // RT-TODO: with type object
+   are required; the rest only when rightly typed. */
+}
+pub fn tool_of_json(server: _) {
+    function
+  crate::json::Object fields => (
+      match (string_field fields "name", object_field fields "inputSchema") {
+      Some name, Some (crate::json::Object schema as input_schema)
+        when string_field schema "type" = Some "object" ->
+          Some
+            {
+              crate::mcp::server;
+              name;
+              title = string_field fields "title";
+              description = string_field fields "description";
+              input_schema;
+              output_schema = object_field fields "outputSchema";
+              annotations = object_field fields "annotations";
+              meta = object_field fields "_meta";
+              codemode = true;
+            }
+      _ => None)
+  _ => None
+
+/* decodeSaved: anything off-schema is a miss. Skills are checked
+   against the skill schema when read back (decodeSkills drops the
+   entries that do not parse). */
+}
+pub fn decode_saved(server: _) {
+    function
+  Some (crate::json::Object fields) => (
+      match list::assoc_opt "updated" fields {
+      Some (crate::json::Number _) => (
+          match list::assoc_opt "tools" fields {
+          Some (crate::json::Array items) => 
+              let mut tools = list::map (tool_of_json server) items;
+              if list::exists option::is_none tools { None
+              } else {
+                let mut skills = 
+                  match list::assoc_opt "skills" fields {
+                  Some (crate::json::Array entries) => 
+                      list::filter_map crate::mcp::decode_skill entries
+                  _ => []
+                Some
+                  {
+                    tools = list::filter_map fun_mod::id tools;
+                    instructions = string_field fields "instructions";
+                    skills;
+                  }
+          _ => None)
+      _ => None)
+  _ => None
+
+/* Prunes expired saved tool listings: rows under the prefix last
+   updated before the TTL, or with no updated stamp, that landed no
+   later than the scan. */
+}
+pub fn prune(db: _) {
+  let mut scanned_at = crate::sqlite_store::now_ms ();
+  let mut before = i64::sub scanned_at (i64::of_int saved_ttl_ms);
+  let mut end_condition = 
+    match crate::kv::prefix_end saved_prefix {
+    Some end_ => " AND key < " + crate::sqlite_store::sql_text end_
+    None => ""
+  ignore
+    (crate::sqlite_store::exec db
+       ("DELETE FROM kv WHERE key >= " + crate::sqlite_store::sql_text saved_prefix
+       + end_condition + " AND time_updated <= " + i64::to_string scanned_at
+       + " AND (time_updated < " + i64::to_string before
+       + " OR json_extract(value, '$.updated') IS NULL);"))
+
+}

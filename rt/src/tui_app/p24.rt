@@ -1,0 +1,825 @@
+// Ported from lib/tui_app.ml (ococ 0.1.249)
+// Source lines 18663-19442.
+
+// RT-TODO summary for this part (in-site markers also present):
+// RT-TODO: list-pattern-slice x1 at source lines 19107
+
+pub fn step_connect_form(state: super::State, form: super::ConnectForm, key: crate::tui_input::Key) -> (super::State, super::Action) {
+    match super::connect_form_current(form) {
+        None => super::connect_form_finish(state, form),
+        Some(field) => {
+            let label = super::form_field_label(field);
+            { let _ = label; }
+            match key {
+                crate::tui_dialog::Ctrl_c if form.cf_text != ""
+                    && (form.cf_editing || field.field_type == "number" || field.field_type == "integer"
+                    || field.field_type == "string" && !field.has_options) =>
+                    (
+                        super::set_connect_view(
+                            state,
+                            Some(
+                            super::ConnectView::Connect_form(super::ConnectForm { cf_text: "".to_string(), cf_cursor: 0, ..form }),
+                        ),
+                        ),
+                        super::Action::Continue,
+                    ),
+                crate::tui_dialog::Ctrl_c if form.cf_filter != "" => {
+                    let cf_selected = match super::form_default_index(field) {
+                        Some(index) => index,
+                        None => (0).max((form.cf_selected).min((0).max(super::form_filter_visible_count(form, field, "".to_string()) - 1))),
+                    };
+                    (
+                        super::set_connect_view(
+                            state,
+                            Some(
+                            super::ConnectView::Connect_form(super::ConnectForm { cf_filter: "".to_string(), cf_selected: cf_selected, ..form }),
+                        ),
+                        ),
+                        super::Action::Continue,
+                    )
+                }
+                crate::tui_dialog::Escape | crate::tui_dialog::Ctrl_c =>
+                    if form.cf_editing && field.field_type == "multiselect" {
+                        (super::close_connect(state), super::Action::Continue)
+                    } else if form.cf_editing && key == crate::tui_dialog::Escape {
+                        (
+                            super::set_connect_view(
+                                state,
+                                Some(
+                                super::ConnectView::Connect_form(super::ConnectForm { cf_editing: false, cf_error: None, ..form }),
+                            ),
+                            ),
+                            super::Action::Continue,
+                        )
+                    } else {
+                        (super::close_connect(state), super::Action::Continue)
+                    },
+                _ =>
+                    match field.field_type {
+                        "boolean" | "string" if field.has_options || field.field_type == "boolean" => {
+                            let options = if field.field_type == "boolean" {
+                                crate::connect::boolean_options(field.default)
+        .into_iter().map(|(title, value)| (title, crate::json::Json::Bool(value)))
+            .collect::<Vec<_>>()
+                            } else {
+                                field.options.clone()
+                .into_iter().map(|(value, title)| (title, crate::json::Json::String(value)))
+                    .collect::<Vec<_>>()
+                            };
+                            let custom_choice = field.custom && field.field_type == "string";
+                            let titles =
+                                super::rt_append(options.clone()
+                        .into_iter().map(|__rt_a0| __rt_a0.0.clone())
+                            .collect::<Vec<_>>(), super::rt_append(if custom_choice { vec![crate::connect::type_your_own_title] } else { vec![] }, if field.required { vec![] } else { vec![crate::connect::skip_title] }));
+                            let visible = if custom_choice {
+                                titles.clone()
+                                .into_iter().enumerate()
+                                    .map(|(i, x)| { let i = i as i64; i })
+                                        .collect::<Vec<_>>()
+                            } else {
+                                super::form_filter_indices(titles, form.cf_filter)
+                            };
+                            let count = (visible.len() as i64);
+                            let selected_index = visible.get(form.cf_selected as usize).cloned().unwrap_or(-1);
+                            if form.cf_editing {
+                                let prompt = super::ConnectPrompt {
+                                    cp_integration: form.cf_integration,
+                                    cp_title: form.cf_title,
+                                    cp_error: form.cf_error,
+                                    cp_text: form.cf_text,
+                                    cp_cursor: form.cf_cursor,
+                                };
+                                match key {
+                                    crate::tui_dialog::Enter => {
+                                        let value = crate::connect::form_text_value(field, form.cf_text);
+                                        match crate::connect::form_validate_value(field, value) {
+                                            Some(error) =>
+                                                (
+                                                    super::set_connect_view(
+                                                        state,
+                                                        Some(
+                                                        super::ConnectView::Connect_form(super::ConnectForm { cf_error: Some(error), ..form }),
+                                                    ),
+                                                    ),
+                                                    super::Action::Continue,
+                                                ),
+                                            None => super::connect_form_answer(state, form, value),
+                                        }
+                                    }
+                                    _ =>
+                                        match super::connect_prompt_edit(prompt, key) {
+                                            Some(prompt) => {
+                                                let value = crate::connect::form_text_value(field, prompt.cp_text);
+                                                let cf_error = match form.cf_error {
+                                                    Some(_) if crate::connect::form_validate_value(field, value) == None => None,
+                                                    error => error,
+                                                };
+                                                (
+                                                    super::set_connect_view(
+                                                        state,
+                                                        Some(
+                                                        super::ConnectView::Connect_form(super::ConnectForm {
+                                                        cf_text: prompt.cp_text,
+                                                        cf_cursor: prompt.cp_cursor,
+                                                        cf_error: cf_error,
+                                                        ..form
+                                                    }),
+                                                    ),
+                                                    ),
+                                                    super::Action::Continue,
+                                                )
+                                            }
+                                            None => (state, super::Action::Continue),
+                                        },
+                                }
+                            } else {
+                                match key {
+                                    crate::tui_dialog::Up | crate::tui_dialog::Ctrl_p =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::ConnectForm {
+                                                cf_selected: if count == 0 { 0 } else { (form.cf_selected + count - 1) % count },
+                                                ..form
+                                            }),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::Down | crate::tui_dialog::Ctrl_n =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::ConnectForm {
+                                                cf_selected: if count == 0 { 0 } else { (form.cf_selected + 1) % count },
+                                                ..form
+                                            }),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::Page_up if !custom_choice =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::ConnectForm {
+                                                cf_selected: super::form_page_selected(form.cf_selected, count, -10),
+                                                ..form
+                                            }),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::Page_down if !custom_choice =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::ConnectForm {
+                                                cf_selected: super::form_page_selected(form.cf_selected, count, 10),
+                                                ..form
+                                            }),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::Home if !custom_choice =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::ConnectForm { cf_selected: 0, ..form }),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::End if !custom_choice =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::ConnectForm { cf_selected: (0).max(count - 1), ..form }),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::Enter =>
+                                        if selected_index >= 0 && selected_index < (options.len() as i64) {
+                                            let value = Some(options[selected_index as usize].clone().1.clone());
+                                            if custom_choice {
+                                                match crate::connect::form_validate_value(field, value) {
+                                                    Some(error) =>
+                                                        (
+                                                            super::set_connect_view(
+                                                                state,
+                                                                Some(
+                                                                super::ConnectView::Connect_form(super::ConnectForm { cf_error: Some(error), ..form }),
+                                                            ),
+                                                            ),
+                                                            super::Action::Continue,
+                                                        ),
+                                                    None => super::connect_form_answer(state, form, value),
+                                                }
+                                            } else {
+                                                super::connect_form_answer(state, form, value)
+                                            }
+                                        } else if field.custom && selected_index == (options.len() as i64) {
+                                            (
+                                                super::set_connect_view(
+                                                    state,
+                                                    Some(
+                                                    super::ConnectView::Connect_form(super::ConnectForm { cf_editing: true, cf_error: None, ..form }),
+                                                ),
+                                                ),
+                                                super::Action::Continue,
+                                            )
+                                        } else if selected_index >= 0 {
+                                            if custom_choice {
+                                                match crate::connect::form_validate_value(field, None) {
+                                                    Some(error) =>
+                                                        (
+                                                            super::set_connect_view(
+                                                                state,
+                                                                Some(
+                                                                super::ConnectView::Connect_form(super::ConnectForm { cf_error: Some(error), ..form }),
+                                                            ),
+                                                            ),
+                                                            super::Action::Continue,
+                                                        ),
+                                                    None => super::connect_form_answer(state, form, None),
+                                                }
+                                            } else {
+                                                super::connect_form_answer(state, form, None)
+                                            }
+                                        } else {
+                                            (state, super::Action::Continue)
+                                        },
+                                    crate::tui_dialog::Char(text) if !custom_choice =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::form_filter_typed(form, field, text)),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::Backspace if !custom_choice =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::form_filter_backspace(form, field)),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    _ => (state, super::Action::Continue),
+                                }
+                            }
+                        }
+                        "multiselect" => {
+                            let options = field.options;
+                            let titles =
+                                super::rt_append(options.clone()
+                                            .into_iter()
+                                                .map(|(value, label)| format!("[{}] {}", if form.cf_multi.contains(&value) { "x".to_string() } else { " ".to_string() }, label))
+                                                    .collect::<Vec<_>>(), super::rt_append(if field.custom { vec![crate::connect::type_your_own_title] } else { vec![] }, vec![crate::connect::continue_title]));
+                            let invalid = crate::connect::form_validate_value(
+                                field,
+                                Some(
+                                crate::json::Json::Array(
+                                form.cf_multi.clone().into_iter().map(|value| crate::json::Json::String(value)).collect::<Vec<_>>(),
+                            ),
+                            ),
+                            );
+                            let enabled = titles.clone().into_iter().enumerate().map(|(index, x)| { let index = index as i64; index }).collect::<Vec<_>>().into_iter().filter(|__rt_x| { let index = __rt_x.clone(); if index < (options.len() as i64) {
+                                    let value = options[index as usize].clone().0.clone();
+                                    form.cf_multi.contains(&value)
+                                        || (match field.max_items {
+                                        Some(max) => (form.cf_multi.len() as i64) < max,
+                                        None => true,
+                                    })
+                                } else if index == (titles.len() as i64) - 1 { invalid == None } else { true } }).collect::<Vec<_>>();
+                            let visible = (super::form_filter_indices(
+                                enabled.clone().into_iter().map(|__rt_a0| titles[__rt_a0 as usize].clone()).collect::<Vec<_>>(),
+                                form.cf_filter,
+                            )).into_iter().map(|__rt_a0| enabled[__rt_a0 as usize].clone()).collect::<Vec<_>>();
+                            let count = (visible.len() as i64);
+                            let selected_index = visible.get(form.cf_selected as usize).cloned().unwrap_or(-1);
+                            if form.cf_editing {
+                                let prompt = super::ConnectPrompt {
+                                    cp_integration: form.cf_integration,
+                                    cp_title: form.cf_title,
+                                    cp_error: form.cf_error,
+                                    cp_text: form.cf_text,
+                                    cp_cursor: form.cf_cursor,
+                                };
+                                match key {
+                                    crate::tui_dialog::Enter =>
+                                        if form.cf_text == "" {
+                                            (state, super::Action::Continue)
+                                        } else {
+                                            let value = form.cf_text;
+                                            let multi = if form.cf_multi.contains(&value) {
+                                                form.cf_multi
+                                            } else {
+                                                super::rt_append(form.cf_multi, vec![value])
+                                            };
+                                            (
+                                                super::set_connect_view(
+                                                    state,
+                                                    Some(
+                                                    super::ConnectView::Connect_form(super::ConnectForm {
+                                                    cf_multi: multi,
+                                                    cf_editing: false,
+                                                    cf_text: "".to_string(),
+                                                    cf_cursor: 0,
+                                                    cf_filter: "".to_string(),
+                                                    cf_selected: 0,
+                                                    ..form
+                                                }),
+                                                ),
+                                                ),
+                                                super::Action::Continue,
+                                            )
+                                        },
+                                    _ =>
+                                        match super::connect_prompt_edit(prompt, key) {
+                                            Some(prompt) =>
+                                                (
+                                                    super::set_connect_view(
+                                                        state,
+                                                        Some(
+                                                        super::ConnectView::Connect_form(super::ConnectForm {
+                                                        cf_text: prompt.cp_text,
+                                                        cf_cursor: prompt.cp_cursor,
+                                                        ..form
+                                                    }),
+                                                    ),
+                                                    ),
+                                                    super::Action::Continue,
+                                                ),
+                                            None => (state, super::Action::Continue),
+                                        },
+                                }
+                            } else {
+                                match key {
+                                    crate::tui_dialog::Up | crate::tui_dialog::Ctrl_p =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::ConnectForm {
+                                                cf_selected: if count == 0 { 0 } else { (form.cf_selected + count - 1) % count },
+                                                ..form
+                                            }),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::Down | crate::tui_dialog::Ctrl_n =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::ConnectForm {
+                                                cf_selected: if count == 0 { 0 } else { (form.cf_selected + 1) % count },
+                                                ..form
+                                            }),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::Page_up =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::ConnectForm {
+                                                cf_selected: super::form_page_selected(form.cf_selected, count, -10),
+                                                ..form
+                                            }),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::Page_down =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::ConnectForm {
+                                                cf_selected: super::form_page_selected(form.cf_selected, count, 10),
+                                                ..form
+                                            }),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::Home =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::ConnectForm { cf_selected: 0, ..form }),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::End =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::ConnectForm { cf_selected: (0).max(count - 1), ..form }),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::Enter =>
+                                        if selected_index >= 0 && selected_index < (options.len() as i64) {
+                                            let value = options[selected_index as usize].clone().0.clone();
+                                            if !form.cf_multi.contains(&value)
+                                                && (match field.max_items {
+                                                Some(max) => (form.cf_multi.len() as i64) >= max,
+                                                None => false,
+                                            }) {
+                                                (state, super::Action::Continue)
+                                            } else {
+                                                let multi = if form.cf_multi.contains(&value) {
+                                                    let remove_first = |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                                                        [] => vec![],
+                                                        [item, rest @ ..] if item == value => rest,
+                                                        [item, rest @ ..] => super::rt_cons(item, remove_first(rest)),
+                                                    };
+                                                    remove_first(form.cf_multi)
+                                                } else {
+                                                    super::rt_append(form.cf_multi, vec![value])
+                                                };
+                                                (
+                                                    super::set_connect_view(
+                                                        state,
+                                                        Some(
+                                                        super::ConnectView::Connect_form(super::ConnectForm {
+                                                        cf_multi: multi,
+                                                        cf_filter: "".to_string(),
+                                                        cf_selected: 0,
+                                                        ..form
+                                                    }),
+                                                    ),
+                                                    ),
+                                                    super::Action::Continue,
+                                                )
+                                            }
+                                        } else if field.custom && selected_index == (options.len() as i64) {
+                                            (
+                                                super::set_connect_view(
+                                                    state,
+                                                    Some(
+                                                    super::ConnectView::Connect_form(super::ConnectForm { cf_editing: true, ..form }),
+                                                ),
+                                                ),
+                                                super::Action::Continue,
+                                            )
+                                        } else if selected_index < 0 {
+                                            (state, super::Action::Continue)
+                                        } else {
+                                            let value = crate::json::Json::Array(
+                                                form.cf_multi.clone().into_iter().map(|value| crate::json::Json::String(value)).collect::<Vec<_>>(),
+                                            );
+                                            if crate::connect::form_validate_value(field, Some(value)) != None {
+                                                (state, super::Action::Continue)
+                                            } else {
+                                                super::connect_form_answer(state, form, Some(value))
+                                            }
+                                        },
+                                    crate::tui_dialog::Char(text) =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::form_filter_typed(form, field, text)),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::Backspace =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::form_filter_backspace(form, field)),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    _ => (state, super::Action::Continue),
+                                }
+                            }
+                        }
+                        "external" => {
+                            let titles =
+                                vec![crate::connect::open_link_title(form.cf_opened), crate::connect::i_finished_title];
+                            let enabled = if form.cf_opened { vec![0, 1] } else { vec![0] };
+                            let visible = (super::form_filter_indices(
+                                enabled.clone().into_iter().map(|__rt_a0| titles[__rt_a0 as usize].clone()).collect::<Vec<_>>(),
+                                form.cf_filter,
+                            )).into_iter().map(|__rt_a0| enabled[__rt_a0 as usize].clone()).collect::<Vec<_>>();
+                            let count = (visible.len() as i64);
+                            let selected_index = visible.get(form.cf_selected as usize).cloned().unwrap_or(-1);
+                            if form.cf_opening {
+                                (state, super::Action::Continue)
+                            } else {
+                                match key {
+                                    crate::tui_dialog::Up | crate::tui_dialog::Ctrl_p =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::ConnectForm {
+                                                cf_selected: if count == 0 { 0 } else { (form.cf_selected + count - 1) % count },
+                                                ..form
+                                            }),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::Down | crate::tui_dialog::Ctrl_n =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::ConnectForm {
+                                                cf_selected: if count == 0 { 0 } else { (form.cf_selected + 1) % count },
+                                                ..form
+                                            }),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::Page_up =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::ConnectForm {
+                                                cf_selected: super::form_page_selected(form.cf_selected, count, -10),
+                                                ..form
+                                            }),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::Page_down =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::ConnectForm {
+                                                cf_selected: super::form_page_selected(form.cf_selected, count, 10),
+                                                ..form
+                                            }),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::Home =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::ConnectForm { cf_selected: 0, ..form }),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::End =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::ConnectForm { cf_selected: (0).max(count - 1), ..form }),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::Enter =>
+                                        if selected_index == 0 {
+                                            (
+                                                super::set_connect_view(
+                                                    state,
+                                                    Some(
+                                                    super::ConnectView::Connect_form(super::ConnectForm { cf_opening: true, ..form }),
+                                                ),
+                                                ),
+                                                super::Action::Connect_oauth_open(field.url.clone().unwrap_or("".to_string())),
+                                            )
+                                        } else if selected_index == 1 && form.cf_opened {
+                                            super::connect_form_answer(state, form, Some(crate::json::Json::Bool(true)))
+                                        } else {
+                                            (state, super::Action::Continue)
+                                        },
+                                    crate::tui_dialog::Char(text) =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::form_filter_typed(form, field, text)),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    crate::tui_dialog::Backspace =>
+                                        (
+                                            super::set_connect_view(
+                                                state,
+                                                Some(
+                                                super::ConnectView::Connect_form(super::form_filter_backspace(form, field)),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                    _ => (state, super::Action::Continue),
+                                }
+                            }
+                        }
+                        _ => {
+                            let prompt = super::ConnectPrompt {
+                                cp_integration: form.cf_integration,
+                                cp_title: form.cf_title,
+                                cp_error: form.cf_error,
+                                cp_text: form.cf_text,
+                                cp_cursor: form.cf_cursor,
+                            };
+                            match key {
+                                crate::tui_dialog::Enter => {
+                                    let value = crate::connect::form_text_value(field, form.cf_text);
+                                    match crate::connect::form_validate_value(field, value) {
+                                        Some(error) =>
+                                            (
+                                                super::set_connect_view(
+                                                    state,
+                                                    Some(
+                                                    super::ConnectView::Connect_form(super::ConnectForm { cf_error: Some(error), ..form }),
+                                                ),
+                                                ),
+                                                super::Action::Continue,
+                                            ),
+                                        None => super::connect_form_answer(state, form, value),
+                                    }
+                                }
+                                _ =>
+                                    match super::connect_prompt_edit(prompt, key) {
+                                        Some(prompt) =>
+                                            (
+                                                super::set_connect_view(
+                                                    state,
+                                                    Some(
+                                                    super::ConnectView::Connect_form(super::ConnectForm {
+                                                    cf_text: prompt.cp_text,
+                                                    cf_cursor: prompt.cp_cursor,
+                                                    ..form
+                                                }),
+                                                ),
+                                                ),
+                                                super::Action::Continue,
+                                            ),
+                                        None => (state, super::Action::Continue),
+                                    },
+                            }
+                        }
+                    },
+            }
+        }
+    }
+}
+
+// The DialogSelect a form field renders as (boolean/string
+//   options, multiselect, external); shared by the pixel image and
+//   the mouse layer so geometry cannot drift. String-choice custom
+//   and text fields render as their own views (None here).
+pub fn connect_form_dialog(state: super::State, form: super::ConnectForm, field: crate::auth_login::FormField) -> Option<super::RtUnknown> {
+    let title = super::form_dialog_title(form, field);
+    let tui = super::tui(state);
+    let build = |current, options| {
+        let dialog = crate::tui_dialog::create(
+            tui.theme,
+            tui.color_enabled,
+            super::new_designs(state),
+            crate::tui_dialog::Commands,
+            title,
+            crate::i18n::tr("Search".to_string()),
+            current,
+            options,
+        );
+        let dialog = crate::tui_dialog::TuiDialog { selected: form.cf_selected, filter: form.cf_filter, ..dialog };
+        // a wheel-scrolled view stands until the selection, filter,
+        //       checked set, or opened gate it was scrolled under changes
+        match form.cf_scroll {
+            Some((selected, filter, multi, opened, offset)) if selected == form.cf_selected && filter == form.cf_filter && multi == form.cf_multi
+                && opened == form.cf_opened =>
+                crate::tui_dialog::TuiDialog {
+                    scroll_offset: offset,
+                    navigated: true,
+                    scroll_reveal: false,
+                    scroll_center: false,
+                    ..dialog
+                },
+            _ => dialog,
+        }
+    };
+    match field.field_type {
+        "boolean" | "string" if (field.has_options || field.field_type == "boolean") && !(field.custom && field.field_type == "string") => {
+            let options = if field.field_type == "boolean" {
+                crate::connect::boolean_options(field.default)
+        .into_iter().map(|(label, value)| crate::tui_dialog::make_item(string_of_bool(value), label, ()))
+            .collect::<Vec<_>>()
+            } else {
+                field.options.clone()
+                .into_iter().map(|(value, label)| crate::tui_dialog::make_item(
+                        value,
+                        label,
+                        Some(field.option_descriptions.iter()
+                    .find(|(__k, _)| *__k == value)
+                        .map(|(_, __v)| __v.clone())),
+                        (),
+                    ))
+                            .collect::<Vec<_>>()
+            };
+            let options = super::rt_append(options, if field.required {
+                vec![]
+            } else {
+                vec![crate::tui_dialog::make_item("".to_string(), crate::connect::skip_title, ())]
+            });
+            // selectAnswer current: the string default carries the
+            //         marker (only when it names an option, so Skip's empty
+            //         value never takes it); boolean has no current
+            let current = match super::form_default_index(field) {
+                Some(index) => Some(field.options[index as usize].clone().0.clone()),
+                None => None,
+            };
+            Some(build(current, options))
+        }
+        "multiselect" if !form.cf_editing => {
+            let invalid = crate::connect::form_validate_value(
+                field,
+                Some(
+                crate::json::Json::Array(
+                form.cf_multi.clone()
+                                .into_iter().map(|value| crate::json::Json::String(value))
+                                    .collect::<Vec<_>>(),
+            ),
+            ),
+            );
+            let options = super::rt_append(field.options.clone()
+                                        .into_iter()
+                                            .map(|(value, label)| crate::tui_dialog::make_item(
+                    value,
+                    format!("[{}] {}", if form.cf_multi.contains(&value) { "x".to_string() } else { " ".to_string() }, label),
+                    Some(field.option_descriptions.iter()
+                                                .find(|(__k, _)| *__k == value)
+                                                    .map(|(_, __v)| __v.clone())),
+                    !form.cf_multi.contains(&value)
+                    && (match field.max_items { Some(max) => (form.cf_multi.len() as i64) >= max, None => false }),
+                    (),
+                )).collect::<Vec<_>>(), super::rt_append(if field.custom {
+                vec![crate::tui_dialog::make_item("\u{0}custom".to_string(), crate::connect::type_your_own_title, ())]
+            } else {
+                vec![]
+            }, vec![
+                crate::tui_dialog::make_item(
+                    "\u{0}continue".to_string(),
+                    crate::connect::continue_title,
+                    Some(invalid),
+                    invalid != None,
+                    (),
+                ),
+            ]));
+            Some(build(options))
+        }
+        "external" => {
+            let options = vec![
+                crate::tui_dialog::make_item(
+                    "open".to_string(),
+                    crate::connect::open_link_title(form.cf_opened),
+                    Some(field.url),
+                    (),
+                ),
+                crate::tui_dialog::make_item(
+                    "finished".to_string(),
+                    crate::connect::i_finished_title,
+                    Some(field.description),
+                    !form.cf_opened,
+                    (),
+                ),
+            ];
+            Some(build(options))
+        }
+        _ => None,
+    }
+}

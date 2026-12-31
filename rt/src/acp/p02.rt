@@ -1,0 +1,879 @@
+// Ported from lib/acp.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+pub fn with_state(server: _, f: _) {
+mutex_lock server.state_mutex;
+  fun::protect ~finally:(|()| mutex_unlock server.state_mutex) f
+
+/* catalog.ts read: no enabled models (or no default among them)
+   is NotReady(models); no primary agents is NotReady(agents).
+   Models are checked first. The host returns the location's raw
+   lists; readiness is decided here, once. */
+}
+pub fn catalog_ready(catalog: _) {
+if catalog.models = Vec::new() { Err (catalog_not_ready Models)
+  } } else { if catalog.modes = Vec::new() { Err (catalog_not_ready Agents)
+  } else { Ok catalog
+
+/* catalog.ts load: poll while NotReady (a cold location lists no
+   plugins/models until activation finishes), 25ms spaced for up
+   to 5s. Other load failures surface immediately. */
+}
+pub fn load_catalog(server: _, cwd: _) {
+match server.catalog_for { /* RT-TODO: match arms/close */
+  None => Ok (server.catalog ())
+  Some catalog_for =>       let deadline = unix_gettimeofday () + server.catalog_poll_budget;
+      let /* RT-TODO: local rec fn */ attempt () =
+        let result =
+          match catalog_for ~cwd { /* RT-TODO: match arms/close */
+          Ok catalog => catalog_ready catalog
+          Err _ as error => error;
+        match result { /* RT-TODO: match arms/close */
+        Err error
+          when is_catalog_not_ready error
+               && unix_gettimeofday () < deadline =>             unix_sleepf server.catalog_poll_spacing;
+            attempt ()
+        result => result;
+      attempt ()
+
+/* catalog.ts entry/get: one cached entry per resolved cwd; a
+   failed first load is not cached, so the next request retries
+   the whole load. The load runs under the catalog mutex (the
+   original coalesces concurrent loads of one location behind a
+   single Deferred; serializing all locations is the simple
+   equivalent at ACP request rates). */
+}
+pub fn get_catalog(server: _, cwd: _) {
+match server.catalog_for { /* RT-TODO: match arms/close */
+  None => Ok (server.catalog ())
+  Some _ =>       let key = resolve_directory cwd;
+      mutex_lock server.catalog_mutex;
+      fun::protect
+        ~finally:(|()| mutex_unlock server.catalog_mutex)
+        (|()|           match hashtbl_find_opt server.catalog_entries key { /* RT-TODO: match arms/close */
+          Some catalog => Ok catalog
+          None => (
+              match load_catalog server cwd { /* RT-TODO: match arms/close */
+              Ok catalog =>                   hashtbl_replace server.catalog_entries key catalog;
+                  Ok catalog
+              Err _ as error => error))
+
+/* catalog.ts reload (service.ts withReload): re-read the location
+   after an invalid model/mode/effort selection. A failed reload
+   keeps the previous entry and is ignored, so the retried
+   selection fails against the old catalog exactly as the
+   original; with no previous entry the load error propagates. */
+}
+pub fn reload_catalog(server: _, cwd: _) {
+match server.catalog_for { /* RT-TODO: match arms/close */
+  None => Ok (server.catalog ())
+  Some _ =>       let key = resolve_directory cwd;
+      mutex_lock server.catalog_mutex;
+      fun::protect
+        ~finally:(|()| mutex_unlock server.catalog_mutex)
+        (|()|           match load_catalog server cwd { /* RT-TODO: match arms/close */
+          Ok catalog =>               hashtbl_replace server.catalog_entries key catalog;
+              Ok catalog
+          Err _ as error => (
+              match hashtbl_find_opt server.catalog_entries key { /* RT-TODO: match arms/close */
+              Some catalog => Ok catalog
+              None => error))
+
+/* elicitation/create round trip (acp/elicitation.ts ask): only
+   when the client advertised form elicitation and a stdio channel
+   is installed. */
+}
+pub fn elicit(server: _, params: _) {
+if not server.capabilities.form_elicitation {
+    Err (internal_error "form elicitation not supported by client")
+  } else {
+    match server.request_client { /* RT-TODO: match arms/close */
+    None => Err (internal_error "no ACP client channel")
+    Some request => request "elicitation/create" params
+
+/* session/request_permission round trip (acp/permission.ts ask +
+   acp/tool.ts pendingToolCall/toLocations): options
+   once/always/reject (always only when the ask carries save
+   patterns); the toolCall is pending with kind/title/locations/
+   rawInput derived from the invoking tool call, and diff content
+   previews for edit/write/patch (permissionPreviews: patch hunks
+   derived from disk, edit/write from the input against disk).
+   Without a tool call the action stands in as the tool name and
+   rawInput/name are omitted, locations fall back to the ask
+   resources for path actions. Preview failures drop the preview,
+   never the ask (Effect.orElseSucceed []). */
+}
+pub fn canonical_name(name: _) {
+match string_lowercase_ascii name { /* RT-TODO: match arms/close */
+  "bash" => "shell"
+  "task" => "subagent"
+  "apply_patch" => "patch"
+  name => name
+}
+pub fn permission_kind(action: _) {
+match canonical_name action { /* RT-TODO: match arms/close */
+  "shell" => "execute"
+  "webfetch" => "fetch"
+  "edit" | "patch" | "write" => "edit"
+  "grep" | "glob" | "context" | "context7_resolve_library_id"
+  "context7_get_library_docs" =>       "search"
+  "read" => "read"
+  "subagent" => "think"
+  _ => "other"
+}
+pub fn json_of_message() {
+match _arg { /* RT-TODO: function arms/close */
+  crate::message::Null => crate::json::Null
+  crate::message::Bool value => crate::json::Bool value
+  crate::message::Int value => crate::json::Number (string_of_int value)
+  crate::message::Float value =>       crate::json::Number
+        (if float_is_integer value && float_abs value < 1e15 {
+           printf_sprintf "%.0f" value
+         } else { printf_sprintf "%g" value)
+  crate::message::String value => crate::json::String value
+  crate::message::Array items => crate::json::Array (list_map json_of_message items)
+  crate::message::Object fields =>       crate::json::Object
+        (list_map (|(key, value)| (key, json_of_message value)) fields)
+}
+pub fn input_string(input: _, name: _) {
+match input { /* RT-TODO: match arms/close */
+  Some (crate::message::Object fields) => (
+      match list_assoc_opt name fields { /* RT-TODO: match arms/close */
+      Some (crate::message::String value) => Some value
+      _ => None)
+  _ => None
+}
+pub fn absolute_path(cwd: _, path: _) /* RT-TODO: labelled/optional params */ {
+if filename_is_relative path { filename_concat cwd path } else { path
+}
+pub fn read_file_opt(path: _) {
+/* RT-TODO: try/exception => Result match */ {
+    let channel = open_in_bin path;
+    let contents =
+      really_input_string channel (in_channel_length channel);
+    close_in channel;
+    Some contents
+  with Sys_error _ | End_of_file => None
+}
+pub struct Preview {
+    pub path: String,
+    pub old_text: Option<String>,
+    pub new_text: String,
+}
+pub fn diff_json(preview: _) {
+obj
+    [
+      ("type", str "diff");
+      ("path", str preview.path);
+      ( "oldText",
+        match preview.old_text { /* RT-TODO: match arms/close */
+        Some text => str text
+        None => crate::json::Null );
+      ("newText", str preview.new_text);
+    ]
+
+/* diff package parsePatch/applyPatch/reversePatch, as far as
+   acp/permission.ts uses them: unified hunks applied exactly
+   (context and removed lines must match), "\ No newline at end
+   of file" honoured. A patch with no hunks does not parse. */
+}
+pub struct PatchLine {
+    pub sign: u8,
+    pub line_text: String,
+    pub newline: bool,
+}
+pub struct PatchHunk {
+    pub old_start: i64,
+    pub old_lines: i64,
+    pub new_start: i64,
+    pub new_lines: i64,
+    pub lines: Vec<patch_line>,
+}
+pub fn split_text_lines(text: _) {
+if text = "" { Vec::new()
+  } else {
+    let parts = string_split_on_char '\n' text;
+    let /* RT-TODO: local rec fn */ go = match _arg { /* RT-TODO: function arms/close */
+      Vec::new() => Vec::new()
+      [ last ] => if last = "" { Vec::new() } else { [ (last, false) ]
+      part  /* RT-TODO: cons */ +  rest => (part, true)  /* RT-TODO: cons */ +  go rest;
+    go parts
+}
+pub fn join_text_lines(lines: _) {
+string_concat ""
+    (list_map (|(text, newline)| text + if newline { "\n" } else { "") lines)
+}
+pub fn parse_patch(patch: _) {
+let raw_lines = string_split_on_char '\n' patch;
+  let parse_range text =
+    match string_split_on_char ',' text { /* RT-TODO: match arms/close */
+    [ start ] =>         option_map (|start| (start, 1)) (int_of_string_opt start)
+    [ start; count ] => (
+        match (int_of_string_opt start, int_of_string_opt count) { /* RT-TODO: match arms/close */
+        Some start, Some count => Some (start, count)
+        _ => None)
+    _ => None;
+  let parse_header line =
+    /* @@ -old[,count] +new[,count] @@ */
+    if string_length line < 4 || string_sub line 0 3 != "@@ " { None
+    } else {
+      match string_split_on_char ' ' line { /* RT-TODO: match arms/close */
+      "@@"  /* RT-TODO: cons */ +  old  /* RT-TODO: cons */ +  new_  /* RT-TODO: cons */ +  "@@"  /* RT-TODO: cons */ +  _
+        when string_length old > 1
+             && old.[0] = '-'
+             && string_length new_ > 1
+             && new_.[0] = '+' => (
+          match
+            ( parse_range (string_sub old 1 (string_length old - 1)),
+              parse_range (string_sub new_ 1 (string_length new_ - 1)) )
+          with
+          Some (old_start, old_lines), Some (new_start, new_lines) =>               Some (old_start, old_lines, new_start, new_lines)
+          _ => None)
+      _ => None;
+  let /* RT-TODO: local rec fn */ collect hunks current = match _arg { /* RT-TODO: function arms/close */
+    Vec::new() =>         list_rev
+          (match current { /* RT-TODO: match arms/close */
+           Some (header, lines) => (header, list_rev lines)  /* RT-TODO: cons */ +  hunks
+           None => hunks)
+    line  /* RT-TODO: cons */ +  rest => (
+        match parse_header line { /* RT-TODO: match arms/close */
+        Some header =>             let hunks =
+              match current { /* RT-TODO: match arms/close */
+              Some (previous, lines) => (previous, list_rev lines)  /* RT-TODO: cons */ +  hunks
+              None => hunks;
+            collect hunks (Some (header, Vec::new())) rest
+        None => (
+            match current { /* RT-TODO: match arms/close */
+            None => collect hunks None rest
+            Some (header, lines) =>                 if line = "\\ No newline at end of file" {
+                  match lines { /* RT-TODO: match arms/close */
+                  last  /* RT-TODO: cons */ +  earlier =>                       collect hunks
+                        (Some (header, { last with newline = false }  /* RT-TODO: cons */ +  earlier))
+                        rest
+                  Vec::new() => collect hunks current rest
+                } } else { if line = "" {
+                  /* A bare empty line is a context line for "" in
+                     patches that strip the leading space; the final
+                     split artefact after a trailing newline is not. */
+                  if rest = Vec::new() { collect hunks current rest
+                  } else {
+                    collect hunks
+                      (Some
+                         ( header,
+                           { sign: ' '; line_text: ""; newline: true }  /* RT-TODO: cons */ +  lines ))
+                      rest
+                } else {
+                  let sign = line.[0];
+                  if sign = ' ' || sign = '+' || sign = '-' {
+                    collect hunks
+                      (Some
+                         ( header,
+                           {
+                             sign;
+                             line_text =
+                               string_sub line 1 (string_length line - 1);
+                             newline = true;
+                           }
+                            /* RT-TODO: cons */ +  lines ))
+                      rest
+                  } else { collect hunks current rest));
+  match collect Vec::new() None raw_lines { /* RT-TODO: match arms/close */
+  Vec::new() => None
+  hunks =>       Some
+        (list_map
+           (|((old_start, old_lines, new_start, new_lines), lines)|              { old_start; old_lines; new_start; new_lines; lines })
+           hunks)
+}
+pub fn reverse_patch(hunks: _) {
+list_map
+    (|hunk|       {
+        old_start = hunk.new_start;
+        old_lines = hunk.new_lines;
+        new_start = hunk.old_start;
+        new_lines = hunk.old_lines;
+        lines =
+          list_map
+            (|line|               {
+                line with
+                sign =
+                  (match line.sign { /* RT-TODO: match arms/close */
+                   '+' => '-'
+                   '-' => '+'
+                   sign => sign);
+              })
+            hunk.lines;
+      })
+    hunks
+}
+pub fn apply_patch(text: _, hunks: _) {
+let source = array_of_list (split_text_lines text);
+  let total = array_length source;
+  let /* RT-TODO: local rec fn */ go cursor offset = match _arg { /* RT-TODO: function arms/close */
+    Vec::new() =>         Some
+          (join_text_lines
+             (list_init (total - cursor) (|i| source.(cursor + i))))
+    hunk  /* RT-TODO: cons */ +  rest =>         let index =
+          (if hunk.old_lines = 0 { hunk.old_start
+           } else { hunk.old_start - 1)
+          + offset;
+        if index < cursor || index > total { None
+        } else {
+          let expected =
+            list_filter (|line| line.sign != '+') hunk.lines;
+          if list_length expected != hunk.old_lines { None
+          } } else { if index + hunk.old_lines > total { None
+          } } else { if
+            not
+              (list_for_all2
+                 (|line (source_text, _)| line.line_text = source_text)
+                 expected
+                 (list_init hunk.old_lines (|i| source.(index + i))))
+          then None
+          } else {
+            let produced =
+              list_filter_map
+                (|line|                   if line.sign = '-' { None
+                  } else { Some (line.line_text, line.newline))
+                hunk.lines;
+            if list_length produced != hunk.new_lines { None
+            } else {
+              let before =
+                list_init (index - cursor) (|i| source.(cursor + i));
+              match
+                go (index + hunk.old_lines)
+                  (offset + hunk.new_lines - hunk.old_lines)
+                  rest
+              with
+              None => None
+              Some tail =>                   Some (join_text_lines (before + produced) + tail);
+  go 0 0 hunks
+}
+pub fn patch_ranges(hunks: _) {
+string_concat " "
+    (list_map
+       (|hunk|          printf_sprintf "%d,%d,%d,%d" hunk.old_start hunk.old_lines
+           hunk.new_start hunk.new_lines)
+       hunks)
+
+/* FileDiff.Info[] decode (schema/file-diff.ts): the whole array
+   must decode or there are no files. */
+}
+pub struct FileDiff {
+    pub file: String,
+    pub patch: String,
+    pub additions: i64,
+    pub deletions: i64,
+    pub status: String,
+}
+pub fn decode_file_diffs(value: _) {
+match value { /* RT-TODO: match arms/close */
+  Some (crate::message::Array items) =>       let decode = match _arg { /* RT-TODO: function arms/close */
+        crate::message::Object fields => (
+            let string key =
+              match list_assoc_opt key fields { /* RT-TODO: match arms/close */
+              Some (crate::message::String value) => Some value
+              _ => None;
+            let count key =
+              match list_assoc_opt key fields { /* RT-TODO: match arms/close */
+              Some (crate::message::Int n) when n >= 0 => Some n
+              _ => None;
+            match
+              ( string "file",
+                string "patch",
+                count "additions",
+                count "deletions",
+                string "status" )
+            with
+            Some file, Some patch, Some additions, Some deletions,
+              Some (("added" | "deleted" | "modified") as status) =>                 Some { file; patch; additions; deletions; status }
+            _ => None)
+        _ => None;
+      let decoded = list_map decode items;
+      if list_exists option_is_none decoded { Vec::new()
+      } else { list_filter_map fun::id decoded
+  _ => Vec::new()
+}
+pub fn patch_previews(cwd: _, input: _) /* RT-TODO: labelled/optional params */ {
+match input_string input "patchText" { /* RT-TODO: match arms/close */
+  None => Vec::new()
+  Some patch_text => (
+      match crate::tool_patch::parse patch_text { /* RT-TODO: match arms/close */
+      Err _ => Vec::new()
+      Ok hunks =>           list_filter_map
+            (|hunk|               match hunk { /* RT-TODO: match arms/close */
+              crate::tool_patch::Add { path; contents } =>                   Some
+                    {
+                      path = absolute_path ~cwd path;
+                      old_text = None;
+                      new_text = contents;
+                    }
+              crate::tool_patch::Delete { path } =>                   let absolute = absolute_path ~cwd path;
+                  option_map
+                    (|old_text|                       { path: absolute; old_text: Some old_text; new_text: "" })
+                    (read_file_opt absolute)
+              crate::tool_patch::Update { path; move_path; chunks } =>                   let absolute = absolute_path ~cwd path;
+                  (match read_file_opt absolute { /* RT-TODO: match arms/close */
+                   None => None
+                   Some old_text => (
+                       match crate::tool_patch::derive path chunks old_text { /* RT-TODO: match arms/close */
+                       Err _ => None
+                       Ok (new_text, _) =>                            Some
+                             {
+                               path =
+                                 (match move_path { /* RT-TODO: match arms/close */
+                                  Some move => absolute_path ~cwd move
+                                  None => absolute);
+                               old_text = Some old_text;
+                               new_text;
+                             })))
+            hunks)
+
+/* acp/permission.ts permissionPreviews: patch previews come from
+   its hunks; every other tool's previews come from the ask's
+   metadata.files applied to what is on disk (added: oldText null;
+   a file that cannot be read or a patch that does not apply
+   drops that preview, never the ask). */
+}
+pub fn permission_previews(cwd: _, tool_name: _, input: _, files: _) /* RT-TODO: labelled/optional params */ {
+if canonical_name tool_name = "patch" { patch_previews ~cwd input
+  } else {
+    decode_file_diffs files
+    > list_filter_map (|diff|            let path = absolute_path ~cwd diff.file;
+           let old_text =
+             if diff.status = "added" { Some None
+             } else { option_map option_some (read_file_opt path);
+           match old_text { /* RT-TODO: match arms/close */
+           None => None
+           Some old_text => (
+               match parse_patch diff.patch { /* RT-TODO: match arms/close */
+               None => None
+               Some hunks => (
+                   match apply_patch (option_value old_text ~default:"") hunks { /* RT-TODO: match arms/close */
+                   None => None
+                   Some new_text => Some { path; old_text; new_text })))
+}
+pub fn permission_title(tool_name: _, input: _, previews: _) {
+if list_length previews > 1 {
+    Some (printf_sprintf "%d files" (list_length previews))
+  } else {
+    match canonical_name tool_name { /* RT-TODO: match arms/close */
+    "external_directory" => (
+        match input_string input "description" { /* RT-TODO: match arms/close */
+        Some _ as value => value
+        None => (
+            match input_string input "command" { /* RT-TODO: match arms/close */
+            Some _ as value => value
+            None => input_string input "parentDir"))
+    "webfetch" => input_string input "url"
+    "websearch" => input_string input "query"
+    "grep" | "glob" => input_string input "pattern"
+    "read" | "edit" | "write" | "patch" => (
+        match input_string input "path" { /* RT-TODO: match arms/close */
+        Some _ as value => value
+        None => (
+            match input_string input "filePath" { /* RT-TODO: match arms/close */
+            Some _ as value => value
+            None =>                 option_map (|preview| preview.path)
+                  (list_nth_opt previews 0)))
+    _ => None
+}
+pub fn locations_of_paths(cwd: _, paths: _) /* RT-TODO: labelled/optional params */ {
+paths
+  > list_filter_map (|path|          match path { /* RT-TODO: match arms/close */
+         Some path when path != "" => Some (absolute_path ~cwd path)
+         _ => None)
+  > list_sort_uniq string_compare
+  > list_map (|path| obj [ ("path", str path) ])
+}
+pub fn permission_locations(cwd: _, tool_name: _, input: _, request: _) /* RT-TODO: labelled/optional params */ {
+let from_input =
+    match canonical_name tool_name { /* RT-TODO: match arms/close */
+    "shell" =>         let workdir =
+          match input_string input "workdir" { /* RT-TODO: match arms/close */
+          Some _ as value => value
+          None => (
+              match input_string input "cwd" { /* RT-TODO: match arms/close */
+              Some _ as value => value
+              None => Some cwd);
+        locations_of_paths ~cwd [ workdir ]
+    "read" | "edit" | "write" =>         let path =
+          match input_string input "path" { /* RT-TODO: match arms/close */
+          Some _ as value => value
+          None => input_string input "filePath";
+        locations_of_paths ~cwd [ path ]
+    "patch" => (
+        match input_string input "patchText" { /* RT-TODO: match arms/close */
+        None => Vec::new()
+        Some patch_text => (
+            match crate::tool_patch::parse patch_text { /* RT-TODO: match arms/close */
+            Err _ => Vec::new()
+            Ok hunks =>                 locations_of_paths ~cwd
+                  (list_concat_map
+                     (|hunk|                        match hunk { /* RT-TODO: match arms/close */
+                       crate::tool_patch::Add { path; _ } => [ Some path ]
+                       crate::tool_patch::Delete { path } => [ Some path ]
+                       crate::tool_patch::Update { path; move_path; _ } =>                            [ Some path; move_path ])
+                     hunks)))
+    "external_directory" =>         locations_of_paths ~cwd [ input_string input "filepath" ]
+    "grep" | "glob" | "context" | "context7_resolve_library_id"
+    "context7_get_library_docs" =>         locations_of_paths ~cwd [ input_string input "path" ]
+    _ => Vec::new();
+  if
+    from_input != Vec::new()
+    || not
+         (list_mem request.action [ "read"; "edit"; "external_directory" ])
+  then from_input
+  } else {
+    request.resources
+    > list_filter_map (|resource|            let path =
+             if
+               string_length resource >= 2
+               && string_sub resource (string_length resource - 2) 2
+                  = "/*"
+             then string_sub resource 0 (string_length resource - 2)
+             } else { resource;
+           if
+             path = ""
+             || string_contains path '*'
+             || string_contains path '?'
+           then None
+           } else { Some path)
+    > list_map option_some
+    > locations_of_paths ~cwd
+
+/* --- child sessions (acp/child.ts) --- */
+}
+pub fn child_update_method() {
+"opencode/session/child_update"
+}
+pub fn child_meta_key() {
+"opencode/child-session"
+}
+pub struct ChildSession {
+    pub child_id: String,
+    pub parent_id: String,
+    pub depth: i64,
+    pub child_title: Option<String>,
+}
+pub fn child_meta(child: _) {
+obj
+    [
+      ( child_meta_key,
+        obj
+          ([
+             ("id", str child.child_id);
+             ("parentID", str child.parent_id);
+             ("depth", int child.depth);
+           ]
+          > opt_field "title" (option_map str child.child_title)) );
+    ]
+}
+pub fn child_tool_call_id(child: _, id: _) {
+match child { /* RT-TODO: match arms/close */ Some child => child.child_id + ":" + id | None => id
+}
+pub fn child_prefix_title(child: _, value: _) {
+match child { /* RT-TODO: match arms/close */
+  Some { child_title: Some title; _ } => title + ": " + value
+  _ => value
+
+/* child.ts project: _meta gains the child identity; tool calls get
+   the child-scoped id and title prefix. */
+}
+pub fn child_project(child: _, update: _) {
+match update { /* RT-TODO: match arms/close */
+  crate::json::Object fields =>       let meta =
+        match list_assoc_opt "_meta" fields { /* RT-TODO: match arms/close */
+        Some (crate::json::Object existing) =>             crate::json::Object
+              (existing
+              + (match child_meta child { /* RT-TODO: match arms/close */
+                 crate::json::Object extra => extra
+                 _ => Vec::new()))
+        _ => child_meta child;
+      let is_tool =
+        match list_assoc_opt "sessionUpdate" fields { /* RT-TODO: match arms/close */
+        Some (crate::json::String ("tool_call" | "tool_call_update")) => true
+        _ => false;
+      crate::json::Object
+        (list_map
+           (|(key, value)|              match (key, value) { /* RT-TODO: match arms/close */
+             "_meta", _ => (key, meta)
+             "toolCallId", crate::json::String id when is_tool =>                  (key, str (child_tool_call_id (Some child) id))
+             "title", crate::json::String title when is_tool =>                  (key, str (child_prefix_title (Some child) title))
+             _ => (key, value))
+           fields
+        + if list_mem_assoc "_meta" fields { Vec::new() } else { [ ("_meta", meta) ])
+  other => other
+}
+pub fn permission_params(child: _, cwd: _, request: _) /* RT-TODO: labelled/optional params */ {
+let option option_id kind name =
+    obj
+      [
+        ("optionId", str option_id);
+        ("kind", str kind);
+        ("name", str name);
+      ];
+  let options =
+    option "once" "allow_once" "Allow once"
+     /* RT-TODO: cons */ +  (match request.save { /* RT-TODO: match arms/close */
+        Some (_  /* RT-TODO: cons */ +  _) =>             [ option "always" "allow_always" "Always allow" ]
+        _ => Vec::new())
+    + [ option "reject" "reject_once" "Reject" ];
+  let tool_call_id =
+    child_tool_call_id child
+      (match request.source { /* RT-TODO: match arms/close */
+       Some source => source.crate::permission::id
+       None => request.id);
+  let tool_name = option_value request.tool_name ~default:request.action;
+  let input = request.tool_input;
+  let previews = permission_previews ~cwd tool_name input request.files;
+  /* tool.ts toolTitle: shell titles are the command; otherwise the
+     permission title, else the tool name. */
+  let title =
+    if canonical_name tool_name = "shell" {
+      match input_string input "command" { /* RT-TODO: match arms/close */
+      Some _ as value => value
+      None => (
+          match input_string input "cmd" { /* RT-TODO: match arms/close */
+          Some _ as value => value
+          None => Some tool_name)
+    } else {
+      match permission_title tool_name input previews { /* RT-TODO: match arms/close */
+      Some _ as value => value
+      None => Some tool_name;
+  let raw_input =
+    match input { /* RT-TODO: match arms/close */
+    None => None
+    Some (crate::message::Object fields) =>         if
+          canonical_name tool_name = "shell"
+          && list_assoc_opt "cwd" fields = None
+          && list_assoc_opt "workdir" fields = None
+        then
+          Some
+            (json_of_message
+               (crate::message::Object (fields + [ ("cwd", crate::message::String cwd) ])))
+        } else { Some (json_of_message (crate::message::Object fields))
+    Some other => Some (json_of_message other);
+  obj
+    [
+      ("sessionId", str request.session_id);
+      ( "toolCall",
+        obj
+          ([ ("toolCallId", str tool_call_id) ]
+          + (match request.tool_name { /* RT-TODO: match arms/close */
+             Some name => [ ("name", str name) ]
+             None => Vec::new())
+          + (match title { /* RT-TODO: match arms/close */
+             Some title =>                  [ ("title", str (child_prefix_title child title)) ]
+             None => (match child { /* RT-TODO: match arms/close */
+                        Some { child_title: Some title; _ } =>                             [ ("title", str title) ]
+                        _ => Vec::new()))
+          + [
+              ("kind", str (permission_kind tool_name));
+              ("status", str "pending");
+              ( "locations",
+                arr (permission_locations ~cwd tool_name input request) );
+            ]
+          + (if previews = Vec::new() { Vec::new()
+             } else { [ ("content", arr (list_map diff_json previews)) ])
+          +           (match (request.tool_name, raw_input) { /* RT-TODO: match arms/close */
+           Some _, Some raw => [ ("rawInput", raw) ]
+           _ => Vec::new())
+          +           match child { /* RT-TODO: match arms/close */
+          Some child => [ ("_meta", child_meta child) ]
+          None => Vec::new()) );
+      ("options", arr options);
+    ]
+
+/* acp/tool.ts pending/running/completed/error tool updates. */
+}
+pub fn tool_title(tool_name: _, input: _) {
+if canonical_name tool_name = "shell" {
+    match input_string input "command" { /* RT-TODO: match arms/close */
+    Some _ as value => value
+    None => (
+        match input_string input "cmd" { /* RT-TODO: match arms/close */
+        Some _ as value => value
+        None => Some tool_name)
+  } else { Some tool_name
+}
+pub fn tool_locations(cwd: _, tool_name: _, input: _) /* RT-TODO: labelled/optional params */ {
+let request =
+    crate::permission::make_request ~session_id:"" ~action:tool_name ~resources:Vec::new()
+      ();
+  permission_locations ~cwd tool_name input request
+}
+pub fn raw_input_json(cwd: _, tool_name: _, input: _) /* RT-TODO: labelled/optional params */ {
+match input { /* RT-TODO: match arms/close */
+  Some (crate::message::Object fields) =>       if
+        canonical_name tool_name = "shell"
+        && list_assoc_opt "cwd" fields = None
+        && list_assoc_opt "workdir" fields = None
+      then
+        json_of_message
+          (crate::message::Object (fields + [ ("cwd", crate::message::String cwd) ]))
+      } else { json_of_message (crate::message::Object fields)
+  Some other => json_of_message other
+  None => obj Vec::new()
+}
+pub fn pending_tool_call(cwd: _, tool_call_id: _, tool_name: _, input: _) /* RT-TODO: labelled/optional params */ {
+obj
+    ([ ("sessionUpdate", str "tool_call");
+       ("toolCallId", str tool_call_id);
+       ("name", str tool_name) ]
+    + (match tool_title tool_name input { /* RT-TODO: match arms/close */
+       Some title => [ ("title", str title) ]
+       None => Vec::new())
+    + [
+        ("kind", str (permission_kind tool_name));
+        ("status", str "pending");
+        ("locations", arr (tool_locations ~cwd tool_name input));
+        ("rawInput", raw_input_json ~cwd tool_name input);
+      ])
+}
+pub fn running_tool_update(cwd: _, tool_call_id: _, tool_name: _, input: _) /* RT-TODO: labelled/optional params */ {
+obj
+    ([ ("sessionUpdate", str "tool_call_update");
+       ("toolCallId", str tool_call_id);
+       ("status", str "in_progress");
+       ("kind", str (permission_kind tool_name)) ]
+    + (match tool_title tool_name input { /* RT-TODO: match arms/close */
+       Some title => [ ("title", str title) ]
+       None => Vec::new())
+    + [
+        ("locations", arr (tool_locations ~cwd tool_name input));
+        ("rawInput", raw_input_json ~cwd tool_name input);
+      ])
+
+/* mini/tool.ts readDisplayText. */
+}
+pub fn read_display_text(text: _) {
+if text = "" || text.[0] != '{' { None
+  } else {
+    match crate::json::parse text { /* RT-TODO: match arms/close */
+    Err _ => None
+    Ok envelope => (
+        match (crate::json::find "content" envelope, crate::json::find "type" envelope, crate::json::find "encoding" envelope) { /* RT-TODO: match arms/close */
+        Some (crate::json::String content), Some (crate::json::String "text-page"), _
+        Some (crate::json::String content), _, Some (crate::json::String "utf8") =>             Some content
+        _ => (
+            match crate::json::find "entries" envelope { /* RT-TODO: match arms/close */
+            Some (crate::json::Array entries) =>                 Some
+                  (entries
+                  > list_filter_map (match _arg { /* RT-TODO: function arms/close */
+                       crate::json::String entry => Some entry
+                       crate::json::Object _ as entry => (
+                           match crate::json::find "path" entry { /* RT-TODO: match arms/close */
+                           Some (crate::json::String path) => Some path
+                           _ => None)
+                       _ => None)
+                  > string_concat "\n")
+            _ => None))
+
+/* tool.ts toolContent: text parts and data-URI images. */
+}
+pub fn tool_content_json(content: _) {
+list_filter_map
+    (|part|       match part { /* RT-TODO: match arms/close */
+      crate::message::ToolText { text } =>           Some
+            (obj
+               [
+                 ("type", str "content");
+                 ("content", text_content text);
+               ])
+      crate::message::ToolFile { uri; mime; _ } =>           let prefix = "data:";
+          if
+            string_length uri > string_length prefix
+            && string_sub uri 0 (string_length prefix) = prefix
+            && string_length mime >= 6
+            && string_sub mime 0 6 = "image/"
+          then
+            match string_index_opt uri ',' { /* RT-TODO: match arms/close */
+            Some comma =>                 Some
+                  (obj
+                     [
+                       ("type", str "content");
+                       ( "content",
+                         obj
+                           [
+                             ("type", str "image");
+                             ("mimeType", str mime);
+                             ( "data",
+                               str
+                                 (string_sub uri (comma + 1)
+                                    (string_length uri - comma - 1)) );
+                           ] );
+                     ])
+            None => None
+          } else { None)
+    content
+}
+pub fn metadata_json(metadata: _) {
+option_map
+    (|fields| json_of_message (crate::message::Object fields))
+    metadata
+}
+pub fn completed_tool_update(cwd: _, tool_call_id: _, tool_name: _, input: _, metadata: _, content: _) /* RT-TODO: labelled/optional params */ {
+let normalized = tool_content_json content;
+  let first_text =
+    list_find_map
+      (match _arg { /* RT-TODO: function arms/close */ crate::message::ToolText { text } => Some text | _ => None)
+      content;
+  let read =
+    if canonical_name tool_name = "read" {
+      option_bind first_text read_display_text
+    } else { None;
+  let is_image part =
+    match crate::json::find "content" part { /* RT-TODO: match arms/close */
+    Some content => crate::json::find "type" content = Some (crate::json::String "image")
+    None => false;
+  let images = list_filter is_image normalized;
+  let primary =
+    match read { /* RT-TODO: match arms/close */
+    Some text =>         [
+          obj
+            [ ("type", str "content"); ("content", text_content text) ];
+        ]
+    None => list_filter (|part| not (is_image part)) normalized;
+  obj
+    [
+      ("sessionUpdate", str "tool_call_update");
+      ("toolCallId", str tool_call_id);
+      ("status", str "completed");
+      ("locations", arr (tool_locations ~cwd tool_name input));
+      ("content", arr (primary + images));
+      ( "rawOutput",
+        obj
+          (match metadata_json metadata { /* RT-TODO: match arms/close */
+           Some metadata => [ ("metadata", metadata) ]
+           None => Vec::new()) );
+    ]
+}
+pub fn error_tool_update(cwd: _, tool_call_id: _, tool_name: _, input: _, metadata: _, content: _, error: _) /* RT-TODO: labelled/optional params */ {
+obj
+    ([ ("sessionUpdate", str "tool_call_update");
+       ("toolCallId", str tool_call_id);
+       ("status", str "failed");
+       ("kind", str (permission_kind tool_name)) ]
+    + (match tool_title tool_name input { /* RT-TODO: match arms/close */
+       Some title => [ ("title", str title) ]
+       None => Vec::new())
+    + [
+        ("locations", arr (tool_locations ~cwd tool_name input));
+        ("rawInput", raw_input_json ~cwd tool_name input);
+        ( "content",
+          arr
+            (tool_content_json content
+            + [
+                obj
+                  [
+                    ("type", str "content");
+                    ("content", text_content error);
+                  ];
+              ]) );
+        ( "rawOutput",
+          obj
+            ((match metadata_json metadata { /* RT-TODO: match arms/close */
+              Some metadata => [ ("metadata", metadata) ]
+              None => Vec::new())
+            + [ ("error", str error) ]) );
+      ])
+}

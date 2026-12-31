@@ -1,0 +1,940 @@
+// Ported from lib/tui_screens.ml (ococ 0.1.249)
+// part 04 of tui_screens
+
+pub fn media_percent_decode_opt<T0>(text: T0) {
+  let hex c =
+    if c >= '0' && c <= '9' { /*RT-TODO if-then*/ Some (crate::char::code c - crate::char::code '0')
+    } else { /*RT-TODO else*/ if c >= 'a' && c <= 'f' { /*RT-TODO if-then*/ Some (crate::char::code c - crate::char::code 'a' + 10)
+    } else { /*RT-TODO else*/ if c >= 'A' && c <= 'F' { /*RT-TODO if-then*/ Some (crate::char::code c - crate::char::code 'A' + 10)
+    } else { /*RT-TODO else*/ None
+  ;
+  let buffer = crate::buffer::create (crate::string::length text) ;
+  let /*RT-TODO rec*/ go i =
+    if i >= crate::string::length text { /*RT-TODO if-then*/ Some (crate::buffer::contents buffer)
+    } else { /*RT-TODO else*/ if text.[i] = '%' { /*RT-TODO if-then*/
+      if i + 2 < crate::string::length text { /*RT-TODO if-then*/
+        match (hex text.[i + 1], hex text.[i + 2]) /*RT-TODO with*/
+        Some hi, Some lo =>
+            crate::buffer::add_char buffer (crate::char::chr ((hi * 16) + lo));
+            go (i + 3)
+        _: > None
+      } else { /*RT-TODO else*/ None
+    } else { /*RT-TODO else*/ {
+      crate::buffer::add_char buffer text.[i];
+      go (i + 1)
+    }
+  ;
+  match go 0 /*RT-TODO with*/
+  None => None
+  Some bytes =>
+      // decodeURIComponent also rejects invalid UTF-8
+      let n = crate::string::length bytes ;
+      let /*RT-TODO rec*/ valid i =
+        if i >= n { /*RT-TODO if-then*/ true
+        } else { /*RT-TODO else*/
+          let c = crate::char::code bytes.[i] ;
+          let len, min =
+            if c < 0x80 { /*RT-TODO if-then*/ (1, 0)
+            } else { /*RT-TODO else*/ if c >= 0xC2 && c <= 0xDF { /*RT-TODO if-then*/ (2, 0x80)
+            } else { /*RT-TODO else*/ if c >= 0xE0 && c <= 0xEF { /*RT-TODO if-then*/ (3, 0x800)
+            } else { /*RT-TODO else*/ if c >= 0xF0 && c <= 0xF4 { /*RT-TODO if-then*/ (4, 0x10000)
+            } else { /*RT-TODO else*/ (0, 0)
+          ;
+          if len = 0 || i + len > n { /*RT-TODO if-then*/ false
+          } else { /*RT-TODO else*/
+            let /*RT-TODO rec*/ cont j acc =
+              if j = len { /*RT-TODO if-then*/ acc
+              } else { /*RT-TODO else*/
+                let cc = crate::char::code bytes.[i + j] ;
+                if cc < 0x80 || cc > 0xBF { /*RT-TODO if-then*/ -1
+                } else { /*RT-TODO else*/ cont (j + 1) ((acc << 6) | (cc & 0x3F))
+            ;
+            let cp = cont 1 (c & (0x7F >> len)) ;
+            cp >= min && cp <= 0x10FFFF
+            && !(cp >= 0xD800 && cp <= 0xDFFF)
+            && valid (i + len)
+      ;
+      if valid 0 { /*RT-TODO if-then*/ Some bytes } else { /*RT-TODO else*/ None
+
+// WHATWG URL path normalization for an absolute pathname, as
+// URL.parse and the pathname setter both run it: "." segments
+// drop (a trailing one leaves the slash), ".." segments pop
+// the previous segment -- except a lone Windows drive letter,
+// which ".." cannot pop ("/C:/../a" is "/C:/a", not "/a") --
+// and empty segments stay ("/a//b" keeps its double slash;
+// only a ".." pops an empty segment).  Dot segments include
+// their %2e spellings.
+}
+
+
+pub fn media_url_normalize_path<T0>(pathname: T0) {
+  let is_dot segment =
+    let lower = crate::string::lowercase_ascii segment ;
+    lower:  "." || lower = "{}"
+  ;
+  let is_dotdot segment =
+    let lower = crate::string::lowercase_ascii segment ;
+    lower:  ".." || lower = ".{}" || lower = "{}."
+    || lower = "{}{}"
+  ;
+  let is_drive segment =
+    crate::string::length segment = 2
+    && ((segment.[0] >= 'a' && segment.[0] <= 'z')
+       || (segment.[0] >= 'A' && segment.[0] <= 'Z'))
+    && (segment.[1] = ':' || segment.[1] = '|')
+  ;
+  let segments =
+    match crate::string::split_on_char '/' pathname /*RT-TODO with*/
+    "" /*RT-TODO cons*/ :: rest => rest
+    segments: > segments
+  ;
+  let count = crate::list::length segments ;
+  let stack =
+    crate::list::fold_left
+      (|index,, stack, segment|
+        let last = index = count - 1 ;
+        let stack =
+          if is_dotdot segment { /*RT-TODO if-then*/
+            let stack =
+              match stack /*RT-TODO with*/
+              [ drive ] if /*RT-TODO guard*/ is_drive drive => stack
+              _ /*RT-TODO cons*/ :: rest => rest
+              Vec::new() => Vec::new()
+            ;
+            if last { /*RT-TODO if-then*/ "" /*RT-TODO cons*/ :: stack } else { /*RT-TODO else*/ stack
+          } else { /*RT-TODO else*/ if is_dot segment { /*RT-TODO if-then*/
+            if last { /*RT-TODO if-then*/ "" /*RT-TODO cons*/ :: stack } else { /*RT-TODO else*/ stack
+          } else { /*RT-TODO else*/ segment /*RT-TODO cons*/ :: stack
+        ;
+        (index + 1, stack))
+      (0, Vec::new()) segments
+    |> snd
+  ;
+  "/"  /*RT-TODO concat*/ +  crate::string::concat "/" (crate::list::rev stack)
+
+// A leading Windows drive segment, spelled "C:" or "C|", is
+// normalized to "C:" and a bare one gains its slash
+// (file:///c: is /c:/); a longer first segment such as
+// "/c|a.png" is no drive and stays verbatim.
+}
+
+
+pub fn media_url_drive_path<T0>(pathname: T0) {
+  let len = crate::string::length pathname ;
+  if
+    len >= 3 && pathname.[0] = '/'
+    && ((pathname.[1] >= 'a' && pathname.[1] <= 'z')
+       || (pathname.[1] >= 'A' && pathname.[1] <= 'Z'))
+    && (pathname.[2] = ':' || pathname.[2] = '|')
+    && (len = 3 || pathname.[3] = '/')
+  { /*RT-TODO if-then*/
+    crate::string::sub pathname 0 2  /*RT-TODO concat*/ +  ":"
+     /*RT-TODO concat*/ +  crate::string::sub pathname 3 (len - 3)
+     /*RT-TODO concat*/ +  if len = 3 { /*RT-TODO if-then*/ "/" } else { /*RT-TODO else*/ ""
+  } else { /*RT-TODO else*/ pathname
+
+// A file: URL as URL.parse reads it: (host, pathname), the
+// pathname absolute with dot segments resolved and backslashes
+// as separators (a special scheme), localhost as no host, and
+// query/fragment dropped. None when it is not a file: URL.
+}
+
+
+pub fn media_file_url_parts<T0>(url: T0) {
+  let lower = crate::string::lowercase_ascii url ;
+  if !(crate::string::length lower >= 5 && crate::string::sub lower 0 5 = "file:") { /*RT-TODO if-then*/
+    None
+  } else { /*RT-TODO else*/
+    let rest = crate::string::sub url 5 (crate::string::length url - 5) ;
+    let rest =
+      let cut =
+        [ crate::string::index_opt rest '#'; crate::string::index_opt rest '?' ]
+        |> crate::list::filter_map crate::fun::id
+        |> crate::list::fold_left min (crate::string::length rest)
+      ;
+      crate::string::sub rest 0 cut
+    ;
+    let rest = crate::string::map (|c| if c = '\\' { /*RT-TODO if-then*/ '/' } else { /*RT-TODO else*/ c) rest ;
+    let host, pathname =
+      if crate::string::length rest >= 2 && crate::string::sub rest 0 2 = "//" { /*RT-TODO if-then*/
+        let after = crate::string::sub rest 2 (crate::string::length rest - 2) ;
+        let authority, path =
+          match crate::string::index_opt after '/' /*RT-TODO with*/
+          Some i =>
+              ( crate::string::sub after 0 i,
+                crate::string::sub after i (crate::string::length after - i) )
+          None => (after, "/")
+        ;
+        let host = crate::string::lowercase_ascii authority ;
+        ((if host = "localhost" { /*RT-TODO if-then*/ "" } else { /*RT-TODO else*/ host), path)
+      } else { /*RT-TODO else*/ ("", if rest = "" { /*RT-TODO if-then*/ "/" } else { /*RT-TODO else*/ rest)
+    ;
+    if
+      crate::string::contains host '@'
+      || (crate::string::contains host ':'
+         && !(crate::string::length host >= 2 && host.[0] = '['
+              && host.[crate::string::length host - 1] = ']'))
+    { /*RT-TODO if-then*/ None
+    } else { /*RT-TODO else*/
+      let pathname =
+        if pathname != "" && pathname.[0] = '/' { /*RT-TODO if-then*/ pathname
+        } else { /*RT-TODO else*/ "/"  /*RT-TODO concat*/ +  pathname
+      ;
+      let pathname =
+        media_url_drive_path (media_url_normalize_path pathname)
+      ;
+      Some (host, pathname)
+
+// model.ts fileURL: the file:// URL of a POSIX or Windows
+// server path; % and (on POSIX) backslash are escaped first,
+// then the result is assigned to a fresh file:/// URL's
+// pathname, so the pathname setter's own reading applies:
+// dot segments resolve ("/tmp/../etc/a.mp4" names
+// file:///etc/a.mp4, a drive letter cannot be popped), a
+// leading "//" names a host (a UNC path, or a POSIX
+// "//server/share" generated image, is file://server/share,
+// and "//localhost/..." is hostless), and a host the setter
+// rejects (a port, credentials, a forbidden domain code
+// point such as the space in "//my server/...", escaped to
+// %20 before the assignment) leaves the URL untouched at
+// file:///.
+}
+
+
+pub fn media_file_url<T0>(file: T0) {
+  let windows = media_path_flavor file = crate::codemode_path::win32 ;
+  let buffer = crate::buffer::create (crate::string::length file + 8) ;
+  crate::string::iter
+    (|c|
+      let code = crate::char::code c ;
+      if c = '%' { /*RT-TODO if-then*/ crate::buffer::add_string buffer "%25"
+      } else { /*RT-TODO else*/ if c = '\\' { /*RT-TODO if-then*/
+        crate::buffer::add_string buffer (if windows { /*RT-TODO if-then*/ "/" } else { /*RT-TODO else*/ "%5C")
+      } else { /*RT-TODO else*/ if
+        code <= 0x20 || code >= 0x7F
+        || crate::list::mem c [ '"'; '#'; '<'; '>'; '?'; '^'; '`'; '{'; '}' ]
+      { /*RT-TODO if-then*/ crate::buffer::add_string buffer (crate::printf::sprintf "%{}" code)
+      } else { /*RT-TODO else*/ crate::buffer::add_char buffer c)
+    file;
+  let assigned = crate::buffer::contents buffer ;
+  let starts_with prefix =
+    crate::string::length assigned >= crate::string::length prefix
+    && crate::string::sub assigned 0 (crate::string::length prefix) = prefix
+  ;
+  if starts_with "//" { /*RT-TODO if-then*/
+    let after =
+      crate::string::sub assigned 2 (crate::string::length assigned - 2)
+    ;
+    let authority, path =
+      match crate::string::index_opt after '/' /*RT-TODO with*/
+      Some i =>
+          ( crate::string::sub after 0 i,
+            crate::string::sub after i (crate::string::length after - i) )
+      None => (after, "/")
+    ;
+    let bracketed =
+      crate::string::length authority >= 2
+      && authority.[0] = '['
+      && authority.[crate::string::length authority - 1] = ']'
+    ;
+    if
+      crate::string::contains authority '%'
+      || crate::string::contains authority '@'
+      || crate::string::contains authority '|'
+      || (crate::string::contains authority ':' && !bracketed)
+      || ((crate::string::contains authority '['
+          || crate::string::contains authority ']')
+         && !bracketed)
+    { /*RT-TODO if-then*/ "file:///"
+    } else { /*RT-TODO else*/
+      let host = crate::string::lowercase_ascii authority ;
+      let host = if host = "localhost" { /*RT-TODO if-then*/ "" } else { /*RT-TODO else*/ host ;
+      "file://"  /*RT-TODO concat*/ +  host  /*RT-TODO concat*/ +  media_url_drive_path (media_url_normalize_path path)
+  } else { /*RT-TODO else*/
+    let path =
+      if starts_with "/" { /*RT-TODO if-then*/ assigned } else { /*RT-TODO else*/ "/"  /*RT-TODO concat*/ +  assigned
+    ;
+    "file://"  /*RT-TODO concat*/ +  media_url_drive_path (media_url_normalize_path path)
+
+// model.ts mediaPath: local path, else the file: URL's path
+// (uri first, then source); a Windows drive or UNC host keeps
+// its backslashes; a malformed escape stays raw
+}
+
+
+pub fn media_path<T0>(item: T0) {
+  match item.path /*RT-TODO with*/
+  Some _ as path => path
+  None =>
+      let lower = crate::string::lowercase_ascii item.uri ;
+      let url =
+        if crate::string::length lower >= 5 && crate::string::sub lower 0 5 = "file:" { /*RT-TODO if-then*/
+          Some item.uri
+        } else { /*RT-TODO else*/ item.source
+      ;
+      (match crate::option::bind url media_file_url_parts /*RT-TODO with*/
+       None => None
+       Some (host, pathname) =>
+           let pathname =
+             crate::option::value (media_percent_decode_opt pathname)
+               /*RT-TODO label*/ default: pathname
+           ;
+           let backslashed =
+             crate::string::map (|c| if c = '/' { /*RT-TODO if-then*/ '\\' } else { /*RT-TODO else*/ c) pathname
+           ;
+           if host != "" { /*RT-TODO if-then*/ Some ("\\\\"  /*RT-TODO concat*/ +  host  /*RT-TODO concat*/ +  backslashed)
+           } else { /*RT-TODO else*/ if
+             crate::string::length pathname >= 4
+             && pathname.[0] = '/'
+             && ((pathname.[1] >= 'a' && pathname.[1] <= 'z')
+                || (pathname.[1] >= 'A' && pathname.[1] <= 'Z'))
+             && pathname.[2] = ':' && pathname.[3] = '/'
+           { /*RT-TODO if-then*/
+             Some
+               (crate::string::map
+                  (|c| if c = '/' { /*RT-TODO if-then*/ '\\' } else { /*RT-TODO else*/ c)
+                  (crate::string::sub pathname 1 (crate::string::length pathname - 1)))
+           } else { /*RT-TODO else*/ Some pathname)
+
+// model.ts mediaFileKey: mediaPath spelled one way for every
+// spelling of the file (a Windows drive upper-cased)
+}
+
+
+pub fn media_file_key<T0>(item: T0) {
+  crate::option::map
+    (|path|
+      if
+        crate::string::length path >= 2
+        && path.[1] = ':'
+        && path.[0] >= 'a' && path.[0] <= 'z'
+      { /*RT-TODO if-then*/
+        crate::string::make 1 (crate::char::uppercase_ascii path.[0])
+         /*RT-TODO concat*/ +  crate::string::sub path 1 (crate::string::length path - 1)
+      } else { /*RT-TODO else*/ path)
+    (media_path item)
+
+// model.ts mediaSource: a file: URL, or the source a copy was
+// read from, names the file whatever local path the item also
+// carries; other URIs name their content
+}
+
+
+pub fn media_source_key<T0>(item: T0) {
+  match media_file_key { item /*RT-TODO with*/ path = None } /*RT-TODO with*/
+  Some key => key
+  None => item.uri
+
+// model.ts locationPath: the /-separated path of a server file
+// inside [directory]; on a POSIX server a backslash is part of
+// a name
+}
+
+
+pub fn media_location_path<T0, T1>(file: T0, directory: T1) {
+  let flavor = media_path_flavor directory ;
+  let relative =
+    crate::codemode_path::relative flavor /*RT-TODO label*/ base: directory directory file
+  ;
+  let sep = crate::codemode_path::sep flavor ;
+  if
+    relative:  "" || relative = ".."
+    || (crate::string::length relative > 3
+       && crate::string::sub relative 0 3 = ".."  /*RT-TODO concat*/ +  sep)
+    || crate::codemode_path::is_absolute flavor relative
+  { /*RT-TODO if-then*/ None
+  } else { /*RT-TODO else*/
+    Some
+      (if sep = "/" { /*RT-TODO if-then*/ relative
+       } else { /*RT-TODO else*/ crate::string::map (|c| if c = '\\' { /*RT-TODO if-then*/ '/' } else { /*RT-TODO else*/ c) relative)
+
+// model.ts mentionedVideos: the playable videos a reply's text
+// names, deduplicated first-mention-first, as server paths in
+// the flavor of [directory]. A span in backticks, quotes or a
+// link target may hold spaces; a link's label is skipped; a
+// quote inside a word opens no span. Only lines naming a
+// playable extension are tokenized.
+}
+
+
+pub fn media_mentioned_videos<T0, T1, T2>(directory: T0, home: T1, text: T2) {
+  let flavor = media_path_flavor directory ;
+  // UTF-8 codepoints with byte offsets; invalid bytes stand
+// alone, as a lone surrogate would
+  let decode_utf8 text =
+    let n = crate::string::length text ;
+    let /*RT-TODO rec*/ go i acc =
+      if i >= n { /*RT-TODO if-then*/ crate::array::of_list (crate::list::rev acc)
+      } else { /*RT-TODO else*/
+        let c = crate::char::code text.[i] ;
+        let len =
+          if c < 0x80 { /*RT-TODO if-then*/ 1
+          } else { /*RT-TODO else*/ if c >= 0xC2 && c <= 0xDF { /*RT-TODO if-then*/ 2
+          } else { /*RT-TODO else*/ if c >= 0xE0 && c <= 0xEF { /*RT-TODO if-then*/ 3
+          } else { /*RT-TODO else*/ if c >= 0xF0 && c <= 0xF4 { /*RT-TODO if-then*/ 4
+          } else { /*RT-TODO else*/ 1
+        ;
+        if len = 1 || i + len > n { /*RT-TODO if-then*/ go (i + 1) ((c, i, 1) /*RT-TODO cons*/ :: acc)
+        } else { /*RT-TODO else*/
+          let /*RT-TODO rec*/ cont j acc_cp =
+            if j = len { /*RT-TODO if-then*/ acc_cp
+            } else { /*RT-TODO else*/
+              let cc = crate::char::code text.[i + j] ;
+              if cc < 0x80 || cc > 0xBF { /*RT-TODO if-then*/ -1
+              } else { /*RT-TODO else*/ cont (j + 1) ((acc_cp << 6) | (cc & 0x3F))
+          ;
+          let cp = cont 1 (c & (0x7F >> len)) ;
+          if cp < 0 { /*RT-TODO if-then*/ go (i + 1) ((c, i, 1) /*RT-TODO cons*/ :: acc)
+          } else { /*RT-TODO else*/ go (i + len) ((cp, i, len) /*RT-TODO cons*/ :: acc)
+    ;
+    go 0 Vec::new()
+  ;
+  let is_space cp =
+    crate::list::mem cp
+      [
+        0x09; 0x0A; 0x0B; 0x0C; 0x0D; 0x20; 0xA0; 0x1680; 0x2000; 0x2001;
+        0x2002; 0x2003; 0x2004; 0x2005; 0x2006; 0x2007; 0x2008; 0x2009;
+        0x200A; 0x2028; 0x2029; 0x202F; 0x205F; 0x3000; 0xFEFF;
+      ]
+  ;
+  // \p{L} / \p{N}: the span guards are
+// (?<![\p{L}\p{N}_]) / (?![\p{L}\p{N}_]), so a symbol, emoji,
+// combining mark or unassigned code point flanking a quote
+// still lets the span open -- the former "everything from
+// U+00AA up" approximation counted those as letters and a
+// spaced quoted file after one was never collected
+  let is_letter_digit = crate::unicode_norm::is_letter_or_number ;
+  let trim text =
+    let points = decode_utf8 text ;
+    let count = crate::array::length points ;
+    let first = 0 and last = (count - 1) ;
+    while first < count && is_space (let cp, _, _ = points.(first) in cp) { /*RT-TODO do*/
+      first += 1
+    };
+    while last >= first && is_space (let cp, _, _ = points.(last) in cp) { /*RT-TODO do*/
+      last -= 1
+    };
+    if first > last { /*RT-TODO if-then*/ ""
+    } else { /*RT-TODO else*/
+      let _, start, _ = points.(first) ;
+      let _, stop, len = points.(last) ;
+      crate::string::sub text start (stop + len - start)
+  ;
+  // word(): sentence punctuation and emphasis stars drop, and a
+// key=value flag names its value; a lone * stays a glob
+  let word text =
+    let points = decode_utf8 text ;
+    let count = crate::array::length points ;
+    let cp_at i = let cp, _, _ = points.(i); cp ;
+    let byte_start i = let _, start, _ = points.(i); start ;
+    let byte_end i = let _, start, len = points.(i); start + len ;
+    let slice first last =
+      if first > last { /*RT-TODO if-then*/ ""
+      } else { /*RT-TODO else*/ crate::string::sub text (byte_start first) (byte_end last - byte_start first)
+    ;
+    let punct cp =
+      crate::list::mem cp
+        [
+          0x2E; 0x2C; 0x3B; 0x3A; 0x21; 0x3F; 0x3002; 0x3001; 0xFF0C;
+          0xFF0E; 0xFF1B; 0xFF1A; 0xFF01; 0xFF1F; 0x2026;
+        ]
+    ;
+    let last = (count - 1) ;
+    while last >= 0 && punct (cp_at last) { /*RT-TODO do*/
+      last -= 1
+    };
+    while last >= 0 && cp_at last = 0x2A { /*RT-TODO do*/
+      last -= 1
+    };
+    let first = 0 ;
+    if last >= 0 && cp_at 0 = 0x2A { /*RT-TODO if-then*/ {
+      let stars = 0 ;
+      while stars <= last && cp_at stars = 0x2A { /*RT-TODO do*/
+        stars += 1
+      };
+      if
+        stars <= last
+        && !(crate::list::mem (cp_at stars) [ 0x2A; 0x2F; 0x2E; 0x5C ])
+      { /*RT-TODO if-then*/ first = stars
+    };
+    let bare = slice first last ;
+    // ^[\w-]+=
+    match crate::string::index_opt bare '=' /*RT-TODO with*/
+    | Some i
+      if /*RT-TODO guard*/ i > 0
+           && crate::string::for_all
+                (|c|
+                  (c >= 'a' && c <= 'z')
+                  || (c >= 'A' && c <= 'Z')
+                  || (c >= '0' && c <= '9')
+                  || c = '_' || c = '-')
+                (crate::string::sub bare 0 i) ->
+        crate::string::sub bare (i + 1) (crate::string::length bare - i - 1)
+    _: > bare
+  ;
+  // One MENTION match at codepoint [i] of [line]: the end index
+// and groups 1-6 (spans, link targets, word). With
+// [word_only], only the WORD alternative, as a span's words
+// are read.
+  let match_at word_only line points i =
+    let count = crate::array::length points ;
+    let cp_at j = if j < count { /*RT-TODO if-then*/ let cp, _, _ = points.(j); cp } else { /*RT-TODO else*/ -1 ;
+    let slice first last =
+      if first > last { /*RT-TODO if-then*/ ""
+      } else { /*RT-TODO else*/
+        let _, start, _ = points.(first) ;
+        let _, stop, len = points.(last) ;
+        crate::string::sub line start (stop + len - start)
+    ;
+    let groups = crate::array::make 7 None ;
+    let word_match () =
+      let word_char cp =
+        !(is_space cp
+          || crate::list::mem cp [ 0x60; 0x22; 0x27; 0x28; 0x29; 0x5B; 0x5D; 0x3C; 0x3E ])
+      ;
+      let units_from start =
+        let /*RT-TODO rec*/ go j units =
+          if j < count && word_char (cp_at j) { /*RT-TODO if-then*/ go (j + 1) (units + 1)
+          } else { /*RT-TODO else*/ if j < count && cp_at j = 0x28 { /*RT-TODO if-then*/
+            let /*RT-TODO rec*/ inner k =
+              if k < count && word_char (cp_at k) { /*RT-TODO if-then*/ inner (k + 1) } else { /*RT-TODO else*/ k
+            ;
+            let k = inner (j + 1) ;
+            if k < count && cp_at k = 0x29 { /*RT-TODO if-then*/ go (k + 1) (units + 1)
+            } else { /*RT-TODO else*/ (j, units)
+          } else { /*RT-TODO else*/ (j, units)
+        ;
+        go start 0
+      ;
+      // \(? units \)?, the opening paren tried first
+      let attempt start =
+        let stop, units = units_from start ;
+        if units = 0 { /*RT-TODO if-then*/ None
+        } else { /*RT-TODO else*/
+          Some
+            (if stop < count && cp_at stop = 0x29 { /*RT-TODO if-then*/ stop + 1 } else { /*RT-TODO else*/ stop)
+      ;
+      let result =
+        if i < count && cp_at i = 0x28 { /*RT-TODO if-then*/
+          match attempt (i + 1) /*RT-TODO with*/
+          Some _ as found => found
+          None => attempt i
+        } else { /*RT-TODO else*/ attempt i
+      ;
+      match result /*RT-TODO with*/
+      None => None
+      Some stop =>
+          // group 6 is the units alone, without outer parens
+          let start =
+            if i < count && cp_at i = 0x28 && snd (units_from (i + 1)) > 0
+            { /*RT-TODO if-then*/ i + 1
+            } else { /*RT-TODO else*/ i
+          ;
+          let units_end, _ = units_from start ;
+          groups.(6) = Some (slice start (units_end - 1));
+          Some (stop, groups)
+    ;
+    if word_only { /*RT-TODO if-then*/ word_match ()
+    } else { /*RT-TODO else*/ if i < count && cp_at i = 0x60 { /*RT-TODO if-then*/
+      // `span`
+      let /*RT-TODO rec*/ find j =
+        if j >= count { /*RT-TODO if-then*/ None
+        } else { /*RT-TODO else*/ if cp_at j = 0x60 { /*RT-TODO if-then*/
+          if j > i + 1 { /*RT-TODO if-then*/ {
+            groups.(1) = Some (slice (i + 1) (j - 1));
+            Some (j + 1, groups)
+          }
+          } else { /*RT-TODO else*/ None
+        } else { /*RT-TODO else*/ find (j + 1)
+      ;
+      match find (i + 1) /*RT-TODO with*/ Some _ as found -> found | None -> word_match ()
+    } else { /*RT-TODO else*/ if i < count && (cp_at i = 0x22 || cp_at i = 0x27) { /*RT-TODO if-then*/
+      let quote = cp_at i ;
+      let before_ok =
+        i:  0 || !(is_letter_digit (cp_at (i - 1)) || cp_at (i - 1) = 0x5F)
+      ;
+      let /*RT-TODO rec*/ find j =
+        if j >= count { /*RT-TODO if-then*/ None
+        } else { /*RT-TODO else*/ if cp_at j = quote { /*RT-TODO if-then*/
+          if
+            j > i + 1 && before_ok
+            && (j + 1 >= count
+               || !(is_letter_digit (cp_at (j + 1)) || cp_at (j + 1) = 0x5F))
+          { /*RT-TODO if-then*/ {
+            groups.(if quote = 0x22 { /*RT-TODO if-then*/ 2 } else { /*RT-TODO else*/ 3) = Some (slice (i + 1) (j - 1));
+            Some (j + 1, groups)
+          }
+          } else { /*RT-TODO else*/ None
+        } else { /*RT-TODO else*/ find (j + 1)
+      ;
+      match find (i + 1) /*RT-TODO with*/ Some _ as found -> found | None -> word_match ()
+    } else { /*RT-TODO else*/ if i < count && cp_at i = 0x5B { /*RT-TODO if-then*/
+      // [label](target)
+      let /*RT-TODO rec*/ label j =
+        if j >= count { /*RT-TODO if-then*/ None
+        } else { /*RT-TODO else*/ if cp_at j = 0x5D { /*RT-TODO if-then*/ Some j
+        } else { /*RT-TODO else*/ if cp_at j = 0x5B { /*RT-TODO if-then*/ None
+        } else { /*RT-TODO else*/ label (j + 1)
+      ;
+      let link =
+        match label (i + 1) /*RT-TODO with*/
+        Some close if /*RT-TODO guard*/ close + 1 < count && cp_at (close + 1) = 0x28 =>
+            let start = close + 2 ;
+            let angle =
+              if start < count && cp_at start = 0x3C { /*RT-TODO if-then*/
+                let /*RT-TODO rec*/ find j =
+                  if j >= count { /*RT-TODO if-then*/ None
+                  } else { /*RT-TODO else*/ if cp_at j = 0x3E { /*RT-TODO if-then*/
+                    if j > start + 1 && j + 1 < count && cp_at (j + 1) = 0x29
+                    { /*RT-TODO if-then*/ Some (j + 2, slice (start + 1) (j - 1))
+                    } else { /*RT-TODO else*/ None
+                  } else { /*RT-TODO else*/ if cp_at j = 0x3C { /*RT-TODO if-then*/ None
+                  } else { /*RT-TODO else*/ find (j + 1)
+                ;
+                find (start + 1)
+              } else { /*RT-TODO else*/ None
+            ;
+            (match angle /*RT-TODO with*/
+             Some (stop, target) =>
+                 groups.(4) = Some target;
+                 Some (stop, groups)
+             None =>
+                 // [^()]* ( \( [^()]* \) [^()]* )* then \)
+                 let /*RT-TODO rec*/ plain j =
+                   if j < count && cp_at j != 0x28 && cp_at j != 0x29 { /*RT-TODO if-then*/
+                     plain (j + 1)
+                   } else { /*RT-TODO else*/ j
+                 ;
+                 let /*RT-TODO rec*/ iterations j =
+                   if j < count && cp_at j = 0x28 { /*RT-TODO if-then*/
+                     let inner = plain (j + 1) ;
+                     if inner < count && cp_at inner = 0x29 { /*RT-TODO if-then*/
+                       iterations (plain (inner + 1))
+                     } else { /*RT-TODO else*/ j
+                   } else { /*RT-TODO else*/ j
+                 ;
+                 let stop = iterations (plain start) ;
+                 if stop < count && cp_at stop = 0x29 { /*RT-TODO if-then*/ {
+                   groups.(5) = Some (slice start (stop - 1));
+                   Some (stop + 1, groups)
+                 }
+                 } else { /*RT-TODO else*/ None)
+        _: > None
+      ;
+      match link /*RT-TODO with*/ Some _ as found -> found | None -> word_match ()
+    } else { /*RT-TODO else*/ word_match ()
+  ;
+  let matches word_only line =
+    let points = decode_utf8 line ;
+    let count = crate::array::length points ;
+    let /*RT-TODO rec*/ go i acc =
+      if i >= count { /*RT-TODO if-then*/ crate::list::rev acc
+      } else { /*RT-TODO else*/
+        match match_at word_only line points i /*RT-TODO with*/
+        Some (stop, groups) => go (max stop (i + 1)) (groups /*RT-TODO cons*/ :: acc)
+        None => go (i + 1) acc
+    ;
+    go 0 Vec::new()
+  ;
+  let mentions line =
+    matches /*RT-TODO label*/ word_only: false line
+    |> crate::list::concat_map (|groups|
+           let target =
+             match groups.(4) /*RT-TODO with*/
+             Some _ as target => target
+             None =>
+                 crate::option::map
+                   (|target|
+                     // a quoted title may follow the target:
+// the title strip's separator is the full JS
+// whitespace set, so a NBSP or ideographic
+// space before the title also separates it,
+// and the cut is before that codepoint,
+// not its last byte
+                     let n = crate::string::length target ;
+                     if n >= 2 && target.[n - 1] = '"' { /*RT-TODO if-then*/
+                       match crate::string::rindex_from_opt target (n - 2) '"' /*RT-TODO with*/
+                       Some open_quote if /*RT-TODO guard*/ open_quote > 0 => (
+                           let points = decode_utf8 target ;
+                           let before =
+                             crate::array::fold_left
+                               (|acc, cp,, start,, len|
+                                 if start + len = open_quote { /*RT-TODO if-then*/
+                                   Some (cp, start)
+                                 } else { /*RT-TODO else*/ acc)
+                               None points
+                           ;
+                           match before /*RT-TODO with*/
+                           Some (cp, start) if /*RT-TODO guard*/ is_space cp =>
+                               crate::string::sub target 0 start
+                           _: > target)
+                       _: > target
+                     } else { /*RT-TODO else*/ target)
+                   groups.(5)
+           ;
+           match target /*RT-TODO with*/
+           Some target =>
+               let target = trim target ;
+               let lower = crate::string::lowercase_ascii target ;
+               [
+                 (if
+                    crate::string::length lower >= 5
+                    && crate::string::sub lower 0 5 = "file:"
+                  { /*RT-TODO if-then*/ target
+                  } else { /*RT-TODO else*/ crate::option::value (media_percent_decode_opt target) /*RT-TODO label*/ default: target);
+               ]
+           None =>
+               let span =
+                 trim
+                   (crate::option::value
+                      (match groups.(1) /*RT-TODO with*/
+                       Some _ as span => span
+                       None => (
+                           match groups.(2) /*RT-TODO with*/
+                           Some _ as span => span
+                           None => (
+                               match groups.(3) /*RT-TODO with*/
+                               Some _ as span => span
+                               None => groups.(6))))
+                      /*RT-TODO label*/ default: "")
+               ;
+               let points = decode_utf8 span ;
+               if
+                 !(crate::array::exists
+                      (|cp,, _,, _| is_space cp)
+                      points)
+               { /*RT-TODO if-then*/ [ word span ]
+               } else { /*RT-TODO else*/
+                 span
+                 /*RT-TODO cons*/ :: (matches /*RT-TODO label*/ word_only: true span
+                     |> crate::list::filter_map (|groups|
+                            crate::option::map word groups.(6))))
+  ;
+  let mention_path mention =
+    let lower = crate::string::lowercase_ascii mention ;
+    let file =
+      if crate::string::contains mention '*' || crate::string::contains mention '?' { /*RT-TODO if-then*/ None
+      } else { /*RT-TODO else*/ if
+        crate::string::length lower >= 5 && crate::string::sub lower 0 5 = "file:"
+      { /*RT-TODO if-then*/
+        // a fragment names no file; another host neither.  Only
+// a non-empty fragment rejects (url.hash): a trailing
+// bare "#" still names the file
+        if
+          let n = crate::string::length mention ;
+          let /*RT-TODO rec*/ fragment i =
+            i < n - 1 && (mention.[i] = '#' || fragment (i + 1))
+          ;
+          fragment 0
+        { /*RT-TODO if-then*/ None
+        } else { /*RT-TODO else*/
+          match media_file_url_parts mention /*RT-TODO with*/
+          Some ("", pathname) =>
+              crate::option::map
+                (|pathname|
+                  // decode(pathname).replace(/^\/(?=[a-z]:\/)/i,
+// ""): only a drive path loses its leading
+// slash; "/C/..." stays rooted
+                  if
+                    crate::string::length pathname >= 4
+                    && pathname.[0] = '/'
+                    && ((pathname.[1] >= 'a' && pathname.[1] <= 'z')
+                       || (pathname.[1] >= 'A' && pathname.[1] <= 'Z'))
+                    && pathname.[2] = ':' && pathname.[3] = '/'
+                  { /*RT-TODO if-then*/
+                    crate::string::sub pathname 1 (crate::string::length pathname - 1)
+                  } else { /*RT-TODO else*/ pathname)
+                (media_percent_decode_opt pathname)
+          _: > None
+      } else { /*RT-TODO else*/ Some mention
+    ;
+    match file /*RT-TODO with*/
+    None | Some "" => None
+    Some file =>
+        let n = crate::string::length file ;
+        if
+          n >= 2
+          && (file.[0] = '\\' || file.[0] = '/')
+          && (file.[1] = '\\' || file.[1] = '/')
+        { /*RT-TODO if-then*/ None
+        } else { /*RT-TODO else*/ if
+          n >= 3
+          && ((file.[0] >= 'a' && file.[0] <= 'z')
+             || (file.[0] >= 'A' && file.[0] <= 'Z'))
+          && file.[1] = ':' && (file.[2] = '\\' || file.[2] = '/')
+        { /*RT-TODO if-then*/
+          if flavor = crate::codemode_path::win32 { /*RT-TODO if-then*/ Some file } else { /*RT-TODO else*/ None
+        } else { /*RT-TODO else*/ if
+          // another scheme names no server file
+          n >= 2
+          && ((file.[0] >= 'a' && file.[0] <= 'z')
+             || (file.[0] >= 'A' && file.[0] <= 'Z'))
+          &&
+          let /*RT-TODO rec*/ scheme i =
+            if i >= n { /*RT-TODO if-then*/ false
+            } else { /*RT-TODO else*/ if file.[i] = ':' { /*RT-TODO if-then*/ true
+            } else { /*RT-TODO else*/ if
+              (file.[i] >= 'a' && file.[i] <= 'z')
+              || (file.[i] >= 'A' && file.[i] <= 'Z')
+              || (file.[i] >= '0' && file.[i] <= '9')
+              || file.[i] = '+' || file.[i] = '-' || file.[i] = '.'
+            { /*RT-TODO if-then*/ scheme (i + 1)
+            } else { /*RT-TODO else*/ false
+          ;
+          scheme 1
+        { /*RT-TODO if-then*/ None
+        } else { /*RT-TODO else*/ if n >= 2 && file.[0] = '~' && (file.[1] = '\\' || file.[1] = '/')
+        { /*RT-TODO if-then*/
+          crate::option::map
+            (|home|
+              crate::codemode_path::join flavor
+                [ home; crate::string::sub file 2 (n - 2) ])
+            home
+        } else { /*RT-TODO else*/ Some file
+  ;
+  let playable_extension line =
+    let lower = crate::string::lowercase_ascii line ;
+    crate::list::exists
+      (|ext|
+        let /*RT-TODO rec*/ find i =
+          i + crate::string::length ext <= crate::string::length lower
+          && (crate::string::sub lower i (crate::string::length ext) = ext || find (i + 1))
+        ;
+        find 0)
+      [ ".mp4"; ".mov"; ".m4v" ]
+  ;
+  let files =
+    text |> crate::string::split_on_char '\n'
+    |> crate::list::filter playable_extension
+    |> crate::list::concat_map mentions
+    |> crate::list::filter_map (|mention|
+           crate::option::map
+             (|file| crate::codemode_path::resolve flavor /*RT-TODO label*/ base: directory [ file ])
+             (mention_path mention))
+  ;
+  let seen = Vec::new() ;
+  files
+  |> crate::list::filter (|file|
+         if crate::list::mem file seen { /*RT-TODO if-then*/ false
+         } else { /*RT-TODO else*/ {
+           seen:  file /*RT-TODO cons*/ :: seen;
+           true
+         })
+  |> crate::list::filter_map (|file|
+         match media_mime_of_name flavor file /*RT-TODO with*/
+         | Some mime
+           if /*RT-TODO guard*/ crate::list::mem mime media_playable_mimes
+                && !(crate::string::length file >= 2
+                     && file.[0] = '\\' && file.[1] = '\\') ->
+             Some (file, mime)
+         _: > None)
+
+// model.ts viewerMedia: each file once at first appearance; the
+// index is [item]'s file, or the last item without one
+}
+
+
+pub fn media_viewer_items<T0, T1>(item: T0, items: T1) {
+  let seen = Vec::new() ;
+  let unique =
+    crate::list::filter
+      (|entry|
+        let key = media_source_key entry ;
+        if crate::list::mem_assoc key seen { /*RT-TODO if-then*/ false
+        } else { /*RT-TODO else*/ {
+          seen:  (key, crate::list::length seen) /*RT-TODO cons*/ :: seen;
+          true
+        })
+      items
+  ;
+  let index =
+    match item /*RT-TODO with*/
+    Some item => crate::option::value (crate::list::assoc_opt (media_source_key item) seen) /*RT-TODO label*/ default: 0
+    None => crate::list::length unique - 1
+  ;
+  (unique, max 0 index)
+
+// viewer.tsx unsupported()
+}
+
+
+pub fn media_playable_hint() {
+  "The viewer plays MP4, MOV and M4V files with H.264 video and AAC audio."
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn media_unsupported<T0>(item: T0) {
+  match item.kind /*RT-TODO with*/
+  Media_other => Some [ "No preview for this file"; item.mime ]
+  Media_video if /*RT-TODO guard*/ !(media_is_playable item) =>
+      Some
+        [
+          "Can't play "  /*RT-TODO concat*/ +  (if item.mime = "" { /*RT-TODO if-then*/ "this video" } else { /*RT-TODO else*/ item.mime);
+          media_playable_hint;
+        ]
+  _: > None
+
+// tile.tsx formatDuration / seek-bar.tsx formatTimecode
+}
+
+
+pub fn media_format_duration<T0>(seconds: T0) {
+  let total = max 0 (int_of_float (crate::float::round seconds)) ;
+  let minutes = total / 60 ;
+  let clock = crate::printf::sprintf "{}:{}" (minutes % 60) (total % 60) ;
+  if total >= 3600 { /*RT-TODO if-then*/
+    crate::printf::sprintf "{}:{}" (total / 3600)
+      (if crate::string::length clock < 5 { /*RT-TODO if-then*/ "0"  /*RT-TODO concat*/ +  clock } else { /*RT-TODO else*/ clock)
+  } else { /*RT-TODO else*/ clock
+}
+
+
+pub fn media_format_timecode<T0>(seconds: T0) {
+  media_format_duration (crate::float::floor (max 0.0 seconds))
+
+// viewer.tsx geometry: roomy at height >= 22 (header/stage/
+// controls gain a margin row), filmstrip over 1 item at
+// height >= 24 (CARD_HEIGHT 4 + name row, marginTop 1)
+}
+
+
+pub fn media_roomy<T0>(height: T0) {
+ height >= 22
+}
+
+
+pub fn media_filmstrip<T0, T1>(height: T0, count: T1) {
+ count > 1 && height >= 24
+
+// viewer.tsx strip(): cards share the width evenly within
+// [12,18], the window keeps the current item near its middle
+}
+
+
+pub fn media_strip<T0, T1, T2>(width: T0, count: T1, index: T2) {
+  if count <= 0 { /*RT-TODO if-then*/ (12, 0, 0)
+  } else { /*RT-TODO else*/
+    let room = width - 4 + 2 ;
+    let card = max 12 (min 18 (room / count - 2)) ;
+    let shown = max 1 (min count (room / (card + 2))) ;
+    let first = max 0 (min (count - shown) (index - (shown / 2))) ;
+    (card, first, shown)
+
+// pip.tsx geometry: width clamp(round(w/3), min(24,w), 48);
+// video height from aspect (16/9 until metadata), at most half
+// the terminal; until dragged it sits right, above the prompt
+// (top = h - videoHeight - 10), clamped on screen
+}
+
+
+pub fn media_pip_width<T0>(width: T0) {
+ max (min 24 width) (min 48 ((width + 1) / 3))
+}
+
+
+pub fn media_pip_video_height<T0, T1, T2>(width: T0, height: T1, aspect: T2) {
+  let aspect = crate::option::value aspect /*RT-TODO label*/ default: (16.0 / 9.0) ;
+  // cellAspect defaults to 2 without a pixel resolution
+  max 2 (min (int_of_float (crate::float::round (float_of_int width / (aspect * 2.0)))) (height / 2))
+}
+

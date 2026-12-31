@@ -1,0 +1,481 @@
+// Ported from lib/embedding.ml (ococ 0.1.249), part 01
+// RT-TODO: copy phase: unannotated OCaml params are `_`, labelled/optional
+// args are positional (labels kept as comments), partial applications,
+// closure-captured refs (lowered to mut locals) and record-variant
+// whole-bindings need compile-phase wiring; list patterns are slice
+// patterns; string indexing is byte-wise (char = u8); variant
+// constructors keep module paths pending owning shards.
+use crate::json::Json;
+use super::*;
+
+// Embedding protocols from opencode packages/ai (read as text only):
+// src/embedding.ts, src/embedding-client.ts,
+// src/protocols/openai-embeddings.ts,
+// src/protocols/google-embed-content.ts,
+// src/protocols/google-vertex-embed-content.ts,
+// src/protocols/google-vertex-predict-embeddings.ts,
+// src/protocols/utils/gemini-embed-content.ts and the embedding
+// bindings in src/providers/google-vertex.ts. The Effect/HTTP layer
+// becomes an injected send function; request shaping, batching,
+// decoding and error wording match the original.
+// inline base64 payload, when materialized
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    // provider file handle / remote URL reference
+    Text(String),
+    Media { media_type: String, kind: String, data: Option<String>, file_uri: Option<String>, source_type: String },
+}
+
+pub fn text(s: _) {
+    Text(s)
+}
+
+pub fn media_bytes(media_type: _, data: _) {
+    // Media.bytes: inline bytes; stored base64 like the original asset
+    let mut alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut buf = String::with_capacity(((((data.len() as i64) + 2) / 3) * 4) as usize);
+    let mut n = (data.len() as i64);
+    fn go(i: _) {
+        if (i < n) {
+            let mut a = (data.as_bytes()[i as usize] as i64);
+            let mut b = if ((i + 1) < n) {
+                (data.as_bytes()[(i + 1) as usize] as i64)
+            } else {
+                0
+            };
+            let mut c = if ((i + 2) < n) {
+                (data.as_bytes()[(i + 2) as usize] as i64)
+            } else {
+                0
+            };
+            { buf.push(alphabet.as_bytes()[(a >> 2) as usize] as char); }
+            { buf.push(alphabet.as_bytes()[(((a & 3) << 4) | (b >> 4)) as usize] as char); }
+            { buf.push(if ((i + 1) < n) {
+                alphabet.as_bytes()[(((b & 15) << 2) | (c >> 6)) as usize]
+            } else {
+                b'='
+            } as char); }
+            { buf.push(if ((i + 2) < n) {
+                alphabet.as_bytes()[(c & 63) as usize]
+            } else {
+                b'='
+            } as char); }
+            go((i + 3))
+        }
+    }
+    go(0);
+    Media { media_type, kind: "image", data: Some(buf.clone()), file_uri: None, source_type: "bytes" }
+}
+
+pub fn media_base64(media_type: _, data: _) {
+    Media { media_type, kind: "image", data: Some(data), file_uri: None, source_type: "base64" }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Error {
+    pub tag: String,
+    pub operation: Option<String>,
+    pub provider: Option<String>,
+    pub route: Option<String>,
+    pub message: String,
+}
+
+pub fn make_error(tag: _, operation: Option<_>, provider: Option<_>, route: Option<_>, message: _) {
+    Error { tag, operation, provider, route, message }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Usage {
+    pub input_tokens: Option<f64>,
+    pub total_tokens: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Response {
+    pub embeddings: Vec<Vec<f64>>,
+    pub usage: Option<Usage>,
+    pub native: Option<Json>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Model {
+    pub provider: String,
+    pub metadata_key: String,
+    pub model_id: String,
+    pub api_name: String,
+    pub base_url: String,
+    pub path: String,
+    pub auth_header: Option<(String, String)>,
+    pub headers: Vec<(String, String)>,
+    pub body_defaults: Option<Json>,
+    pub max_values: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Request {
+    pub model: Model,
+    pub values: Vec<Value>,
+    pub dimensions: Option<i64>,
+    pub input_type: Option<String>,
+    pub native: Option<Json>,
+    pub http_body: Option<Json>,
+}
+
+pub fn request(model: _, values: _, dimensions: Option<_>, input_type: Option<_>, native: Option<_>, http_body: Option<_>, _unit: ()) {
+    Request { model, values, dimensions, input_type, native, http_body }
+}
+
+// mergeJsonRecords (schema/options.ts): later records win, nested
+// records merge recursively, arrays/primitives/null replace.
+pub fn merge_json_records(items: _) {
+    let mut defined = items.into_iter().filter_map(|x| x).collect::<Vec<_>>();
+    match (defined).as_slice() {
+        [] => {
+            None
+        }
+        _ => {
+            let mut fields = defined.into_iter().fold(Vec::new(), |acc, item| match item {
+                Json::Object(entries) => {
+                    entries.into_iter().fold(acc, |acc, (key, value)| match acc.iter().find(|(__k, _)| *__k == key).map(|(_, __v)| __v.clone()) {
+                        Some(existing @ Json::Object(_)) => {
+                            match value {
+                                Json::Object(_) => {
+                                    let mut merged = merge_json_records(vec![Some(existing), Some(value)]).unwrap_or(value);
+                                    { let mut __v = vec![(key, merged)]; __v.extend(acc.into_iter().filter(|(__k, _)| *__k != key).collect::<Vec<_>>()); __v }
+                                }
+                                _ => {
+                                    { let mut __v = vec![(key, value)]; __v.extend(acc.into_iter().filter(|(__k, _)| *__k != key).collect::<Vec<_>>()); __v }
+                                }
+                            }
+                        }
+                        _ => {
+                            { let mut __v = vec![(key, value)]; __v.extend(acc.into_iter().filter(|(__k, _)| *__k != key).collect::<Vec<_>>()); __v }
+                        }
+                    })
+                }
+                _ => {
+                    acc
+                }
+            });
+            if (fields == Vec::new()) {
+                None
+            } else {
+                Some(Json::Object({ let mut __v = fields.clone(); __v.reverse(); __v }))
+            }
+        }
+    }
+}
+
+// mergeNativeOptions is the same deep merge (compile.test.ts).
+pub fn merge_native_options(items: _) {
+    merge_json_records(items)
+}
+
+pub fn obj(fields: _) {
+    Json::Object(fields)
+}
+
+pub fn str(s: _) {
+    Json::String(s)
+}
+
+pub fn num(f: _) {
+    Json::Number(format!("{}", f))
+}
+
+pub fn int_num(i: _) {
+    Json::Number((i).to_string())
+}
+
+pub fn fields_of(__arg: _) {
+    match __arg {
+        Some(Json::Object(fields)) => {
+            fields
+        }
+        _ => {
+            Vec::new()
+        }
+    }
+}
+
+pub fn effective_http_body(req: _) {
+    merge_json_records(vec![req.model.body_defaults, req.http_body])
+}
+
+pub fn unsupported_media(req: _, message: _) {
+    Err(make_error(/*~tag*/ "Unsupported", /*~operation*/ "embedding.media", /*~provider*/ req.model.provider, /*~route*/ req.model.api_name, message))
+}
+
+pub fn texts_only(req: _, name: _) {
+    let mut texts = req.values.into_iter().filter_map(|__arg| match __arg {
+        Text(s) => {
+            Some(s)
+        }
+        Media(_) => {
+            None
+        }
+    }).collect::<Vec<_>>();
+    if ((texts.len() as i64) != (req.values.len() as i64)) {
+        unsupported_media(req, format!("{} embeds text only; pass media values to a host with a multimodal \
+          embedding API", name))
+    } else {
+        Ok(texts)
+    }
+}
+
+// GeminiEmbedContent.content / mediaPart
+pub fn gemini_content(name: _) {
+    |__arg| match __arg {
+        Text(s) => {
+            Ok(obj(vec![("parts", Json::Array(vec![obj(vec![("text", str(s))])]))]))
+        }
+        Media(m) => {
+            let mut file_uri = match m.file_uri {
+                Some(uri) => {
+                    Some(uri)
+                }
+                None => {
+                    None
+                }
+            };
+            match file_uri {
+                Some(uri) => {
+                    Ok(obj(vec![("parts", Json::Array(vec![obj(vec![("fileData", obj(vec![("mimeType", str(m.media_type)), ("fileUri", str(uri))]))])]))]))
+                }
+                None => {
+                    match m.data {
+                        Some(data) => {
+                            Ok(obj(vec![("parts", Json::Array(vec![obj(vec![("inlineData", obj(vec![("mimeType", str(m.media_type)), ("data", str(data))]))])]))]))
+                        }
+                        None => {
+                            Err(make_error(/*~tag*/ "InvalidRequest", format!("{} requires inline media (bytes or base64); {} sources \
+                       must be materialized first", name, m.source_type)))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn task_type_of(__arg: _) {
+    match __arg {
+        Some("query") => {
+            Some("RETRIEVAL_QUERY")
+        }
+        Some("document") => {
+            Some("RETRIEVAL_DOCUMENT")
+        }
+        _ => {
+            None
+        }
+    }
+}
+
+// GeminiEmbedContent.config: inputType mapping, dimensions, then
+// native fields replace (a native taskType wins).
+pub fn gemini_config(req: _) {
+    let mut base = { let mut __v = match task_type_of(req.input_type) {
+        Some(t) => {
+            vec![("taskType", str(t))]
+        }
+        None => {
+            Vec::new()
+        }
+    }.clone(); __v.extend(match req.dimensions {
+        Some(d) => {
+            vec![("outputDimensionality", int_num(d))]
+        }
+        None => {
+            Vec::new()
+        }
+    }); __v };
+    fields_of(merge_json_records(vec![Some(obj(base)), req.native]))
+}
+
+pub fn map_result(f: _) {
+    |__arg| match __arg.as_slice() {
+        [] => {
+            Ok(Vec::new())
+        }
+        [x, xs @ ..] => {
+            match f(x) {
+                Err(e) => {
+                    Err(e)
+                }
+                Ok(y) => {
+                    match map_result(f, xs) {
+                        Err(e) => {
+                            Err(e)
+                        }
+                        Ok(ys) => {
+                            Ok({ let mut __v = vec![y]; __v.extend(ys); __v })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------- request bodies ----------
+pub fn openai_body(req: _) {
+    match texts_only(req, "OpenAI Embeddings") {
+        Err(e) => {
+            Err(e)
+        }
+        Ok(input) => {
+            let mut merged = merge_json_records(vec![Some(obj({ let mut __v = vec![("encoding_format", str("float"))]; __v.extend(fields_of(req.native)); __v })), effective_http_body(req)]);
+            let mut fields = fields_of(merged);
+            let mut fields = fields.into_iter().filter(|(__k, _)| *__k != "input").collect::<Vec<_>>().into_iter().filter(|(__k, _)| *__k != "model").collect::<Vec<_>>();
+            let mut fields = match req.dimensions {
+                Some(_) => {
+                    fields.into_iter().filter(|(__k, _)| *__k != "dimensions").collect::<Vec<_>>()
+                }
+                // A request dimensions overrides a native/http one whole;
+                // without it the native value passes through as given.
+                None => {
+                    fields
+                }
+            };
+            Ok(obj({ let mut __v = fields.clone(); __v.extend({ let mut __v = vec![("model", str(req.model.model_id)), ("input", Json::Array(input.into_iter().map(str).collect::<Vec<_>>()))].clone(); __v.extend(match req.dimensions {
+                Some(d) => {
+                    vec![("dimensions", int_num(d))]
+                }
+                None => {
+                    Vec::new()
+                }
+            }); __v }); __v }))
+        }
+    }
+}
+
+pub fn google_body(req: _) {
+    match map_result(gemini_content("Google embedContent"), req.values) {
+        Err(e) => {
+            Err(e)
+        }
+        Ok(contents) => {
+            let mut fields = gemini_config(req);
+            let mut requests = contents.into_iter().map(|content| obj({ let mut __v = vec![("model", str(format!("{}{}", "models/", req.model.model_id)))]; __v.extend({ let mut __v = vec![("content", content)]; __v.extend(fields); __v }); __v })).collect::<Vec<_>>();
+            Ok(merge_json_records(vec![Some(obj(vec![("requests", Json::Array(requests))])), effective_http_body(req)]).unwrap_or(obj(Vec::new())))
+        }
+    }
+}
+
+pub fn vertex_embed_content_body(req: _) {
+    match map_result(gemini_content("Google Vertex embedContent"), req.values) {
+        Err(e) => {
+            Err(e)
+        }
+        Ok(contents) => {
+            let mut fields = gemini_config(req);
+            let mut content = match (contents).as_slice() {
+                [c, ..] => {
+                    c
+                }
+                [] => {
+                    obj(Vec::new())
+                }
+            };
+            let mut base = { let mut __v = vec![("content", content)]; __v.extend(if (fields == Vec::new()) {
+                Vec::new()
+            } else {
+                vec![("embedContentConfig", obj(fields))]
+            }); __v };
+            Ok(merge_json_records(vec![Some(obj(base)), effective_http_body(req)]).unwrap_or(obj(Vec::new())))
+        }
+    }
+}
+
+pub fn vertex_predict_body(req: _) {
+    let mut texts = req.values.into_iter().filter_map(|__arg| match __arg {
+        Text(s) => {
+            Some(s)
+        }
+        Media(_) => {
+            None
+        }
+    }).collect::<Vec<_>>();
+    if ((texts.len() as i64) != (req.values.len() as i64)) {
+        unsupported_media(req, format!("{} on Vertex :predict embeds text only; use gemini-embedding-2 for \
+          media values", req.model.model_id))
+    } else {
+        let mut native_fields = fields_of(req.native);
+        let mut task_type = native_fields.iter().find(|(__k, _)| *__k == "taskType").map(|(_, __v)| __v.clone());
+        let mut title = native_fields.iter().find(|(__k, _)| *__k == "title").map(|(_, __v)| __v.clone());
+        let mut parameters = native_fields.into_iter().filter(|__x| (|(k, _)| ((k != "taskType") && (k != "title")))(__x.clone())).collect::<Vec<_>>();
+        let mut instance = { let mut __v = match task_type {
+            Some(t) => {
+                vec![("task_type", t)]
+            }
+            None => {
+                match task_type_of(req.input_type) {
+                    Some(t) => {
+                        vec![("task_type", str(t))]
+                    }
+                    None => {
+                        Vec::new()
+                    }
+                }
+            }
+        }.clone(); __v.extend(match title {
+            Some(t) => {
+                vec![("title", t)]
+            }
+            None => {
+                Vec::new()
+            }
+        }); __v };
+        let mut merged_params = fields_of(merge_json_records(vec![Some(obj(match req.dimensions {
+            Some(d) => {
+                vec![("outputDimensionality", int_num(d))]
+            }
+            None => {
+                Vec::new()
+            }
+        })), Some(obj(parameters))]));
+        let mut base = { let mut __v = vec![("instances", Json::Array(texts.into_iter().map(|content| obj({ let mut __v = vec![("content", str(content))]; __v.extend(instance); __v })).collect::<Vec<_>>()))].clone(); __v.extend(if (merged_params == Vec::new()) {
+            Vec::new()
+        } else {
+            vec![("parameters", obj(merged_params))]
+        }); __v };
+        Ok(merge_json_records(vec![Some(obj(base)), effective_http_body(req)]).unwrap_or(obj(Vec::new())))
+    }
+}
+
+pub fn body_of(req: _) {
+    match req.model.api_name {
+        "openai-embeddings" => {
+            openai_body(req)
+        }
+        "google-embed-content" => {
+            google_body(req)
+        }
+        "google-vertex-embed-content" => {
+            vertex_embed_content_body(req)
+        }
+        "google-vertex-predict-embeddings" => {
+            vertex_predict_body(req)
+        }
+        other => {
+            Err(make_error(/*~tag*/ "Unsupported", format!("unknown embedding api {}", other)))
+        }
+    }
+}
+
+// ---------- response decoding ----------
+pub fn invalid_output(req: _, message: _) {
+    Err(make_error(/*~tag*/ "InvalidOutput", /*~route*/ req.model.api_name, message))
+}
+
+pub fn numbers_of(__arg: _) {
+    match __arg {
+        Json::Array(items) => {
+            items.into_iter().filter_map(crate::json::as_float).collect::<Vec<_>>()
+        }
+        _ => {
+            Vec::new()
+        }
+    }
+}

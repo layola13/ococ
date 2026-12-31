@@ -1,0 +1,792 @@
+// Ported from lib/tool_grep.ml (ococ 0.1.249).
+// The [grep] tool, mirroring opencode's built-in grep tool.
+// Source evidence: packages/core/src/tool/plugin/grep.ts,
+// packages/core/src/ripgrep.ts, packages/core/src/tool/search.ts and
+// packages/core/src/filesystem.ts in the original tree.
+// See docs/TOOL-SEARCH.md for the alignment record and remaining gaps.
+// Like the original, searching is delegated to a ripgrep binary with the
+// same arguments and JSON output, so regex syntax, ignore files and
+// matching semantics match ripgrep exactly.
+//
+// OCaml strings are byte strings; slicing below is by byte offset
+// and reconstructs with from_utf8_lossy.
+
+use crate::message::Json as MessageJson;
+use crate::tool_glob;
+
+pub const name: &str = "grep";
+
+pub const id: &str = "opencode.tool.grep";
+
+pub const description: &str = "Search file contents using ripgrep's regular expression syntax or literal text matching. Use it to locate specific code, symbols, or text patterns, and narrow searches with `path` or `include`. Returns matching file paths, line numbers, and line previews.";
+
+pub fn default_search_limit() -> i64 {
+    tool_glob::default_search_limit
+}
+
+pub const max_submatches: i64 = 100;
+
+pub const max_line_chars: i64 = 2_000;
+
+pub const max_output_bytes: i64 = 50 * 1024;
+
+#[derive(Clone, Debug)]
+pub struct Input {
+    pub pattern: String,
+    pub path: Option<String>,
+    pub include_: Option<String>,
+    pub literal: Option<bool>,
+    pub case_sensitive: Option<bool>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Submatch {
+    pub text: String,
+    pub start: i64,
+    pub end_: i64,
+}
+
+#[derive(Clone, Debug)]
+pub struct Match {
+    pub entry_path: String,
+    pub entry_type: String,
+    pub line: i64,
+    pub offset: i64,
+    pub text: String,
+    pub submatches: Vec<Submatch>,
+}
+
+#[derive(Clone, Debug)]
+pub struct GrepResult {
+    pub matches: Vec<Match>,
+    pub truncated: bool,
+    pub count: i64,
+    pub content: String,
+}
+
+pub type PermissionRequest = tool_glob::PermissionRequest;
+
+pub fn permission_requests(
+    project_directory: Option<&str>,
+    cwd: &str,
+    input: &Input,
+) -> Vec<PermissionRequest> {
+    let search_path = input.path.clone().unwrap_or_else(|| ".".to_string());
+    let absolute = tool_glob::resolve(cwd, &search_path);
+    let mut out = tool_glob::external_request(project_directory, cwd, None, &absolute);
+    let mut metadata = vec![("root".to_string(), MessageJson::String(".".to_string()))];
+    metadata.extend(tool_glob::opt_text("path", &input.path));
+    metadata.extend(tool_glob::opt_text("include", &input.include_));
+    metadata.extend(tool_glob::opt_bool("literal", input.literal));
+    metadata.extend(tool_glob::opt_bool("caseSensitive", input.case_sensitive));
+    metadata.extend(tool_glob::opt_int("limit", input.limit));
+    out.push(PermissionRequest {
+        action: name.to_string(),
+        resources: vec![input.pattern.clone()],
+        save: Some(vec!["*".to_string()]),
+        metadata,
+    });
+    out
+}
+
+// ---------- minimal JSON reader for ripgrep --json rows ----------
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Json {
+    Null,
+    Bool(bool),
+    Number(f64),
+    String(String),
+    Array(Vec<Json>),
+    Object(Vec<(String, Json)>),
+}
+
+fn sub(s: &str, start: usize, len: usize) -> String {
+    String::from_utf8_lossy(&s.as_bytes()[start..start + len]).into_owned()
+}
+
+pub fn parse_json(text: &str) -> Option<Json> {
+    // OCaml raises Exit internally on any malformation and catches
+    // it as None; here the recursive helpers return Option and
+    // `?` plays the role of the raise.
+    struct Parser<'a> {
+        text: &'a str,
+        bytes: &'a [u8],
+        pos: usize,
+    }
+    impl<'a> Parser<'a> {
+        fn peek(&self) -> Option<u8> {
+            if self.pos < self.bytes.len() {
+                Some(self.bytes[self.pos])
+            } else {
+                None
+            }
+        }
+        fn skip_ws(&mut self) {
+            while self.pos < self.bytes.len()
+                && matches!(self.bytes[self.pos], b' ' | b'\t' | b'\n' | b'\r')
+            {
+                self.pos += 1;
+            }
+        }
+        fn expect(&mut self, word: &str, value: Json) -> Option<Json> {
+            let len = word.len();
+            if self.pos + len <= self.bytes.len()
+                && sub(self.text, self.pos, len) == word
+            {
+                self.pos += len;
+                Some(value)
+            } else {
+                None
+            }
+        }
+        fn utf8(&self, buf: &mut Vec<u8>, code: i64) {
+            if code < 0x80 {
+                buf.push(code as u8);
+            } else if code < 0x800 {
+                buf.push((0xc0 | (code >> 6)) as u8);
+                buf.push((0x80 | (code & 0x3f)) as u8);
+            } else if code < 0x10000 {
+                buf.push((0xe0 | (code >> 12)) as u8);
+                buf.push((0x80 | ((code >> 6) & 0x3f)) as u8);
+                buf.push((0x80 | (code & 0x3f)) as u8);
+            } else {
+                buf.push((0xf0 | (code >> 18)) as u8);
+                buf.push((0x80 | ((code >> 12) & 0x3f)) as u8);
+                buf.push((0x80 | ((code >> 6) & 0x3f)) as u8);
+                buf.push((0x80 | (code & 0x3f)) as u8);
+            }
+        }
+        fn hex4(&mut self) -> Option<i64> {
+            if self.pos + 4 > self.bytes.len() {
+                return None;
+            }
+            let value =
+                i64::from_str_radix(&sub(self.text, self.pos, 4), 16).ok()?;
+            self.pos += 4;
+            Some(value)
+        }
+        fn parse_string(&mut self) -> Option<String> {
+            if self.peek()? != b'"' {
+                return None;
+            }
+            self.pos += 1;
+            let mut buf: Vec<u8> = Vec::new();
+            loop {
+                if self.pos >= self.bytes.len() {
+                    return None;
+                }
+                match self.bytes[self.pos] {
+                    b'"' => {
+                        self.pos += 1;
+                        break;
+                    }
+                    b'\\' => {
+                        self.pos += 1;
+                        if self.pos >= self.bytes.len() {
+                            return None;
+                        }
+                        match self.bytes[self.pos] {
+                            b'"' => buf.push(b'"'),
+                            b'\\' => buf.push(b'\\'),
+                            b'/' => buf.push(b'/'),
+                            b'b' => buf.push(0x08),
+                            b'f' => buf.push(0x0c),
+                            b'n' => buf.push(b'\n'),
+                            b'r' => buf.push(b'\r'),
+                            b't' => buf.push(b'\t'),
+                            b'u' => {
+                                self.pos += 1;
+                                let code = self.hex4()?;
+                                if (0xd800..=0xdbff).contains(&code) {
+                                    if self.pos + 6 <= self.bytes.len()
+                                        && self.bytes[self.pos] == b'\\'
+                                        && self.bytes[self.pos + 1] == b'u'
+                                    {
+                                        self.pos += 2;
+                                        let low = self.hex4()?;
+                                        self.utf8(
+                                            &mut buf,
+                                            0x10000
+                                                + ((code - 0xd800) << 10)
+                                                + (low - 0xdc00),
+                                        );
+                                        self.pos -= 1;
+                                    } else {
+                                        self.utf8(&mut buf, 0xfffd);
+                                    }
+                                } else {
+                                    self.utf8(&mut buf, code);
+                                }
+                                self.pos -= 1;
+                            }
+                            _ => return None,
+                        }
+                        self.pos += 1;
+                    }
+                    c => {
+                        buf.push(c);
+                        self.pos += 1;
+                    }
+                }
+            }
+            Some(String::from_utf8_lossy(&buf).into_owned())
+        }
+        fn value(&mut self) -> Option<Json> {
+            self.skip_ws();
+            match self.peek()? {
+                b'{' => {
+                    self.pos += 1;
+                    self.skip_ws();
+                    if self.peek()? == b'}' {
+                        self.pos += 1;
+                        Some(Json::Object(Vec::new()))
+                    } else {
+                        let mut acc: Vec<(String, Json)> = Vec::new();
+                        loop {
+                            self.skip_ws();
+                            let key = self.parse_string()?;
+                            self.skip_ws();
+                            if self.peek()? != b':' {
+                                return None;
+                            }
+                            self.pos += 1;
+                            let item = self.value()?;
+                            self.skip_ws();
+                            match self.peek()? {
+                                b',' => {
+                                    self.pos += 1;
+                                    acc.push((key, item));
+                                }
+                                b'}' => {
+                                    self.pos += 1;
+                                    acc.push((key, item));
+                                    return Some(Json::Object(acc));
+                                }
+                                _ => return None,
+                            }
+                        }
+                    }
+                }
+                b'[' => {
+                    self.pos += 1;
+                    self.skip_ws();
+                    if self.peek()? == b']' {
+                        self.pos += 1;
+                        Some(Json::Array(Vec::new()))
+                    } else {
+                        let mut acc: Vec<Json> = Vec::new();
+                        loop {
+                            let item = self.value()?;
+                            self.skip_ws();
+                            match self.peek()? {
+                                b',' => {
+                                    self.pos += 1;
+                                    acc.push(item);
+                                }
+                                b']' => {
+                                    self.pos += 1;
+                                    acc.push(item);
+                                    return Some(Json::Array(acc));
+                                }
+                                _ => return None,
+                            }
+                        }
+                    }
+                }
+                b'"' => Some(Json::String(self.parse_string()?)),
+                b't' => self.expect("true", Json::Bool(true)),
+                b'f' => self.expect("false", Json::Bool(false)),
+                b'n' => self.expect("null", Json::Null),
+                _ => {
+                    let start = self.pos;
+                    while self.pos < self.bytes.len() {
+                        let c = self.bytes[self.pos];
+                        if !(c.is_ascii_digit()
+                            || c == b'-'
+                            || c == b'+'
+                            || c == b'.'
+                            || c == b'e'
+                            || c == b'E')
+                        {
+                            break;
+                        }
+                        self.pos += 1;
+                    }
+                    if start == self.pos {
+                        return None;
+                    }
+                    let value: f64 =
+                        sub(self.text, start, self.pos - start).parse().ok()?;
+                    Some(Json::Number(value))
+                }
+            }
+        }
+    }
+    let mut parser = Parser {
+        text,
+        bytes: text.as_bytes(),
+        pos: 0,
+    };
+    let parsed = parser.value()?;
+    parser.skip_ws();
+    if parser.pos == text.len() {
+        Some(parsed)
+    } else {
+        None
+    }
+}
+
+pub fn field<'a>(name: &str, json: &'a Json) -> Option<&'a Json> {
+    match json {
+        Json::Object(fields) => fields
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value),
+        _ => None,
+    }
+}
+
+pub fn as_string(json: &Json) -> Option<String> {
+    match json {
+        Json::String(value) => Some(value.clone()),
+        _ => None,
+    }
+}
+
+pub fn as_int(json: &Json) -> Option<i64> {
+    match json {
+        Json::Number(value) => Some(*value as i64),
+        _ => None,
+    }
+}
+
+// RT-TODO: OCaml returns the raw decoded bytes as a string and
+// raw_text then runs utf8_lossy over them; here the decode is
+// lossy-converted to String first, so U+FFFD counts for invalid
+// sequences may differ. Fix by making base64_decode return
+// Vec<u8> and utf8_lossy take bytes, once tool_bash agrees.
+pub fn base64_decode(text: &str) -> String {
+    let table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let value = |c: u8| -> i64 {
+        match table.as_bytes().iter().position(|b| *b == c) {
+            Some(i) => i as i64,
+            None => -1,
+        }
+    };
+    let mut buf: Vec<u8> = Vec::new();
+    let mut acc: i64 = 0;
+    let mut bits: i64 = 0;
+    for c in text.bytes() {
+        let v = value(c);
+        if v >= 0 {
+            acc = (acc << 6) | v;
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                buf.push(((acc >> bits) & 0xff) as u8);
+            }
+        }
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+// rg reports non-UTF-8 data as base64 [bytes] instead of [text].
+// Non-UTF-8 data arrives base64; decoding it as UTF-8 replaces
+// invalid sequences with U+FFFD, as Buffer.toString does.
+pub fn raw_text(data: &Json) -> String {
+    match field("text", data) {
+        Some(Json::String(value)) => value.clone(),
+        _ => match field("bytes", data) {
+            Some(Json::String(value)) => {
+                crate::tool_bash::utf8_lossy(&base64_decode(value))
+            }
+            _ => String::new(),
+        },
+    }
+}
+
+// ---------- long-line preview ----------
+
+// Long-line preview counts UTF-16 code units (JS .length), with
+// TextBoundary head/tail: cuts never split a surrogate pair.
+pub fn codepoints(text: &str) -> Vec<(i64, i64, i64)> {
+    // (byte offset, byte length, utf16 units) per code point
+    let bytes = text.as_bytes();
+    let n = bytes.len();
+    let mut acc = Vec::new();
+    let mut i = 0usize;
+    while i < n {
+        let c = bytes[i];
+        let len = if c < 0x80 {
+            1
+        } else if c < 0xE0 {
+            2
+        } else if c < 0xF0 {
+            3
+        } else {
+            4
+        };
+        let len = std::cmp::min(len, n - i);
+        acc.push((i as i64, len as i64, if len == 4 { 2 } else { 1 }));
+        i += len;
+    }
+    acc
+}
+
+pub fn utf16_length(text: &str) -> i64 {
+    codepoints(text).iter().map(|(_, _, units)| *units).sum()
+}
+
+pub fn preview(text: &str, match_byte: i64) -> String {
+    let total = utf16_length(text);
+    if total <= max_line_chars {
+        return text.to_string();
+    }
+    let points = codepoints(text);
+    // Match byte offset to a UTF-16 index: whole code points
+    // fitting in [match_byte] bytes (encodeInto read).
+    let at: i64 = points
+        .iter()
+        .map(|(offset, len, u)| {
+            if offset + len <= match_byte {
+                *u
+            } else {
+                0
+            }
+        })
+        .sum();
+    let start = std::cmp::max(
+        0,
+        std::cmp::min(at - (max_line_chars / 2), total - max_line_chars),
+    );
+    // Byte offset of a UTF-16 unit index, snapping a cut inside
+    // a surrogate pair to the pair's far side for the start
+    // (tail) and near side for the end (head).
+    let byte_at_unit = |unit: i64, snap_forward: bool| -> i64 {
+        let mut units = 0i64;
+        for (offset, len, u) in &points {
+            if unit < units + u {
+                if unit == units {
+                    return *offset;
+                } else if snap_forward {
+                    return offset + len;
+                } else {
+                    return *offset;
+                }
+            }
+            units += u;
+        }
+        text.len() as i64
+    };
+    let from = byte_at_unit(start, true);
+    let upto = byte_at_unit(start + max_line_chars, false);
+    let mut out = String::new();
+    if start > 0 {
+        out.push_str("...");
+    }
+    out.push_str(&sub(
+        text,
+        from as usize,
+        std::cmp::max(0, upto - from) as usize,
+    ));
+    if total - start > max_line_chars {
+        out.push_str("...");
+    }
+    out
+}
+
+pub fn parse_match(cwd: &str, search_cwd: &str, line: &str) -> Option<Match> {
+    let json = parse_json(line)?;
+    if field("type", &json) != Some(&Json::String("match".to_string())) {
+        return None;
+    }
+    let data = field("data", &json)?;
+    let null = Json::Null;
+    let path = tool_glob::normalize_entry_path(&raw_text(
+        field("path", data).unwrap_or(&null),
+    ));
+    let submatches: Vec<Submatch> = match field("submatches", data) {
+        Some(Json::Array(items)) => items
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| (*i as i64) < max_submatches)
+            .map(|(_, item)| Submatch {
+                text: raw_text(field("match", item).unwrap_or(&null)),
+                start: field("start", item).and_then(as_int).unwrap_or(0),
+                end_: field("end", item).and_then(as_int).unwrap_or(0),
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let first_start = submatches.first().map(|first| first.start).unwrap_or(0);
+    Some(Match {
+        entry_path: tool_glob::relative_to(
+            cwd,
+            &tool_glob::normalize(&format!("{}/{}", search_cwd, path)),
+        ),
+        entry_type: "file".to_string(),
+        line: field("line_number", data).and_then(as_int).unwrap_or(0),
+        offset: field("absolute_offset", data)
+            .and_then(as_int)
+            .unwrap_or(0),
+        text: preview(
+            &raw_text(field("lines", data).unwrap_or(&null)),
+            first_start,
+        ),
+        submatches,
+    })
+}
+
+pub fn is_match_line(line: &str) -> bool {
+    match parse_json(line) {
+        Some(json) => {
+            field("type", &json) == Some(&Json::String("match".to_string()))
+        }
+        None => false,
+    }
+}
+
+// ---------- model content ----------
+
+pub fn note(match_: &Match) -> String {
+    let count = match_.submatches.len() as i64;
+    // The original counts submatches before the 100 cap in the note only
+    // through the capped list, and shows [count+] at the cap.
+    if count < 2 || utf16_length(&match_.text) <= max_line_chars {
+        String::new()
+    } else {
+        format!(
+            " ({} matches, showing the first)",
+            if count < max_submatches {
+                count.to_string()
+            } else {
+                format!("{}+", count)
+            }
+        )
+    }
+}
+
+pub fn notice(shown: i64) -> String {
+    format!(
+        "(Results are truncated: showing first {} results. Consider using a more specific path or pattern.)",
+        shown
+    )
+}
+
+// Whole matches up to the tool output byte limit, leaving room for the
+// truncation notice, exactly as the original render.
+pub fn render(
+    max_bytes: Option<i64>,
+    matches: &[Match],
+    truncated: bool,
+) -> (String, bool) {
+    let max_bytes = max_bytes.unwrap_or(max_output_bytes);
+    let header = if matches.is_empty() {
+        "No matches found".to_string()
+    } else {
+        format!("Found {} matches", matches.len())
+    };
+    let budget =
+        max_bytes - format!("\n\n{}", notice(matches.len() as i64)).len() as i64;
+    let mut lines: Vec<String> = vec![header.clone()];
+    let mut bytes = header.len() as i64;
+    let mut current = String::new();
+    let mut shown: i64 = 0;
+    for match_ in matches {
+        let mut next: Vec<String> = Vec::new();
+        if current != match_.entry_path {
+            if !current.is_empty() {
+                next.push(String::new());
+            }
+            next.push(format!("{}:", match_.entry_path));
+        }
+        next.push(format!(
+            "  Line {}{}: {}",
+            match_.line,
+            note(match_),
+            match_.text
+        ));
+        let size: i64 = next.iter().map(|line| line.len() as i64 + 1).sum();
+        if bytes + size > budget {
+            break;
+        }
+        bytes += size;
+        current = match_.entry_path.clone();
+        shown += 1;
+        lines.extend(next);
+    }
+    let cut = truncated || shown < matches.len() as i64;
+    if cut {
+        lines.push(String::new());
+        lines.push(notice(shown));
+    }
+    (lines.join("\n"), cut)
+}
+
+pub fn to_model_content(
+    max_bytes: Option<i64>,
+    matches: &[Match],
+    truncated: bool,
+) -> String {
+    render(max_bytes, matches, truncated).0
+}
+
+// ---------- execute ----------
+
+pub fn contains_sub(haystack: &str, needle: &str) -> bool {
+    let h = haystack.len();
+    let n = needle.len();
+    if n == 0 {
+        return true;
+    }
+    let mut i = 0usize;
+    while i + n <= h {
+        if sub(haystack, i, n) == needle {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+pub fn execute(
+    max_bytes: Option<i64>,
+    location: Option<&str>,
+    project_directory: Option<&str>,
+    cwd: &str,
+    authorize: &dyn Fn(&PermissionRequest) -> bool,
+    input: &Input,
+) -> Result<GrepResult, String> {
+    if input.pattern.is_empty() {
+        return Err("Pattern must not be empty".to_string());
+    }
+    if let Some(limit) = input.limit {
+        if limit <= 0 {
+            return Err("Limit must be a positive integer".to_string());
+        }
+    }
+    // grep.ts order: ripgrep availability, external
+    // directory, the grep permission, then existence.
+    if tool_glob::find_rg().is_none() {
+        return Err("Search is not available on local yet.".to_string());
+    }
+    let requests = permission_requests(project_directory, cwd, input);
+    if !requests.iter().all(|request| authorize(request)) {
+        return Err(format!("Permission denied: {} {}", name, input.pattern));
+    }
+    let search_path = input.path.clone().unwrap_or_else(|| ".".to_string());
+    let root = tool_glob::resolve(cwd, &search_path);
+    let kind = match tool_glob::path_type(&root) {
+        None => {
+            return Err(format!("Search path does not exist: {}", search_path));
+        }
+        Some(kind) => kind,
+    };
+    let search_cwd = if kind == "directory" {
+        root.clone()
+    } else {
+        tool_glob::dirname(&root)
+    };
+    let limit = input.limit.unwrap_or_else(default_search_limit);
+    let mut args: Vec<String> = vec![
+        "--no-config".to_string(),
+        "--json".to_string(),
+        "--hidden".to_string(),
+        "--no-messages".to_string(),
+    ];
+    if input.literal == Some(true) {
+        args.push("--fixed-strings".to_string());
+    }
+    if input.case_sensitive == Some(false) {
+        args.push("--ignore-case".to_string());
+    }
+    // include: "" is falsy in the original and adds no glob.
+    if let Some(include_) = &input.include_ {
+        if !include_.is_empty() {
+            args.push(format!("--glob={}", include_));
+        }
+    }
+    args.push("--glob=!**/.git/**".to_string());
+    args.push("--".to_string());
+    args.push(input.pattern.clone());
+    args.push(if kind == "file" {
+        tool_glob::basename(&root)
+    } else {
+        ".".to_string()
+    });
+    let outcome = tool_glob::run_rg(&search_cwd, &args, limit, &is_match_line)?;
+    if outcome.timed_out {
+        return Err(tool_glob::timeout_message.to_string());
+    }
+    // Shared tail of the exit-2-partial and exit-0/1 paths. The
+    // OCaml original differs between them in one place, kept
+    // verbatim below: the partial path absolutizes against
+    // [location] (default cwd), the normal path against cwd.
+    let finish = |rows: Vec<Match>, absolutize_from: &str| -> GrepResult {
+        let truncated = rows.len() as i64 > limit;
+        let matches: Vec<Match> = rows
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| (*i as i64) < limit)
+            .map(|(_, m)| m.clone())
+            .collect();
+        let absolute_matches: Vec<Match> = matches
+            .iter()
+            .map(|match_| {
+                let mut absolute = match_.clone();
+                absolute.entry_path = tool_glob::normalize(&tool_glob::resolve(
+                    absolutize_from,
+                    &match_.entry_path,
+                ));
+                absolute
+            })
+            .collect();
+        let (content, rendered_truncated) =
+            render(max_bytes, &absolute_matches, truncated);
+        GrepResult {
+            count: matches.len() as i64,
+            matches,
+            truncated: rendered_truncated,
+            content,
+        }
+    };
+    if outcome.code == 2 {
+        if let Some(message) = tool_glob::invalid_glob_message(&outcome.stderr) {
+            return Err(format!("Invalid glob in include {}", message));
+        }
+        if contains_sub(&outcome.stderr, "regex parse error")
+            || contains_sub(&outcome.stderr, "error parsing regex")
+        {
+            return Err(format!(
+                "Invalid regex pattern: {}",
+                tool_glob::trim(&outcome.stderr)
+            ));
+        }
+        // exit 2 partial results, as original
+        let rows: Vec<Match> = outcome
+            .lines
+            .iter()
+            .filter_map(|line| {
+                parse_match(location.unwrap_or(cwd), &search_cwd, line)
+            })
+            .collect();
+        Ok(finish(rows, location.unwrap_or(cwd)))
+    } else if outcome.code != 0 && outcome.code != 1 {
+        Err(format!("Unable to grep for {}", input.pattern))
+    } else {
+        let rows: Vec<Match> = if outcome.code == 1 {
+            Vec::new()
+        } else {
+            outcome
+                .lines
+                .iter()
+                .filter_map(|line| {
+                    parse_match(location.unwrap_or(cwd), &search_cwd, line)
+                })
+                .collect()
+        };
+        Ok(finish(rows, cwd))
+    }
+}

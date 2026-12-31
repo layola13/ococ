@@ -1,0 +1,719 @@
+// Ported from lib/auth_login.ml (ococ 0.1.249), part 1 of 4.
+
+// auth login/logout/export/import/switch flow logic, mirroring
+// opencode: packages/cli/src/commands/handlers/auth/{login,logout,
+// switch,export,import,account,shared,form}.ts, the LoginParams in
+// commands.ts (target, --method, repeatable --answer key=value, at
+// most 100), and the Integration method/attempt shapes in
+// packages/schema/src/integration.ts. The server client, prompts and
+// browser opening are injected callbacks, so the whole flow is a
+// mockable state machine; no real login happens here.
+// --- Integration methods (Integration.Method) ---
+pub struct FormField {
+  pub key: String,
+  pub field_type: String, // string|number|integer|boolean|multiselect|external
+  pub title: Option<String>,
+  pub description: Option<String>,
+  pub required: bool,
+  pub hidden: bool,
+  pub when_: Vec<(String, String, crate::json::Json)>, // key, "eq"|"neq", value
+  pub format: Option<String>, // email|uri|date|date-time
+  pub min_length: Option<i64>,
+  pub max_length: Option<i64>,
+  pub pattern: Option<String>,
+  pub minimum: Option<f64>,
+  pub maximum: Option<f64>,
+  pub min_items: Option<i64>,
+  pub max_items: Option<i64>,
+  pub options: Vec<(String, String)>, // value, label
+  pub has_options: bool,
+  pub option_descriptions: Vec<(String, String)>, // value, description
+  pub placeholder: Option<String>,
+  pub custom: bool,
+  pub default: Option<crate::json::Json>,
+  pub url: Option<String>, // external fields
+}
+
+pub fn form_field(title /*RT-TODO optional param type*/, description /*RT-TODO optional param type*/, required /*RT-TODO optional param type*/, hidden /*RT-TODO optional param type*/, when_ /*RT-TODO optional param type*/, format /*RT-TODO optional param type*/, min_length /*RT-TODO optional param type*/, max_length /*RT-TODO optional param type*/, pattern /*RT-TODO optional param type*/, minimum /*RT-TODO optional param type*/, maximum /*RT-TODO optional param type*/, min_items /*RT-TODO optional param type*/, max_items /*RT-TODO optional param type*/, options /*RT-TODO optional param type*/, has_options /*RT-TODO optional param type*/, option_descriptions /*RT-TODO optional param type*/, placeholder /*RT-TODO optional param type*/, custom /*RT-TODO optional param type*/, default /*RT-TODO optional param type*/, url /*RT-TODO optional param type*/, key, field_type) {
+  let required = required.unwrap_or(false);
+  let hidden = hidden.unwrap_or(false);
+  let when_ = when_.unwrap_or(vec![]);
+  let options = options.unwrap_or(vec![]);
+  let option_descriptions = option_descriptions.unwrap_or(vec![]);
+  let custom = custom.unwrap_or(false);
+  FormField {
+  key: key,
+  field_type: field_type,
+  title: title,
+  description: description,
+  required: required,
+  hidden: hidden,
+  when_: when_,
+  format: format,
+  min_length: min_length,
+  max_length: max_length,
+  pattern: pattern,
+  minimum: minimum,
+  maximum: maximum,
+  min_items: min_items,
+  max_items: max_items,
+  options: options,
+  has_options: option::value(has_options, (options != vec![])),
+  option_descriptions: option_descriptions,
+  placeholder: placeholder,
+  custom: custom,
+  default: default,
+  url: url
+  }
+}
+
+pub enum Method {
+  Key_method {
+    label: Option<String>,
+    form: Option<Vec<FormField>>,
+  },
+  OAuth_method {
+    id: String,
+    label: String,
+    form: Option<Vec<FormField>>,
+  },
+  Command_method {
+    id: String,
+    label: String,
+    command: Vec<String>,
+  },
+  External_method {
+    id: String,
+    label: String,
+    form: Option<Vec<FormField>>,
+  },
+  Env_method {
+    names: Vec<String>,
+  },
+}
+
+pub struct Integration {
+  pub id: String,
+  pub name: String,
+  pub metadata_source: Option<String>,
+  pub methods: Vec<Method>,
+  pub connections: Vec<crate::auth_models::Connection>,
+  pub experimental_status: Option<crate::auth_models::Status>,
+}
+
+pub fn method_id(__arg) {
+  match __arg {
+  Key_method(_) => { "key"
+  } OAuth_method External_method { id, .. } => { id
+  } Command_method External_method { id, .. } => { id
+  } External_method External_method { id, .. } => { id
+  } Env_method(_) => { "env" } }
+}
+
+pub fn method_label(integration, __arg) {
+  match __arg {
+  Key_method Key_method { label, .. } => {
+    option::value(label,
+               (printf::sprintf("Enter your %s API key", integration.name)))
+  } OAuth_method Key_method { label, .. } => { label
+  } Command_method Key_method { label, .. } => { label
+  } External_method Key_method { label, .. } => { label
+  } Env_method(_) => { "env" } }
+}
+
+pub fn method_form(__arg) {
+  match __arg {
+  Key_method Key_method { form, .. } => { form
+  } OAuth_method Key_method { form, .. } => { form
+  } External_method Key_method { form, .. } => { form
+  } Command_method(_) | Env_method(_) => { None } }
+}
+
+// shared.ts connectMethods: drop env, key methods sort last (stable).
+pub fn connect_methods(integration) {
+  integration.methods
+  |> list::filter((|__arg| match __arg { Env_method(_) => { false } _ => { true } }))
+  |> list::stable_sort((|a, b|
+         compare(
+           (match a { Key_method(_) => { 1 } _ => { 0 } }),
+           (match b { Key_method(_) => { 1 } _ => { 0 } }))))
+}
+
+// shared.ts loadIntegrations order: opencode-go first, stable.
+pub fn sort_integrations(integrations) {
+  list::stable_sort(
+  (|a, b|
+    compare(
+      (if a.id == "opencode-go" { 0 } else { 1 }),
+      (if b.id == "opencode-go" { 0 } else { 1 }))),
+  integrations)
+}
+
+pub fn strip_trailing_slashes(text) {
+  let len = Box::new((string::length(text)));
+  while *len > 0 && text[*len - 1] == '/' {
+    *len -= 1
+  };
+  string::sub(text, 0, *len)
+}
+
+// shared.ts resolveIntegration.
+pub fn resolve_integration(integrations, target) {
+  let normalized = strip_trailing_slashes(target);
+  match list::find_opt((|item| item.id == normalized), integrations) {
+    Some(integration) => { Ok(integration)
+  } None => { (
+      let matches =
+        list::filter(
+          (|item|
+// auth.rs resolve_integration: name.to_lowercase()
+// is Rust Unicode lowercase, not ASCII
+            crate::fuzzy::lowercase_string(item.name)
+            == crate::fuzzy::lowercase_string(normalized)),
+          integrations)
+      ;
+      match matches {
+        [integration] => { Ok(integration)
+      } [] => { Error((printf::sprintf("Integration not found: %s", target)))
+      } _ => {
+          Error(
+            (printf::sprintf("Integration name \"%s\" is ambiguous: %s", target,
+               (string::concat(", ", (list::map((|item| item.id), matches))))))) } }) } }
+}
+
+// shared.ts resolveMethod.
+pub fn resolve_method(methods, target) {
+  let normalized = crate::fuzzy::lowercase_string(target);
+  let matches =
+    list::filter(
+      (|__arg| match __arg {
+          Key_method Key_method { label, .. } => {
+            normalized == "key"
+            || (match label {
+                  Some(label) => { crate::fuzzy::lowercase_string(label) == normalized
+                } None => { false } })
+        } OAuth_method External_method { id, label, .. } => {
+        | Command_method External_method { id, label, .. }
+        | External_method External_method { id, label, .. }
+            id == target || crate::fuzzy::lowercase_string(label) == normalized
+        } Env_method(_) => { false } }),
+      methods)
+  ;
+  match matches {
+    [method_] => { Ok(method_)
+  } [] => {
+      let available = string::concat(", ", (list::map(method_id, methods)));
+      Error(
+        (printf::sprintf("Authentication method not found: %s%s", target,
+           (if available == "" { "" } else { ". Available: " + available }))))
+  } _ => {
+      Error((printf::sprintf("Authentication method \"%s\" is ambiguous", target))) } }
+}
+
+// login.ts loginChoices.
+pub fn integration_priority() {
+  vec![
+  ("opencode-go", 0),
+  ("opencode", 1),
+  ("google-ai-plan", 2),
+  ("openai", 3),
+  ("anthropic", 4),
+  ("claude-agent", 5),
+  ("github-copilot", 6),
+  ("google", 7)
+  ]
+}
+
+pub struct Choice {
+  pub value: String,
+  pub label: String,
+  pub category: String, // "MCP" | "Popular" | "Services"
+  pub connected: bool,
+}
+
+pub fn login_choices(integrations) {
+  fn priority(id) {
+    option::value((list::assoc_opt(id, integration_priority)),
+               (list::length(integration_priority)))
+  }
+  integrations
+  |> list::filter((|integration| connect_methods(integration) != vec![]))
+  |> list::filter((|integration|
+         integration.id != "opencode-go"
+         || list::exists(
+              (|__arg| match __arg {
+                  crate::auth_models::Credential_connection(_) => { true
+                } crate::auth_models::Env_connection(_) => { false } }),
+              integration.connections)))
+  |> list::stable_sort((|a, b|
+         fn mcp(item) { if item.metadata_source == Some("mcp") { 0 } else { 1 } }
+         match compare((mcp(a)), (mcp(b))) {
+           0 => { (
+             match compare((priority(a.id)), (priority(b.id))) {
+               0 => { (
+// auth.rs login_choices: locale_compare on
+// name, then id -- case folds in the primary
+// order, so "apple" precedes "Banana"
+                 match crate::fuzzy::locale_compare(a.name, b.name) {
+                   0 => { crate::fuzzy::locale_compare(a.id, b.id)
+                 } other => { other } })
+             } other => { other } })
+         } other => { other } }))
+  |> list::map((|integration|
+         Choice {
+           value: integration.id,
+           label: integration.name,
+           category:
+             (if integration.metadata_source == Some("mcp") { "MCP"
+              } else if list::mem_assoc(integration.id, integration_priority) {
+                "Popular"
+              } else { "Services" }),
+           connected: integration.connections != vec![]
+         }))
+}
+
+// --- Form answers (auth/form.ts answerForm) ---
+pub type Answer = Vec<(String, crate::json::Json)>;
+
+// cli commands/auth.rs active(): an array answer (a list of
+// strings) includes the condition value read as text -- a string
+// as itself, a number in serde spelling (1.0 stays "1.0", 1e2 ->
+// "100.0"), a bool as "true"/"false", and an unknown
+// value (null, an object, an array from a newer server) as its
+// compact JSON text, so "{}" and "null" are the spellings that
+// match, never "[object Object]". A non-string item never
+// matches. A scalar compares strictly, by type. The TUI form
+// (Connect.form_field_active) reads an unknown value as ""
+// instead, as dialogs/integration/form.rs when_string does.
+pub use crate::auth_models::serde_value_text as unknown_when_text;
+
+pub fn field_active(field, answer) {
+  if field.field_type == "external" || field.when_ == vec![] { true
+  } else {
+  list::for_all(
+    (|(key, op, expected)|
+      match list::assoc_opt(key, answer) {
+        None => { false
+      } Some(value) => {
+          let matches =
+            match value {
+              crate::json::Array(items) => {
+                let want =
+                  match expected {
+                    crate::json::String(want) => { want
+                  } crate::json::Number(want) => { (
+                      match float_of_string_opt(want) {
+                        Some(number) => { crate::json::js_number_text(number)
+                      } None => { want } })
+                  } crate::json::Bool(want) => { string_of_bool(want)
+                  } unknown => { unknown_when_text(unknown)
+                } };
+                list::exists(
+                  (|__arg| match __arg { crate::json::String(text) => { text == want } _ => { false } }),
+                  items)
+            } crate::json::String(_) | crate::json::Number(_) | crate::json::Bool(_) => {
+                crate::json::equal(value, expected)
+            } _ => { false  // auth.rs: other shapes never match
+          } };
+          if op == "eq" { matches } else { !( matches } } })),
+    field.when_ })
+}
+
+pub fn is_url(text) {
+  fn starts(prefix) {
+    string::length(text) > string::length(prefix)
+    && string::sub(text, 0, (string::length(prefix))) == prefix
+  }
+  starts("http://") || starts("https://")
+}
+
+// ui/form.rs email(): [^\s@]+@[^\s@]+\.[^\s@]+ with the
+// domain dot needing text on both sides of SOME dot (".a.b"
+// and "a.." pass, ".com" / "com." / "." do not), where \s is
+// Rust char::is_whitespace (White_Space: NEL U+0085 counts,
+// FEFF does not), not the JS whitespace set.
+pub fn valid_email(text) {
+  match string::split_on_char('@', text) {
+    [local, domain] => {
+      local != ""
+      && (let len = string::length(domain);
+          fn dot(i) {
+            i < len(- 1) && ((domain[i] == '.' && i > 0) || dot((i + 1)))
+          }
+          dot(0))
+      && !(
+           (list::exists(
+              (|(cp, _)| crate::fuzzy::is_rust_whitespace(cp)),
+              (crate::tui_util::codepoints(text)))) } })
+  | _ -> false
+}
+
+pub fn valid_date(text) {
+  fn digit(index) { text[index] >= '0' && text[index] <= '9' }
+  string::length(text) == 10
+  && text[4] == '-' && text[7] == '-'
+  && list::for_all(digit, vec![0, 1, 2, 3, 5, 6, 8, 9])
+  &&
+  let year = int_of_string((string::sub(text, 0, 4)));
+  let month = int_of_string((string::sub(text, 5, 2)));
+  let day = int_of_string((string::sub(text, 8, 2)));
+  let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+  let days =
+    match month {
+      1 | 3 | 5 | 7 | 8 | 10 | 12 => { 31
+    } 4 | 6 | 9 | 11 => { 30
+    } 2 => { if leap { 29 } else { 28
+    } } _ => { 0
+  } };
+  month >= 1 && month <= 12 && day >= 1 && day <= days
+}
+
+pub fn form_pattern_match(pattern, value) {
+  let pat =
+    crate::tui_util::codepoints(pattern) |> list::map(fst) |> array::of_list
+  ;
+  let vals =
+    crate::tui_util::codepoints(value) |> list::map(fst) |> array::of_list
+  ;
+  let plen = array::length(pat);
+  let vlen = array::length(vals);
+  let pos = Box::new(0);
+  let fail = Box::new(false);
+  fn peek() { if *pos < plen { Some(pat[*pos]) } else { None } }
+  fn peek2() {
+    if *pos + 1 < plen { Some(pat[*pos + 1]) } else { None
+  } }
+  fn is_digit(cp) { cp >= 0x30 && cp <= 0x39 }
+  fn is_word(cp) {
+    is_digit(cp)
+    || (cp >= 0x41 && cp <= 0x5A)
+    || (cp >= 0x61 && cp <= 0x7A)
+    || cp == 0x5F
+  }
+  fn hex_value(cp) {
+    if is_digit(cp) { Some((cp(- 0x30)))
+    } else if cp >= 0x61 && cp <= 0x66 { Some((cp(- 0x61) + 10))
+    } else if cp >= 0x41 && cp <= 0x46 { Some((cp(- 0x41) + 10))
+    } else { None
+  } }
+// \xHH / \uHHHH when the full hex run is present; otherwise the
+// letter stands for itself (JS Annex B: /\xZZ/ matches "xZZ",
+// /\u{41}/ is u repeated 41 times).
+  fn hex_escape(letter, count) {
+    fn read(index, acc) {
+      if index == count { Some(acc)
+      } else if *pos + index < plen {
+        match hex_value(pat[*pos + index]) {
+          Some(digit) => { read((index + 1), ((acc * 16) + digit))
+        } None => { None
+      } } } else { None
+    } }
+    match read(0, 0) {
+      Some(cp) => {
+        *pos = *pos + count;
+        cp
+    } None => { letter
+  } } }
+// One escape after the backslash, as a set predicate or a
+// single codepoint. [in_class] turns \b into backspace.
+  fn escape(in_class) {
+    match peek(()) {
+      None => {
+        *fail = true;
+        Cp 0
+    } Some(cp) => {
+        *pos += 1;
+        (match cp {
+           0x64 => { Set is_digit  // \d
+         } 0x44 => { Set(|c| !( (is_digit(c))) } })
+         } 0x77 => { Set is_word  // \w
+         } 0x57 => { Set(|c| !( (is_word(c))) } } })
+         | 0x73 -> Set crate::tui_util::is_js_whitespace  // \s
+         | 0x53 -> Set(|c| !( (crate::tui_util::is_js_whitespace(c))))
+         | 0x62 if in_class -> Cp 0x08  // [\b] backspace
+         | 0x6E -> Cp 0x0A
+         | 0x72 -> Cp 0x0D
+         | 0x74 -> Cp 0x09
+         | 0x66 -> Cp 0x0C
+         | 0x76 -> Cp 0x0B
+         | 0x30 -> Cp 0x00
+         | 0x78 -> Cp(hex_escape(cp, 2))
+         | 0x75 -> Cp(hex_escape(cp, 4))
+         | _ if (!( in_class)) && cp >= 0x31 && cp <= 0x39 ->
+// \1..\9: a backreference in JS, uncompilable in the
+// Rust client (V18); report Invalid pattern
+             *fail = true;
+             Cp cp
+         | _ -> Cp cp)
+  in
+  fn parse_alt() {
+    let first = parse_seq(());
+    if peek(()) == Some(0x7C) { (
+      *pos += 1;
+      first::parse_alt(()))
+    } else { vec![first]
+  } } fn parse_seq() {
+    match peek(()) {
+      None | Some(0x7C) | Some(0x29) => { vec![]
+    } Some((0x2A | 0x2B | 0x3F)) => {
+// a quantifier with nothing to repeat
+        *fail = true;
+        *pos += 1;
+        parse_seq(())
+    } Some(_) => {
+        let atom = parse_atom(());
+        let (lo, hi) = parse_quantifier(());
+        (atom, lo, hi)::parse_seq(())
+  } } } fn parse_quantifier() {
+    fn lazy_suffix() {
+      if peek(()) == Some(0x3F) { *pos += 1
+    } }
+    let bounds =
+      match peek(()) {
+        Some(0x2A) => {
+          *pos += 1;
+          lazy_suffix(());
+          Some((0, max_int))
+      } Some(0x2B) => {
+          *pos += 1;
+          lazy_suffix(());
+          Some((1, max_int))
+      } Some(0x3F) => {
+          *pos += 1;
+          lazy_suffix(());
+          Some((0, 1))
+      } Some(0x7B) => { (
+          let start = *pos;
+          *pos += 1;
+          fn read_int() {
+            let n = Box::new(None);
+            while
+              match peek(()) { Some(cp) => { is_digit(cp) } None => { false
+
+              } } let digit = pat[*pos] - 0x30;
+              *n =
+                Some(
+                  (min(1_000_000_000,
+                     ((option::value(*n, 0) * 10) + digit))));
+              *pos += 1
+            };
+            *n
+          }
+          match read_int(()) {
+            Some(lo) if peek(()) == Some(0x7D) => {
+              *pos += 1;
+              lazy_suffix(());
+              Some((lo, lo))
+          } Some(lo) if peek(()) == Some(0x2C) => { (
+              *pos += 1;
+              match read_int(()) {
+                hi if peek(()) == Some(0x7D) => {
+                  *pos += 1;
+                  lazy_suffix(());
+                  let hi = option::value(hi, max_int);
+                  if lo > hi { *fail = true;
+                  Some((lo, hi))
+              } } _ => {
+                  *pos = start;
+                  None } })
+          } _ => {
+              *pos = start;
+              None } })
+      } _ => { None
+    } };
+    match bounds {
+      None => { (1, 1)
+    } Some(bounds) => {
+// a second quantifier right after the first (a**, a*+)
+// is malformed in both clients
+        (match peek(()) {
+           Some((0x2A | 0x2B | 0x3F)) => { *fail = true
+         } _ => { () } });
+        bounds
+  } } } fn parse_atom() {
+    match peek(()) {
+      None => {
+        *fail = true;
+        Char(|_arg1| false)
+    } Some(0x5E) => {
+        *pos += 1;
+        Anchor_start
+    } Some(0x24) => {
+        *pos += 1;
+        Anchor_end
+    } Some(0x2E) => {
+        *pos += 1;
+        Char
+          (|cp|
+            cp != 0x0A && cp != 0x0D && cp != 0x2028 && cp != 0x2029)
+    } Some(0x28) => {
+        *pos += 1;
+        (match (peek(()), peek2(())) {
+           Some(0x3F), Some(0x3A) => { *pos = *pos + 2
+         } Some(0x3F), Some(0x3C) => {
+// (?<name>...) captures; (?<= / (?<! lookbehind does
+// not compile in the Rust client (V18)
+             let name_start = *pos + 2;
+             fn scan(index) {
+               if index < plen && pat[index] != 0x3E { scan((index + 1))
+               } else { index
+             } }
+             let name_end = scan(name_start);
+             let valid_name =
+               name_end < plen && name_end > name_start
+               && (let first = pat[name_start];
+                   is_word(first) && !( (is_digit(first))))
+               && list::for_all(is_word,
+                    (list::init((name_end(- name_start)), (|i|
+                         pat[name_start + i]))))
+             ;
+             if valid_name { *pos = name_end + 1 } else { *fail = true
+         } } Some(0x3F), _ => { *fail = true
+         } _ => { ( } }) } } });
+        let alternatives = parse_alt(());
+        if peek(()) == Some(0x29) { *pos += 1 } else { *fail = true;
+        Group alternatives
+    | } Some(0x5B) ->
+        *pos += 1;
+        let negated =
+          if peek(()) == Some(0x5E) { (
+            *pos += 1;
+            true)
+          } else { false
+        };
+        let items = Box::new(vec![]);
+        let first = Box::new(true);
+        while
+          *pos < plen && (pat[*pos] != 0x5D || *first)
+        {
+          *first = false;
+          let item =
+            if pat[*pos] == 0x5C { (
+              *pos += 1;
+              escape(true))
+            } else {
+              } let cp = pat[*pos];
+              *pos += 1;
+              Cp cp
+          ;
+          match item {
+            `Set predicate => { *items = predicate::*items
+          } `Cp lo => {
+              if
+                peek(()) == Some(0x2D)
+                && peek2(()) != Some(0x5D)
+                && peek2(()) != None
+              { (
+                *pos += 1;
+                let hi_item =
+                  if pat[*pos] == 0x5C { (
+                    *pos += 1;
+                    escape(true))
+                  } else {
+                    } let cp = pat[*pos];
+                    *pos += 1;
+                    Cp cp
+                ;
+                match hi_item {
+                  `Set predicate => {
+// [\d-z] / [a-\d]: the dash is a literal
+                    *items =
+                      predicate
+                      ::(|cp| cp == 0x2D)
+                      ::(|cp| cp == lo)
+                      ::*items
+                } `Cp hi => {
+                    if hi < lo { *fail = true;
+                    *items =
+                      (|cp| cp >= lo && cp <= hi)::*items } } })
+              } else { *items = (|cp| cp == lo)::*items
+        } } } };
+        if peek(()) == Some(0x5D) { *pos += 1 } else { *fail = true;
+        let items = *items;
+        Char
+          (|cp|
+            let inside = list::exists((|item| item(cp)), items);
+            if negated { !( inside }) } else { inside })
+    | Some(0x5C) ->
+        *pos += 1;
+        (match peek(()) {
+           Some(0x62) => {
+             *pos += 1;
+             Boundary true
+         } Some(0x42) => {
+             *pos += 1;
+             Boundary false
+         } _ => { (
+             match escape(false) {
+               `Set predicate => { Char predicate
+             } `Cp cp => { Char(|c| c == cp) } }) } })
+    | Some(cp) ->
+        *pos += 1;
+        Char(|c| c == cp)
+  in
+  let alternatives = parse_alt(());
+  if *fail || *pos != plen { None
+  } else {
+// Backtracking match of one alternative sequence against the
+// value starting at [start]; JS RegExp.test is unanchored.
+    fn boundary_at(index) {
+      let before = index > 0 && is_word(vals[index - 1]);
+      let after = index < vlen && is_word(vals[index]);
+      before != after
+    }
+    fn match_seq(seq, index, k) {
+      match seq {
+        [] => { k(index)
+      } (atom, lo, hi)::rest => {
+          fn repeat(count, index) {
+            let zero_width_holds =
+              match atom {
+                `Anchor_start => { index == 0
+              } `Anchor_end => { index == vlen
+              } `Boundary want => { boundary_at(index) == want
+              } `Char _ | `Group _ => { false
+            } };
+            let can_more =
+              count < hi
+              &&
+              match atom {
+                `Anchor_start | `Anchor_end | `Boundary _ => {
+                  zero_width_holds && count == 0
+              } `Char test => { index < vlen && test(vals[index])
+              } `Group _ => { true
+            } };
+            fn step() {
+              match atom {
+                `Anchor_start | `Anchor_end | `Boundary _ => {
+// a zero-width atom repeats in place: ^\{2\}
+// still matches at the start
+                  repeat((max((count + 1), lo)), index)
+              } `Char _ => { repeat((count + 1), (index + 1))
+              } `Group alternatives => {
+                  list::exists(
+                    (|alt|
+                      match_seq(alt, index, (|next|
+                          if next > index { repeat((count + 1), next)
+                          } else {
+// an empty group match can repeat in
+// place, so it satisfies any lower
+// bound: (a|) and (?:)\{5\} match ""
+                            match_seq(rest, index, k) }))),
+                    alternatives)
+            } } }
+            (count >= lo && match_seq(rest, index, k))
+            || (can_more && step(()))
+          }
+          repeat(0, index)
+    } } }
+    fn search(start) {
+      if start > vlen { false
+      } else if
+        list::exists(
+          (|alt| match_seq(alt, start, (|_arg1| true))),
+          alternatives)
+      { true
+      } else { search((start + 1))
+    } }
+    Some((search(0))) }
+}

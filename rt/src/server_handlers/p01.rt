@@ -1,0 +1,950 @@
+// Ported from lib/server_handlers.ml (ococ 0.1.249)
+/* Server core handlers, 1:1 semantic replica of opencode.
+   Mirrors packages/server/src/handlers/{session,message,server,model,
+   provider,agent,config}.ts over the protocol contract in
+   packages/protocol/src/groups/*.ts, on top of Http_server routing and
+   the in-memory Session_store.
+
+   Response envelopes follow the original schemas:
+   - session endpoints wrap payloads in {data: ...}; session.list and
+     session.messages add {cursor: {previous?, next?}}.
+   - model/provider/agent use Location.response: {location: {directory},
+     data: ...}. config.get returns the Config.Entry array directly.
+   - server.info returns ServerInfo {version, pid, hostname?, urls,
+     paths: {tmp}, capabilities: {persistentPty}}.
+   - errors are TaggedError envelopes {_tag, ...fields, message} with
+     the httpApiStatus from packages/protocol/src/errors.ts; wording
+     follows handlers/session-error.ts and the provider/agent handlers
+     ("Session not found: <id>", "Provider not found: <id>", ...).
+   - NoContent endpoints (remove/update/switch) answer 204 empty.
+
+   Model/provider/agent/config snapshots are injected through [context]
+   as already-encoded JSON (Model.Info / Provider.Info / Agent.Info /
+   Config.Entry shapes) until their core services land; this module
+   owns only the handler semantics: lookup, filtering, envelopes and
+   errors. Prompt admission appends the user message to the store and
+   returns the Session.Inbox.User item; execution/streaming joins with
+   the runner segment, so session.active is empty and interrupt
+   reports {interrupted: false} for an existing idle session. */
+
+/* Mutation lock for long-blocking handlers (session.shell):
+   serve_fd runs those outside its handler_mutex so a running
+   shell stays visible over HTTP like the original async server;
+   the shell handler takes this lock only around its admission
+   and settle mutations, and serve_fd takes it (inside
+   handler_mutex) for every other operation, so session/store
+   mutations stay serialized while the shell wait itself blocks
+   nobody. */
+let mutation_mutex = Mutex.create ()
+
+let with_mutation_lock f =
+  Mutex.lock mutation_mutex;
+  Fun.protect ~finally:(fun () -> Mutex.unlock mutation_mutex) f
+
+type context = {
+  store : Session_store.t;
+  directory : string;
+  project_id : string;
+  version : string;
+  mutable urls : string list;
+  tmp : string;
+  mutable hostname : string option;
+  mutable models : Json.t list;
+  mutable default_model : Json.t option;
+  mutable providers : Json.t list;
+  /* provider.get searches the full catalog; provider.list is
+     only the available providers (handlers/provider.ts). */
+  mutable all_providers : Json.t list;
+  /* Catalog lists are live in the original (provider/model
+     snapshot reloads on catalog refresh and background model
+     discovery); when set, list handlers re-resolve them instead
+     of serving the startup seed forever. */
+  mutable refresh_catalog_lists :
+    (unit -> Json.t list * Json.t list * Json.t list * Json.t option)
+    option;
+  agents : Json.t list;
+  mutable config_entries : Json.t list;
+  /* config.get is per-location: entries for a directory other
+     than the serve directory (global + that location's project
+     documents), resolved by the wiring; None falls back to the
+     serve entries (dual-serve v2.5.1, par164). */
+  mutable config_entries_for : (string -> Json.t list option) option;
+  worktree : Worktree_wire.wiring option;
+  deep : Session_deep.state;
+  /* execution.wake after a compaction admission: drains the
+     compaction control (summary execution) when wired. */
+  compaction_wake : (string -> unit) option;
+  /* execution.wake after a prompt admission (resume not false):
+     starts the agent turn for the session. */
+  prompt_wake : (string -> unit) option;
+  /* session.ts prompt/synthetic admission: inbox.enqueued is
+     published at admission, before execution.wake, so the bus
+     order is enqueued -> execution.started -> inbox.delivered. */
+  on_inbox_enqueued :
+    (session_id:string ->
+    inbox_id:string ->
+    item:Json.t ->
+    location:bool ->
+    unit)
+    option;
+  /* execution.wake naming the admitted item, so the drain can
+     publish session.inbox.delivered for it. */
+  prompt_wake_inbox :
+    (session_id:string -> inbox_id:string -> unit) option;
+  /* session.inbox.cancelled / session.inbox.delivery.changed
+     published by the inbox cancel/update endpoints (dual-serve
+     v2.5.1, par156); only for an own pending item that actually
+     changed/was removed. */
+  on_inbox_cancelled :
+    (session_id:string -> inbox_id:string -> unit) option;
+  on_inbox_delivery_changed :
+    (session_id:string -> inbox_id:string -> delivery:string -> unit)
+    option;
+  /* session.skill.activated published before execution resume. */
+  on_skill_activated :
+    (session_id:string -> id:string -> name:string -> text:string -> unit)
+    option;
+  /* Per-location skill registry (location-services.ts): skills for
+     a session directory, resolved fresh; resolve additionally
+     confirms MCP URI addresses, Error is a SkillLoadError message. */
+  skill_registry : (directory:string -> Instructions.skill list) option;
+  skill_resolve :
+    (directory:string ->
+     string ->
+     (Instructions.skill option, string) result)
+    option;
+  /* durable session writes (create/update/remove/switch): the
+     in-memory store alone loses serve-created sessions on exit,
+     so /sessions history must persist through the wired store */
+  /* session/prompt.ts prepare: plugin session.prompt hook runs
+     before admission and may rewrite prompt/metadata/delivery. */
+  prompt_hook :
+    (session_id:string -> message_id:string -> event:Json.t -> Json.t)
+    option;
+  persist_session : (Session.t -> unit) option;
+  remove_session : (string -> (unit, string) result) option;
+  /* Config load defect (e.g. OPENCODE_CONFIG pointing at a
+     directory): the original server still starts and location
+     services fail per request; defect-response.ts answers the
+     empty 500 with an UnknownError body + ref. */
+  config_defect : string option;
+  /* ProjectTable.worktree by project id (session/store.ts subpath=""
+     root rows); None when no project table is wired. */
+  project_worktree : (string -> string option) option;
+}
+
+let make_context ?(directory = Sys.getcwd ()) ?(project_id = "")
+    ?(version = "unknown") ?(urls = []) ?(tmp = "/tmp/opencode") ?hostname
+    ?(models = []) ?default_model ?(providers = []) ?all_providers
+    ?(agents = [])
+    ?(config_entries = []) ?worktree ?(deep = Session_deep.make_state ())
+    ?compaction_wake ?prompt_wake ?on_inbox_enqueued ?prompt_wake_inbox
+    ?on_inbox_cancelled ?on_inbox_delivery_changed ?on_skill_activated ?skill_registry ?skill_resolve ?prompt_hook ?persist_session ?remove_session ?config_defect ?project_worktree store =
+  {
+    store;
+    directory;
+    project_id;
+    version;
+    urls;
+    tmp;
+    hostname;
+    models;
+    default_model;
+    providers;
+    /* provider.get searches the full catalog; callers that only
+       supply the available list get it as the catalog too. */
+    all_providers = Option.value all_providers ~default:providers;
+    refresh_catalog_lists = None;
+    agents;
+    config_entries;
+    config_entries_for = None;
+    worktree;
+    deep;
+    compaction_wake;
+    prompt_wake;
+    on_inbox_enqueued;
+    prompt_wake_inbox;
+    on_inbox_cancelled;
+    on_inbox_delivery_changed;
+    on_skill_activated;
+    skill_registry;
+    skill_resolve;
+    prompt_hook;
+    persist_session;
+    remove_session;
+    config_defect;
+    project_worktree;
+  }
+
+/* Every inbox admission publishes session.inbox.enqueued at
+   admission time (prompt/synthetic/compact/shell/background/
+   automation/move); the publish layer projects the full inbox
+   row down to the event item shape. */
+/* Envelope location follows the publishing context (dual-serve
+   v2.5.1, par110): prompt admission and shell/background/
+   automation/move synthetic publish inside a location context;
+   the synthetic and compact endpoints publish globally, so their
+   enqueued carries no location. */
+let publish_enqueued ctx ?(location = true) (item : Session_deep.inbox_item) =
+  match ctx.on_inbox_enqueued with
+  | Some publish ->
+      publish ~session_id:item.session_id ~inbox_id:item.id
+        ~item:(Session_deep.inbox_item_json item) ~location
+  | None -> ()
+
+/* --- envelopes --- */
+
+let data_response ?status value =
+  Http_server.json_response ?status (Json.Object [ ("data", value) ])
+
+let location_response ctx value =
+  Http_server.json_response
+    (Json.Object
+       [
+         ("location", Json.Object [ ("directory", Json.String ctx.directory) ]);
+         ("data", value);
+       ])
+
+/* Location envelope names the requested location
+   (server/src/location.ts response). */
+let location_response_for ctx request value =
+  let directory =
+    match Http_server.query_param request "location[directory]" with
+    | Some directory when directory <> "" ->
+        Server_gap.normalize_directory directory
+    | _ -> (
+        match Http_server.header request "x-opencode-directory" with
+        | Some directory when directory <> "" ->
+            Server_gap.normalize_directory
+              (Http_server.percent_decode directory)
+        | _ -> ctx.directory)
+  in
+  Http_server.json_response
+    (Json.Object
+       [
+         ("location", Json.Object [ ("directory", Json.String directory) ]);
+         ("data", value);
+       ])
+
+let no_content = { Http_server.status = 204; headers = []; body = "" }
+
+/* TaggedError encode order follows protocol/errors.ts field order:
+   InvalidRequest/Conflict/ServiceUnavailable/Unknown put message
+   first, Rpc puts type then message then data, the rest put their
+   id fields before message. */
+let error tag fields message =
+  let status = Option.value (Protocol.error_status tag) ~default:500 in
+  let ordered =
+    match tag with
+    | "InvalidRequestError" | "ConflictError" | "ServiceUnavailableError"
+    | "UnknownError" ->
+        ("message", Json.String message) :: fields
+    | "RpcError" | "RpcInternalError" ->
+        let type_field = List.filter (fun (k, _) -> k = "type") fields in
+        let rest = List.filter (fun (k, _) -> k <> "type") fields in
+        type_field @ [ ("message", Json.String message) ] @ rest
+    | _ -> fields @ [ ("message", Json.String message) ]
+  in
+  Http_server.json_response ~status
+    (Json.Object (("_tag", Json.String tag) :: ordered))
+
+let session_not_found session_id =
+  error "SessionNotFoundError"
+    [ ("sessionID", Json.String session_id) ]
+    ("Session not found: " ^ session_id)
+
+/* Session.ClosedError mapped by handlers/session.ts closedSession:
+   ConflictError resource=sessionID. requireOpen gates prompt,
+   shell, skill, compact and resume (session/session.ts); archived
+   sessions stay open, synthetic/command are not gated. */
+let closed_conflict session_id =
+  error "ConflictError"
+    [ ("resource", Json.String session_id) ]
+    ("Session is closed and read-only: " ^ session_id)
+
+let require_open session =
+  if Codemode_agents_wire.require_open session then Ok ()
+  else Error (closed_conflict session.Session.id)
+
+/* handlers/session-error.ts failedMessageDecode policy: UnknownError
+   with a log ref err_<8 hex>. */
+let unknown_error_ref () =
+  let hex = "0123456789abcdef" in
+  "err_"
+  ^ String.init 8 (fun _ -> hex.[Random.int 16])
+
+let unknown_error () =
+  error "UnknownError"
+    [ ("ref", Json.String (unknown_error_ref ())) ]
+    "Unexpected server error. Check server logs for details."
+
+/* middleware/defect-response.ts: an unanswered defect becomes a
+   500 UnknownError with a log ref (not the session-error wording). */
+let defect_error () =
+  error "UnknownError"
+    [ ("ref", Json.String (unknown_error_ref ())) ]
+    "Server failed to handle the request. Check server logs for details."
+
+let invalid_request ?field message =
+  error "InvalidRequestError"
+    (match field with
+     | Some field -> [ ("field", Json.String field) ]
+     | None -> [])
+    message
+
+/* Payload decode failures (Effect HttpApi): message first, then
+   kind:"Payload" — verified against v2.5.1 api command. */
+let payload_error message =
+  Http_server.json_response ~status:400
+    (Json.Object
+       [ ("_tag", Json.String "InvalidRequestError");
+         ("message", Json.String message);
+         ("kind", Json.String "Payload") ])
+
+let invalid_cursor message = error "InvalidCursorError" [] message
+
+/* Query/Params decode failures: same envelope, kind names the
+   input part (Effect HttpApi). */
+let kind_error kind message =
+  Http_server.json_response ~status:400
+    (Json.Object
+       [ ("_tag", Json.String "InvalidRequestError");
+         ("message", Json.String message);
+         ("kind", Json.String kind) ])
+
+/* --- base64url (message/list cursors) --- */
+
+let base64url_encode s =
+  let alphabet =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+  in
+  let buf = Buffer.create ((String.length s + 2) / 3 * 4) in
+  let rec go i =
+    if i < String.length s then begin
+      let a = Char.code s.[i] in
+      let b = if i + 1 < String.length s then Char.code s.[i + 1] else 0 in
+      let c = if i + 2 < String.length s then Char.code s.[i + 2] else 0 in
+      Buffer.add_char buf alphabet.[a lsr 2];
+      Buffer.add_char buf alphabet.[((a land 3) lsl 4) lor (b lsr 4)];
+      if i + 1 < String.length s then
+        Buffer.add_char buf alphabet.[((b land 15) lsl 2) lor (c lsr 6)];
+      if i + 2 < String.length s then Buffer.add_char buf alphabet.[c land 63];
+      go (i + 3)
+    end
+  in
+  go 0;
+  Buffer.contents buf
+
+let base64url_decode s =
+  let value c =
+    match c with
+    | 'A' .. 'Z' -> Char.code c - Char.code 'A'
+    | 'a' .. 'z' -> Char.code c - Char.code 'a' + 26
+    | '0' .. '9' -> Char.code c - Char.code '0' + 52
+    | '-' -> 62
+    | '_' -> 63
+    | _ -> -1
+  in
+  let buf = Buffer.create (String.length s * 3 / 4 + 3) in
+  let rec go i acc bits =
+    if i >= String.length s then Some (Buffer.contents buf)
+    else if s.[i] = '=' then go (i + 1) acc bits
+    else
+      let v = value s.[i] in
+      if v < 0 then None
+      else begin
+        let acc = (acc lsl 6) lor v and bits = bits + 6 in
+        if bits >= 8 then begin
+          let bits = bits - 8 in
+          Buffer.add_char buf (Char.chr ((acc lsr bits) land 0xff));
+          go (i + 1) (acc land ((1 lsl bits) - 1)) bits
+        end
+        else go (i + 1) acc bits
+      end
+  in
+  go 0 0 0
+
+/* --- payload helpers --- */
+
+let parse_body (request : Http_server.request) =
+  let body = Http_server.trim request.body in
+  if body = "" then Ok (Json.Object [])
+  else
+    match Json.parse_strict body with
+    | Ok (Json.Object _ as value) -> Ok value
+    | Ok _ -> Error (payload_error "Expected object")
+    | Error _ -> Error (payload_error "Expected a valid JSON body")
+
+/* Effect Schema payload wording: "Expected <type>\n  at [\"field\"]"
+   / "Missing key\n  at [\"field\"]", kind Payload (v2.5.1 probe). */
+let payload_expected expected path =
+  payload_error
+    (Printf.sprintf "Expected %s\n  at %s" expected
+       (String.concat ""
+          (List.map (fun key -> Printf.sprintf "[%S]" key) path)))
+
+let payload_missing path =
+  payload_error
+    (Printf.sprintf "Missing key\n  at %s"
+       (String.concat ""
+          (List.map (fun key -> Printf.sprintf "[%S]" key) path)))
+
+let string_field ?(expected = "string | null") payload name =
+  match Json.find name payload with
+  | None -> Ok None
+  | Some Json.Null -> Ok None
+  | Some (Json.String value) -> Ok (Some value)
+  | Some _ -> Error (payload_expected expected [ name ])
+
+let required_string_field payload name =
+  match Json.find name payload with
+  | None -> Error (payload_missing [ name ])
+  | Some (Json.String value) -> Ok value
+  | Some _ -> Error (payload_expected "string" [ name ])
+
+let model_ref_field payload =
+  match Json.find "model" payload with
+  | None -> Ok None
+  | Some Json.Null -> Ok None
+  | Some (Json.Object _ as model) -> (
+      match (Json.find "id" model, Json.find "providerID" model) with
+      | Some (Json.String id), Some (Json.String providerID) ->
+          let variant =
+            match Json.find "variant" model with
+            | Some (Json.String variant) -> Some variant
+            | _ -> None
+          in
+          Ok (Some { Message.id; providerID; variant })
+      | None, _ -> Error (payload_missing [ "model"; "id" ])
+      | _, None -> Error (payload_missing [ "model"; "providerID" ])
+      | Some _, _ ->
+          Error (payload_expected "Model.ID" [ "model"; "id" ]))
+  | Some _ -> Error (payload_expected "Model.Ref | null" [ "model" ])
+
+let ( let* ) = Result.bind
+
+let default_location ctx =
+  {
+    Session_deep.directory = ctx.directory;
+    workspace_id = None;
+    project_id = ctx.project_id;
+    subpath = None;
+  }
+
+let location_of ctx session =
+  /* Default from the session row itself, not the server cwd. */
+  Option.value
+    (Session_deep.location_of ctx.deep (Session.id session))
+    ~default:
+      {
+        Session_deep.directory = session.Session.location.directory;
+        workspace_id = session.Session.location.workspaceID;
+        project_id = session.Session.projectID;
+        subpath = session.Session.subpath;
+      }
+
+/* Session.Info: location/projectID/subpath follow the session's
+   moved location; fork and revert appear once staged/forked. */
+let info_json ctx session =
+  let location = location_of ctx session in
+  let base =
+    Session_cmd.info_json
+      {
+        Session_cmd.session;
+        project_id = location.project_id;
+        directory = location.directory;
+      }
+  in
+  match base with
+  | Json.Object fields ->
+      let extra =
+        (match location.subpath with
+         | Some subpath when subpath <> "" ->
+             [ ("subpath", Json.String subpath) ]
+         | _ -> [])
+        @ (match Session_deep.fork_of ctx.deep (Session.id session) with
+           | Some (parent_id, boundary_type, boundary_id) ->
+               [
+                 ( "fork",
+                   Json.Object
+                     [
+                       ("sessionID", Json.String parent_id);
+                       ( "boundary",
+                         Json.Object
+                           [
+                             ("type", Json.String boundary_type);
+                             ("messageID", Json.String boundary_id);
+                           ] );
+                     ] );
+               ]
+           | None -> [])
+        @
+        match Session_deep.revert_of ctx.deep (Session.id session) with
+        | Some revert -> [ ("revert", Session_deep.revert_json revert) ]
+        | None -> []
+      in
+      /* extra overrides base keys, no duplicates; merged fields
+         are emitted in PublicSessionInfo wire order (Session.Info
+         order with location last, dual-serve v2.5.1, par114) so
+         deep-store subpath/fork/revert land at their wire slots
+         instead of after location. */
+      let merged =
+        List.map
+          (fun (key, value) ->
+            (key, Option.value (List.assoc_opt key extra) ~default:value))
+          fields
+        @ List.filter (fun (key, _) -> not (List.mem_assoc key fields)) extra
+      in
+      let wire_order =
+        [
+          "id"; "parentID"; "fork"; "projectID"; "agent"; "model"; "cost";
+          "tokens"; "outcome"; "time"; "title"; "subpath"; "metadata";
+          "permissions"; "revert"; "location";
+        ]
+      in
+      let rank key =
+        let rec go index = function
+          | [] -> List.length wire_order
+          | head :: _ when head = key -> index
+          | _ :: rest -> go (index + 1) rest
+        in
+        go 0 wire_order
+      in
+      Json.Object
+        (List.stable_sort
+           (fun (a, _) (b, _) -> compare (rank a) (rank b))
+           merged)
+  | other -> other
+
+let param params name = List.assoc_opt name params
+
+/* Effect Schema NumberFromString: JS Number() semantics, then
+   integer check. " 2", "2.0", "0x10", "1e2" parse; "" is 0;
+   "1.5"/"NaN"/"Infinity" fail the integer check. */
+let query_int (request : Http_server.request) name =
+  match Http_server.query_param request name with
+  | None -> Ok None
+  | Some raw -> (
+      let trimmed = Http_server.trim raw in
+      let parsed =
+        if trimmed = "" then Some 0.0
+        else if String.contains trimmed '_' then None
+        else
+          match float_of_string_opt trimmed with
+          | Some value -> Some value
+          | None -> (
+              match int_of_string_opt trimmed with
+              | Some value -> Some (float_of_int value)
+              | None -> None)
+      in
+      match parsed with
+      | Some value
+        when Float.is_finite value && Float.equal value (Float.round value)
+        ->
+          Ok (Some (int_of_float value))
+      | _ ->
+          Error
+            (kind_error "Query"
+               (Printf.sprintf "Expected an integer\n  at [%S]" name)))
+
+let query_dup (request : Http_server.request) name =
+  List.length (List.filter (fun (key, _) -> key = name) request.query) > 1
+
+/* Bracket forms ParsedSearchParams nests -- field[]=v,
+   field[0]=v, field[foo]=v, plain+bracket mixes -- decode a
+   scalar field as an array/object and fail its schema the same
+   way a repeated key does (session.list / model.list family).
+   Query keys arrive percent-decoded, so encoded brackets land
+   here too. */
+let query_bracket (request : Http_server.request) name =
+  let prefix = name ^ "[" in
+  List.exists
+    (fun (key, _) ->
+      String.length key > String.length prefix
+      && String.sub key 0 (String.length prefix) = prefix
+      && key.[String.length key - 1] = ']')
+    request.query
+
+/* ArrayEnsure fields (model.list types, session asset type): a
+   repeated key and the bracket array forms name[]=v / name[0]=v
+   are elements; name[foo]=v decodes the field as an object and
+   fails decode. Returns (element values in request order,
+   object-bracket present). */
+let query_array_ensure (request : Http_server.request) name =
+  let prefix = name ^ "[" in
+  List.fold_left
+    (fun (values, object_) (key, value) ->
+      if key = name then (values @ [ value ], object_)
+      else if
+        String.length key > String.length prefix
+        && String.sub key 0 (String.length prefix) = prefix
+        && key.[String.length key - 1] = ']'
+      then
+        let inner =
+          String.sub key (String.length prefix)
+            (String.length key - String.length prefix - 1)
+        in
+        if
+          inner = ""
+          || String.for_all (fun c -> c >= '0' && c <= '9') inner
+        then (values @ [ value ], object_)
+        else (values, true)
+      else (values, object_))
+    ([], false) request.query
+
+/* Session.ListCursor (schema/session.ts): base64url of the JSON
+   list filter plus anchor; the canonical session list cursor. */
+type list_cursor = {
+  search : string option;
+  order : string option;
+  parent_id : string option option; /* None absent, Some None = null */
+  archived : bool option;
+  directory : string option;
+  project : string option;
+  subpath : string option;
+  anchor_id : string;
+  anchor_time : float;
+  anchor_direction : string;
+}
+
+let list_cursor_make cursor =
+  let fields =
+    (match cursor.order with
+     | Some order -> [ ("order", Json.String order) ]
+     | None -> [])
+    @ (match cursor.search with
+       | Some search -> [ ("search", Json.String search) ]
+       | None -> [])
+    @ (match cursor.parent_id with
+       | Some (Some parent) -> [ ("parentID", Json.String parent) ]
+       | Some None -> [ ("parentID", Json.String "null") ]
+       | None -> [])
+    @ (match cursor.archived with
+       | Some archived ->
+           [ ("archived", Json.String (if archived then "true" else "false")) ]
+       | None -> [])
+    @ (match cursor.directory with
+       | Some directory -> [ ("directory", Json.String directory) ]
+       | None -> [])
+    /* ListCursorInput is a union tried directory-first
+       (schema/session.ts): with a directory the project/subpath
+       keys are excess and stripped on encode, even though the
+       first page's store query applied them. */
+    @ (match (cursor.directory, cursor.project) with
+       | None, Some project -> [ ("project", Json.String project) ]
+       | _ -> [])
+    @ (match (cursor.directory, cursor.project, cursor.subpath) with
+       | None, Some _, Some subpath -> [ ("subpath", Json.String subpath) ]
+       | _ -> [])
+    @ [
+        ( "anchor",
+          Json.Object
+            [
+              ("id", Json.String cursor.anchor_id);
+              ( "time",
+                Json.Number
+                  (if Float.is_integer cursor.anchor_time then
+                     string_of_int (int_of_float cursor.anchor_time)
+                   else string_of_float cursor.anchor_time) );
+              ("direction", Json.String cursor.anchor_direction);
+            ] );
+      ]
+  in
+  base64url_encode (Json.to_string (Json.Object fields))
+
+/* ListCursor.parse (schema/session.ts): base64url JSON decoded
+   against the ListCursorInput union -- directory variant first,
+   then project (+ optional subpath), then bare filter. Struct
+   excess keys are stripped, so keys outside the matched variant
+   (including wrongly-typed ones) are ignored; the shared filter
+   fields and the anchor must decode strictly. Optional fields
+   accept an absent key or JSON null (Schema.optional encoded
+   form). Duplicate JSON keys keep the last value (JSON.parse). */
+let list_cursor_parse raw =
+  let invalid = Error "Invalid cursor" in
+  match base64url_decode raw with
+  | None -> invalid
+  | Some text -> (
+      match Json.parse text with
+      | Error _ -> invalid
+      | Ok (Json.Object fields) -> (
+          let find name =
+            List.fold_left
+              (fun acc (key, value) ->
+                if key = name then Some value else acc)
+              None fields
+          in
+          let anchor =
+            match find "anchor" with
+            | Some (Json.Object anchor_fields) -> (
+                let afind name =
+                  List.fold_left
+                    (fun acc (key, value) ->
+                      if key = name then Some value else acc)
+                    None anchor_fields
+                in
+                match (afind "id", afind "time", afind "direction") with
+                | Some (Json.String id), Some time,
+                  Some (Json.String direction)
+                  when String.length id >= 3
+                       && String.sub id 0 3 = "ses"
+                       && (direction = "previous" || direction = "next") -> (
+                    match Json.as_float time with
+                    | Some anchor_time when Float.is_finite anchor_time ->
+                        Some (id, anchor_time, direction)
+                    | _ -> None)
+                | _ -> None)
+            | _ -> None
+          in
+          /* Shared ListFilterFields: [Some value] decodes, [None]
+             fails the whole cursor. */
+          let order =
+            match find "order" with
+            | None | Some Json.Null -> Some None
+            | Some (Json.String ("asc" | "desc" as order)) -> Some (Some order)
+            | Some _ -> None
+          in
+          let search =
+            match find "search" with
+            | None | Some Json.Null -> Some None
+            | Some (Json.String search) -> Some (Some search)
+            | Some _ -> None
+          in
+          let parent_id =
+            match find "parentID" with
+            | None | Some Json.Null -> Some None
+            | Some (Json.String "null") -> Some (Some None)
+            | Some (Json.String parent)
+              when String.length parent >= 3
+                   && String.sub parent 0 3 = "ses" ->
+                Some (Some (Some parent))
+            | Some _ -> None
+          in
+          let archived =
+            match find "archived" with
+            | None | Some Json.Null -> Some None
+            | Some (Json.String "true") -> Some (Some true)
+            | Some (Json.String "false") -> Some (Some false)
+            | Some _ -> None
+          in
+          match (anchor, order, search, parent_id, archived) with
+          | Some (anchor_id, anchor_time, anchor_direction), Some order,
+            Some search, Some parent_id, Some archived ->
+              let directory, project, subpath =
+                match find "directory" with
+                | Some (Json.String directory) ->
+                    (Some directory, None, None)
+                | _ -> (
+                    match find "project" with
+                    | Some (Json.String project) ->
+                        let subpath =
+                          match find "subpath" with
+                          | Some (Json.String subpath) -> Some (Some subpath)
+                          | None | Some Json.Null -> Some None
+                          | Some _ -> None
+                        in
+                        (match subpath with
+                         | Some subpath -> (None, Some project, subpath)
+                         | None -> (None, None, None))
+                    | _ -> (None, None, None))
+              in
+              /* A project variant with a wrongly-typed subpath
+                 falls through to the bare variant: project and
+                 subpath are stripped there. */
+              Ok
+                {
+                  search;
+                  order;
+                  parent_id;
+                  archived;
+                  directory;
+                  project;
+                  subpath;
+                  anchor_id;
+                  anchor_time;
+                  anchor_direction;
+                }
+          | _ -> invalid)
+      | Ok _ -> invalid)
+
+/* --- session list --- */
+
+let duplicate_query request name =
+  List.length (List.filter (fun (n, _) -> n = name) request.Http_server.query)
+  > 1
+
+let session_list ctx request =
+  /* SessionsQuery decode (protocol/groups/session.ts) runs before
+     the handler in schema field order -- limit, order, search,
+     parentID, archived, directory, project, subpath, cursor -- so
+     an invalid filter is a 400 even beside a cursor that would
+     make the handler ignore it, and a repeated parameter decodes
+     as an array where a string is expected. Every field is a
+     scalar string on the wire (limit NumberFromString, order and
+     archived literal unions, parentID a ses-prefixed string), so
+     the bracket forms ParsedSearchParams nests -- limit[]=1,
+     order[foo]=asc, plain+bracket mixes -- decode the field as
+     an array/object and fail the same way at that field, in
+     field order (same family as model.list types brackets). */
+  let q name = Http_server.query_param request name in
+  let q_bracket name =
+    let prefix = name ^ "[" in
+    List.exists
+      (fun (key, _) ->
+        String.length key > String.length prefix
+        && String.sub key 0 (String.length prefix) = prefix
+        && key.[String.length key - 1] = ']')
+      request.Http_server.query
+  in
+  let q_dup name =
+    if duplicate_query request name || q_bracket name then
+      Error
+        (kind_error "Query"
+           (Printf.sprintf "Expected string\n  at [%S]" name))
+    else Ok ()
+  in
+  let* () = q_dup "limit" in
+  /* limit: NumberFromString then PositiveInt -- JS Number parsing
+     (1e3, 0x10, surrounding space), integer-valued, greater than 0,
+     no upper bound. */
+  let* limit =
+    match q "limit" with
+    | None -> Ok 50
+    | Some raw -> (
+        match Http_server.js_number_of_string raw with
+        | Some value when Float.is_finite value && Float.is_integer value ->
+            if value <= 0. then
+              Error
+                (kind_error "Query"
+                   "Expected a value greater than 0\n  at [\"limit\"]")
+            else if value >= float_of_int (max_int / 2) then Ok max_int
+            else Ok (int_of_float value)
+        | _ ->
+            Error
+              (kind_error "Query" "Expected an integer\n  at [\"limit\"]"))
+  in
+  let* () = q_dup "order" in
+  let* () =
+    match q "order" with
+    | None | Some "asc" | Some "desc" -> Ok ()
+    | Some _ ->
+        Error
+          (kind_error "Query" "Expected \"asc\" | \"desc\"\n  at [\"order\"]")
+  in
+  let* () = q_dup "search" in
+  let* () = q_dup "parentID" in
+  let* () =
+    match q "parentID" with
+    | None | Some "null" -> Ok ()
+    | Some id when String.length id >= 3 && String.sub id 0 3 = "ses" ->
+        Ok ()
+    | Some _ ->
+        Error
+          (kind_error "Query"
+             "Expected a string starting with \"ses\"\n  at [\"parentID\"]")
+  in
+  let* () = q_dup "archived" in
+  let* () =
+    match q "archived" with
+    | None | Some "true" | Some "false" -> Ok ()
+    | Some _ ->
+        Error
+          (kind_error "Query"
+             "Expected \"true\" | \"false\"\n  at [\"archived\"]")
+  in
+  let* () = q_dup "directory" in
+  let* () = q_dup "project" in
+  let* () = q_dup "subpath" in
+  let* () = q_dup "cursor" in
+  /* Cursor carries all filters + order + anchor (schema/session.ts);
+     with a cursor, query filters other than limit are ignored. */
+  let cursor =
+    match q "cursor" with
+    | None -> Ok None
+    | Some raw -> (
+        match list_cursor_parse raw with
+        | Ok cursor -> Ok (Some cursor)
+        | Error _ -> Error (invalid_cursor "Invalid cursor"))
+  in
+    let* cursor = cursor in
+    let filters =
+      match cursor with
+      | Some c ->
+          Ok
+            ( (match c.order with
+               | Some "asc" -> Session_store.Asc
+               | _ -> Session_store.Desc),
+              (match c.parent_id with
+               | None -> Session_store.All
+               | Some None -> Session_store.Root
+               | Some (Some parent) -> Session_store.Parent parent),
+              c.search, c.archived, c.directory, c.project, c.subpath )
+      | None -> (
+          let order =
+            match Http_server.query_param request "order" with
+            | None | Some "desc" -> Ok Session_store.Desc
+            | Some "asc" -> Ok Session_store.Asc
+            | Some _ ->
+                Error
+                  (kind_error "Query" "Expected \"asc\" | \"desc\"\n  at [\"order\"]")
+          in
+          let archived =
+            match Http_server.query_param request "archived" with
+            | None -> Ok None
+            | Some "true" -> Ok (Some true)
+            | Some "false" -> Ok (Some false)
+            | Some _ ->
+                Error
+                  (kind_error "Query"
+                     "Expected \"true\" | \"false\"\n  at [\"archived\"]")
+          in
+          match (order, archived) with
+          | Ok order, Ok archived ->
+              Ok
+                ( order,
+                  (match Http_server.query_param request "parentID" with
+                   | None -> Session_store.All
+                   | Some "null" -> Session_store.Root
+                   | Some parent -> Session_store.Parent parent),
+                  Http_server.query_param request "search",
+                  archived,
+                  Http_server.query_param request "directory",
+                  Http_server.query_param request "project",
+                  Http_server.query_param request "subpath" )
+          | Error e, _ -> Error e
+          | _, Error e -> Error e)
+    in
+    let* order, parent, search, archived, directory, project, subpath =
+      filters
+    in
+    /* subpath only applies together with project (store.ts). */
+    let subpath = if project = None then None else subpath in
+    let all =
+      Session_store.list ctx.store ~order ~parent ?search ?directory
+        ?project_id:project
+        ?subpath:(if subpath = Some "" then None else subpath)
+        ?archived ~limit:max_int ()
+      |> List.filter (fun session ->
+             /* subpath="" also matches root rows: path null and
+                directory = the project's worktree (store.ts
+                ProjectTable subquery; a missing project row matches
+                nothing). Without a wired project table only the
+                server's own project resolves, to the server dir. */
+             match (project, subpath) with
+             | Some project_id, Some "" ->
+                 let worktree =
+                   match (ctx : context).project_worktree with
+                   | Some lookup -> lookup project_id
+                   | None ->
+                       if project_id = (ctx : context).project_id then
+                         Some (ctx : context).directory
+                       else None
+                 in
+                 session.Session.subpath = Some ""
+                 || (session.Session.subpath = None
+                    && Some session.Session.location.Session.directory
+                       = worktree)
+             | _ -> true)
+    in
+    /* (time_updated, id) tuple boundary in sort order. */
+    let key session =

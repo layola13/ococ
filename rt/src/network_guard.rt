@@ -1,0 +1,61 @@
+// Ported from lib/network_guard.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+/* Test harness network guard (core/test/lib/effect.ts
+   refuseNetwork): non-loopback requests are refused with a
+   recorded violation; loopback passes to the real fetch.  */
+pub fn loopback_hosts() {
+    vec!["localhost", "127.0.0.1", "::1"]
+}
+
+pub fn hostname_of_url(url: _) {
+    {
+        let strip_scheme = match url.find(b':' as char).map(|i| i as i64) {
+            Some(i) if (((i + 2) < (url.len() as i64)) && (url[((i + 1)) as usize..(((i + 1)) + (2)) as usize].to_string() == "//")) => url[((i + 3)) as usize..(((i + 3)) + ((((url.len() as i64) - i) - 3))) as usize].to_string(),
+            _ => url,
+        };
+        {
+            let authority = match strip_scheme.find(b'/' as char).map(|i| i as i64) {
+                Some(i) => strip_scheme[(0) as usize..((0) + (i)) as usize].to_string(),
+                None => strip_scheme,
+            };
+            {
+                let authority = match authority.rfind(b'@' as char).map(|i| i as i64) {
+                    Some(i) => authority[((i + 1)) as usize..(((i + 1)) + ((((authority.len() as i64) - i) - 1))) as usize].to_string(),
+                    None => authority,
+                };
+                if (((authority.len() as i64) > 0) && (authority[(0) as usize] == b'[')) {
+                    match authority.find(b']' as char).map(|i| i as i64) {
+                        Some(i) => authority[(1) as usize..((1) + ((i - 1))) as usize].to_string(),
+                        None => authority,
+                    }
+                } else {
+                    match authority.find(b':' as char).map(|i| i as i64) {
+                        Some(i) => authority[(0) as usize..((0) + (i)) as usize].to_string(),
+                        None => authority,
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn is_loopback_url(url: _) {
+    loopback_hosts.contains(&(hostname_of_url)(url))
+}
+
+/* [fetch] is the real transport; refused requests never reach it
+   and append their violation message.  */
+pub fn refuse_network(violations: _, fetch: _, method_: _, url: _) {
+    if (is_loopback_url)(url) {
+        (fetch)(method_, url)
+    } else {
+        {
+            let message = format!("test attempted network request: {} {} — provide an explicit HttpClient or disable the fetch", method_, url);
+            {
+                { *violations = { let mut v = (*violations).clone(); v.extend(vec![message]); v }; };
+                Error(message)
+            }
+        }
+    }
+}

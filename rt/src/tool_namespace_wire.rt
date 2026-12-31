@@ -1,0 +1,14 @@
+// Ported from lib/tool_namespace_wire.ml (ococ 0.1.249)
+// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
+// translation, samples inspected. RT-TODO marks unannotated param/return
+// types, labelled/optional-arg order, global-value accessors, local-rec
+// captures, cons/record-update shapes and exception->Result sites for the
+// compile/fix loop. RT-STUB helpers panic loud. Strings/comments preserved.
+pub mod p01;
+pub mod p02;
+pub mod p03;
+pub mod p04;
+pub use p01::*;
+pub use p02::*;
+pub use p03::*;
+pub use p04::*;

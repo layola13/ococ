@@ -1,0 +1,293 @@
+// Ported from lib/shell_analysis.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+pub fn parse_powershell(cwd: _, shell: _, command: _, home: _) {
+    match (scan_powershell)(command) {
+        Opaque(reason) => Opaque_parse(reason),
+        Scanned(scanned) => {
+            let mut commands = Box::new(Vec::new());
+            {
+                let mut directories = Box::new(Vec::new());
+                {
+                    { for x in scanned.iter().cloned() { (|item| if item.declaration {
+                        ()
+                    } else {
+                        {
+                            let words = match item.redirect_word_count {
+                                Some(count) => (take)(count, item.raw_words),
+                                None => item.raw_words,
+                            };
+                            {
+                                let foreach_block = (((item.statement_head && match words {
+                                    /* RT-TODO: cons pattern head/tail */ [head, ..] /* tail: _ */ => {
+                                        let lower = head.to_ascii_lowercase();
+                                        ((lower == "foreach") || (ps_starts)(lower, 0, "foreach-"))
+                                    },
+                                    [] => false,
+                                }) && ((words.len() as i64) > 1)) && match words {
+                                    /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: rest */ => rest,
+                                    [] => Vec::new(),
+                                }.iter().cloned().all(|w| (ps_starts)(w, 0, "{")));
+                                if foreach_block {
+                                    ()
+                                } else {
+                                    {
+                                        let parts = (ps_parts)(item, words);
+                                        {
+                                            let directory_command = match words {
+                                                /* RT-TODO: cons pattern head/tail */ [head, ..] /* tail: _ */ if cwd_commands.contains(&head.to_ascii_lowercase()) => Some(parts),
+                                                _ => None,
+                                            };
+                                            {
+                                                let complete = match directory_command {
+                                                    Some(dc) => {
+                                                        let (dirs, complete) = (ps_directory_args)(cwd, home, shell, dc);
+                                                        {
+                                                            { *directories = { let mut v = (*directories).clone(); v.extend(dirs); v }; };
+                                                            complete
+                                                        }
+                                                    },
+                                                    None => false,
+                                                };
+                                                if (!complete) {
+                                                    {
+                                                        let selected = (prefix)(words);
+                                                        {
+                                                            let conventional = format!("{}{}", selected.join(&" "), " *");
+                                                            {
+                                                                let end_ = if (selected == Vec::new()) {
+                                                                    None
+                                                                } else {
+                                                                    item.word_ends.get((((selected.len() as i64) - 1)) as usize).cloned()
+                                                                };
+                                                                {
+                                                                    let save = match end_ {
+                                                                        None => conventional,
+                                                                        Some(e) => if crate::permission::wildcard_match(item.resource, conventional) {
+                                                                            conventional
+                                                                        } else {
+                                                                            if ((e < (item.resource.len() as i64)) && (item.resource[(e) as usize] == b'(')) {
+                                                                                format!("{}{}", item.resource[(0) as usize..((0) + (e)) as usize].to_string(), "(*")
+                                                                            } else {
+                                                                                {
+                                                                                    let boundary = match item.word_ends.iter().cloned().find(|x| (|v| ((v >= e) && ((v >= (item.resource.len() as i64)) || (ps_is_space)(item.resource[(v) as usize]))))(x.clone())) {
+                                                                                        Some(v) => v,
+                                                                                        None => e,
+                                                                                    };
+                                                                                    {
+                                                                                        let separator = {
+                                                                                            let mut i = Box::new(boundary);
+                                                                                            {
+                                                                                                while (((*i) < (item.resource.len() as i64)) && (ps_is_space)(item.resource[((*i)) as usize])) {
+                                                                                                    { *i += 1; };
+                                                                                                };
+                                                                                                if ((*i) == boundary) {
+                                                                                                    " "
+                                                                                                } else {
+                                                                                                    {
+                                                                                                        let mut j = Box::new((*i));
+                                                                                                        {
+                                                                                                            if (((*j) < (item.resource.len() as i64)) && (item.resource[((*j)) as usize] == b'`')) {
+                                                                                                                {
+                                                                                                                    let mut k = Box::new(((*j) + 1));
+                                                                                                                    if (((*k) < (item.resource.len() as i64)) && ((item.resource[((*k)) as usize] == b'\r') || (item.resource[((*k)) as usize] == b'\n'))) {
+                                                                                                                        if (((item.resource[((*k)) as usize] == b'\r') && (((*k) + 1) < (item.resource.len() as i64))) && (item.resource[(((*k) + 1)) as usize] == b'\n')) {
+                                                                                                                            { *k = ((*k) + 2); }
+                                                                                                                        } else {
+                                                                                                                            {
+                                                                                                                                { *k += 1; };
+                                                                                                                                {
+                                                                                                                                    while (((*k) < (item.resource.len() as i64)) && (ps_is_space)(item.resource[((*k)) as usize])) {
+                                                                                                                                        { *k += 1; };
+                                                                                                                                    };
+                                                                                                                                    { *j = (*k); }
+                                                                                                                                }
+                                                                                                                            }
+                                                                                                                        };
+                                                                                                                    }
+                                                                                                                };
+                                                                                                            };
+                                                                                                            item.resource[(boundary) as usize..((boundary) + (((*j) - boundary))) as usize].to_string()
+                                                                                                        }
+                                                                                                    }
+                                                                                                }
+                                                                                            }
+                                                                                        };
+                                                                                        format!("{}{}", item.resource[(0) as usize..((0) + (boundary)) as usize].to_string(), format!("{}{}", separator, "*"))
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        },
+                                                                    };
+                                                                    { *commands = { let mut v = (*commands).clone(); v.extend(vec![ParsedCommand { resource: item.resource, save }]); v }; }
+                                                                }
+                                                            }
+                                                        }
+                                                    };
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    })(x); } };
+                    Parsed(Parsed { commands: (*commands), directories: (*directories) })
+                }
+            }
+        },
+    }
+}
+
+pub fn parse(cwd: _, command: _, home: _, shell: _) {
+    let shell = shell.unwrap_or("bash");
+    if (is_powershell_shell)(shell) {
+        (parse_powershell)(home, cwd, shell, command)
+    } else {
+        match (scan)(command) {
+            Opaque(reason) => Opaque_parse(reason),
+            Scanned(scanned) => {
+                let mut commands = Box::new(Vec::new());
+                {
+                    let mut directories = Box::new(Vec::new());
+                    {
+                        { for x in scanned.iter().cloned() { (|item| if item.declaration {
+                            ()
+                        } else {
+                            match item.redirect_prefix_end {
+                                Some(prefix_end) => {
+                                    let head = item.resource[(0) as usize..((0) + (prefix_end)) as usize].to_string();
+                                    {
+                                        let separator = if (prefix_end < (item.resource.len() as i64)) {
+                                            {
+                                                let next = item.resource[(prefix_end) as usize];
+                                                if ((next == b'\t') || (next == b'\n')) {
+                                                    std::iter::repeat(next as char).take((1) as usize).collect::<String>()
+                                                } else {
+                                                    " "
+                                                }
+                                            }
+                                        } else {
+                                            " "
+                                        };
+                                        { *commands = { let mut v = vec![ParsedCommand { resource: item.resource, save: format!("{}{}", head, format!("{}{}", separator, "*")) }]; v.extend((*commands)); v }; }
+                                    }
+                                },
+                                None => {
+                                    let words = match item.redirect_word_count {
+                                        Some(count) => (take)(count, item.raw_words),
+                                        None => item.raw_words,
+                                    };
+                                    {
+                                        let parts = item.words.iter().cloned().zip(item.raw_words.iter().cloned()).map(|(a, b)| (|text, raw| (text, raw))(a, b)).collect::<Vec<_>>();
+                                        {
+                                            let directory_command = (unwrap_directory_command)(item.raw_words, parts);
+                                            {
+                                                let complete = match directory_command {
+                                                    Some(dc) => {
+                                                        let (dirs, complete) = (directory_args)(cwd, home, dc);
+                                                        {
+                                                            { *directories = { let mut v = (*directories).clone(); v.extend(dirs); v }; };
+                                                            ((dc == parts) && complete)
+                                                        }
+                                                    },
+                                                    None => false,
+                                                };
+                                                if (!complete) {
+                                                    {
+                                                        let selected = (prefix)(words);
+                                                        { *commands = { let mut v = vec![ParsedCommand { resource: item.resource, save: format!("{}{}", selected.join(&" "), " *") }]; v.extend((*commands)); v }; }
+                                                    };
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                            }
+                        })(x); } };
+                        Parsed(Parsed { commands: { let mut v = (*commands).clone(); v.reverse(); v }, directories: (*directories) })
+                    }
+                }
+            },
+        }
+    }
+}
+
+// ---------- permission requests (permissions.ts) ----------
+#[derive(Clone, Debug, PartialEq)]
+pub struct Request {
+    pub action: String,
+    pub resources: Vec<String>,
+    pub save: Option<Vec<String>>,
+    pub reason: Option<String>,
+}
+
+/* Lexical resolution only: a symlink operand inside the workspace
+   does not become external (tool-shell numeric symlink case), while
+   a continued ../outside operand does.  */
+pub fn resolve_path(cwd: _, path: _) {
+    if (((path.len() as i64) > 0) && (path[(0) as usize] == b'/')) {
+        (normalize_path)(path)
+    } else {
+        (normalize_path)(format!("{}{}", cwd, format!("{}{}", "/", path)))
+    }
+}
+
+pub fn contains(root: _, path: _) {
+    ((root == path) || ((((path.len() as i64) > (root.len() as i64)) && (path[(0) as usize..((0) + ((root.len() as i64))) as usize].to_string() == root)) && (path[((root.len() as i64)) as usize] == b'/')))
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum RequestsResult {
+    Requests(Vec<Request>),
+    Unverifiable(String),
+}
+
+// full message
+pub fn unverifiable_message(reason: _) {
+    format!("Portable shell scanner cannot analyze command: {}. A shell deny rule is configured and the command cannot be checked against it; rewrite it without eval or other dynamic execution.", reason)
+}
+
+pub fn requests(cwd: _, has_shell_deny: _, command: _, home: _, shell: _, once: _) {
+    let once = once.unwrap_or(false);
+    match (parse)(home, shell, cwd, command) {
+        Opaque_parse(reason) => if has_shell_deny {
+            Unverifiable((unverifiable_message)(reason))
+        } else {
+            Requests(vec![Request { action: "external_directory", resources: vec!["*"], save: None, reason: None }, Request { action: "shell", resources: vec![command], save: None, reason: Some(reason) }])
+        },
+        Parsed(parsed) => {
+            let root = (normalize_path)(cwd);
+            {
+                let external_resources = /* RT-TODO: stdlib List.sort_uniq */ crate::ocaml_std::list::sort_uniq(|a, b| a.cmp(&b) as i64, parsed.directories.iter().cloned().map((resolve_path)(cwd)).collect::<Vec<_>>().iter().cloned().filter(|x| (|dir| (!(contains)(root, dir)))(x.clone())).collect::<Vec<_>>().iter().cloned().map(|dir| format!("{}{}", dir, "/*")).collect::<Vec<_>>());
+                {
+                    let external_req = if (external_resources == Vec::new()) {
+                        Vec::new()
+                    } else {
+                        vec![Request { action: "external_directory", resources: external_resources, save: if once {
+                            None
+                        } else {
+                            Some(external_resources)
+                        }, reason: None }]
+                    };
+                    {
+                        let shell = if ((parsed.commands == Vec::new()) && (!once)) {
+                            Vec::new()
+                        } else {
+                            vec![Request { action: "shell", resources: if (parsed.commands == Vec::new()) {
+                                vec![command]
+                            } else {
+                                parsed.commands.iter().cloned().map(|c| c.resource).collect::<Vec<_>>()
+                            }, save: if once {
+                                None
+                            } else {
+                                Some(parsed.commands.iter().cloned().map(|c| c.save).collect::<Vec<_>>())
+                            }, reason: None }]
+                        };
+                        Requests({ let mut v = external_req.clone(); v.extend(shell); v })
+                    }
+                }
+            }
+        },
+    }
+}

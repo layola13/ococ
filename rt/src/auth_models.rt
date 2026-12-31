@@ -1,0 +1,451 @@
+// Ported from lib/auth_models.ml (ococ 0.1.249)
+// Copy phase: no compile/run/proof. OCaml-inferred types are
+// marked RtTodo; compile phase replaces them with real types.
+// Labelled/optional OCaml args are positionalised in OCaml order;
+// cross-module call sites may need None padding for omitted optionals.
+// RT-TODO categories in this module (counts): cons-pattern x1, nested-fn-capture x21, param-type x47, reserved-name x2, return-type x32
+pub type RtTodo = String; // RT-TODO: OCaml-inferred type placeholder
+use crate::json::Json;
+
+// OCaml stdlib shape helpers (copy phase; compile phase may inline).
+pub fn rt_append<T>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
+pub fn rt_concat_map<T, U, F: FnMut(T) -> Vec<U>>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().flat_map(|x| f(x)).collect() }
+pub fn rt_cons<T>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
+pub fn rt_filter<T, F: FnMut(&T) -> bool>(mut f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x)).collect() }
+pub fn rt_fold_left<A, T, F: FnMut(A, T) -> A>(mut f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, |acc, x| f(acc, x)) }
+pub fn rt_map<T, U, F: FnMut(T) -> U>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
+pub fn rt_mem<T: PartialEq>(x: T, xs: Vec<T>) -> bool { xs.contains(&x) }
+pub fn rt_sort<T: Clone, F: FnMut(T, T) -> i64>(mut cmp: F, mut xs: Vec<T>) -> Vec<T> { xs.sort_by(|a, b| cmp(a.clone(), b.clone()).cmp(&0)); xs }
+pub fn rt_string_index_opt(s: String, c: u8) -> Option<i64> { s.bytes().position(|b| b == c).map(|i| i as i64) }
+
+// auth list / models command logic, mirroring opencode:
+// packages/cli/src/commands/handlers/auth/list.ts,
+// packages/cli/src/commands/handlers/models.ts,
+// packages/schema/src/connection.ts and the connection projection in
+// packages/core/src/integration.ts. The CLI client/server wiring joins
+// with the service segment; this module is the pure output logic.
+#[derive(Clone, Debug)]
+pub struct Status {
+    pub message: String,
+    pub url: Option<String>,
+}
+
+// Connection.Status: status is always the literal "needs_auth".
+#[derive(Clone, Debug)]
+pub enum Connection {
+    Credential_connection { id: String, label: String, method_name: String, status: Option<Status>, identity: Option<String> },
+    Env_connection { name: String, status: Option<Status> },
+}
+// "key" | "oauth" | "external"
+
+#[derive(Clone, Debug)]
+pub struct Integration {
+    pub id: String,
+    pub name: String,
+    pub connections: Vec<Connection>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Format {
+    Default,
+    Json,
+}
+
+pub fn format_of_string(__rt_arg: RtTodo) -> RtTodo {
+    match __rt_arg {
+        "default" => Ok(Default),
+        "json" => Ok(Json),
+        other => Error((format!("{}{}", "Invalid format: ", other))),
+    }
+}
+
+// resolveConnections: shared sign-in credentials first, then own
+// credentials, each group reversed from store order, then present
+// environment variables in method order. Shared sign-ins join with
+// the integration segment; own credentials and env are here.
+pub struct SharedGroup {
+    pub identity_name: String,
+    pub shared_integration_id: String,
+    pub status_of: Box<dyn Fn(crate::credential::Value) -> Option<Status>>,
+}
+
+pub fn connections(store: RtTodo, integration_id: RtTodo, env_names: RtTodo, getenv: RtTodo, shared: Option<RtTodo>) -> RtTodo {
+    let shared = shared.unwrap_or_else(|| Vec::new());
+    let shared_connections = rt_concat_map((|group| rt_map((|entry| Credential_connection {
+        id: entry.id,
+        label: entry.label,
+        method_name: crate::credential::method_name(entry.value),
+        status: (group.status_of)(entry.value),
+        identity: Some(group.identity_name),
+    }), (crate::credential::list(store, group.shared_integration_id)).into_iter().rev().collect::<Vec<_>>())), shared);
+    let credentials = rt_map((|entry| Credential_connection {
+        id: entry.id,
+        label: entry.label,
+        method_name: crate::credential::method_name(entry.value),
+        status: None,
+        identity: None,
+    }), (crate::credential::list(store, integration_id)).into_iter().rev().collect::<Vec<_>>());
+    let env = rt_map((|name| Env_connection { name, status: None }), rt_filter((|name| match getenv(name) {
+        Some(value) => value != "",
+        None => false,
+    }), env_names));
+    rt_append(shared_connections, (rt_append(credentials, env)))
+}
+
+pub fn integration_of_store(store: RtTodo, id: RtTodo, name: RtTodo, env_names: RtTodo, getenv: RtTodo, shared: Option<RtTodo>) -> RtTodo {
+    Integration { id, name, connections: connections(store, id, env_names, getenv, shared) }
+}
+
+pub fn status_to_json(status: RtTodo) -> RtTodo {
+    Json::Object((rt_append(vec![(("status", Json::String("needs_auth"))), (("message", Json::String(status.message)))], (match status.url {
+        None => Vec::new(),
+        Some(url) => vec![(("url", Json::String(url)))],
+    }))))
+}
+
+pub fn connection_to_json(__rt_arg: RtTodo) -> RtTodo {
+    match __rt_arg {
+        Credential_connection { id, label, method_name, status, identity, .. } => {
+            Json::Object((rt_append(vec![(("type", Json::String("credential"))), (("id", Json::String(id))), (("label", Json::String(label))), (("method", Json::String(method_name)))], (rt_append({
+                match status {
+                None => Vec::new(),
+                Some(status) => vec![(("status", status_to_json(status)))],
+            }
+            }, (match identity {
+                None => Vec::new(),
+                Some(identity) => vec![(("experimental", Json::Object(vec![(("identity", Json::String(identity)))])))],
+            }))))))
+        }
+        Env_connection { name, status, .. } => {
+            Json::Object((rt_append(vec![(("type", Json::String("env"))), (("name", Json::String(name)))], (match status {
+                None => Vec::new(),
+                Some(status) => vec![(("status", status_to_json(status)))],
+            }))))
+        }
+    }
+}
+
+// list.ts pads with String.padEnd and measures the name column
+// with String.length: both count UTF-16 code units, so a
+// non-ASCII integration name or account label pads by units,
+// not UTF-8 bytes.
+pub fn utf16_length(text: RtTodo) -> RtTodo {
+    fn go(i: RtTodo, acc: RtTodo) -> RtTodo {
+        if i >= (text).len() as i64 {
+            acc
+        } else {
+            let byte = (text.as_bytes()[i as usize]) as i64;
+            if byte < 0x80 {
+                go((i + 1), (acc + 1))
+            } else if byte < 0xe0 {
+                go((i + 2), (acc + 1))
+            } else if byte < 0xf0 { go((i + 3), (acc + 1)) } else { go((i + 4), (acc + 2)) }
+        }
+    }
+    go(0, 0)
+}
+
+pub fn pad_end(width: RtTodo, text: RtTodo) -> RtTodo {
+    let len = utf16_length(text);
+    if len >= width {
+        text
+    } else {
+        format!("{}{}", text, std::iter::repeat((b' ') as char).take(((width - len)) as usize).collect::<String>())
+    }
+}
+
+// ui/src/lib.rs terminal_text, applied by commands/auth.rs list
+// and commands/models.rs to the whole joined output (after the
+// padding/sort above, which read the raw text): the ansi-regex
+// sequences go -- an OSC (ESC ] ... BEL, ESC \, or U+009C) or
+// ESC/U+009B, intermediates []()#;?, optional digit params
+// (\d{1,4} then [;:] \d{0,4} repeats) and a final in
+// [\dA-PR-TZcf-nq-uy=><~], in regex preference order, so a bare
+// ESC 7 m is one sequence (params 7, final m) and ESC [ 12345 m
+// leaves the m (params take four digits, the fifth is the
+// final) -- then every C0/C1 control and DEL except tab and
+// newline. A C1 OSC (U+009D) is no sequence: its controls go
+// and its text stays.
+pub fn terminal_text(text: RtTodo) -> RtTodo {
+    let n = (text).len() as i64;
+    fn c1_at(i: RtTodo, cp: RtTodo) -> RtTodo {
+        (((i + 1) < n) && ((text.as_bytes()[i as usize]) as i64 == 0xC2)) && ((text.as_bytes()[i + 1 as usize]) as i64 == cp)
+    }
+    fn digit(c: RtTodo) -> RtTodo {
+        (c >= b'0') && (c <= b'9')
+    }
+    fn final_(c: RtTodo) -> RtTodo {
+        (((((((((digit(c) || ((c >= b'A') && (c <= b'P'))) || ((c >= b'R') && (c <= b'T'))) || (c == b'Z')) || ((c >= b'c') && (c <= b'n'))) || ((c >= b'q') &&
+            (c <= b'u'))) || (c == b'y')) || (c == b'=')) || (c == b'>')) || (c == b'<')) || (c == b'~')
+    }
+    fn digit_run(pos: RtTodo) -> RtTodo {
+        fn go(i: RtTodo) -> RtTodo {
+            if (i < n) && digit(text.as_bytes()[i as usize]) { go((i + 1)) } else { i }
+        }
+        go(pos) - pos
+    }
+    fn descending(hi: RtTodo, lo: RtTodo) -> RtTodo {
+        fn go(value: RtTodo, acc: RtTodo) -> RtTodo {
+            if value < lo { acc } else { go((value - 1), (rt_cons(value, acc))) }
+        }
+        ((go(hi, Vec::new()))).into_iter().rev().collect::<Vec<_>>()
+    }
+    // The ends a ([;:] \d{0,4})* tail can reach from [pos], in
+    // regex preference order (more repetitions, more digits,
+    // first); memoized, since a crafted label could otherwise
+    // make the search exponential where the Rust regex is not.
+    let mut rep_memo = std::collections::HashMap::with_capacity((16) as usize);
+    fn rep_ends(pos: RtTodo) -> RtTodo {
+        match (rep_memo).get(&pos).cloned() {
+            Some(ends) => ends,
+            None => {
+                let ends = rt_append({
+                    if (pos < n) && ((text.as_bytes()[pos as usize] == b';') || (text.as_bytes()[pos as usize] == b':')) {
+                    rt_concat_map((|take| rep_ends(((pos + 1) + take))), descending(((4).min((digit_run((pos + 1))))), 0))
+                } else {
+                    Vec::new()
+                }
+                }, vec![pos]);
+                { (rep_memo).insert(pos, ends); };
+                ends
+            }
+        }
+    }
+    fn param_ends(pos: RtTodo) -> RtTodo {
+        let run = digit_run(pos);
+        if run == 0 {
+            vec![pos]
+        } else {
+            rt_append((rt_concat_map((|take| rep_ends((pos + take))), descending(((4).min(run)), 1))), vec![pos])
+        }
+    }
+    fn ansi_end(i: RtTodo) -> RtTodo {
+        let osc = if (((i + 1) < n) && (text.as_bytes()[i as usize] == b'\x17')) && (text.as_bytes()[i + 1 as usize] == b']') {
+            fn scan(j: RtTodo) -> RtTodo {
+                if j >= n {
+                    None
+                } else if text.as_bytes()[j as usize] == b'\x07' {
+                    Some((j + 1))
+                } else if c1_at(j, 0x9C) {
+                    Some((j + 2))
+                } else if text.as_bytes()[j as usize] == b'\x17' {
+                    if ((j + 1) < n) && (text.as_bytes()[j + 1 as usize] == b'\\') { Some((j + 2)) } else { None }
+                } else {
+                    scan((j + 1))
+                }
+            }
+            scan((i + 2))
+        } else {
+            None
+        };
+        match osc {
+            found @ Some(_) => found,
+            None => {
+                {
+                    {
+                    let base = if text.as_bytes()[i as usize] == b'\x17' {
+                        Some((i + 1))
+                    } else if c1_at(i, 0x9B) { Some((i + 2)) } else { None };
+                    match base {
+                        None => None,
+                        Some(base) => {
+                            fn intermediates(count: RtTodo) -> RtTodo {
+                                if ((base + count) < n) && rt_mem(text.as_bytes()[base + count as usize], vec![b'[', b']', b'(', b')', b'#', b';', b'?']) {
+                                    intermediates((count + 1))
+                                } else {
+                                    count
+                                }
+                            }
+                            fn try_count(count: RtTodo) -> RtTodo {
+                                if count < 0 {
+                                    None
+                                } else {
+                                    fn try_ends(__rt_arg: RtTodo) -> RtTodo {
+                                        match __rt_arg {
+                                            [] => try_count((count - 1)),
+                                            [stop, rest @ ..] => if (stop < n) && final_(text.as_bytes()[stop as usize]) { Some((stop + 1)) } else { try_ends(rest) },
+                                        }
+                                    }
+                                    try_ends((param_ends((base + count))))
+                                }
+                            }
+                            try_count((intermediates(0)))
+                        }
+                    }
+                }
+                }
+            }
+        }
+    }
+    let mut buffer = String::with_capacity((n) as usize);
+    fn go(i: RtTodo) {
+        if i < n {
+            match ansi_end(i) {
+                Some(after) => go(after),
+                None => {
+                    let byte = (text.as_bytes()[i as usize]) as i64;
+                    if (((byte < 0x20) && (byte != 0x09)) && (byte != 0x0A)) || (byte == 0x7F) {
+                        go((i + 1))
+                    } else if (((byte == 0xC2) && ((i + 1) < n)) && ((text.as_bytes()[i + 1 as usize]) as i64 >= 0x80)) &&
+                        ((text.as_bytes()[i + 1 as usize]) as i64 <= 0x9F) {
+                        go((i + 2))
+                    } else {
+                        {
+                            (buffer).push((text.as_bytes()[i as usize]) as char);
+                            go((i + 1))
+                        }
+                    }
+                }
+            }
+        }
+    }
+    go(0);
+    (buffer).clone()
+}
+
+// auth list: only integrations with connections are listed. Default
+// format pads the integration name to max length + 2 and the source
+// to 28, then "stored" or "environment"; empty output is exactly
+// "No authenticated integrations". JSON is the pretty-printed
+// [{id, name, connections}] array. Both end with a newline.
+pub fn auth_list_output(format: RtTodo, integrations: RtTodo) -> RtTodo {
+    let integrations = rt_filter((|integration| integration.connections != Vec::new()), integrations);
+    match format {
+        Json => {
+            format!(
+                "{}{}",
+                crate::json::to_string_pretty((Json::Array((rt_map((|integration| Json::Object(vec![(("id", Json::String(integration.id))), (("name", Json::String(integration.name))), (("connections", Json::Array((rt_map(connection_to_json, integration.connections)))))])), integrations))))),
+                "\n"
+            )
+        }
+        Default => {
+            {
+                {
+                let rows = rt_concat_map((|integration| rt_map((|connection| {
+                    let (source, kind) = match connection {
+                        Credential_connection { label, .. } => ((label, "stored")),
+                        Env_connection { name, .. } => ((name, "environment")),
+                    };
+                    ((integration.name, source, kind))
+                }), integration.connections)), integrations);
+                match rows {
+                    [] => "No authenticated integrations\n",
+                    _ => {
+                        let width = rt_fold_left((|acc, (name, _, _)| (acc).max((utf16_length(name)))), 0, rows) + 2;
+                        terminal_text((format!("{}{}", ((rt_map((|(name, source, kind)| format!("{}{}", pad_end(width, name), (format!("{}{}", pad_end(28, source), kind)))), rows))).join("\n"), "\n")))
+                    }
+                }
+            }
+            }
+        }
+    }
+}
+
+// models: one "providerID/modelID" per line, sorted, trailing
+// newline; no models means no output at all. The original sorts with
+// localeCompare (root locale).
+#[derive(Clone, Debug)]
+pub struct Model {
+    pub provider_id: String,
+    pub id: String,
+}
+
+pub fn models_output(models: RtTodo) -> RtTodo {
+    let lines = rt_sort(crate::fuzzy::locale_compare, rt_map((|model| format!("{}{}", model.provider_id, (format!("{}{}", "/", model.id)))), models));
+    match lines {
+        [] => "",
+        _ => terminal_text((format!("{}{}", (lines).join("\n"), "\n"))),
+    }
+}
+
+// serde_json::Value Display (commands/models.rs text(),
+// commands/auth.rs unknown form answers): a string as itself at
+// the top level is the caller's case; here every value reads as
+// its compact JSON, with numbers in serde spelling (a float
+// keeps its fraction: 1.0, 100.0 for 1e2, -0.0 signed; an integer
+// past i64/u64 reads as a float).
+pub fn serde_value_text(value: RtTodo) -> RtTodo {
+    fn number_text(raw: RtTodo) -> RtTodo {
+        fn float_text() -> RtTodo {
+            match (raw).parse::<f64>().ok() {
+                None => raw,
+                Some(number) => {
+                    let text = if (number == 0.0) && ((1.0 / number) < 0.0) { "-0" } else { crate::json::js_number_text(number) };
+                    let text = match rt_string_index_opt(text, b'e') {
+                        Some(at) if ((at + 1) < (text).len() as i64) && (text.as_bytes()[at + 1 as usize] == b'+') => {
+                            format!(
+                                "{}{}", (text)[(0) as usize..((0) + ((at + 1))) as usize].to_string(),
+                                (text)[((at + 2)) as usize..(((at + 2)) + ((((text).len() as i64 - at) - 2))) as usize].to_string()
+                            )
+                        }
+                        _ => text,
+                    };
+                    if (text).contains((b'.') as char) || (text).contains((b'e') as char) {
+                        text
+                    } else {
+                        format!("{}{}", text, ".0")
+                    }
+                }
+            }
+        }
+        if ((raw).contains((b'.') as char) || (raw).contains((b'e') as char)) || (raw).contains((b'E') as char) {
+            float_text()
+        } else if raw == "-0" {
+            "-0.0"
+        } else if (raw).parse::<i64>().ok() != None {
+            raw
+        } else if ((raw != "") && (raw.as_bytes()[0 as usize] != b'-')) && (((raw).len() as i64 < 20) || (((raw).len() as i64 == 20) &&
+            (raw <= "18446744073709551615"))) {
+            raw
+        } else {
+            float_text()
+        }
+    }
+    fn go(__rt_arg: RtTodo) -> RtTodo {
+        match __rt_arg {
+            Json::Null => "null",
+            Json::Bool(value) => string_of_bool(value),
+            Json::Number(raw) => number_text(raw),
+            text @ Json::String(_) => crate::json::to_string(text),
+            Json::Array(items) => format!("{}{}", "[", (format!("{}{}", ((rt_map(go, items))).join(","), "]"))),
+            Json::Object(fields) => {
+                format!(
+                    "{}{}", "{",
+                    (format!("{}{}", ((rt_map((|(key, item)| format!("{}{}", crate::json::to_string((Json::String(key))), (format!("{}{}", ":", go(item))))), fields))).join(","), "}"))
+                )
+            }
+        }
+    }
+    go(value)
+}
+
+// commands/models.rs over a server's rows: every row prints as
+// "<providerID>/<id>" through text() -- a string as itself, a
+// missing or null field as "undefined", any other value as its
+// JSON text -- never dropped, however malformed the row (a
+// non-object row has neither field). A repeated key keeps its
+// last value, as serde/JSON.parse read it. Sorting, duplicates
+// and terminal_text are models_output's.
+pub fn models_output_of_json(rows: RtTodo) -> RtTodo {
+    fn field(row: RtTodo, name: RtTodo) -> RtTodo {
+        match row {
+            Json::Object(fields) => rt_fold_left((|found, (key, value)| if key == name { Some(value) } else { found }), None, fields),
+            _ => None,
+        }
+    }
+    fn text(row: RtTodo, name: RtTodo) -> RtTodo {
+        match field(row, name) {
+            Some(Json::String(value)) => value,
+            Some(Json::Null) | None => "undefined",
+            Some(value) => serde_value_text(value),
+        }
+    }
+    let lines = rt_sort(
+        crate::fuzzy::locale_compare, rt_map((|row| format!("{}{}", text(row, "providerID"), (format!("{}{}", "/", text(row, "id"))))), rows)
+    );
+    match lines {
+        [] => "",
+        _ => terminal_text((format!("{}{}", (lines).join("\n"), "\n"))),
+    }
+}
+

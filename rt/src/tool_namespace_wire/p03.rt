@@ -1,0 +1,800 @@
+// Ported from lib/tool_namespace_wire.ml (ococ 0.1.249)
+use crate::json::Json;
+use super::p01::*;
+use super::p02::*;
+use super::p04::*;
+
+pub fn artifact_via_provider(mut env: Env, mut path: String, mut input: String /* RT-TODO: param type */) {
+    let mut non_local = (|__arg: String /* RT-TODO: param type */| match __arg {
+        Some(provider) if (provider.id != "local") => { Some(provider) },
+        _ => { None }
+    });
+    let mut provider_failed = |mut provider: crate::artifact_provider::Provider, mut message: String| {
+        fail((format!("Artifact provider {} failed: {}", provider.id, message)))
+    };
+        let mut record_of = |mut provider: crate::artifact_provider::Provider, mut title: String, mut url: String,
+        mut entry: String, mut visibility: String, mut destination: String, mut existing: String /* RT-TODO: param type */, mut receipt: String /* RT-TODO: param type */, mut bundle: crate::server_gap::ArtifactBundle| {
+        let mut now = crate::message::now_ms();
+        ArtifactRecord {
+                        provider: provider.id, title: title, url: url, entry: entry, visibility: visibility,
+                destination: destination, session_id: Some(env.session_id), time_created: (match existing {
+                Some(record) => { record.time_created },
+                None => { now }
+            }),
+                        time_updated: now, files: bundle.published, manifest: crate::server_gap::manifest_json(bundle.manifest),
+                receipt: (match receipt {
+                receipt @ Some(_) => { receipt },
+                None => { (match existing { Some(record) => { record.receipt }, None => { None } }) }
+            })
+        }
+    };
+    match path {
+        "opencode.artifact_create" => {
+            (match non_local((artifact_provider_for(input))) {
+                None => { None },
+                Some(provider) => {
+                    (match artifact_source(env, input) {
+                        Error(message) => { Some((fail(message))) },
+                        Ok((files, _complete)) => {
+                            let mut title = string_trim((option_value((string_field(input, "title")), "")));
+                            if (title == "") { Some((fail("Artifact title must not be empty"))) }
+                            else {
+                                Some((match artifact_bundle_of(files, (string_field(input, "entry")), None) {
+                                    Error(response) => { fail((bundle_error_message(response))) },
+                                    Ok(bundle) => {
+                                        ( {
+                                            let mut chosen = string_field(input, "visibility");
+                                            let mut visibility = option_value(chosen, provider.default_audience);
+                                            match require_support(provider, bundle.needs, visibility, chosen) {
+                                                Error(message) => { fail(message) },
+                                                Ok(()) => {
+                                                    ( {
+                                                        let mut id = string_cat("art_", crate::message::identifier::ascending());
+                                                        match destination_of(provider, /* RT-TODO: record type */ RtRecord {
+                                                            id: id, title: title, receipt: None
+                                                        }) { Error(message) => { fail(message) },
+                                                            Ok(destination) => {
+                                                                                                                                (match authorize_publish(provider,
+                                                                    destination, visibility, (option_value((string_field(input, "title")), ""))) {
+                                                                    Error(message) => { fail(message) },
+                                                                    Ok(()) => {
+                                                                        (match provider.create((artifact_publish_input(env, bundle, visibility, destination, id, title))) {
+                                                                            Error(message) => {
+                                                                                provider_failed(provider, message)
+                                                                            },
+                                                                            Ok(published) => {
+                                                                                                                                                                let mut url = option_value(published.url,
+                                                                                    (string_cat("/api/experimental/artifacts/",
+                                                                                    string_cat(id, "/view/"))));
+                                                                                                                                                                let mut record = record_of(provider,
+                                                                                    title, url, bundle.entry,
+                                                                                    visibility, destination,
+                                                                                    None, published.receipt,
+                                                                                    bundle);
+                                                                                artifact_record_save(id, record);
+                                                                                                                                                                ok((message_of_json((artifact_info_json(id, record)))),
+                                                                                    (crate::tool_namespace::artifact_published_content(title,
+                                                                                    id, provider.id, url)))
+                                                                            }
+                                                                        })
+                                                                    }
+                                                                })
+                                                            }
+                                                        }
+                                                    })
+                                                }
+                                            }
+                                        })
+                                    }
+                                }))
+                            }
+                        }
+                    })
+                }
+            })
+        },
+        "opencode.artifact_update" => {
+            ( {
+                let mut id = option_value((string_field(input, "id")), "");
+                match non_local((artifact_provider_for_id(id))) {
+                    None => { None },
+                    Some(provider) => {
+                        (match artifact_source(env, input) {
+                            Error(message) => { Some((fail(message))) },
+                            Ok((files, complete)) => {
+                                let mut existing = artifact_record_load(id);
+                                let mut title = match string_field(input, "title") {
+                                    Some(title) => { string_trim(title) },
+                                    None => { (match existing { Some(record) => { record.title }, None => { id } }) }
+                                };
+                                if (title == "") { Some((fail("Artifact title must not be empty"))) }
+                                else {
+                                    Some((match crate::server_gap::normalize_artifact_files(files) {
+                                        Error(response) => { fail((bundle_error_message(response))) },
+                                        Ok(supplied) => {
+                                            ( {
+                                                let mut previous = match existing {
+                                                    Some(record) => { record.files },
+                                                    None => { Vec::new() }
+                                                };
+                                                let mut existing_manifest = match existing {
+                                                    Some(record) => {
+                                                        crate::server_gap::manifest_of_json((Some(record.manifest)))
+                                                    },
+                                                    None => { crate::server_gap::empty_manifest }
+                                                };
+                                                let mut snapshot_entry = match (existing, existing_manifest.assets) {
+                                                    (Some(record), Some(assets)) => {
+                                                        string_cat(assets, string_cat("/", record.entry))
+                                                    },
+                                                    (Some(record), None) => { record.entry },
+                                                    (None, _) => { "" }
+                                                };
+                                                let mut (_, omitted) = crate::server_gap::inline_artifact_files(previous, snapshot_entry);
+                                                                                                let mut same_layout = match list_assoc_opt(crate::server_gap::artifact_manifest_file,
+                                                    supplied) {
+                                                    None => {
+                                                        (!(list_mem_assoc(crate::server_gap::artifact_manifest_file, previous)))
+                                                    },
+                                                    Some(raw) => {
+                                                        (((list_mem_assoc(crate::server_gap::artifact_manifest_file, previous) && (existing_manifest.assets != None)) && match crate::server_gap::read_artifact_manifest(raw) {
+                                                            Ok((manifest, _)) => { (manifest.assets == existing_manifest.assets) },
+                                                            Error(_) => { false }
+                                                        }))
+                                                    }
+                                                };
+                                                let mut carried = if complete { Vec::new() }
+                                                else {
+                                                    list_filter(((|(path, _): String /* RT-TODO: param type */| {
+                                                        (((same_layout && list_mem_assoc(path, omitted)) && (((existing_manifest.assets == None) || crate::server_gap::artifact_within((option_value(existing_manifest.assets, "")), path)))) && (!(list_mem_assoc(path, supplied))))
+                                                    })), previous)
+                                                };
+                                                                                                match crate::server_gap::read_artifact_bundle((list_append(carried,
+                                                    supplied)), (string_field(input, "entry")), (match existing {
+                                                    Some(record) => { Some(record.entry) },
+                                                    None => { None }
+                                                })) { Error(response) => { fail((bundle_error_message(response))) },
+                                                    Ok(bundle) => {
+                                                        ( {
+                                                            let mut visibility = match existing {
+                                                                Some(record) => { record.visibility },
+                                                                None => { provider.default_audience }
+                                                            };
+                                                            match require_support(provider, bundle.needs, visibility, (Some(visibility))) {
+                                                                Error(message) => { fail(message) },
+                                                                Ok(()) => {
+                                                                    (match destination_of(provider, /* RT-TODO: record type */ RtRecord {
+                                                                        id: id, title: title, receipt: (match existing {
+                                                                            Some(record) => { record.receipt },
+                                                                            None => { None }
+                                                                        })
+                                                                    }) { Error(message) => { fail(message) },
+                                                                        Ok(destination) => {
+                                                                                                                                                        (match require_destination(provider,
+                                                                                id, existing, destination) {
+                                                                                Error(message) => { fail(message) },
+                                                                                Ok(destination) => {
+                                                                                                                                                                        (match authorize_publish(provider,
+                                                                                        destination, visibility,
+                                                                                        (option_value((string_field(input, "title")), id))) {
+                                                                                        Error(message) => { fail(message) },
+                                                                                        Ok(()) => {
+                                                                                                                                                                                        (match provider.update(id,
+                                                                                                (artifact_publish_input(env, bundle, visibility, destination, Some((match existing {
+                                                                                                Some(record) => { record.receipt },
+                                                                                                None => { None }
+                                                                                            })), id, title))) {
+                                                                                                Error(message) => {
+                                                                                                    provider_failed(provider, message)
+                                                                                                },
+                                                                                                Ok(published) => {
+                                                                                                                                                                                                        let mut url = option_value(published.url,
+                                                                                                        (match existing {
+                                                                                                        Some(record) => {
+                                                                                                            record.url
+                                                                                                        },
+                                                                                                        None => {
+                                                                                                                                                                                                                        string_cat("/api/experimental/artifacts/",
+                                                                                                                string_cat(id,
+                                                                                                                "/view/"))
+                                                                                                        }
+                                                                                                    }));
+                                                                                                                                                                                                        let mut record = record_of(provider,
+                                                                                                        title,
+                                                                                                        url,
+                                                                                                        bundle.entry,
+                                                                                                        visibility,
+                                                                                                        destination,
+                                                                                                        existing,
+                                                                                                        published.receipt,
+                                                                                                        bundle);
+                                                                                                    artifact_record_save(id, record);
+                                                                                                                                                                                                        ok((message_of_json((artifact_info_json(id, record)))),
+                                                                                                        (crate::tool_namespace::artifact_updated_content(title,
+                                                                                                        id,
+                                                                                                        url)))
+                                                                                                }
+                                                                                            })
+                                                                                        }
+                                                                                    })
+                                                                                }
+                                                                            })
+                                                                        }
+                                                                    })
+                                                                }
+                                                            }
+                                                        })
+                                                    }
+                                                }
+                                            })
+                                        }
+                                    }))
+                                }
+                            }
+                        })
+                    }
+                }
+            })
+        },
+        "opencode.artifact_read" => {
+            ( {
+                let mut id = option_value((string_field(input, "id")), "");
+                match non_local((artifact_provider_for_id(id))) {
+                    None => { None },
+                    Some(provider) => {
+                        Some(( {
+                            let mut existing = artifact_record_load(id);
+                            let mut live = match existing {
+                                None => { Some((provider.read(id, None))) },
+                                Some(record) => {
+                                    (match destination_of(provider, /* RT-TODO: record type */ RtRecord {
+                                        id: id, title: record.title, receipt: record.receipt
+                                    }) { Error(message) => { Some((Error(message))) },
+                                        Ok(destination) => {
+                                            if ((record.destination == "") || (record.destination == destination)) {
+                                                Some((provider.read(id, record.receipt)))
+                                            }
+                                            else { None }
+                                        }
+                                    })
+                                }
+                            };
+                            let mut snapshot = match existing {
+                                Some(record) if (record.files != Vec::new()) => { Some((record, record.files, "snapshot")) },
+                                _ => { None }
+                            };
+                            let mut result = match live {
+                                Some(Ok(live_files)) => {
+                                    (match existing {
+                                        None => {
+                                            Ok((ArtifactRecord {
+                                                                                                provider: provider.id,
+                                                    title: id, url: "", entry: "index.html", visibility: provider.default_audience,
+                                                    destination: "", session_id: None, time_created: 0, time_updated: 0,
+                                                    files: live_files, manifest: crate::server_gap::manifest_json(crate::server_gap::empty_manifest),
+                                                    receipt: None
+                                            },
+                                            live_files, "live"))
+                                        },
+                                        Some(record) => {
+                                            let mut manifest = crate::server_gap::manifest_of_json((Some(record.manifest)));
+                                            let mut kept = list_filter(((|(path, _): String /* RT-TODO: param type */| {
+                                                ((path == crate::server_gap::artifact_manifest_file) || match manifest.assets {
+                                                    Some(assets) => { (!(crate::server_gap::artifact_within(assets, path))) },
+                                                    None => { false }
+                                                })
+                                            })), record.files);
+                                            let mut live_published = match manifest.assets {
+                                                Some(assets) => {
+                                                    list_map(((|(path, content): String /* RT-TODO: param type */| {
+                                                        (string_cat(assets, string_cat("/", path)), content)
+                                                    })), live_files)
+                                                },
+                                                None => { live_files }
+                                            };
+                                            let mut files = list_append(kept, live_published);
+                                            let mut record = ArtifactRecord { files: files, ..(record).clone() }
+                                            /* RT-TODO: record update */;
+                                            artifact_record_save(id, record);
+                                            Ok((record, files, "live"))
+                                        }
+                                    })
+                                },
+                                Some(Error(message)) => {
+                                    (match snapshot { Some(found) => { Ok(found) }, None => { Error(message) } })
+                                },
+                                None => {
+                                    (match snapshot {
+                                        Some(found) => { Ok(found) },
+                                        None => { Error((format!("Artifact provider not found: {}", provider.id))) }
+                                    })
+                                }
+                            };
+                            match result {
+                                Error(message) => {
+                                    if ((string_length(message) >= 16) && (string_sub(message, 0, 16) == "Artifact provide")) {
+                                        fail(message)
+                                    }
+                                    else { provider_failed(provider, message) }
+                                },
+                                Ok((record, files, source)) => {
+                                    let mut manifest = crate::server_gap::manifest_of_json((Some(record.manifest)));
+                                    let mut entry = match manifest.assets {
+                                        Some(assets) => { string_cat(assets, string_cat("/", record.entry)) },
+                                        None => { record.entry }
+                                    };
+                                    let mut (inlined, omitted) = crate::server_gap::inline_artifact_files(files, entry);
+                                    let mut omitted_pairs = list_map(((|(path, size): String /* RT-TODO: param type */| {
+                                        (path, option_value((crate::json::as_int(size)), 0))
+                                    })), omitted);
+                                                                        let mut content = Json::Object(vec![("info",
+                                        artifact_info_json(id, record)), ("files", Json::Object(inlined)),
+                                        ("omitted", Json::Object(omitted)), ("source", Json::String(source))]);
+                                                                        ok((message_of_json(content)),
+                                        (crate::tool_namespace::artifact_read_content(record.title, id, (list_length(inlined)),
+                                        omitted_pairs)))
+                                }
+                            }
+                        }))
+                    }
+                }
+            })
+        },
+        "opencode.artifact_delete" => {
+            ( {
+                let mut id = option_value((string_field(input, "id")), "");
+                match non_local((artifact_provider_for_id(id))) {
+                    None => { None },
+                    Some(provider) => {
+                        Some(( {
+                            let mut existing = artifact_record_load(id);
+                            match destination_of(provider, /* RT-TODO: record type */ RtRecord {
+                                id: id, title: (match existing { Some(record) => { record.title }, None => { id } }),
+                                receipt: (match existing { Some(record) => { record.receipt }, None => { None } })
+                            }) { Error(message) => { fail(message) },
+                                Ok(destination) => {
+                                    (match require_destination(provider, id, existing, destination) {
+                                        Error(message) => { fail(message) },
+                                        Ok(_) => {
+                                            (match provider.delete(id, (match existing {
+                                                Some(record) => { record.receipt },
+                                                None => { None }
+                                            })) { Error(message) => { provider_failed(provider, message) },
+                                                Ok(()) => {
+                                                    artifact_record_remove(id);
+                                                                                                        ok((crate::message::Message::Object(vec![("id", crate::message::Message::String(id)), ("deleted", crate::message::Message::Bool(true))])),
+                                                        (crate::tool_namespace::artifact_deleted_content(id)))
+                                                }
+                                            })
+                                        }
+                                    })
+                                }
+                            }
+                        }))
+                    }
+                }
+            })
+        },
+        _ => { None }
+    }
+}
+
+// Omitted files a read leaves out are kept
+// from the snapshot into the same layout,
+// unless the publish is complete (a
+// directory), when the files are the whole
+// artifact.
+// The live copy is read only where it was pinned;
+// pinned elsewhere, the snapshot answers.
+// Live assets replace the public ones;
+// artifact.json and the server files stay
+// from the snapshot, which is refreshed.
+pub fn artifact(mut env: Env, mut path: String, mut input: String /* RT-TODO: param type */) {
+    match artifact_via_provider(env, path, input) {
+        Some(outcome) => { outcome },
+        None => {
+            (match path {
+                "opencode.artifact_create" => {
+                    (match artifact_source(env, input) {
+                        Error(message) => { fail(message) },
+                        Ok((files, _complete)) => {
+                                                        (match server_call(env, "experimental.artifacts.create",
+                                (artifact_body(env, input, files)), crate::server_gap::artifact_handler) {
+                                Error(message) => { fail(message) },
+                                Ok(info) => {
+                                    let mut field = |mut name: String| {
+                                        match crate::json::find(name, info) { Some(Json::String(value)) => { value }, _ => { "" } }
+                                    };
+                                                                        ok((message_of_json(info)), (crate::tool_namespace::artifact_published_content((field("title")),
+                                        (field("id")), (field("provider")), (field("url")))))
+                                }
+                            })
+                        }
+                    })
+                },
+                "opencode.artifact_read" => {
+                    ( {
+                        let mut id = option_value((string_field(input, "id")), "");
+                                                match server_call(env, "experimental.artifacts.get", vec![("artifactID",
+                            id)], crate::server_gap::artifact_handler) {
+                            Error(message) => { fail(message) },
+                            Ok(content) => {
+                                let mut info = option_value((crate::json::find("info", content)), (Json::Object(Vec::new())));
+                                let mut field = |mut name: String| {
+                                    match crate::json::find(name, info) { Some(Json::String(value)) => { value }, _ => { "" } }
+                                };
+                                let mut file_count = match crate::json::find("files", content) {
+                                    Some(Json::Object(fields)) => { list_length(fields) },
+                                    _ => { 0 }
+                                };
+                                let mut omitted = match crate::json::find("omitted", content) {
+                                    Some(Json::Object(fields)) => {
+                                        list_map(((|(path, bytes): String /* RT-TODO: param type */| {
+                                            (path, option_value((crate::json::as_int(bytes)), 0))
+                                        })), fields)
+                                    },
+                                    _ => { Vec::new() }
+                                };
+                                                                ok((message_of_json(content)), (crate::tool_namespace::artifact_read_content((field("title")),
+                                    (field("id")), file_count, omitted)))
+                            }
+                        }
+                    })
+                },
+                "opencode.artifact_update" => {
+                    ( {
+                        let mut id = option_value((string_field(input, "id")), "");
+                        match artifact_source(env, input) {
+                            Error(message) => { fail(message) },
+                            Ok((files, complete)) => {
+                                                                (match server_call(env, "experimental.artifacts.update",
+                                    vec![("artifactID", id)], (artifact_body(complete, env, input, files)),
+                                    crate::server_gap::artifact_handler) {
+                                    Error(message) => { fail(message) },
+                                    Ok(info) => {
+                                        let mut field = |mut name: String| {
+                                            match crate::json::find(name, info) {
+                                                Some(Json::String(value)) => { value },
+                                                _ => { "" }
+                                            }
+                                        };
+                                                                                ok((message_of_json(info)),
+                                            (crate::tool_namespace::artifact_updated_content((field("title")),
+                                            (field("id")), (field("url")))))
+                                    }
+                                })
+                            }
+                        }
+                    })
+                },
+                "opencode.artifact_delete" => {
+                    ( {
+                        let mut id = option_value((string_field(input, "id")), "");
+                                                match server_call(env, "experimental.artifacts.delete",
+                            vec![("artifactID", id)], crate::server_gap::artifact_handler) {
+                            Error(message) => { fail(message) },
+                            Ok(_) => {
+                                                                ok((crate::message::Message::Object(vec![("id", crate::message::Message::String(id)), ("deleted", crate::message::Message::Bool(true))])),
+                                    (crate::tool_namespace::artifact_deleted_content(id)))
+                            }
+                        }
+                    })
+                },
+                _ => { fail((string_cat("Unknown artifact tool: ", path))) }
+            })
+        }
+    }
+}
+
+// ---------- automation ----------
+// View (tool/plugin/automation.ts toView): Info with times
+// rendered as ISO strings in the automation's timezone (UTC ISO
+// when the zone is unknown) and no Info-only fields.
+pub fn automation_time(mut tz: String, mut value: String /* RT-TODO: param type */) {
+    let mut ms = match value {
+        Some(number @ Json::Number(_)) => { crate::json::as_float(number) },
+        Some(Json::String(text)) => { option_map(float_of_int, (crate::identity::parse_iso8601_ms(text))) },
+        _ => { None }
+    };
+    match ms {
+        None => { None },
+        Some(ms) => {
+            let mut seconds = (ms / 1000.0);
+            let mut millis = int_of_float((mod_float(ms, 1000.0)));
+            let mut zone_file = string_cat("/usr/share/zoneinfo/", tz);
+            let mut valid = (((tz != "") && ((!(string_contains(tz, '.'))))) && sys_file_exists(zone_file));
+            let mut previous = sys_getenv_opt("TZ");
+            let mut restore = || {
+                match previous { Some(value) => { unix_putenv("TZ", value) }, None => { unix_putenv("TZ", "UTC") } }
+            };
+            let mut rendered = if (!valid) {
+                unix_putenv("TZ", "UTC");
+                {
+                    let mut tm = unix_gmtime(seconds);
+                                        format!("{04}-{02}-{02}T{02}:{02}:{02}.{03}Z", ((tm.tm_year + 1900)),
+                        ((tm.tm_mon + 1)), tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec, millis)
+                }
+            }
+            else {
+                unix_putenv("TZ", tz);
+                {
+                    let mut tm = unix_localtime(seconds);
+                    unix_putenv("TZ", "UTC");
+                    {
+                        let mut (wall, _) = unix_mktime(tm);
+                        let mut offset = int_of_float(((wall - seconds)));
+                        let mut sign = if (offset < 0) { "-" }
+                        else { "+" };
+                        let mut offset = abs_i64(offset);
+                                                format!("{04}-{02}-{02}T{02}:{02}:{02}.{03}{}{02}:{02}",
+                            ((tm.tm_year + 1900)), ((tm.tm_mon + 1)), tm.tm_mday, tm.tm_hour, tm.tm_min,
+                            tm.tm_sec, millis, sign, ((offset / 3600)), (((offset % 3600) / 60)))
+                    }
+                }
+            };
+            restore();
+            Some((Json::String(rendered)))
+        }
+    }
+}
+
+pub fn automation_view(mut item: String /* RT-TODO: param type */) {
+    let mut field = |mut name: String| { crate::json::find(name, item) };
+    let mut tz = match field("tz") { Some(Json::String(tz)) => { tz }, _ => { "UTC" } };
+    let mut action = match field("action") {
+        action @ Some(Json::Object(fields)) => {
+            (match list_assoc_opt("type", fields) {
+                Some(Json::String("prompt")) if (list_assoc_opt("to", fields) == None) => {
+                    (match field("sessionID") {
+                        Some(Json::String(session_id)) => {
+                            Some((Json::Object((list_append(fields, vec![("to", Json::Object(vec![("session", Json::String(session_id))]))])))))
+                        },
+                        _ => { action }
+                    })
+                },
+                _ => { action }
+            })
+        },
+        other => { other }
+    };
+    let mut expires = match field("expires") { value @ Some(_) => { value }, None => { field("expiresAt") } };
+    Json::Object((list_filter_map(((|(name, value): String /* RT-TODO: param type */| {
+        option_map(((|mut value: String /* RT-TODO: param type */| { (name, value) })), value)
+        })), vec![("id", field("id")), ("name", field("name")), ("trigger", field("trigger")), ("tz",
+        field("tz")), ("action", action), ("status", field("status")), ("nextDueAt", automation_time(tz,
+        (field("nextDueAt")))), ("expires", automation_time(tz, expires)), ("timeout", match field("timeout") {
+        Some(value @ Json::String(_)) => { Some(value) },
+        _ => { None }
+    }),
+        ("runCount", field("runCount")), ("lastRunAt", automation_time(tz, (field("lastRunAt")))), ("lastOutcome",
+        field("lastOutcome")), ("lastOutput", field("lastOutput")), ("state", match field("state") {
+        Some(Json::Null) => { None },
+        other => { other }
+    })])))
+}
+
+// Stored prompt actions always carry [to]; fill the
+// create default from the owning session.
+pub fn automation(mut env: Env, mut path: String, mut input: String /* RT-TODO: param type */) {
+    let mut caller_session = crate::session_store::get(env.store, env.session_id);
+    match caller_session {
+        None => { fail((session_not_found(env.session_id))) },
+        Some(caller_session) => {
+            ensure_server_flags(env);
+            if (!(crate::server_gap::automations_enabled_for(env.server_state, caller_session.location.directory))) {
+                fail("Automations are disabled. Set automations to true in config to enable them.")
+            }
+            else {
+                let mut project_id = caller_session.projectID;
+                let mut owned = |mut id: String| {
+                    let mut items = ((crate::server_gap::collection(env.server_state, "automation"))).clone() /* deref */;
+                    list_find_opt(((|mut item: String /* RT-TODO: param type */| {
+                        ((match crate::json::find("id", item) {
+                            Some(Json::String(value)) => { (value == id) },
+                            _ => { false }
+                        }) && match crate::json::find("projectID", item) { Some(Json::String(value)) => { (value == project_id) },
+                            _ => { true }
+                        })
+                    })), items)
+                };
+                let mut changed = |mut verb: String /* RT-TODO: param type */, mut result: String /* RT-TODO: param type */| {
+                    match result {
+                        Error(message) => { fail(message) },
+                        Ok(info) => {
+                            let mut view = automation_view(info);
+                            ok((message_of_json(view)), (crate::tool_namespace::automation_changed_content(verb, (message_of_json(view)))))
+                        }
+                    }
+                };
+                match path {
+                    "automation.create" => {
+                        let mut body = match json_of_message(input) {
+                            Json::Object(fields) => {
+                                Json::Object((list_append(fields, vec![("sessionID", Json::String(env.session_id))])))
+                            },
+                            other => { other }
+                        };
+                        env.server_state.project_id = project_id;
+                        env.server_state.directory = caller_session.location.directory;
+                                                changed("Created", (server_call(env, "experimental.automation.create",
+                            body, crate::server_gap::automation_handler)))
+                    },
+                    "automation.list" => {
+                        let mut items = list_map(automation_view, list_filter(((|mut item: String /* RT-TODO: param type */| {
+                            match crate::json::find("projectID", item) {
+                                Some(Json::String(value)) => { (value == project_id) },
+                                _ => { true }
+                            }
+                        })), ((crate::server_gap::collection(env.server_state, "automation"))).clone() /* deref */));
+                        let mut now = now_iso();
+                                                ok((message_of_json((Json::Object(vec![("now", Json::String(now)), ("automations", Json::Array(items))])))),
+                            (crate::tool_namespace::automation_list_content(now, (list_map(message_of_json, items)))))
+                    },
+                    "automation.update" | "automation.pause" | "automation.resume" | "automation.delete" => {
+                        ( {
+                            let mut id = option_value((string_field(input, "id")), "");
+                            match owned(id) {
+                                None => { fail((string_cat("Automation not found: ", id))) },
+                                Some(_) => {
+                                    (match path {
+                                        "automation.update" => {
+                                                                                        changed("Updated",
+                                                (server_call(env, "experimental.automation.update", vec![("automationID", id)],
+                                                (json_of_message(input)), crate::server_gap::automation_handler)))
+                                        },
+                                        "automation.pause" => {
+                                                                                        changed("Paused",
+                                                (server_call(env, "experimental.automation.pause", vec![("automationID", id)],
+                                                crate::server_gap::automation_handler)))
+                                        },
+                                        "automation.resume" => {
+                                                                                        changed("Resumed",
+                                                (server_call(env, "experimental.automation.resume", vec![("automationID", id)],
+                                                crate::server_gap::automation_handler)))
+                                        },
+                                        _ => {
+                                                                                        (match server_call(env,
+                                                "experimental.automation.delete", vec![("automationID", id)],
+                                                crate::server_gap::automation_handler) {
+                                                Error(message) => { fail(message) },
+                                                Ok(_) => {
+                                                                                                        ok((crate::message::Message::Object(vec![("id", crate::message::Message::String(id)), ("removed", crate::message::Message::Bool(true))])),
+                                                        (crate::tool_namespace::automation_deleted_content(id)))
+                                                }
+                                            })
+                                        }
+                                    })
+                                }
+                            }
+                        })
+                    },
+                    _ => { fail((string_cat("Unknown automation tool: ", path))) }
+                }
+            }
+        }
+    }
+}
+
+// Create body is the input plus sessionID only; the
+// service derives directory/project from the session.
+// ---------- machine ----------
+pub fn machine_registry(mut env: Env) { ensure_server_flags(env); crate::server_gap::registry_of(env.server_state) }
+
+pub fn split_machine_path(mut path: String) {
+    match crate::tool_namespace::machine_of_path(path) {
+        Some(machine) => {
+            let mut rest = string_sub(path, ((string_length(machine) + 1)), (((string_length(path) - string_length(machine)) - 1)));
+            (Some(machine), rest)
+        },
+        None => {
+            let mut rest = if string_starts_with("local:", path) { string_sub(path, 6, ((string_length(path) - 6))) }
+            else { path };
+            (None, rest)
+        }
+    }
+}
+
+pub fn expand_remote_home(mut connection: String /* RT-TODO: param type */, mut path: String) {
+    if ((path == "~") || string_starts_with("~/", path)) {
+        let mut home = connection.hello.home;
+        if (path == "~") { home }
+        else { string_cat(home, string_sub(path, 1, ((string_length(path) - 1)))) }
+    }
+    else { path }
+}
+
+// Resolved resource: relative inside the working directory,
+// absolute outside, machine:<absolute> on a machine.
+pub fn machine_resource(mut env: Env, mut machine: String, mut absolute: String) {
+    match machine {
+        Some(name) => { string_cat(name, string_cat(":", absolute)) },
+        None => {
+            if crate::tool_read::contains(env.directory, absolute) {
+                if (absolute == env.directory) { "." }
+                else {
+                    string_sub(absolute, ((string_length(env.directory) + 1)), (((string_length(absolute) - string_length(env.directory)) - 1)))
+                }
+            }
+            else { absolute }
+        }
+    }
+}
+
+pub fn read_side(mut env: Env, mut machine: String, mut path: String) {
+    match machine {
+        None => {
+            let mut absolute = resolve_path(env.directory, path);
+            let mut resource = machine_resource(env, None, absolute);
+            if (!(sys_file_exists(absolute))) { Error((false, resource)) }
+            else {
+                if is_dir(absolute) { Error((true, format!("Source {} is a directory, not a file.", resource))) }
+                else {
+                    let mut ic = open_in_bin_stub(absolute);
+                    let mut content = really_input_string_stub(ic, (in_channel_length_stub(ic)));
+                    close_in_stub(ic);
+                    Ok((absolute, resource, content))
+                }
+            }
+        },
+        Some(name) => {
+            ( {
+                let mut registry = machine_registry(env);
+                match crate::machine_link::connection_of(registry, name) {
+                    None => { Error((false, string_cat(name, string_cat(":", path)))) },
+                    Some(connection) => {
+                        ( {
+                            let mut absolute = expand_remote_home(connection, path);
+                            let mut resource = machine_resource(env, (Some(name)), absolute);
+                            match crate::machine_link::remote_read(connection, absolute) {
+                                Ok((_, content)) => { Ok((absolute, resource, content)) },
+                                Error(_) => { Error((false, resource)) }
+                            }
+                        })
+                    }
+                }
+            })
+        }
+    }
+}
+
+// Missing source is the outer wrapper, not a refusal.
+pub fn write_side(mut env: Env, mut machine: String, mut path: String, mut content: String) {
+    match machine {
+        None => {
+            let mut absolute = resolve_path(env.directory, path);
+            let mut resource = machine_resource(env, None, absolute);
+            let mut directory = filename_dirname(absolute);
+            if (!(is_dir(directory))) { Error((true, format!("Destination directory for {} does not exist.", resource))) }
+            else {
+                if is_dir(absolute) { Error((true, format!("Destination {} is a directory, not a file.", resource))) }
+                else {
+                                        let mut temporary = filename_concat(directory, (string_cat(".opencode-copy-",
+                        string_cat(crate::message::identifier::ascending(), ".tmp"))));
+                    let mut oc = open_out_bin_stub(temporary);
+                    output_string_stub(oc, content);
+                    close_out_stub(oc);
+                    unix_rename(temporary, absolute);
+                    Ok((absolute, resource))
+                }
+            }
+        },
+        Some(name) => {
+            ( {
+                let mut registry = machine_registry(env);
+                match crate::machine_link::connection_of(registry, name) {
+                    None => { Error((false, string_cat(name, string_cat(":", path)))) },
+                    Some(connection) => {
+                        ( {
+                            let mut absolute = expand_remote_home(connection, path);
+                            let mut resource = machine_resource(env, (Some(name)), absolute);
+                            match crate::machine_link::remote_write(connection, absolute, "write", content) {
+                                Ok(()) => { Ok((absolute, resource)) },
+                                Error(_) => { Error((false, resource)) }
+                            }
+                        })
+                    }
+                }
+            })
+        }
+    }
+}

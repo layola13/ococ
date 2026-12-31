@@ -1,0 +1,929 @@
+// Ported from lib/cli.ml (ococ 0.1.249), part 13.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, extern, function pattern match, labelled arguments, list append, match arms/application
+pub fn media_handler_of(ctx: RtAny, session: RtAny, agent: AgentInfo) -> RtAny {
+      /* auth.context {messageID, id} of the in-flight call, filled
+         at handler entry for the video recovery target. */
+      let call_ids = ref ("", "") ;
+      let cwd = session_directory session ;
+      let wait =
+        flag_of ctx "full_codemode" && flag_of ctx "codemode_wait"
+        && not (flag_of ctx "subagent_join")
+      ;
+      let session_provider =
+        rt_option_map (fun (model : crate::message::model_ref) -> model.providerID)
+          session.crate::session::model
+      ;
+      let field input name =
+        match input with
+        | Message.Object fields -> rt_list_assoc_opt name fields
+        | _ -> None
+      ;
+      let string_field input name =
+        match field input name with
+        | Some (Message.String value) -> Some value
+        | _ -> None
+      ;
+      let resource_of absolute =
+        if crate::tool_read::contains root: cwd absolute then
+          if absolute = cwd then "."
+          else
+            rt_string_sub absolute (rt_string_length cwd + 1)
+              (rt_string_length absolute - rt_string_length cwd - 1)
+        else absolute
+      ;
+      let assert_leaf action resources save metadata =
+        crate::permission::assert_leaf
+          { crate::permission::action; resources; save; metadata }
+      ;
+      /* FileAccess.authorizeExternal + edit/read asserts, in leaf
+         order: external boundary first, then the action itself. */
+      let authorize_external paths =
+        let outside =
+          rt_list_filter
+            (fun path -> not (crate::tool_read::contains root: cwd path))
+            paths
+        ;
+        match outside with
+        | [] -> Ok ()
+        | _ ->
+            assert_leaf "external_directory"
+              (rt_list_map
+                 (fun path -> rt_filename_dirname path + "/*")
+                 outside)
+              (Some [ "*" ]) []
+      ;
+      let authorize_target paths =
+        match authorize_external paths with
+        | Error message -> Error message
+        | Ok () ->
+            assert_leaf "edit"
+              (List.map resource_of paths)
+              (Some [ "*" ]) []
+      ;
+      let authorize_read path =
+        match authorize_external [ path ] with
+        | Error message -> Error message
+        | Ok () ->
+            assert_leaf "read" [ resource_of path ] (Some [ "*" ]) []
+      ;
+      let assert_generate action input model_ref =
+        let metadata =
+          match input with
+          | Message.Object fields ->
+              List.filter
+                (fun (name, _) ->
+                  List.mem name
+                    [
+                      "prompt";
+                      "images";
+                      "start";
+                      "end";
+                      "references";
+                      "aspect";
+                      "resolution";
+                      "duration";
+                      "sound";
+                      "path";
+                    ])
+                fields
+              @ [ ("model", Message.String model_ref) ]
+          | _ -> [ ("model", Message.String model_ref) ]
+        ;
+        assert_leaf action [ model_ref ] (Some [ "*" ]) metadata
+      ;
+      let download ~source ~max_bytes =
+        match
+          assert_leaf "webfetch" [ source ]
+            (Some (Permission.site source))
+            [ ("url", Message.String source) ]
+        with
+        | Error message -> Error message
+        | Ok () ->
+            let request =
+              Provider_transport.make_request ~url:source ~body:""
+                ~headers:[ ("User-Agent", user_agent ()) ] ~method_:"GET"
+                ~timeouts:(Provider_transport.timeouts_of_total 30_000)
+                ()
+            ;
+            (match Provider_transport.send_collect request with
+             | Error error ->
+                 if error.Provider_transport.scope <> None then
+                   Error (Printf.sprintf "Timed out downloading %s." source)
+                 else Error (Printf.sprintf "Unable to download %s" source)
+             | Ok (_info, bytes) ->
+                 if String.length bytes > max_bytes then
+                   Error
+                     (Printf.sprintf "%s is larger than %d MiB." source
+                        (max_bytes / 1024 / 1024))
+                 else Ok bytes)
+      ;
+      let load_local ~source ~max_bytes =
+        let path = media_resolve_path ~cwd source ;
+        match authorize_read path with
+        | Error message -> Error message
+        | Ok () ->
+            if not (Sys.file_exists path) then
+              Error ("File not found: " ^ source)
+            else
+              let bytes = media_read_file path ;
+              if String.length bytes > max_bytes then
+                Error
+                  (Printf.sprintf "%s is larger than %d MiB." source
+                     (max_bytes / 1024 / 1024))
+              else Ok bytes
+      ;
+      let generate_image input =
+        let prompt = Option.value (string_field input "prompt") ~default:"" ;
+        let images =
+          match field input "images" with
+          | Some (Message.Array items) ->
+              List.filter_map
+                (function Message.String value -> Some value | _ -> None)
+                items
+          | _ -> []
+        ;
+        let aspect = string_field input "aspect" ;
+        let configured =
+          match media_setting ctx "image" with
+          | Tool_media.Enabled configured -> configured
+          | Tool_media.Disabled -> None
+        ;
+        let available = List.map media_model_of (media_models ctx "image") ;
+        match
+          Tool_media.resolve ~kind:"image" ~available ~configured
+            ~session_provider ~images:(images <> [])
+            (string_field input "model")
+        with
+        | Error message -> Error message
+        | Ok resolved -> (
+            match aspect with
+            | Some aspect when not (Tool_media.valid_aspect aspect) ->
+                Error
+                  (Printf.sprintf
+                     "Invalid aspect \"%s\". Use \"width:height\", such as \
+                      \"16:9\" or \"1:1\"."
+                     aspect)
+            | _ ->
+                let model_ref =
+                  Tool_media.ref_string resolved.model resolved.variant
+                ;
+                let stem =
+                  match string_field input "path" with
+                  | Some path ->
+                      media_strip_extension (media_resolve_path ~cwd path)
+                  | None ->
+                      let paths = Platform.Paths.current () ;
+                      Filename.concat
+                        (Filename.concat
+                           (Filename.concat paths.tmp "images")
+                           session.Session.id)
+                        ("image_" ^ Message.Identifier.ascending ())
+                ;
+                match assert_generate "generate_image" input model_ref with
+                | Error message -> Error message
+                | Ok () -> (
+                    match
+                      if string_field input "path" = None then Ok ()
+                      else authorize_target [ stem; stem ^ ".png" ]
+                    with
+                    | Error error -> Error error
+                    | Ok () ->
+                    /* Load input images in the foreground so a bad
+                       source fails the call, as in the original. */
+                    let load acc = function
+                      | [] -> Ok (rt_list_rev acc)
+                      | source :: rest -> (
+                          let loaded =
+                            if media_is_url source then
+                              download ~source
+                                max_bytes: crate::tool_media::image::max_input_bytes
+                            else
+                              load_local ~source
+                                max_bytes: crate::tool_media::image::max_input_bytes
+                          ;
+                          match loaded with
+                          | Error message -> Error message
+                          | Ok bytes -> (
+                              match crate::mime::detect_media_type bytes with
+                              | Some mime
+                                when rt_list_mem mime
+                                       crate::tool_media::image::input_types ->
+                                  load ((bytes, mime) :: acc) rest
+                              | _ ->
+                                  Error
+                                    (source
+                                   + " is not a PNG, JPEG, WebP or GIF image.")))
+                    ;
+                    (match load [] images with
+                     | Error message -> Error message
+                     | Ok loaded -> (
+                              let id =
+                                "image_" + crate::message::identifier::ascending ()
+                              ;
+                              let job =
+                                crate::background_jobs::register
+                                  session_id: session.crate::session::id
+                                  kind: Background_jobs.Image ~id path: stem
+                                  model: model_ref ()
+                              ;
+                              let payload =
+                                Json.Object
+                                  ([
+                                     ( "model",
+                                       Json.Object
+                                         ([
+                                            ( "providerID",
+                                              Json.String
+                                                resolved.model.provider_id );
+                                            ("id", Json.String resolved.model.id);
+                                          ]
+                                         @
+                                         match resolved.variant with
+                                         | Some variant ->
+                                             [ ("variant", Json.String variant) ]
+                                         | None -> []) );
+                                     ("prompt", Json.String prompt);
+                                     ( "images",
+                                       Json.Array
+                                         (rt_list_map
+                                            (fun (bytes, mime) ->
+                                              Json.Object
+                                                [
+                                                  ( "data",
+                                                    Json.String
+                                                      (Generate_ops
+                                                       .base64_encode bytes) );
+                                                  ("mime", Json.String mime);
+                                                ])
+                                            loaded) );
+                                   ]
+                                  @ (match aspect with
+                                     | Some aspect ->
+                                         [ ("aspect", Json.String aspect) ]
+                                     | None -> [])
+                                  @
+                                  match string_field input "resolution" with
+                                  | Some resolution ->
+                                      [ ("resolution", Json.String resolution) ]
+                                  | None -> [])
+                              ;
+                              let env = media_env ctx ;
+                              ignore
+                                (rt_thread_create
+                                   (fun () ->
+                                     let settle state body =
+                                       crate::background_jobs::settle job
+                                         (if state = "error" then
+                                            Background_jobs.Error_status
+                                          else Background_jobs.Completed)
+                                         body;
+                                       ignore
+                                         (deliver_media_notice ctx
+                                            session_id: session.crate::session::id
+                                            kind: "image" ~id ~state path: stem
+                                            body)
+                                     ;
+                                     match
+                                       crate::generate_ops::generate_image env payload
+                                     with
+                                     | Error error ->
+                                         settle "error"
+                                           (format!
+                                              "Image request failed for %s: %s"
+                                              (rt_filename_basename stem)
+                                              (media_gen_error_message error))
+                                     | Ok result -> (
+                                         let outputs =
+                                           match crate::json::find "images" result with
+                                           | Some (Json.Array items) -> items
+                                           | _ -> []
+                                         ;
+                                         if outputs = [] then
+                                           settle "error"
+                                             (format!
+                                                "Image request failed for %s: \
+                                                 %s returned no image."
+                                                (Filename.basename stem) model_ref)
+                                         else
+                                           let warnings =
+                                             match Json.find "warnings" result with
+                                             | Some (Json.Array items) ->
+                                                 List.filter_map
+                                                   (function
+                                                     | Json.String w -> Some w
+                                                     | _ -> None)
+                                                   items
+                                             | _ -> []
+                                           in
+                                           let written = ref [] in
+                                           let failed = ref None in
+                                           List.iteri
+                                             (fun index output ->
+                                               if !failed = None then
+                                                 let data =
+                                                   Option.bind
+                                                     (Json.find "data" output)
+                                                     Json.as_string
+                                                 in
+                                                 let mime =
+                                                   Option.bind
+                                                     (Json.find "mime" output)
+                                                     Json.as_string
+                                                 in
+                                                 let bytes =
+                                                   Option.map
+                                                     Provider_media.base64_decode
+                                                     data
+                                                 in
+                                                 let extension =
+                                                   let detected =
+                                                     Option.bind bytes
+                                                       Mime.detect_media_type
+                                                   in
+                                                   let mime =
+                                                     match detected with
+                                                     | Some _ -> detected
+                                                     | None -> mime
+                                                   in
+                                                   Option.value
+                                                     (Option.bind mime (fun mime ->
+                                                          List.assoc_opt mime
+                                                            Tool_media.Image
+                                                            .extensions))
+                                                     ~default:".png"
+                                                 in
+                                                 let file =
+                                                   if index = 0 then
+                                                     stem ^ extension
+                                                   else
+                                                     Printf.sprintf "%s-%d%s" stem
+                                                       index extension
+                                                 in
+                                                 match bytes with
+                                                 | None ->
+                                                     failed :=
+                                                       Some
+                                                         ( file,
+                                                           "no image data" )
+                                                 | Some bytes -> (
+                                                     try
+                                                       media_write_file file bytes;
+                                                       written :=
+                                                         !written @ [ file ]
+                                                     with error ->
+                                                       failed :=
+                                                         Some
+                                                           ( file,
+                                                             Printexc.to_string
+                                                               error )))
+                                             outputs;
+                                           if !written = [] then
+                                             settle "error"
+                                               (Printf.sprintf
+                                                  "Image request failed for %s: \
+                                                   %s"
+                                                  (Filename.basename stem)
+                                                  (match !failed with
+                                                   | Some (_, reason) -> reason
+                                                   | None -> "no image"))
+                                           else
+                                             settle "completed"
+                                               (Tool_media.Image.finished_output
+                                                  ~written:!written
+                                                  ~total:(List.length outputs)
+                                                  ~ref:model_ref ~warnings
+                                                  ~failed:!failed)))
+                                   ());
+                              let started =
+                                Tool_media.Image.started_output ~id
+                                  ~ref:model_ref ~stem ~note:resolved.note ~wait
+                              in
+                              Ok
+                                ( started,
+                                  Some (Message.String started),
+                                  Some
+                                    [
+                                      ("path", Message.String stem);
+                                      ("model", Message.String model_ref);
+                                      ("jobID", Message.String id);
+                                    ] )))))
+      in
+      let generate_video input =
+        let prompt = Option.value (string_field input "prompt") ~default:"" in
+        let aspect = string_field input "aspect" in
+        let configured =
+          match media_setting ctx "video" with
+          | Tool_media.Enabled configured -> configured
+          | Tool_media.Disabled -> None
+        in
+        let available = List.map media_model_of (media_models ctx "video") in
+        match
+          Tool_media.resolve ~kind:"video" ~available ~configured
+            ~session_provider ~images:false (string_field input "model")
+        with
+        | Error message -> Error message
+        | Ok resolved -> (
+            match aspect with
+            | Some aspect when not (Tool_media.valid_video_aspect aspect) ->
+                Error
+                  (Printf.sprintf
+                     "Invalid aspect \"%s\". Use \"width:height\", such as \
+                      \"16:9\", or \"auto\"."
+                     aspect)
+            | _ ->
+                let model_ref =
+                  crate::tool_media::ref_string resolved.model resolved.variant
+                ;
+                let file =
+                  match string_field input "path" with
+                  | Some path -> media_resolve_path ~cwd path
+                  | None ->
+                      let paths = crate::platform::paths::current () ;
+                      rt_filename_concat
+                        (rt_filename_concat
+                           (rt_filename_concat paths.tmp "videos")
+                           session.crate::session::id)
+                        ("video_" + crate::message::identifier::ascending () + ".mp4")
+                ;
+                match assert_generate "generate_video" input model_ref with
+                | Error message -> Error message
+                | Ok () -> (
+                    match
+                      if string_field input "path" = None then Ok ()
+                      else
+                        authorize_target
+                          [
+                            file;
+                            media_strip_extension file + "-1"
+                            + rt_filename_extension file;
+                          ]
+                    with
+                    | Error message -> Error message
+                    | Ok () ->
+                    /* Media inputs: URLs pass through after webfetch
+                       permission; local files are read inline. */
+                    let load_media ~expect value =
+                      if media_is_url value then
+                        match
+                          assert_leaf "webfetch" [ value ]
+                            (Some (crate::permission::site value))
+                            [ ("url", Message.String value) ]
+                        with
+                        | Error message -> Error message
+                        | Ok () ->
+                          Ok
+                            (Json.Object
+                               ([
+                                  ("type", Json.String "url");
+                                  ("url", Json.String value);
+                                ]
+                               @
+                               match crate::tool_media::video::url_type value with
+                               | Some mime -> [ ("mime", Json.String mime) ]
+                               | None -> []))
+                      else
+                        match
+                          load_local source: value
+                            max_bytes: crate::tool_media::video::max_input_bytes
+                        with
+                        | Error message -> Error message
+                        | Ok bytes -> (
+                            match crate::mime::detect_media bytes with
+                            | None ->
+                                Error
+                                  (value
+                                 + " is not a supported image, video or audio \
+                                    file.")
+                            | Some mime ->
+                                let kind =
+                                  match String.split_on_char '/' mime with
+                                  | kind :: _ -> kind
+                                  | [] -> "other"
+                                in
+                                if expect <> [] && not (List.mem kind expect)
+                                then
+                                  Error
+                                    (Printf.sprintf "%s must be %s." value
+                                       (String.concat ", " expect))
+                                else
+                                  Ok
+                                    (Json.Object
+                                       [
+                                         ("type", Json.String kind);
+                                         ( "data",
+                                           Json.String
+                                             (Generate_ops.base64_encode bytes) );
+                                         ("mime", Json.String mime);
+                                       ]))
+                    in
+                    let start = string_field input "start" in
+                    let finish = string_field input "}" in
+                    let references =
+                      match field input "references" with
+                      | Some (Message.Array items) ->
+                          List.filter_map
+                            (function Message.String v -> Some v | _ -> None)
+                            items
+                      | _ -> []
+                    in
+                    let rec load_all acc = function
+                      | [] -> Ok (List.rev acc)
+                      | (expect, value) :: rest -> (
+                          match load_media ~expect value with
+                          | Error message -> Error message
+                          | Ok media -> load_all (media :: acc) rest)
+                    in
+                    let inputs =
+                      (match start with
+                       | Some value -> [ ([ "image" ], value) ]
+                       | None -> [])
+                      @ (match finish with
+                         | Some value -> [ ([ "image" ], value) ]
+                         | None -> [])
+                      @ List.map
+                          (fun value -> ([ "image"; "video"; "audio" ], value))
+                          references
+                    in
+                    (match load_all [] inputs with
+                     | Error message -> Error message
+                     | Ok loaded ->
+                         let duration =
+                           match field input "duration" with
+                           | Some (Message.Int value) -> Some value
+                           | Some (Message.Float value) ->
+                               Some (int_of_float value)
+                           | _ ->
+                               Tool_media.configured_duration configured
+                                 resolved.model
+                         in
+                         (
+                              let payload =
+                                Json.Object
+                                  ([
+                                     ( "model",
+                                       Json.Object
+                                         ([
+                                            ( "providerID",
+                                              Json.String
+                                                resolved.model.provider_id );
+                                            ("id", Json.String resolved.model.id);
+                                          ]
+                                         @
+                                         match resolved.variant with
+                                         | Some variant ->
+                                             [ ("variant", Json.String variant) ]
+                                         | None -> []) );
+                                     ("prompt", Json.String prompt);
+                                   ]
+                                  @ (let start_media, rest =
+                                       match (start, loaded) with
+                                       | Some _, first :: rest ->
+                                           ([ ("start", first) ], rest)
+                                       | _ -> ([], loaded)
+                                     in
+                                     let end_media, references_media =
+                                       match (finish, rest) with
+                                       | Some _, first :: rest ->
+                                           ([ ("}", first) ], rest)
+                                       | _ -> ([], rest)
+                                     in
+                                     start_media @ end_media
+                                     @
+                                     if references_media = [] then []
+                                     else
+                                       [
+                                         ( "references",
+                                           Json.Array references_media );
+                                       ])
+                                  @ (match duration with
+                                     | Some duration ->
+                                         [
+                                           ( "duration",
+                                             Json.Number
+                                               (string_of_int duration) );
+                                         ]
+                                     | None -> [])
+                                  @ (match aspect with
+                                     | Some aspect ->
+                                         [ ("aspect", Json.String aspect) ]
+                                     | None -> [])
+                                  @ (match string_field input "resolution" with
+                                     | Some resolution ->
+                                         [ ("resolution", Json.String resolution) ]
+                                     | None -> [])
+                                  @ (match field input "sound" with
+                                     | Some (Message.Bool sound) ->
+                                         [ ("sound", Json.Bool sound) ]
+                                     | _ -> [])
+                                  @ [
+                                      ("sessionID", Json.String session.Session.id);
+                                      ("name", Json.String file);
+                                      ("path", Json.String file);
+                                      ( "directory",
+                                        Json.String (session_directory session) );
+                                    ])
+                              in
+                              let env = media_env ctx in
+                              /* Submit in the foreground so a rejection
+                                 fails the call. */
+                              (match crate::generate_ops::video_create env payload with
+                               | Error error ->
+                                   Error (media_gen_error_message error)
+                               | Ok created ->
+                                   let provider_id =
+                                     rt_option_value
+                                       (rt_option_bind (crate::json::find "id" created)
+                                          crate::json::as_string)
+                                       default: ""
+                                   in
+                                   /* One id贯穿 server/tool/job
+                                      (VideoID video_<descending>). */
+                                   let id = provider_id in
+                                   let target =
+                                     {
+                                       crate::job_recovery::base_directory = cwd;
+                                       cwd =
+                                         Some (session_cwd_directory session);
+                                       agent = Some agent.crate::agent::id;
+                                       message_id = fst *call_ids;
+                                       call_id = snd *call_ids;
+                                       authorized_external =
+                                         (if
+                                            crate::tool_read::contains root: cwd file
+                                          then []
+                                          else
+                                            [ rt_filename_dirname file + "/*" ]);
+                                     }
+                                   in
+                                   ignore
+                                     (track_video ctx
+                                        session_id: session.crate::session::id
+                                        notification_id: 
+                                          ("msg_"
+                                          + crate::message::identifier::ascending ())
+                                        video_id: id path: file
+                                        model: (Some model_ref)
+                                        target: (Some target) agent: None resume: true);
+                                   Ok
+                                     (let started =
+                                        crate::tool_media::video::started_output ~id
+                                          ref: model_ref
+                                          model_given: 
+                                            (match string_field input "model" with
+                                             | Some model -> model != ""
+                                             | None -> false)
+                                          ~file ~wait
+                                      in
+                                      ( started,
+                                        Some (Message.String started),
+                                       Some
+                                         [
+                                           ("path", Message.String file);
+                                           ("model", Message.String model_ref);
+                                           ("jobID", Message.String id);
+                                         ] )))))))
+      in
+      fun ~message_id ~call_id name input ->
+        call_ids =
+          ( rt_option_value
+              (match message_id with
+               | Some _ as id -> id
+               | None -> *active_tool_message_id)
+              default: "",
+            call_id );
+        if name = "generate_image" then generate_image input
+        else generate_video input
+}
+
+/* cd tool host (tool/plugin/cd.ts): local paths here; a machine
+   path settles with the unable wording (no paired-machine tool
+   environment in this replica yet). External targets authorize
+   before probing, project worktrees exempt; takes effect from
+   the next step via the stored session cwd, location untouched. */
+// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application, nested module/functor
+pub fn cd_handler_of(ctx: RtAny, session: RtAny, authorize: RtAny, path: RtAny) -> RtAny {
+      let module Cd = Tool_cd_classify.Cd ;
+      match path with
+      | None ->
+          crate::session::set_cwd session None;
+          persist_session ctx session;
+          Ok
+            ( crate::cd::reset_content,
+              Some
+                (Message.Object
+                   [ ("cwd", Message.Null); ("environment", Message.Null) ]),
+              None )
+      | Some trimmed -> (
+          match crate::cd::classify trimmed with
+          | Cd.Machine _ -> Error (crate::cd::unable (Some trimmed))
+          | Cd.Refused message ->
+              Error (crate::cd::unable (Some trimmed) + ": " + message)
+          | Cd.Local raw ->
+              let cwd = session_cwd_directory session ;
+              let location = session_directory session ;
+              let expanded =
+                crate::file_access::resolve_path
+                  home: (rt_option_value (rt_sys_getenv_opt "HOME") default: "")
+                  cwd raw
+              ;
+              let access : crate::file_access::context =
+                {
+                  directory = cwd;
+                  project_directory =
+                    crate::system_prompt::project_directory location;
+                  home = rt_option_value (rt_sys_getenv_opt "HOME") default: "";
+                  environment_id = "local";
+                  type_following =
+                    (fun path ->
+                      try
+                        match (rt_unix_stat path).rt_unix_st_kind with
+                        | Unix.S_DIR -> Some File_access.Directory
+                        | _ -> Some File_access.File
+                      with _ -> None);
+                  exists = rt_sys_file_exists;
+                  ready = true;
+                }
+              ;
+              let target =
+                crate::file_access::resolve access kind: File_access.Directory expanded
+              ;
+              let worktrees =
+                match ctx.wired with
+                | Some wired -> (
+                    match
+                      crate::sqlite_store::worktree_list (crate::store_wiring::db wired)
+                        project_id: session.crate::session::projectID
+                    with
+                    | Ok entries ->
+                        rt_list_map
+                          (fun (entry : crate::sqlite_store::worktree_entry) ->
+                            entry.directory)
+                          entries
+                    | Error _ -> [])
+                | None -> []
+              ;
+              let authorized =
+                match target.crate::file_access::external_directory with
+                | None -> Ok ()
+                | Some _
+                  when rt_list_exists
+                         (fun worktree ->
+                           crate::file_access::contains worktree expanded)
+                         worktrees ->
+                    Ok ()
+                | Some external_ ->
+                    authorize action: "external_directory"
+                      resources: [ external_.crate::file_access::resource ]
+                      save: 
+                        (rt_option_map (fun save -> [ save ])
+                           external_.crate::file_access::save)
+                      metadata: [ ("cd", Message.Bool true) ]
+              ;
+              (match authorized with
+               | Error _ as error -> error
+               | Ok () ->
+                   if not (rt_sys_file_exists expanded) then
+                     Error (crate::cd::not_exist trimmed)
+                   else if not (rt_sys_is_directory expanded) then
+                     Error (crate::cd::not_directory trimmed)
+                   else {
+                     crate::session::set_cwd session (Some (expanded, "local"));
+                     persist_session ctx session;
+                     Ok
+                       ( crate::cd::set_content expanded,
+                         Some
+                           (Message.Object
+                              [
+                                ("cwd", Message.String expanded);
+                                ("environment", Message.String "local");
+                              ]),
+                         None )
+                   }))
+}
+
+/* classify tool host (tool/plugin/classify.ts): resolve the
+   decision model (session provider first, else first available),
+   generate through Generate_ops, key answers by name. */
+// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application, nested module/functor
+pub fn classify_handler_of(ctx: RtAny, session: RtAny, payload: RtAny) -> RtAny {
+      let module Classify = Tool_cd_classify.Classify ;
+      let models = media_models ctx "decision" ;
+      let field name =
+        match payload with
+        | Message.Object fields -> rt_list_assoc_opt name fields
+        | _ -> None
+      ;
+      let resolve =
+        match field "model" with
+        | Some (Message.String input) when input != "" -> (
+            /* Model.Ref: provider/id with an optional #variant suffix
+               that lookup ignores; the id may contain slashes. */
+            let input =
+              match rt_string_index_opt input '#' with
+              | Some hash -> rt_string_sub input 0 hash
+              | None -> input
+            ;
+            match rt_string_index_opt input '/' with
+            | None -> Error (crate::classify::invalid_model input)
+            | Some i ->
+                let provider = rt_string_sub input 0 i ;
+                let id =
+                  rt_string_sub input (i + 1) (rt_string_length input - i - 1)
+                ;
+                if provider = "" || id = "" then
+                  Error (crate::classify::invalid_model input)
+                else
+                  match
+                    rt_list_find_opt
+                      (fun (m : crate::models_catalog::model_info) ->
+                        m.provider_id = provider && m.model_id = id)
+                      models
+                  with
+                  | Some model -> Ok model
+                  | None -> Error (crate::classify::unavailable_model provider id))
+        | _ -> (
+            let provider =
+              rt_option_map
+                (fun (model : crate::message::model_ref) -> model.providerID)
+                session.crate::session::model
+            ;
+            match
+              rt_list_find_opt
+                (fun (m : crate::models_catalog::model_info) ->
+                  Some m.provider_id = provider)
+                models
+            with
+            | Some model -> Ok model
+            | None -> (
+                match models with
+                | model :: _ -> Ok model
+                | [] -> Error crate::classify::no_model))
+      ;
+      match resolve with
+      | Error _ as e -> e
+      | Ok model ->
+          let ref = model.provider_id + "/" + model.model_id ;
+          let to_json = function
+            | Message.Null -> Json.Null
+            | Message.Bool b -> Json.Bool b
+            | Message.Int n -> Json.Number (string_of_int n)
+            | Message.Float f -> Json.Number (format! "%g" f)
+            | Message.String s -> Json.String s
+            | Message.Array items -> Json.Array (rt_list_map to_json items)
+            | Message.Object fields ->
+                Json.Object (rt_list_map (fun (k, v) -> (k, to_json v)) fields)
+          ;
+          let of_json = function
+            | Json.Null -> Message.Null
+            | Json.Bool b -> Message.Bool b
+            | Json.Number n -> (
+                match int_of_string_opt n with
+                | Some i -> Message.Int i
+                | None ->
+                    Message.Float (rt_option_value (float_of_string_opt n) default: 0.))
+            | Json.String s -> Message.String s
+            | Json.Array items -> Message.Array (rt_list_map of_json items)
+            | Json.Object fields ->
+                Message.Object (rt_list_map (fun (k, v) -> (k, of_json v)) fields)
+          ;
+          let body =
+            Json.Object
+              [
+                ( "model",
+                  Json.Object
+                    [
+                      ("providerID", Json.String model.provider_id);
+                      ("modelID", Json.String model.model_id);
+                    ] );
+                ("input", to_json (rt_option_value (field "input") default: Message.Null));
+                ( "questions",
+                  to_json (rt_option_value (field "questions") default: Message.Null) );
+              ]
+          ;
+          (match crate::generate_ops::generate_decisions (media_env ctx) body with
+          | Error _ -> Error crate::classify::unable
+          | Ok result ->
+              let answers =
+                match crate::json::find "answers" result with
+                | Some (Json.Array items) -> rt_list_map of_json items
+                | _ -> []
+              ;
+              let metadata =
+                [ ("model", Message.String ref) ]
+                @ (match crate::json::find "cost" result with
+                  | Some cost -> [ ("cost", of_json cost) ]
+                  | None -> [])
+                @ (match crate::json::find "tokens" result with
+                  | Some tokens -> [ ("tokens", of_json tokens) ]
+                  | None -> [])
+                @ []
+              ;
+              Ok
+                ( rt_string_concat "\n" (rt_list_map crate::classify::line answers),
+                  Some (crate::classify::output_of_answers answers),
+                  Some metadata ))
+}

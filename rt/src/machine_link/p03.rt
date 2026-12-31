@@ -1,0 +1,843 @@
+// Ported from lib/machine_link.ml (ococ 0.1.249).
+// Part p03 of machine_link; split at declaration boundaries.
+use super::*;
+use crate::{rt_stub_condition_wait, rt_stub_filename_open_temp_file, rt_stub_sys_chdir, rt_stub_sys_readdir, rt_stub_unix_chmod, rt_stub_unix_close, rt_stub_unix_connect, rt_stub_unix_environment, rt_stub_unix_error_message, rt_stub_unix_inet_addr_of_string, rt_stub_unix_mkdir, rt_stub_unix_pipe, rt_stub_unix_read, rt_stub_unix_rename, rt_stub_unix_rmdir, rt_stub_unix_set_close_on_exec, rt_stub_unix_shutdown, rt_stub_unix_socket, rt_stub_unix_unlink, rt_stub_unix_waitpid, rt_stub_unix_write};
+// --- registry (machines.ts) ---
+#[derive(Clone)]
+
+pub struct Connection {
+    pub machine: String,
+    pub key: String,
+    pub hello: Hello,
+    pub carrier: Carrier,
+    pub ciphers: Ciphers,
+    pub alive: bool, // mutable in OCaml
+    pub pending: std::collections::HashMap<i64, (std::sync::Arc<std::sync::Mutex<Option<crate::json::Json>>>, std::sync::Arc<std::sync::Condvar>)>,
+    pub pending_mutex: std::sync::Arc<std::sync::Mutex<()>>,
+    pub next_req: i64, // mutable in OCaml
+    pub inbox: std::collections::VecDeque<crate::json::Json>,
+    pub mux: Option<mux::Session>, // mutable in OCaml
+    pub handler: Option<std::sync::Arc<dyn Fn(crate::json::Json) -> () + Send + Sync>>, // mutable in OCaml
+    pub links: std::collections::HashMap<String, ()>,
+}
+
+// Peer links up on this connection (driver.ts links).
+#[derive(Clone)]
+
+pub struct MachineEntry {
+    pub name: String,
+    pub key: Option<String>, // mutable in OCaml
+    pub invitation: Option<(String, i64, bool)>, // mutable in OCaml
+    pub connection: Option<Connection>, // mutable in OCaml
+    pub refused: Option<Refusal>, // mutable in OCaml
+}
+
+// secret hash (base64url sha256), expires ms, replace
+// machines.ts RelayMode: whether this home's Iroh endpoint uses n0's
+// public relays or custom relay servers.
+#[derive(Clone)]
+
+pub enum RelayMode {
+    Public_relays,
+    Custom_relays,
+}
+#[derive(Clone)]
+
+pub struct Registry {
+    pub identity: Identity,
+    pub machines: std::collections::HashMap<String, MachineEntry>,
+    pub mutex: std::sync::Arc<std::sync::Mutex<()>>,
+    pub db: std::sync::Arc<std::sync::Mutex<Option<crate::sqlite_store::SqliteStore>>>,
+    pub drivers: std::collections::HashMap<String, Driver>,
+    pub relay_mode: RelayMode, // mutable in OCaml
+    pub peer_links: std::collections::HashMap<String, String>,
+    pub forwards: std::collections::HashMap<String, (String, String, String)>,
+    pub peer_mutex: std::sync::Arc<std::sync::Mutex<()>>,
+    pub linking_mutex: std::sync::Arc<std::sync::Mutex<()>>,
+}
+
+// machines.ts links/forwards: the peer link between a pair, and
+// the forwards this home granted.
+#[derive(Clone)]
+
+pub struct Driver {
+    pub driver_registry: Registry,
+    pub driver_machine: String,
+    pub processes: std::collections::HashMap<String, DriverProcess>,
+    pub driver_mutex: std::sync::Arc<std::sync::Mutex<()>>,
+    pub driver_connection: Option<Connection>, // mutable in OCaml
+    pub driver_instance: Option<String>, // mutable in OCaml
+    pub on_output: std::sync::Arc<dyn Fn((string -> string, String) -> Option<Unit)> + Send + Sync>, // mutable in OCaml
+    pub on_lost: std::sync::Arc<dyn Fn((string -> string) -> Option<Unit)> + Send + Sync>, // mutable in OCaml
+}
+#[derive(Clone)]
+
+pub struct DriverProcess {
+    pub process_id: String,
+    pub pid: Option<i64>, // mutable in OCaml
+    pub started_error: Option<String>, // mutable in OCaml
+    pub exit: Option<crate::json::Json>, // mutable in OCaml
+    pub delivered: i64, // mutable in OCaml
+    pub output: String,
+}
+
+// RT-TODO: return type of make_registry to pin in compile phase.
+
+pub fn make_registry(identity: Identity) {
+    Registry { identity: identity.clone(), machines: std::collections::HashMap::new(), mutex: std::sync::Arc::new(std::sync::Mutex::new(())), db: Box::new(None), drivers: std::collections::HashMap::new(), relay_mode: Public_relays, peer_links: std::collections::HashMap::new(), forwards: std::collections::HashMap::new(), peer_mutex: std::sync::Arc::new(std::sync::Mutex::new(())), linking_mutex: std::sync::Arc::new(std::sync::Mutex::new(())) }
+}
+
+// RT-TODO: return type of configure_relays to pin in compile phase.
+
+pub fn configure_relays(mut registry: Registry, mode: String) {
+    registry.relay_mode = mode
+}
+
+// machines.ts relayPolicy: direct Iroh and WebSocket links stay
+// unthrottled at 4 MiB chunks; n0 public relays use 64 KiB chunks and
+// 1 home-global bulk permit per direction; custom relays 256 KiB
+// chunks and 4 permits.
+// RT-TODO: return type of relay_policy to pin in compile phase.
+
+pub fn relay_policy(relayed: bool /* ~relayed */, mode: String) {
+    if (!relayed) { (((4 * 1024) * 1024), None) } else { match mode {
+    Custom_relays => { ((256 * 1024), Some(4)) },
+    Public_relays => { ((64 * 1024), Some(1)) }
+    } }
+}
+
+// RT-TODO: return type of connection_relayed to pin in compile phase.
+
+pub fn connection_relayed(connection: Connection) {
+    match connection.carrier.describe {
+    None => { false },
+    Some(describe) => { (match describe(()) {
+    crate::json::Json::Object(fields) => { (match fields.iter().find(|(_k, _)| *_k == "type".to_string()).map(|(_, _v)| _v.clone()) {
+    Some(crate::json::Json::String("iroh")) => { (match fields.iter().find(|(_k, _)| *_k == "route".to_string()).map(|(_, _v)| _v.clone()) {
+    Some(crate::json::Json::Object(route)) => { (route.iter().find(|(_k, _)| *_k == "path".to_string()).map(|(_, _v)| _v.clone()) == Some((crate::json::Json::String("relayed".to_string())))) },
+    _ => { false }
+    }) },
+    _ => { false }
+    }) },
+    _ => { false }
+    }) }
+    }
+}
+
+// RT-TODO: return type of transfer_chunk_bytes to pin in compile phase.
+
+pub fn transfer_chunk_bytes(registry: Registry, connection: Connection) {
+    (relay_policy((connection_relayed(connection)), registry.relay_mode)).0
+}
+
+// RT-TODO: return type of _registry_identity to pin in compile phase.
+
+pub fn _registry_identity(registry: Registry) {
+    registry.identity
+}
+
+// RT-TODO: return type of now_ms to pin in compile phase.
+
+pub fn now_ms(_unit: ()) {
+    (((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() * 1000.0)) as i64)
+}
+
+// --- persistence (machines.ts: machine rows + kv invitations) ---
+// Known machines and their paired keys live in the [machine] table
+// (key base64url, null until joined); a pending invitation lives in
+// kv under [machine.invite:<id>] holding only the secret's hash, so
+// a restart between printing a join string and receiving its worker
+// still honours it. Live connections stay process-local.
+
+pub const invite_prefix: &str = "machine.invite:";
+
+// RT-TODO: return type of persist to pin in compile phase.
+
+pub fn persist(registry: Registry, script: String) {
+    match (*(registry.db)) {
+    None => { () },
+    Some(db) => { let _ = (crate::sqlite_store::exec(db, script)) }
+    }
+}
+
+// RT-TODO: return type of persist_machine_row to pin in compile phase.
+
+pub fn persist_machine_row(registry: Registry, name: String) {
+    persist(registry, ((("INSERT INTO machine (id, key, time_created) VALUES (".to_string() + vec![crate::sqlite_store::sql_text(name), "NULL".to_string(), (now_ms(())).to_string()].join(&", ".to_string())) + ") ON CONFLICT(id) DO NOTHING;".to_string())))
+}
+
+// RT-TODO: return type of persist_invitation to pin in compile phase.
+
+pub fn persist_invitation(registry: Registry, name: String, (hash, expires, replace): String /* RT-TODO pattern param type */) {
+    let at = now_ms(());
+    let mut value = crate::json::to_string((crate::json::Json::Object(vec![("hash".to_string(), crate::json::Json::String(hash)), ("expires".to_string(), crate::json::Json::Number((expires.to_string()))), ("replace".to_string(), crate::json::Json::Bool(replace))])));
+    persist(registry, ((("INSERT INTO kv (key, value, time_created, time_updated) VALUES (".to_string() + vec![crate::sqlite_store::sql_text(((invite_prefix + name))), crate::sqlite_store::sql_text(value), at.to_string(), at.to_string()].join(&", ".to_string())) + ") ON CONFLICT(key) DO UPDATE SET value = excluded.value, time_updated = excluded.time_updated;".to_string())))
+}
+
+// RT-TODO: return type of persist_invitation_remove to pin in compile phase.
+
+pub fn persist_invitation_remove(registry: Registry, name: String) {
+    persist(registry, ((("DELETE FROM kv WHERE key = ".to_string() + crate::sqlite_store::sql_text(((invite_prefix + name)))) + ";".to_string())))
+}
+
+// RT-TODO: return type of persist_key to pin in compile phase.
+
+pub fn persist_key(registry: Registry, name: String, mut key: String) {
+    persist(registry, ((((("UPDATE machine SET key = ".to_string() + crate::sqlite_store::sql_text((base64url_encode(key)))) + " WHERE id = ".to_string()) + crate::sqlite_store::sql_text(name)) + ";".to_string())))
+}
+
+// Load durable machines/keys/invitations; write-through starts for
+// every later invite/join/remove. Corrupt invitation entries are
+// ignored and expired ones forgotten, as in findInvitation.
+// RT-TODO: return type of attach_db to pin in compile phase.
+
+pub fn attach_db(mut registry: Registry, mut db: String) {
+    {
+    *registry.db = Some(db);
+    let _guard = registry.mutex.lock().unwrap();
+    (match crate::sqlite_store::query(db, vec!["id".to_string(), "key".to_string()], "FROM machine".to_string()) {
+    Ok(rows) => { for _x in rows.iter().cloned() { (|_arg| match _arg {
+    [Some(name), key] => { let mut key = match key {
+    Some(encoded) => { (match base64url_decode(encoded) {
+    Some(raw) if ((raw.len() as i64) == 32) => { Some(raw) },
+    _ => { None }
+    }) },
+    None => { None }
+    };
+    (match registry.machines.get(&name).cloned() {
+    Some(entry) => { if (entry.key == None) { entry.key = key } },
+    None => { registry.machines.insert(name, MachineEntry { name: name.clone(), key: key.clone(), invitation: None, connection: None, refused: None }) }
+    }) },
+    _ => { () }
+    })(_x); } },
+    Err(_) => { () }
+    });
+    (match crate::sqlite_store::query(db, vec!["key".to_string(), "value".to_string()], ((((("FROM kv WHERE key >= ".to_string() + crate::sqlite_store::sql_text(invite_prefix)) + " AND key < ".to_string()) + crate::sqlite_store::sql_text(((invite_prefix + "\u{ff}".to_string())))) + " ORDER BY key".to_string()))) {
+    Ok(rows) => { let now = now_ms(());
+    for _x in rows.iter().cloned() { (|_arg| match _arg {
+    [Some(key), Some(value)] => { (let name = key[((invite_prefix.len() as i64)) as usize..(((invite_prefix.len() as i64)) + (((key.len() as i64) - (invite_prefix.len() as i64)))) as usize].to_string();
+    match crate::json::parse(value) {
+    Ok(json) => { (match ((match crate::json::find("hash".to_string(), json) {
+    Some(crate::json::Json::String(hash)) => { Some(hash) },
+    _ => { None }
+    }), (match crate::json::find("expires".to_string(), json) {
+    Some(crate::json::Json::Number(text)) => { int_of_string_opt(text) },
+    _ => { None }
+    }), (match crate::json::find("replace".to_string(), json) {
+    Some(crate::json::Json::Bool(replace)) => { Some(replace) },
+    _ => { None }
+    })) {
+    (Some(hash), Some(expires), Some(replace)) => { if (expires <= now) { persist_invitation_remove(registry, name) } else { (match registry.machines.get(&name).cloned() {
+    Some(entry) => { if (entry.invitation == None) { entry.invitation = Some((hash, expires, replace)) } },
+    None => { () }
+    }) } },
+    _ => { () }
+    }) },
+    Err(_) => { () }
+    }) },
+    _ => { () }
+    })(_x); } },
+    Err(_) => { () }
+    });
+    drop(_guard)
+    }
+}
+
+// RT-TODO: return type of registry_identity to pin in compile phase.
+
+pub fn registry_identity(registry: Registry) {
+    registry.identity
+}
+
+// RT-TODO: return type of secret_digest to pin in compile phase.
+
+pub fn secret_digest(secret: String) {
+    base64url_encode((sha256(secret)))
+}
+
+#[derive(Clone)]
+
+pub enum InviteError {
+    Invalid_name(String),
+    Already_paired(String),
+    Join_too_long(i64),
+}
+
+// RT-TODO: return type of invite to pin in compile phase.
+
+pub fn invite(registry: Registry, name: String /* ~name */, reach: String /* ~reach */, replace: bool /* ~replace */) {
+    if (!(valid_machine_name(name))) { Err((Invalid_name(name))) } else { { let expires = (now_ms(()) + invite_ttl_ms);
+    let length = join::encoded_length(reach, expires);
+    if (length > join::max_length) { Err((Join_too_long(length))) } else { { {
+    let _guard = registry.mutex.lock().unwrap();
+    let mut entry = match registry.machines.get(&name).cloned() {
+    Some(entry) => { entry },
+    None => { let entry = MachineEntry { name: name.clone(), key: None, invitation: None, connection: None, refused: None };
+    {
+    registry.machines.insert(name, entry);
+    entry
+    } }
+    };
+    let result = if ((entry.key != None) && (!replace)) { Err((Already_paired(name))) } else { { let secret = random_bytes(32);
+    let mut invitation = (secret_digest(secret), expires, replace);
+    {
+    entry.invitation = Some(invitation);
+    persist_machine_row(registry, name);
+    persist_invitation(registry, name, invitation);
+    Ok((join::encode(Value { home: registry.identity.public_key, secret: secret.clone(), expires: expires.clone(), reach: reach.clone() }), expires))
+    } } };
+    {
+    drop(_guard);
+    result
+    }
+    } } } } }
+}
+
+// RT-TODO: return type of identify to pin in compile phase.
+
+pub fn identify(registry: Registry, key: String) {
+    {
+    let _guard = registry.mutex.lock().unwrap();
+    let found = registry.machines.iter().fold(None, |_acc, (_k, _v)| (|name, entry, acc| { match (acc, entry.key) {
+    (Some(_), _) => { acc },
+    (None, Some(paired)) if constant_time_equal(paired, key) => { Some(name) },
+    (None, _) => { None }
+    } })(_k.clone(), _v.clone(), _acc));
+    {
+    drop(_guard);
+    found
+    }
+    }
+}
+
+// Spends the secret either way it matches an invitation; returns the
+// machine paired with [key]. Only a 32-byte Ed25519 public key is
+// ever stored, and the secret is not spent on a malformed call
+// (machines.ts join).
+// RT-TODO: return type of join to pin in compile phase.
+
+pub fn join(registry: Registry, secret: String /* ~secret */, mut key: String /* ~key */) {
+    if ((key.len() as i64) != 32) { None } else { { let digest = secret_digest(secret);
+    {
+    let _guard = registry.mutex.lock().unwrap();
+    let now = now_ms(());
+    let mut found = Box::new(None);
+    {
+    for (_k, _v) in registry.machines.iter() { (|name, entry| { match entry.invitation {
+    Some((hash, expires, replace)) => { if (expires <= now) { { {
+    entry.invitation = None;
+    persist_invitation_remove(registry, name)
+    } } } else { if (constant_time_equal(hash, digest) && ((*found) == None)) { { {
+    entry.invitation = None;
+    persist_invitation_remove(registry, name);
+    let duplicate = registry.machines.iter().fold(false, |_acc, (_k, _v)| (|other, other_entry, acc| { (acc || (((other != name) && match other_entry.key {
+    Some(paired) => { constant_time_equal(paired, key) },
+    None => { false }
+    }))) })(_k.clone(), _v.clone(), _acc));
+    if ((((entry.key == None) || replace)) && (!duplicate)) { { {
+    entry.key = Some(key);
+    persist_machine_row(registry, name);
+    persist_key(registry, name, key);
+    *found = Some(name)
+    } } }
+    } } } } },
+    None => { () }
+    } })(_k.clone(), _v.clone()); };
+    drop(_guard);
+    (*found)
+    }
+    } } }
+}
+
+// Spent on the try, not on success.
+// RT-TODO: return type of authenticate to pin in compile phase.
+
+pub fn authenticate(registry: Registry, key: String /* ~key */, has_secret: String /* ~has_secret */, secret: String /* ~secret */) {
+    match identify(registry, key) {
+    machine @ Some(_) => { machine },
+    None => { if has_secret { join(registry, secret, key) } else { None } }
+    }
+}
+
+// RT-TODO: return type of remove to pin in compile phase.
+
+pub fn remove(registry: Registry, name: String) {
+    {
+    let _guard = registry.mutex.lock().unwrap();
+    let existed = registry.machines.contains_key(&name);
+    {
+    (match registry.machines.get(&name).cloned() {
+    Some(entry) => { (match entry.connection {
+    Some(connection) => { connection.alive = false },
+    None => { () }
+    }) },
+    None => { () }
+    });
+    registry.machines.remove(&name);
+    let _guard = registry.peer_mutex.lock().unwrap();
+    let dead_forwards = registry.forwards.iter().fold(Vec::new(), |_acc, (_k, _v)| (|id, (from, to_, _), acc| { if ((from == name) || (to_ == name)) { cons(id, acc) /* RT-TODO cons helper */ } else { acc } })(_k.clone(), _v.clone(), _acc));
+    {
+    for _x in dead_forwards.iter().cloned() { (registry.forwards.remove(&()))(_x); };
+    let dead_links = registry.peer_links.iter().fold(Vec::new(), |_acc, (_k, _v)| (|pair, _, acc| { if (pair.split(b' ' as char).map(|_s| _s.to_string()).collect::<Vec<_>>()).contains(&name) { cons(pair, acc) /* RT-TODO cons helper */ } else { acc } })(_k.clone(), _v.clone(), _acc));
+    {
+    for _x in dead_links.iter().cloned() { (registry.peer_links.remove(&()))(_x); };
+    drop(_guard);
+    if existed { { {
+    persist(registry, ((("DELETE FROM machine WHERE id = ".to_string() + crate::sqlite_store::sql_text(name)) + ";".to_string())));
+    persist_invitation_remove(registry, name)
+    } } };
+    drop(_guard);
+    existed
+    }
+    }
+    }
+    }
+}
+
+// RT-TODO: return type of entry_of to pin in compile phase.
+
+pub fn entry_of(registry: Registry, name: String) {
+    {
+    let _guard = registry.mutex.lock().unwrap();
+    let entry = registry.machines.get(&name).cloned();
+    {
+    drop(_guard);
+    entry
+    }
+    }
+}
+
+pub fn is_online(registry: Registry, name: String) -> bool {
+    match entry_of(registry, name) {
+    Some(MachineEntry { connection: Some(connection), .. }) => { connection.alive },
+    _ => { false }
+    }
+}
+
+pub fn is_paired(registry: Registry, name: String) -> bool {
+    match entry_of(registry, name) {
+    Some(Record /* RT-TODO record pattern type */ { key: Some(_), .. }) => { true },
+    _ => { false }
+    }
+}
+
+pub fn known(registry: Registry, name: String) -> bool {
+    (entry_of(registry, name) != None)
+}
+
+pub fn status_json(registry: Registry, entry: Entry) -> crate::json::Json {
+    match entry.connection {
+    Some(connection) if connection.alive => { crate::json::Json::Object((list_append(vec![("type".to_string(), crate::json::Json::String("online".to_string())), ("os".to_string(), crate::json::Json::String(connection.hello.os)), ("arch".to_string(), crate::json::Json::String(connection.hello.arch))], list_append((match connection.hello.version {
+    Some(version) => { vec![("version".to_string(), crate::json::Json::String(version))] },
+    None => { Vec::new() }
+    }), vec![("connection".to_string(), match connection.carrier.describe {
+    Some(describe) => { describe(()) },
+    None => { crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("websocket".to_string()))]) }
+    })]) /* RT-TODO append helper */) /* RT-TODO append helper */)) },
+    _ => { (match entry.refused {
+    Some(refusal) => { crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("incompatible".to_string())), ("reason".to_string(), refusal_json(refusal))]) },
+    None => { let _ = registry;
+    crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String((if (entry.key != None) { "offline".to_string() } else { "unpaired".to_string() })))]) }
+    }) }
+    }
+}
+
+pub fn list_json(registry: Registry) -> crate::json::Json {
+    {
+    let _guard = registry.mutex.lock().unwrap();
+    let entries = { let mut _v = registry.machines.iter().fold(Vec::new(), |_acc, (_k, _v)| (|_, entry, acc| { cons(entry, acc) /* RT-TODO cons helper */ })(_k.clone(), _v.clone(), _acc)).clone(); _v.sort_by(|_a, _b| (|a, b| { a.name.cmp(&b.name) as i64 })(_a.clone(), _b.clone()).cmp(&0)); _v };
+    let json = crate::json::Json::Array((entries.iter().cloned().map((|entry| { crate::json::Json::Object(vec![("id".to_string(), crate::json::Json::String(entry.name)), ("status".to_string(), status_json(registry, entry))]) })).collect::<Vec<_>>()));
+    {
+    drop(_guard);
+    json
+    }
+    }
+}
+
+// RT-TODO: return type of send_message to pin in compile phase.
+
+pub fn send_message(connection: Connection, json: crate::json::Json) {
+    match connection.mux {
+    Some(mux) => { mux::send_control(mux, (crate::json::to_string(json))) },
+    None => { write_frames(connection.carrier, connection.ciphers, (crate::json::to_string(json))) }
+    }
+}
+
+// RT-TODO: return type of dispatch_message to pin in compile phase.
+
+pub fn dispatch_message(connection: Connection, json: crate::json::Json) {
+    {
+    (match (string_field(json, "type".to_string()), string_field(json, "link".to_string())) {
+    (Some("peer-closed"), Some(link)) => { connection.links.remove(&link) },
+    _ => { () }
+    });
+    let req = match crate::json::find("req".to_string(), json) {
+    Some(value) => { crate::json::as_int(value) },
+    None => { None }
+    };
+    {
+    let _guard = connection.pending_mutex.lock().unwrap();
+    let waiter = match req {
+    Some(req) => { connection.pending.get(&req).cloned() },
+    None => { None }
+    };
+    let handler = match waiter {
+    Some((slot, condition)) => { *slot = Some(json);
+    condition.notify_one();
+    None },
+    None => { (match connection.handler {
+    Some(handler) => { Some(handler) },
+    None => { connection.inbox.push_back(json);
+    None }
+    }) }
+    };
+    {
+    drop(_guard);
+    match handler {
+    Some(handler) => { (match (|| -> Result<_, String> { Ok({ handler(json) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }) },
+    None => { () }
+    }
+    }
+    }
+    }
+}
+
+// RT-TODO: return type of cleanup_connection to pin in compile phase.
+
+pub fn cleanup_connection(registry: Registry, mut connection: Connection) {
+    if connection.alive { { {
+    connection.alive = false;
+    let _guard = connection.pending_mutex.lock().unwrap();
+    for (_k, _v) in connection.pending.iter() { (|_, (_, condition)| { condition.notify_all() })(_k.clone(), _v.clone()); };
+    drop(_guard);
+    let _guard = registry.mutex.lock().unwrap();
+    (match registry.machines.get(&connection.machine).cloned() {
+    Some(entry) => { if (entry.connection == Some(connection)) { entry.connection = None } },
+    None => { () }
+    });
+    (match registry.drivers.get(&connection.machine).cloned() {
+    Some(driver) => { if (driver.driver_connection == Some(connection)) { driver.driver_connection = None } },
+    None => { () }
+    });
+    drop(_guard)
+    } } }
+}
+
+// RT-TODO: return type of reader_loop to pin in compile phase.
+
+pub fn reader_loop(registry: Registry, connection: Connection) {
+    {
+    (match (|| -> Result<_, String> { Ok({ while connection.alive { let bytes = read_frames(connection.carrier, connection.ciphers);
+    match crate::json::parse(bytes) {
+    Ok(json) => { if (string_field(json, "type".to_string()) == Some("hello".to_string())) { panic!("{:?}", Refused) /* RT-TODO raise */ };
+    dispatch_message(connection, json) },
+    Err(_) => { panic!("{:?}", Refused) /* RT-TODO raise */ }
+    }; } }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    });
+    cleanup_connection(registry, connection)
+    }
+}
+
+// A second hello is as bad as any other invalid message.
+// One RPC to the worker, awaiting the reply carrying the same req.
+// [build] receives the req id.
+// RT-TODO: return type of rpc to pin in compile phase.
+
+pub fn rpc(mut connection: Connection, build: std::sync::Arc<dyn Fn(String) -> String + Send + Sync>) {
+    if (!connection.alive) { None } else { { {
+    let _guard = connection.pending_mutex.lock().unwrap();
+    let req = connection.next_req;
+    {
+    connection.next_req = (req + 1);
+    let slot = Box::new(None);
+    let condition = std::sync::Arc::new(std::sync::Condvar::new());
+    {
+    connection.pending.insert(req, (slot, condition));
+    drop(_guard);
+    let sent = match (|| -> Result<_, String> { Ok({ {
+    send_message(connection, (build(req)));
+    true
+    } }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { false }
+    }
+    };
+    if (!sent) { { {
+    let _guard = connection.pending_mutex.lock().unwrap();
+    connection.pending.remove(&req);
+    drop(_guard);
+    None
+    } } } else { { {
+    let _guard = connection.pending_mutex.lock().unwrap();
+    while (((*slot) == None) && connection.alive) { rt_stub_condition_wait!(condition, connection.pending_mutex); };
+    connection.pending.remove(&req);
+    let result = (*slot);
+    {
+    drop(_guard);
+    result
+    }
+    } } }
+    }
+    }
+    } } }
+}
+
+// --- driver (driver.ts): process start/attach/kill over a served
+// connection, reconciled against each hello's process list. ---
+// RT-TODO: return type of int_field to pin in compile phase.
+
+pub fn int_field(json: crate::json::Json, name: String) {
+    match crate::json::find(name, json) {
+    Some(value) => { crate::json::as_int(value) },
+    None => { None }
+    }
+}
+
+// RT-TODO: return type of uuid to pin in compile phase.
+
+pub fn uuid(_unit: ()) {
+    let bytes = random_bytes(16);
+    let mut hex = String::with_capacity(36 as usize);
+    {
+    for (_i, _c) in bytes.bytes().enumerate() { (|i, c| { {
+    if ((((i == 4) || (i == 6)) || (i == 8)) || (i == 10)) { hex.push(b'-' as char) };
+    let c = if (i == 6) { ((((((c as i64) & 0x0f)) | 0x40)) as u8) } else { if (i == 8) { ((((((c as i64) & 0x3f)) | 0x80)) as u8) } else { c } };
+    format!(hex, "%02x".to_string(), ((c as i64)))
+    } })(_i as i64, _c); };
+    hex.clone()
+    }
+}
+
+// RT-TODO: return type of driver_create to pin in compile phase.
+
+pub fn driver_create(registry: Registry, machine: Machine) {
+    {
+    let _guard = registry.mutex.lock().unwrap();
+    let mut driver = match registry.drivers.get(&machine).cloned() {
+    Some(driver) => { driver },
+    None => { let driver = Driver { driver_registry: registry, driver_machine: machine, processes: std::collections::HashMap::new(), driver_mutex: std::sync::Arc::new(std::sync::Mutex::new(())), driver_connection: None, driver_instance: None, on_output: None, on_lost: None };
+    {
+    registry.drivers.insert(machine, driver);
+    driver
+    } }
+    };
+    {
+    drop(_guard);
+    (match entry_of(registry, machine) {
+    Some(MachineEntry { connection: Some(connection), .. }) if connection.alive => { driver_connect(driver, connection) },
+    _ => { () }
+    });
+    driver
+    }
+    }
+}
+
+// RT-TODO: return type of driver_connect to pin in compile phase.
+
+pub fn driver_connect(mut driver: Driver, mut connection: Connection) {
+    {
+    let _guard = driver.driver_mutex.lock().unwrap();
+    let restarted = match driver.driver_instance {
+    Some(instance) => { (instance != connection.hello.instance) },
+    None => { false }
+    };
+    {
+    driver.driver_instance = Some(connection.hello.instance);
+    driver.driver_connection = Some(connection);
+    let listed = match crate::json::find("processes".to_string(), connection.hello.raw) {
+    Some(crate::json::Json::Array(items)) => { items },
+    _ => { Vec::new() }
+    };
+    let listed_ids = listed.iter().cloned().filter_map((|item| { string_field(item, "id".to_string()) })).collect::<Vec<_>>();
+    {
+    for _x in listed.iter().cloned() { (|item| { match string_field(item, "id".to_string()) {
+    Some(id) if (!(driver.processes.contains_key(&id))) => { if (string_field(item, "state".to_string()) == Some("running".to_string())) { (match (|| -> Result<_, String> { Ok({ send_message(connection, (crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("kill".to_string())), ("id".to_string(), crate::json::Json::String(id)), ("signal".to_string(), crate::json::Json::String("SIGKILL".to_string()))]))) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }) };
+    (match (|| -> Result<_, String> { Ok({ send_message(connection, (crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("release".to_string())), ("id".to_string(), crate::json::Json::String(id))]))) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }) },
+    _ => { () }
+    } })(_x); };
+    let mut lost = Box::new(Vec::new());
+    {
+    for (_k, _v) in driver.processes.iter() { (|id, process| { if (listed_ids.contains(&id) && (!restarted)) { { {
+    (match listed.iter().cloned().find(|_x| (|item| { (string_field(item, "id".to_string()) == Some(id)) })(_x.clone())) {
+    Some(item) => { (match int_field(item, "pid".to_string()) {
+    Some(pid) => { process.pid = Some(pid) },
+    None => { () }
+    }) },
+    None => { () }
+    });
+    match (|| -> Result<_, String> { Ok({ send_message(connection, (crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("attach".to_string())), ("id".to_string(), crate::json::Json::String(id)), ("from".to_string(), crate::json::Json::Number((process.delivered.to_string())))]))) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }
+    } } } else { { let reason = if ((process.pid == None) && (!restarted)) { "not-sent".to_string() } else { if restarted { "restarted".to_string() } else { "missing".to_string() } };
+    *lost = cons((id, process, reason), (*lost)) /* RT-TODO cons helper */ } } })(_k.clone(), _v.clone()); };
+    for _x in (*lost).iter().cloned() { (|(id, process, reason)| { {
+    driver.processes.remove(&id);
+    let message = match reason {
+    "restarted" => { format!("{}'s worker restarted, the process was lost", driver.driver_machine) },
+    "missing" => { format!("{}'s worker no longer has the process", driver.driver_machine) },
+    _ => { format!("{} is offline, command not sent", driver.driver_machine) }
+    };
+    {
+    if (process.started_error == None) { process.started_error = Some(message) };
+    if (process.exit == None) { process.exit = Some((crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("exit".to_string())), ("id".to_string(), crate::json::Json::String(id)), ("code".to_string(), crate::json::Json::Null), ("signal".to_string(), crate::json::Json::String("SIGKILL".to_string())), ("bytes".to_string(), crate::json::Json::Number((process.delivered.to_string())))]))) };
+    match driver.on_lost {
+    Some(on_lost) => { (match (|| -> Result<_, String> { Ok({ on_lost(id, message) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }) },
+    None => { () }
+    }
+    }
+    } })(_x); };
+    drop(_guard);
+    connection.handler = Some((|json| { match (string_field(json, "type".to_string()), string_field(json, "id".to_string())) {
+    (Some("started"), Some(id)) => { let _guard = driver.driver_mutex.lock().unwrap();
+    (match driver.processes.get(&id).cloned() {
+    Some(process) => { process.pid = int_field(json, "pid".to_string()) },
+    None => { () }
+    });
+    drop(_guard) },
+    (Some("failed"), Some(id)) => { (match string_field(json, "request".to_string()) {
+    Some("start") => { let _guard = driver.driver_mutex.lock().unwrap();
+    (match driver.processes.get(&id).cloned() {
+    Some(process) => { process.started_error = Some(((string_field(json, "message".to_string())).clone().unwrap_or_else(|| "start failed".to_string())));
+    driver.processes.remove(&id) },
+    None => { () }
+    });
+    drop(_guard) },
+    Some("kill") => { let mut from = {
+    let _guard = driver.driver_mutex.lock().unwrap();
+    let from = match driver.processes.get(&id).cloned() {
+    Some(process) => { process.delivered },
+    None => { 0 }
+    };
+    {
+    drop(_guard);
+    from
+    }
+    };
+    (match (|| -> Result<_, String> { Ok({ send_message(connection, (crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("attach".to_string())), ("id".to_string(), crate::json::Json::String(id)), ("from".to_string(), crate::json::Json::Number((from.to_string())))]))) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }) },
+    Some("attach") => { (match (|| -> Result<_, String> { Ok({ {
+    send_message(connection, (crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("kill".to_string())), ("id".to_string(), crate::json::Json::String(id)), ("signal".to_string(), crate::json::Json::String("SIGKILL".to_string()))])));
+    send_message(connection, (crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("release".to_string())), ("id".to_string(), crate::json::Json::String(id))])))
+    } }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    });
+    let _guard = driver.driver_mutex.lock().unwrap();
+    (match driver.processes.get(&id).cloned() {
+    Some(process) => { let message = format!("{}'s worker refused to resume the process: {}", driver.driver_machine, ((string_field(json, "message".to_string())).clone().unwrap_or_else(|| "".to_string())));
+    {
+    process.started_error = Some(message);
+    driver.processes.remove(&id);
+    (match driver.on_lost {
+    Some(on_lost) => { (match (|| -> Result<_, String> { Ok({ on_lost(id, message) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }) },
+    None => { () }
+    })
+    } },
+    None => { () }
+    });
+    drop(_guard) },
+    _ => { () }
+    }) },
+    (Some("output"), Some(id)) => { let _guard = driver.driver_mutex.lock().unwrap();
+    (match driver.processes.get(&id).cloned() {
+    Some(process) => { let offset = (int_field(json, "offset".to_string())).clone().unwrap_or_else(|| 0);
+    let data = match crate::json::find("data".to_string(), json) {
+    Some(crate::json::Json::String(encoded)) => { (base64_decode(encoded)).clone().unwrap_or_else(|| "".to_string()) },
+    _ => { "".to_string() }
+    };
+    if (offset <= process.delivered) { { let skip = (process.delivered - offset);
+    if (skip < (data.len() as i64)) { { let fresh = data[skip as usize..(skip + (((data.len() as i64) - skip))) as usize].to_string();
+    {
+    process.delivered = (process.delivered + (fresh.len() as i64));
+    process.output.push_str(&fresh);
+    match driver.on_output {
+    Some(on_output) => { (match (|| -> Result<_, String> { Ok({ on_output(id, ((string_field(json, "stream".to_string())).clone().unwrap_or_else(|| "stdout".to_string())), fresh) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }) },
+    None => { () }
+    }
+    } } } } } },
+    None => { () }
+    });
+    drop(_guard) },
+    (Some("exit"), Some(id)) => { let _guard = driver.driver_mutex.lock().unwrap();
+    let mut process = driver.processes.get(&id).cloned();
+    let bytes = (int_field(json, "bytes".to_string())).clone().unwrap_or_else(|| 0);
+    let need_attach = match process {
+    Some(process) => { (bytes > process.delivered) },
+    None => { false }
+    };
+    let from = match process {
+    Some(process) => { process.delivered },
+    None => { 0 }
+    };
+    {
+    if (!need_attach) { (match process {
+    Some(process) => { process.exit = Some(json) },
+    None => { () }
+    }) };
+    drop(_guard);
+    if need_attach { (match (|| -> Result<_, String> { Ok({ send_message(connection, (crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("attach".to_string())), ("id".to_string(), crate::json::Json::String(id)), ("from".to_string(), crate::json::Json::Number((from.to_string())))]))) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }) } else { (match (|| -> Result<_, String> { Ok({ send_message(connection, (crate::json::Json::Object(vec![("type".to_string(), crate::json::Json::String("release".to_string())), ("id".to_string(), crate::json::Json::String(id))]))) }) })() {
+    Ok(_v) => _v,
+    Err(_e) => match _e {
+    _ => { () }
+    }
+    }) }
+    } },
+    _ => { () }
+    } }))
+    }
+    }
+    }
+    }
+}
+
+// Unknown processes are stopped and forgotten.
+// RT-TODO: return type of driver_start to pin in compile phase.

@@ -1,0 +1,705 @@
+// Ported from lib/instructions.ml (ococ 0.1.249) — part 4:
+// flow collection parser, bracket scan, yaml_scalar, yaml_to_json.
+use super::p01::*;
+use super::p02::*;
+use super::p03::*;
+use crate::json::Json;
+
+struct FlowParser<'a> {
+    text: &'a str,
+    bytes: &'a [u8],
+    pos: usize,
+    js: bool,
+}
+
+impl<'a> FlowParser<'a> {
+    fn skip_space(&mut self) {
+        loop {
+            if self.pos >= self.text.len() {
+                return;
+            }
+            match self.bytes[self.pos] {
+                b' ' | b'\t' | b'\n' | b'\r' => self.pos += 1,
+                b'#' => {
+                    while self.pos < self.text.len()
+                        && self.bytes[self.pos] != b'\n'
+                    {
+                        self.pos += 1;
+                    }
+                }
+                _ => return,
+            }
+        }
+    }
+    fn quoted(&mut self) -> Option<String> {
+        let quote = self.bytes[self.pos];
+        self.pos += 1;
+        let mut buffer: Vec<u8> = Vec::new();
+        let raw = loop {
+            if self.pos >= self.text.len() {
+                return None;
+            }
+            let c = self.bytes[self.pos];
+            if (quote == b'"' || self.js)
+                && c == b'\\'
+                && self.pos + 1 < self.text.len()
+            {
+                buffer.push(c);
+                buffer.push(self.bytes[self.pos + 1]);
+                self.pos += 2;
+            } else if c == quote {
+                if quote == b'\''
+                    && self.pos + 1 < self.text.len()
+                    && self.bytes[self.pos + 1] == b'\''
+                {
+                    buffer.extend_from_slice(b"''");
+                    self.pos += 2;
+                } else {
+                    self.pos += 1;
+                    break String::from_utf8_lossy(&buffer).into_owned();
+                }
+            } else {
+                buffer.push(c);
+                self.pos += 1;
+            }
+        };
+        if self.js {
+            if quote == b'`' {
+                js_template(&raw)
+            } else {
+                js_unescape(&raw)
+            }
+        } else {
+            let wrapped = format!("{}{}{}", quote as char, raw, quote as char);
+            match yaml_unquote(&wrapped) {
+                Some(value) => Some(value),
+                None => {
+                    if quote == b'"' {
+                        None
+                    } else {
+                        Some(raw)
+                    }
+                }
+            }
+        }
+    }
+    // A colon inside a flow plain scalar value is part of the
+    // scalar when what follows is not blank or a flow indicator
+    // (js-yaml readPlainScalar, par734): 2020-01-01T10:00:00Z,
+    // a sexagesimal 1:30 and http://host are single scalars in
+    // flow, while a colon followed by a space still ends the
+    // scalar (a mapping separator). Mapping keys keep stopping
+    // at every colon, as before.
+    fn plain(&mut self, colon: bool, stop_chars: &str) -> String {
+        let start = self.pos;
+        while self.pos < self.text.len()
+            && (!stop_chars.contains(self.bytes[self.pos] as char)
+                || (colon
+                    && self.bytes[self.pos] == b':'
+                    && self.pos + 1 < self.text.len()
+                    && !" \t\n,]}".contains(self.bytes[self.pos + 1] as char)))
+            && !(self.bytes[self.pos] == b'#'
+                && self.pos > start
+                && (self.bytes[self.pos - 1] == b' '
+                    || self.bytes[self.pos - 1] == b'\t'))
+        {
+            self.pos += 1;
+        }
+        trim(&self.text[start..self.pos]).to_string()
+    }
+    fn value(&mut self) -> Option<YamlValue> {
+        self.skip_space();
+        if self.pos >= self.text.len() {
+            return None;
+        }
+        if self.bytes[self.pos] == b'*' {
+            self.pos += 1;
+            let start = self.pos;
+            while self.pos < self.text.len()
+                && !" \t\n,]}".contains(self.bytes[self.pos] as char)
+            {
+                self.pos += 1;
+            }
+            return yaml_anchors
+                .lock()
+                .unwrap()
+                .get(&self.text[start..self.pos])
+                .cloned();
+        }
+        if self.bytes[self.pos] == b'&' || self.bytes[self.pos] == b'!' {
+            let start = self.pos;
+            if self.bytes[self.pos] == b'!'
+                && self.pos + 1 < self.text.len()
+                && self.bytes[self.pos + 1] == b'<'
+            {
+                while self.pos < self.text.len() && self.bytes[self.pos] != b'>' {
+                    self.pos += 1;
+                }
+                if self.pos < self.text.len() {
+                    self.pos += 1;
+                }
+            } else {
+                while self.pos < self.text.len()
+                    && !" \t\n[{,]}".contains(self.bytes[self.pos] as char)
+                {
+                    self.pos += 1;
+                }
+            }
+            let token = self.text[start..self.pos].to_string();
+            // !!int, !!float and !!binary resolve on the plain scalar
+            // text itself (par732/par733/par736), as in yaml_scalar:
+            // [!!int 1.0] and [!!float 0x10] are parse errors even
+            // though the untagged scalars are numbers, and
+            // [!!binary ~] / [!!binary 1e3] do not resolve while
+            // [!!binary 0012] constructs a Buffer. Capture the raw
+            // text (and an anchor after the tag) before the untagged
+            // resolution loses it; quoted and collection nodes
+            // keep the yaml_apply_tag path, and an alias node
+            // under the tag errors below (par743).
+            let mut flow_anchor: Option<String> = None;
+            let plain_text: Option<String> = if !self.js
+                && token.starts_with('!')
+                && matches!(
+                    yaml_normalize_tag(Some(token.clone())).as_deref(),
+                    Some("!!int" | "!!float" | "!!binary")
+                ) {
+                self.skip_space();
+                if self.pos < self.text.len() && self.bytes[self.pos] == b'&' {
+                    let anchor_start = self.pos;
+                    while self.pos < self.text.len()
+                        && !" \t\n[{,]}".contains(self.bytes[self.pos] as char)
+                    {
+                        self.pos += 1;
+                    }
+                    flow_anchor = Some(
+                        self.text[anchor_start + 1..self.pos].to_string(),
+                    );
+                    self.skip_space();
+                }
+                if self.pos < self.text.len()
+                    && !"[{\\\"'*&!]},#".contains(self.bytes[self.pos] as char)
+                {
+                    Some(self.plain(true, ",]}:"))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            if let Some(raw) = plain_text {
+                if yaml_plain_invalid(&raw) {
+                    return None;
+                }
+                let parsed = yaml_apply_tag(Some(&token), YamlValue::YString(raw));
+                if let Some(name) = &flow_anchor {
+                    if parsed != YamlValue::YInvalid {
+                        yaml_anchors
+                            .lock()
+                            .unwrap()
+                            .insert(name.clone(), parsed.clone());
+                    }
+                }
+                return if parsed == YamlValue::YInvalid {
+                    None
+                } else {
+                    Some(parsed)
+                };
+            }
+            // An alias node under this anchor/tag property (or
+            // under a second property the recursion reads) is
+            // js-yaml's "alias node should not have any
+            // properties" error, in flow as in block (par743).
+            self.skip_space();
+            if !self.js
+                && self.pos < self.text.len()
+                && self.bytes[self.pos] == b'*'
+            {
+                return None;
+            }
+            let parsed = self.value()?;
+            let parsed = if token.starts_with('!') {
+                yaml_apply_tag(Some(&token), parsed)
+            } else {
+                parsed
+            };
+            if token.starts_with('&') && parsed != YamlValue::YInvalid {
+                yaml_anchors
+                    .lock()
+                    .unwrap()
+                    .insert(token[1..].to_string(), parsed.clone());
+            }
+            if let Some(name) = &flow_anchor {
+                if parsed != YamlValue::YInvalid {
+                    yaml_anchors
+                        .lock()
+                        .unwrap()
+                        .insert(name.clone(), parsed.clone());
+                }
+            }
+            // A nested tag that cannot resolve its node fails
+            // the whole flow collection, as js-yaml errors
+            // (par728); the js engine keeps YInvalid for
+            // undefined.
+            return if !self.js && parsed == YamlValue::YInvalid {
+                None
+            } else {
+                Some(parsed)
+            };
+        }
+        match self.bytes[self.pos] {
+            b'[' => self.sequence(),
+            b'{' => self.mapping(),
+            b'"' | b'\'' => self.quoted().map(YamlValue::YString),
+            b'`' if self.js => self.quoted().map(YamlValue::YString),
+            _ => {
+                let raw = self.plain(!self.js, ",]}:");
+                if self.js {
+                    if raw == "undefined" {
+                        Some(YamlValue::YInvalid)
+                    } else if raw == "NaN" {
+                        Some(YamlValue::YNumber(f64::NAN))
+                    } else if raw == "Infinity" {
+                        Some(YamlValue::YNumber(f64::INFINITY))
+                    } else if raw == "-Infinity" {
+                        Some(YamlValue::YNumber(f64::NEG_INFINITY))
+                    } else if raw.len() >= 2
+                        && raw.ends_with('n')
+                        && raw[..raw.len() - 1].bytes().all(yaml_is_digit)
+                    {
+                        Some(YamlValue::YOther)
+                    } else if raw.contains("=>") {
+                        Some(YamlValue::YOther)
+                    } else {
+                        Some(yaml_resolve_plain(&raw))
+                    }
+                } else if yaml_plain_invalid(&raw) {
+                    None
+                } else {
+                    Some(yaml_resolve_plain(&raw))
+                }
+            }
+        }
+    }
+    fn sequence(&mut self) -> Option<YamlValue> {
+        self.pos += 1;
+        self.skip_space();
+        if self.pos < self.text.len() && self.bytes[self.pos] == b']' {
+            self.pos += 1;
+            return Some(YamlValue::YList(Vec::new()));
+        }
+        let mut acc: Vec<YamlValue> = Vec::new();
+        loop {
+            let item = self.value()?;
+            self.skip_space();
+            if self.pos >= self.text.len() {
+                return None;
+            }
+            match self.bytes[self.pos] {
+                b',' => {
+                    self.pos += 1;
+                    self.skip_space();
+                    if self.pos < self.text.len() && self.bytes[self.pos] == b']' {
+                        self.pos += 1;
+                        acc.push(item);
+                        return Some(YamlValue::YList(acc));
+                    }
+                    acc.push(item);
+                }
+                b']' => {
+                    self.pos += 1;
+                    acc.push(item);
+                    return Some(YamlValue::YList(acc));
+                }
+                _ => return None,
+            }
+        }
+    }
+    fn mapping(&mut self) -> Option<YamlValue> {
+        self.pos += 1;
+        self.skip_space();
+        if self.pos < self.text.len() && self.bytes[self.pos] == b'}' {
+            self.pos += 1;
+            return Some(YamlValue::YMap(Vec::new()));
+        }
+        let mut acc: Vec<(String, YamlValue)> = Vec::new();
+        loop {
+            self.skip_space();
+            let key = if self.pos < self.text.len()
+                && (self.bytes[self.pos] == b'"'
+                    || self.bytes[self.pos] == b'\''
+                    || (self.js && self.bytes[self.pos] == b'`'))
+            {
+                self.quoted()?
+            } else {
+                let raw = self.plain(false, ":,}");
+                if raw.is_empty() {
+                    return None;
+                } else if self.js {
+                    raw
+                } else {
+                    yaml_alias_key(&raw)?
+                }
+            };
+            self.skip_space();
+            if self.pos >= self.text.len() || self.bytes[self.pos] != b':' {
+                return None;
+            }
+            self.pos += 1;
+            let entry = self.value()?;
+            self.skip_space();
+            if self.pos >= self.text.len() {
+                return None;
+            }
+            match self.bytes[self.pos] {
+                b',' => {
+                    self.pos += 1;
+                    self.skip_space();
+                    if self.pos < self.text.len() && self.bytes[self.pos] == b'}' {
+                        self.pos += 1;
+                        acc.push((key, entry));
+                        let kept: Vec<_> = acc
+                            .into_iter()
+                            .filter(|(_, e)| !(self.js && *e == YamlValue::YInvalid))
+                            .collect();
+                        return yaml_finish_map(kept);
+                    }
+                    acc.push((key, entry));
+                }
+                b'}' => {
+                    self.pos += 1;
+                    acc.push((key, entry));
+                    let kept: Vec<_> = acc
+                        .into_iter()
+                        .filter(|(_, e)| !(self.js && *e == YamlValue::YInvalid))
+                        .collect();
+                    return yaml_finish_map(kept);
+                }
+                _ => return None,
+            }
+        }
+    }
+}
+
+pub fn parse_flow(js: bool, text: &str) -> Option<(YamlValue, String)> {
+    let mut parser = FlowParser { text, bytes: text.as_bytes(), pos: 0, js };
+    let parsed = parser.value()?;
+    parser.skip_space();
+    let rest = if parser.pos >= text.len() {
+        ""
+    } else {
+        trim(&text[parser.pos..])
+    };
+    let rest = if rest.starts_with('#') { "" } else { rest };
+    Some((parsed, rest.to_string()))
+}
+
+// Bracket scan mirroring config/markdown.ts scanFlow: quotes only open
+// after a delimiter, a comment ends the scan.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FlowStatus {
+    Flow_closed(i64),
+    Flow_open,
+    Flow_invalid,
+}
+
+pub fn scan_flow(text: &str) -> FlowStatus {
+    let length = text.len();
+    let bytes = text.as_bytes();
+    let mut stack: Vec<u8> = Vec::new();
+    let mut quote: Option<u8> = None;
+    let mut result = FlowStatus::Flow_open;
+    let mut index = 0usize;
+    while result == FlowStatus::Flow_open && index < length {
+        let c = bytes[index];
+        match quote {
+            Some(b'"') => {
+                if c == b'\\' {
+                    index += 2;
+                } else {
+                    if c == b'"' {
+                        quote = None;
+                    }
+                    index += 1;
+                }
+            }
+            Some(b'\'') => {
+                if c == b'\''
+                    && index + 1 < length
+                    && bytes[index + 1] == b'\''
+                {
+                    index += 2;
+                } else {
+                    if c == b'\'' {
+                        quote = None;
+                    }
+                    index += 1;
+                }
+            }
+            _ => {
+                if (c == b'"' || c == b'\'')
+                    && (index == 0
+                        || " \t\n[{,:".contains(bytes[index - 1] as char))
+                {
+                    quote = Some(c);
+                    index += 1;
+                } else if c == b'#'
+                    && (index == 0
+                        || " \t\n".contains(bytes[index - 1] as char))
+                {
+                    while index < length && bytes[index] != b'\n' {
+                        index += 1;
+                    }
+                } else if c == b'[' {
+                    stack.push(b']');
+                    index += 1;
+                } else if c == b'{' {
+                    stack.push(b'}');
+                    index += 1;
+                } else if c == b']' || c == b'}' {
+                    match stack.last() {
+                        Some(top) if *top == c => {
+                            stack.pop();
+                            if stack.is_empty() {
+                                result = FlowStatus::Flow_closed(index as i64);
+                            } else {
+                                index += 1;
+                            }
+                        }
+                        _ => result = FlowStatus::Flow_invalid,
+                    }
+                } else {
+                    index += 1;
+                }
+            }
+        }
+    }
+    result
+}
+
+// Is this value an unclosed flow collection (more lines may close it)?
+pub fn flow_open(value: &str) -> bool {
+    let value = trim(value);
+    !value.is_empty()
+        && (value.starts_with('[') || value.starts_with('{'))
+        && scan_flow(value) == FlowStatus::Flow_open
+}
+
+fn strip_trailing_comment(value: &str) -> &str {
+    // A trailing comment ends a plain scalar: first " #".
+    let bytes = value.as_bytes();
+    let mut index = 0;
+    while index + 1 < value.len() {
+        if bytes[index] == b' ' && bytes[index + 1] == b'#' {
+            return trim(&value[..index]);
+        }
+        index += 1;
+    }
+    value
+}
+
+pub fn yaml_scalar(raw: &str) -> YamlValue {
+    let (anchor, tag, value) = yaml_split_prefix(raw);
+    let unknown_verbatim = match &tag {
+        Some(token) => {
+            token.len() > 3
+                && token.starts_with("!<")
+                && token.contains(':')
+                && !yaml_verbatim_known(token)
+        }
+        None => false,
+    };
+    let parsed = if !value.is_empty()
+        && value.starts_with('*')
+        && (anchor.is_some() || tag.is_some())
+    {
+        // An alias node carries no properties of its own: js-yaml
+        // throws "alias node should not have any properties" for
+        // a tag or an anchor on *alias, whatever the tag would
+        // resolve the aliased value as (par743; this supersedes
+        // the par731/par735/par736 aliased-content model). The
+        // markdown.ts sanitize recovery for a top-level line
+        // whose value contains a colon lives in parse_value.
+        YamlValue::YInvalid
+    } else if unknown_verbatim {
+        // An unknown verbatim tag recovers as the literal text
+        // (config/markdown.ts sanitize fallback, par171).
+        YamlValue::YString(trim(raw).to_string())
+    } else if value.is_empty() {
+        // A bare anchor/tag with the node on following lines is handled
+        // by the block parser; alone it is null, except !!str, which
+        // is the empty string (par171).
+        match tag.as_deref() {
+            Some("!!str" | "!<tag:yaml.org,2002:str>" | "!") => {
+                YamlValue::YString(String::new())
+            }
+            _ => YamlValue::YNull,
+        }
+    } else if value.starts_with('#') {
+        YamlValue::YNull
+    } else if yaml_plain_invalid(&value) {
+        YamlValue::YInvalid
+    } else if value.starts_with('*') {
+        // The alias name is one token; only a comment may follow
+        // it. An undefined name is js-yaml's "unidentified
+        // alias" parse error. Redefining an anchor name is not
+        // an error: the table holds the most recent definition,
+        // and an alias already read keeps the value it read
+        // (par743).
+        let stop = value
+            .bytes()
+            .enumerate()
+            .skip(1)
+            .find(|(_, c)| *c == b' ' || *c == b'\t')
+            .map(|(i, _)| i)
+            .unwrap_or(value.len());
+        let rest = trim(&value[stop..]);
+        if !rest.is_empty() && !rest.starts_with('#') {
+            YamlValue::YInvalid
+        } else {
+            match yaml_anchors.lock().unwrap().get(&value[1..stop]).cloned() {
+                Some(aliased) => aliased,
+                None => YamlValue::YInvalid,
+            }
+        }
+    } else if value.starts_with('[') || value.starts_with('{') {
+        match scan_flow(&value) {
+            FlowStatus::Flow_invalid | FlowStatus::Flow_open => YamlValue::YInvalid,
+            FlowStatus::Flow_closed(close) => {
+                let rest = trim(&value[close as usize + 1..]);
+                if !rest.is_empty() && !rest.starts_with('#') {
+                    // A leading tag with trailing text recovers as a string.
+                    YamlValue::YString(value.clone())
+                } else {
+                    match parse_flow(false, &value) {
+                        Some((parsed, rest)) if rest.is_empty() => parsed,
+                        _ => YamlValue::YInvalid,
+                    }
+                }
+            }
+        }
+    } else if value.starts_with('"') || value.starts_with('\'') {
+        // A quoted scalar must close, and only a comment may follow
+        // it; unclosed quotes and trailing junk are js-yaml parse
+        // errors (par193 dual-serve).
+        match yaml_quoted_scan(&value) {
+            Some((text, rest)) => {
+                let rest = trim(&rest);
+                if rest.is_empty() || rest.starts_with('#') {
+                    YamlValue::YString(text)
+                } else {
+                    YamlValue::YInvalid
+                }
+            }
+            None => YamlValue::YInvalid,
+        }
+    } else {
+        let value = strip_trailing_comment(&value);
+        if yaml_nonprintable(value) {
+            YamlValue::YInvalid
+        } else {
+            yaml_resolve_plain(value)
+        }
+    };
+    let parsed = if unknown_verbatim {
+        parsed
+    } else if let Some(token) = &tag {
+        let normalized = yaml_normalize_tag(Some(token.clone()));
+        if matches!(normalized.as_deref(), Some("!!binary" | "!!int" | "!!float"))
+            && !value.is_empty()
+            && !matches!(value.as_bytes()[0], b'[' | b'{' | b'*' | b'#')
+            && parsed != YamlValue::YInvalid
+        {
+            // !!binary, !!int and !!float resolve on the scalar text
+            // itself (par731/par732/par733), which the parsed value
+            // no longer carries: !!binary ~ and !!binary false do
+            // not resolve, !!binary null and !!binary 0012 do,
+            // !!int 1.0 / !!int 1e3 do not resolve even though the
+            // untagged plain scalar is integer-valued, and
+            // !!float 0x10 does not resolve while !!float 010
+            // constructs decimal 10. A quoted scalar resolves on
+            // its unquoted text. A collection node falls through to
+            // yaml_apply_tag, which rejects it (par729); an alias
+            // node under a tag is already YInvalid above (par743).
+            let text = match &parsed {
+                YamlValue::YString(text)
+                    if value.starts_with('"') || value.starts_with('\'') =>
+                {
+                    text.clone()
+                }
+                _ => strip_trailing_comment(&value).to_string(),
+            };
+            if normalized.as_deref() == Some("!!binary") {
+                if yaml_binary_resolves(&text) {
+                    YamlValue::YOther
+                } else {
+                    YamlValue::YInvalid
+                }
+            } else {
+                yaml_apply_tag(tag.as_deref(), YamlValue::YString(text))
+            }
+        } else if matches!(
+            token.as_str(),
+            "!!str" | "!<tag:yaml.org,2002:str>" | "!"
+        ) && !value.is_empty()
+            && !value.starts_with('"')
+            && !value.starts_with('\'')
+            && parsed != YamlValue::YInvalid
+            && !matches!(parsed, YamlValue::YList(_) | YamlValue::YMap(_))
+        {
+            // !!str keeps the raw scalar text: !!str ~ is "~", not
+            // "null" (par171). A trailing comment still ends it. A
+            // collection node is not a scalar: it falls through to
+            // yaml_apply_tag, which rejects it (par729).
+            YamlValue::YString(strip_trailing_comment(&value).to_string())
+        } else {
+            yaml_apply_tag(tag.as_deref(), parsed)
+        }
+    } else {
+        yaml_apply_tag(tag.as_deref(), parsed)
+    };
+    // A node that failed to resolve registers no anchor: where
+    // the markdown.ts sanitize retry recovers the line as a
+    // literal, the rewrite drops the anchor, and an earlier
+    // definition of the same name stays in force (par743).
+    if let Some(name) = &anchor {
+        if parsed != YamlValue::YInvalid {
+            yaml_anchors
+                .lock()
+                .unwrap()
+                .insert(name.clone(), parsed.clone());
+        }
+    }
+    parsed
+}
+
+pub fn yaml_to_json(value: &YamlValue) -> Json {
+    match value {
+        YamlValue::YString(value) => Json::String(value.clone()),
+        YamlValue::YDate(value) => Json::String(value.clone()),
+        YamlValue::YBool(value) => Json::Bool(*value),
+        YamlValue::YNumber(value) => Json::Number(
+            if value.fract() == 0.0 && value.abs() < 1e15 {
+                format!("{}", *value as i64)
+            } else {
+                // RT-TODO: OCaml Printf "%.15g" spelling.
+                format!("{}", value)
+            },
+        ),
+        YamlValue::YNull | YamlValue::YOther | YamlValue::YInvalid => Json::Null,
+        YamlValue::YList(items) => {
+            Json::Array(items.iter().map(yaml_to_json).collect())
+        }
+        YamlValue::YMap(entries) => Json::Object(
+            entries
+                .iter()
+                .map(|(key, value)| (key.clone(), yaml_to_json(value)))
+                .collect(),
+        ),
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Frontmatter {
+    pub fields: Vec<(String, YamlValue)>,
+    pub metadata: Vec<(String, YamlValue)>,
+}

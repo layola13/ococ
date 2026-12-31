@@ -1,0 +1,176 @@
+// Ported from lib/session_execution.ml (ococ 0.1.249).
+// SessionExecution (core/src/session/execution.ts): which sessions
+// have a turn draining right now, process-global. Session.wait
+// delegates to awaitIdle: it returns only once the session's
+// execution settles (immediately when already idle). The wake
+// drain in cli registers here so serve/plugin waiters observe the
+// same activity the original execution service reports.
+//
+// OCaml Mutex/Condition/Hashtbl/ref globals map to one
+// Mutex<State> plus a Condvar; hooks are Arc<dyn Fn> so notify
+// can call them without holding the lock (the OCaml original
+// calls them unlocked too, swallowing hook exceptions).
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+
+pub type Hook = Arc<dyn Fn(&str) + Send + Sync>;
+
+pub struct State {
+    // session_id -> (owner thread, claimed by a turn)
+    pub running: HashMap<String, (std::thread::ThreadId, bool)>,
+    pub interrupted: HashSet<String>,
+    pub deleted_hooks: Vec<Hook>,
+    pub moved_hooks: Vec<Hook>,
+    pub settle_hooks: Vec<Hook>,
+}
+
+pub fn state() -> &'static (Mutex<State>, Condvar) {
+    static STATE: OnceLock<(Mutex<State>, Condvar)> = OnceLock::new();
+    STATE.get_or_init(|| {
+        (
+            Mutex::new(State {
+                running: HashMap::new(),
+                interrupted: HashSet::new(),
+                deleted_hooks: Vec::new(),
+                moved_hooks: Vec::new(),
+                settle_hooks: Vec::new(),
+            }),
+            Condvar::new(),
+        )
+    })
+}
+
+fn notify(hooks: Vec<Hook>, session_id: &str) {
+    for hook in hooks {
+        // OCaml: try hook session_id with _ -> ()
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hook(session_id)));
+    }
+}
+
+// SessionEvent.Deleted subscribers (form/permission settlement,
+// transport close): registered once by the owning service.
+pub fn on_deleted(hook: Hook) {
+    state().0.lock().unwrap().deleted_hooks.push(hook);
+}
+pub fn notify_deleted(session_id: &str) {
+    let hooks = state().0.lock().unwrap().deleted_hooks.clone();
+    notify(hooks, session_id);
+}
+
+// Session moved subscribers (transport close): the pooled socket
+// is keyed to the old location's affinity, so it retires.
+pub fn on_moved(hook: Hook) {
+    state().0.lock().unwrap().moved_hooks.push(hook);
+}
+pub fn notify_moved(session_id: &str) {
+    let hooks = state().0.lock().unwrap().moved_hooks.clone();
+    notify(hooks, session_id);
+}
+
+// InteractionSettlement seam: pending form asks cancel before
+// remove awaits idle, so a drain blocked on a form can end.
+pub fn on_settle_asks(hook: Hook) {
+    state().0.lock().unwrap().settle_hooks.push(hook);
+}
+pub fn settle_asks(session_id: &str) {
+    let hooks = state().0.lock().unwrap().settle_hooks.clone();
+    notify(hooks, session_id);
+}
+
+// Mark a session's drain as started; false when one is already
+// running (the admitted prompt coalesces into that drain).
+pub fn begin_drain(session_id: &str) -> bool {
+    let mut st = state().0.lock().unwrap();
+    let already = st.running.contains_key(session_id);
+    if !already {
+        st.interrupted.remove(session_id);
+        st.running
+            .insert(session_id.to_string(), (std::thread::current().id(), false));
+    }
+    !already
+}
+
+pub fn finish_drain(session_id: &str) {
+    let (mutex, idle) = state();
+    let mut st = mutex.lock().unwrap();
+    st.running.remove(session_id);
+    st.interrupted.remove(session_id);
+    idle.notify_all();
+}
+
+pub fn is_active(session_id: &str) -> bool {
+    state().0.lock().unwrap().running.contains_key(session_id)
+}
+
+pub fn active() -> Vec<String> {
+    state().0.lock().unwrap().running.keys().cloned().collect()
+}
+
+// execution.awaitIdle: block until no drain runs for the session.
+pub fn await_idle(session_id: &str) {
+    let (mutex, idle) = state();
+    let mut st = mutex.lock().unwrap();
+    while st.running.contains_key(session_id) {
+        st = idle.wait(st).unwrap();
+    }
+}
+
+// execution.interrupt: mark the active drain interrupted; idle or
+// unowned sessions are a no-op returning false. The drain observes
+// the flag at step boundaries / blocked asks settle separately.
+pub fn interrupt(session_id: &str) -> bool {
+    let mut st = state().0.lock().unwrap();
+    let active = st.running.contains_key(session_id);
+    if active {
+        st.interrupted.insert(session_id.to_string());
+    }
+    active
+}
+
+pub fn is_interrupted(session_id: &str) -> bool {
+    state().0.lock().unwrap().interrupted.contains(session_id)
+}
+
+pub fn is_owner(session_id: &str) -> bool {
+    let st = state().0.lock().unwrap();
+    match st.running.get(session_id) {
+        Some((owner, _)) => *owner == std::thread::current().id(),
+        None => false,
+    }
+}
+
+// Claim the drain for a turn about to run:
+// - Owned: no drain was registered; this turn registers and
+//   must finish it.
+// - Adopted: a wake registered the drain but no turn claimed
+//   it yet (the wake thread differs from the registering
+//   thread); this turn runs it, the wake finishes it.
+// - Reentry: this thread already runs the session's turn.
+// - Busy: another thread's turn is running; coalesce into it
+//   (the admitted message is in history and the active drain
+//   reloads each step) instead of a parallel turn.
+pub enum Claim {
+    Owned,
+    Adopted,
+    Reentry,
+    Busy,
+}
+
+pub fn claim_drain(session_id: &str) -> Claim {
+    let mut st = state().0.lock().unwrap();
+    let me = std::thread::current().id();
+    match st.running.get(session_id).copied() {
+        None => {
+            st.interrupted.remove(session_id);
+            st.running.insert(session_id.to_string(), (me, true));
+            Claim::Owned
+        }
+        Some((_, false)) => {
+            st.running.insert(session_id.to_string(), (me, true));
+            Claim::Adopted
+        }
+        Some((owner, true)) if owner == me => Claim::Reentry,
+        Some(_) => Claim::Busy,
+    }
+}

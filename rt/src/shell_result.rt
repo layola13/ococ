@@ -1,0 +1,290 @@
+// Ported from lib/shell_result.ml (ococ 0.1.249)
+
+// shell/result.ts (ShellResult): what the model and the user read for
+// a finished, killed or interrupted shell command.
+
+pub struct Info {
+    pub id: String,
+    pub status: String,
+    pub command: String,
+    pub cwd: String,
+    pub shell: String,
+    pub file: String,
+    pub exit: Option<i64>,
+    pub signal: Option<String>,
+}
+
+pub struct Capture {
+    pub output: String,
+    pub truncated: bool,
+    pub killed: Option<String>,
+}
+
+pub struct Result {
+    pub info: info,
+    pub capture: Option<capture>,
+}
+
+pub struct Output {
+    pub output: String,
+    pub truncated: bool,
+    pub exit: Option<i64>,
+    pub signal: Option<String>,
+    pub timeout: bool,
+    pub killed: Option<String>,
+}
+
+pub fn no_output<T0>(exit: T0) {
+ if exit = Some 0 { /*RT-TODO if-then*/ "(no output, exit code 0)" } else { /*RT-TODO else*/ "(no output)"
+}
+
+pub fn missing() {
+ "Shell command output is no longer available."
+
+// Shell.Output shape: cursor/size are byte lengths.
+} // RT-TODO: value binding, call-site shape
+
+pub struct UnavailableOutput {
+    pub unavailable_output: String,
+    pub cursor: i64,
+    pub size: i64,
+    pub unavailable_truncated: bool,
+}
+
+pub fn unavailable() {
+  {
+    unavailable_output:  missing;
+    cursor:  crate::string::length missing;
+    size:  crate::string::length missing;
+    unavailable_truncated:  false;
+  }
+} // RT-TODO: value binding, call-site shape
+
+pub fn output<T0>(result: T0) {
+  {
+    output: 
+      (match result.capture /*RT-TODO with*/
+      Some capture => capture.output
+      None => unavailable.unavailable_output);
+    truncated: 
+      (match result.capture /*RT-TODO with*/ Some capture -> capture.truncated | None -> false);
+    exit:  result.info.exit;
+    signal:  result.info.signal;
+    timeout:  result.info.status = "timeout";
+    killed: 
+      (match result.capture /*RT-TODO with*/ Some capture -> capture.killed | None -> None);
+  }
+}
+
+pub struct Interrupted {
+    pub output: String,
+    pub notice: String,
+    pub message: String,
+}
+
+pub fn interrupted<T0>(result: T0) {
+  let stopping =
+    if result.info.status = "running" { /*RT-TODO if-then*/ "; it is still being stopped" } else { /*RT-TODO else*/ ""
+  ;
+  let stopped =
+    crate::printf::sprintf "Command interrupted by the user (shell ID: {}){}." result.info.id
+      stopping
+  ;
+  let output, notice =
+    match result.capture /*RT-TODO with*/
+    None => (unavailable.unavailable_output, stopped)
+    Some capture if /*RT-TODO guard*/ capture.truncated => (capture.output, stopped)
+    Some capture if /*RT-TODO guard*/ capture.output = "" =>
+        ("", crate::printf::sprintf "[no output; output file: {}]\n\n{}" result.info.file stopped)
+    Some capture =>
+        let trimmed =
+          let text = capture.output ;
+          if crate::string::length text > 0 && text.[crate::string::length text - 1] = '\n' { /*RT-TODO if-then*/
+            crate::string::sub text 0 (crate::string::length text - 1)
+          } else { /*RT-TODO else*/ text
+        ;
+        (trimmed, crate::printf::sprintf "[full output saved to {}]\n\n{}" result.info.file stopped)
+  ;
+  {
+    output;
+    notice;
+    message:  (if output != "" { /*RT-TODO if-then*/ output  /*RT-TODO concat*/ +  "\n\n"  /*RT-TODO concat*/ +  notice } else { /*RT-TODO else*/ notice);
+  }
+
+// os.constants.signals on Linux.
+}
+
+pub fn signal_number() {
+ match /*RT-TODO function*/
+  "SIGHUP" => Some 1
+  "SIGINT" => Some 2
+  "SIGQUIT" => Some 3
+  "SIGILL" => Some 4
+  "SIGTRAP" => Some 5
+  "SIGABRT" | "SIGIOT" => Some 6
+  "SIGBUS" => Some 7
+  "SIGFPE" => Some 8
+  "SIGKILL" => Some 9
+  "SIGUSR1" => Some 10
+  "SIGSEGV" => Some 11
+  "SIGUSR2" => Some 12
+  "SIGPIPE" => Some 13
+  "SIGALRM" => Some 14
+  "SIGTERM" => Some 15
+  "SIGSTKFLT" => Some 16
+  "SIGCHLD" => Some 17
+  "SIGCONT" => Some 18
+  "SIGSTOP" => Some 19
+  "SIGTSTP" => Some 20
+  "SIGTTIN" => Some 21
+  "SIGTTOU" => Some 22
+  "SIGURG" => Some 23
+  "SIGXCPU" => Some 24
+  "SIGXFSZ" => Some 25
+  "SIGVTALRM" => Some 26
+  "SIGPROF" => Some 27
+  "SIGWINCH" => Some 28
+  "SIGIO" | "SIGPOLL" | "SIGLOST" => Some 29
+  "SIGPWR" => Some 30
+  "SIGSYS" | "SIGUNUSED" => Some 31
+  _: > None
+
+// A signal reads as the shell's 128 + signal number convention,
+// followed by its name.
+} // RT-TODO: value binding, call-site shape
+
+pub fn exit_code(output: output) {
+  match output.exit /*RT-TODO with*/
+  Some exit => string_of_int exit
+  None => (
+      match output.signal /*RT-TODO with*/
+      None => "unknown"
+      Some signal => (
+          match signal_number signal /*RT-TODO with*/
+          None => "unknown"
+          Some number => crate::printf::sprintf "{} ({})" (128 + number) signal))
+}
+
+pub fn notice<T0>(timeout_ms: T0, output: output) {
+  match output.killed /*RT-TODO with*/
+  Some killed => Some killed
+  None =>
+      if output.timeout { /*RT-TODO if-then*/
+        let after =
+          match timeout_ms /*RT-TODO with*/
+          Some timeout if /*RT-TODO guard*/ timeout != 0 =>
+              let seconds = float_of_int timeout / 1000.0 ;
+              let rendered =
+                if crate::float::is_integer seconds { /*RT-TODO if-then*/ string_of_int (int_of_float seconds)
+                } else { /*RT-TODO else*/
+                  let text = crate::printf::sprintf "{}" seconds ;
+                  text
+              ;
+              crate::printf::sprintf " after {} seconds" rendered
+          _: > ""
+        ;
+        Some
+          (crate::printf::sprintf
+             "Command timed out{}. If it needs longer and isn't waiting for input, \
+              rerun with a larger timeout.\nExit code: {}"
+             after (exit_code output))
+      } else { /*RT-TODO else*/ if output.signal != None || (output.exit != None && output.exit != Some 0)
+      { /*RT-TODO if-then*/ Some (crate::printf::sprintf "Exit code: {}" (exit_code output))
+      } else { /*RT-TODO else*/ None
+
+// Metadata entries in the original's insertion order; absent fields
+// are omitted, killed collapses to [true].
+}
+
+pub fn metadata(output: output) {
+  [ ("truncated", crate::json::bool output.truncated) ]
+  /*RT-TODO append*/ + (match output.exit /*RT-TODO with*/
+    Some exit => [ ("exit", crate::json::number (string_of_int exit)) ]
+    None => Vec::new())
+  /*RT-TODO append*/ + (match output.signal /*RT-TODO with*/
+    Some signal => [ ("signal", crate::json::string signal) ]
+    None => Vec::new())
+  /*RT-TODO append*/ + (if output.timeout { /*RT-TODO if-then*/ [ ("timeout", crate::json::bool true) ] } else { /*RT-TODO else*/ Vec::new())
+  /*RT-TODO append*/ + (match output.killed /*RT-TODO with*/ Some _ -> [ ("killed", crate::json::bool true) ] | None -> Vec::new())
+
+// A command can print text that looks like an exit notice. Keep the
+// boundary between the command's own text and the notice the shell
+// appended. Length is JS string length (UTF-16 code units).
+}
+
+pub fn utf16_length<T0>(s: T0) {
+  let length = crate::string::length s ;
+  let /*RT-TODO rec*/ go i acc =
+    if i >= length { /*RT-TODO if-then*/ acc
+    } else { /*RT-TODO else*/
+      let b = crate::char::code s.[i] ;
+      if b < 0x80 { /*RT-TODO if-then*/ go (i + 1) (acc + 1)
+      } else { /*RT-TODO else*/ if b < 0xE0 { /*RT-TODO if-then*/ go (i + 2) (acc + 1)
+      } else { /*RT-TODO else*/ if b < 0xF0 { /*RT-TODO if-then*/ go (i + 3) (acc + 1)
+      } else { /*RT-TODO else*/ go (i + 4) (acc + 2)
+  ;
+  go 0 0
+}
+
+pub fn background_metadata(output: output) {
+  let text = if output.output != "" { /*RT-TODO if-then*/ output.output } else { /*RT-TODO else*/ no_output output.exit ;
+  [ ("outputLength", crate::json::number (string_of_int (utf16_length text))) ]
+
+// session/background-result.ts render.
+}
+
+pub fn background_render<T0, T1>(attributes: T0, body: T1) {
+  crate::printf::sprintf "<background-result {}>\n{}\n</background-result>" attributes body
+}
+
+pub struct Notification {
+    pub text: String,
+    pub metadata: Vec<String ,  crate::json::Json>,
+}
+
+pub fn notification<T0, T1, T2, T3, T4, T5>(shell_id: T0, job_id: T1, command: T2, state: T3, text: T4, output: T5) {
+  {
+    text: 
+      background_render
+        (crate::printf::sprintf "kind=\"shell\" id=\"{}\" state=\"{}\" command=\"{}\""
+           (match job_id /*RT-TODO with*/ Some job_id -> job_id | None -> shell_id)
+           state command)
+        text;
+    metadata: 
+      [ ("source", crate::json::string "shell"); ("shellID", crate::json::string shell_id) ]
+      /*RT-TODO append*/ + (match job_id /*RT-TODO with*/ Some job_id -> [ ("jobID", crate::json::string job_id) ] | None -> Vec::new())
+      /*RT-TODO append*/ + [ ("state", crate::json::string state) ]
+      /*RT-TODO append*/ + (match output /*RT-TODO with*/ Some output -> metadata output | None -> Vec::new())
+      /*RT-TODO append*/ + (match (job_id, output) /*RT-TODO with*/
+        Some _, Some output => background_metadata output
+        _: > Vec::new());
+  }
+}
+
+pub fn user_notification<T0>(result: T0) {
+  let captured = output result ;
+  let status =
+    if result.info.status = "killed" { /*RT-TODO if-then*/ Some "Cancelled"
+    } else { /*RT-TODO else*/ if captured.exit = Some 0 { /*RT-TODO if-then*/ None
+    } else { /*RT-TODO else*/
+      Some
+        (match notice captured /*RT-TODO with*/
+        Some notice => notice
+        None => "Exit code: unknown")
+  ;
+  let body =
+    [ Some (if captured.output != "" { /*RT-TODO if-then*/ captured.output } else { /*RT-TODO else*/ no_output captured.exit); status ]
+    |> crate::list::filter_map (|item| item)
+    |> crate::list::filter (|item| item != "")
+    |> crate::string::concat "\n\n"
+  ;
+  let message =
+    notification /*RT-TODO label*/ shell_id: result.info.id /*RT-TODO label*/ command: result.info.command
+      /*RT-TODO label*/ state: (if result.info.status = "killed" { /*RT-TODO if-then*/ "cancelled" } else { /*RT-TODO else*/ "completed")
+      /*RT-TODO label*/ text: body /*RT-TODO label*/ output: captured ()
+  ;
+  {
+    message /*RT-TODO with*/
+    text:  "The following shell command was executed by the user:\n"  /*RT-TODO concat*/ +  message.text;
+  }
+}

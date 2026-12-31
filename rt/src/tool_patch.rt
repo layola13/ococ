@@ -1,0 +1,12 @@
+// Ported from lib/tool_patch.ml (ococ 0.1.249).
+// RT-TODO (copy phase, compile phase fixes): inferred parameter types
+// (`_` placeholders), missing return types, record struct names marked
+// at site, recursive local fn captures, slice patterns for OCaml list
+// cons, RefCell for OCaml ref, try/with exception mapping at site,
+// labelled/optional args of external modules (own-module calls are
+// reconstructed to positional with None/Some), String/Vec ownership.
+// Index for tool_patch: parts re-exported flat (crate::tool_patch::*).
+pub mod p01;
+pub use p01::*;
+pub mod p02;
+pub use p02::*;

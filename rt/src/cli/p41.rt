@@ -1,0 +1,908 @@
+// Ported from lib/cli.ml (ococ 0.1.249), part 41.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, list append, match arms/application
+// RT-TODO: pattern binding
+let () =
+  tui_plugin_startup_hook =
+    Some
+      (fun ctx ->
+        tui_plugin_ctx = Some ctx;
+        rt_mutex_lock tui_plugin_load_mutex;
+        crate::fun::protect
+          finally: (fun () -> rt_mutex_unlock tui_plugin_load_mutex)
+          (fun () ->
+            /* One inventory scan + one cli.json read for the
+               whole batch: entry_of_id/enabled per plugin
+               rescanned the plugin directories and re-read the
+               config for every plugin. */
+            let targets = tui_config_targets (crate::platform::paths::current ()) in
+            rt_list_iter
+              (fun (info : crate::plugin::info) ->
+                match (info.id, info.state) with
+                | Some id, Plugin.Active
+                  when info.features.tui
+                       && crate::plugin::tui_enabled_of_targets targets id
+                       && not (rt_hashtbl_mem tui_plugin_hosts id) -> (
+                    let already_inactive =
+                      match rt_hashtbl_find_opt tui_plugin_registrations id with
+                      | Some reg -> not reg.crate::tui_feature::plugin_active
+                      | None -> false
+                    in
+                    if not already_inactive then
+                      match tui_plugin_entry_of_info info with
+                      | None -> ()
+                      | Some entry -> (
+                          let load_started = rt_unix_gettimeofday () in
+                          let result =
+                            crate::tui_plugin_js::load
+                              on_reverse: crate::plugin_wiring::on_reverse entry
+                          in
+                          crate::tui_util::timing_log
+                            ("plugins.tui_load_one " + id) load_started;
+                          match result with
+                          | Ok loaded ->
+                              rt_hashtbl_remove tui_plugin_failed id;
+                              rt_hashtbl_replace tui_plugin_hosts id loaded;
+                              tui_plugin_remember id;
+                              let reg =
+                                crate::tui_feature::tui_plugin_register id
+                              in
+                              rt_hashtbl_replace tui_plugin_registrations id
+                                { reg with plugin_active = true }
+                          | Error message ->
+                              rt_hashtbl_replace tui_plugin_failed id message))
+                | _ -> ())
+              (plugins_of_ctx ctx);
+            tui_plugins_started = true));
+  tui_plugin_commands_hook =
+    Some
+      (fun () ->
+        rt_list_fold_left
+          (fun acc (loaded : crate::tui_plugin_js::loaded) ->
+            if not loaded.alive then acc
+            else
+              /* custom layer modes are reachable only while the
+                 plugin holds the mode (keymap.mode.push) */
+              let mode_reachable mode =
+                rt_list_mem mode [ "base"; "global"; "modal"; "autocomplete" ]
+                || rt_list_mem mode loaded.modes
+              in
+              let commands =
+                rt_list_map
+                  (fun (c : crate::tui_plugin_js::command) ->
+                    /* tag the owner before flattening: the
+                       completion gate needs it to hide this
+                       plugin's slash commands while toggled
+                       off, snapshot timing notwithstanding */
+                    let c = { c with owner = Some loaded.plugin_id } in
+                    if mode_reachable c.layer_mode then c
+                    else { c with layer_enabled = false })
+                  loaded.commands
+              in
+              let bindings =
+                rt_list_map
+                  (fun (b : crate::tui_plugin_js::layer_binding) ->
+                    {
+                      crate::tui_plugin_js::owner = Some loaded.plugin_id;
+                      key = "binding:" + b.binding_id;
+                      id = Some b.binding_id;
+                      title = None;
+                      description = None;
+                      group = None;
+                      slash_name = None;
+                      slash_aliases = [];
+                      slash_arguments = false;
+                      prompt_prefix = None;
+                      context_menu = None;
+                      bind = None;
+                      bind_disabled = false;
+                      palette = false;
+                      suggested = false;
+                      enabled = true;
+                      layer_mode = b.binding_mode;
+                      layer_priority = b.binding_priority;
+                      layer_enabled =
+                        b.binding_enabled && mode_reachable b.binding_mode;
+                      layer_target = None;
+                      layer_target_active = b.binding_target_active;
+                    })
+                  loaded.bindings
+              in
+              acc @ commands @ bindings)
+          [] (tui_plugin_ordered_hosts ()));
+  tui_plugin_pending_dialogs_hook =
+    Some
+      (fun on_dialog ->
+        let presented = ref false in
+        let setup_toasts = ref [] in
+        rt_list_iter
+          (fun (loaded : crate::tui_plugin_js::loaded) ->
+            /* A panel dispatch in flight on its own thread owns
+               this host's pipe and dialog surface: presenting a
+               queued dialog now would race its dialog_result
+               writes and split terminal keys. Next tick. */
+            if loaded.alive && not (crate::tui_plugin_js::request_in_flight loaded)
+            then {
+              /* ui.toast.show during setup shows once the TUI
+                 is up, in enable order */
+              setup_toasts = *setup_toasts @ loaded.toasts;
+              loaded.toasts <- [];
+              rt_list_iter
+                (fun (seq, request) ->
+                  presented = true;
+                  let answer = on_dialog request in
+                  crate::tui_plugin_js::answer_pending_dialog loaded seq answer)
+                loaded.pending_dialogs
+            })
+          (tui_plugin_ordered_hosts ());
+        (*presented, *setup_toasts));
+  tui_plugin_slots_hook =
+    Some
+      (fun input ->
+        /* This poll runs on the UI thread (idle tick / drive
+           ticker) serially over every host, each render_slots
+           bounded at 0.2s: with cxu+swarm+savmtool+savm-safe+
+           priten+openairouter+cxu-web loaded, busy hosts
+           (a dune build tool turn, gateway work) froze the
+           whole UI for over a second per poll, fps counter
+           included (user 2026-12-29, WSL 214). Budget the
+           whole poll at 50ms: hosts past the budget serve
+           their cached slot texts this round and refresh on
+           the next poll. */
+        let deadline = rt_unix_gettimeofday () + 0.05 in
+        rt_list_fold_left
+          (fun (texts, events) (loaded : crate::tui_plugin_js::loaded) ->
+            if not loaded.alive then (texts, events)
+            else if rt_unix_gettimeofday () > deadline then
+              (texts @ loaded.slot_texts, events)
+            else
+              let fresh, raised =
+                crate::tui_plugin_js::render_slots loaded input
+              in
+              (texts @ fresh, events @ raised))
+          ([], []) (tui_plugin_ordered_hosts ()));
+  tui_plugin_panel_hook =
+    Some
+      (fun () ->
+        rt_list_fold_left
+          (fun acc (loaded : crate::tui_plugin_js::loaded) ->
+            match (acc, loaded.panel_state) with
+            | Some _, _ -> acc
+            | None, Some (name, presentation) ->
+                Some (loaded.plugin_id, name, presentation)
+            | None, None -> None)
+          None (tui_plugin_ordered_hosts ()));
+  tui_plugin_panel_close_hook =
+    Some
+      (fun () ->
+        /* context/panel.tsx release(plugin): closing the
+           current panel clears only its owner's state */
+        match
+          rt_list_find_opt
+            (fun (loaded : crate::tui_plugin_js::loaded) ->
+              loaded.panel_state != None)
+            (tui_plugin_ordered_hosts ())
+        with
+        | Some loaded -> loaded.panel_state <- None
+        | None -> ());
+  tui_plugin_dispatch_hook =
+    Some
+      (fun on_dialog on_toast id input session_id ->
+        let find_host () =
+          rt_list_find_opt
+            (fun (loaded : crate::tui_plugin_js::loaded) ->
+              loaded.alive
+              && rt_list_exists
+                   (fun (c : crate::tui_plugin_js::command) ->
+                     c.id = Some id || c.slash_name = Some id
+                     || rt_list_mem id c.slash_aliases)
+                   loaded.commands)
+            (tui_plugin_ordered_hosts ())
+        in
+        let host =
+          match find_host () with
+          | Some _ as found -> found
+          | None -> (
+              /* lazy load has not landed yet: wake it now (the
+                 panel dispatch already runs behind dialog_loading)
+                 and retry once */
+              match (*tui_plugin_ctx, *tui_plugin_startup_hook) with
+              | Some ctx, Some start ->
+                  (try start ctx with _ -> ());
+                  find_host ()
+              | _ -> None)
+        in
+        match host with
+        | None -> ([], None, None, None, None, None, None)
+        | Some loaded -> (
+            match
+              crate::tui_plugin_js::dispatch ~on_dialog ~on_toast loaded ~id
+                ?input ~session_id ()
+            with
+            | Ok toasts ->
+                /* cxu save mode: apply the compaction-model
+                   override straight into this context's
+                   in-memory registry, keyed by the dispatching
+                   session. "off" clears; "provider/model" sets
+                   (model ids may contain '/'). Never persisted. */
+                (match
+                   (loaded.pending_compaction_model, *tui_plugin_ctx)
+                 with
+                 | Some value, Some ctx when session_id != "" ->
+                     rt_mutex_lock ctx.compaction_model_override_mutex;
+                     crate::fun::protect
+                       finally: (fun () ->
+                         rt_mutex_unlock
+                           ctx.compaction_model_override_mutex)
+                       (fun () ->
+                         if value = "off" then
+                           rt_hashtbl_remove
+                             ctx.compaction_model_override session_id
+                         else
+                           match rt_string_index_opt value '/' with
+                           | Some at when at > 0
+                                          && at
+                                             < rt_string_length value - 1 ->
+                               rt_hashtbl_replace
+                                 ctx.compaction_model_override
+                                 session_id
+                                 {
+                                   crate::message::providerID =
+                                     rt_string_sub value 0 at;
+                                   id =
+                                     rt_string_sub value (at + 1)
+                                       (rt_string_length value - at - 1);
+                                   variant = None;
+                                 }
+                           | _ -> ());
+                     /* a save-model change unblocks a failed
+                        limit compaction */
+                     (match save_limit_peek ctx session_id with
+                      | Some state ->
+                          rt_mutex_lock ctx.save_limits_mutex;
+                          state.crate::save_limit::blocked <- false;
+                          rt_mutex_unlock ctx.save_limits_mutex
+                      | None -> ())
+                 | _ -> ());
+                /* cxu save call limit + rotate switch: applied
+                   to the dispatching session's in-memory state.
+                   Any change unblocks a failed compaction. */
+                (match *tui_plugin_ctx with
+                 | Some ctx when session_id != "" -> (
+                     match
+                       ( loaded.pending_call_limit,
+                         loaded.pending_rotate_upstream )
+                     with
+                     | None, None -> ()
+                     | call_limit, rotate ->
+                         let state = save_limit_state ctx session_id in
+                         rt_mutex_lock ctx.save_limits_mutex;
+                         crate::fun::protect
+                           finally: (fun () ->
+                             rt_mutex_unlock ctx.save_limits_mutex)
+                           (fun () ->
+                             (match call_limit with
+                              | Some "off" ->
+                                  state.crate::save_limit::limit <- None
+                              | Some value -> (
+                                  match int_of_string_opt value with
+                                  | Some n when crate::save_limit::valid_limit n
+                                    ->
+                                      state.crate::save_limit::limit <- Some n
+                                  | _ -> ())
+                              | None -> ());
+                             (match rotate with
+                              | Some "on" ->
+                                  state.crate::save_limit::rotate <- true
+                              | Some "off" ->
+                                  state.crate::save_limit::rotate <- false
+                              | _ -> ());
+                             state.crate::save_limit::blocked <- false))
+                 | _ -> ());
+                /* priten auto-follow-up: apply the panel request
+                   to the dispatching session's in-memory state.
+                   Default off, per session, never persisted. */
+                (match (loaded.pending_priten_auto, *tui_plugin_ctx) with
+                 | Some request, Some ctx when session_id != "" ->
+                     priten_auto_apply ctx session_id request
+                 | _ -> ());
+                ( toasts,
+                  loaded.pending_theme,
+                  loaded.pending_layout,
+                  loaded.pending_mode,
+                  loaded.pending_permission,
+                  loaded.pending_model,
+                  loaded.pending_open_session )
+            | Error message ->
+                ( [
+                    {
+                      crate::tui_plugin_js::title = None;
+                      message;
+                      variant = Some "error";
+                      duration_ms = None;
+                      session_id = None;
+                    };
+                  ],
+                  None,
+                  None,
+                  None,
+                  None,
+                  None,
+                  /* an open-session request raised before the
+                     command errored still rides the result
+                     (plugin_sdk emits it on the error path) */
+                  loaded.pending_open_session )));
+  plugin_action_hook =
+    Some
+      (fun ctx command ->
+        let paths = crate::platform::paths::current () in
+        if command = "dialog.plugins.check" then
+          match plugin_entries_checked ctx paths with
+          | Ok entries -> Ok (Some entries)
+          | Error message -> Error message
+        else if rt_string_starts_with prefix: "dialog.plugins.update:" command
+        then {
+          let target =
+            rt_string_sub command
+              (rt_string_length "dialog.plugins.update:")
+              (rt_string_length command
+              - rt_string_length "dialog.plugins.update:")
+          in
+          match plugin_inventory ctx paths (Some target) with
+          | Error message -> Error message
+          | Ok items -> (
+              match
+                rt_list_find_opt
+                  (fun (item : crate::plugin::inventory_item) -> item.outdated)
+                  items
+              with
+              | None -> (
+                  match plugin_entries_checked ctx paths with
+                  | Ok entries -> Ok (Some entries)
+                  | Error message -> Error message)
+              | Some item -> (
+                  match plugin_update_install paths item with
+                  | Error message -> Error message
+                  | Ok () -> (
+                      match plugin_entries_checked ctx paths with
+                      | Ok entries -> Ok (Some entries)
+                      | Error message -> Error message)))
+        }
+        else if rt_string_starts_with prefix: "plugins.toggle:" command then {
+          /* plugin/context.tsx activate/deactivate lifecycle */
+          let id =
+            rt_string_sub command (rt_string_length "plugins.toggle:")
+              (rt_string_length command - rt_string_length "plugins.toggle:")
+          in
+          let reg =
+            match rt_hashtbl_find_opt tui_plugin_registrations id with
+            | Some reg -> reg
+            | None ->
+                let reg = crate::tui_feature::tui_plugin_register id in
+                /* Builtins start active only when config
+                   enables them: a config-disabled builtin
+                   seeded active here made the first toggle
+                   press deactivate (a no-op the UI then
+                   reseeded inactive) instead of activating,
+                   so it took two presses to turn it on. A
+                   loaded host is active whatever config now
+                   says. */
+                let reg =
+                  if
+                    (rt_list_mem id crate::tui_feature::builtin_tui_plugins
+                    && tui_plugin_enabled paths id)
+                    || rt_hashtbl_mem tui_plugin_hosts id
+                  then { reg with plugin_active = true }
+                  else reg
+                in
+                rt_hashtbl_replace tui_plugin_registrations id reg;
+                reg
+          in
+          let reg, _ =
+            if reg.plugin_active then
+              crate::tui_feature::tui_plugin_deactivate reg cleanup: (fun () ->
+                  (match rt_hashtbl_find_opt tui_plugin_hosts id with
+                   | Some loaded ->
+                       crate::tui_plugin_js::deactivate loaded;
+                       rt_hashtbl_remove tui_plugin_hosts id;
+                       tui_plugin_forget id
+                   | None -> ());
+                  Ok ())
+            else
+              crate::tui_feature::tui_plugin_activate reg setup: (fun () ->
+                  match tui_plugin_entry_of_id ctx id with
+                  | None -> Ok ([], [], 0)
+                  | Some entry -> (
+                      match crate::tui_plugin_js::load on_reverse: crate::plugin_wiring::on_reverse entry with
+                      | Error message ->
+                          /* record like a startup load failure:
+                             the next check must show failed, not
+                             a plain inactive that hides why */
+                          rt_hashtbl_replace tui_plugin_failed id message;
+                          Error message
+                      | Ok loaded ->
+                          /* clear any startup failure: leaving it
+                             made the next check resurrect this
+                             now-active plugin as "failed" (the
+                             registration override only rewrites
+                             active/inactive), and the next toggle
+                             press then deactivated against a UI
+                             that read inactive */
+                          rt_hashtbl_remove tui_plugin_failed id;
+                          rt_hashtbl_replace tui_plugin_hosts id loaded;
+                          tui_plugin_remember id;
+                          Ok
+                            ( rt_list_filter_map
+                                (fun (c : crate::tui_plugin_js::command) -> c.id)
+                                loaded.commands,
+                              loaded.slots,
+                              rt_list_length loaded.commands )))
+          in
+          rt_hashtbl_replace tui_plugin_registrations id reg;
+          match reg.crate::tui_feature::plugin_setup_error with
+          | Some message ->
+              /* activate failed (plugin did not load): report
+                 it so the optimistic UI flip rolls back
+                 instead of showing a dead plugin as active */
+              Error message
+          | None -> (
+              match plugin_entries_checked ctx paths with
+              | Error _ ->
+                  /* the toggle itself already applied; an
+                     entries-refresh failure must not roll the
+                     UI back to the pre-toggle state */
+                  Ok None
+              | Ok entries ->
+              Ok
+                (Some
+                   (rt_list_map
+                      (fun (e : crate::tui_feature::plugin_entry) ->
+                        /* same plugin, two rows: the toggle is
+                           the TUI registration only -- matching
+                           on id alone flipped the Server row to
+                           the TUI state too (and the dialog,
+                           rebuilt on the next press from these
+                           entries, showed it inverted) */
+                        if e.runtime = Poly::Tui && e.id = Some id then
+                          {
+                            e with
+                            status =
+                              (if reg.plugin_active then "active"
+                               else "inactive");
+                          }
+                        else e)
+                      entries)))
+        }
+        else Ok None)
+
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn plugin_command(args: RtAny) -> RtAny {
+      parent_dispatch help: plugin_help command: "opencode plugin"
+        subs: 
+          [
+            ("list", plugin_list_help, plugin_list_command);
+            ("add", plugin_add_help, plugin_add_command);
+            ("check", plugin_check_help, plugin_check_command);
+            ("update", plugin_update_help, plugin_update_command);
+            ("remove", plugin_remove_help, plugin_remove_command);
+          ]
+        args
+}
+
+/* --- debug --- */
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
+pub fn debug_paths_command(args: RtAny) -> RtAny {
+      if has_help args then {
+        print_string debug_paths_help;
+        0
+      }
+      else if has_version args then print_version ()
+      else
+        match
+          parse_spec command: "opencode debug paths" value_flags: []
+            bool_flags: [] args
+        with
+        | Error message -> error_exit debug_paths_help message
+        | Ok parsed ->
+            let paths = crate::platform::paths::current () ;
+            (match parsed.positionals with
+             | [] ->
+                 rt_list_iter
+                   (fun (key, value) -> print! "%-10s %s\n" key value)
+                   (crate::platform::paths::entries paths);
+                 0
+             | name :: extras -> (
+                 match crate::platform::paths::get paths name with
+                 | Some value ->
+                     if extras != [] then
+                       error_exit debug_paths_help
+                         (unexpected_positionals extras)
+                     else {
+                       print_endline value;
+                       0
+                     }
+                 | None ->
+                     error_exit debug_paths_help
+                       (format!
+                          "Invalid value for argument <name>: \"%s\". Expected: \"db\" | \"home\" | \"data\" | \"config\" | \"cache\" | \"state\" | \"tmp\" | \"bin\" | \"log\" | \"repos\""
+                          name)))
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn debug_agents_command(args: RtAny) -> RtAny {
+      if has_help args then {
+        print_string debug_agents_help;
+        0
+      }
+      else if has_version args then print_version ()
+      else
+        match
+          parse_spec command: "opencode debug agents" value_flags: []
+            bool_flags: [] args
+        with
+        | Error message -> error_exit debug_agents_help message
+        | Ok parsed ->
+            require_positionals help: debug_agents_help max: 0 parsed;
+            let ctx = load_context () ;
+            let registry = ctx.agents ;
+            print_endline
+              (crate::stats_debug::debug_agents_output
+                 (crate::agent::list registry
+                  |> rt_list_sort (fun (a : crate::agent::info) (b : crate::agent::info) ->
+                         rt_string_compare a.id b.id)
+                  |> rt_list_map server_agent_json));
+            close_context ctx;
+            0
+}
+
+// RT-TODO: compile-loop fix: function pattern match, list append, match arms/application
+pub fn config_entry_json() -> RtAny {
+     function
+      | Config_load.Document { path; info } ->
+          Json.Object
+            ([ ("type", Json.String "document") ]
+            @ (match path with
+               | Some path -> [ ("path", Json.String path) ]
+               | None -> [])
+            @ [ ("info", crate::config::info_to_json info) ])
+      | Config_load.Directory path ->
+          Json.Object
+            [ ("type", Json.String "directory"); ("path", Json.String path) ]
+      | Config_load.Integration { info; _ } ->
+          Json.Object
+            [ ("type", Json.String "document");
+              ("info", crate::config::info_to_json info) ]
+      | Config_load.Wellknown { info; _ } ->
+          Json.Object
+            [ ("type", Json.String "document");
+              ("info", crate::config::info_to_json info) ]
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn debug_config_command(args: RtAny) -> RtAny {
+      if has_help args then {
+        print_string debug_config_help;
+        0
+      }
+      else if has_version args then print_version ()
+      else
+        match
+          parse_spec command: "opencode debug config" value_flags: []
+            bool_flags: [] args
+        with
+        | Error message -> error_exit debug_config_help message
+        | Ok parsed ->
+            require_positionals help: debug_config_help max: 0 parsed;
+            let ctx = load_context () ;
+            print_endline
+              (crate::stats_debug::debug_config_output
+                 (Json.Array (rt_list_map config_entry_json ctx.config_entries)));
+            close_context ctx;
+            0
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn debug_heap_dump_command(args: RtAny) -> RtAny {
+      if has_help args then {
+        print_string debug_heap_dump_help;
+        0
+      }
+      else if has_version args then print_version ()
+      else
+        match
+          parse_spec server_flags: false command: "opencode debug heap-dump"
+            value_flags: 
+              [ ("--directory", "--directory"); ("--server", "--server") ]
+            bool_flags: [] args
+        with
+        | Error message -> error_exit debug_heap_dump_help message
+        | Ok parsed -> (
+            require_positionals help: debug_heap_dump_help max: 0 parsed;
+            match
+              (match value_of parsed "--server" with
+               | Some url -> Some { crate::service::url; password = None }
+               | None -> crate::service::discover ())
+            with
+            | None ->
+                prerr_endline crate::stats_debug::heap_dump_no_server_error;
+                1
+            | Some endpoint ->
+                let directory =
+                  crate::stats_debug::heap_dump_directory cwd: (rt_sys_getcwd ())
+                    (value_of parsed "--directory")
+                ;
+                let base =
+                  let url = endpoint.crate::service::url ;
+                  if rt_string_length url > 0 && url[rt_string_length url - 1] = '/'
+                  then rt_string_sub url 0 (rt_string_length url - 1)
+                  else url
+                ;
+                let url =
+                  base + "/api/debug/heap-dump"
+                  + (match directory with
+                     | Some dir ->
+                         "?directory=" + crate::credential_chain::url_encode dir
+                     | None -> "")
+                ;
+                (match
+                   crate::credential_chain::http meth: "POST"
+                     headers: (crate::service::auth_headers endpoint) url
+                 with
+                 | Ok (404, _) ->
+                     prerr_endline
+                       (crate::stats_debug::heap_dump_unsupported_error endpoint.url);
+                     1
+                 | Ok (status, body) when status >= 200 && status < 300 -> (
+                     match crate::json::parse body with
+                     | Ok json -> (
+                         match crate::json::find "path" json with
+                         | Some (Json.String path) ->
+                             if
+                               crate::stats_debug::heap_dump_directory_ignored ~directory
+                                 snapshot_path: path
+                             then
+                               prerr_endline
+                                 crate::stats_debug::heap_dump_ignored_directory_warning;
+                             print_endline path;
+                             0
+                         | _ ->
+                             prerr_endline body;
+                             1)
+                     | Error _ ->
+                         prerr_endline body;
+                         1)
+                 | Ok (_, body) ->
+                     let message =
+                       match crate::json::parse body with
+                       | Ok json -> (
+                           match crate::json::find "message" json with
+                           | Some (Json.String message) -> message
+                           | _ -> body)
+                       | Error _ -> body
+                     ;
+                     prerr_endline message;
+                     1
+                 | Error message ->
+                     prerr_endline message;
+                     1))
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn debug_command(args: RtAny) -> RtAny {
+      parent_dispatch help: debug_help command: "opencode debug"
+        subs: 
+          [
+            ("paths", debug_paths_help, debug_paths_command);
+            ("agents", debug_agents_help, debug_agents_command);
+            ("config", debug_config_help, debug_config_command);
+            ("heap-dump", debug_heap_dump_help, debug_heap_dump_command);
+          ]
+        args
+}
+
+/* --- upgrade / uninstall / api / reload / pair ---
+   Real execution aligned with packages/cli/src/commands/handlers/
+   {upgrade,uninstall,api,reload,pair}.ts and services/updater.ts,
+   server-connection.ts, service-urls.ts. Clack intro/log/outro
+   rendering matches the original binary's non-TTY output. */
+
+pub fn clack_intro(title: RtAny) -> RtAny {
+     print! "┌  %s\n│\n%!" title
+}
+
+/* The trailing rail is deferred so a following spinner can put
+   its hide-cursor escape before the rail, like clack does. */
+pub fn clack_pending_rail() -> RtAny {
+     ref false
+}
+
+pub fn clack_flush_rail(_unit: ()) -> RtAny {
+      if *clack_pending_rail then {
+        clack_pending_rail = false;
+        print! "│\n%!"
+      }
+}
+
+// RT-TODO: compile-loop fix: closure
+pub fn clack_log(symbol: RtAny, message: RtAny) -> RtAny {
+      clack_flush_rail ();
+      rt_list_iter
+        (fun line -> print! "%s  %s\n" symbol line)
+        (rt_string_split_on_char '\n' message);
+      clack_pending_rail = true
+}
+
+pub fn clack_info(message: RtAny) -> RtAny {
+     clack_log "●" message
+}
+
+pub fn clack_warn(message: RtAny) -> RtAny {
+     clack_log "▲" message
+}
+
+pub fn clack_error(message: RtAny) -> RtAny {
+     clack_log "■" message
+}
+
+// RT-TODO: compile-loop fix: closure
+pub fn clack_message(message: RtAny) -> RtAny {
+      clack_flush_rail ();
+      rt_list_iter
+        (fun line -> print! "│  %s\n" line)
+        (rt_string_split_on_char '\n' message);
+      clack_pending_rail = true
+}
+
+pub fn clack_outro(message: RtAny) -> RtAny {
+      clack_flush_rail ();
+      print! "└  %s\n\n%!" message
+}
+
+pub fn clack_fail(message: RtAny) -> RtAny {
+      clack_error message;
+      clack_outro "Failed";
+      1
+}
+
+/* Clack spinner (uninstall): start hides the cursor and prints
+   the rail; stop prints the final diamond line and restores
+   the cursor. Non-TTY output keeps both escape sequences
+   (verified against the original binary). */
+pub fn clack_spinner_start(_unit: ()) -> RtAny {
+      clack_pending_rail = false;
+      print! "\027[?25l│\n%!"
+}
+
+pub fn clack_spinner_stop(message: RtAny) -> RtAny {
+      print! "◇  %s\n\027[?25h│\n%!" message
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn parse_command(help: RtAny, command: RtAny, arg2: RtAny /* pattern: server_flags = true */, value_flags: RtAny, bool_flags: RtAny, args: RtAny) -> RtAny {
+      if has_help args then {
+        print_string help;
+        Error 0
+      }
+      else if has_version args then Error (print_version ())
+      else
+        match parse_spec ~server_flags ~command ~value_flags ~bool_flags args with
+        | Error message -> Error (error_exit help message)
+        | Ok parsed -> Ok parsed
+}
+
+/* Run a command capturing stdout/stderr; [None] on spawn failure. */
+// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, match arms/application
+pub fn run_capture(arg0: RtAny /* pattern: timeout_s = 300 */, argv: RtAny) -> RtAny {
+      match argv with
+      | [] -> None
+      | prog :: _ -> (
+          try
+            let out_r, out_w = rt_unix_pipe cloexec: true () ;
+            let err_r, err_w = rt_unix_pipe cloexec: true () ;
+            let devnull = crate::platform::process::open_devnull [ Unix.O_RDONLY ] ;
+            let pid =
+              crate::platform::process::create_process_env prog (rt_array_of_list argv)
+                (crate::platform::process::noninteractive_env (rt_unix_environment ()))
+                devnull out_w err_w
+            ;
+            rt_unix_close devnull;
+            rt_unix_close out_w;
+            rt_unix_close err_w;
+            crate::platform::process::set_nonblock out_r;
+            crate::platform::process::set_nonblock err_r;
+            let out_buf = rt_buffer_create 4096 ;
+            let err_buf = rt_buffer_create 4096 ;
+            let chunk = crate::bytes::create 4096 ;
+            let deadline = rt_unix_gettimeofday () + float_of_int timeout_s ;
+            let drain fds =
+              match fds with
+              | [] -> ()
+              | _ ->
+                  let remaining = deadline - rt_unix_gettimeofday () ;
+                  if remaining <= 0.0 then {
+                    (try crate::platform::process::kill pid Platform.Process.Kill with _ -> ());
+                    rt_list_iter rt_unix_close fds
+                  }
+                  else
+                    let readable, _, _ = crate::platform::process::select fds [] [] (min remaining 1.0) ;
+                    let next =
+                      rt_list_filter
+                        (fun fd ->
+                          if not (rt_list_mem fd readable) then true
+                          else
+                            match rt_unix_read fd chunk 0 (crate::bytes::length chunk) with
+                            | 0 ->
+                                rt_unix_close fd;
+                                false
+                            | n ->
+                                rt_buffer_add_subbytes
+                                  (if fd = out_r then out_buf else err_buf)
+                                  chunk 0 n;
+                                true
+                            | exception Unix.Unix_error (Unix.EAGAIN, _, _) -> true)
+                        fds
+                    ;
+                    drain next
+            ;
+            drain [ out_r; err_r ];
+            let _, status = rt_unix_waitpid [] pid ;
+            let code =
+              match status with
+              | Unix.WEXITED code -> code
+              | Unix.WSIGNALED signal -> 128 + signal
+              | Unix.WSTOPPED signal -> 128 + signal
+            ;
+            Some (code, rt_buffer_contents out_buf, rt_buffer_contents err_buf)
+          with Unix.Unix_error _ -> None)
+}
+
+// RT-TODO: compile-loop fix: exception handling
+pub fn realpath(path: RtAny) -> RtAny {
+      try rt_unix_realpath path with Unix.Unix_error _ -> path
+}
+
+// RT-TODO: compile-loop fix: exception handling
+pub fn file_exists(path: RtAny) -> RtAny {
+     try rt_sys_file_exists path with Sys_error _ -> false
+}
+
+// RT-TODO: compile-loop fix: exception handling
+pub fn read_file_opt(path: RtAny) -> RtAny {
+      try
+        let ic = open_in_bin path ;
+        let buf = rt_buffer_create 1024 ;
+        (try
+           while true do
+             rt_buffer_add_channel buf ic 4096
+           done
+         with End_of_file -> ());
+        close_in ic;
+        Some (rt_buffer_contents buf)
+      with Sys_error _ -> None
+}
+
+pub fn contains_sub(haystack: RtAny, needle: RtAny) -> RtAny {
+      let n = rt_string_length needle and m = rt_string_length haystack ;
+      let go i =
+        i + n <= m && (rt_string_sub haystack i n = needle || go (i + 1))
+      ;
+      n = 0 || go 0
+}
+
+/* updater.ts install detection: executable identity, installed
+   package manifest, formula/winget paths, Volta/mise ownership. */
+pub struct InstallInfo {
+    pub executable: String,
+    pub installed_package: Option<String>,
+    pub installed_formula: Option<String>,
+    pub installed_winget: bool,
+    pub owner: (String * String) option,
+    // RT-TODO field: /* name, command prefix */
+  npm : string
+    pub npm_prefix_args: Vec<String>,
+}

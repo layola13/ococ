@@ -1,0 +1,637 @@
+// Ported from lib/runner_routing.ml (ococ 0.1.249)
+// resolve: route-by-route base URL, auth and wire model, continued
+// from p01 at a declaration boundary.
+
+use super::p01::*;
+use crate::credential::Value as CredentialValue;
+use crate::json::Json;
+use crate::models_catalog::Activation;
+use crate::provider_transport::Auth as TransportAuth;
+use crate::runner_provider as rp;
+use crate::session_runner::ProviderError;
+
+struct FinishArgs {
+    base_url: String, url: String, auth: TransportAuth, auth_source: rp::AuthSource, credential_id: Option<String>,
+    bedrock_auth: Option<crate::provider_bedrock::AuthPlan>,
+    vertex_auth: Option<crate::provider_bedrock::vertex::AuthPlan>, wire_model_id: Option<String>,
+    route_headers: Vec<(String, String)>, require_assistant_content: bool, }
+
+impl FinishArgs {
+    fn new( base_url: String, url: String, auth: TransportAuth, auth_source: rp::AuthSource,
+        credential_id: Option<String>, ) -> Self {
+        FinishArgs {
+            base_url, url, auth, auth_source, credential_id, bedrock_auth: None, vertex_auth: None,
+            wire_model_id: None, route_headers: Vec::new(), require_assistant_content: false, }
+    }
+}
+
+pub fn resolve( config: &Config, request: &Request, ) -> Result<Resolved, ProviderError> {
+    let (snapshot, model, variant_id) = select_model(config, request)?;
+    let variant = rp::resolve_variant(&model, variant_id.as_deref())?;
+    let package = match rp::package_of(&snapshot, &model) {
+        None => {
+            return Err(rp::no_route(&format!( "Unsupported package for {}/{}: {}",
+                model.provider_id, model.id, "unknown"
+            )))
+        }
+        Some(package) => package, };
+    let route = match route_of_package_model(&package, &model.model_id) {
+        None => {
+            return Err(rp::no_route(&format!( "Unsupported package for {}/{}: {}",
+                model.provider_id, model.id, package
+            )))
+        }
+        Some(route) => route, };
+    let settings = rp::merge_json_options(vec![
+        snapshot.provider.settings.clone(), model.settings.clone(), variant.as_ref().and_then(|v| v.settings.clone()),
+        Some(request.agent.request.settings.clone()), ]);
+    let headers = rp::merge_header_options(vec![
+        snapshot.provider.headers.clone(), model.headers.clone(), variant.as_ref().and_then(|v| v.headers.clone()),
+        Some(request.agent.request.headers.clone()), ]);
+    let body_overlay = rp::merge_json_options(vec![
+        snapshot.provider.body.clone(), model.body.clone(), variant.as_ref().and_then(|v| v.body.clone()),
+        Some(request.agent.request.body.clone()), ]);
+    let configured_base = rp::json_string_field("baseURL", &settings);
+    let substitute = |base_url: &str| {
+        rp::substitute_variables( config, &model.provider_id, &model.id, &settings, base_url, )
+    };
+    let base_required = || {
+        rp::no_route(&format!( "Cannot initialize {}/{}: baseURL is required", model.provider_id, model.id
+        ))
+    };
+    // Identity prepare (model-resolver.ts): filled headers, and a
+    // named identity replaces the configured key on every route.
+    let identity = rp::identity_apply(config, &snapshot, &headers);
+    let finish = |args: FinishArgs| -> Result<Resolved, ProviderError> {
+        let (headers, identity_auth) = identity.clone()?;
+        let (auth, auth_source, credential_id) = match identity_auth {
+            Some(override_) => override_, None => (args.auth, args.auth_source, args.credential_id), };
+        Ok(Resolved {
+            snapshot: snapshot.clone(), model: model.clone(), variant: variant.clone(), package: package.clone(),
+            route, wire_model_id: args
+                .wire_model_id
+                .unwrap_or_else(|| model.model_id.clone()), base_url: args.base_url, url: args.url, auth, auth_source,
+            credential_id, settings: settings.clone(), headers, route_headers: args.route_headers,
+            require_assistant_content: args.require_assistant_content, body_overlay: body_overlay.clone(),
+            timeouts: rp::timeouts_of(config, &settings, &model), bedrock_auth: args.bedrock_auth,
+            vertex_auth: args.vertex_auth, })
+    };
+    let with_secret = |env_names: Vec<String>, make_auth: &dyn Fn(Secret) -> TransportAuth, base_url: String,
+                       url: String|
+     -> Result<Resolved, ProviderError> {
+        match &identity {
+            Ok((_, Some(_))) => finish(FinishArgs::new( base_url, url, TransportAuth::NoAuth, rp::AuthSource::Keyless,
+                None, )), _ => {
+                let (secret, auth_source, credential_id) = resolve_secret( config, &snapshot, &model, &settings,
+                    &env_names, )?;
+                finish(FinishArgs::new( base_url, url, make_auth(secret), auth_source, credential_id, ))
+            }
+        }
+    };
+    let openai_auth = |secret: Secret| match secret {
+        Some((secret, _)) => crate::provider_transport::openai_auth(&secret), None => TransportAuth::NoAuth, };
+    match route {
+        Route::OpenaiResponses => {
+            let default_base = if package
+                == "@opencode/ai/providers/openai/responses"
+                || package == "@opencode/ai/providers/openai"
+                || model.provider_id == "openai"
+            {
+                Some(crate::provider_responses::default_base_url())
+            } else if package == "@opencode/ai/providers/xai"
+                || package == "@opencode/ai/providers/xai/responses"
+            {
+                Some("https://api.x.ai/v1".to_string())
+            } else if package
+                == "@opencode/ai/providers/zai-coding-plan/responses"
+            {
+                Some("https://api.z.ai/api/v1".to_string())
+            } else if package
+                == "@opencode/ai/providers/vercel-ai-gateway/responses"
+            {
+                Some("https://ai-gateway.vercel.sh/v1".to_string())
+            } else if package
+                == "@opencode/ai/providers/digitalocean/responses"
+            {
+                Some("https://inference.do-ai.run/v1".to_string())
+            } else if package == "@opencode/ai/providers/minimax/responses" {
+                Some("https://api.minimax.io/v1".to_string())
+            } else if package == "@opencode/ai/providers/moonshot/responses" {
+                Some("https://api.moonshot.ai/v1".to_string())
+            } else if package
+                == "@opencode/ai/providers/openrouter/responses"
+            {
+                Some("https://openrouter.ai/api/v1".to_string())
+            } else {
+                None
+            };
+            let base = rp::first_some(vec![configured_base.clone(), default_base]);
+            match base {
+                None => Err(base_required()), Some(base) => {
+                    let base_url = substitute(&base)?;
+                    let env_names = if snapshot.environment.is_empty() {
+                        crate::provider_env::env_names(&model.provider_id)
+                    } else {
+                        snapshot.environment.clone()
+                    };
+                    let url = join_path( &base_url, &crate::provider_responses::path(), );
+                    with_secret(env_names, &openai_auth, base_url, url)
+                }
+            }
+        }
+        Route::Gemini => {
+            let base = configured_base
+                .clone()
+                .unwrap_or_else(crate::provider_gemini::default_base_url);
+            let base_url = substitute(&base)?;
+            let env_names = if snapshot.environment.is_empty() {
+                vec![
+                    "GOOGLE_GENERATIVE_AI_API_KEY".to_string(), "GEMINI_API_KEY".to_string(),
+                    "GOOGLE_API_KEY".to_string(), ]
+            } else {
+                snapshot.environment.clone()
+            };
+            let url = join_path( &base_url, &crate::provider_gemini::path(&model.model_id), );
+            with_secret( env_names, &|secret| match secret {
+                    Some((secret, SecretKind::Bearer)) => {
+                        crate::provider_transport::api_key(None, None, &secret)
+                    }
+                    Some((secret, SecretKind::ApiKey)) => {
+                        crate::provider_transport::api_key( Some("x-goog-api-key".to_string()), None, &secret, )
+                    }
+                    None => TransportAuth::NoAuth, }, base_url, url, )
+        }
+        Route::BedrockConverse
+        | Route::BedrockMantleResponses
+        | Route::BedrockMantleChat
+        | Route::BedrockMantleMessages => {
+            let env = env_assoc(config, &bedrock_env_names());
+            let stored = crate::credential::active_entry( &config.credentials, &rp::integration_id(&snapshot), );
+            let stored_key = match stored.as_ref().map(|e| &e.value) {
+                Some(CredentialValue::Key { key, .. }) if !key.is_empty() => {
+                    Some(key.clone())
+                }
+                _ => None, };
+            let api_key = rp::first_some(vec![
+                setting_string(&settings, &["apiKey"]), stored_key.clone(), ]);
+            let mode = match setting_string(&settings, &["auth"]).as_deref() {
+                Some("bearer") => Some(crate::provider_bedrock::AuthMode::Bearer),
+                Some("sigv4") => Some(crate::provider_bedrock::AuthMode::Sigv4), _ => None, };
+            let profile = rp::first_some(vec![
+                setting_string(&settings, &["profile"]), (config.getenv)("AWS_PROFILE"), ]);
+            let credentials = bedrock_credentials(config, &settings);
+            let plan = crate::provider_bedrock::resolve_auth( if route == Route::BedrockConverse {
+                    "Amazon Bedrock"
+                } else {
+                    "Amazon Bedrock Mantle"
+                }, api_key.as_deref(), credentials, profile.as_deref(),
+                setting_string(&settings, &["region"]).as_deref(), mode, &env, )
+            .map_err(|e| error_of_provider(&e))?;
+            let plan = match plan {
+                crate::provider_bedrock::AuthPlan::DefaultChain {
+                    region, profile, } => match shared_credentials( config, profile.as_deref().unwrap_or("default"),
+                ) {
+                    Some(mut credentials) => {
+                        credentials.region = region;
+                        crate::provider_bedrock::AuthPlan::Sigv4Auth(credentials)
+                    }
+                    None => {
+                        crate::provider_bedrock::AuthPlan::DefaultChain {
+                            region, profile, }
+                    }
+                }, plan => plan, };
+            let region = match &plan {
+                crate::provider_bedrock::AuthPlan::Sigv4Auth(credentials) => {
+                    credentials.region.clone()
+                }
+                crate::provider_bedrock::AuthPlan::DefaultChain {
+                    region, ..
+                } => region.clone(), crate::provider_bedrock::AuthPlan::BearerAuth(_) => {
+                    crate::provider_bedrock::resolve_region( setting_string(&settings, &["region"]).as_deref(), &env,
+                    )
+                }
+            };
+            let base = configured_base.clone().unwrap_or_else(|| match route {
+                Route::BedrockConverse => {
+                    crate::provider_bedrock::base_url(&region)
+                }
+                Route::BedrockMantleMessages => {
+                    crate::provider_bedrock::mantle_base_url( &region, "/anthropic/v1", )
+                }
+                _ => crate::provider_bedrock::mantle_base_url(&region, "/v1"), });
+            let base_url = substitute(&base)?;
+            let url = join_path( &base_url, &match route {
+                    Route::BedrockConverse => {
+                        crate::provider_bedrock::path(&model.model_id)
+                    }
+                    Route::BedrockMantleChat => crate::provider_openai::path(), Route::BedrockMantleMessages => {
+                        crate::provider_anthropic::path()
+                    }
+                    _ => crate::provider_responses::path(), }, );
+            let mut args = FinishArgs::new( base_url, url, TransportAuth::NoAuth, if stored_key.is_some() {
+                    rp::AuthSource::ConfiguredSettings
+                } else {
+                    rp::AuthSource::Keyless
+                }, stored.map(|entry| entry.id.clone()), );
+            args.bedrock_auth = Some(plan);
+            finish(args)
+        }
+        Route::AlibabaResponses => {
+            let placement = crate::provider_alibaba::resolve_placement(
+                setting_string(&settings, &["region"]).as_deref(),
+                setting_string(&settings, &["workspaceID"]).as_deref(), configured_base.as_deref(), )
+            .map_err(|e| error_of_provider(&e))?;
+            let base_url = substitute(&placement.responses_base_url)?;
+            let url = join_path(&base_url, &crate::provider_responses::path());
+            with_secret( crate::provider_alibaba::env_keys(), &openai_auth, base_url, url, )
+        }
+        Route::MetaResponses | Route::MetaMessages => {
+            let base = configured_base
+                .clone()
+                .unwrap_or_else(crate::provider_meta::default_base_url);
+            let base_url = substitute(&base)?;
+            let env_names = if snapshot.environment.is_empty() {
+                vec![crate::provider_meta::env_var()]
+            } else {
+                snapshot.environment.clone()
+            };
+            let url = join_path( &base_url, &if route == Route::MetaMessages {
+                    crate::provider_meta::messages_path()
+                } else {
+                    crate::provider_meta::responses_path()
+                }, );
+            with_secret(env_names, &openai_auth, base_url, url)
+        }
+        Route::GoogleInteractions => {
+            let base = configured_base.clone().unwrap_or_else( crate::provider_google_inter::google_default_base_url,
+            );
+            let base_url = substitute(&base)?;
+            let url = {
+                let url = join_path( &base_url, &crate::provider_google_inter::google_path(), );
+                if snapshot.provider.id == "google-ai-plan" {
+                    crate::subscription_models::google_quota::rewrite_url(&url)
+                } else {
+                    url
+                }
+            };
+            let provider_id = snapshot.provider.id.clone();
+            with_secret( vec![
+                    "GOOGLE_GENERATIVE_AI_API_KEY".to_string(), "GEMINI_API_KEY".to_string(),
+                    "GOOGLE_API_KEY".to_string(), ], &move |secret| match secret {
+                    Some((secret, SecretKind::Bearer)) => {
+                        crate::provider_transport::api_key(None, None, &secret)
+                    }
+                    Some((secret, SecretKind::ApiKey)) => {
+                        // google-ai-plan http.request: the
+                        // per-user-quota endpoint takes a bearer
+                        // token, rejects keys.
+                        if provider_id == "google-ai-plan" {
+                            crate::provider_transport::api_key( None, None, &secret, )
+                        } else {
+                            crate::provider_transport::api_key( Some("x-goog-api-key".to_string()), None, &secret, )
+                        }
+                    }
+                    None => TransportAuth::NoAuth, }, base_url, url, )
+        }
+        Route::VeniceChat | Route::VeniceResponses => {
+            let base = configured_base
+                .clone()
+                .unwrap_or_else(crate::provider_zai_venice::venice_base_url);
+            let base_url = substitute(&base)?;
+            let url = apply_query( &join_path( &base_url, &if route == Route::VeniceResponses {
+                        crate::provider_responses::path()
+                    } else {
+                        crate::provider_zai_venice::venice_path()
+                    }, ), &query_params(&settings), );
+            with_secret( vec![crate::provider_zai_venice::venice_env()], &openai_auth, base_url, url, )
+        }
+        Route::CloudflareWorkersChat
+        | Route::CloudflareGatewayChat
+        | Route::CloudflareGatewayResponses
+        | Route::CloudflareGatewayMessages => {
+            resolve_cloudflare( config, request, &snapshot, &model, route, &settings, &configured_base, &identity,
+                &finish, &substitute, )
+        }
+        Route::VertexGemini
+        | Route::VertexMessages
+        | Route::VertexMistral
+        | Route::VertexResponses
+        | Route::VertexInteractions => resolve_vertex( config, &snapshot, &model, route, &settings, &body_overlay,
+            &configured_base, &finish, &substitute, ), }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn resolve_cloudflare( config: &Config, _request: &Request, snapshot: &crate::models_catalog::Snapshot,
+    model: &crate::models_catalog::ModelInfo, route: Route, settings: &Option<Json>, configured_base: &Option<String>,
+    identity: &Result<
+        ( Vec<(String, String)>, Option<(TransportAuth, rp::AuthSource, Option<String>)>, ), ProviderError, >,
+    finish: &dyn Fn(FinishArgs) -> Result<Resolved, ProviderError>,
+    substitute: &dyn Fn(&str) -> Result<String, ProviderError>, ) -> Result<Resolved, ProviderError> {
+    let gateway = route != Route::CloudflareWorkersChat;
+    let native = gateway && configured_base.is_none();
+    let account_id = rp::first_some(vec![
+        credential_metadata_string(config, snapshot, "accountId"), setting_string(settings, &["accountId"]),
+        (config.getenv)("CLOUDFLARE_ACCOUNT_ID"), ]);
+    let gateway_id = {
+        let raw = rp::first_some(vec![
+            credential_metadata_string(config, snapshot, "gatewayId"), setting_string(settings, &["gatewayId"]),
+            (config.getenv)("CLOUDFLARE_GATEWAY_ID"), ]);
+        match raw.map(|id| id.trim().to_string()) {
+            Some(id) if !id.is_empty() => id, _ => "default".to_string(), }
+    };
+    let config_error = |message: &str| {
+        error_of_provider(&crate::provider_openai::classify( message, None, None, None, None, None, None, None, ))
+    };
+    let rest_base = |configured_base: &Option<String>, account_id: &Option<String>|
+     -> Result<String, ProviderError> {
+        match configured_base {
+            Some(base) => Ok(base.clone()), None => match account_id {
+                Some(account) => Ok(format!( "https://api.cloudflare.com/client/v4/accounts/{}/ai/v1",
+                    encode_uri_component(account)
+                )), None => Err(config_error(if gateway {
+                    "CloudflareAIGateway.configure requires accountId unless baseURL is supplied"
+                } else {
+                    "CloudflareWorkersAI.configure requires accountId unless baseURL is supplied"
+                })), }, }
+    };
+    let located = match route {
+        Route::CloudflareGatewayResponses | Route::CloudflareGatewayMessages
+            if native => {
+            match &account_id {
+                None => Err(config_error(
+                    "CloudflareAIGateway.configure requires accountId unless baseURL is supplied", )),
+                Some(account) => {
+                    let segment = if route == Route::CloudflareGatewayResponses {
+                            "openai"
+                        } else {
+                            "anthropic/v1"
+                        };
+                    Ok(format!( "https://gateway.ai.cloudflare.com/v1/{}/{}/{}", encode_uri_component(account),
+                        encode_uri_component(&gateway_id), segment
+                    ))
+                }
+            }
+        }
+        _ => rest_base(configured_base, &account_id), };
+    let base = located?;
+    let base_url = substitute(&base)?;
+    let strip_prefix = |prefix: &str, value: &str| -> String {
+        if rp::starts_with(prefix, value) {
+            value[prefix.len()..].to_string()
+        } else {
+            value.to_string()
+        }
+    };
+    let wire_model_id = match route {
+        Route::CloudflareGatewayResponses if native => {
+            strip_prefix("openai/", &model.model_id)
+        }
+        Route::CloudflareGatewayMessages if native => {
+            strip_prefix("anthropic/", &model.model_id)
+                .chars()
+                .map(|c| if c == '.' { '-' } else { c })
+                .collect()
+        }
+        Route::CloudflareGatewayChat => {
+            strip_prefix("workers-ai/", &model.model_id)
+        }
+        _ => model.model_id.clone(), };
+    let require_assistant_content = route == Route::CloudflareWorkersChat
+        || (route == Route::CloudflareGatewayChat
+            && rp::starts_with("workers-ai/", &model.model_id));
+    let option_headers: Vec<(String, String)> = if !gateway {
+        Vec::new()
+    } else {
+        let number_string = |value: Option<Json>| -> Option<String> {
+            match value {
+                Some(Json::Number(raw)) => match raw.parse::<f64>() {
+                    Ok(value) if value.fract() == 0.0 => {
+                        Some((value as i64).to_string())
+                    }
+                    Ok(value) => Some(format!("{}", value)), Err(_) => None, }, _ => None, }
+        };
+        let bool_string = |value: Option<Json>| -> Option<String> {
+            match value {
+                Some(Json::Bool(value)) => Some(value.to_string()), _ => None, }
+        };
+        [
+            ( "cf-aig-metadata", rp::json_field("metadata", settings)
+                    .map(|value| crate::json::to_string(&value)), ), ( "cf-aig-cache-ttl",
+                number_string(rp::json_field("cacheTtl", settings)), ), ( "cf-aig-cache-key",
+                rp::json_string_field("cacheKey", settings), ), ( "cf-aig-skip-cache",
+                bool_string(rp::json_field("skipCache", settings)), ), ( "cf-aig-collect-log",
+                bool_string(rp::json_field("collectLog", settings)), ), ]
+        .into_iter()
+        .filter_map(|(name, value)| value.map(|value| (name.to_string(), value)))
+        .collect()
+    };
+    let mut route_headers = option_headers;
+    if gateway
+        && !(native
+            && (route == Route::CloudflareGatewayResponses
+                || route == Route::CloudflareGatewayMessages))
+    {
+        route_headers.push(("cf-aig-gateway-id".to_string(), gateway_id.clone()));
+    }
+    let url = join_path( &base_url, &match route {
+            Route::CloudflareGatewayResponses => {
+                crate::provider_responses::path()
+            }
+            Route::CloudflareGatewayMessages => {
+                crate::provider_anthropic::path()
+            }
+            _ => crate::provider_openai::path(), }, );
+    let env_names: Vec<String> = if gateway {
+        vec![
+            "CLOUDFLARE_API_TOKEN".to_string(), "CF_AIG_TOKEN".to_string(), ]
+    } else {
+        vec![
+            "CLOUDFLARE_API_KEY".to_string(), "CLOUDFLARE_WORKERS_AI_TOKEN".to_string(),
+            "CLOUDFLARE_API_TOKEN".to_string(), ]
+    };
+    let make_auth = |secret: Option<String>| match secret {
+        None => TransportAuth::NoAuth, Some(secret) => {
+            if native
+                && (route == Route::CloudflareGatewayResponses
+                    || route == Route::CloudflareGatewayMessages)
+            {
+                crate::provider_transport::api_key( Some("cf-aig-authorization".to_string()),
+                    Some("Bearer ".to_string()), &secret, )
+            } else {
+                crate::provider_transport::openai_auth(&secret)
+            }
+        }
+    };
+    let finish_secret = |secret: Option<String>, auth_source: rp::AuthSource, credential_id: Option<String>|
+     -> Result<Resolved, ProviderError> {
+        let mut args = FinishArgs::new( base_url.clone(), url.clone(), make_auth(secret), auth_source, credential_id,
+        );
+        args.wire_model_id = Some(wire_model_id.clone());
+        args.route_headers = route_headers.clone();
+        args.require_assistant_content = require_assistant_content;
+        finish(args)
+    };
+    match identity {
+        Ok((_, Some(_))) => {
+            return finish_secret(None, rp::AuthSource::Keyless, None)
+        }
+        _ => {}
+    }
+    let stored = crate::credential::active_entry( &config.credentials, &rp::integration_id(snapshot), );
+    let stored_id = stored.as_ref().map(|entry| entry.id.clone());
+    // gatewayApiKey ?? apiKey, and the credential only replaces
+    // apiKey: an explicit gatewayApiKey wins over the stored
+    // credential too.
+    let gateway_key = if gateway {
+        setting_string(settings, &["gatewayApiKey"])
+    } else {
+        None
+    };
+    if let Some(secret) = gateway_key {
+        return finish_secret( Some(secret), rp::AuthSource::ConfiguredSettings, stored_id, );
+    }
+    match stored {
+        Some(entry) => {
+            let value = rp::resolved_credential_value(config, &entry)?;
+            match value {
+                CredentialValue::Key { key, .. } if !key.is_empty() => {
+                    finish_secret( Some(key), rp::AuthSource::StoredCredential(entry.id.clone()),
+                        Some(entry.id.clone()), )
+                }
+                CredentialValue::OAuth { access, .. } if !access.is_empty() => {
+                    finish_secret( Some(access), rp::AuthSource::StoredCredential(entry.id.clone()),
+                        Some(entry.id.clone()), )
+                }
+                CredentialValue::External { .. }
+                    if snapshot.provider.activation == Activation::Enabled => {
+                    finish_secret( None, rp::AuthSource::Keyless, Some(entry.id.clone()), )
+                }
+                _ => Err(auth_error("Authorization failed")), }
+        }
+        None if explicit_keyless(settings) => {
+            finish_secret(None, rp::AuthSource::Keyless, None)
+        }
+        None => {
+            match crate::provider_env::lookup(&config.getenv, &env_names) {
+                Some((name, secret)) => finish_secret( Some(secret), rp::AuthSource::Environment(name), None, ),
+                None => {
+                    match setting_string( settings, &["apiKey", "authToken", "accessToken"], ) {
+                        Some(secret) => finish_secret( Some(secret), rp::AuthSource::ConfiguredSettings, None, ),
+                        None => {
+                            if snapshot.provider.activation
+                                == Activation::Enabled
+                            {
+                                finish_secret( None, rp::AuthSource::Keyless, None, )
+                            } else {
+                                Err(rp::model_unavailable( &model.provider_id, &model.id, ))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn resolve_vertex( config: &Config, snapshot: &crate::models_catalog::Snapshot,
+    model: &crate::models_catalog::ModelInfo, route: Route, settings: &Option<Json>, body_overlay: &Option<Json>,
+    configured_base: &Option<String>, finish: &dyn Fn(FinishArgs) -> Result<Resolved, ProviderError>,
+    substitute: &dyn Fn(&str) -> Result<String, ProviderError>, ) -> Result<Resolved, ProviderError> {
+    use crate::provider_bedrock::vertex;
+    let env = env_assoc( config, &[
+            "GOOGLE_VERTEX_API_KEY", "GOOGLE_VERTEX_PROJECT", "GOOGLE_CLOUD_PROJECT", "GCP_PROJECT", "GCLOUD_PROJECT",
+            "GOOGLE_VERTEX_LOCATION", "GOOGLE_CLOUD_LOCATION", "VERTEX_LOCATION", ], );
+    let project = vertex::resolve_project( setting_string(settings, &["project"]).as_deref(), &env, );
+    let location = vertex::resolve_location( setting_string(settings, &["location"]).as_deref(), &env, );
+    let stored = crate::credential::active_entry( &config.credentials, &rp::integration_id(snapshot), );
+    let (stored_key, stored_token) = match stored.as_ref().map(|e| &e.value) {
+        Some(CredentialValue::Key { key, .. }) if !key.is_empty() => {
+            (Some(key.clone()), None)
+        }
+        Some(CredentialValue::OAuth { access, .. }) if !access.is_empty() => {
+            (None, Some(access.clone()))
+        }
+        _ => (None, None), };
+    let api_key = rp::first_some(vec![
+        setting_string(settings, &["apiKey"]), stored_key, ]);
+    let access_token = rp::first_some(vec![
+        setting_string(settings, &["accessToken", "authToken"]), stored_token, ]);
+    let plan = if explicit_keyless(settings)
+        && stored.is_none()
+        && access_token.is_none()
+    {
+        vertex::AuthPlan::NoAuth
+    } else {
+        vertex::resolve_auth( access_token.as_deref(), api_key.as_deref(), project.as_deref(),
+            setting_string(settings, &["location"]).as_deref(), &env, )
+        .map_err(|e| error_of_provider(&e))?
+    };
+    let oauth_only = |label: &str| -> Result<(), ProviderError> {
+        match &plan {
+            vertex::AuthPlan::ExpressApiKey(_) => Err(error_of_provider( &vertex::oauth_only_error(label), )),
+            _ => Ok(()), }
+    };
+    let located: Result<(String, String), ProviderError> = match route {
+        Route::VertexGemini => {
+            let base = vertex::publisher_base_url( configured_base.as_deref(), api_key.as_deref(), project.as_deref(),
+                &location, &model.model_id, )
+            .map_err(|e| error_of_provider(&e))?;
+            let url = join_path(&base, &vertex::gemini_path(&model.model_id));
+            Ok((base, url))
+        }
+        Route::VertexMessages => {
+            oauth_only("Anthropic Messages")?;
+            let base = vertex::messages_base_url( configured_base.as_deref(), project.as_deref(), &location, )
+            .map_err(|e| error_of_provider(&e))?;
+            let url = join_path(&base, &vertex::messages_path(&model.model_id));
+            Ok((base, url))
+        }
+        Route::VertexMistral => {
+            oauth_only("Mistral")?;
+            let base = vertex::mistral_base_url( configured_base.as_deref(), project.as_deref(), &location, )
+            .map_err(|e| error_of_provider(&e))?;
+            let url = join_path(&base, &vertex::mistral_path(&model.model_id));
+            Ok((base, url))
+        }
+        Route::VertexResponses => {
+            oauth_only("Responses")?;
+            match (configured_base, &project) {
+                (Some(base), _) => {
+                    Ok((base.clone(), join_path(base, "/responses")))
+                }
+                (None, Some(project)) => {
+                    let base = vertex::openapi_base_url(project, &location);
+                    let url = join_path(&base, "/responses");
+                    Ok((base, url))
+                }
+                (None, None) => Err(error_of_provider( &crate::provider_openai::classify(
+                        "Google Vertex requires a project when baseURL is not configured", None, None, None, None,
+                        None, None, None, ), )), }
+        }
+        Route::VertexInteractions => {
+            let express_key = match &plan {
+                vertex::AuthPlan::ExpressApiKey(key) => Some(key.clone()), _ => None, };
+            let base = vertex::interactions_base_url( configured_base.as_deref(), express_key.as_deref(),
+                project.as_deref(), &location, )
+            .map_err(|e| error_of_provider(&e))?;
+            let url = apply_query( &join_path(&base, &crate::provider_google_inter::google_path()),
+                &[("alt".to_string(), "sse".to_string())], );
+            Ok((base, url))
+        }
+        _ => panic!("assert false: resolve_vertex on non-Vertex route"), };
+    let (base, url) = located?;
+    let base_url = substitute(&base)?;
+    let mut args = FinishArgs::new( base_url, url, TransportAuth::NoAuth, rp::AuthSource::ConfiguredSettings,
+        stored.map(|entry| entry.id.clone()), );
+    args.vertex_auth = Some(plan);
+    args.route_headers = match route {
+        Route::VertexInteractions => {
+            match rp::generation_string(&["serviceTier"], settings, body_overlay)
+            {
+                Some(tier) => vec![( "x-vertex-ai-llm-shared-request-type".to_string(), tier, )], None => Vec::new(),
+            }
+        }
+        _ => Vec::new(), };
+    finish(args)
+}

@@ -1,0 +1,418 @@
+// Ported from lib/mini_live.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+pub struct Engine {
+    pub mutex: mutex_t,
+    pub cond: condition_t,
+    pub engine_state: state,
+    pub seq: i64,
+    pub transport: transport,
+    pub shell: shell_runner,
+    pub on_settle: crate::session::Session -> (),
+    pub on_frame: i64 -> state -> (),
+    pub thread_active: bool,
+    pub interrupt_requested: bool,
+    pub shell_kill: (() -> ()) option,
+    pub permission_waiters: Vec<permission_waiter>,
+    pub form_waiters: Vec<form_waiter>,
+    pub events: Vec<action>,
+    pub closed: bool,
+}
+pub fn default_shell_runner(register_kill: _, state: _, command: _) /* RT-TODO: labelled/optional params */ {
+run_shell_command
+    ~directory:state.mini.crate::mini::session.crate::session::location.crate::session::directory
+    ~register_kill command
+}
+pub fn create_engine(on_frame: _, _: _, shell: _, default_shell_runner: _, on_settle: _, transport: _, state: _) /* RT-TODO: labelled/optional params */ {
+{
+    mutex = mutex_create ();
+    cond = condition_create ();
+    engine_state = state;
+    seq = 0;
+    transport;
+    shell;
+    on_settle;
+    on_frame;
+    thread_active = false;
+    interrupt_requested = false;
+    shell_kill = None;
+    permission_waiters = Vec::new();
+    form_waiters = Vec::new();
+    events = Vec::new();
+    closed = false;
+  }
+}
+pub fn engine_snapshot(engine: _) {
+mutex_lock engine.mutex;
+  let snapshot = (engine.seq, engine.engine_state);
+  mutex_unlock engine.mutex;
+  snapshot
+}
+pub fn engine_state(engine: _) {
+snd (engine_snapshot engine)
+}
+pub fn engine_drain_events(engine: _) {
+mutex_lock engine.mutex;
+  let events = engine.events;
+  engine.events = Vec::new();
+  mutex_unlock engine.mutex;
+  events
+}
+pub fn engine_wait_idle(engine: _, timeout: _) /* RT-TODO: labelled/optional params */ {
+let deadline = unix_gettimeofday () + timeout;
+  let /* RT-TODO: local rec fn */ go () =
+    mutex_lock engine.mutex;
+    let idle = not engine.thread_active;
+    mutex_unlock engine.mutex;
+    if idle { true
+    } } else { if unix_gettimeofday () >= deadline { false
+    } else { {
+      thread_delay 0.01;
+      go ()
+    };
+  go ()
+
+/* Swap state under the lock, then paint the snapshot unlocked. */
+}
+pub fn engine_mutate(engine: _, f: _) {
+mutex_lock engine.mutex;
+  let state, result = f engine.engine_state;
+  engine.engine_state = state;
+  engine.seq = engine.seq + 1;
+  let seq = engine.seq;
+  mutex_unlock engine.mutex;
+  engine.on_frame seq state;
+  result
+}
+pub fn engine_update(engine: _, f: _) {
+engine_mutate engine (|state| (f state, ()))
+}
+pub fn engine_tick(engine: _) {
+if is_running (engine_state engine) {
+    engine_update engine tick
+
+/* Cancel every blocked ask (interrupt / exit): permission
+   rejects, forms cancel, the turn thread wakes and settles. */
+}
+pub fn cancel_waiters_locked(engine: _) {
+list_iter
+    (|waiter|       if !(waiter.p_reply) = None { {
+        waiter.p_reply =
+          Some (crate::permission::Reject, Some crate::permission::permission_rejected_feedback);
+        engine.engine_state =
+          record_permission_decision ~decision_label:"cancel"
+            engine.engine_state waiter.p_request crate::permission::Reject
+            (Some crate::permission::permission_rejected_feedback)
+      })
+    engine.permission_waiters;
+  list_iter
+    (|waiter|       if !(waiter.f_outcome) = None {
+        waiter.f_outcome = Some crate::form_present::Cancelled)
+    engine.form_waiters;
+  engine.permission_waiters = Vec::new();
+  engine.form_waiters = Vec::new();
+  condition_broadcast engine.cond
+}
+pub fn engine_interrupt(engine: _) {
+mutex_lock engine.mutex;
+  let running = is_running engine.engine_state;
+  if running { engine.interrupt_requested = true;
+  let kill = engine.shell_kill;
+  let session_id = crate::session::id engine.engine_state.mini.crate::mini::session;
+  cancel_waiters_locked engine;
+  engine.engine_state =
+    { engine.engine_state with permission = None; form_view: None; form_scroll: 0 };
+  engine.seq = engine.seq + 1;
+  let seq = engine.seq and state = engine.engine_state;
+  mutex_unlock engine.mutex;
+  if running { {
+    let _ = (crate::session_execution::interrupt session_id);
+    option_iter (|kill| kill ()) kill
+  };
+  engine.on_frame seq state;
+  running
+}
+pub fn engine_close(engine: _) {
+mutex_lock engine.mutex;
+  let already = engine.closed;
+  engine.closed = true;
+  let kill = engine.shell_kill;
+  cancel_waiters_locked engine;
+  mutex_unlock engine.mutex;
+  if not already { option_iter (|kill| kill ()) kill
+}
+pub fn engine_ask(engine: _, request: _) {
+mutex_lock engine.mutex;
+  if engine.closed { {
+    mutex_unlock engine.mutex;
+    (crate::permission::Reject, Some crate::permission::permission_rejected_feedback)
+  }
+  } else { {
+    let waiter = { p_request: request; p_reply: ref None };
+    let head = engine.permission_waiters = Vec::new();
+    engine.permission_waiters = engine.permission_waiters + [ waiter ];
+    if head {
+      engine.engine_state = request_permission engine.engine_state request;
+    engine.seq = engine.seq + 1;
+    let seq = engine.seq and state = engine.engine_state;
+    mutex_unlock engine.mutex;
+    engine.on_frame seq state;
+    mutex_lock engine.mutex;
+    while !(waiter.p_reply) = None {
+      condition_wait engine.cond engine.mutex
+    };
+    let reply = option_get !(waiter.p_reply);
+    mutex_unlock engine.mutex;
+    reply
+  }
+}
+pub fn engine_present_form(engine: _, session_id: _, _: _, title: _, message: _, fields: _, timeout_ms: _) /* RT-TODO: labelled/optional params */ {
+mutex_lock engine.mutex;
+  if engine.closed { {
+    mutex_unlock engine.mutex;
+    Some crate::form_present::Cancelled
+  }
+  } else { {
+    let waiter =
+      {
+        f_view =
+          {
+            (crate::form_present::create_view ~title ~fields) with
+            crate::form_present::view_message = message;
+          };
+        f_outcome = ref None;
+      };
+    let head = engine.form_waiters = Vec::new();
+    engine.form_waiters = engine.form_waiters + [ waiter ];
+    if head {
+      engine.engine_state =
+        { engine.engine_state with form_view = Some waiter.f_view; form_scroll: 0 };
+    engine.seq = engine.seq + 1;
+    let seq = engine.seq and state = engine.engine_state;
+    mutex_unlock engine.mutex;
+    engine.on_frame seq state;
+    (match timeout_ms { /* RT-TODO: match arms/close */
+     Some ms when ms > 0 =>          let _ =
+           (thread_create
+              (|()|                 thread_delay (float_of_int ms / 1000.);
+                mutex_lock engine.mutex;
+                if !(waiter.f_outcome) = None { {
+                  waiter.f_outcome = Some crate::form_present::Cancelled;
+                  let was_head =
+                    match engine.form_waiters { /* RT-TODO: match arms/close */
+                    first  /* RT-TODO: cons */ +  _ => first == waiter
+                    Vec::new() => false;
+                  engine.form_waiters =
+                    list_filter (|w| w != waiter) engine.form_waiters;
+                  if was_head {
+                    engine.engine_state =
+                      {
+                        engine.engine_state with
+                        form_view =
+                          (match engine.form_waiters { /* RT-TODO: match arms/close */
+                           next  /* RT-TODO: cons */ +  _ => Some next.f_view
+                           Vec::new() => None);
+                      };
+                  engine.seq = engine.seq + 1;
+                  let seq = engine.seq and state = engine.engine_state;
+                  condition_broadcast engine.cond;
+                  mutex_unlock engine.mutex;
+                  engine.on_frame seq state
+                }
+                } else { mutex_unlock engine.mutex)
+              ())
+     _ => ());
+    mutex_lock engine.mutex;
+    while !(waiter.f_outcome) = None {
+      condition_wait engine.cond engine.mutex
+    };
+    let outcome = option_get !(waiter.f_outcome);
+    mutex_unlock engine.mutex;
+    Some outcome
+  }
+}
+pub fn engine_run_loop(engine: _, prompt: _) {
+let state = engine_state engine;
+  let request = request_of_prompt state prompt;
+  let emit event =
+    engine_update engine (|state| on_turn_event state event);
+  let register_kill kill =
+    mutex_lock engine.mutex;
+    engine.shell_kill = Some kill;
+    let interrupted = engine.interrupt_requested;
+    mutex_unlock engine.mutex;
+    if interrupted { kill ();
+  let owned =
+    if prompt.shell { false
+    } else { crate::session_execution::begin_drain request.session_id;
+  let result =
+    /* RT-TODO: try/exception => Result match */ {
+      if prompt.shell {
+        Ok (engine.shell ~register_kill state prompt.text)
+      } else {
+        match engine.transport request emit (engine_ask engine) { /* RT-TODO: match arms/close */
+        Ok () => Ok { output: ""; exit_code: 0 }
+        Err message => Err message
+    with exn => Err (printexc_to_string exn);
+  if owned { crate::session_execution::finish_drain request.session_id;
+  mutex_lock engine.mutex;
+  let interrupted = engine.interrupt_requested;
+  let state = engine.engine_state;
+  let state =
+    if prompt.shell {
+      let output =
+        match result { /* RT-TODO: match arms/close */ Ok shell => shell.output | Err _ => "";
+      let entries =
+        if
+          state.mini.crate::mini::options.crate::mini::shell_output_show
+          && string_trim output != ""
+        then
+          state.mini.crate::mini::entries
+          + [ { crate::mini::kind = crate::mini::System; text: string_trim output; detail: "" } ]
+        } else { state.mini.crate::mini::entries;
+      {
+        state with
+        mini =
+          {
+            state.mini with
+            crate::mini::phase = crate::mini::Idle;
+            status = "";
+            interrupt_armed = false;
+            entries;
+          };
+        queue = crate::mini_service::finish_active state.queue;
+        turn = None;
+        permission = None;
+        started_at = None;
+        last_error = None;
+      }
+    } } else { if interrupted { settle state ~error:"Step interrupted" ()
+    } else {
+      match result { /* RT-TODO: match arms/close */
+      Err message => settle state ~error:message ()
+      Ok _ => (
+          match state.turn { /* RT-TODO: match arms/close */
+          None => state
+          Some turn => (
+              match crate::turn::complete turn { /* RT-TODO: match arms/close */
+              Err message => settle state ~error:message ()
+              Ok turn_result =>                   let error =
+                    if turn_result.crate::turn::finish.reason = crate::turn::Err {
+                      Some
+                        (option_value turn_result.crate::turn::finish.detail
+                           ~default:"The model returned an error.")
+                    } else { None;
+                  settle state ?error ~tokens:turn_result.crate::turn::tokens
+                    ?cost:
+                      (option_bind turn_result.crate::turn::usage (|usage|                            usage.crate::turn::cost_usd))
+                    ()));
+  let state, next, locals = promote_next_locals state;
+  list_iter
+    (|text|       engine.events =
+        engine.events
+        + [
+            (if crate::mini::is_compact_command text { Compact } else { New_session);
+          ])
+    locals;
+  engine.shell_kill = None;
+  engine.interrupt_requested = false;
+  (match next { /* RT-TODO: match arms/close */ None => engine.thread_active = false | Some _ => ());
+  engine.engine_state = state;
+  engine.seq = engine.seq + 1;
+  let seq = engine.seq;
+  mutex_unlock engine.mutex;
+  /* paint the settled frame first, then persist: a slow save
+     must not freeze the completed answer */
+  engine.on_frame seq state;
+  if not prompt.shell { engine.on_settle request.session;
+  match next { /* RT-TODO: match arms/close */
+  Some prompt => engine_run_loop engine prompt
+  None => ()
+
+/* Start the turn thread for a Submit/Shell_submit action when
+   no loop is running; a running loop promotes queued work
+   itself after settle. */
+}
+pub fn engine_maybe_start(engine: _, action: _) {
+match action { /* RT-TODO: match arms/close */
+  Submit _ | Shell_submit _ =>       mutex_lock engine.mutex;
+      let prompt =
+        if engine.thread_active { None
+        } else {
+          match engine.engine_state.queue.active { /* RT-TODO: match arms/close */
+          Some prompt =>               engine.thread_active = true;
+              engine.interrupt_requested = false;
+              Some prompt
+          None => None;
+      mutex_unlock engine.mutex;
+      option_iter
+        (|prompt|           let _ = (thread_create (engine_run_loop engine) prompt))
+        prompt
+  _ => ()
+}
+pub fn engine_submit(engine: _, delivery: _, shell: _, false: _, text: _) /* RT-TODO: labelled/optional params */ {
+let action =
+    engine_mutate engine (|state| submit_text state ?delivery ~shell text);
+  engine_maybe_start engine action;
+  action
+}
+pub fn engine_step_key(engine: _, key: _) {
+mutex_lock engine.mutex;
+  let width, height = crate::mini::terminal_size ();
+  let state, action =
+    step_key ~async:true ~width ~height engine.engine_state key;
+  let state =
+    match action { /* RT-TODO: match arms/close */
+    Permission_reply reply => (
+        match engine.permission_waiters { /* RT-TODO: match arms/close */
+        waiter  /* RT-TODO: cons */ +  rest =>             waiter.p_reply = Some (reply.decision, reply.message);
+            engine.permission_waiters = rest;
+            condition_broadcast engine.cond;
+            (match rest { /* RT-TODO: match arms/close */
+             next  /* RT-TODO: cons */ +  _ => request_permission state next.p_request
+             Vec::new() => state)
+        Vec::new() => state)
+    Form_outcome outcome => (
+        match engine.form_waiters { /* RT-TODO: match arms/close */
+        waiter  /* RT-TODO: cons */ +  rest =>             waiter.f_outcome = Some outcome;
+            engine.form_waiters = rest;
+            condition_broadcast engine.cond;
+            (match rest { /* RT-TODO: match arms/close */
+             next  /* RT-TODO: cons */ +  _ => { state with form_view = Some next.f_view; form_scroll: 0 }
+             Vec::new() => state)
+        Vec::new() => state)
+    _ => state;
+  engine.engine_state = state;
+  engine.seq = engine.seq + 1;
+  let seq = engine.seq;
+  mutex_unlock engine.mutex;
+  engine.on_frame seq state;
+  (match action { /* RT-TODO: match arms/close */
+   Interrupt => let _ = (engine_interrupt engine)
+   Exit => engine_close engine
+   _ => ());
+  engine_maybe_start engine action;
+  action
+
+/* Adapt Runner_routing (catalog/auth resolution, package protocol
+   routing + real streaming transport) to the mini transport shape.
+   History is read from the session at call time, so the
+   just-submitted user message and all
+   settled turns are included, as the runner expects. */
+}
+pub fn transport_of_runner(config: _, agent: _, system: _) /* RT-TODO: labelled/optional params */ {
+|request emit _ask|   let runner_request : crate::session_runner::request =
+    {
+      session_id = request.session_id;
+      agent;
+      model = request.model;
+      step = 1;
+      attempt = 1;
+      last_step = false;
+      system;
+      history = crate::session::history request.session;
+    };
+  match crate::runner_routing::stream ~on_event:emit config runner_request { /* RT-TODO: match arms/close */
+  Ok _events => Ok ()
+  Err error =>       set_structured_error (Some (crate::message::normalize_error error.crate::session_runner::error));
+      Err error.crate::session_runner::error.crate::message::message
+}

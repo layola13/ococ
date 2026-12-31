@@ -1,0 +1,931 @@
+// Ported from lib/plugin_sdk.ml (ococ 0.1.249)
+// part 03 of plugin_sdk
+
+pub fn command_json(command: tui_command) {
+  crate::json::object
+    ([
+       ("key", crate::json::string command.key);
+       ( "id",
+         match command.id /*RT-TODO with*/
+         Some id => crate::json::string id
+         None => crate::json::null );
+       ( "title",
+         match command.title /*RT-TODO with*/
+         Some title => crate::json::string title
+         None => crate::json::null );
+       ( "description",
+         match command.description /*RT-TODO with*/
+         Some description => crate::json::string description
+         None => crate::json::null );
+     ]
+    /*RT-TODO append*/ + (match command.slash_name /*RT-TODO with*/
+       Some slash => [ ("slash", crate::json::string slash) ]
+       None => Vec::new())
+    /*RT-TODO append*/ + (if command.slash_arguments { /*RT-TODO if-then*/
+         [ ("arguments", crate::json::bool true) ]
+       } else { /*RT-TODO else*/ Vec::new())
+    /*RT-TODO append*/ + (match command.prompt_prefix /*RT-TODO with*/
+       Some prefix => [ ("promptPrefix", crate::json::string prefix) ]
+       None => Vec::new())
+    /*RT-TODO append*/ +     match command.context_menu /*RT-TODO with*/
+    Some title => [ ("contextMenu", crate::json::string title) ]
+    None => Vec::new())
+
+// Host reqId correlation: echo the request's reqId on its
+// result so the host can drop a late reply to a timed-out
+// request instead of accepting it as the next request's
+// same-type result.
+}
+
+
+pub fn req_id_fields<T0>(json: T0) {
+  match json /*RT-TODO with*/
+  crate::json::object fields => (
+      match crate::list::assoc_opt "reqId" fields /*RT-TODO with*/
+      Some value => [ ("reqId", value) ]
+      None => Vec::new())
+  _: > Vec::new()
+}
+
+
+pub fn serve_tui(plugin: tui_plugin) {
+  emit
+    (crate::json::object
+       [
+         ("type", crate::json::string "ready");
+         ("id", crate::json::string plugin.id);
+         ( "commands",
+           crate::json::array
+             (crate::list::map command_json (current_commands plugin)) );
+         ("bindings", crate::json::array Vec::new());
+         ("modes", crate::json::array Vec::new());
+         ( "toasts",
+           crate::json::array
+             (crate::list::map
+                (|message|
+                  crate::json::object [ ("message", crate::json::string message) ])
+                plugin.toasts) );
+         ("slots", crate::json::array (crate::list::map (|s| crate::json::string s) plugin.slots));
+         ( "slotTexts",
+           crate::json::array
+             (crate::list::map
+                (|placement,, path,, text|
+                  crate::json::object
+                    [
+                      ("placement", crate::json::string placement);
+                      ("path", crate::json::string path);
+                      ("text", crate::json::string text);
+                    ])
+                (current_slot_texts plugin)) );
+         ("pages", crate::json::array Vec::new());
+       ]);
+  let slot_texts_json () =
+    crate::json::array
+      (crate::list::map
+         (|placement,, path,, text|
+           crate::json::object
+             [
+               ("placement", crate::json::string placement);
+               ("path", crate::json::string path);
+               ("text", crate::json::string text);
+             ])
+         (current_slot_texts plugin))
+  ;
+  let commands_json () =
+    crate::json::array (crate::list::map command_json (current_commands plugin))
+  ;
+  start_reader ();
+  let /*RT-TODO rec*/ loop () =
+    // Drop stale dialog answers (queued ui.dialog.show
+// answered after the panel moved on): seq-matched
+// dialog_await never consumes another dialog's answer,
+// so without pruning they accumulate in [pending]
+// forever and every take_matching scans past them.
+// Only seq < latest emitted: the latest may still be
+// awaited by the running command.
+    with_inbox_lock (||
+        pending: 
+          crate::list::filter
+            (|json|
+              !(string_field "type" json = Some "dialog_result"
+                &&
+                match crate::json::find "seq" json /*RT-TODO with*/
+                Some (crate::json::number n) => (
+                    match int_of_string_opt n /*RT-TODO with*/
+                    Some seq => seq < dialog_seq
+                    None => true)
+                _: > true))
+            pending);
+    match
+      take_matching (|json|
+          match string_field "type" json /*RT-TODO with*/
+          Some "dialog_result" => false
+          Some _ => true
+          None => false)
+    /*RT-TODO with*/
+    None => ()
+    Some json => (
+            match string_field "type" json /*RT-TODO with*/
+            Some "dispatch" =>
+                // Only a request raised by this command may ride
+// its dispatch_result; drop any stale one left by
+// setup/slot rendering.
+                open_session_request:  None;
+                let id =
+                  crate::option::value (string_field "id" json) /*RT-TODO label*/ default: ""
+                ;
+                let input = string_field "input" json ;
+                dispatch_session_id: 
+                  crate::option::value (string_field "sessionID" json)
+                    /*RT-TODO label*/ default: "";
+                let command =
+                  crate::list::find_opt
+                    (|c, :, tui_command|
+                      c.key = id || c.id = Some id || c.slash_name = Some id)
+                    plugin.commands
+                ;
+                (match command /*RT-TODO with*/
+                 None =>
+                     emit
+                       (crate::json::object
+                          ([
+                            ("type", crate::json::string "dispatch_result");
+                            ( "error",
+                              crate::json::string ("Unknown command: "  /*RT-TODO concat*/ +  id) );
+                            ("toasts", crate::json::array Vec::new());
+                            ("slotTexts", slot_texts_json ());
+                            ("commands", commands_json ());
+                          ]
+                          /*RT-TODO append*/ + (match open_session_request /*RT-TODO with*/
+                             Some id =>
+                                 open_session_request:  None;
+                                 [ ("openSession", crate::json::string id) ]
+                             None => Vec::new())
+                          /*RT-TODO append*/ + req_id_fields json))
+                 Some command => (
+                     match
+                       (let beating = true ;
+                        let _thread =
+                          crate::thread::create
+                            (||
+                              while beating { /*RT-TODO do*/
+                                crate::thread::delay 30.0;
+                                if beating { /*RT-TODO if-then*/
+                                  /*RT-TODO try*/
+                                    emit
+                                      (crate::json::object
+                                         [
+                                           ( "type",
+                                             crate::json::string
+                                               "heartbeat" );
+                                         ])
+                                  /*RT-TODO with*/ _ -> ()
+                              })
+                            ()
+                        ;
+                        let result =
+                          /*RT-TODO try*/ command.run input
+                          /*RT-TODO with*/ exn ->
+                            Err
+                              ("plugin command failed: "
+                                /*RT-TODO concat*/ +  crate::printexc::to_string exn)
+                        ;
+                        beating:  false;
+                        result)
+                     /*RT-TODO with*/
+                     Ok toasts =>
+                         emit
+                           (crate::json::object
+                              ([
+                                ("type", crate::json::string "dispatch_result");
+                                ( "toasts",
+                                  crate::json::array
+                                    (crate::list::map
+                                       (|message|
+                                         crate::json::object
+                                           [
+                                             ( "message",
+                                               crate::json::string message );
+                                           ])
+                                       toasts) );
+                                ("slotTexts", slot_texts_json ());
+                            ("commands", commands_json ());
+                              ]
+                              /*RT-TODO append*/ + (match (/*RT-TODO try*/ command.run_theme input /*RT-TODO with*/ _ -> None) /*RT-TODO with*/
+                                 Some theme => [ ("theme", theme) ]
+                                 None => Vec::new())
+                              /*RT-TODO append*/ + (match (/*RT-TODO try*/ command.run_layout input /*RT-TODO with*/ _ -> None) /*RT-TODO with*/
+                               Some layout => [ ("layout", layout) ]
+                               None => Vec::new())
+                              /*RT-TODO append*/ +                               (match (/*RT-TODO try*/ command.run_mode input /*RT-TODO with*/ _ -> None) /*RT-TODO with*/
+                               Some mode => [ ("mode", crate::json::string mode) ]
+                               None => Vec::new())
+                              /*RT-TODO append*/ +                               (match (/*RT-TODO try*/ command.run_permission input /*RT-TODO with*/ _ -> None) /*RT-TODO with*/
+                               Some permission =>
+                                   [ ("permission", crate::json::string permission) ]
+                               None => Vec::new())
+                              /*RT-TODO append*/ +                               (match (/*RT-TODO try*/ command.run_model input /*RT-TODO with*/ _ -> None) /*RT-TODO with*/
+                               Some model =>
+                                   [ ("model", crate::json::string model) ]
+                               None => Vec::new())
+                              /*RT-TODO append*/ +                               (match
+                                 (/*RT-TODO try*/ command.run_compaction_model input
+                                  /*RT-TODO with*/ _ -> None)
+                               /*RT-TODO with*/
+                               Some model =>
+                                   [ ("compactionModel", crate::json::string model) ]
+                               None => Vec::new())
+                              /*RT-TODO append*/ +                               (match
+                                 (/*RT-TODO try*/ command.run_call_limit input
+                                  /*RT-TODO with*/ _ -> None)
+                               /*RT-TODO with*/
+                               Some limit =>
+                                   [ ("callLimit", crate::json::string limit) ]
+                               None => Vec::new())
+                              /*RT-TODO append*/ +                               (match
+                                 (/*RT-TODO try*/ command.run_rotate_upstream input
+                                  /*RT-TODO with*/ _ -> None)
+                               /*RT-TODO with*/
+                               Some rotate =>
+                                   [ ("rotateUpstream", crate::json::string rotate) ]
+                               None => Vec::new())
+                              /*RT-TODO append*/ +                               (match
+                                 (/*RT-TODO try*/ command.run_priten_auto input
+                                  /*RT-TODO with*/ _ -> None)
+                               /*RT-TODO with*/
+                               Some request =>
+                                   [ ("pritenAuto", crate::json::string request) ]
+                               None => Vec::new())
+                              /*RT-TODO append*/ +                               (match open_session_request /*RT-TODO with*/
+                               Some id =>
+                                   open_session_request:  None;
+                                   [ ("openSession", crate::json::string id) ]
+                               None => Vec::new())
+                              /*RT-TODO append*/ + req_id_fields json))
+                     Err message =>
+                         emit
+                           (crate::json::object
+                              ([
+                                ("type", crate::json::string "dispatch_result");
+                                ("error", crate::json::string message);
+                                ("toasts", crate::json::array Vec::new());
+                                ("slotTexts", slot_texts_json ());
+                            ("commands", commands_json ());
+                              ]
+                              /*RT-TODO append*/ + (match open_session_request /*RT-TODO with*/
+                                 Some id =>
+                                     open_session_request:  None;
+                                     [ ("openSession", crate::json::string id) ]
+                                 None => Vec::new())
+                              /*RT-TODO append*/ + req_id_fields json))));
+                loop ()
+            Some "slot_render" =>
+                (match json /*RT-TODO with*/
+                 crate::json::object fields => (
+                     match crate::list::assoc_opt "input" fields /*RT-TODO with*/
+                     Some (crate::json::object input) =>
+                         dispatch_session_id: 
+                           crate::option::value
+                             (string_field "sessionID"
+                                (crate::json::object input))
+                             /*RT-TODO label*/ default: dispatch_session_id
+                     _: > ())
+                 _: > ());
+                emit
+                  (crate::json::object
+                     ([
+                        ("type", crate::json::string "slot_render_result");
+                        ("slotTexts", slot_texts_json ());
+                        ("commands", commands_json ());
+                      ]
+                     /*RT-TODO append*/ + req_id_fields json));
+                // slot rendering cannot switch sessions
+                open_session_request:  None;
+                loop ()
+            Some "cleanup" =>
+                // a raising cleanup must still answer: the host
+// deactivate waits on cleanup_result, then on
+// waitpid -- no reply wedged toggle-off
+                (/*RT-TODO try*/ plugin.on_cleanup () /*RT-TODO with*/ _ -> ());
+                emit
+                  (crate::json::object
+                     ([ ("type", crate::json::string "cleanup_result") ]
+                     /*RT-TODO append*/ + req_id_fields json))
+            _: > loop ())
+  ;
+  loop ()
+
+// ---------- plugin frontend renderer ----------
+// A plugin may ship its own frontend renderer executable
+// (conventionally [frontend] beside its [tui] part). The host
+// spawns it when the plugin's mode is entered and speaks NDJSON:
+// renderer -> {"type":"hello","name":...,"exitSlashes":[...],
+// "keys":[...]} once, then host -> {"type":"frame", ...state
+// snapshot...} / {"type":"key","key":...} and renderer ->
+// frame_result / key_result. The renderer owns ALL layout:
+// header, transcript cells, composer, footer/status, working
+// animation, its keymap state (expand/collapse panels etc.).
+// The host owns the session engine, input editing and the tty,
+// and only paints the lines the renderer returns. This is a
+// real plugin TUI, not a host-rendered descriptor/theme.
+}
+
+
+pub fn frontend_renderer_path() {
+  // Win32 packages ship [frontend.exe] beside [tui.exe];
+// Windows only launches executables with their extension
+  crate::filename::concat
+    (crate::filename::dirname crate::sys::executable_name)
+    (if crate::sys::os_type = "Win32" { /*RT-TODO if-then*/ "frontend.exe" } else { /*RT-TODO else*/ "frontend")
+}
+
+
+pub fn frontend_layout_json() {
+  crate::json::object
+    [ ("frontendRenderer", crate::json::string (frontend_renderer_path ())) ]
+
+// text helpers for renderer authors: display width (CJK wide =
+// 2, combining/ANSI ignored), wrap, pad, truncate
+}
+
+
+pub fn fe_strip_ansi<T0>(text: T0) {
+  let buf = crate::buffer::create (crate::string::length text) ;
+  let i = 0 ;
+  while i < crate::string::length text { /*RT-TODO do*/
+    if text.[i] = '\027' && i + 1 < crate::string::length text
+       && text.[i + 1] = '['
+    { /*RT-TODO if-then*/ {
+      i:  i + 2;
+      while i < crate::string::length text
+            && !(text.[i] >= '@' && text.[i] <= '~')
+      { /*RT-TODO do*/ i += 1 };
+      if i < crate::string::length text { /*RT-TODO if-then*/ i += 1
+    }
+    } else { /*RT-TODO else*/ { crate::buffer::add_char buf text.[i]; i += 1 }
+  };
+  crate::buffer::contents buf
+}
+
+
+pub fn fe_codepoints<T0>(text: T0) {
+  let /*RT-TODO rec*/ go i acc =
+    if i >= crate::string::length text { /*RT-TODO if-then*/ crate::list::rev acc
+    } else { /*RT-TODO else*/
+      let c = crate::char::code text.[i] ;
+      let len =
+        if c < 0x80 { /*RT-TODO if-then*/ 1 } else { /*RT-TODO else*/ if c < 0xE0 { /*RT-TODO if-then*/ 2
+        } else { /*RT-TODO else*/ if c < 0xF0 { /*RT-TODO if-then*/ 3 } else { /*RT-TODO else*/ 4
+      ;
+      let len = min len (crate::string::length text - i) ;
+      let cp =
+        if len = 1 { /*RT-TODO if-then*/ c
+        } else { /*RT-TODO else*/ if len = 2 { /*RT-TODO if-then*/ ((c & 0x1F) << 6) | (crate::char::code text.[i+1] & 0x3F)
+        } else { /*RT-TODO else*/ if len = 3 { /*RT-TODO if-then*/ ((c & 0x0F) << 12) | ((crate::char::code text.[i+1] & 0x3F) << 6) | (crate::char::code text.[i+2] & 0x3F)
+        } else { /*RT-TODO else*/ ((c & 0x07) << 18) | ((crate::char::code text.[i+1] & 0x3F) << 12) | ((crate::char::code text.[i+2] & 0x3F) << 6) | (crate::char::code text.[i+3] & 0x3F)
+      ;
+      go (i + len) ((cp, crate::string::sub text i len) /*RT-TODO cons*/ :: acc)
+  ;
+  go 0 Vec::new()
+}
+
+
+pub fn fe_cp_width<T0>(cp: T0) {
+  if cp < 0x20 || (cp >= 0x7F && cp < 0xA0) { /*RT-TODO if-then*/ 0
+  } else { /*RT-TODO else*/ if (cp >= 0x1100 && cp <= 0x115F) || (cp >= 0x2E80 && cp <= 0xA4CF)
+          || (cp >= 0xAC00 && cp <= 0xD7A3) || (cp >= 0xF900 && cp <= 0xFAFF)
+          || (cp >= 0xFE30 && cp <= 0xFE6F) || (cp >= 0xFF00 && cp <= 0xFF60)
+          || (cp >= 0x20000 && cp <= 0x3FFFD)
+  { /*RT-TODO if-then*/ 2
+  } else { /*RT-TODO else*/ 1
+}
+
+
+pub fn fe_width<T0>(text: T0) {
+  fe_strip_ansi text |> fe_codepoints
+  |> crate::list::fold_left (|acc, cp,, _| acc + fe_cp_width cp) 0
+}
+
+
+pub fn fe_pad<T0, T1>(width: T0, text: T1) {
+  let w = fe_width text ;
+  if w >= width { /*RT-TODO if-then*/ text } else { /*RT-TODO else*/ text  /*RT-TODO concat*/ +  crate::string::make (width - w) ' '
+}
+
+
+pub fn fe_truncate<T0, T1>(width: T0, text: T1) {
+  if fe_width text <= width { /*RT-TODO if-then*/ text
+  } else { /*RT-TODO else*/ {
+    let buf = crate::buffer::create (crate::string::length text) ;
+    let used = 0 ;
+    crate::list::iter
+      (|cp,, ch|
+        let cw = fe_cp_width cp ;
+        if used + cw <= max 0 (width - 1) { /*RT-TODO if-then*/ {
+          crate::buffer::add_string buf ch; used:  used + cw
+        })
+      (fe_codepoints (fe_strip_ansi text));
+    crate::buffer::contents buf  /*RT-TODO concat*/ +  "…"
+  }
+}
+
+
+pub fn fe_wrap<T0, T1>(width: T0, text: T1) {
+  // word wrap one logical line; long words hard-split
+  if width <= 0 { /*RT-TODO if-then*/ [ text ]
+  } else { /*RT-TODO else*/ if text = "" { /*RT-TODO if-then*/ [ "" ]
+  } else { /*RT-TODO else*/ {
+    let words = crate::string::split_on_char ' ' text ;
+    let lines = Vec::new() and cur = "" ;
+    let push () = lines = cur /*RT-TODO cons*/ :: lines; cur:  "" ;
+    let add_word word =
+      if fe_width word > width { /*RT-TODO if-then*/ {
+        if cur != "" { /*RT-TODO if-then*/ push ();
+        let chunk = "" and used = 0 ;
+        crate::list::iter
+          (|cp,, ch|
+            let cw = fe_cp_width cp ;
+            if used + cw > width && chunk != "" { /*RT-TODO if-then*/ {
+              lines:  chunk /*RT-TODO cons*/ :: lines; chunk:  ""; used:  0
+            };
+            chunk:  chunk  /*RT-TODO concat*/ +  ch; used:  used + cw)
+          (fe_codepoints word);
+        cur:  chunk
+      }
+      } else { /*RT-TODO else*/ if cur = "" { /*RT-TODO if-then*/ cur = word
+      } else { /*RT-TODO else*/ if fe_width cur + 1 + fe_width word <= width { /*RT-TODO if-then*/
+        cur:  cur  /*RT-TODO concat*/ +  " "  /*RT-TODO concat*/ +  word
+      } else { /*RT-TODO else*/ { push (); cur:  word }
+    ;
+    crate::list::iter add_word words;
+    if cur != "" || lines = Vec::new() { /*RT-TODO if-then*/ push ();
+    crate::list::rev lines
+  }
+}
+
+
+pub fn fe_style<T0, T1, T2, T3>(fg: T0, arg1: T1 /*RT-TODO pattern ?(bold = false)*/, arg2: T2 /*RT-TODO pattern ?(dim = false)*/, text: T3) {
+  if crate::sys::getenv_opt "NO_COLOR" != None { /*RT-TODO if-then*/ text
+  } else { /*RT-TODO else*/
+    "\027["  /*RT-TODO concat*/ +  (if bold { /*RT-TODO if-then*/ "1;" } else { /*RT-TODO else*/ "")  /*RT-TODO concat*/ +  (if dim { /*RT-TODO if-then*/ "2;" } else { /*RT-TODO else*/ "")
+     /*RT-TODO concat*/ +  "38;2;"  /*RT-TODO concat*/ +  fg  /*RT-TODO concat*/ +  "m"  /*RT-TODO concat*/ +  text  /*RT-TODO concat*/ +  "\027[0m"
+
+// A renderer may ask the host for one generic action with the
+// frame it just painted (currently "load-older-history": the
+// next frame snapshot then carries [olderEntries], the chunk of
+// transcript entries immediately before the loaded window, and
+// [hasOlderHistory] whether more remain; the snapshot always
+// carries [hasOlderHistory]). Set during [render]; cleared by
+// [serve_frontend] after emitting.
+}
+
+
+pub fn fe_frame_action<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, string: T1, option: T2, ref: T3) {
+ None
+}
+
+
+pub struct FrontendFrame {
+    pub settled: Vec<String>,
+    pub live: Vec<String>,
+    pub footer: Vec<String>,
+    pub cursor_row: i64,
+    pub cursor_col: i64,
+}
+
+
+pub fn serve_frontend<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13>(name: T0, exit_slashes: T1, keys: T2, render: T3, on_key: T4, arg5: T5 /*RT-TODO pattern ?(blockers = false)*/, session_id: T6, arg7: T7 /*RT-TODO pattern ?(global_session = false)*/, title: T8, on_context: T9, on_command: T10, on_tool: T11, on_header: T12, on_cleanup: T13) {
+  emit
+    (crate::json::object
+       [
+         ("type", crate::json::string "hello");
+         ("name", crate::json::string name);
+         ( "exitSlashes",
+           crate::json::array (crate::list::map (|s| crate::json::string s) exit_slashes) );
+         ("keys", crate::json::array (crate::list::map (|s| crate::json::string s) keys));
+         ("blockers", crate::json::bool blockers);
+         ( "sessionId",
+           match session_id /*RT-TODO with*/
+           Some id => crate::json::string id
+           None => crate::json::null );
+         ("globalSession", crate::json::bool global_session);
+         ( "title",
+           match title /*RT-TODO with*/
+           Some title => crate::json::string title
+           None => crate::json::null );
+       ]);
+  let strings lines =
+    crate::json::array (crate::list::map (|s| crate::json::string s) lines)
+  ;
+  let /*RT-TODO rec*/ loop () =
+    match input_line stdin /*RT-TODO with*/
+    exception End_of_file => ()
+    line: > (
+        match crate::json::parse line /*RT-TODO with*/
+        Err _ => loop ()
+        Ok json => (
+            match string_field "type" json /*RT-TODO with*/
+            Some "frame" =>
+                fe_frame_action:  None;
+                let frame = render json ;
+                let action = fe_frame_action ;
+                fe_frame_action:  None;
+                emit
+                  (crate::json::object
+                     ([
+                       ("type", crate::json::string "frame_result");
+                       ("settled", strings frame.settled);
+                       ("live", strings frame.live);
+                       ("footer", strings frame.footer);
+                       ( "cursorRow",
+                         crate::json::number (string_of_int frame.cursor_row) );
+                       ( "cursorCol",
+                         crate::json::number (string_of_int frame.cursor_col) );
+                      ]
+                      /*RT-TODO append*/ + (match action /*RT-TODO with*/
+                         Some action => [ ("action", crate::json::string action) ]
+                         None => Vec::new())));
+                loop ()
+            Some "key" =>
+                let key =
+                  crate::option::value (string_field "key" json) /*RT-TODO label*/ default: ""
+                ;
+                let action = on_key key json ;
+                emit
+                  (crate::json::object
+                     [
+                       ("type", crate::json::string "key_result");
+                       ("action", crate::json::string action);
+                     ]);
+                loop ()
+            Some ("context" | "command" | "tool" | "header" as kind) =>
+                let handler =
+                  match kind /*RT-TODO with*/
+                  "context" => on_context
+                  "command" => on_command
+                  "tool" => on_tool
+                  _: > on_header
+                ;
+                let fields =
+                  match handler /*RT-TODO with*/
+                  Some handler => (
+                      match handler json /*RT-TODO with*/
+                      crate::json::object fields => fields
+                      _: > Vec::new())
+                  None => (
+                      match kind /*RT-TODO with*/
+                      "command" =>
+                          [ ( "action",
+                              crate::json::object
+                                [ ("kind", crate::json::string "prompt") ] ) ]
+                      "tool" =>
+                          [ ("error", crate::json::string "unknown tool") ]
+                      _: > Vec::new())
+                ;
+                emit
+                  (crate::json::object
+                     (("type", crate::json::string (kind  /*RT-TODO concat*/ +  "_result")) /*RT-TODO cons*/ :: fields));
+                loop ()
+            Some "cleanup" =>
+                crate::option::iter (|cleanup| cleanup ()) on_cleanup;
+                emit (crate::json::object [ ("type", crate::json::string "cleanup_result") ])
+            _: > loop ()))
+  ;
+  loop ()
+
+// variant for renderers that draw blocker footers themselves;
+// same capability hooks as [serve_frontend]
+}
+
+
+pub fn serve_frontend_blockers<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>(name: T0, exit_slashes: T1, keys: T2, render: T3, on_key: T4, session_id: T5, global_session: T6, title: T7, on_context: T8, on_command: T9, on_tool: T10, on_header: T11, on_cleanup: T12) {
+  serve_frontend name exit_slashes keys render on_key /*RT-TODO label*/ blockers: true
+    ?session_id ?global_session ?title ?on_context ?on_command ?on_tool
+    ?on_header ?on_cleanup ()
+
+// frame-request field accessors for renderer authors
+}
+
+
+pub fn fe_int<T0, T1>(name: T0, json: T1) {
+  match crate::json::find name json /*RT-TODO with*/
+  Some (crate::json::number n) => int_of_string_opt n |> crate::option::value /*RT-TODO label*/ default: 0
+  _: > 0
+}
+
+
+pub fn fe_bool<T0, T1>(name: T0, json: T1) {
+ crate::json::find name json = Some (crate::json::bool true)
+}
+
+
+pub fn fe_string<T0, T1>(name: T0, json: T1) {
+  crate::option::value (string_field name json) /*RT-TODO label*/ default: ""
+}
+
+
+pub fn fe_entries<T0, T1>(name: T0, json: T1) {
+  match crate::json::find name json /*RT-TODO with*/
+  Some (crate::json::array items) =>
+      crate::list::filter_map
+        (match /*RT-TODO function*/
+          crate::json::object _ as entry =>
+              Some (fe_string "kind" entry, fe_string "text" entry)
+          _: > None)
+        items
+  _: > Vec::new()
+
+// entries with structured detail (tool input JSON)
+}
+
+
+pub fn fe_entries_detail<T0, T1>(name: T0, json: T1) {
+  match crate::json::find name json /*RT-TODO with*/
+  Some (crate::json::array items) =>
+      crate::list::filter_map
+        (match /*RT-TODO function*/
+          crate::json::object _ as entry =>
+              Some
+                ( fe_string "kind" entry,
+                  fe_string "text" entry,
+                  fe_string "detail" entry )
+          _: > None)
+        items
+  _: > Vec::new()
+}
+
+
+pub fn fe_strings<T0, T1>(name: T0, json: T1) {
+  match crate::json::find name json /*RT-TODO with*/
+  Some (crate::json::array items) =>
+      crate::list::filter_map (match /*RT-TODO function*/ crate::json::string s -> Some s | _ -> None) items
+  _: > Vec::new()
+
+// ---------- plugin layout frame renderer ----------
+// A plugin may own a layout surface inside the host TUI (e.g. a
+// split view): the host spawns its [frontend] executable and
+// speaks NDJSON -- hello {"name":...,"kind":"layout"}, then
+// host -> {"type":"layout", ...snapshot...} (terminal size,
+// direction/ratio/scroll, the live pane's already-rendered
+// lines at the size the plugin last requested, the other
+// pane's raw tail lines/title/status) and renderer ->
+// {"type":"layout_result","lines":[...full frame...],
+// "mainWidth":n,"mainHeight":n,"otherRect":[x,y,w,h]}.
+// Geometry, separators, pane headers, wrapping and tail
+// slicing are the plugin's; the host is a generic frame
+// client: it renders its own live pane at the requested size,
+// paints the returned lines, and routes clicks/keys through
+// the generic layout-request hook. A first request carries
+// no main lines; the plugin answers the geometry it wants.
+}
+
+
+pub fn serve_layout<T0, T1>(name: T0, render: T1) {
+  emit
+    (crate::json::object
+       [
+         ("type", crate::json::string "hello");
+         ("name", crate::json::string name);
+         ("kind", crate::json::string "layout");
+         ("exitSlashes", crate::json::array Vec::new());
+         ("keys", crate::json::array Vec::new());
+       ]);
+  let /*RT-TODO rec*/ loop () =
+    match input_line stdin /*RT-TODO with*/
+    exception End_of_file => ()
+    line: > (
+        match crate::json::parse line /*RT-TODO with*/
+        Err _ => loop ()
+        Ok json => (
+            match string_field "type" json /*RT-TODO with*/
+            Some "layout" =>
+                let fields =
+                  match render json /*RT-TODO with*/
+                  crate::json::object fields => fields
+                  _: > Vec::new()
+                ;
+                emit
+                  (crate::json::object
+                     (("type", crate::json::string "layout_result") /*RT-TODO cons*/ :: fields));
+                loop ()
+            Some "cleanup" =>
+                emit (crate::json::object [ ("type", crate::json::string "cleanup_result") ])
+            _: > loop ()))
+  ;
+  loop ()
+
+// ---- plain-language errors for simplified frontends ----
+// Every system/provider/tool error is shown as what it is, why,
+// and what to do, with the raw error kept after it. Never a bare
+// "429". Idempotent: text the host already explained (leading ⚠)
+// passes through unchanged.
+}
+
+
+pub fn fe_contains<T0, T1>(hay: T0, needle: T1) {
+  let n = crate::string::length hay and m = crate::string::length needle ;
+  if m = 0 { /*RT-TODO if-then*/ true
+  } else { /*RT-TODO else*/ if m > n { /*RT-TODO if-then*/ false
+  } else { /*RT-TODO else*/
+    let /*RT-TODO rec*/ go i =
+      if i + m > n { /*RT-TODO if-then*/ false
+      } else { /*RT-TODO else*/ if crate::string::sub hay i m = needle { /*RT-TODO if-then*/ true
+      } else { /*RT-TODO else*/ go (i + 1)
+    ;
+    go 0
+}
+
+
+pub fn fe_retry_hint<T0>(raw: T0) {
+  let low = crate::string::lowercase_ascii raw ;
+  let grab marker =
+    let /*RT-TODO rec*/ find i =
+      if i + crate::string::length marker > crate::string::length low { /*RT-TODO if-then*/ None
+      } else { /*RT-TODO else*/ if crate::string::sub low i (crate::string::length marker) = marker { /*RT-TODO if-then*/
+        Some (i + crate::string::length marker)
+      } else { /*RT-TODO else*/ find (i + 1)
+    ;
+    match find 0 /*RT-TODO with*/
+    None => None
+    Some start =>
+        let rest =
+          crate::string::sub raw start (crate::string::length raw - start) |> crate::string::trim
+        ;
+        let rest =
+          if crate::string::length rest > 0 && rest.[0] = ':' { /*RT-TODO if-then*/
+            crate::string::trim (crate::string::sub rest 1 (crate::string::length rest - 1))
+          } else { /*RT-TODO else*/ rest
+        ;
+        let stop =
+          let /*RT-TODO rec*/ go i =
+            if i >= crate::string::length rest { /*RT-TODO if-then*/ i
+            } else { /*RT-TODO else*/
+              match rest.[i] /*RT-TODO with*/
+              ',' | '}' | '"' | '\n' => i
+              _: > go (i + 1)
+          ;
+          go 0
+        ;
+        let value = crate::string::trim (crate::string::sub rest 0 stop) ;
+        if value = "" { /*RT-TODO if-then*/ None } else { /*RT-TODO else*/ Some value
+  ;
+  match grab "retryafterms" /*RT-TODO with*/
+  Some ms => (
+      match int_of_string_opt ms /*RT-TODO with*/
+      Some n if /*RT-TODO guard*/ n > 0 =>
+          let minutes = n / 60000 ;
+          if minutes >= 1 { /*RT-TODO if-then*/
+            Some (crate::printf::sprintf "约 {} 分钟后额度窗口重置" minutes)
+          } else { /*RT-TODO else*/ Some "额度窗口即将重置"
+      _: > None)
+  None => (
+      match grab "retry-after" /*RT-TODO with*/
+      Some v => Some ("服务端建议 "  /*RT-TODO concat*/ +  v  /*RT-TODO concat*/ +  " 后重试")
+      None => None)
+}
+
+
+pub fn fe_explain_error<T0>(raw: T0) {
+  let raw = crate::string::trim raw ;
+  if raw = "" { /*RT-TODO if-then*/ ""
+  } else { /*RT-TODO else*/ if fe_contains raw "怎么办：" { /*RT-TODO if-then*/ raw
+  } else { /*RT-TODO else*/
+    let low = crate::string::lowercase_ascii raw ;
+    let has s = fe_contains low s ;
+    let what, why, fix =
+      if
+        has "freeusagelimit" || has "free usage limit" || has "free-limit"
+        || has "free limit"
+      { /*RT-TODO if-then*/
+        ( "免费模型额度用完了（429）",
+          "这个出口 IP 的 free 额度窗口耗尽，不是程序坏了",
+          match fe_retry_hint raw /*RT-TODO with*/
+          Some hint => hint  /*RT-TODO concat*/ +  "；也可以先切换到其他模型继续"
+          None => "等额度窗口重置，或切换到其他模型继续" )
+      } else { /*RT-TODO else*/ if
+        has "429" || has "rate limit" || has "rate_limit"
+        || has "too many requests"
+      { /*RT-TODO if-then*/
+        ( "请求太频繁，被服务端限流了（429）",
+          "短时间内请求过多，触发了 provider 的速率限制",
+          match fe_retry_hint raw /*RT-TODO with*/
+          Some hint => hint  /*RT-TODO concat*/ +  "；或切换到其他模型"
+          None => "稍等一会儿再发，或切换到其他模型" )
+      } else { /*RT-TODO else*/ if
+        has "401" || has "unauthorized" || has "invalid api key"
+        || has "invalid_api_key" || has "authentication"
+      { /*RT-TODO if-then*/
+        ( "身份验证没通过（401）",
+          "这个 provider 的 API key 无效、过期，或还没登录",
+          "检查 key 是否正确，或换一个已登录的 provider/模型" )
+      } else { /*RT-TODO else*/ if has "403" || has "forbidden" || has "permission denied" { /*RT-TODO if-then*/
+        ( "没有权限（403）",
+          "当前账号/key 无权访问这个模型或资源",
+          "换一个有权限的模型，或检查账号套餐" )
+      } else { /*RT-TODO else*/ if has "404" || has "not found" || has "model_not_found" { /*RT-TODO if-then*/
+        ( "找不到请求的模型或资源（404）",
+          "模型名可能写错，或该模型已下线",
+          "用 /models 看可用模型，换一个再试" )
+      } else { /*RT-TODO else*/ if
+        has "context"
+        && (has "length" || has "window" || has "too long" || has "exceed")
+      { /*RT-TODO if-then*/
+        ( "上下文太长了",
+          "对话历史超过了模型的上下文窗口",
+          "用 /compact 压缩上下文，或 /new 重新开始" )
+      } else { /*RT-TODO else*/ if
+        has "econnrefused" || has "connection refused" || has "err_proxy"
+        || has "proxy"
+      { /*RT-TODO if-then*/
+        ( "连不上代理或服务端",
+          "代理没开、地址端口不对，或服务端拒绝连接",
+          "检查 ALL_PROXY/https_proxy 设置和代理是否在运行；不用代理就清掉这两个变量" )
+      } else { /*RT-TODO else*/ if
+        has "etimedout" || has "timed out" || has "timeout" || has "deadline"
+      { /*RT-TODO if-then*/
+        ( "请求超时",
+          "网络太慢或服务端长时间没响应",
+          "重试一次；反复超时就检查网络/代理，或切换模型" )
+      } else { /*RT-TODO else*/ if
+        has "enotfound" || has "dns" || has "name resolution"
+        || has "could not resolve"
+      { /*RT-TODO if-then*/
+        ( "域名解析失败",
+          "DNS 查不到服务端地址，通常是网络或代理问题",
+          "检查网络连接和 DNS；走代理的话确认代理能解析域名（socks5h）" )
+      } else { /*RT-TODO else*/ if
+        has "econnreset" || has "connection reset" || has "broken pipe"
+        || has "socket hang up"
+      { /*RT-TODO if-then*/
+        ( "连接中途断了",
+          "服务端或中间网络把连接关了，回复没传完",
+          "直接重试；反复出现检查代理/网络稳定性" )
+      } else { /*RT-TODO else*/ if has "tls" || has "certificate" || has "ssl" || has "handshake"
+      { /*RT-TODO if-then*/
+        ( "TLS 安全连接失败",
+          "证书校验或握手出问题，可能是代理拦截或系统时间不对",
+          "检查系统时间；走代理时确认代理支持 CONNECT 隧道" )
+      } else { /*RT-TODO else*/ if
+        has "500" || has "502" || has "503" || has "504"
+        || has "internal server error" || has "bad gateway"
+        || has "service unavailable" || has "overloaded"
+      { /*RT-TODO if-then*/
+        ( "服务端自己出故障了（5xx）",
+          "provider 服务器错误或过载，不是本地问题",
+          "等一会儿重试，或切换到其他模型" )
+      } else { /*RT-TODO else*/ if has "no such file" || has "enoent" { /*RT-TODO if-then*/
+        ( "文件或目录不存在",
+          "路径写错，或文件已被移动/删除",
+          "确认路径是否写对" )
+      } else { /*RT-TODO else*/ if
+        has "permission" && (has "denied" || has "eacces" || has "eperm")
+      { /*RT-TODO if-then*/
+        ( "本地权限不足",
+          "当前用户无权读写这个文件/目录",
+          "换一个有权限的目录，或检查文件权限" )
+      } else { /*RT-TODO else*/ if
+        has "quota" || has "insufficient" || has "billing" || has "credit"
+      { /*RT-TODO if-then*/
+        ( "额度/余额不足",
+          "这个 provider 的配额或余额用完了",
+          "充值/等配额重置，或切换到其他模型" )
+      } else { /*RT-TODO else*/ if has "sqrequest" { /*RT-TODO if-then*/
+        ( "请求通道（sqrequest）出问题",
+          "独立请求程序没找到或退出了",
+          "确认 sqrequest 和主程序放在同一目录，或设置 OPENCODE_SQREQUEST 指向它" )
+      } else { /*RT-TODO else*/
+        ( "出错了",
+          "暂时没归到已知类别，原始错误在下面",
+          "可以重试一次；反复出现把原始错误发给开发者看" )
+    ;
+    crate::printf::sprintf "⚠ {}。{}。怎么办：{}。\n（原始错误：{}）" what why fix
+      raw
+
+// Heuristic for notice/status text: only error-looking notices get
+// the plain-language treatment; ordinary notices pass through.
+}
+
+
+pub fn fe_looks_like_error<T0>(text: T0) {
+  let low = crate::string::lowercase_ascii text ;
+  crate::list::exists (fe_contains low)
+    [
+      "429"; "401"; "403"; "404"; "500"; "502"; "503"; "504"; "error";
+      "failed"; "failure"; "exception"; "timeout"; "timed out"; "refused";
+      "denied"; "invalid"; "unauthorized"; "forbidden"; "not found";
+      "econn"; "enotfound"; "enoent"; "eacces"; "quota"; "overloaded";
+      "⚠"; "失败"; "出错"; "错误"; "超时"; "限流"; "额度";
+    ]
+
+// ---- generic snapshot extras: question / goal / agents / approval ----
+// The host sends these in every frame (null/[] when absent); older
+// hosts omit them and the parsers return None/[].
+}
+
+
+pub struct FeOption {
+    pub label: String,
+    pub description: String,
+    pub checked: bool,
+}
+

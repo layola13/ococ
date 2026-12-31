@@ -1,0 +1,950 @@
+      (Int64.to_float session.Session.time_updated, Session.id session)
+    in
+    let before_anchor session anchor_time anchor_id =
+      let time, id = key session in
+      match order with
+      | Session_store.Asc ->
+          time < anchor_time || (time = anchor_time && id < anchor_id)
+      | Session_store.Desc ->
+          time > anchor_time || (time = anchor_time && id > anchor_id)
+    in
+    let after_anchor session anchor_time anchor_id =
+      let time, id = key session in
+      match order with
+      | Session_store.Asc ->
+          time > anchor_time || (time = anchor_time && id > anchor_id)
+      | Session_store.Desc ->
+          time < anchor_time || (time = anchor_time && id < anchor_id)
+    in
+    let page =
+      match cursor with
+      | None -> Session_store.take limit all
+      | Some c when c.anchor_direction = "next" ->
+          all
+          |> List.filter (fun s -> after_anchor s c.anchor_time c.anchor_id)
+          |> Session_store.take limit
+      | Some c ->
+          /* previous: nearest page before anchor, in sort order */
+          let before =
+            List.filter
+              (fun s -> before_anchor s c.anchor_time c.anchor_id)
+              all
+          in
+          let n = List.length before in
+          List.filteri (fun i _ -> i >= n - limit) before
+    in
+    let make_cursor direction session =
+      list_cursor_make
+        {
+          search;
+          order =
+            (match cursor with
+             | Some c -> c.order
+             | None -> Http_server.query_param request "order");
+          parent_id =
+            (match parent with
+             | Session_store.All -> None
+             | Session_store.Root -> Some None
+             | Session_store.Parent parent -> Some (Some parent));
+          archived;
+          directory;
+          project;
+          subpath;
+          anchor_id = Session.id session;
+          anchor_time = Int64.to_float session.Session.time_updated;
+          anchor_direction = direction;
+        }
+    in
+    /* Both cursors always present; empty page: both null. */
+    let cursor_fields =
+      match page with
+      | [] -> [ ("previous", Json.Null); ("next", Json.Null) ]
+      | first :: _ ->
+          let last = List.nth page (List.length page - 1) in
+          [
+            ("previous", Json.String (make_cursor "previous" first));
+            ("next", Json.String (make_cursor "next" last));
+          ]
+    in
+    Ok
+      (Http_server.json_response
+         (Json.Object
+            [
+              ("data", Json.Array (List.map (info_json ctx) page));
+              ("cursor", Json.Object cursor_fields);
+            ]))
+
+/* --- session create / get / remove / update --- */
+
+/* Payload decode strips excess keys inside each Permission.Rule
+   (schema/src/permission.ts Rule { action, resource, effect },
+   no onExcessProperty:"error") and yields the fields in schema
+   order, so the stored/echoed/published ruleset is the decoded
+   one: excess keys of any type never reach the session row.
+   Shared by session.create, session.update, and the
+   session.permissions event publish in Server_events. Rule
+   field validation itself lives in pv_permissions. */
+let permissions_ruleset value =
+  match value with
+  | Json.Array rules ->
+      Json.Array
+        (List.map
+           (fun rule ->
+             Json.Object
+               (List.filter_map
+                  (fun name ->
+                    Option.map
+                      (fun field -> (name, field))
+                      (Json.find name rule))
+                  [ "action"; "resource"; "effect" ]))
+           rules)
+  | _ -> value
+
+/* projectID for a session location: the server project when the
+   directory is in the same project (same git root, or under the
+   server directory), else that directory's own project id
+   (project.ts resolve, dual-serve v2.5.1 par115: create/import
+   outside the server project carry the other project's id). */
+let project_id_for_directory ctx directory =
+  if ctx.project_id = "" then None
+  else
+    let directory = Session_deep.normalize_path directory in
+    let server = Session_deep.normalize_path ctx.directory in
+    let same_project =
+      directory = server
+      || (match
+            ( Session_deep.find_git_root directory,
+              Session_deep.find_git_root server )
+          with
+         | Some a, Some b -> a = b
+         | _ ->
+             String.length directory > String.length server
+             && String.sub directory 0 (String.length server + 1)
+                = server ^ "/")
+    in
+    if same_project then Some ctx.project_id
+    else Some (Project_id.resolve directory)
+
+let session_create ctx request =
+  let* payload = parse_body request in
+  let* id = string_field payload "id" in
+  let* parentID = string_field payload "parentID" in
+  let* title = string_field payload "title" in
+  let* agent =
+    string_field ~expected:"Agent.ID | null" payload "agent"
+  in
+  let* location =
+    match Json.find "location" payload with
+    | None | Some Json.Null -> Ok None
+    | Some (Json.Object _ as loc) -> (
+        match Json.find "directory" loc with
+        | Some (Json.String directory)
+          when parentID = None
+               && (directory = ""
+               || (directory.[0] <> '/'
+                   && not
+                        (String.length directory >= 3
+                         && ((directory.[0] >= 'A' && directory.[0] <= 'Z')
+                             || (directory.[0] >= 'a'
+                                 && directory.[0] <= 'z'))
+                         && directory.[1] = ':'
+                         && (directory.[2] = '\\' || directory.[2] = '/'))
+                   && not
+                        (String.length directory >= 2
+                         && directory.[0] = '\\'
+                         && directory.[1] = '\\'))) ->
+            /* AbsolutePath brand passes decode, then location
+               resolution defects: 500 UnknownError (v2.5.1).
+               With parentID the payload location is ignored
+               (protocol annotation; handler drops it), so even a
+               relative/empty directory never resolves. Decode
+               shape errors above still reject first. */
+            Error (defect_error ())
+        | _ ->
+        Ok
+          (Some
+             {
+               Session.directory =
+                 (match Json.find "directory" loc with
+                  | Some (Json.String directory) -> directory
+                  | _ -> (ctx : context).directory);
+               /* Location.PublicRef omits workspaceID
+                  (schema/src/location.ts), so a client-sent
+                  workspaceID is excess at decode and never
+                  reaches the row; only directory is picked.
+                  A stored-row workspaceID likewise never
+                  echoes: Session.info_json emits PublicRef
+                  (par749). */
+               workspaceID = None;
+             }))
+    | Some _ ->
+        Error (payload_expected "Location.PublicRef | null" [ "location" ])
+  in
+  let* model = model_ref_field payload in
+  /* No explicit location: the session row takes the server location
+     (info_json reads the row, par52), not the process cwd. With
+     parentID the explicit location is dropped entirely (original
+     handler passes only parentID; core create takes
+     parent.location), so location/projectID/subpath all inherit
+     from the parent row in the store. */
+  let location =
+    match (location, parentID) with
+    | _, Some _ -> None
+    | Some _, None -> location
+    | None, None ->
+        Some { Session.directory = (ctx : context).directory; workspaceID = None }
+  in
+  /* Project resolves from the session location (dual-serve
+     v2.5.1, par115): a location in another project carries that
+     project's id, not the server's; a child without a location
+     inherits the parent's. Same-project locations keep the
+     server project id. */
+  let projectID =
+    match location with
+    | None -> None
+    | Some loc -> project_id_for_directory ctx loc.directory
+  in
+  let permissions =
+    match Json.find "permissions" payload with
+    | Some (Json.Array _ as value) -> Some (permissions_ruleset value)
+    | _ -> None
+  in
+  let metadata =
+    match Json.find "metadata" payload with
+    | Some (Json.Object fields) -> Some fields
+    | _ -> None
+  in
+  /* session.ts create: subpath = location relative to project
+     root ("" at root, omitted from Info, carried by created). */
+  let subpath =
+    Option.map
+      (fun (loc : Session.location) ->
+        Session_deep.subpath_of_directory loc.directory)
+      location
+  in
+  match
+    Session_store.create ctx.store ?id ?parentID ?projectID ?agent ?model
+      ?title ?location ?subpath ?metadata ?permissions ()
+  with
+  | Ok session ->
+      Option.iter (fun persist -> persist session) ctx.persist_session;
+      Ok (data_response (info_json ctx session))
+  | Error (Session_store.Not_found parent_id) ->
+      Error (session_not_found parent_id)
+
+let with_session ctx params f =
+  match param params "sessionID" with
+  | None -> Error (invalid_request "sessionID is required")
+  | Some session_id -> (
+      match Session_store.get ctx.store session_id with
+      | None -> Error (session_not_found session_id)
+      | Some session -> f session_id session)
+
+let session_get ctx params =
+  with_session ctx params (fun _ session ->
+      Ok (data_response (info_json ctx session)))
+
+let session_remove ctx params =
+  match param params "sessionID" with
+  | None -> Error (invalid_request "sessionID is required")
+  | Some session_id -> (
+      let result =
+        match ctx.remove_session with
+        | Some remove -> (
+            match remove session_id with
+            | Ok () -> Ok no_content
+            | Error _ -> Error (session_not_found session_id))
+        | None -> (
+            match Session_store.remove ctx.store session_id with
+            | Ok () -> Ok no_content
+            | Error (Session_store.Not_found id) ->
+                Error (session_not_found id))
+      in
+      (match result with
+       | Ok _ -> Goal_wire.notify_deleted session_id
+       | Error _ -> ());
+      result)
+
+let session_update ctx request params =
+  with_session ctx params (fun _ session ->
+      let* payload = parse_body request in
+      let* title = string_field payload "title" in
+      let changed = ref false in
+      (match title with
+       | Some title when title <> "" ->
+           session.Session.title <- Some title;
+           changed := true
+       | _ -> ());
+      (match Json.find "permissions" payload with
+       | Some (Json.Array _ as value) ->
+           session.Session.permissions <- Some (permissions_ruleset value);
+           changed := true
+       | _ -> ());
+      (match Json.find "metadata" payload with
+       | Some (Json.Object fields) ->
+           /* cwd-store writeStored: a metadata update preserves
+              the stored session cwd. */
+           let cwd = Session.cwd session in
+           session.Session.metadata <-
+             (if fields = [] then None else Some fields);
+           Session.set_cwd session cwd;
+           changed := true
+       | _ -> ());
+      /* session.archive/unarchive (session/session.ts): idempotent
+         -- archiving an archived session (or unarchiving a live
+         one) is a no-op with no stamp change and no event; a real
+         transition stamps/clears time.archived and bumps
+         time.updated (dual-serve v2.5.1, par113). */
+      (match Json.find "archived" payload with
+       | Some (Json.Bool true) when session.Session.time_archived = None ->
+           session.Session.time_archived <- Some (Message.now_ms ());
+           changed := true
+       | Some (Json.Bool false) when session.Session.time_archived <> None ->
+           session.Session.time_archived <- None;
+           changed := true
+       | _ -> ());
+      if !changed then begin
+        Session.touch session;
+        Option.iter (fun persist -> persist session) ctx.persist_session
+      end;
+      Ok no_content)
+
+let session_switch_agent ctx request params =
+  with_session ctx params (fun _ session ->
+      let* payload = parse_body request in
+      let* agent = string_field payload "agent" in
+      match agent with
+      | Some agent ->
+          if Session.switch_agent session agent then
+            Option.iter (fun persist -> persist session)
+              ctx.persist_session;
+          Ok no_content
+      | None ->
+          Error (invalid_request ~field:"agent" "agent is required"))
+
+let session_switch_model ctx request params =
+  with_session ctx params (fun _ session ->
+      let* payload = parse_body request in
+      let* model = model_ref_field payload in
+      match model with
+      | Some model ->
+          if Session.switch_model session model then
+            Option.iter (fun persist -> persist session)
+              ctx.persist_session;
+          Ok no_content
+      | None ->
+          Error (invalid_request ~field:"model" "model is required"))
+
+/* --- prompt admission --- */
+
+let find_message_owner ctx message_id =
+  Session_store.find_message_owner ctx.store message_id
+
+
+/* session/prompt.ts materialize: PromptInput files (data: / file:
+   URIs) become stored FileAttachments {data, mime, source, name?,
+   description?, mention?} at admission; unreadable or unsupported
+   attachments fail with InvalidRequestError field "files" (prompt)
+   or the bare message (command execution error). */
+let max_attachment_bytes = 20 * 1024 * 1024
+
+let attachment_mime_of_name name =
+  let ext =
+    match String.rindex_opt name '.' with
+    | Some i ->
+        String.lowercase_ascii (String.sub name i (String.length name - i))
+    | None -> ""
+  in
+  match ext with
+  | ".zip" -> Some "application/zip"
+  | ".tar" -> Some "application/x-tar"
+  | ".gz" -> Some "application/gzip"
+  | ".bz2" -> Some "application/x-bzip2"
+  | ".xz" -> Some "application/x-xz"
+  | ".7z" -> Some "application/x-7z-compressed"
+  | ".rar" -> Some "application/vnd.rar"
+  | ".mp3" -> Some "audio/mpeg"
+  | ".wav" -> Some "audio/wav"
+  | ".ogg" -> Some "audio/ogg"
+  | ".flac" -> Some "audio/flac"
+  | ".mp4" -> Some "video/mp4"
+  | ".mov" -> Some "video/quicktime"
+  | ".webm" -> Some "video/webm"
+  | ".doc" -> Some "application/msword"
+  | ".docx" ->
+      Some
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  | ".xls" -> Some "application/vnd.ms-excel"
+  | ".xlsx" ->
+      Some "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+  | ".ppt" -> Some "application/vnd.ms-powerpoint"
+  | ".pptx" ->
+      Some
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+  | ".bin" | ".exe" | ".dll" | ".so" | ".dylib" ->
+      Some "application/octet-stream"
+  | _ -> Prompt_attach.mime_of_path name
+
+let attachment_is_textual mime =
+  mime = ""
+  || (String.length mime >= 5 && String.sub mime 0 5 = "text/")
+  || mime = "application/json"
+  || mime = "application/xml"
+  || mime = "application/javascript"
+  || mime = "application/x-javascript"
+  ||
+  let suffix s =
+    String.length mime >= String.length s
+    && String.sub mime (String.length mime - String.length s)
+         (String.length s)
+       = s
+  in
+  suffix "+json" || suffix "+xml"
+
+let attachment_fallback_mime candidates =
+  let rec go = function
+    | [] -> "application/octet-stream"
+    | Some mime :: _rest
+      when mime <> ""
+           && mime <> "application/octet-stream"
+           && not
+                (String.length mime >= 6 && String.sub mime 0 6 = "image/")
+           && mime <> "application/pdf"
+           && not (attachment_is_textual mime) ->
+        mime
+    | _ :: rest -> go rest
+  in
+  go candidates
+
+let attachment_label item uri =
+  match Option.bind (Json.find "name" item) Json.as_string with
+  | Some name -> name
+  | None ->
+      if String.length uri >= 5 && String.sub uri 0 5 = "data:" then
+        "inline attachment"
+      else uri
+
+/* PromptInput nested Structs decode with excess stripped
+   (schema/src/prompt-input.ts, prompt.ts): mention is
+   Prompt.PromptMention { start, end, text } on files, agents
+   and skills alike; a file source is the Prompt.FileSource
+   tagged union { type: "inline" } | { type: "uri", uri }, so
+   uri on the inline variant is excess. Schema field order is
+   kept. A source/mention of the wrong shape is left for the
+   payload validation face, not rewritten here. */
+let prompt_mention_field item =
+  match Json.find "mention" item with
+  | Some (Json.Object _ as mention) ->
+      [
+        ( "mention",
+          Json.Object
+            (List.filter_map
+               (fun key ->
+                 Option.map (fun value -> (key, value)) (Json.find key mention))
+               [ "start"; "end"; "text" ]) );
+      ]
+  | _ -> []
+
+let prompt_file_source value =
+  match value with
+  | Json.Object _ -> (
+      match Json.find "type" value with
+      | Some (Json.String "inline") ->
+          Json.Object [ ("type", Json.String "inline") ]
+      | Some (Json.String "uri") ->
+          Json.Object
+            (("type", Json.String "uri")
+            ::
+            (match Json.find "uri" value with
+            | Some (Json.String _ as uri) -> [ ("uri", uri) ]
+            | _ -> []))
+      | Some (Json.String other) ->
+          Json.Object [ ("type", Json.String other) ]
+      | _ -> value)
+  | _ -> value
+
+let materialize_one_file item =
+  let uri =
+    Option.value (Option.bind (Json.find "uri" item) Json.as_string)
+      ~default:""
+  in
+  let label = attachment_label item uri in
+  let name_field =
+    Option.bind (Json.find "name" item) Json.as_string
+  in
+  let finish ~bytes ~base64 ~source ~resolved_name ~declared ~start ~end_
+      ~detected_mime =
+    if String.length bytes > max_attachment_bytes then
+      Error
+        (Printf.sprintf "Attachment exceeds the %d byte limit: %s"
+           max_attachment_bytes label)
+    else
+      let detected =
+        Option.value detected_mime ~default:(Mime.detect bytes)
+      in
+      let file_name =
+        match resolved_name with Some _ as n -> n | None -> name_field
+      in
+      let mime =
+        if detected = "application/octet-stream" then
+          attachment_fallback_mime
+            [
+              declared;
+              Option.bind file_name attachment_mime_of_name;
+            ]
+        else detected
+      in
+      let content, base64 =
+        if mime = "text/plain" && start <> None then
+          let start = Option.get start in
+          let lines = String.split_on_char '\n' bytes in
+          let sliced =
+            lines
+            |> List.filteri (fun i _ ->
+                   i >= start - 1
+                   && (match end_ with None -> true | Some e -> i < e))
+          in
+          (String.concat "\n" sliced, None)
+        else (bytes, base64)
+      in
+      let data =
+        match base64 with
+        | Some value -> value
+        | None -> Image_resize.base64_encode content
+      in
+      let resizable =
+        List.mem mime
+          [ "image/png"; "image/jpeg"; "image/gif"; "image/webp";
+            "image/bmp" ]
+      in
+      let normalized =
+        if not resizable then Ok (data, mime)
+        else
+          match
+            Image_resize.normalize ~limits:Image_resize.default_limits
+              ~resource:label { Image_resize.mime; base64 = data }
+          with
+          | Ok result -> Ok (result.base64, result.mime)
+          | Error Image_resize.Resizer_unavailable -> Ok (data, mime)
+          | Error error -> Error (Image_resize.error_message error)
+      in
+      match normalized with
+      | Error _ as error -> error
+      | Ok (data, mime) ->
+          Ok
+            (Json.Object
+               ([
+                  ("data", Json.String data);
+                  ("mime", Json.String mime);
+                  ("source", source);
+                ]
+               @ (match
+                    match name_field with
+                    | Some _ as n -> n
+                    | None -> resolved_name
+                  with
+                 | Some name -> [ ("name", Json.String name) ]
+                 | None -> [])
+               @ (match Json.find "description" item with
+                 | Some value -> [ ("description", value) ]
+                 | None -> [])
+               @ prompt_mention_field item))
+  in
+  let starts prefix =
+    String.length uri >= String.length prefix
+    && String.sub uri 0 (String.length prefix) = prefix
+  in
+  if starts "data:" then
+    match String.index_opt uri ',' with
+    | None -> Error ("Invalid attachment data URL: " ^ label)
+    | Some comma ->
+        let metadata = String.sub uri 5 (comma - 5) in
+        let payload =
+          String.sub uri (comma + 1) (String.length uri - comma - 1)
+        in
+        let declared =
+          match String.split_on_char ';' metadata with
+          | first :: _ ->
+              Some (String.lowercase_ascii (String.trim first))
+          | [] -> None
+        in
+        let is_base64 =
+          String.split_on_char ';' metadata
+          |> List.exists (fun part ->
+                 String.lowercase_ascii (String.trim part) = "base64")
+        in
+        let decoded =
+          if is_base64 then
+            match Image_resize.base64_decode payload with
+            | Some bytes
+              when Image_resize.base64_encode bytes = payload ->
+                Ok (bytes, Some payload)
+            | _ -> Error ("Invalid attachment data URL: " ^ label)
+          else
+            /* decodeURIComponent: %XX only, '+' stays literal */
+            let buf = Buffer.create (String.length payload) in
+            let rec go i =
+              if i >= String.length payload then Ok (Buffer.contents buf)
+              else if payload.[i] = '%' then
+                if i + 2 < String.length payload then
+                  match
+                    int_of_string_opt
+                      ("0x" ^ String.sub payload (i + 1) 2)
+                  with
+                  | Some value ->
+                      Buffer.add_char buf (Char.chr value);
+                      go (i + 3)
+                  | None -> Error ()
+                else Error ()
+              else begin
+                Buffer.add_char buf payload.[i];
+                go (i + 1)
+              end
+            in
+            match go 0 with
+            | Ok bytes -> Ok (bytes, None)
+            | Error () -> Error ("Invalid attachment data URL: " ^ label)
+        in
+        (match decoded with
+        | Error _ as error -> error
+        | Ok (bytes, base64) ->
+            finish ~bytes ~base64
+              ~source:
+                (prompt_file_source
+                   (Option.value (Json.find "source" item)
+                      ~default:
+                        (Json.Object [ ("type", Json.String "inline") ])))
+              ~resolved_name:None ~declared ~start:None ~end_:None
+              ~detected_mime:None)
+  else
+    let media_ref =
+      String.length uri = 70
+      && starts "media:"
+      &&
+      let rec hex i =
+        i >= 70
+        || ((uri.[i] >= '0' && uri.[i] <= '9')
+            || (uri.[i] >= 'a' && uri.[i] <= 'f'))
+           && hex (i + 1)
+      in
+      hex 6
+    in
+    if media_ref then Error ("Attachment is no longer stored: " ^ uri)
+    else
+      let scheme =
+        match String.index_opt uri ':' with
+        | Some i when i > 0 ->
+            let candidate = String.sub uri 0 i in
+            let valid =
+              let rec go j =
+                j >= String.length candidate
+                || ((candidate.[j] >= 'a' && candidate.[j] <= 'z')
+                    || (candidate.[j] >= 'A' && candidate.[j] <= 'Z')
+                    || (candidate.[j] >= '0' && candidate.[j] <= '9')
+                    || candidate.[j] = '+' || candidate.[j] = '-'
+                    || candidate.[j] = '.')
+                   && go (j + 1)
+              in
+              (candidate.[0] >= 'a' && candidate.[0] <= 'z')
+              || (candidate.[0] >= 'A' && candidate.[0] <= 'Z')
+              && go 1
+            in
+            if valid then Some (String.lowercase_ascii candidate)
+            else None
+        | _ -> None
+      in
+      match scheme with
+      | None -> Error ("Invalid attachment URI: " ^ uri)
+      | Some scheme when scheme <> "file" ->
+          Error ("Unsupported attachment URI: " ^ uri)
+      | Some _ ->
+          let rest =
+            String.sub uri 5 (String.length uri - 5)
+          in
+          let path_part, query =
+            match String.index_opt rest '?' with
+            | Some i ->
+                ( String.sub rest 0 i,
+                  String.sub rest (i + 1) (String.length rest - i - 1) )
+            | None -> (rest, "")
+          in
+          let path_part =
+            match String.index_opt path_part '#' with
+            | Some i -> String.sub path_part 0 i
+            | None -> path_part
+          in
+          /* WHATWG file URL: a non-local host is an invalid file
+             URI; a relative path (file:file.txt, file:., file:,
+             file:./) resolves against the root, with dot segments
+             normalized away (dual-serve v2.5.1, par178). */
+          let normalize_path path =
+            let segments =
+              String.split_on_char '/' path
+              |> List.fold_left
+                   (fun acc segment ->
+                     match segment with
+                     | "" | "." -> acc
+                     | ".." -> (
+                         match acc with _ :: rest -> rest | [] -> [])
+                     | segment -> segment :: acc)
+                   []
+              |> List.rev
+            in
+            "/" ^ String.concat "/" segments
+          in
+          let target =
+            if
+              String.length path_part >= 2
+              && String.sub path_part 0 2 = "//"
+            then
+              let after = String.sub path_part 2 (String.length path_part - 2) in
+              match String.index_opt after '/' with
+              | Some i ->
+                  let host = String.sub after 0 i in
+                  if host = "" || host = "localhost" then
+                    Ok
+                      (normalize_path
+                         (Http_server.percent_decode
+                            (String.sub after i (String.length after - i))))
+                  else Error ("Invalid file URI: " ^ uri)
+              | None ->
+                  if after = "" || after = "localhost" then Ok "/"
+                  else Error ("Invalid file URI: " ^ uri)
+            else
+              Ok
+                (normalize_path
+                   (Http_server.percent_decode ("/" ^ path_part)))
+          in
+          (match target with
+          | Error _ as error -> error
+          | Ok target -> (
+              let positive_int key =
+                query |> String.split_on_char '&'
+                |> List.find_map (fun pair ->
+                       match String.split_on_char '=' pair with
+                       | [ k; v ] when k = key -> (
+                           match float_of_string_opt v with
+                           | Some value
+                             when value = Float.floor value && value > 0. ->
+                               Some (int_of_float value)
+                           | _ -> None)
+                       | _ -> None)
+              in
+              let start = positive_int "start" in
+              let end_ = positive_int "end" in
+              match Unix.stat target with
+              | exception _ -> Error ("Unable to read attachment: " ^ uri)
+              | st -> (
+                  match st.Unix.st_kind with
+                  | Unix.S_DIR -> (
+                      match Sys.readdir target with
+                      | exception _ ->
+                          Error ("Unable to read attachment: " ^ uri)
+                      | entries ->
+                          let entries =
+                            Array.to_list entries
+                            |> List.filter_map (fun entry ->
+                                   match
+                                     Unix.lstat
+                                       (Filename.concat target entry)
+                                   with
+                                   | { Unix.st_kind = Unix.S_REG; _ } ->
+                                       Some (false, entry)
+                                   | { Unix.st_kind = Unix.S_DIR; _ } ->
+                                       Some (true, entry)
+                                   | _ -> None
+                                   | exception _ -> None)
+                            |> List.sort (fun (a_dir, a) (b_dir, b) ->
+                                   if a_dir = b_dir then
+                                     Fuzzy.locale_compare a b
+                                   else if a_dir then -1
+                                   else 1)
+                          in
+                          let bytes =
+                            entries
+                            |> List.map (fun (is_dir, entry) ->
+                                   entry ^ if is_dir then "/" else "")
+                            |> String.concat "\n"
+                          in
+                          finish ~bytes ~base64:None
+                            ~source:
+                              (Json.Object
+                                 [
+                                   ("type", Json.String "uri");
+                                   ("uri", Json.String uri);
+                                 ])
+                            ~resolved_name:
+                              (Some
+                                 (if target = "/" then ""
+                                  else Filename.basename target))
+                            ~declared:None ~start:None ~end_:None
+                            ~detected_mime:
+                              (Some "application/x-directory"))
+                  | Unix.S_REG ->
+                      if st.Unix.st_size > max_attachment_bytes then
+                        Error
+                          (Printf.sprintf
+                             "Attachment exceeds the %d byte limit: %s"
+                             max_attachment_bytes uri)
+                      else
+                        (match
+                           let ic = open_in_bin target in
+                           Fun.protect
+                             ~finally:(fun () -> close_in_noerr ic)
+                             (fun () ->
+                               really_input_string ic st.Unix.st_size)
+                         with
+                        | exception _ ->
+                            Error ("Unable to read attachment: " ^ uri)
+                        | bytes ->
+                            finish ~bytes ~base64:None
+                              ~source:
+                                (Json.Object
+                                   [
+                                     ("type", Json.String "uri");
+                                     ("uri", Json.String uri);
+                                   ])
+                              ~resolved_name:
+                                (Some (Filename.basename target))
+                              ~declared:None ~start ~end_
+                              ~detected_mime:None)
+                  | _ -> Error ("Attachment is not a file: " ^ uri))))
+
+/* Ok None: no files field. Error message: AttachmentError wording. */
+let materialize_prompt_files payload =
+  match Json.find "files" payload with
+  | Some (Json.Array items) ->
+      let rec go acc = function
+        | [] -> Ok (Some (Json.Array (List.rev acc)))
+        | item :: rest -> (
+            match materialize_one_file item with
+            | Ok file -> go (file :: acc) rest
+            | Error _ as error -> error)
+      in
+      go [] items
+  | _ -> Ok None
+
+/* session/prompt.ts prepare: requested skill attachments resolve by
+   id; the first mention materializes as {id, name, text:
+   Skill.prepare output, mention?}, repeats keep only {id, name,
+   mention?}; skills: [] omits the field; an unknown or policy-denied
+   id fails the prompt with InvalidRequestError field "skills". */
+let skill_load_error id message =
+  error "SkillLoadError" [ ("skill", Json.String id) ] message
+
+let registry_skills ctx directory =
+  match ctx.skill_registry with
+  | Some registry -> registry ~directory
+  | None ->
+      !(Server_gap.collection Server_gap.default_state "skill")
+      |> List.filter_map (fun item ->
+             match Option.bind (Json.find "id" item) Json.as_string with
+             | None -> None
+             | Some id ->
+                 (match
+                    Option.bind (Json.find "origin" item) (fun origin ->
+                        Option.bind (Json.find "version" origin) Json.as_string)
+                  with
+                 | Some version ->
+                     Instructions.register_origin_version id version
+                 | None -> ());
+                 Some
+                   ({
+                      Instructions.id;
+                      name =
+                        Option.value
+                          (Option.bind (Json.find "name" item) Json.as_string)
+                          ~default:id;
+                      description =
+                        Option.bind (Json.find "description" item)
+                          Json.as_string;
+                      autoinvoke = None;
+                      path =
+                        Option.value
+                          (Option.bind (Json.find "path" item) Json.as_string)
+                          ~default:("skill://" ^ id ^ "/SKILL.md");
+                      content =
+                        Option.value
+                          (Option.bind (Json.find "content" item)
+                             Json.as_string)
+                          ~default:"";
+                      files =
+                        (match Json.find "files" item with
+                         | Some (Json.Array files) ->
+                             List.filter_map
+                               (fun file ->
+                                 Option.map
+                                   (fun name -> (name, ""))
+                                   (Json.as_string file))
+                               files
+                         | _ -> []);
+                      origin_server =
+                        Option.bind (Json.find "origin" item) (fun origin ->
+                            Option.bind (Json.find "server" origin)
+                              Json.as_string);
+                    }
+                     : Instructions.skill))
+
+let materialize_prompt_skills ctx directory payload =
+  match Json.find "skills" payload with
+  | Some (Json.Array []) -> Ok None
+  | Some (Json.Array items) ->
+      let seen = ref [] in
+      let mention item = prompt_mention_field item in
+      let rec go acc = function
+        | [] -> Ok (Some (Json.Array (List.rev acc)))
+        | item :: rest -> (
+            match Option.bind (Json.find "id" item) Json.as_string with
+            | None -> go acc rest
+            | Some id -> (
+                match List.assoc_opt id !seen with
+                | Some (canonical, name) ->
+                    go
+                      (Json.Object
+                         ([
+                            ("id", Json.String canonical);
+                            ("name", Json.String name);
+                          ]
+                         @ mention item)
+                      :: acc)
+                      rest
+                | None -> (
+                    let resolved =
+                      if
+                        Server_gap.policy_effect Server_gap.default_state
+                          "skill.use" id
+                        = Some "deny"
+                      then Ok None
+                      else
+                        match
+                          List.find_opt
+                            (fun (skill : Instructions.skill) ->
+                              skill.id = id)
+                            (registry_skills ctx directory)
+                        with
+                        | Some _ as found -> Ok found
+                        | None -> (
+                            match ctx.skill_resolve with
+                            | Some resolve -> resolve ~directory id
+                            | None -> Ok None)
+                    in
+                    match resolved with
+                    | Error message -> Error (skill_load_error id message)
+                    | Ok None ->
+                        Error
+                          (invalid_request ~field:"skills"
+                             ("Skill not found: " ^ id))
+                    | Ok (Some skill) ->
+                        if
+                          Server_gap.policy_effect
+                            Server_gap.default_state "skill.use" skill.id
+                          = Some "deny"
+                        then
+                          Error
+                            (invalid_request ~field:"skills"
+                               ("Skill not found: " ^ id))
+                        else (
+                          seen :=
+                            (id, (skill.id, skill.name))
+                            :: (skill.id, (skill.id, skill.name))
+                            :: !seen;

@@ -1,0 +1,83 @@
+// Ported from lib/tool_model_policy.ml (ococ 0.1.249)
+// Tool model policy aligned with opencode
+// packages/core/src/tool/model-policy.ts (modelTools).
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Model {
+    pub id: String,
+    pub model_id: String,
+}
+
+// OCaml type result (not the Result type constructor).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PolicyResult {
+    pub hidden: Vec<String>,
+    pub direct: Vec<String>,
+}
+
+pub fn full_codemode_hidden() -> Vec<String> {
+    vec!["glob".to_string(), "grep".to_string(), "webfetch".to_string()]
+}
+
+// RT-TODO: OCaml String.sub is bytewise; slicing here assumes
+// char boundaries (ids are ASCII in practice).
+pub fn contains(haystack: &str, needle: &str) -> bool {
+    let hl = haystack.len() as i64;
+    let nl = needle.len() as i64;
+    fn go(haystack: &str, needle: &str, hl: i64, nl: i64, i: i64) -> bool {
+        i + nl <= hl
+            && (&haystack[i as usize..(i + nl) as usize] == needle
+                || go(haystack, needle, hl, nl, i + 1))
+    }
+    nl == 0 || go(haystack, needle, hl, nl, 0)
+}
+
+pub fn uses_patch(model: &Model) -> bool {
+    let id = model.id.to_ascii_lowercase();
+    let model_id = model.model_id.to_ascii_lowercase();
+    (contains(&id, "gpt-") || contains(&model_id, "gpt-"))
+        && !contains(&id, "oss")
+        && !contains(&model_id, "oss")
+        && !contains(&id, "gpt-4")
+        && !contains(&model_id, "gpt-4")
+}
+
+// OCaml: model_tools ?model ~websearch ~full_codemode ()
+pub fn model_tools(
+    model: Option<&Model>,
+    websearch: bool,
+    full_codemode: bool,
+) -> PolicyResult {
+    let mut hidden: Vec<String> = Vec::new();
+    let mut add = |hidden: &mut Vec<String>, name: &str| {
+        if !hidden.iter().any(|existing| existing == name) {
+            hidden.push(name.to_string());
+        }
+    };
+    if !websearch {
+        add(&mut hidden, "websearch");
+    }
+    // Code Mode programs search and fetch through shell and their
+    // [fetch] global, so these tools only add noise.
+    if full_codemode {
+        for name in full_codemode_hidden() {
+            add(&mut hidden, &name);
+        }
+    }
+    // GPT-5+ edits with patch; every other model edits with edit
+    // and write.
+    match model {
+        None => {}
+        Some(model) => {
+            let names: Vec<&str> = if uses_patch(model) {
+                vec!["edit", "write"]
+            } else {
+                vec!["patch"]
+            };
+            for name in names {
+                add(&mut hidden, name);
+            }
+        }
+    }
+    PolicyResult { hidden, direct: Vec::new() }
+}

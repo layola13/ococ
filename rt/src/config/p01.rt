@@ -1,0 +1,733 @@
+// Ported from lib/config.ml (ococ 0.1.249)
+// Config.Info decoding and merging, mirroring opencode:
+// - schema: packages/schema/src/config.ts and config/*.ts
+// - loading: packages/core/src/config.ts parses JSONC with trailing
+//   commas, normalizes (core/src/config/normalize.ts) and decodes
+//   with onExcessProperty "ignore": unknown fields are dropped,
+//   invalid fields are dropped with a diagnostic, and a document
+//   whose root is not an object is rejected.
+// - entries are ordered lowest to highest priority; scalar fields
+//   take the latest defined value (Config.latest), permission /
+//   plugin / skill / instruction lists concatenate in order, and
+//   agents / providers maps overlay per key.
+
+use crate::json::Json;
+use crate::model_ref::ModelRef;
+use std::sync::Mutex;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiagnosticKind {
+    Conflict,
+    Invalid,
+    Removed,
+    Unsupported,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub kind: DiagnosticKind,
+    pub path: Vec<String>,
+    pub message: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PermissionEffect {
+    Allow,
+    Deny,
+    Ask,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PermissionRule {
+    pub action: String,
+    pub resource: String,
+    pub effect: PermissionEffect,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Agent {
+    pub model: Option<ModelRef>,
+    pub request: Option<Json>,
+    pub system: Option<String>,
+    pub description: Option<String>,
+    pub mode: Option<String>,
+    pub hidden: Option<bool>,
+    pub color: Option<String>,
+    pub steps: Option<i64>,
+    pub disabled: Option<bool>,
+    pub permissions: Option<Vec<PermissionRule>>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Provider {
+    pub canonical: Option<String>,
+    pub name: Option<String>,
+    pub env: Option<Vec<String>>,
+    pub package: Option<String>,
+    pub settings: Option<Json>,
+    pub headers: Option<Vec<(String, String)>>,
+    pub body: Option<Json>,
+    pub identity: Option<String>,
+    pub discovery: Option<Json>,
+    pub models: Option<Vec<(String, Json)>>,
+    pub compatibility: Option<Json>,
+}
+
+// schema/config/formatter.ts
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FormatterEntry {
+    pub disabled: Option<bool>,
+    pub command: Option<Vec<String>>,
+    pub environment: Option<Vec<(String, String)>>,
+    pub extensions: Option<Vec<String>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FormatterConfig {
+    FormatterBool(bool),
+    FormatterEntries(Vec<(String, FormatterEntry)>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Config {
+    pub schema: Option<String>,
+    pub shell: Option<String>,
+    pub model: Option<ModelRef>,
+    pub default_agent: Option<String>,
+    pub update: Option<String>,
+    pub share: Option<String>,
+    pub enterprise_url: Option<String>,
+    pub username: Option<String>,
+    pub timezone: Option<String>,
+    pub automations: Option<bool>,
+    pub permissions: Option<Vec<PermissionRule>>,
+    pub policies: Option<Vec<Json>>,
+    pub agents: Option<Vec<(String, Agent)>>,
+    pub snapshots: Option<bool>,
+    pub skills: Option<Vec<String>>,
+    pub commands: Option<Vec<(String, Json)>>,
+    pub instructions: Option<Vec<String>>,
+    pub plugins: Option<Vec<Json>>,
+    pub providers: Option<Vec<(String, Provider)>>,
+    pub identities: Option<Vec<(String, Json)>>,
+    pub formatter: Option<FormatterConfig>,
+    // Known top-level fields whose nested schema is owned by other
+    // modules (watcher, lsp, media, tool_output, mcp, compaction,
+    // references, websearch, worktree, warming, experimental) are
+    // preserved verbatim.
+    pub extra: Vec<(String, Json)>,
+}
+
+pub fn empty() -> Config {
+    Config {
+        schema: None,
+        shell: None,
+        model: None,
+        default_agent: None,
+        update: None,
+        share: None,
+        enterprise_url: None,
+        username: None,
+        timezone: None,
+        automations: None,
+        permissions: None,
+        policies: None,
+        agents: None,
+        snapshots: None,
+        skills: None,
+        commands: None,
+        instructions: None,
+        plugins: None,
+        providers: None,
+        identities: None,
+        formatter: None,
+        extra: Vec::new(),
+    }
+}
+
+pub fn extra_fields() -> Vec<&'static str> {
+    vec![
+        "enterprise",
+        "watcher",
+        "formatter",
+        "lsp",
+        "media",
+        "tool_output",
+        "mcp",
+        "compaction",
+        "references",
+        "websearch",
+        "worktree",
+        "warming",
+        "experimental",
+    ]
+}
+
+// --- decoding helpers: invalid values drop with a diagnostic ---
+
+pub static DIAGNOSTICS: Mutex<Vec<Diagnostic>> = Mutex::new(Vec::new());
+
+pub fn diagnose(kind: DiagnosticKind, path: Vec<String>, message: &str) {
+    DIAGNOSTICS.lock().unwrap().insert(
+        0,
+        Diagnostic {
+            kind,
+            path,
+            message: message.to_string(),
+        },
+    );
+}
+
+pub fn invalid<T>(path: Vec<String>) -> Option<T> {
+    diagnose(
+        DiagnosticKind::Invalid,
+        path,
+        "skipped malformed recognized value",
+    );
+    None
+}
+
+pub fn decode_string(path: Vec<String>, value: &Json) -> Option<String> {
+    match value {
+        Json::String(s) => Some(s.clone()),
+        _ => invalid(path),
+    }
+}
+
+pub fn decode_bool(path: Vec<String>, value: &Json) -> Option<bool> {
+    match value {
+        Json::Bool(b) => Some(*b),
+        _ => invalid(path),
+    }
+}
+
+pub fn decode_literals(
+    path: Vec<String>,
+    allowed: &[&str],
+    value: &Json,
+) -> Option<String> {
+    match value {
+        Json::String(s) if allowed.contains(&s.as_str()) => Some(s.clone()),
+        _ => invalid(path),
+    }
+}
+
+pub fn decode_string_list(path: Vec<String>, value: &Json) -> Option<Vec<String>> {
+    match value {
+        Json::Array(items) => {
+            if items.iter().all(|item| matches!(item, Json::String(_))) {
+                Some(
+                    items
+                        .iter()
+                        .filter_map(|item| match item {
+                            Json::String(s) => Some(s.clone()),
+                            _ => None,
+                        })
+                        .collect(),
+                )
+            } else {
+                invalid(path)
+            }
+        }
+        _ => invalid(path),
+    }
+}
+
+fn json_string_field(value: &Json, name: &str) -> Option<String> {
+    crate::json::find(name, value.clone()).and_then(crate::json::as_string)
+}
+
+pub fn decode_model(path: Vec<String>, value: &Json) -> Option<ModelRef> {
+    match value {
+        Json::String(s) => match crate::model_ref::parse(s) {
+            Ok(model_ref) => Some(model_ref),
+            Err(_) => invalid(path),
+        },
+        Json::Object(_) => {
+            match (
+                json_string_field(value, "providerID"),
+                json_string_field(value, "model"),
+            ) {
+                (Some(provider_id), Some(model_id))
+                    if !provider_id.is_empty()
+                        && !model_id.is_empty()
+                        && !provider_id.contains('/')
+                        && !provider_id.contains('#')
+                        && !model_id.contains('#') =>
+                {
+                    match crate::json::find("variant", value.clone()) {
+                        None => Some(crate::model_ref::make(
+                            provider_id, model_id, None,
+                        )),
+                        Some(Json::String(variant))
+                            if !variant.is_empty() && !variant.contains('#') =>
+                        {
+                            Some(crate::model_ref::make(
+                                provider_id,
+                                model_id,
+                                Some(variant),
+                            ))
+                        }
+                        Some(_) => invalid(path),
+                    }
+                }
+                _ => invalid(path),
+            }
+        }
+        _ => invalid(path),
+    }
+}
+
+pub fn decode_permission_rule(
+    path: Vec<String>,
+    value: &Json,
+) -> Option<PermissionRule> {
+    match value {
+        Json::Object(_) => {
+            let effect = match json_string_field(value, "effect").as_deref() {
+                Some("allow") => Some(PermissionEffect::Allow),
+                Some("deny") => Some(PermissionEffect::Deny),
+                Some("ask") => Some(PermissionEffect::Ask),
+                _ => None,
+            };
+            match (
+                json_string_field(value, "action"),
+                json_string_field(value, "resource"),
+                effect,
+            ) {
+                (Some(action), Some(resource), Some(effect)) => {
+                    Some(PermissionRule {
+                        action,
+                        resource,
+                        effect,
+                    })
+                }
+                _ => invalid(path),
+            }
+        }
+        _ => invalid(path),
+    }
+}
+
+pub fn decode_permissions(
+    path: Vec<String>,
+    value: &Json,
+) -> Option<Vec<PermissionRule>> {
+    match value {
+        Json::Array(items) => Some(
+            items
+                .iter()
+                .filter_map(|item| decode_permission_rule(path.clone(), item))
+                .collect(),
+        ),
+        _ => invalid(path),
+    }
+}
+
+pub fn valid_color(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    bytes.len() == 7
+        && bytes[0] == b'#'
+        && bytes[1..].iter().all(|c| c.is_ascii_hexdigit())
+}
+
+fn field<T, F: Fn(Vec<String>, &Json) -> Option<T>>(
+    value: &Json,
+    path: &[String],
+    name: &str,
+    decode: F,
+) -> Option<T> {
+    match crate::json::find(name, value.clone()) {
+        None => None,
+        Some(raw) => {
+            let mut field_path = path.to_vec();
+            field_path.push(name.to_string());
+            decode(field_path, &raw)
+        }
+    }
+}
+
+pub fn decode_agent(path: Vec<String>, value: &Json) -> Option<Agent> {
+    match value {
+        Json::Object(_) => {
+            let before = DIAGNOSTICS.lock().unwrap().len();
+            let agent = Agent {
+                model: field(value, &path, "model", decode_model),
+                request: crate::json::find("request", value.clone()),
+                system: field(value, &path, "system", decode_string),
+                description: field(value, &path, "description", decode_string),
+                mode: field(value, &path, "mode", |p, v| {
+                    decode_literals(p, &["subagent", "primary", "all"], v)
+                }),
+                hidden: field(value, &path, "hidden", decode_bool),
+                // An unsupported color drops the color, not the agent.
+                color: match field(value, &path, "color", decode_string) {
+                    Some(color) if valid_color(&color) => Some(color),
+                    _ => None,
+                },
+                steps: match crate::json::find("steps", value.clone()) {
+                    None => None,
+                    Some(raw) => match crate::json::as_int(raw) {
+                        Some(n) if n > 0 => Some(n),
+                        _ => {
+                            let mut p = path.clone();
+                            p.push("steps".to_string());
+                            invalid(p)
+                        }
+                    },
+                },
+                disabled: field(value, &path, "disabled", decode_bool),
+                permissions: field(value, &path, "permissions", decode_permissions),
+            };
+            if DIAGNOSTICS.lock().unwrap().len() > before {
+                None
+            } else {
+                Some(agent)
+            }
+        }
+        _ => invalid(path),
+    }
+}
+
+pub fn decode_provider(path: Vec<String>, value: &Json) -> Option<Provider> {
+    match value {
+        Json::Object(_) => {
+            let before = DIAGNOSTICS.lock().unwrap().len();
+            let provider = Provider {
+                canonical: field(value, &path, "canonical", decode_string),
+                name: field(value, &path, "name", decode_string),
+                env: field(value, &path, "env", decode_string_list),
+                package: field(value, &path, "package", decode_string),
+                settings: crate::json::find("settings", value.clone()),
+                headers: match crate::json::find("headers", value.clone()) {
+                    Some(Json::Object(fields)) => Some(
+                        fields
+                            .iter()
+                            .filter_map(|(key, raw)| match raw {
+                                Json::String(s) => Some((key.clone(), s.clone())),
+                                _ => None,
+                            })
+                            .collect(),
+                    ),
+                    Some(_) => {
+                        let mut p = path.clone();
+                        p.push("headers".to_string());
+                        invalid(p)
+                    }
+                    None => None,
+                },
+                body: crate::json::find("body", value.clone()),
+                identity: field(value, &path, "identity", decode_string),
+                discovery: crate::json::find("discovery", value.clone()),
+                models: match crate::json::find("models", value.clone()) {
+                    Some(Json::Object(fields)) => Some(fields),
+                    Some(_) => {
+                        let mut p = path.clone();
+                        p.push("models".to_string());
+                        invalid(p)
+                    }
+                    None => None,
+                },
+                compatibility: crate::json::find("compatibility", value.clone()),
+            };
+            if DIAGNOSTICS.lock().unwrap().len() > before {
+                None
+            } else {
+                Some(provider)
+            }
+        }
+        _ => invalid(path),
+    }
+}
+
+pub fn decode_formatter_entry(
+    path: Vec<String>,
+    value: &Json,
+) -> Option<FormatterEntry> {
+    match value {
+        Json::Object(_) => {
+            let before = DIAGNOSTICS.lock().unwrap().len();
+            let entry = FormatterEntry {
+                disabled: field(value, &path, "disabled", decode_bool),
+                command: field(value, &path, "command", decode_string_list),
+                environment: match crate::json::find("environment", value.clone()) {
+                    None => None,
+                    Some(Json::Object(fields))
+                        if fields
+                            .iter()
+                            .all(|(_, raw)| matches!(raw, Json::String(_))) =>
+                    {
+                        Some(
+                            fields
+                                .iter()
+                                .filter_map(|(key, raw)| match raw {
+                                    Json::String(item) => {
+                                        Some((key.clone(), item.clone()))
+                                    }
+                                    _ => None,
+                                })
+                                .collect(),
+                        )
+                    }
+                    Some(_) => {
+                        let mut p = path.clone();
+                        p.push("environment".to_string());
+                        invalid(p)
+                    }
+                },
+                extensions: field(value, &path, "extensions", decode_string_list),
+            };
+            if DIAGNOSTICS.lock().unwrap().len() > before {
+                None
+            } else {
+                Some(entry)
+            }
+        }
+        _ => invalid(path),
+    }
+}
+
+pub fn decode_formatter(
+    path: Vec<String>,
+    value: &Json,
+) -> Option<FormatterConfig> {
+    match value {
+        Json::Bool(value) => Some(FormatterConfig::FormatterBool(*value)),
+        Json::Object(fields) => {
+            let entries: Vec<(String, FormatterEntry)> = fields
+                .iter()
+                .filter_map(|(name, raw)| {
+                    let mut p = path.clone();
+                    p.push(name.clone());
+                    decode_formatter_entry(p, raw).map(|entry| (name.clone(), entry))
+                })
+                .collect();
+            // normalizeSelection: an all-invalid non-empty map is
+            // omitted; an explicit empty map is kept.
+            if !fields.is_empty() && entries.is_empty() {
+                None
+            } else {
+                Some(FormatterConfig::FormatterEntries(entries))
+            }
+        }
+        _ => invalid(path),
+    }
+}
+
+pub fn decode_map<T, F: Fn(Vec<String>, &Json) -> Option<T>>(
+    path: Vec<String>,
+    decode: F,
+    value: &Json,
+) -> Option<Vec<(String, T)>> {
+    match value {
+        Json::Object(fields) => Some(
+            fields
+                .iter()
+                .filter_map(|(name, raw)| {
+                    let mut p = path.clone();
+                    p.push(name.clone());
+                    decode(p, raw).map(|value| (name.clone(), value))
+                })
+                .collect(),
+        ),
+        _ => invalid(path),
+    }
+}
+
+pub fn decode(value: &Json) -> Result<(Config, Vec<Diagnostic>), Vec<Diagnostic>> {
+    DIAGNOSTICS.lock().unwrap().clear();
+    match value {
+        Json::Object(fields) => {
+            let get = |name: &str| {
+                fields
+                    .iter()
+                    .find(|(k, _)| k == name)
+                    .map(|(_, v)| v.clone())
+            };
+            let top_field = |name: &str,
+                             decode: &dyn Fn(Vec<String>, &Json) -> Option<String>|
+             -> Option<String> {
+                match get(name) {
+                    None => None,
+                    Some(raw) => decode(vec![name.to_string()], &raw),
+                }
+            };
+            let config = Config {
+                schema: top_field("$schema", &decode_string),
+                shell: top_field("shell", &decode_string),
+                model: match get("model") {
+                    None => None,
+                    Some(raw) => decode_model(vec!["model".to_string()], &raw),
+                },
+                default_agent: top_field("default_agent", &decode_string),
+                update: top_field("update", &|p, v| {
+                    decode_literals(p, &["disable", "notify", "auto"], v)
+                }),
+                share: top_field("share", &|p, v| {
+                    decode_literals(p, &["manual", "auto", "disabled"], v)
+                }),
+                enterprise_url: match get("enterprise") {
+                    Some(enterprise @ Json::Object(_)) => {
+                        json_string_field(&enterprise, "url")
+                    }
+                    Some(_) => invalid(vec!["enterprise".to_string()]),
+                    None => None,
+                },
+                username: top_field("username", &decode_string),
+                timezone: top_field("timezone", &decode_string),
+                automations: match get("automations") {
+                    None => None,
+                    Some(raw) => decode_bool(vec!["automations".to_string()], &raw),
+                },
+                permissions: match get("permissions") {
+                    None => None,
+                    Some(raw) => {
+                        decode_permissions(vec!["permissions".to_string()], &raw)
+                    }
+                },
+                policies: match get("policies") {
+                    Some(Json::Array(items)) => Some(items),
+                    Some(_) => invalid(vec!["policies".to_string()]),
+                    None => None,
+                },
+                agents: match get("agents") {
+                    None => None,
+                    Some(raw) => decode_map(
+                        vec!["agents".to_string()],
+                        decode_agent,
+                        &raw,
+                    ),
+                },
+                snapshots: match get("snapshots") {
+                    None => None,
+                    Some(raw) => decode_bool(vec!["snapshots".to_string()], &raw),
+                },
+                skills: match get("skills") {
+                    None => None,
+                    Some(raw) => {
+                        decode_string_list(vec!["skills".to_string()], &raw)
+                    }
+                },
+                commands: match get("commands") {
+                    Some(Json::Object(entries)) => Some(entries),
+                    Some(_) => invalid(vec!["commands".to_string()]),
+                    None => None,
+                },
+                instructions: match get("instructions") {
+                    None => None,
+                    Some(raw) => {
+                        decode_string_list(vec!["instructions".to_string()], &raw)
+                    }
+                },
+                plugins: match get("plugins") {
+                    Some(Json::Array(items)) => Some(items),
+                    Some(_) => invalid(vec!["plugins".to_string()]),
+                    None => None,
+                },
+                providers: match get("providers") {
+                    None => None,
+                    Some(raw) => decode_map(
+                        vec!["providers".to_string()],
+                        decode_provider,
+                        &raw,
+                    ),
+                },
+                identities: match get("identities") {
+                    Some(Json::Object(entries)) => Some(entries),
+                    Some(_) => invalid(vec!["identities".to_string()]),
+                    None => None,
+                },
+                formatter: match get("formatter") {
+                    None => None,
+                    Some(raw) => {
+                        decode_formatter(vec!["formatter".to_string()], &raw)
+                    }
+                },
+                extra: fields
+                    .iter()
+                    .filter(|(name, _)| extra_fields().contains(&name.as_str()))
+                    .cloned()
+                    .collect(),
+            };
+            let mut found = DIAGNOSTICS.lock().unwrap().clone();
+            found.reverse();
+            Ok((config, found))
+        }
+        _ => Err(vec![Diagnostic {
+            kind: DiagnosticKind::Invalid,
+            path: vec!["$".to_string()],
+            message:
+                "rejected configuration because its root is not an object"
+                    .to_string(),
+        }]),
+    }
+}
+
+// {env:VAR} substitution, mirroring config/variable.ts: raw values
+// first, JSON-escaped only when raw substitution breaks parsing.
+// A missing variable substitutes the empty string.
+pub fn substitute_env<F: Fn(&str) -> Option<String>>(getenv: F, text: &str) -> String {
+    let replace = |escape: bool| -> String {
+        let bytes = text.as_bytes();
+        let len = bytes.len();
+        let mut buf: Vec<u8> = Vec::with_capacity(len);
+        let mut i = 0usize;
+        while i < len {
+            if i + 5 <= len && &bytes[i..i + 5] == b"{env:" {
+                match text[i..].find('}').map(|offset| i + offset) {
+                    Some(close) if close > i + 5 => {
+                        let name = &text[i + 5..close];
+                        let value = getenv(name).unwrap_or_default();
+                        let value = if escape {
+                            let printed =
+                                crate::json::to_string(&Json::String(value));
+                            printed[1..printed.len() - 1].to_string()
+                        } else {
+                            value
+                        };
+                        buf.extend_from_slice(value.as_bytes());
+                        i = close + 1;
+                    }
+                    _ => {
+                        buf.push(bytes[i]);
+                        i += 1;
+                    }
+                }
+            } else {
+                buf.push(bytes[i]);
+                i += 1;
+            }
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    };
+    if !text.contains('{') {
+        text.to_string()
+    } else {
+        let raw = replace(false);
+        match crate::json::parse(&raw) {
+            Ok(_) => raw,
+            Err(_) => replace(true),
+        }
+    }
+}
+
+pub fn parse_text<F: Fn(&str) -> Option<String>>(
+    getenv: F,
+    text: &str,
+) -> Result<(Config, Vec<Diagnostic>), crate::json::Error> {
+    match crate::json::parse(&substitute_env(getenv, text)) {
+        Err(error) => Err(error),
+        Ok(value) => match decode(&value) {
+            Ok((config, found)) => Ok((config, found)),
+            Err(found) => Err(crate::json::Error {
+                message: match found.first() {
+                    Some(first) => first.message.clone(),
+                    None => "rejected configuration".to_string(),
+                },
+                offset: 0,
+                line: 1,
+                column: 1,
+            }),
+        },
+    }
+}

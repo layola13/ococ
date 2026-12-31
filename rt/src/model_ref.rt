@@ -1,0 +1,102 @@
+// Ported from lib/model_ref.ml (ococ 0.1.249).
+// Mirrors Model.Ref in packages/schema/src/model.ts of opencode.
+// A model reference is provider/model or provider/model#variant.
+// The model id may itself contain slashes. Parsing and the error
+// message follow the original exactly.
+//
+// OCaml strings are byte strings; slicing below is by byte offset
+// and reconstructs with from_utf8_lossy, which is exact for the
+// UTF-8 inputs this parser accepts in practice.
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelRef {
+    pub provider_id: String,
+    pub model_id: String,
+    pub variant: Option<String>,
+}
+
+pub fn make(provider_id: String, model_id: String, variant: Option<String>) -> ModelRef {
+    ModelRef {
+        provider_id,
+        model_id,
+        variant,
+    }
+}
+
+fn invalid(input: &str) -> Result<ModelRef, String> {
+    Err(format!("Invalid model reference: {}", input))
+}
+
+fn contains_hash(s: &str) -> bool {
+    s.as_bytes().iter().any(|b| *b == b'#')
+}
+
+fn sub(s: &str, start: usize, len: usize) -> String {
+    String::from_utf8_lossy(&s.as_bytes()[start..start + len]).into_owned()
+}
+
+pub fn parse(input: &str) -> Result<ModelRef, String> {
+    let bytes = input.as_bytes();
+    let provider_end = match bytes.iter().position(|b| *b == b'/') {
+        None => return invalid(input),
+        Some(provider_end) if provider_end <= 0 => return invalid(input),
+        Some(provider_end) => provider_end,
+    };
+    let provider_id = sub(input, 0, provider_end);
+    let rest_start = provider_end + 1;
+    let variant_start = (rest_start..bytes.len()).find(|i| bytes[*i] == b'#');
+    let (model_id, variant) = match variant_start {
+        None => (sub(input, rest_start, bytes.len() - rest_start), None),
+        Some(hash) => (
+            sub(input, rest_start, hash - rest_start),
+            Some(sub(input, hash + 1, bytes.len() - hash - 1)),
+        ),
+    };
+    if model_id.is_empty()
+        || contains_hash(&provider_id)
+        || match &variant {
+            Some(v) => v.is_empty() || contains_hash(v),
+            None => false,
+        }
+    {
+        invalid(input)
+    } else {
+        Ok(ModelRef {
+            provider_id,
+            model_id,
+            variant,
+        })
+    }
+}
+
+// OCaml parse_exn raises Failure with the parse message; per
+// contract that is Err carrying the verbatim message.
+pub fn parse_exn(input: &str) -> Result<ModelRef, String> {
+    parse(input)
+}
+
+pub fn to_string(r: &ModelRef) -> String {
+    let mut out = format!("{}/{}", r.provider_id, r.model_id);
+    if let Some(variant) = &r.variant {
+        out.push('#');
+        out.push_str(variant);
+    }
+    out
+}
+
+pub fn equal(a: &ModelRef, b: &ModelRef) -> bool {
+    a.provider_id == b.provider_id && a.model_id == b.model_id && a.variant == b.variant
+}
+
+// Model.parse in packages/core/src/model.ts: split at the first
+// slash; no slash means the whole input is the provider and the
+// model id is empty. Distinct from Ref.parse above.
+pub fn parse_model(input: &str) -> (String, String) {
+    match input.as_bytes().iter().position(|b| *b == b'/') {
+        None => (input.to_string(), String::new()),
+        Some(index) => (
+            sub(input, 0, index),
+            sub(input, index + 1, input.len() - index - 1),
+        ),
+    }
+}

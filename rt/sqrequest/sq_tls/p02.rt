@@ -1,0 +1,785 @@
+// Ported from sqrequest/sq_tls.ml (ococ 0.1.249), part 2:
+// record layer, handshake parsing, CA anchors, TLS 1.2 suites/PRF.
+use super::p01::*;
+
+pub struct Conn {
+    pub read: Box<dyn FnMut(&mut [u8], i64, i64) -> TlsResult<i64>>,
+    pub write_all: Box<dyn FnMut(&[u8]) -> TlsResult<()>>,
+    pub close: Box<dyn FnMut()>,
+    pub resumed: bool, // PSK session resumption was accepted
+    pub set_read_timeout: Box<dyn FnMut(f64)>,
+}
+
+pub struct Aead {
+    pub key: Bytes,
+    pub iv: Bytes,
+    pub seq: i64,
+}
+
+pub fn nonce_of(iv: &[u8], seq: i64) -> Bytes {
+    let mut b = iv.to_vec();
+    for i in 0..8i64 {
+        let idx = blen(&b) - 1 - i;
+        let byte = ((seq >> (8 * i)) & 0xff) as u8;
+        b[idx as usize] ^= byte;
+    }
+    b
+}
+
+pub struct State {
+    // Raw transport: a plain socket, a proxy CONNECT tunnel, or
+    // a TLS-to-proxy channel (https proxy) carrying this TLS
+    // session inside it.
+    pub raw_read: Box<dyn FnMut(&mut [u8], i64, i64) -> TlsResult<i64>>,
+    pub raw_write_all: Box<dyn FnMut(&[u8]) -> TlsResult<()>>,
+    pub raw_close: Box<dyn FnMut()>,
+    pub cipher: i64,
+    pub send_aead: Option<Aead>,
+    pub recv_aead: Option<Aead>,
+    pub recv_plain: Bytes, // decrypted app data leftover
+    pub closed: bool,
+    pub server_app_secret: Bytes,
+    pub client_app_secret: Bytes,
+    // CCS + client Finished flight, held until the first
+    // application write so it coalesces with it in one write,
+    // like BoringSSL/Bun (measured 2026-12-17: Bun sends the
+    // ClientHello alone, then CCS+Finished+request together;
+    // sqrequest previously sent CCS right after ClientHello).
+    pub pending_flight: Bytes,
+    // TLS 1.2 fallback: AEAD record layer differs (explicit GCM
+    // nonce / RFC 7905 ChaCha nonce, seq in AAD, no inner type)
+    // and encrypted records keep their real type (22 Finished,
+    // 21 alert) instead of arriving as 23.
+    pub tls12: bool,
+    pub recv_encrypted: bool,
+}
+
+pub fn hash_len(cipher: i64) -> i64 {
+    if cipher == 0x1302 { 48 } else { 32 }
+}
+
+pub fn hash(cipher: i64, s: &[u8]) -> Bytes {
+    if cipher == 0x1302 {
+        crate::bear_tls_server::sha384(s)
+    } else {
+        crate::bear_tls_server::sha256(s)
+    }
+}
+
+pub fn transcript_hash(cipher: i64, msgs: &[Bytes]) -> Bytes {
+    let mut all = Vec::new();
+    for m in msgs {
+        all.extend_from_slice(m);
+    }
+    hash(cipher, &all)
+}
+
+pub fn write_raw(st: &mut State, s: &[u8]) -> TlsResult<()> {
+    (st.raw_write_all)(s)
+}
+
+pub fn read_exact_fd(st: &mut State, n: i64) -> TlsResult<Bytes> {
+    let mut b = vec![0u8; n as usize];
+    let mut off: i64 = 0;
+    while off < n {
+        let r = (st.raw_read)(&mut b, off, n - off)?;
+        if r == 0 {
+            return fail("sqrequest: connection closed by peer".into());
+        }
+        off += r;
+    }
+    Ok(b)
+}
+
+pub fn record_bytes(version: i64, typ: i64, payload: &[u8]) -> Bytes {
+    cat(&[
+        &[typ as u8],
+        &u16_bytes(version),
+        &u16_bytes(blen(payload)),
+        payload,
+    ])
+}
+
+// ClientHello record carries legacy version 0x0301 in
+// BoringSSL/Bun; everything after is 0x0303.
+pub fn send_client_hello(st: &mut State, ch: &[u8]) -> TlsResult<()> {
+    write_raw(st, &record_bytes(0x0301, 22, ch))
+}
+
+pub fn ccs_record() -> Bytes {
+    record_bytes(0x0303, 20, &[0x01])
+}
+
+pub fn seq_be(seq: i64) -> Bytes {
+    (0..8i64)
+        .map(|i| ((seq >> (8 * (7 - i))) & 0xff) as u8)
+        .collect()
+}
+
+// TLS 1.2 AEAD suites in the Bun cipher list. ChaCha20-Poly1305
+// (RFC 7905) has a 12-byte IV and no explicit nonce; AES-GCM
+// (RFC 5288) has a 4-byte salt and an 8-byte explicit nonce.
+pub fn is_chacha12(cipher: i64) -> bool {
+    cipher == 0xcca8 || cipher == 0xcca9
+}
+
+pub fn encrypted_record(
+    st: &mut State,
+    typ: i64,
+    plaintext: &[u8],
+) -> TlsResult<Bytes> {
+    let a = match st.send_aead.as_mut() {
+        None => return fail("sqrequest: encrypt before keys".into()),
+        Some(a) => a,
+    };
+    if st.tls12 {
+        let seq = a.seq;
+        a.seq += 1;
+        let aad = cat(&[
+            &seq_be(seq),
+            &[typ as u8],
+            &u16_bytes(0x0303),
+            &u16_bytes(blen(plaintext)),
+        ]);
+        if is_chacha12(st.cipher) {
+            let nonce = nonce_of(&a.iv, seq);
+            let (ct, tag) = crate::bear_chacha::aead_encrypt(
+                &a.key, &nonce, &aad, plaintext,
+            );
+            Ok(cat(&[
+                &[typ as u8],
+                &u16_bytes(0x0303),
+                &u16_bytes(blen(&ct) + 16),
+                &ct,
+                &tag,
+            ]))
+        } else {
+            // explicit nonce = sequence number: unique per record
+            // under this key, as RFC 5288 requires
+            let explicit = seq_be(seq);
+            let nonce = cat(&[&a.iv, &explicit]);
+            let (ct, tag) = crate::bear_tls_server::aes_gcm_encrypt(
+                &a.key, &nonce, &aad, plaintext,
+            );
+            Ok(cat(&[
+                &[typ as u8],
+                &u16_bytes(0x0303),
+                &u16_bytes(8 + blen(&ct) + 16),
+                &explicit,
+                &ct,
+                &tag,
+            ]))
+        }
+    } else {
+        let inner = cat(&[plaintext, &[typ as u8]]);
+        let cipher_len = blen(&inner) + 16;
+        let header = cat(&[&[0x17u8], &u16_bytes(0x0303), &u16_bytes(cipher_len)]);
+        let nonce = nonce_of(&a.iv, a.seq);
+        a.seq += 1;
+        let (ct, tag) = if st.cipher == 0x1303 {
+            crate::bear_chacha::aead_encrypt(&a.key, &nonce, &header, &inner)
+        } else {
+            crate::bear_tls_server::aes_gcm_encrypt(
+                &a.key, &nonce, &header, &inner,
+            )
+        };
+        Ok(cat(&[&header, &ct, &tag]))
+    }
+}
+
+pub fn encrypt_record(
+    st: &mut State,
+    typ: i64,
+    plaintext: &[u8],
+) -> TlsResult<()> {
+    let rec = encrypted_record(st, typ, plaintext)?;
+    write_raw(st, &rec)
+}
+
+pub fn decrypt_record12(
+    st: &mut State,
+    typ: i64,
+    payload: &[u8],
+) -> TlsResult<(i64, Bytes)> {
+    let a = match st.recv_aead.as_mut() {
+        None => {
+            return fail("sqrequest: encrypted record before keys".into())
+        }
+        Some(a) => a,
+    };
+    let seq = a.seq;
+    a.seq += 1;
+    let explicit_len: i64 = if is_chacha12(st.cipher) { 0 } else { 8 };
+    if blen(payload) < explicit_len + 16 {
+        return fail("sqrequest: short encrypted record".into());
+    }
+    let plain_len = blen(payload) - explicit_len - 16;
+    let aad = cat(&[
+        &seq_be(seq),
+        &[typ as u8],
+        &u16_bytes(0x0303),
+        &u16_bytes(plain_len),
+    ]);
+    let nonce = if is_chacha12(st.cipher) {
+        nonce_of(&a.iv, seq)
+    } else {
+        cat(&[&a.iv, &sub_bytes(payload, 0, 8)])
+    };
+    let ct = sub_bytes(payload, explicit_len, plain_len);
+    let tag = sub_bytes(payload, explicit_len + plain_len, 16);
+    let plain: Option<Bytes> = if is_chacha12(st.cipher) {
+        let (pt, expected) =
+            crate::bear_chacha::aead_decrypt(&a.key, &nonce, &aad, &ct);
+        if ct_equal(&expected, &tag) { Some(pt) } else { None }
+    } else {
+        crate::bear_tls_server::aes_gcm_decrypt(
+            &a.key, &nonce, &aad, &ct, &tag,
+        )
+    };
+    match plain {
+        None => fail("sqrequest: record authentication failed".into()),
+        Some(pt) => Ok((typ, pt)),
+    }
+}
+
+pub fn decrypt_record(
+    st: &mut State,
+    header: &[u8],
+    payload: &[u8],
+) -> TlsResult<(i64, Bytes)> {
+    let a = match st.recv_aead.as_mut() {
+        None => {
+            return fail("sqrequest: encrypted record before keys".into())
+        }
+        Some(a) => a,
+    };
+    if blen(payload) < 17 {
+        return fail("sqrequest: short encrypted record".into());
+    }
+    let ct_len = blen(payload) - 16;
+    let ct = sub_bytes(payload, 0, ct_len);
+    let tag = sub_bytes(payload, ct_len, 16);
+    let nonce = nonce_of(&a.iv, a.seq);
+    a.seq += 1;
+    let plain: Option<Bytes> = if st.cipher == 0x1303 {
+        let (pt, expected) =
+            crate::bear_chacha::aead_decrypt(&a.key, &nonce, header, &ct);
+        if ct_equal(&expected, &tag) { Some(pt) } else { None }
+    } else {
+        crate::bear_tls_server::aes_gcm_decrypt(
+            &a.key, &nonce, header, &ct, &tag,
+        )
+    };
+    match plain {
+        None => fail("sqrequest: record authentication failed".into()),
+        Some(pt) => {
+            // strip zero padding, last nonzero byte is inner type
+            let mut i = blen(&pt) - 1;
+            while i >= 0 && pt[i as usize] == 0 {
+                i -= 1;
+            }
+            if i < 0 {
+                return fail("sqrequest: empty inner plaintext".into());
+            }
+            Ok((pt[i as usize] as i64, sub_bytes(&pt, 0, i)))
+        }
+    }
+}
+
+// Read one record; returns (type, payload), decrypting app-data
+// records when keys are installed. CCS is returned as type 20.
+pub fn read_record(st: &mut State) -> TlsResult<(i64, Bytes)> {
+    let header = read_exact_fd(st, 5)?;
+    let typ = header[0] as i64;
+    let len = get16(&header, 3);
+    if len > 18432 {
+        return fail("sqrequest: oversized TLS record".into());
+    }
+    let payload = read_exact_fd(st, len)?;
+    if st.tls12 && st.recv_encrypted && typ != 20 {
+        decrypt_record12(st, typ, &payload)
+    } else if typ == 23 && st.recv_aead.is_some() {
+        decrypt_record(st, &header, &payload)
+    } else {
+        Ok((typ, payload))
+    }
+}
+
+pub fn alert_name(desc: i64) -> String {
+    match desc {
+        0 => "close_notify".into(),
+        10 => "unexpected_message".into(),
+        20 => "bad_record_mac".into(),
+        40 => "handshake_failure".into(),
+        42 => "bad_certificate".into(),
+        43 => "unsupported_certificate".into(),
+        44 => "certificate_revoked".into(),
+        45 => "certificate_expired".into(),
+        46 => "certificate_unknown".into(),
+        47 => "illegal_parameter".into(),
+        48 => "unknown_ca".into(),
+        49 => "access_denied".into(),
+        50 => "decode_error".into(),
+        51 => "decrypt_error".into(),
+        70 => "protocol_version".into(),
+        71 => "insufficient_security".into(),
+        80 => "internal_error".into(),
+        86 => "inappropriate_fallback".into(),
+        90 => "user_canceled".into(),
+        109 => "missing_extension".into(),
+        110 => "unsupported_extension".into(),
+        112 => "unrecognized_name".into(),
+        113 => "bad_certificate_status_response".into(),
+        115 => "bad_certificate_hash_value".into(),
+        116 => "certificate_required".into(),
+        120 => "no_application_protocol".into(),
+        n => format!("alert_{}", n),
+    }
+}
+
+// ---------- handshake parsing ----------
+
+pub fn split_handshake(buf: &[u8]) -> (Vec<Bytes>, Bytes) {
+    let mut acc: Vec<Bytes> = Vec::new();
+    let mut pos: i64 = 0;
+    loop {
+        if pos + 4 > blen(buf) {
+            return (acc, sub_bytes(buf, pos, blen(buf) - pos));
+        }
+        let len = get24(buf, pos + 1);
+        if pos + 4 + len > blen(buf) {
+            return (acc, sub_bytes(buf, pos, blen(buf) - pos));
+        }
+        acc.push(sub_bytes(buf, pos, 4 + len));
+        pos += 4 + len;
+    }
+}
+
+pub struct ServerHello {
+    pub sh_cipher: i64,
+    pub sh_group: i64,
+    pub sh_share: Bytes,
+    pub sh_is_hrr: bool,
+    pub sh_cookie: Option<Bytes>,
+    // 772 when supported_versions negotiated TLS 1.3, else the
+    // legacy version (771 = TLS 1.2 fallback)
+    pub sh_version: i64,
+    pub sh_random: Bytes,
+    pub sh_extensions: Vec<(i64, Bytes)>,
+    pub sh_psk_index: Option<i64>,
+    pub sh_session_id: Bytes,
+}
+
+pub fn hrr_random() -> Bytes {
+    vec![
+        0xCF, 0x21, 0xAD, 0x74, 0xE5, 0x9A, 0x61, 0x11, 0xBE, 0x1D,
+        0x8C, 0x02, 0x1E, 0x65, 0xB8, 0x91, 0xC2, 0xA2, 0x11, 0x16,
+        0x7A, 0xBB, 0x8C, 0x5E, 0x07, 0x9E, 0x09, 0xE2, 0xC8, 0xA8,
+        0x33, 0x9C,
+    ]
+}
+
+pub fn parse_server_hello(msg: &[u8]) -> TlsResult<ServerHello> {
+    if blen(msg) < 4 || msg[0] != 0x02 {
+        return fail("sqrequest: expected ServerHello".into());
+    }
+    let body = sub_bytes(msg, 4, blen(msg) - 4);
+    if blen(&body) < 38 {
+        return fail("sqrequest: short ServerHello".into());
+    }
+    let random = sub_bytes(&body, 2, 32);
+    let mut pos: i64 = 34;
+    let sid_len = body[pos as usize] as i64;
+    if pos + 1 + sid_len > blen(&body) {
+        return fail("sqrequest: short ServerHello".into());
+    }
+    let session_id = sub_bytes(&body, pos + 1, sid_len);
+    pos += 1 + sid_len;
+    if pos + 3 > blen(&body) {
+        return fail("sqrequest: short ServerHello".into());
+    }
+    let cipher = get16(&body, pos);
+    pos += 2;
+    if body[pos as usize] != 0 {
+        return fail("sqrequest: server chose TLS compression".into());
+    }
+    pos += 1; // compression
+    let ext_len = if pos + 2 <= blen(&body) {
+        get16(&body, pos)
+    } else {
+        0
+    };
+    pos += 2;
+    let stop = std::cmp::min(blen(&body), pos + ext_len);
+    let mut group: i64 = 0;
+    let mut share: Bytes = Vec::new();
+    let mut cookie: Option<Bytes> = None;
+    let mut negotiated: Option<i64> = None;
+    let mut extensions: Vec<(i64, Bytes)> = Vec::new();
+    let mut psk_index: Option<i64> = None;
+    while pos + 4 <= stop {
+        let ty = get16(&body, pos);
+        let len = get16(&body, pos + 2);
+        if pos + 4 + len > stop {
+            return fail(
+                "sqrequest: truncated ServerHello extension".into(),
+            );
+        }
+        let data = sub_bytes(&body, pos + 4, len);
+        extensions.push((ty, data.clone()));
+        match ty {
+            43 => {
+                if len == 2 {
+                    negotiated = Some(get16(&data, 0));
+                } else {
+                    return fail(
+                        "sqrequest: bad supported_versions in ServerHello"
+                            .into(),
+                    );
+                }
+            }
+            51 => {
+                // ServerHello: group + vec16 share. HelloRetryRequest:
+                // group only (2 bytes), no share.
+                if len == 2 {
+                    group = get16(&data, 0);
+                } else if len >= 4 {
+                    group = get16(&data, 0);
+                    let slen = get16(&data, 2);
+                    share =
+                        sub_bytes(&data, 4, std::cmp::min(slen, len - 4));
+                }
+            }
+            44 => cookie = Some(data),
+            41 => {
+                if len == 2 {
+                    psk_index = Some(get16(&data, 0));
+                }
+            }
+            _ => {}
+        }
+        pos += 4 + len;
+    }
+    let legacy_version = get16(&body, 0);
+    let version: i64 = match negotiated {
+        Some(772) => {
+            if ![0x1301, 0x1302, 0x1303].contains(&cipher) {
+                return fail(format!(
+                    "sqrequest: TLS 1.3 with non-TLS1.3 cipher 0x{:04x}",
+                    cipher
+                ));
+            }
+            772
+        }
+        Some(v) => {
+            return fail(format!(
+                "sqrequest: server negotiated unsupported TLS version {}",
+                v
+            ))
+        }
+        None => {
+            // No supported_versions: TLS 1.2 (or older) fallback.
+            if legacy_version != 771 {
+                return fail(format!(
+                    "sqrequest: server negotiated legacy TLS version 0x{:04x} (only TLS 1.2 fallback is supported)",
+                    legacy_version
+                ));
+            }
+            if [0x1301, 0x1302, 0x1303].contains(&cipher) {
+                return fail(format!(
+                    "sqrequest: TLS 1.2 with TLS1.3 cipher 0x{:04x}",
+                    cipher
+                ));
+            }
+            if !BUN_CIPHERS.contains(&cipher) {
+                return fail(format!(
+                    "sqrequest: server chose cipher 0x{:04x} we did not offer",
+                    cipher
+                ));
+            }
+            // RFC 8446 downgrade sentinel: a 1.3-capable server that
+            // negotiates 1.2 stamps the random; abort if seen, since
+            // we offered 1.3.
+            let suffix = sub_bytes(&random, 24, 8);
+            if suffix == b"DOWNGRD\x01" || suffix == b"DOWNGRD\x00" {
+                return fail(
+                    "sqrequest: TLS downgrade sentinel in ServerHello (possible downgrade attack)"
+                        .into(),
+                );
+            }
+            771
+        }
+    };
+    if version == 771 && psk_index.is_some() {
+        return fail(
+            "sqrequest: pre_shared_key selected in TLS 1.2 ServerHello"
+                .into(),
+        );
+    }
+    Ok(ServerHello {
+        sh_cipher: cipher,
+        sh_group: group,
+        sh_share: share,
+        sh_is_hrr: ct_equal(&random, &hrr_random()),
+        sh_cookie: cookie,
+        sh_version: version,
+        sh_random: random,
+        sh_extensions: extensions,
+        sh_psk_index: psk_index,
+        sh_session_id: session_id,
+    })
+}
+
+pub fn parse_extensions(body: &[u8], pos: i64) -> Vec<(i64, Bytes)> {
+    // body[pos..] = vec16 extensions; returns (type,data) list
+    if pos + 2 > blen(body) {
+        return Vec::new();
+    }
+    let total = get16(body, pos);
+    let stop = std::cmp::min(blen(body), pos + 2 + total);
+    let mut p = pos + 2;
+    let mut acc: Vec<(i64, Bytes)> = Vec::new();
+    while p + 4 <= stop {
+        let ty = get16(body, p);
+        let len = get16(body, p + 2);
+        acc.push((ty, sub_bytes(body, p + 4, len)));
+        p += 4 + len;
+    }
+    acc
+}
+
+pub fn parse_certificate(msg: &[u8]) -> TlsResult<Vec<Bytes>> {
+    // returns DER list, leaf first
+    let body = sub_bytes(msg, 4, blen(msg) - 4);
+    if blen(&body) < 4 {
+        return fail("sqrequest: short Certificate".into());
+    }
+    let ctx_len = body[0] as i64;
+    let mut pos: i64 = 1 + ctx_len;
+    let list_len = get24(&body, pos);
+    pos += 3;
+    let stop = std::cmp::min(blen(&body), pos + list_len);
+    let mut ders: Vec<Bytes> = Vec::new();
+    while pos + 3 <= stop {
+        let cert_len = get24(&body, pos);
+        pos += 3;
+        if pos + cert_len > blen(&body) {
+            return fail("sqrequest: truncated certificate".into());
+        }
+        ders.push(sub_bytes(&body, pos, cert_len));
+        pos += cert_len;
+        // per-entry extensions vec16
+        if pos + 2 <= blen(&body) {
+            let elen = get16(&body, pos);
+            pos += 2 + elen;
+        }
+    }
+    Ok(ders)
+}
+
+pub fn ca_anchors_pem() -> TlsResult<Option<String>> {
+    fn read_file(path: &str) -> Option<String> {
+        // open_in_bin + really_input_string; any error -> None
+        std::fs::read(path)
+            .ok()
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+    }
+    match std::env::var("SQREQUEST_CA_FILE").ok() {
+        Some(path) => match read_file(&path) {
+            Some(pem) => Ok(Some(pem)),
+            None => fail(format!(
+                "sqrequest: SQREQUEST_CA_FILE {} unreadable",
+                path
+            )),
+        },
+        None => match std::env::var("SSL_CERT_FILE").ok() {
+            Some(path) => Ok(read_file(&path)),
+            None => {
+                // Bundled/Termux anchors: Android has no /etc/ssl,
+                // and the Play Termux build may lack ca-certificates,
+                // so the Android package ships ca-certificates.crt
+                // beside the binaries.
+                let exe = std::env::current_exe()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let exe_dir = dirname(&exe);
+                let mut candidates: Vec<String> = Vec::new();
+                if let Some(prefix) = std::env::var("PREFIX").ok() {
+                    if !prefix.is_empty() {
+                        candidates.push(format!("{}/etc/tls/cert.pem", prefix));
+                    }
+                }
+                candidates.push(filename_concat(
+                    &exe_dir,
+                    "ca-certificates.crt",
+                ));
+                candidates.push(filename_concat(
+                    &filename_concat(&dirname(&exe_dir), "etc"),
+                    "ca-certificates.crt",
+                ));
+                candidates
+                    .push("/etc/ssl/certs/ca-certificates.crt".into());
+                candidates.push("/etc/ssl/cert.pem".into());
+                Ok(candidates.iter().find_map(|p| read_file(p)))
+            }
+        },
+    }
+}
+
+// Filename.dirname / Filename.concat
+pub fn dirname(path: &str) -> String {
+    match path.rfind('/') {
+        None => ".".into(),
+        Some(0) => "/".into(),
+        Some(i) => {
+            let p = &path[..i];
+            if p.is_empty() { "/".into() } else { p.to_string() }
+        }
+    }
+}
+
+pub fn filename_concat(dir: &str, name: &str) -> String {
+    if dir.is_empty() {
+        name.to_string()
+    } else if dir.ends_with('/') {
+        format!("{}{}", dir, name)
+    } else {
+        format!("{}/{}", dir, name)
+    }
+}
+
+// ---------- TLS 1.2 fallback (ECDHE + AEAD only) ----------
+// The Bun ClientHello already offers the TLS 1.2 suites and
+// groups; when a server does not negotiate 1.3 (no
+// supported_versions in ServerHello) we complete a 1.2 handshake
+// instead of failing. Only the ECDHE+AEAD suites are implemented:
+// ECDHE-RSA/ECDSA with AES-128/256-GCM or ChaCha20-Poly1305,
+// groups X25519/P-256/P-384. CBC and static-RSA suites in the
+// offered list are rejected with an explicit error. Certificate
+// chain + hostname verification is the same strict path as 1.3;
+// ServerKeyExchange signature is verified against the leaf.
+// Extended master secret is honoured when the server echoes it.
+
+pub struct Suite12 {
+    pub s12_key_len: i64,
+    pub s12_iv_len: i64,
+    pub s12_sha384: bool,
+    pub s12_ecdsa_auth: bool,
+}
+
+pub fn suite12_of_cipher(cipher: i64) -> Option<Suite12> {
+    match cipher {
+        0xc02b => Some(Suite12 {
+            s12_key_len: 16,
+            s12_iv_len: 4,
+            s12_sha384: false,
+            s12_ecdsa_auth: true,
+        }),
+        0xc02f => Some(Suite12 {
+            s12_key_len: 16,
+            s12_iv_len: 4,
+            s12_sha384: false,
+            s12_ecdsa_auth: false,
+        }),
+        0xc02c => Some(Suite12 {
+            s12_key_len: 32,
+            s12_iv_len: 4,
+            s12_sha384: true,
+            s12_ecdsa_auth: true,
+        }),
+        0xc030 => Some(Suite12 {
+            s12_key_len: 32,
+            s12_iv_len: 4,
+            s12_sha384: true,
+            s12_ecdsa_auth: false,
+        }),
+        0xcca9 => Some(Suite12 {
+            s12_key_len: 32,
+            s12_iv_len: 12,
+            s12_sha384: false,
+            s12_ecdsa_auth: true,
+        }),
+        0xcca8 => Some(Suite12 {
+            s12_key_len: 32,
+            s12_iv_len: 12,
+            s12_sha384: false,
+            s12_ecdsa_auth: false,
+        }),
+        _ => None,
+    }
+}
+
+pub fn hash12(suite: &Suite12, s: &[u8]) -> Bytes {
+    if suite.s12_sha384 {
+        crate::bear_tls_server::sha384(s)
+    } else {
+        crate::bear_tls_server::sha256(s)
+    }
+}
+
+pub fn hmac12(suite: &Suite12, key: &[u8], msg: &[u8]) -> Bytes {
+    let block: i64 = if suite.s12_sha384 { 128 } else { 64 };
+    let mut key: Bytes = if blen(key) > block {
+        hash12(suite, key)
+    } else {
+        key.to_vec()
+    };
+    key.extend_from_slice(&vec![0u8; (block - blen(&key)) as usize]);
+    let xor_with = |byte: u8| -> Bytes {
+        key.iter().map(|c| c ^ byte).collect()
+    };
+    hash12(
+        suite,
+        &cat(&[
+            &xor_with(0x5c),
+            &hash12(suite, &cat(&[&xor_with(0x36), msg])),
+        ]),
+    )
+}
+
+// TLS 1.2 PRF (RFC 5246 5): P_hash with the suite hash.
+pub fn prf12(
+    suite: &Suite12,
+    secret: &[u8],
+    label: &str,
+    seed: &[u8],
+    len: i64,
+) -> Bytes {
+    let seed = cat(&[label.as_bytes(), seed]);
+    let mut a = seed.clone();
+    let mut acc: Vec<Bytes> = Vec::new();
+    let mut have: i64 = 0;
+    while have < len {
+        a = hmac12(suite, secret, &a);
+        let out = hmac12(suite, secret, &cat(&[&a, &seed]));
+        have += blen(&out);
+        acc.push(out);
+    }
+    let mut all = Vec::new();
+    for chunk in &acc {
+        all.extend_from_slice(chunk);
+    }
+    sub_bytes(&all, 0, len)
+}
+
+pub fn parse_certificate12(msg: &[u8]) -> TlsResult<Vec<Bytes>> {
+    // TLS 1.2 Certificate: vec24 of vec24 DER, leaf first
+    let body = sub_bytes(msg, 4, blen(msg) - 4);
+    if blen(&body) < 3 {
+        return fail("sqrequest: short Certificate".into());
+    }
+    let list_len = get24(&body, 0);
+    let stop = std::cmp::min(blen(&body), 3 + list_len);
+    let mut pos: i64 = 3;
+    let mut ders: Vec<Bytes> = Vec::new();
+    while pos + 3 <= stop {
+        let cert_len = get24(&body, pos);
+        pos += 3;
+        if pos + cert_len > blen(&body) {
+            return fail("sqrequest: truncated certificate".into());
+        }
+        ders.push(sub_bytes(&body, pos, cert_len));
+        pos += cert_len;
+    }
+    Ok(ders)
+}

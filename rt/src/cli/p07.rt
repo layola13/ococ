@@ -1,0 +1,939 @@
+// Ported from lib/cli.ml (ococ 0.1.249), part 07.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+// RT-TODO: continuation of load_context (scope fixed in compile loop)
+pub fn load_context_cont2() -> RtAny {
+          let base = discover_models configured ;
+          crate::gc_policy::trace "refresh.apply.discovered";
+          catalog_base = base;
+          merged_base = base;
+          ctx.config_entries <- insert_console_entry ctx.config_entries;
+          ctx.catalog <- finalize_catalog base;
+          crate::gc_policy::trace "refresh.apply.finalized");
+      let refresh_agents () =
+        ctx.agents <-
+          crate::agent::apply_documents home: paths.home
+            (crate::agent::registry_of
+               (crate::agent::builtins home: paths.home
+                  full_codemode: 
+                    (crate::server_seed::resolve_flags channel: app_channel
+                       ctx.config_entries
+                    |> rt_list_assoc_opt "full_codemode"
+                    |> rt_option_map (fun (state : crate::server_seed::flag_state) ->
+                           state.enabled)
+                    |> rt_option_value default: false)
+                  ()))
+            (agent_documents ctx.config_entries)
+      ;
+      /* A background discovery poll that changes the overlay (or the
+         Console entry behind it) reloads the live catalog, entries,
+         and agents, like the original's provider reload. */
+      let applied_notify_key = ref discovery_state.notify_key ;
+      let apply_overlay _overlay =
+        ctx.config_entries <- insert_remote_entries ctx.config_entries;
+        ctx.catalog <- finalize_catalog *merged_base;
+        if discovery_state.notify_key != *applied_notify_key then {
+          applied_notify_key = discovery_state.notify_key;
+          refresh_agents ()
+        }
+      ;
+      rt_mutex_lock discovery_mutex;
+      /* Contexts are not unregistered on close; keep only the newest
+         callbacks so repeated load_context calls cannot grow this
+         without bound. */
+      discovery_state.callbacks <-
+        apply_overlay
+        :: (let take n = function
+              | [] -> []
+              | _ when n <= 0 -> []
+              | head :: rest -> head :: take (n - 1) rest
+            ;
+            take 15 discovery_state.callbacks);
+      let landed = discovery_state.overlay ;
+      rt_mutex_unlock discovery_mutex;
+      /* The first poll may have landed before this context
+         registered; its overlay already folded in through
+         [finalize_catalog], but the Console entry still needs
+         inserting. */
+      if landed != [] || *console_entry != None then apply_overlay landed;
+      ctx_ref = Some ctx;
+      /* Config hot reload lands here: adopt the reloaded base as
+         the merged/catalog base so deferred load, discovery
+         overlay and connection refresh finalize over the new
+         config instead of resurrecting the startup one. */
+      ctx.finalize_reloaded_catalog =
+        Some
+          (fun overlaid ->
+            catalog_base = overlaid;
+            merged_base = overlaid;
+            finalize_catalog overlaid);
+      /* plugin/provider/opencode.ts ProviderRefresh.register: usage
+         limits ask for a reload when Console starts reporting Go for
+         the workspace, since the config fetched before the
+         subscription still lacks its provider. A catalog that already
+         lists Go needs nothing; otherwise one discovery pass re-reads
+         the Console config now instead of at the next poll, and the
+         overlay callbacks apply it when it changed. The newest
+         context's registration wins, like the discovery callbacks. */
+      (let _unregister =
+         crate::provider_refresh::register "opencode" (fun () ->
+             if
+               not
+                 (rt_list_exists
+                    (fun (snap : crate::models_catalog::snapshot) ->
+                      snap.provider.id = crate::free_models::go_provider_id)
+                    ctx.catalog)
+             then discovery_poll discovery_state)
+       ;
+       ());
+      shell_notice_ctx = Some ctx;
+      install_console_watch_host ctx;
+      crate::session_deep::prompt_hook =
+        (fun session_id ->
+          crate::console_watch::on_prompt session_id;
+          crate::browser_tools::on_prompt session_id);
+      crate::session_deep::moved_hook = crate::browser_tools::on_session_moved;
+      /* Remote documents reload (config.ts): WellKnown.Event.Updated
+         and the 10-minute well-known manifest poll re-resolve the
+         well-known documents into entries/catalog/agents; a failed
+         refresh keeps the last resolved config (discover_wellknown).
+         The Console document rides the background discovery poll. */
+      let reload_remote () =
+        let base = discover_wellknown *merged_base ;
+        merged_base = base;
+        ctx.config_entries <- insert_remote_entries ctx.config_entries;
+        ctx.catalog <- finalize_catalog base;
+        refresh_agents ()
+      ;
+      wellknown_reload_hook = Some reload_remote;
+      crate::credential::subscribe_switched credentials
+        (fun ~integration_id _ ->
+          let service =
+            wellknown_service_of_db (rt_option_map crate::store_wiring::db wired)
+          ;
+          if rt_list_mem integration_id (crate::wellknown::origins service) then
+            (try reload_remote () with _ -> ());
+          /* ProviderRefresh.onSwitch: a subscription account switch
+             drops the previous account's overlay at once and retries
+             discovery immediately instead of waiting out the poll. */
+          if
+            rt_list_mem integration_id
+              [ "opencode"; "github-copilot"; "digitalocean"; "litellm" ]
+          then {
+            rt_mutex_lock discovery_mutex;
+            discovery_state.overlay <- [];
+            discovery_state.notify_key <- "";
+            let callbacks = discovery_state.callbacks ;
+            rt_mutex_unlock discovery_mutex;
+            rt_list_iter
+              (fun apply -> try apply [] with _ -> ())
+              callbacks;
+            ignore
+              (rt_thread_create
+                 (fun () -> try discovery_poll discovery_state with _ -> ())
+                 ())
+          });
+      (let service =
+         wellknown_service_of_db (rt_option_map crate::store_wiring::db wired)
+       ;
+       if crate::wellknown::snapshot service != [] && not *wellknown_polling then {
+         wellknown_polling = true;
+         ignore
+           (rt_thread_create
+              (fun () ->
+                let loop () =
+                  rt_thread_delay 600.0;
+                  if crate::wellknown::snapshot service = [] then
+                    wellknown_polling = false
+                  else {
+                    /* refresh publishes Updated when manifests moved
+                       (the hook reloads); unchanged still re-resolves
+                       the remote configs, as in config.ts. */
+                    let changed =
+                      try crate::wellknown::refresh service with _ -> false
+                    ;
+                    if not changed then
+                      (match *wellknown_reload_hook with
+                       | Some reload -> (try reload () with _ -> ())
+                       | None -> ());
+                    loop ()
+                  }
+                ;
+                loop ())
+              ())
+       });
+      let plugins_applied = ref false ;
+      let apply_server_plugins () =
+        let agents, catalog, plugin_commands, plugin_default_model, plugin_wiring =
+          load_server_plugins agents *catalog_base
+        ;
+        ctx.agents <- agents;
+        merged_base = catalog;
+        ctx.catalog <- finalize_catalog catalog;
+        ctx.plugin_commands <- plugin_commands;
+        ctx.plugin_default_model <- plugin_default_model;
+        ctx.plugin_wiring <- plugin_wiring;
+        plugins_applied = true;
+        integrations_activated = true
+      ;
+      if defer_catalog then
+        ctx.deferred_catalog_load =
+          Some
+            (fun () ->
+              let base = compute_catalog () ;
+              catalog_base = base;
+              ctx.config_entries <- insert_console_entry ctx.config_entries;
+              /* Publish the catalog (bundled/cache free models
+                 included) before the plugin transform re-apply:
+                 server plugins loaded over the empty pre-catalog
+                 base at startup, and re-running their transforms
+                 over the real base respawns every plugin host
+                 (the seed fingerprint changed), which held the
+                 first /models fill for tens of seconds behind a
+                 "No items available" empty state. The picker reads
+                 the published catalog now; plugin provider/model
+                 merges land in the background and re-feed the TUI
+                 (catalog_refreshed_hook), like the original's
+                 reactive model store. A turn waits the re-apply
+                 out (ensure_catalog_full). */
+              merged_base = base;
+              ctx.catalog <- finalize_catalog base;
+              (match *catalog_loaded_hook with
+               | Some hook -> (try hook ctx with _ -> ())
+               | None -> ());
+              if *plugins_applied then {
+                let landed = ref false ;
+                let landed_mutex = rt_mutex_create () ;
+                let landed_cond = rt_condition_create () ;
+                ctx.catalog_plugins_wait =
+                  Some
+                    (fun () ->
+                      rt_mutex_lock landed_mutex;
+                      while not *landed do
+                        rt_condition_wait landed_cond landed_mutex
+                      done;
+                      rt_mutex_unlock landed_mutex);
+                ignore
+                  (rt_thread_create
+                     (fun () ->
+                       let started = rt_unix_gettimeofday () ;
+                       (try apply_server_plugins () with _ -> ());
+                       crate::tui_wiring::timing_log "catalog.plugins_reapply"
+                         started;
+                       (match *catalog_loaded_hook with
+                        | Some hook -> (try hook ctx with _ -> ())
+                        | None -> ());
+                       rt_mutex_lock landed_mutex;
+                       landed = true;
+                       rt_condition_broadcast landed_cond;
+                       rt_mutex_unlock landed_mutex;
+                       ctx.catalog_plugins_wait = None;
+                       match *catalog_refreshed_hook with
+                       | Some hook -> (try hook () with _ -> ())
+                       | None -> ())
+                     ())
+              });
+      if defer_plugins then
+        /* Server plugins (npm install + JS host setup) load off the
+           first frame; the startup thread runs this and the startup
+           refresh re-feeds agents/models/commands/plugin failures. */
+        ctx.deferred_plugin_load = Some apply_server_plugins
+      else apply_server_plugins ();
+      ctx
+}
+}
+
+/* Run a deferred server-plugin load exactly once; no-op when
+   plugins already loaded synchronously. Serialized: a turn that
+   arrives while the background lazy load is mid-flight waits for
+   it (plugin tools/providers must be in the surface), instead of
+   seeing the cleared ref and routing without plugins. */
+pub fn deferred_plugin_mutex() -> RtAny {
+     rt_mutex_create ()
+}
+
+// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
+pub fn run_deferred_plugins(ctx: RtAny) -> RtAny {
+      rt_mutex_lock deferred_plugin_mutex;
+      crate::fun::protect
+        finally: (fun () -> rt_mutex_unlock deferred_plugin_mutex)
+        (fun () ->
+          match !(ctx.deferred_plugin_load) with
+          | Some load ->
+              ctx.deferred_plugin_load = None;
+              let started = rt_unix_gettimeofday () ;
+              (try load () with _ -> ());
+              crate::tui_wiring::timing_log "plugins.server_lazy_load" started
+          | None -> ())
+}
+
+/* The deferred server-plugin load has not landed yet: still
+   queued, or a background thread is mid-load (the mutex is
+   held; [run_deferred_plugins] then waits it out). A slash
+   command submitted in this window must wake/wait for it
+   instead of resolving against a plugin-less registry. */
+pub fn deferred_plugins_pending(ctx: RtAny) -> RtAny {
+      !(ctx.deferred_plugin_load) != None
+      ||
+      if rt_mutex_try_lock deferred_plugin_mutex then {
+        rt_mutex_unlock deferred_plugin_mutex;
+        false
+      }
+      else true
+}
+
+/* Run a deferred catalog load exactly once; a turn submitted
+   before the startup thread lands it waits here instead of
+   routing against an empty catalog. */
+// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
+pub fn ensure_catalog(ctx: RtAny) -> RtAny {
+      rt_mutex_lock ctx.catalog_mutex;
+      crate::fun::protect
+        finally: (fun () -> rt_mutex_unlock ctx.catalog_mutex)
+        (fun () ->
+          match !(ctx.deferred_catalog_load) with
+          | Some load ->
+              ctx.deferred_catalog_load = None;
+              (try load () with _ -> ())
+          | None -> ())
+}
+
+/* Catalog published but plugin transforms still re-applying,
+   or the deferred load has not run yet: the picker marks an
+   empty list Loading instead of No items. */
+pub fn catalog_models_pending(ctx: RtAny) -> RtAny {
+      !(ctx.deferred_catalog_load) != None
+      || !(ctx.catalog_plugins_wait) != None
+}
+
+/* A turn routes over plugin providers too, so it waits the
+   background plugin re-apply out; only the picker (and other
+   catalog readers) take the published catalog as-is. */
+// RT-TODO: compile-loop fix: match arms/application
+pub fn ensure_catalog_full(ctx: RtAny) -> RtAny {
+      ensure_catalog ctx;
+      /* first turn is a plugin use: wake the lazy server-plugin load
+         now (background thread normally lands it long before) */
+      run_deferred_plugins ctx;
+      match !(ctx.catalog_plugins_wait) with
+      | Some wait -> wait ()
+      | None -> ()
+}
+
+/* Bounded ensure for the /models + /connect refresh: the
+   catalog fetch/decode itself (no bundled/cache fallthrough
+   fetch, well-known resolve) must not hold the picker fill
+   past [seconds]; on timeout the refresh serves the models
+   already in state (cached/free rows stay, never clobbered
+   by an empty list) and the load finishing in the background
+   re-feeds the TUI through catalog_refreshed_hook. */
+// RT-TODO: compile-loop fix: closure, exception handling, match arms/application
+pub fn ensure_catalog_deadline(ctx: RtAny, seconds: RtAny) -> RtAny {
+      if !(ctx.deferred_catalog_load) = None then true
+      else {
+        let done_ = ref false ;
+        let started = rt_unix_gettimeofday () ;
+        ignore
+          (rt_thread_create
+             (fun () ->
+               ensure_catalog ctx;
+               done_ = true;
+               /* only a load that outlived the deadline needs the
+                  re-feed; an in-time load is served by the refresh
+                  that waited for it */
+               if rt_unix_gettimeofday () - started > seconds then
+                 match *catalog_refreshed_hook with
+                 | Some hook -> (try hook () with _ -> ())
+                 | None -> ())
+             ());
+        let deadline = rt_unix_gettimeofday () + seconds ;
+        while (not *done_) && rt_unix_gettimeofday () < deadline do
+          rt_thread_delay 0.01
+        done;
+        *done_
+      }
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn close_context(ctx: RtAny) -> RtAny {
+      (match ctx.plugin_wiring with
+       | Some wiring -> crate::plugin_wiring::shutdown wiring
+       | None -> ());
+      match ctx.wired with Some wired -> crate::store_wiring::close wired | None -> ()
+}
+
+pub fn project_id_of(directory: RtAny) -> RtAny {
+     crate::project_id::resolve directory
+}
+
+/* ProjectTable.worktree lookup for session.list subpath="" root
+   rows (session/store.ts). */
+// RT-TODO: compile-loop fix: match arms/application
+pub fn project_worktree_of(ctx: RtAny, project_id: RtAny) -> RtAny {
+      match ctx.wired with
+      | Some wired -> (
+          match crate::sqlite_store::get_project (crate::store_wiring::db wired) project_id with
+          | Ok (Some project) -> Some project.crate::sqlite_store::worktree
+          | _ -> None)
+      | None -> None
+}
+
+/* Persist is incremental (only new/changed messages rewrite),
+   but two concurrent persists (title thread vs turn settle,
+   compaction settle vs notice) could still interleave and the
+   older snapshot would erase the newest messages. Serialize,
+   and snapshot inside the lock. Failure is never swallowed:
+   retry, then log -- a silently dropped settle persist is
+   lost history on refresh. The incremental cache only
+   advances on success, so the next persist retries the same
+   messages. */
+pub fn persist_mutex() -> RtAny {
+     rt_mutex_create ()
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn persist_session(ctx: RtAny, session: RtAny) -> RtAny {
+      match ctx.wired with
+      | None -> ()
+      | Some wired ->
+          rt_mutex_lock persist_mutex;
+          crate::fun::protect
+            finally: (fun () -> rt_mutex_unlock persist_mutex)
+            (fun () ->
+              let attempt n =
+                match crate::store_wiring::put_session wired session with
+                | Ok _ -> ()
+                | Error error ->
+                    if n < 3 then {
+                      rt_thread_delay (0.05 * float_of_int n);
+                      attempt (n + 1)
+                    }
+                    else
+                      append_log_line
+                        (format!
+                           "persist_session failed session=%s error=%s"
+                           session.crate::session::id
+                           (crate::store_wiring::error_to_string error))
+              ;
+              attempt 1)
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments
+pub fn recent_model(ctx: RtAny) -> RtAny {
+      crate::session_store::list ctx.store parent: Session_store.Root limit: 50 ()
+      |> rt_list_find_map (fun (session : crate::session::t) -> session.model)
+}
+
+/* Free_models.default over the usable catalog: configured, then
+   recent session model, then first available (preferred free when
+   signed out). */
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn default_model_ref(ctx: RtAny, essage: RtAny, model_ref: RtAny, option: RtAny) -> RtAny {
+      let recent =
+        rt_option_map
+          (fun (ref : crate::message::model_ref) -> (ref.providerID, ref.id))
+          (recent_model ctx)
+      ;
+      crate::free_models::default_model getenv: rt_sys_getenv_opt connected: ctx.connected
+        connected_ids: ctx.connected_ids
+        configured: 
+          (match ctx.config.crate::config::model with
+           | Some _ as configured -> configured
+           | None -> ctx.plugin_default_model)
+        ~recent ctx.catalog
+      |> rt_option_map (fun (model : crate::models_catalog::model_info) ->
+             {
+               crate::message::id = model.model_id;
+               providerID = model.provider_id;
+               variant = None;
+             })
+}
+
+/* The Oauth_exec env builder lives with the auth section below;
+   runner_config (above it) reaches it through this hook, filled
+   at module load before any command runs. */
+pub fn oauth_env_hook(arg0: RtAny /* pattern: context -> Oauth_exec.env */, option: RtAny, ref: RtAny) -> RtAny {
+     ref None
+}
+
+/* Identity service / goal plugin builders live with the auth and
+   turn sections below; load_context callers reach them through
+   these hooks, filled at module load before any command runs. */
+pub fn identity_service_hook(arg0: RtAny /* pattern: context -> Identity.service */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+pub fn goal_hook(arg0: RtAny /* pattern: context -> Goal_wire.t */, option: RtAny, ref: RtAny) -> RtAny {
+     ref None
+}
+
+/* The /connect executor builder lives with the auth section
+   below (auth_client); the root TUI reaches it through this hook. */
+pub fn connect_executor_hook(arg0: RtAny /* pattern: context -> Connect_exec.t */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+/* plugins.tsx check/update executor lives with the plugin command
+   section below; the root TUI reaches it through this hook. */
+pub fn plugin_action_hook(arg0: RtAny /* pattern: context ->
+     string ->
+     (Tui_feature.plugin_entry lis */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+/* External TUI plugin host lifecycle (startup auto-load, command
+   table feed, keymap dispatch) lives with the plugin section. */
+pub fn tui_plugin_startup_hook(arg0: RtAny /* pattern: context -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+     ref None
+}
+
+/* Context for on-demand TUI plugin wake (slash dispatch before
+   the lazy background load lands); set by root_tui at entry. */
+pub fn tui_plugin_ctx(context: RtAny, option: RtAny, ref: RtAny) -> RtAny {
+     ref None
+}
+
+/* A TUI plugin startup pass has completed (background lazy
+   load or an on-demand wake): slash wake then resolves from
+   the loaded commands only, without rescanning the plugin
+   inventory on every unknown slash. The deferred-install
+   retry in the wake still runs while server plugins pend. */
+pub fn tui_plugins_started() -> RtAny {
+     ref false
+}
+
+/* Video recovery sweep (restart.ts recoverVideoJob): the original
+   sweeps on managed/embedded server boot, and the TUI autostarts
+   that service. Our TUI/mini run in-process with no service boot
+   behind them, so the frontend start runs the same sweep once
+   (polling layer + pending rows) instead of leaving rows from a
+   previous frontend session untouched until a serve/run. The
+   configure half lives with generate ops below; the once-guard
+   keeps frontend switches (frontend_loop re-entry) from
+   re-tracking rows a live track thread already owns. */
+pub fn video_recovery_hook(arg0: RtAny /* pattern: context -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+     ref None
+}
+
+pub fn video_recovery_started() -> RtAny {
+     ref false
+}
+
+pub fn video_recovery_mutex() -> RtAny {
+     rt_mutex_create ()
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments
+pub fn claim_video_recovery(_unit: ()) -> RtAny {
+      rt_mutex_lock video_recovery_mutex;
+      crate::fun::protect
+        finally: (fun () -> rt_mutex_unlock video_recovery_mutex)
+        (fun () ->
+          if *video_recovery_started then false
+          else {
+            video_recovery_started = true;
+            true
+          })
+}
+
+// RT-TODO: compile-loop fix: closure, exception handling
+pub fn start_video_recovery(ctx: RtAny) -> RtAny {
+      if claim_video_recovery () then
+        ignore
+          (rt_thread_create
+             (fun () ->
+               /* Lazy catalog: do not decode the catalog just to sweep
+                  for recoverable rows. The sweep's track callback
+                  ensures it only when a video row actually needs
+                  re-tracking (video_get must not route against an
+                  empty catalog and terminally fail the row). */
+               rt_option_iter (fun start -> try start ctx with _ -> ())
+                 *video_recovery_hook)
+             ())
+}
+
+pub fn tui_plugin_commands_hook(arg0: RtAny /* pattern: unit -> Tui_plugin_js.command list */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+pub fn tui_plugin_slots_hook(arg0: RtAny /* pattern: Tui_plugin_js.slot_input ->
+     (string * string * string)  */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+pub fn tui_plugin_panel_hook(arg0: RtAny /* pattern: unit -> (string * string * string) option */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+pub fn tui_plugin_panel_close_hook(arg0: RtAny /* pattern: unit -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+     ref None
+}
+
+pub fn tui_plugin_pending_dialogs_hook(arg0: RtAny /* pattern: (Tui_plugin_js.dialog_request -> Json.t) ->
+     bool * Tui_ */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+pub fn tui_plugin_dispatch_hook(arg0: RtAny /* pattern: (Tui_plugin_js.dialog_request -> Json.t) ->
+     (Tui_plugin */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn identity_service_of(ctx: RtAny) -> RtAny {
+      match !(ctx.identity_service) with
+      | Some service -> Some service
+      | None -> (
+          match *identity_service_hook with
+          | None -> None
+          | Some build ->
+              let service = build ctx ;
+              ctx.identity_service = Some service;
+              Some service)
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn goal_of(ctx: RtAny) -> RtAny {
+      /* config "-opencode.goal" (plugin supervisor remove) disables
+         the builtin goal plugin: no command, hooks, rpc or sweep;
+         re-adding it re-enables. Checked per call so config reload
+         takes effect; disabling disposes timers + the loaded
+         instance reachability, as scope disposal does. */
+      if not (crate::plugin::builtin_enabled_of_config ctx.config crate::goal::plugin_id) then {
+        (match !(ctx.goal) with
+         | Some goal -> crate::goal_wire::clear_current goal
+         | None -> ());
+        crate::cli_wire::disarm_all_timers ();
+        None
+      }
+      else
+        match !(ctx.goal) with
+        | Some goal ->
+            crate::goal_wire::set_current goal;
+            Some goal
+        | None -> (
+            match *goal_hook with
+            | None -> None
+            | Some build ->
+                let goal = build ctx ;
+                ctx.goal = Some goal;
+                Some goal)
+}
+
+/* Code Mode catalog context (gates/mode/media/artifact) for the
+   runner's system-prompt catalog; builders live below
+   (namespace_gates/media_available), filled at module load. */
+pub fn catalog_context_hook(arg0: RtAny /* pattern: context ->
+    Session.t option ->
+    Tool_namespace.gates  */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+/* core/codemode catalog delta state per session: loaded from the
+   instruction_entry rows on first use, persisted on every delta,
+   so turn N+1 sends only the catalog change (instructions.ts). */
+pub fn catalog_states(arg0: RtAny /* pattern: string, (string * Json.t) list ref */, ashtbl: RtAny, t: RtAny) -> RtAny {
+      rt_hashtbl_create 8
+}
+
+/* session.instructions.updated publish (instruction-state.ts
+   commit): the catalog persist below runs inside a turn, possibly
+   before serve mounts its SSE producer, so publish goes through
+   this hook like reference_publish_hook; serve installs it.
+   Without a producer (run/TUI local) there is no bus. */
+pub fn instructions_publish_hook(session_id: String ->
+    delta:Json ->
+    text:String ->
+    initial:bool ->
+    (), option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn catalog_state_for(ctx: RtAny, session: RtAny) -> RtAny {
+      match session with
+      | None -> (None, None)
+      | Some (session : crate::session::t) ->
+          let state =
+            match rt_hashtbl_find_opt catalog_states session.id with
+            | Some state -> state
+            | None ->
+                let loaded =
+                  match ctx.wired with
+                  | Some wired -> (
+                      match
+                        crate::store_wiring::instruction_entries wired session.id
+                      with
+                      | Ok entries -> entries
+                      | Error _ -> [])
+                  | None -> []
+                ;
+                let state = ref loaded ;
+                rt_hashtbl_replace catalog_states session.id state;
+                state
+          ;
+          let persist delta hash_delta text initial =
+            (match ctx.wired with
+            | Some wired ->
+                rt_list_iter
+                  (fun (key, value) ->
+                    ignore
+                      (crate::store_wiring::instruction_entry_put wired session.id key
+                         value))
+                  delta;
+                /* instruction-state commit + message-updater
+                   session.instructions.updated: a non-initial delta with
+                   rendered text appends a system notice whose metadata
+                   carries instructionDelta, so fork/revert can rebuild
+                   the state at any message (InstructionState.at). */
+                if (not initial) && delta != [] && text != "" then {
+                  let sources = rt_list_map fst hash_delta ;
+                  let delta_json =
+                    Message.Object
+                      (rt_list_map
+                         (fun (key, hash) ->
+                           ( key,
+                             match hash with
+                             | Some hash -> Message.String hash
+                             | None -> Message.Null ))
+                         hash_delta)
+                  ;
+                  ignore
+                    (crate::store_wiring::append_message wired session.id
+                       (crate::message::system
+                          metadata: 
+                            [
+                              ("notice", Message.String "instructions");
+                              ( "instructionSources",
+                                Message.Array
+                                  (rt_list_map
+                                     (fun source -> Message.String source)
+                                     sources) );
+                              ("instructionDelta", delta_json);
+                            ]
+                          description: 
+                            ("Instructions updated: "
+                            + rt_string_concat ", " sources)
+                          text))
+                }
+            | None -> ());
+            /* instruction-state commit: initial baseline always
+               publishes; a later empty delta publishes nothing. */
+            if initial || hash_delta != [] then
+              rt_option_iter
+                (fun publish ->
+                  publish session_id: session.id
+                    delta: 
+                      (Json.Object
+                         (rt_list_map
+                            (fun (key, hash) ->
+                              ( key,
+                                match hash with
+                                | Some hash -> Json.String hash
+                                | None -> Json.String "removed" ))
+                            hash_delta))
+                    ~text ~initial)
+                *instructions_publish_hook
+          ;
+          (Some state, Some persist)
+}
+
+/* The directory a session's context assembles from: its own
+   location, never the process cwd. A session switched/forked/
+   childed into another project must not inherit the launching
+   directory's instructions, tools cwd, or project identity
+   (that is cross-project context bleed: the model answers about
+   the wrong codebase). Falls back to cwd only when the recorded
+   location no longer exists. */
+pub fn session_directory(session: Session) -> RtAny {
+      let directory = session.crate::session::location.directory ;
+      if directory != "" && rt_sys_file_exists directory then directory
+      else rt_sys_getcwd ()
+}
+
+/* The session's working directory (cd): the stored cwd when set
+   and present, else the Location directory. */
+// RT-TODO: compile-loop fix: match arms/application
+pub fn session_cwd_directory(session: Session) -> RtAny {
+      match crate::session::cwd session with
+      | Some (absolute, "local")
+        when absolute != "" && rt_sys_file_exists absolute ->
+          absolute
+      | _ -> session_directory session
+}
+
+/* ---------- cxu save call limit registry ----------
+   Per-session state in ctx.save_limits (Save_limit). All
+   access under save_limits_mutex; the state record itself
+   is mutated only under it (the trigger runs on the turn
+   thread, counting on step threads, panel dispatch on the
+   plugin thread). */
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn save_limit_state(ctx: RtAny, session_id: RtAny) -> RtAny {
+      rt_mutex_lock ctx.save_limits_mutex;
+      crate::fun::protect
+        finally: (fun () -> rt_mutex_unlock ctx.save_limits_mutex)
+        (fun () ->
+          match rt_hashtbl_find_opt ctx.save_limits session_id with
+          | Some state -> state
+          | None ->
+              let state = crate::save_limit::create () ;
+              rt_hashtbl_replace ctx.save_limits session_id state;
+              state)
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments
+pub fn save_limit_peek(ctx: RtAny, session_id: RtAny) -> RtAny {
+      rt_mutex_lock ctx.save_limits_mutex;
+      crate::fun::protect
+        finally: (fun () -> rt_mutex_unlock ctx.save_limits_mutex)
+        (fun () -> rt_hashtbl_find_opt ctx.save_limits session_id)
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments
+pub fn save_limit_count_call(ctx: RtAny, session_id: RtAny, model: MessageModel_ref) -> RtAny {
+      if model.providerID != "" && model.id != "" then {
+        let state = save_limit_state ctx session_id ;
+        rt_mutex_lock ctx.save_limits_mutex;
+        crate::fun::protect
+          finally: (fun () -> rt_mutex_unlock ctx.save_limits_mutex)
+          (fun () ->
+            crate::save_limit::incr state
+              (crate::save_limit::model_key model.providerID model.id))
+      }
+}
+
+/* Upstream session id override for a session, when a
+   plugin or host feature set/rotated one. */
+pub fn save_limit_upstream_id(ctx: RtAny, session_id: RtAny) -> RtAny {
+      crate::upstream_session::get ctx.upstream_session_ids session_id
+}
+
+/* Turn-boundary trigger, installed below once the
+   compaction executor exists (stream_turn runs above it). */
+pub fn save_limit_turn_hook(arg0: RtAny /* pattern: context -> Session.t -> Message.model_ref -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+/* ---------- priten auto-follow-up registry ----------
+   Per-session state in ctx.priten_auto (Priten_auto). All
+   access under priten_auto_mutex; the state record itself
+   is mutated only under it (trigger on the turn thread,
+   panel dispatch on the plugin thread, status polls on
+   reverse-RPC threads). Memory only -- never persisted. */
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn priten_auto_state(ctx: RtAny, session_id: RtAny) -> RtAny {
+      rt_mutex_lock ctx.priten_auto_mutex;
+      crate::fun::protect
+        finally: (fun () -> rt_mutex_unlock ctx.priten_auto_mutex)
+        (fun () ->
+          match rt_hashtbl_find_opt ctx.priten_auto session_id with
+          | Some state -> state
+          | None ->
+              let state = crate::priten_auto::create () ;
+              rt_hashtbl_replace ctx.priten_auto session_id state;
+              state)
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments
+pub fn priten_auto_peek(ctx: RtAny, session_id: RtAny) -> RtAny {
+      rt_mutex_lock ctx.priten_auto_mutex;
+      crate::fun::protect
+        finally: (fun () -> rt_mutex_unlock ctx.priten_auto_mutex)
+        (fun () -> rt_hashtbl_find_opt ctx.priten_auto session_id)
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments
+pub fn with_priten_auto(ctx: RtAny, session_id: RtAny, run: RtAny) -> RtAny {
+      let state = priten_auto_state ctx session_id ;
+      rt_mutex_lock ctx.priten_auto_mutex;
+      crate::fun::protect
+        finally: (fun () -> rt_mutex_unlock ctx.priten_auto_mutex)
+        (fun () -> run state)
+}
+
+/* Apply a plugin dispatch request (dispatch_result
+   pritenAuto JSON string): on/off/config for the
+   dispatching session. Invalid requests are ignored --
+   the panel validates and probe-gates before sending. */
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn priten_auto_apply(ctx: RtAny, session_id: RtAny, request: RtAny) -> RtAny {
+      match crate::json::parse request with
+      | Ok json -> (
+          let string_field name =
+            match crate::json::find name json with
+            | Some (Json.String value) -> Some value
+            | _ -> None
+          ;
+          let int_field name =
+            match crate::json::find name json with
+            | Some (Json.Number raw) -> int_of_string_opt raw
+            | _ -> None
+          ;
+          match string_field "action" with
+          | Some "off" ->
+              with_priten_auto ctx session_id crate::priten_auto::disable
+          | Some "on" -> (
+              match (string_field "provider", string_field "model") with
+              | Some provider, Some model
+                when provider != "" && model != "" ->
+                  with_priten_auto ctx session_id (fun state ->
+                      crate::priten_auto::enable state ~provider ~model
+                        interval: 
+                          (rt_option_value (int_field "interval")
+                             default: crate::priten_auto::default_interval)
+                        max_consecutive: 
+                          (rt_option_value (int_field "maxConsecutive")
+                             default: crate::priten_auto::default_max_consecutive))
+              | _ -> ())
+          | Some "config" ->
+              with_priten_auto ctx session_id (fun state ->
+                  rt_option_iter (crate::priten_auto::set_interval state)
+                    (int_field "interval");
+                  rt_option_iter (crate::priten_auto::set_max_consecutive state)
+                    (int_field "maxConsecutive"))
+          | _ -> ())
+      | Error _ -> ()
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn priten_auto_status_json(ctx: RtAny, session_id: RtAny) -> RtAny {
+      match priten_auto_peek ctx session_id with
+      | None ->
+          Json.Object
+            [
+              ("enabled", Json.Bool false);
+              ("model", Json.Null);
+              ("interval", Json.Number (string_of_int crate::priten_auto::default_interval));
+              ("count", Json.Number "0");
+              ( "maxConsecutive",
+                Json.Number (string_of_int crate::priten_auto::default_max_consecutive) );
+              ("consecutive", Json.Number "0");
+              ("note", Json.String "");
+            ]
+      | Some state ->
+          rt_mutex_lock ctx.priten_auto_mutex;
+          crate::fun::protect
+            finally: (fun () -> rt_mutex_unlock ctx.priten_auto_mutex)
+            (fun () ->
+              Json.Object
+                [
+                  ("enabled", Json.Bool state.crate::priten_auto::enabled);
+                  ( "model",
+                    match state.crate::priten_auto::model with
+                    | Some (provider, model) ->
+                        Json.String (provider + "/" + model)
+                    | None -> Json.Null );
+                  ( "interval",
+                    Json.Number (string_of_int state.crate::priten_auto::interval) );
+                  ("count", Json.Number (string_of_int state.crate::priten_auto::count));
+                  ( "maxConsecutive",
+                    Json.Number
+                      (string_of_int state.crate::priten_auto::max_consecutive) );
+                  ( "consecutive",
+                    Json.Number (string_of_int state.crate::priten_auto::consecutive) );
+                  ("note", Json.String state.crate::priten_auto::note);
+                ])
+}

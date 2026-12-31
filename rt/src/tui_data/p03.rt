@@ -1,0 +1,557 @@
+// Ported from lib/tui_data.ml (ococ 0.1.249).
+use super::p01::*;
+use super::p02::*;
+use crate::json::Json;
+use std::collections::HashMap;
+
+// ---------- DialogShellOutput polling ----------
+
+pub fn shell_page_bytes() -> i64 { 64 * 1024 }
+pub fn shell_poll_interval_ms() -> i64 { 1000 }
+
+#[derive(Clone, Debug)]
+pub struct Shell_poll {
+    pub cursor: Option<i64>,
+    pub output: String,
+    pub omitted: bool,
+    pub missing: bool,
+    pub error: Option<String>,
+}
+
+pub fn shell_poll_init() -> Shell_poll {
+    Shell_poll { cursor: None, output: String::new(), omitted: false,
+        missing: false, error: None }
+}
+
+#[derive(Clone, Debug)]
+pub struct Shell_page {
+    pub page_output: String,
+    pub page_cursor: i64,
+    pub page_size: i64,
+}
+
+// load(): first read seeks to size-PAGE_BYTES (omitted when >0),
+// then appends pages, tail-capped by TextBoundary.tail at
+// PAGE_BYTES UTF-16 units without splitting a character
+// (Tui_screens.shell_tail) -- a byte tail cut CJK output to a
+// third of the page and could split a character. Returns the
+// next poll state and whether more data is immediately
+// available.
+pub fn shell_poll_step(poll: &Shell_poll, head_size: i64,
+        page: &Shell_page) -> (Shell_poll, bool) {
+    let (cursor, omitted) = match poll.cursor {
+        Some(cursor) => (cursor, poll.omitted),
+        None => {
+            let start = (head_size - shell_page_bytes()).max(0);
+            (start, start > 0)
+        }
+    };
+    let advanced = page.page_cursor > cursor;
+    let joined = format!("{}{}", poll.output, page.page_output);
+    let (output, tail_omitted) = crate::tui_screens::shell_tail(&joined);
+    let omitted = omitted || tail_omitted;
+    (Shell_poll {
+        cursor: Some(page.page_cursor),
+        output,
+        omitted,
+        missing: false,
+        error: None,
+    }, advanced && page.page_cursor < page.page_size)
+}
+
+pub fn shell_poll_error(poll: &Shell_poll, not_found: bool) -> Shell_poll {
+    let mut poll = poll.clone();
+    poll.missing = not_found;
+    poll.error = Some(if not_found {
+        "Shell output is no longer available.".to_string()
+    } else {
+        "Unable to read shell output. Retrying…".to_string()
+    });
+    poll
+}
+
+pub fn shell_view_of(command: &str, status: &str, poll: &Shell_poll)
+        -> crate::tui_screens::Shell_view {
+    crate::tui_screens::Shell_view {
+        shell_command: command.to_string(),
+        shell_status: status.to_string(),
+        shell_output: if poll.output.is_empty() { None }
+            else { Some(poll.output.clone()) },
+        shell_omitted: poll.omitted,
+        shell_error: poll.error.clone(),
+    }
+}
+
+// ---------- DialogUsage ----------
+
+// usage.limits wire shape (schema/usage-limits.ts Info, decoded
+// by Usage_limits.info_of_json): null = not signed in to Console;
+// an Info object = loaded. Rows are computed the way
+// component/usage.tsx computes them: Go windows first, then every
+// catalog model a budget limits (modelUsage over the model's
+// cost/context and its provider's integration), sorted by model
+// name localeCompare. Without a catalog no model row can be
+// priced, so only Go windows list.
+
+pub fn limited_model_of(_snapshot: &crate::models_catalog::Snapshot,
+        model: &crate::models_catalog::Model_info)
+        -> crate::tui_screens::Limited_model {
+    crate::tui_screens::Limited_model {
+        limited_id: model.id.clone(),
+        limited_provider_id: model.provider_id.clone(),
+        limited_cost_input: model.cost.iter().map(|c| c.input).collect(),
+        limited_context: model.limit_context,
+    }
+}
+
+pub fn usage_rows_of_info(catalog: &[crate::models_catalog::Snapshot],
+        now_ms: Option<f64>, info: &crate::usage_limits::Info)
+        -> (Vec<crate::tui_dialogs::Usage_row>,
+            Vec<crate::tui_dialogs::Usage_row>, Option<String>) {
+    let go: Vec<crate::tui_dialogs::Usage_row> = match &info.go {
+        None => vec![],
+        Some(go) => [
+            ("rolling", "5-hour", &go.rolling),
+            ("weekly", "Weekly", &go.weekly),
+            ("monthly", "Monthly", &go.monthly),
+        ].iter().map(|(window, title, meter)| {
+            crate::tui_dialogs::usage_row(
+                &format!("go:{}", window), title, Some("OpenCode Go"),
+                Some(&format!("resets {}",
+                    crate::tui_screens::format_reset(now_ms,
+                        meter.resets_at as f64))),
+                Some(&format!("{}% used",
+                    // Math.round: halves go toward +infinity, so a
+                    // (schema-finite) negative percent rounds like
+                    // JS, not Float.round's away-from-zero
+                    (meter.percent + 0.5).floor() as i64)),
+                meter.limited)
+        }).collect(),
+    };
+    let mut models: Vec<(&crate::models_catalog::Model_info,
+            crate::tui_screens::Limited_model,
+            crate::tui_screens::Model_usage)> = Vec::new();
+    for snapshot in catalog {
+        for model in &snapshot.models {
+            let limited = limited_model_of(snapshot, model);
+            let provider = Some((snapshot.provider.id.clone(),
+                snapshot.provider.integration_id.clone()));
+            if let Some(usage) = crate::tui_screens::model_usage_of(
+                    info, &limited, &provider) {
+                models.push((model, limited, usage));
+            }
+        }
+    }
+    models.sort_by(|a, b| crate::fuzzy::locale_compare(&a.0.name, &b.0.name));
+    let rows: Vec<crate::tui_dialogs::Usage_row> = models.iter()
+        .map(|(model, limited, usage)| {
+            let level = crate::tui_screens::usage_level_of(usage, limited);
+            let detail = crate::tui_dialogs::Usage_model_detail {
+                model_name: model.name.clone(),
+                left: Some(crate::tui_util::format_dollars(
+                    usage.usage_left)),
+                resets: Some(crate::tui_screens::format_reset(now_ms,
+                    usage.usage_resets_at as f64)),
+                short: level == crate::tui_screens::Usage_level::Usage_out
+                    || level
+                        == crate::tui_screens::Usage_level::Usage_reached,
+                reached: usage.usage_reached,
+                limits: usage.usage_limits.iter().map(|item| (
+                    crate::tui_util::format_dollars(item.limit_spent),
+                    crate::tui_util::format_dollars(
+                        item.limit_budget.limit),
+                    crate::tui_screens::limit_scope(&item.limit_budget,
+                        &info.workspace_name),
+                )).collect(),
+            };
+            crate::tui_dialogs::usage_row_full(
+                &format!("{}/{}", model.provider_id, model.id),
+                &model.name,
+                if !go.is_empty() { Some("Console limits") } else { None },
+                Some(&format!("{} left",
+                    crate::tui_util::format_dollars(usage.usage_left))),
+                Some(usage.usage_left),
+                level == crate::tui_screens::Usage_level::Usage_out
+                    || level
+                        == crate::tui_screens::Usage_level::Usage_reached,
+                true,
+                crate::tui_screens::limit_label(Some(usage), limited)
+                    .as_deref(),
+                Some(detail))
+        }).collect();
+    let resets = match models.first() {
+        None => None,
+        Some((_, _, first)) => {
+            let earliest = models.iter().skip(1)
+                .fold(first.usage_resets_at,
+                    |acc, (_, _, usage)| acc.min(usage.usage_resets_at));
+            Some(format!("{} {}",
+                if !go.is_empty() { "Console limits reset" }
+                else { "Resets" },
+                crate::tui_screens::format_reset(now_ms,
+                    earliest as f64)))
+        }
+    };
+    (go, rows, resets)
+}
+
+pub fn usage_state_of_json(catalog: &[crate::models_catalog::Snapshot],
+        now_ms: Option<f64>, json: &Json)
+        -> crate::tui_effects::Usage_state {
+    match json {
+        Json::Null => crate::tui_effects::Usage_state::Usage_signed_out,
+        json => match crate::usage_limits::info_of_json(json) {
+            None => crate::tui_effects::Usage_state::Usage_loading,
+            Some(info) => {
+                let (go, rows, resets) =
+                    usage_rows_of_info(catalog, now_ms, &info);
+                crate::tui_effects::Usage_state::Usage_limits(
+                    crate::tui_effects::Usage_limits_state {
+                        workspace: info.workspace_name.clone(),
+                        resets,
+                        go: go.iter().map(|row| (
+                            row.usage_title.clone(),
+                            row.usage_description.clone().unwrap_or_default(),
+                            row.usage_footer.clone().unwrap_or_default(),
+                        )).collect(),
+                        rows: rows.iter().map(|row| (
+                            row.usage_title.clone(),
+                            row.usage_footer.clone(),
+                        )).collect(),
+                    })
+            }
+        },
+    }
+}
+
+// Signed-in check mirrors usage.tsx: no Console credential means
+// limits resolve to null without a request. A signed-in fetch
+// that has not landed yet is Loading, not session figures.
+pub fn usage_lines_of(catalog: &[crate::models_catalog::Snapshot],
+        now_ms: Option<f64>, signed_in: bool,
+        fetch_limits: &dyn Fn() -> Option<Json>,
+        _tokens: Option<i64>, _cost: f64, _model_name: Option<&str>)
+        -> Vec<String> {
+    if !signed_in {
+        crate::tui_effects::usage_lines(
+            &crate::tui_effects::Usage_state::Usage_signed_out)
+    } else {
+        match fetch_limits() {
+            None => crate::tui_effects::usage_lines(
+                &crate::tui_effects::Usage_state::Usage_loading),
+            Some(json) => crate::tui_effects::usage_lines(
+                &usage_state_of_json(catalog, now_ms, &json)),
+        }
+    }
+}
+
+pub fn usage_view_of_json(catalog: &[crate::models_catalog::Snapshot],
+        now_ms: Option<f64>, json: &Json)
+        -> crate::tui_dialogs::Usage_view {
+    match json {
+        Json::Null =>
+            crate::tui_dialogs::Usage_view::Usage_signed_out_view,
+        json => match crate::usage_limits::info_of_json(json) {
+            None => crate::tui_dialogs::Usage_view::Usage_loading_view,
+            Some(info) => {
+                let (go, rows, resets) =
+                    usage_rows_of_info(catalog, now_ms, &info);
+                let description = [
+                    info.workspace_name.as_ref()
+                        .map(|name| format!("Workspace: {}", name)),
+                    resets,
+                ].into_iter().flatten().collect::<Vec<_>>()
+                    .join(" \u{00b7} ");
+                let mut all_rows = go;
+                all_rows.extend(rows);
+                crate::tui_dialogs::Usage_view::Usage_limits_view {
+                    description, rows: all_rows }
+            }
+        },
+    }
+}
+
+pub fn usage_view_of(catalog: &[crate::models_catalog::Snapshot],
+        now_ms: Option<f64>, signed_in: bool,
+        fetch_limits: &dyn Fn() -> Option<Json>,
+        _tokens: Option<i64>, _cost: f64, _model_name: Option<&str>)
+        -> crate::tui_dialogs::Usage_view {
+    if !signed_in {
+        crate::tui_dialogs::Usage_view::Usage_signed_out_view
+    } else {
+        match fetch_limits() {
+            None => crate::tui_dialogs::Usage_view::Usage_loading_view,
+            Some(json) => usage_view_of_json(catalog, now_ms, &json),
+        }
+    }
+}
+
+// ---------- assembled screens snapshot ----------
+
+pub struct Env {
+    pub paths: crate::platform::paths::Paths,
+    pub directory: String,
+    pub version: String,
+    pub channel: String,
+    pub store: crate::session_store::Store,
+    // Shared session-deep state (attach_db'd): fork/revert go
+    // through it, never a throwaway.
+    pub deep: Option<crate::session_deep::State>,
+    pub current_session_id: Option<String>,
+    pub server_urls: Vec<String>,
+    pub signed_in: bool,
+    pub fetch_limits: Box<dyn Fn() -> Option<Json>>,
+    pub project_info: Option<Project_info>,
+    pub fetch_update: std::sync::Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>,
+    pub model_name: Option<String>,
+    pub tokens: Option<i64>,
+    pub cost: f64,
+}
+
+// ---------- feature-plugin panels (diff/stats) ----------
+
+// diff-viewer.tsx default source "branch": file rows against the
+// merge base with the default branch (origin/HEAD), falling back
+// to HEAD when no remote default exists; untracked files list as
+// added. Rows only (file/status/+/-), no patch bodies.
+pub fn diff_lines_of(directory: &str) -> Vec<String> {
+    let git = |args: &[&str]| crate::worktree::git_run(directory, args);
+    let (code, _, _) = git(&["rev-parse", "--git-dir"]);
+    if code != 0 { return vec![]; }
+    let trim = crate::http_server::trim;
+    let base = {
+        let (code, stdout, _) = git(&["symbolic-ref", "--short",
+            "refs/remotes/origin/HEAD"]);
+        if code == 0 && !trim(&stdout).is_empty() {
+            let (code, stdout, _) =
+                git(&["merge-base", &trim(&stdout), "HEAD"]);
+            if code == 0 && !trim(&stdout).is_empty() {
+                trim(&stdout)
+            } else { "HEAD".to_string() }
+        } else { "HEAD".to_string() }
+    };
+    let has_head = {
+        let (code, _, _) = git(&["rev-parse", "--verify", "HEAD"]);
+        code == 0
+    };
+    let ref_ = if has_head { base }
+        else { "4b825dc642cb6eb9a060e54bf8d69288fbee4904".to_string() };
+    let (_, name_status, _) = git(&["diff", "--no-ext-diff",
+        "--no-renames", "--name-status", "-z", &ref_, "--", "."]);
+    let (_, numstat, _) = git(&["diff", "--no-ext-diff", "--no-renames",
+        "--numstat", "-z", &ref_, "--", "."]);
+    let nuls = |text: &str| -> Vec<String> {
+        text.split('\0').filter(|part| !part.is_empty())
+            .map(|s| s.to_string()).collect()
+    };
+    let mut items: Vec<(String, String)> = Vec::new();
+    {
+        let parts = nuls(&name_status);
+        let mut i = 0;
+        while i + 1 < parts.len() {
+            items.push((parts[i + 1].clone(), parts[i].clone()));
+            i += 2;
+        }
+    }
+    let stats: Vec<(String, (i64, i64))> = nuls(&numstat).iter()
+        .filter_map(|row| {
+            let parts: Vec<&str> = row.split('\t').collect();
+            if parts.len() >= 3 {
+                Some((parts[2].to_string(),
+                    (parts[0].parse::<i64>().unwrap_or(0),
+                     parts[1].parse::<i64>().unwrap_or(0))))
+            } else { None }
+        }).collect();
+    let (_, porcelain, _) = git(&["--no-optional-locks", "status",
+        "--porcelain=v1", "--untracked-files=all", "--no-renames", "-z",
+        "--", "."]);
+    // HashMap lookups: mem_assoc/assoc_opt per row was O(n^2)
+    // on a 10k+ untracked list
+    let known: HashMap<String, ()> = items.iter()
+        .map(|(file, _)| (file.clone(), ())).collect();
+    let stats_by_file: HashMap<String, (i64, i64)> =
+        stats.into_iter().collect();
+    let untracked: Vec<(String, String)> = nuls(&porcelain).iter()
+        .filter_map(|item| {
+            if item.len() >= 4 && &item[..2] == "??" {
+                let file = item[3..].to_string();
+                if known.contains_key(&file) { None }
+                else { Some((file, "A".to_string())) }
+            } else { None }
+        }).collect();
+    let mut all = items;
+    all.extend(untracked);
+    all.sort_by(|a, b| a.0.cmp(&b.0));
+    all.iter().map(|(file, code)| {
+        let status = if code.is_empty() { "M" } else { &code[..1] };
+        let (additions, deletions) =
+            stats_by_file.get(file).cloned().unwrap_or((0, 0));
+        format!("{} {} +{} -{}", status, file, additions, deletions)
+    }).collect()
+}
+
+// stats.tsx poster metrics (stats-data.ts): tokens compact,
+// best streak, active days, sessions, over the whole store.
+pub fn stats_number(value: f64) -> String {
+    let format_scaled = |scaled: f64, suffix: &str| {
+        let text = format!("{:.1}", scaled);
+        let text = if text.len() >= 2 && text.ends_with(".0") {
+            text[..text.len() - 2].to_string()
+        } else { text };
+        format!("{}{}", text, suffix)
+    };
+    if value < 1000.0 { format!("{:.0}", value) }
+    else if value < 1_000_000.0 { format_scaled(value / 1000.0, "K") }
+    else if value < 1_000_000_000.0 {
+        format_scaled(value / 1_000_000.0, "M")
+    } else if value < 1_000_000_000_000.0 {
+        format_scaled(value / 1_000_000_000.0, "B")
+    } else { format_scaled(value / 1_000_000_000_000.0, "T") }
+}
+
+pub fn stats_lines_of(store: &crate::session_store::Store) -> Vec<String> {
+    let sessions = crate::session_store::list_all(store, 100000);
+    let mut tokens = 0.0f64;
+    let mut days: HashMap<i64, ()> = HashMap::new();
+    for listed in &sessions {
+        // listed may be metadata; scan history uncached, one
+        // session at a time, without pinning it in the store
+        let session = crate::session_store::load_uncached(store, &listed.id)
+            .unwrap_or_else(|| listed.clone());
+        for message in crate::session::history(&session) {
+            if let crate::message::Message::Assistant(message) = message {
+                if let Some(t) = &message.tokens {
+                    tokens += t.input + t.output + t.reasoning
+                        + t.cache_read + t.cache_write;
+                }
+                let day = (message.base.time_created as f64
+                    / 86_400_000.0) as i64;
+                days.insert(day, ());
+            }
+        }
+    }
+    if sessions.is_empty() { return vec![]; }
+    let mut sorted_days: Vec<i64> = days.keys().cloned().collect();
+    sorted_days.sort();
+    let best_streak = {
+        fn go(best: i64, current: i64, days: &[i64]) -> i64 {
+            match days {
+                [] => best.max(current),
+                [_] => best.max(current),
+                [a, b, rest @ ..] => {
+                    if *b == a + 1 {
+                        let mut tail = vec![*b];
+                        tail.extend(rest.iter().cloned());
+                        go(best, current + 1, &tail)
+                    } else {
+                        let mut tail = vec![*b];
+                        tail.extend(rest.iter().cloned());
+                        go(best.max(current), 1, &tail)
+                    }
+                }
+            }
+        }
+        if sorted_days.is_empty() { 0 } else { go(1, 1, &sorted_days) }
+    };
+    vec![
+        format!("TOKENS {}", stats_number(tokens)),
+        format!("best streak {}", best_streak),
+        format!("active days {}", sorted_days.len()),
+        format!("sessions {}", sessions.len()),
+    ]
+}
+
+// diff-viewer working source: git diff HEAD in the session
+// directory (vcs.diff mode working, context 12). Empty outside
+// a repository.
+pub fn diff_files_of_directory(directory: &str)
+        -> Vec<crate::tui_feature::Diff_file> {
+    let command = format!(
+        "GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never git -C {} -c core.quotepath=false diff --no-color --no-ext-diff </dev/null --no-renames -U12 HEAD 2>{}",
+        shell_quote(directory),
+        crate::platform::process::devnull_path());
+    // Unix.open_process_in
+    match std::process::Command::new("/bin/sh")
+            .arg("-c").arg(&command).output() {
+        Err(_) => vec![],
+        Ok(output) => crate::tui_feature::parse_patch(
+            &String::from_utf8_lossy(&output.stdout)),
+    }
+}
+pub fn shell_quote(s: &str) -> String {
+    // Filename.quote
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+// diff-viewer sources (diff-viewer.tsx + plugin/vcs/git.ts):
+// working = vs HEAD, branch/committed = merge-base(review base,
+// HEAD) vs working tree / HEAD, turn = session.diff. The review
+// base is vcs.base(): the branch this one was created from
+// (reflog), else the default branch when HEAD is on it; a
+// feature branch created from HEAD or a detached HEAD has no
+// base and the viewer asks the user to choose one. Returns
+// files + source detail.
+pub fn git_text_of(directory: &str, args: &[&str]) -> (i64, String) {
+    let (code, stdout, _) = crate::worktree::git_run(directory, args);
+    (code, stdout.trim().to_string())
+}
+
+pub fn git_lines_of(directory: &str, args: &[&str]) -> Vec<String> {
+    let (code, stdout, _) = crate::worktree::git_run(directory, args);
+    if code != 0 { vec![] } else {
+        stdout.split('\n').map(|l| l.trim().to_string())
+            .filter(|line| !line.is_empty()).collect()
+    }
+}
+
+pub fn diff_has_head(directory: &str) -> bool {
+    matches!(git_text_of(directory, &["rev-parse", "--verify", "HEAD"]),
+        (0, _))
+}
+
+// git.ts defaultBranch: the primary remote's HEAD, else the
+// configured init.defaultBranch, else main, else master.
+pub fn diff_default_branch(directory: &str) -> Option<(String, String)> {
+    let remotes = git_lines_of(directory, &["remote"]);
+    let primary = if remotes.iter().any(|r| r == "origin") {
+        Some("origin".to_string())
+    } else if remotes.len() == 1 {
+        Some(remotes[0].clone())
+    } else if remotes.iter().any(|r| r == "upstream") {
+        Some("upstream".to_string())
+    } else { remotes.first().cloned() };
+    let from_remote = match &primary {
+        None => None,
+        Some(remote) => match git_text_of(directory,
+                &["symbolic-ref",
+                  &format!("refs/remotes/{}/HEAD", remote)]) {
+            (0, ref_) => {
+                let ref_ = if ref_.len() > 13
+                        && &ref_[..13] == "refs/remotes/" {
+                    ref_[13..].to_string()
+                } else { ref_ };
+                let prefix = format!("{}/", remote);
+                if ref_.len() > prefix.len()
+                    && &ref_[..prefix.len()] == prefix.as_str() {
+                    Some((ref_[prefix.len()..].to_string(), ref_))
+                } else { None }
+            }
+            _ => None,
+        },
+    };
+    if from_remote.is_some() { return from_remote; }
+    let locals = git_lines_of(directory,
+        &["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"]);
+    let configured = match git_text_of(directory,
+            &["config", "init.defaultBranch"]) {
+        (0, name) if !name.is_empty() && locals.contains(&name) =>
+            Some((name.clone(), name)),
+        _ => None,
+    };
+    if configured.is_some() { return configured; }
+    if locals.iter().any(|l| l == "main") {
+        Some(("main".into(), "main".into()))
+    } else if locals.iter().any(|l| l == "master") {
+        Some(("master".into(), "master".into()))
+    } else { None }
+}

@@ -1,0 +1,409 @@
+// Ported from lib/model_preference.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+/* model-preference.ts + context/local.tsx: state/model.json
+   {recent, favorite, variant} per-model preferences. Variant
+   "default" is stored explicitly so it can override an agent's
+   configured variant; normalize maps it back to None.
+
+   decodeModelPreference spreads the parsed document
+   ({...root, recent, favorite, variant}) and update writes
+   {...current, ...patch} with writeJsonAtomic
+   (JSON.stringify, compact, no trailing newline), so unknown
+   root fields survive a save, known fields keep their file
+   position (missing ones append in recent/favorite/variant
+   order), and object keys read in JS own-property order:
+   canonical array-index keys first ascending, then insertion
+   order, a duplicate key keeping its first position and its
+   last value (JSON.parse). Numbers re-spell the JS way and a
+   non-finite number (1e999) writes back as null.  */
+#[derive(Clone, Debug, PartialEq)]
+pub struct Model {
+    pub provider_id: String,
+    pub model_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelPreference {
+    pub recent: Vec<Model>,
+    pub favorite: Vec<Model>,
+    pub variant: Vec<(String, String)>,
+    pub extra: Vec<(String, crate::json::Json)>,
+    pub order: Vec<String>,
+}
+
+// unknown root fields, kept
+// root key order as written back
+pub fn empty() {
+    ModelPreference { recent: Vec::new(), favorite: Vec::new(), variant: Vec::new(), extra: Vec::new(), order: vec!["recent", "favorite", "variant"] }
+}
+
+pub fn key(model: _) {
+    format!("{}{}", model.provider_id, format!("{}{}", "/", model.model_id))
+}
+
+pub fn normalize_variant(__arg: _) {
+    match __arg {
+        Some("default") => None,
+        value => value,
+    }
+}
+
+/* JS canonical array index: "0", or a decimal without a leading
+   zero below 2^32 - 1.  */
+pub fn array_index(name: _) {
+    {
+        let len = (name.len() as i64);
+        if ((len == 0) || (len > 10)) {
+            None
+        } else {
+            if ((len > 1) && (name[(0) as usize] == b'0')) {
+                None
+            } else {
+                if (!name.bytes().all(|c| ((c >= b'0') && (c <= b'9')))) {
+                    None
+                } else {
+                    match /* RT-TODO: stdlib Int64.of_string_opt */ crate::ocaml_std::int64::of_string_opt(name) {
+                        Some(value) if (value < 4294967295) => Some(value),
+                        _ => None,
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn js_order(fields: _) {
+    {
+        let (indexed, rest) = fields.iter().cloned().partition(|x| (|__p0| {
+            let (name, _) = __p0;
+            ((array_index)(name) != None)
+        })(x.clone()));
+        { let mut v = { let mut v = indexed.clone(); v.sort_by(|a, b| match (|__p0, __p1| {
+            let (a, _) = __p0;
+            let (b, _) = __p1;
+            ((array_index)(a).unwrap_or(0)).cmp(&(array_index)(b).unwrap_or(0)) as i64
+        })(a.clone(), b.clone()) { n if n < 0 => std::cmp::Ordering::Less, 0 => std::cmp::Ordering::Equal, _ => std::cmp::Ordering::Greater }); v }.clone(); v.extend(rest); v }
+    }
+}
+
+/* JSON.parse object: duplicate keys keep the first position and
+   the last value.  */
+pub fn dedup(fields: _) {
+    {
+        fn go(seen: _, __arg: _) {
+            match __arg {
+                [] => Vec::new(),
+                /* RT-TODO: cons pattern head/tail */ [(name, _), ..] /* tail: rest */ if seen.contains(&name) => (go)(seen, rest),
+                /* RT-TODO: cons pattern head/tail */ [(name, _), ..] /* tail: rest */ => {
+                    let value = fields.iter().cloned().fold(fields.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found")), |acc, x| (|acc, __p1| {
+                        let (other, value) = __p1;
+                        if (other == name) {
+                            value
+                        } else {
+                            acc
+                        }
+                    })(acc, x));
+                    { let mut v = vec![(name, value)]; v.extend((go)({ let mut v = vec![name]; v.extend(seen); v }, rest)); v }
+                },
+            }
+        }
+        (js_order)((go)(Vec::new(), fields))
+    }
+}
+
+pub fn normalize_json(__arg: _) {
+    match __arg {
+        crate::json::Json::Object(fields) => crate::json::Json::Object((dedup)(fields).iter().cloned().map(|__p0| {
+            let (name, value) = __p0;
+            (name, (normalize_json)(value))
+        }).collect::<Vec<_>>()),
+        crate::json::Json::Array(items) => crate::json::Json::Array(items.iter().cloned().map(normalize_json).collect::<Vec<_>>()),
+        crate::json::Json::Number(raw) => match (float_of_string_opt)(raw) {
+            Some(value) if (value).is_finite() => crate::json::Json::Number(crate::json::js_number_text(value)),
+            _ => crate::json::Json::Null,
+        },
+        value => value,
+    }
+}
+
+pub fn decode(json: crate::json::Json) {
+    {
+        let root = match json {
+            crate::json::Json::Object(fields) => (dedup)(fields),
+            _ => Vec::new(),
+        };
+        {
+            fn lookup(name: _) {
+                root.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone())
+            }
+            {
+                fn models(name: _) {
+                    match (lookup)(name) {
+                        Some(crate::json::Json::Array(items)) => items.iter().cloned().filter_map(|item| {
+                            let fields = match item {
+                                crate::json::Json::Object(fields) => (dedup)(fields),
+                                _ => Vec::new(),
+                            };
+                            match (fields.iter().find(|(k, _)| *k == "providerID").map(|(_, v)| v.clone()).and_then(crate::json::as_string), fields.iter().find(|(k, _)| *k == "modelID").map(|(_, v)| v.clone()).and_then(crate::json::as_string)) {
+                                (Some(provider_id), Some(model_id)) if ((provider_id != "") && (model_id != "")) => Some(Model { provider_id, model_id }),
+                                _ => None,
+                            }
+                        }).collect::<Vec<_>>(),
+                        _ => Vec::new(),
+                    }
+                }
+                {
+                    let variant = match (lookup)("variant") {
+                        Some(crate::json::Json::Object(fields)) => (dedup)(fields).iter().cloned().filter_map(|__p0| {
+                            let (name, value) = __p0;
+                            match crate::json::as_string(value) {
+                                Some(value) if ((name != "") && (value != "")) => Some(name, value),
+                                _ => None,
+                            }
+                        }).collect::<Vec<_>>(),
+                        _ => Vec::new(),
+                    };
+                    {
+                        let known = vec!["recent", "favorite", "variant"];
+                        ModelPreference { recent: (models)("recent"), favorite: (models)("favorite"), variant, extra: root.iter().cloned().filter(|x| (|__p0| {
+                            let (name, _) = __p0;
+                            (!known.contains(&name))
+                        })(x.clone())).collect::<Vec<_>>().iter().cloned().map(|__p0| {
+                            let (name, value) = __p0;
+                            (name, (normalize_json)(value))
+                        }).collect::<Vec<_>>(), order: { let mut v = root.iter().cloned().map(fst).collect::<Vec<_>>().clone(); v.extend(known.iter().cloned().filter(|x| (|name| (!root.iter().any(|(k, _)| *k == name)))(x.clone())).collect::<Vec<_>>()); v } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn encode(pref: _) {
+    {
+        fn models(list: _) {
+            crate::json::Json::Array(list.iter().cloned().map(|model| crate::json::Json::Object(vec![("providerID", crate::json::Json::String(model.provider_id)), ("modelID", crate::json::Json::String(model.model_id))])).collect::<Vec<_>>())
+        }
+        {
+            fn field(name: _) {
+                match name {
+                    "recent" => Some(name, (models)(pref.recent)),
+                    "favorite" => Some(name, (models)(pref.favorite)),
+                    "variant" => Some(name, crate::json::Json::Object((js_order)(pref.variant.iter().cloned().map(|__p0| {
+                        let (name, value) = __p0;
+                        (name, crate::json::Json::String(value))
+                    }).collect::<Vec<_>>()))),
+                    _ => pref.extra.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()).map(|value| (name, value)),
+                }
+            }
+            {
+                let names = { let mut v = pref.order.clone(); v.extend({ let mut v = vec!["recent", "favorite", "variant"].clone(); v.extend(pref.extra.iter().cloned().map(fst).collect::<Vec<_>>()); v }.iter().cloned().filter(|x| (|name| (!pref.order.contains(&name)))(x.clone())).collect::<Vec<_>>()); v };
+                crate::json::Json::Object((js_order)(names.iter().cloned().filter_map(field).collect::<Vec<_>>()))
+            }
+        }
+    }
+}
+
+pub fn file_path(_unit: ()) {
+    format!("{}/{}", crate::platform::paths::of_env(crate::sys::getenv_opt).Platform.state, "model.json")
+}
+
+pub fn load(_unit: (), path: _) {
+    {
+        let path = path.unwrap_or((file_path)(()));
+        /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
+            let channel = (open_in_bin)(path);
+            {
+                let text = { let __r = (|()| (really_input_string)(channel, (in_channel_length)(channel)))(); (|()| (close_in_noerr)(channel))(); __r };
+                match crate::json::parse(text) {
+                    Ok(json) => (decode)(json),
+                    Error(_) => empty,
+                }
+            }
+        }) })() {
+            Ok(__v) => __v,
+            Err(__exn) => match __exn {
+                _ => empty,
+            },
+        }
+    }
+}
+
+pub fn save(pref: _, path: _) {
+    {
+        let path = path.unwrap_or((file_path)(()));
+        /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
+            let dir = std::path::Path::new(&path).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| ".".to_string());
+            {
+                // writeText mkdirs recursively
+                fn mkdir_p(dir: _) {
+                    if (((dir != "") && (dir != ".")) && (!std::path::Path::new(&dir).exists())) {
+                        {
+                            (mkdir_p)(std::path::Path::new(&dir).parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|| ".".to_string()));
+                            /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(std::fs::create_dir(dir).unwrap_or_else(|_| panic!("Unix.mkdir"))) })() {
+                                Ok(__v) => __v,
+                                Err(__exn) => match __exn {
+                                    crate::unix::Unix_error(_) => (),
+                                },
+                            }
+                        };
+                    }
+                }
+                {
+                    (mkdir_p)(dir);
+                    {
+                        let tmp = format!("{}{}", path, ".tmp");
+                        {
+                            let channel = (open_out_bin)(tmp);
+                            {
+                                { let __r = (|()| (output_string)(channel, crate::json::to_string((encode)(pref))))(); (|()| (close_out_noerr)(channel))(); __r };
+                                std::fs::rename(tmp, path).unwrap_or_else(|_| panic!("Unix.rename"))
+                            }
+                        }
+                    }
+                }
+            }
+        }) })() {
+            Ok(__v) => __v,
+            Err(__exn) => match __exn {
+                _ => (),
+            },
+        }
+    }
+}
+
+/* context/local.tsx preferredSelection (dialogs/model.rs
+   preferred): the saved per-model variant wins -- an explicit
+   "default" included, which is why it is stored -- else the
+   current agent's configured variant when its model is this one,
+   else the config model variant on the same condition. The
+   result is normalized ("default" reads as no variant); callers
+   with the model's variant list filter to a real variant.  */
+pub fn preferred_variant(pref: _, agent_model: _, config_model: _, model: _) {
+    {
+        let configured = |__arg| match __arg {
+            Some(ref_) if ((ref_.provider_id == model.provider_id) && (ref_.model_id == model.model_id)) => ref_.variant,
+            _ => None,
+        };
+        {
+            let raw = match pref.variant.iter().find(|(k, _)| *k == (key)(model)).map(|(_, v)| v.clone()) {
+                saved @ Some(_) => saved,
+                None => match (configured)(agent_model) {
+                    variant @ Some(_) => variant,
+                    None => (configured)(config_model),
+                },
+            };
+            (normalize_variant)(raw)
+        }
+    }
+}
+
+pub fn resolve_variant(pref: _, model: _) {
+    (preferred_variant)(pref, None, None, model)
+}
+
+pub fn save_variant(model: _, value: _, path: _) {
+    {
+        let pref = (load)(path, ());
+        {
+            let stored = (normalize_variant)(value).unwrap_or("default");
+            {
+                /* saveVariant spreads {...current.variant, [key]: next}: an
+     existing key keeps its position, a new one appends. The
+     write then goes through patch(), whose variants() drops an
+     empty value (model-preference.ts patch/variants; cli-rs
+     model_pref.rs update re-sanitizes the staged patch, with a
+     test that saving "" leaves variant {}), so saving an empty
+     variant removes the model's entry instead of writing "".  */
+                let variant = if (stored == "") {
+                    pref.variant.iter().cloned().filter(|x| (|__p0| {
+                        let (name, _) = __p0;
+                        (name != (key)(model))
+                    })(x.clone())).collect::<Vec<_>>()
+                } else {
+                    if pref.variant.iter().any(|(k, _)| *k == (key)(model)) {
+                        pref.variant.iter().cloned().map(|__p0| {
+                            let (name, value) = __p0;
+                            if (name == (key)(model)) {
+                                (name, stored)
+                            } else {
+                                (name, value)
+                            }
+                        }).collect::<Vec<_>>()
+                    } else {
+                        { let mut v = pref.variant.clone(); v.extend(vec![((key)(model), stored)]); v }
+                    }
+                };
+                (save)(path, { variant, ..pref.clone() })
+            }
+        }
+    }
+}
+
+pub fn recent_models(model: _, recent: _) {
+    {
+        let mut seen = std::collections::HashMap::new();
+        { let mut v = vec![model]; v.extend(recent); v }.iter().cloned().filter(|x| (|item| {
+            let name = (key)(item);
+            if seen.contains_key(&name) {
+                false
+            } else {
+                {
+                    { seen.insert(name, ()); };
+                    true
+                }
+            }
+        })(x.clone())).collect::<Vec<_>>().iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i < 10))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>()
+    }
+}
+
+/* patch() also re-sanitizes recent/favorite through models():
+   an entry with an empty provider or model id is dropped on
+   write, however it got into the list (addRecent/setFavorite
+   of such a model write nothing for it).  */
+pub fn sanitized_models(models: _) {
+    models.iter().cloned().filter(|x| (|model| ((model.provider_id != "") && (model.model_id != "")))(x.clone())).collect::<Vec<_>>()
+}
+
+pub fn add_recent(model: _, path: _) {
+    {
+        let pref = (load)(path, ());
+        (save)(path, { recent: (sanitized_models)((recent_models)(model, pref.recent)), ..pref.clone() })
+    }
+}
+
+pub fn favorite_models(model: _, favorite: _, enabled: _) {
+    {
+        let current = favorite.iter().cloned().filter(|x| (|item| ((key)(item) != (key)(model)))(x.clone())).collect::<Vec<_>>();
+        if enabled {
+            { let mut v = vec![model]; v.extend(current); v }
+        } else {
+            current
+        }
+    }
+}
+
+pub fn set_favorite(model: _, enabled: _, path: _) {
+    {
+        let pref = (load)(path, ());
+        (save)(path, { favorite: (sanitized_models)((favorite_models)(model, pref.favorite, enabled)), ..pref.clone() })
+    }
+}
+
+/* local.model.toggleFavorite: existence reads the provider/model
+   pair, not the joined key -- with "a/b"+"c" favorited, toggling
+   its key twin "a"+"b/c" turns on (and favorite_models then
+   replaces the twin, since its removal is by key)  */
+pub fn toggle_favorite(model: _, path: _) {
+    {
+        let pref = (load)(path, ());
+        {
+            let enabled = (!pref.favorite.iter().cloned().any(|item| ((item.provider_id == model.provider_id) && (item.model_id == model.model_id))));
+            {
+                (save)(path, { favorite: (sanitized_models)((favorite_models)(model, pref.favorite, enabled)), ..pref.clone() });
+                enabled
+            }
+        }
+    }
+}

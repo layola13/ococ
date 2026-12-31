@@ -1,0 +1,877 @@
+// Ported from lib/browser_connection.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+/* Browser plugin server-side connection registry: a 1:1 semantic port of
+   opencode v2.6.6 packages/plugin-browser/src/{machine,connection,tunnel,
+   tunnel-machine}.ts (control/state/command/outcome shapes from rpc.ts).
+
+   The desktop app holds CDP; this side owns, per session, one attachment
+   (attaching -> attached -> revoking), its tab inventory, pending commands
+   dispatched to the desktop over the [control] event channel, the
+   legacy per-attachment TCP tunnel pool, and — when the
+   browser_stream_tunnel experiment is on at attach time — the
+   attachment's egress policy (browser_egress.ml) and stream mux
+   (browser_stream_mux.ml). The stream flag and policy are snapped
+   once at attachment start so capabilities, tickets, grants and
+   egress stay coherent, as in connection.ts.
+
+   This module deliberately does not depend on the (not yet written)
+   browser_rpc.ml: actions, state, commands and outcomes travel as
+   [Json.t], schema validation is injected as callbacks to [make], and
+   control events leave through the injected [publish] callback.
+
+   Threading model: one registry [Mutex] guards all attachment state
+   (the original serializes machine transitions + effects with a
+   semaphore). Control events are additionally serialized through a
+   publish mutex so [attached] always precedes any [command] of that
+   attachment, as in the original. Permission grant/revoke callbacks are
+   serialized through a sync mutex, mirroring the original's one
+   permission sync in flight per session (here: globally, see notes).
+   Callbacks ([publish], [grant], [revoke], validators) must not reenter
+   [attach]/[detach]/[request] on the same registry. */
+
+/* --- constants (machine.ts / tunnel-machine.ts / rpc.ts) --- */
+pub fn protocol_version() {
+4
+}
+pub fn request_timeout_ms() {
+60_000
+}
+pub fn permission_sync_timeout_ms() {
+10_000
+}
+pub fn max_tunnels() {
+64
+}
+pub fn tunnel_chunk_bytes() {
+64 * 1024
+}
+pub fn tunnel_connect_timeout_s() {
+10.0
+
+/* --- errors --- */
+
+/** [code] is the machine-readable code the original puts in tool-error
+    metadata / message prefix ([browser.<code>] ...), or ["unavailable"]
+    for the RPC-layer errors of rpc.ts's [errors] map. [message] is the
+    full original wording. */
+}
+pub struct Error {
+    pub code: String,
+    pub message: String,
+}
+pub fn unavailable(message: _) {
+{ code: "unavailable"; message }
+}
+pub fn not_attached_error() {
+{
+    code = "not_attached";
+    message =
+      "[browser.not_attached] No browser is attached to this session. It \
+       attaches when the session is open in the OpenCode desktop app. No \
+       action ran. Continue without the browser; retry only after it \
+       attaches.";
+  }
+}
+pub fn still_connecting_error() {
+{
+    code = "not_attached";
+    message =
+      "[browser.not_attached] The desktop browser is still connecting to \
+       this session. No action ran. Retry only after it attaches.";
+  }
+}
+pub fn disconnected_before_dispatch_error() {
+{
+    code = "disconnected";
+    message =
+      "[browser.disconnected] The desktop app disconnected before this \
+       action was sent; no action ran. Call browser.tabs.list({}) to check \
+       whether it has reconnected before you try again.";
+  }
+}
+pub fn disconnected_after_dispatch_error() {
+{
+    code = "disconnected";
+    message =
+      "[browser.disconnected] The desktop app disconnected while this \
+       action ran; the action may already have run. Once \
+       browser.tabs.list({}) succeeds again, inspect the tab with \
+       browser.snapshot({tabID}) before you repeat a click, submission, \
+       upload, or evaluation.";
+  }
+}
+pub fn dispatch_failed_error(action_type: _) {
+{
+    code = "dispatch_failed";
+    message =
+      printf_sprintf
+        "Could not dispatch browser.%s. Check the desktop connection and \
+         call browser.tabs.list({}) before deciding whether to retry."
+        action_type;
+  }
+}
+pub fn timed_out_error(action_type: _, timeout_ms: _) {
+let seconds =
+    if timeout_ms % 1000 = 0 { string_of_int (timeout_ms / 1000)
+    } else { printf_sprintf "%g" (float_of_int timeout_ms / 1000.);
+  {
+    code = "timeout";
+    message =
+      printf_sprintf
+        "[browser.timeout] browser.%s did not finish within %s seconds; \
+         its outcome is unknown. Check the desktop connection, call \
+         browser.tabs.list({}), and inspect the tab or \
+         browser.files.list({tabID}) for completed work. Do not blindly \
+         repeat a mutating action or start another recording."
+        action_type seconds;
+  }
+
+/* --- small local helpers (no shared uuid/base64 module exists in lib/;
+   each module carries its own copy, cf. claude_agent_proc.ml,
+   catalog_fetch.ml) --- */
+}
+pub fn uuid_counter() {
+ref 0
+}
+pub fn uuid_mutex() {
+mutex_create ()
+}
+pub fn uuid() {
+let bytes = bytes_create 16;
+  let filled =
+    /* RT-TODO: try/exception => Result match */ {
+      bytes_blit (crate::platform::Process.random_bytes 16) 0 bytes 0 16;
+      true
+    with _ => false;
+  if not filled { {
+    mutex_lock uuid_mutex;
+    uuid_counter += 1;
+    let seed =
+      (unix_getpid () lsl 20)
+      ^ int_of_float (unix_gettimeofday () * 1_000_000.)
+      ^ (uuid_counter * 0x9e3779b9);
+    mutex_unlock uuid_mutex;
+    let mut state = seed;
+    for i in 0..=15 {
+      state = (state * 1103515245) + 12345;
+      bytes_set bytes i (char_chr ((state lsr 16) & 0xff))
+    }
+  };
+  bytes_set bytes 6
+    (char_chr ((char_code (bytes_get bytes 6) & 0x0f) | 0x40));
+  bytes_set bytes 8
+    (char_chr ((char_code (bytes_get bytes 8) & 0x3f) | 0x80));
+  let hex i = printf_sprintf "%02x" (char_code (bytes_get bytes i));
+  string_concat ""
+    [
+      hex 0; hex 1; hex 2; hex 3; "-"; hex 4; hex 5; "-"; hex 6; hex 7; "-";
+      hex 8; hex 9; "-"; hex 10; hex 11; hex 12; hex 13; hex 14; hex 15;
+    ]
+}
+pub fn base64_alphabet() {
+"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+}
+pub fn base64_encode(text: _) {
+let length = string_length text;
+  let buf = buffer_create ((length + 2) / 3 * 4);
+  let /* RT-TODO: local rec fn */ loop i =
+    if i < length { {
+      let a = char_code text.[i];
+      let b = if i + 1 < length { char_code text.[i + 1] } else { 0;
+      let c = if i + 2 < length { char_code text.[i + 2] } else { 0;
+      buffer_add_char buf base64_alphabet.[a lsr 2];
+      buffer_add_char buf base64_alphabet.[((a & 3) lsl 4) | (b lsr 4)];
+      buffer_add_char buf
+        (if i + 1 < length {
+           base64_alphabet.[((b & 15) lsl 2) | (c lsr 6)]
+         } else { '=');
+      buffer_add_char buf
+        (if i + 2 < length { base64_alphabet.[c & 63] } else { '=');
+      loop (i + 3)
+    };
+  loop 0;
+  buffer_contents buf
+}
+pub fn base64_decode(text: _) {
+let value = match _arg { /* RT-TODO: function arms/close */
+    'A' .. 'Z' as c => char_code c - char_code 'A'
+    'a' .. 'z' as c => char_code c - char_code 'a' + 26
+    '0' .. '9' as c => char_code c - char_code '0' + 52
+    '+' => 62
+    '/' => 63
+    '=' => -1
+    _ => -2;
+  /* Whitespace is skipped, as Node's Buffer base64 decoding does. */
+  let clean = buffer_create (string_length text);
+  string_iter
+    (|c|       match c { /* RT-TODO: match arms/close */ ' ' | '\t' | '\n' | '\r' => () | _ => buffer_add_char clean c)
+    text;
+  let text = buffer_contents clean;
+  let length = string_length text;
+  if length % 4 != 0 { None
+  } else {
+    let buf = buffer_create (length / 4 * 3);
+    let /* RT-TODO: local rec fn */ loop i =
+      if i >= length { Some (buffer_contents buf)
+      } else {
+        let a = value text.[i] and b = value text.[i + 1];
+        let c = value text.[i + 2] and d = value text.[i + 3];
+        if a < 0 || b < 0 || c = -2 || d = -2 { None
+        } } else { if c = -1 && d != -1 { None
+        } } else { if (c = -1 || d = -1) && i + 4 != length { None
+        } else { {
+          buffer_add_char buf (char_chr ((a lsl 2) | (b lsr 4)));
+          if c >= 0 {
+            buffer_add_char buf (char_chr (((b & 15) lsl 4) | (c lsr 2)));
+          if c >= 0 && d >= 0 {
+            buffer_add_char buf (char_chr (((c & 3) lsl 6) | d));
+          loop (i + 4)
+        };
+    loop 0
+}
+pub fn with_lock(mutex: _, f: _) {
+mutex_lock mutex;
+  match f () { /* RT-TODO: match arms/close */
+  result =>       mutex_unlock mutex;
+      result
+  exception exn =>       mutex_unlock mutex;
+      return Err(/* RT-TODO: raise */ exn
+}
+pub fn json_string_field(name: _, json: _) {
+match crate::json::find name json { /* RT-TODO: match arms/close */ Some value => crate::json::as_string value | None => None
+
+/* --- registry state (machine.ts SessionState) --- */
+}
+pub type Status = Attaching | Attached | Revoking
+
+/** The [attach] call's handle: the original's [closed] Deferred. The
+    caller blocks in [wait_attach] until the attachment ends. */;
+pub struct Handle {
+    pub handle_session_id: String,
+    pub handle_connection_id: String,
+    pub handle_attempt: i64,
+    pub handle_mutex: mutex_t,
+    pub handle_condition: condition_t,
+    pub handle_outcome: [ `Closed | `Replaced ] option,
+}
+pub struct Pending {
+    pub request_id: String,
+    pub command: crate::json::Json,
+    pub action_type: String,
+    pub settlement: (crate::json::Json, error) Option<result>,
+    pub cancelled: bool,
+    pub waiter_done: bool,
+    pub wake_r: unix_file_descr,
+    pub wake_w: unix_file_descr,
+}
+pub type TunnelStatus = Tunnel_connecting | Tunnel_open;
+pub struct Tunnel {
+    pub tunnel_id: String,
+    pub tunnel_status: tunnel_status,
+    pub fd: unix_Option<file_descr>,
+    pub reading: bool,
+    pub writing: bool,
+    pub read_ended: bool,
+    pub write_ended: bool,
+    pub socket_error: Option<String>,
+    /* RT-TODO: field /* Evicted from the pool; the fd is shut down at once and closed once
+     no read/write is in flight on it (closing under a blocked reader
+     would risk fd-reuse aliasing). */
+  mutable evicted : bool */
+    pub active_ops: i64,
+    pub read_buffer: bytes_t,
+}
+pub struct Attachment {
+    pub session_id: String,
+    pub connection_id: String,
+    pub attempt: i64,
+    pub status: status,
+    pub browser_state: crate::json::Json,
+    pub pending: std::collections::HashMap<String, pending>,
+    pub tunnels: std::collections::HashMap<String, tunnel>,
+    pub tunnels_disposed: bool,
+    pub grant_in_flight: bool,
+    pub deleted: bool,
+    pub handle: handle,
+    /* RT-TODO: field /* Snapped once at attachment start (connection.ts): stream tunnel
+     enabled, and the egress policy defined strictly when it is. */
+  stream_enabled : bool */
+    pub policy: crate::browser_egress::Option<policy>,
+    pub stream: crate::browser_stream_mux::Option<mux>,
+    pub stream_attached: bool,
+}
+pub struct BrowserConnection {
+    pub mutex: mutex_t,
+    pub publish_mutex: mutex_t,
+    pub sync_mutex: mutex_t,
+    pub publish: session_id:String -> crate::json::Json -> (),
+    pub validate_state: crate::json::Json -> bool,
+    pub validate_action: crate::json::Json -> bool,
+    pub grant: session_id:String -> connection_id:String -> bool,
+    pub revoke: session_id:String -> connection_id:String -> (),
+    /* RT-TODO: field /* tunnel-host enabled flag, read once per attach. */
+  stream_enabled : unit -> bool */
+    pub reserved_local_ports: () -> Vec<i64>,
+    pub pin_store: crate::browser_egress::pin_store,
+    /* RT-TODO: field /* Gateway revokeAttachment on close-attachment (tickets of this
+     attempt die with it). */
+  on_attachment_closed :
+    session_id:string -> conne */
+    pub sessions: std::collections::HashMap<String, attachment>,
+    pub next_attempt: i64,
+    pub disposed: bool,
+}
+pub fn empty_browser_state() {
+crate::json::Object [ ("tabs", crate::json::Array Vec::new()); ("focusedTabID", crate::json::Null) ]
+}
+pub fn default_validate_state(json: _) {
+match (crate::json::find "tabs" json, crate::json::find "focusedTabID" json) { /* RT-TODO: match arms/close */
+  Some (crate::json::Array _), Some (crate::json::Null | crate::json::String _) => true
+  _ => false
+}
+pub fn default_validate_action(json: _) {
+match json_string_field "type" json { /* RT-TODO: match arms/close */ Some _ => true | None => false
+}
+pub fn make(publish: _, validate_state: _, validate_action: _, grant: _, revoke: _, stream_enabled: _, reserved_local_ports: _, pin_store: _, on_attachment_closed: _) /* RT-TODO: labelled/optional params */ {
+{
+    mutex = mutex_create ();
+    publish_mutex = mutex_create ();
+    sync_mutex = mutex_create ();
+    publish;
+    validate_state = option_value validate_state ~default:default_validate_state;
+    validate_action =
+      option_value validate_action ~default:default_validate_action;
+    grant = option_value grant ~default:(|~session_id:_ ~connection_id:_| true);
+    revoke =
+      option_value revoke ~default:(|~session_id:_ ~connection_id:_| ());
+    stream_enabled = option_value stream_enabled ~default:(|()| false);
+    reserved_local_ports =
+      option_value reserved_local_ports ~default:(|()| Vec::new());
+    pin_store =
+      option_value pin_store ~default:(crate::browser_egress::create_pin_store ());
+    on_attachment_closed =
+      option_value on_attachment_closed
+        ~default:(|~session_id:_ ~connection_id:_ ~attempt:_| ());
+    sessions = hashtbl_create 16;
+    next_attempt = 1;
+    disposed = false;
+  }
+
+/* --- control events (rpc.ts Control) --- */
+}
+pub fn control_attached(capabilities: _, connection_id: _) /* RT-TODO: labelled/optional params */ {
+crate::json::Object
+    ([
+       ("type", crate::json::String "attached");
+       ("connectionID", crate::json::String connection_id);
+       ("version", crate::json::Number (string_of_int protocol_version));
+     ]
+    +     if capabilities = Vec::new() { Vec::new()
+    } else {
+      [
+        ( "capabilities",
+          crate::json::Array (list_map (|name| crate::json::String name) capabilities) );
+      ])
+}
+pub fn control_command(connection_id: _, request_id: _) {
+crate::json::Object
+    [
+      ("type", crate::json::String "command");
+      ("connectionID", crate::json::String connection_id);
+      ("requestID", crate::json::String request_id);
+    ]
+}
+pub fn control_cancel(connection_id: _, request_id: _) {
+crate::json::Object
+    [
+      ("type", crate::json::String "cancel");
+      ("connectionID", crate::json::String connection_id);
+      ("requestID", crate::json::String request_id);
+    ]
+
+/** Emit one control event, serialized against every other. A raising
+    [publish] is reported to the caller: the original turns a failed
+    [command] dispatch into a request settlement and only logs failures
+    of [attached]/[cancel]. */
+}
+pub fn publish_control(t: _, session_id: _, control: _) /* RT-TODO: labelled/optional params */ {
+with_lock t.publish_mutex (|()|       /* RT-TODO: try/exception => Result match */ {
+        t.publish ~session_id control;
+        Ok ()
+      with exn => Err exn)
+}
+pub fn publish_control_ignore(t: _, session_id: _, control: _) /* RT-TODO: labelled/optional params */ {
+let _ = (publish_control t ~session_id control)
+
+/* --- internal effect helpers; [*_locked] need [t.mutex] held --- */
+}
+pub fn settle_locked(pending: _) {
+if pending.settlement = None && not pending.cancelled { {
+    pending.settlement = Some settlement;
+    if not pending.waiter_done {
+      /* RT-TODO: try/exception => Result match */ { let _ = (unix_write pending.wake_w (bytes_of_string "!") 0 1) { /* RT-TODO: match arms/close */ unix_Unix_error _ => ()
+  }
+
+/** machine.ts failPending: every pending request of a closing attachment
+    settles disconnected-after-dispatch. */
+}
+pub fn fail_pending_locked(att: _) {
+hashtbl_iter
+    (|_ pending|       settle_locked pending (Err disconnected_after_dispatch_error))
+    att.pending;
+  hashtbl_clear att.pending
+}
+pub fn close_handle(handle: _, outcome: _) {
+with_lock handle.handle_mutex (|()|       if handle.handle_outcome = None { {
+        handle.handle_outcome = Some outcome;
+        condition_broadcast handle.handle_condition
+      })
+
+/** Evict one tunnel (tunnel-machine.ts): shut its socket down now so a
+    blocked reader/writer wakes; close the fd once no op is in flight.
+    Returns fds to shut down / close after unlocking. */
+}
+pub fn evict_tunnel_locked(att: _, tunnel: _) {
+hashtbl_remove att.tunnels tunnel.tunnel_id;
+  if tunnel.evicted { (Vec::new(), Vec::new())
+  } else { {
+    tunnel.evicted = true;
+    match tunnel.fd { /* RT-TODO: match arms/close */
+    None => (Vec::new(), Vec::new())
+    Some fd =>         if tunnel.active_ops = 0 { {
+          tunnel.fd = None;
+          ([ fd ], [ fd ])
+        }
+        } else { ([ fd ], Vec::new())
+  }
+}
+pub fn dispose_tunnels_locked(att: _) {
+att.tunnels_disposed = true;
+  let mut shutdowns = Vec::new() and closes = ref Vec::new();
+  let tunnels = hashtbl_fold (|_ tunnel acc| tunnel  /* RT-TODO: cons */ +  acc) att.tunnels Vec::new();
+  list_iter
+    (|tunnel|       let s, c = evict_tunnel_locked att tunnel;
+      shutdowns = s + shutdowns;
+      closes = c + closes)
+    tunnels;
+  hashtbl_clear att.tunnels;
+  (shutdowns, closes)
+}
+pub fn run_fd_effects(shutdowns: _, closes: _) {
+list_iter
+    (|fd| /* RT-TODO: try/exception => Result match */ { unix_shutdown fd unix_SHUTDOWN_ALL { /* RT-TODO: match arms/close */ unix_Unix_error _ => ())
+    shutdowns;
+  list_iter (|fd| /* RT-TODO: try/exception => Result match */ { unix_close fd { /* RT-TODO: match arms/close */ unix_Unix_error _ => ()) closes
+
+/** End an op on a tunnel; closes the fd if the tunnel was evicted while
+    the op ran. Returns fd effects to run after unlocking. */
+}
+pub fn tunnel_op_done_locked(tunnel: _) {
+tunnel.active_ops = tunnel.active_ops - 1;
+  if tunnel.evicted && tunnel.active_ops = 0 {
+    match tunnel.fd { /* RT-TODO: match arms/close */
+    Some fd =>         tunnel.fd = None;
+        (Vec::new(), [ fd ])
+    None => (Vec::new(), Vec::new())
+  } else { (Vec::new(), Vec::new())
+
+/** connection.ts close-attachment stream side: revoke the attempt's
+    upgrade tickets, then close its mux with the attachment code.
+    Runs outside [t.mutex]; the mux is taken out under it so its
+    on_closed sees no current stream and does not re-detach. */
+}
+pub fn close_stream(t: _, att: _, outcome: _) {
+let mux =
+    with_lock t.mutex (|()|         let mux = att.stream;
+        att.stream = None;
+        mux);
+  if att.stream_enabled {
+    (/* RT-TODO: try/exception => Result match */ {
+       t.on_attachment_closed ~session_id:att.session_id
+         ~connection_id:att.connection_id ~attempt:att.attempt
+     with _ => ());
+  match mux { /* RT-TODO: match arms/close */
+  Some mux =>       crate::browser_stream_mux::close
+        ~code:
+          (match outcome { /* RT-TODO: match arms/close */
+          `Replaced => crate::browser_stream_mux::close_attachment_replaced
+          `Closed => crate::browser_stream_mux::close_attachment_closed)
+        ~reason:
+          (match outcome { /* RT-TODO: match arms/close */ `Replaced => "replaced" | `Closed => "closed")
+        mux
+  None => ()
+}
+pub fn run_revoke(t: _, att: _) {
+with_lock t.sync_mutex (|()|       /* RT-TODO: try/exception => Result match */ { t.revoke ~session_id:att.session_id ~connection_id:att.connection_id { /* RT-TODO: match arms/close */ _ => ())
+}
+pub fn remove_if_current(t: _, att: _) {
+with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions att.session_id { /* RT-TODO: match arms/close */
+      Some current when current == att =>           hashtbl_remove t.sessions att.session_id
+      _ => ())
+
+/* --- attach / detach --- */
+}
+pub fn make_handle(session_id: _, connection_id: _) /* RT-TODO: labelled/optional params */ {
+{
+    handle_session_id = session_id;
+    handle_connection_id = connection_id;
+    handle_attempt = 0;
+    handle_mutex = mutex_create ();
+    handle_condition = condition_create ();
+    handle_outcome = None;
+  }
+}
+pub fn handle_attempt(handle: _) {
+handle.handle_attempt
+}
+pub fn handle_session_id(handle: _) {
+handle.handle_session_id
+}
+pub fn handle_connection_id(handle: _) {
+handle.handle_connection_id
+
+/** Block until this attachment ends: [`Closed] when the desktop
+    detached / the session moved or was deleted / the registry was
+    disposed, [`Replaced] when a newer attach preempted it. */
+}
+pub fn wait_attach(handle: _) {
+with_lock handle.handle_mutex (|()|       let /* RT-TODO: local rec fn */ loop () =
+        match handle.handle_outcome { /* RT-TODO: match arms/close */
+        Some outcome => outcome
+        None =>             condition_wait handle.handle_condition handle.handle_mutex;
+            loop ();
+      loop ())
+
+/** machine.ts attach.started + permissions sync + attached handshake.
+    A new attach preempts the session's previous attachment whatever its
+    status: its pending requests fail disconnected and its [wait_attach]
+    returns [`Replaced]. The grant callback runs (serialized) while the
+    attachment is [Attaching]; on success the attachment becomes
+    [Attached] and the [attached] control event is published. A failed
+    grant revokes and returns [Error unavailable] ("Browser permissions
+    could not be granted."). If this attach was itself preempted or
+    detached while the grant ran, [Ok handle] is returned and
+    [wait_attach] reports how it ended. */
+}
+pub fn attach(t: _, session_id: _, connection_id: _, version: _) /* RT-TODO: labelled/optional params */ {
+if version != protocol_version {
+    /* rpc.ts pins attach input version to the literal 4; the rejection
+       happens at the schema layer, so this wording is ours. */
+    Err (unavailable "Unsupported browser protocol version.")
+  } else {
+    let handle = make_handle ~session_id ~connection_id;
+    /* Select experimental streaming + egress policy once at
+       attachment start so disabled releases preserve legacy tunnel
+       behavior and active attachments stay coherent across RPCs. */
+    let stream_enabled = /* RT-TODO: try/exception => Result match */ { t.stream_enabled () { /* RT-TODO: match arms/close */ _ => false;
+    let policy =
+      if stream_enabled {
+        Some
+          (crate::browser_egress::make_policy
+             ~reserved_local_ports:t.reserved_local_ports
+             ~pin_store:t.pin_store ())
+      } else { None;
+    let att =
+      {
+        session_id;
+        connection_id;
+        attempt = 0;
+        status = Attaching;
+        browser_state = empty_browser_state;
+        pending = hashtbl_create 8;
+        tunnels = hashtbl_create 8;
+        tunnels_disposed = false;
+        grant_in_flight = true;
+        deleted = false;
+        handle;
+        stream_enabled;
+        policy;
+        stream = None;
+        stream_attached = false;
+      };
+    let registered =
+      with_lock t.mutex (|()|           if t.disposed { None
+          } else { {
+            att.attempt = t.next_attempt;
+            handle.handle_attempt = t.next_attempt;
+            t.next_attempt = t.next_attempt + 1;
+            let old = hashtbl_find_opt t.sessions session_id;
+            hashtbl_replace t.sessions session_id att;
+            let effects =
+              match old { /* RT-TODO: match arms/close */
+              None => None
+              Some old =>                   fail_pending_locked old;
+                  Some (old, dispose_tunnels_locked old);
+            Some effects
+          });
+    match registered { /* RT-TODO: match arms/close */
+    None => Err (unavailable "Browser is unavailable.")
+    Some old_effects =>         (match old_effects { /* RT-TODO: match arms/close */
+        Some (old, fd_effects) =>             run_fd_effects fd_effects;
+            close_stream t old `Replaced;
+            close_handle old.handle `Replaced
+        None => ());
+        let granted =
+          with_lock t.sync_mutex (|()|               /* RT-TODO: try/exception => Result match */ { t.grant ~session_id ~connection_id { /* RT-TODO: match arms/close */ _ => false);
+        let outcome =
+          if granted {
+            /* Flip to Attached and publish the handshake under the
+               publish mutex, so no command of this attachment can
+               overtake its [attached] event (the original's transition
+               lock gives the same order). */
+            with_lock t.publish_mutex (|()|                 let flipped =
+                  with_lock t.mutex (|()|                       att.grant_in_flight = false;
+                      let current =
+                        match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+                        Some current => current == att
+                        None => false;
+                      if current && att.status = Attaching { {
+                        att.status = Attached;
+                        `Attached
+                      }
+                      } } else { if current && att.status = Revoking {
+                        `Revoke_after_grant
+                      } else { `Superseded);
+                (match flipped { /* RT-TODO: match arms/close */
+                `Attached =>                     (/* RT-TODO: try/exception => Result match */ {
+                       t.publish ~session_id
+                         (control_attached
+                            ~capabilities:
+                              (if att.stream_enabled {
+                                 [ crate::browser_stream_mux::stream_capability ]
+                               } else { Vec::new())
+                            connection_id)
+                     with _ => ())
+                `Revoke_after_grant | `Superseded => ());
+                flipped)
+          } else {
+            with_lock t.mutex (|()|                 att.grant_in_flight = false;
+                let current =
+                  match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+                  Some current => current == att
+                  None => false;
+                if current && att.status = Attaching { {
+                  att.status = Revoking;
+                  `Grant_failed (dispose_tunnels_locked att)
+                }
+                } } else { if current && att.status = Revoking {
+                  `Revoke_after_grant
+                } else { `Superseded);
+        (match outcome { /* RT-TODO: match arms/close */
+        `Attached => Ok handle
+        `Grant_failed fd_effects =>             run_fd_effects fd_effects;
+            close_stream t att `Closed;
+            close_handle handle `Closed;
+            if not att.deleted { run_revoke t att;
+            remove_if_current t att;
+            Err (unavailable "Browser permissions could not be granted.")
+        `Revoke_after_grant =>             if not att.deleted { run_revoke t att;
+            remove_if_current t att;
+            Ok handle
+        `Superseded => Ok handle)
+
+/** Shared close path for detach / session.moved: pending requests fail
+    disconnected, tunnels are destroyed, [wait_attach] returns [`Closed],
+    then the grant is revoked. If the grant is still in flight the
+    revoking entry stays until it settles and the attach thread revokes.
+    Returns whether a live attachment was closed. */
+}
+pub fn close_attachment_internal(t: _, att: _) {
+let fd_effects, grant_in_flight =
+    with_lock t.mutex (|()|         att.status = Revoking;
+        fail_pending_locked att;
+        (dispose_tunnels_locked att, att.grant_in_flight));
+  run_fd_effects fd_effects;
+  close_stream t att `Closed;
+  close_handle att.handle `Closed;
+  if not grant_in_flight { {
+    if not att.deleted { run_revoke t att;
+    remove_if_current t att
+  }
+}
+pub fn detach(t: _, session_id: _, connection_id: _) /* RT-TODO: labelled/optional params */ {
+let att =
+    with_lock t.mutex (|()|         match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+        Some att
+          when att.connection_id = connection_id && att.status != Revoking =>             Some att
+        _ => None);
+  match att { /* RT-TODO: match arms/close */
+  None => false
+  Some att =>       close_attachment_internal t att;
+      true
+}
+pub fn close_attachment() {
+detach
+}
+pub fn session_moved(t: _, session_id: _) /* RT-TODO: labelled/optional params */ {
+let att =
+    with_lock t.mutex (|()|         match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+        Some att when att.status != Revoking => Some att
+        _ => None);
+  match att { /* RT-TODO: match arms/close */ None => () | Some att => close_attachment_internal t att
+}
+pub fn session_deleted(t: _, session_id: _) /* RT-TODO: labelled/optional params */ {
+let action =
+    with_lock t.mutex (|()|         match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+        None => None
+        Some att =>             att.deleted = true;
+            if att.status = Attached { {
+              /* The grant went with the session: no revoke. */
+              hashtbl_remove t.sessions session_id;
+              fail_pending_locked att;
+              Some (att, dispose_tunnels_locked att)
+            }
+            } } else { if att.status = Attaching { {
+              att.status = Revoking;
+              fail_pending_locked att;
+              Some (att, dispose_tunnels_locked att)
+            }
+            } else { None);
+  match action { /* RT-TODO: match arms/close */
+  None => ()
+  Some (att, fd_effects) =>       run_fd_effects fd_effects;
+      close_stream t att `Closed;
+      close_handle att.handle `Closed
+/* An attaching session's grant thread observes [deleted] and removes
+   the revoking entry without revoking. */
+
+/** machine.ts disposed: every attachment closes; attached ones revoke.
+    Attaching ones finish through their grant thread. Later attaches are
+    refused. Unlike the original this does not wait for revokes to drain. */
+}
+pub fn dispose(t: _) {
+let closing =
+    with_lock t.mutex (|()|         if t.disposed { Vec::new()
+        } else { {
+          t.disposed = true;
+          hashtbl_fold
+            (|_ att acc|               if att.status = Revoking { acc
+              } else { {
+                let was_attached = att.status = Attached;
+                att.status = Revoking;
+                fail_pending_locked att;
+                (att, was_attached, dispose_tunnels_locked att)  /* RT-TODO: cons */ +  acc
+              })
+            t.sessions Vec::new()
+        });
+  list_iter
+    (|(att, was_attached, fd_effects)|       run_fd_effects fd_effects;
+      close_stream t att `Closed;
+      close_handle att.handle `Closed;
+      if was_attached && not att.grant_in_flight { {
+        run_revoke t att;
+        remove_if_current t att
+      })
+    closing
+
+/* --- tab inventory (rpc.ts state) --- */
+
+/** connection.ts state RPC: only the current attached connection may
+    publish; anything else is [unavailable] "Browser is unavailable.".
+    Returns the ack. */
+}
+pub fn publish_state(t: _, session_id: _, connection_id: _, state_json: _) /* RT-TODO: labelled/optional params */ {
+if not (t.validate_state state_json) {
+    Err (unavailable "Invalid browser state.")
+  } else {
+    with_lock t.mutex (|()|         match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+        Some att when att.status = Attached && att.connection_id = connection_id
+          =>             att.browser_state = state_json;
+            Ok ()
+        _ => Err (unavailable "Browser is unavailable."))
+}
+pub fn tabs_of(t: _, session_id: _) /* RT-TODO: labelled/optional params */ {
+with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+      Some att when att.status = Attached => (
+          match crate::json::find "tabs" att.browser_state { /* RT-TODO: match arms/close */
+          Some (crate::json::Array tabs) => tabs
+          _ => Vec::new())
+      _ => Vec::new())
+}
+pub fn focused(t: _, session_id: _) /* RT-TODO: labelled/optional params */ {
+with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+      Some att when att.status = Attached =>           json_string_field "focusedTabID" att.browser_state
+      _ => None)
+}
+pub fn state_of(t: _, session_id: _) /* RT-TODO: labelled/optional params */ {
+with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+      Some att when att.status = Attached => Some att.browser_state
+      _ => None)
+}
+pub fn status_of(t: _, session_id: _) /* RT-TODO: labelled/optional params */ {
+with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+      Some att => Some att.status
+      None => None)
+}
+pub fn is_attached(t: _, session_id: _) /* RT-TODO: labelled/optional params */ {
+match status_of t ~session_id { /* RT-TODO: match arms/close */ Some Attached => true | _ => false
+
+/** machine.ts hasSession: an attachment or a permission sync in
+    flight owns the session's browser rules. */
+}
+pub fn has_session(t: _, session_id: _) /* RT-TODO: labelled/optional params */ {
+with_lock t.mutex (|()| hashtbl_mem t.sessions session_id)
+
+/** machine.ts selectConnection: the attached connection and its tabs, or
+    the error a tool call returns while it has none. */
+}
+pub fn select_connection(t: _, session_id: _) /* RT-TODO: labelled/optional params */ {
+with_lock t.mutex (|()|       match hashtbl_find_opt t.sessions session_id { /* RT-TODO: match arms/close */
+      Some att when att.status = Attached =>           let tabs =
+            match crate::json::find "tabs" att.browser_state { /* RT-TODO: match arms/close */
+            Some (crate::json::Array tabs) => tabs
+            _ => Vec::new();
+          Ok (att.connection_id, tabs)
+      Some att when att.status = Attaching => Err still_connecting_error
+      _ => Err not_attached_error)
+}
+pub fn tab_unavailable_error(tab_id: _, tabs: _) {
+let listed =
+    tabs
+    > list_filteri (|i _| i < 10)
+    > list_map (|tab|            let id = option_value (json_string_field "id" tab) ~default:"";
+           let url = option_value (json_string_field "url" tab) ~default:"";
+           let url =
+             if string_length url > 100 { string_sub url 0 100 + "…" } else { url;
+           printf_sprintf "%s (%s)" id url);
+  let more =
+    if list_length tabs > list_length listed {
+      printf_sprintf ", and %d more from browser.tabs.list({})"
+        (list_length tabs - list_length listed)
+    } else { "";
+  {
+    code = "tab_unavailable";
+    message =
+      printf_sprintf
+        "[browser.tab_unavailable] No open tab in this session has the ID \
+         %s; it was closed or came from another session. %s%s. Never use a \
+         request ID, file ID, or element ref as a tabID."
+        tab_id
+        (if listed = Vec::new() {
+           "This session has no open tabs. Open one with \
+            browser.tabs.open({ url })"
+         } else {
+           printf_sprintf "Open tabs: %s%s. Use one of these IDs"
+             (string_concat ", " listed) more)
+        "";
+  }
+
+/** machine.ts selectTarget: the attachment and tab an action targets. */
+}
+pub fn select_target(t: _, session_id: _, action_json: _) /* RT-TODO: labelled/optional params */ {
+match select_connection t ~session_id { /* RT-TODO: match arms/close */
+  Err _ as error => error
+  Ok (connection_id, tabs) => (
+      match json_string_field "tabID" action_json { /* RT-TODO: match arms/close */
+      None => Ok (connection_id, None)
+      Some tab_id => (
+          match
+            list_find_opt
+              (|tab| json_string_field "id" tab = Some tab_id)
+              tabs
+          with
+          Some tab => Ok (connection_id, Some tab)
+          None => Err (tab_unavailable_error tab_id tabs)))
+
+/* --- commands (connection.ts request / command / result RPCs) --- */
+}

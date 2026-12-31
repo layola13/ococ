@@ -1,0 +1,910 @@
+// Ported from lib/platform.ml (ococ 0.1.249)
+// part 02 of platform
+
+pub fn open_devnull<T0, T1>(arg0: T0 /*RT-TODO pattern ?(perm = 0o666)*/, flags: T1) {
+ crate::unix::openfile devnull_path flags perm
+
+// Credential prompts must never reach the TUI: git reads
+// usernames/passwords from /dev/tty directly, bypassing a
+// devnull stdin, and writes the prompt over the composer
+// while the TUI raw-mode reader eats the answer (user
+// 2026-12-30 screenshot: Username for https://github.com
+// stuck in the composer).  Every captured/non-interactive
+// subprocess gets these forced, so a missing credential is
+// an explicit error (terminal prompts disabled) the model
+// or user can act on, never a hidden interactive prompt.
+}
+
+
+pub fn credential_prompt_env() {
+  [ ("GIT_TERMINAL_PROMPT", "0"); ("GCM_INTERACTIVE", "never") ]
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn noninteractive_env<T0>(env: T0) {
+  let forced = crate::list::map fst credential_prompt_env ;
+  let kept =
+    crate::array::to_list env
+    |> crate::list::filter (|entry|
+           match crate::string::index_opt entry '=' /*RT-TODO with*/
+           Some i => !(crate::list::mem (crate::string::sub entry 0 i) forced)
+           None => true)
+  ;
+  crate::array::of_list
+    (kept /*RT-TODO append*/ + crate::list::map (|k,, v| k  /*RT-TODO concat*/ +  "="  /*RT-TODO concat*/ +  v) credential_prompt_env)
+
+// CSPRNG bytes: BCryptGenRandom on Windows (no /dev/urandom
+// there -- opening it crashed bare startup on real hardware),
+// /dev/urandom read loop on POSIX.  Raises Failure on error.
+}
+
+
+// RT-STUB: external random_bytes = "caml_spawn_random_bytes"
+
+pub fn random_bytes() { panic!("RT-STUB random_bytes") } // RT-TODO: signature i64 -> Vec<u8>
+
+
+// RT-STUB: external fd_is_pipe = "caml_spawn_fd_is_pipe"  // 0 other/socket, 1 pipe, 2 console, 3 always-ready (disk/char)
+
+pub fn fd_is_pipe() { panic!("RT-STUB fd_is_pipe") } // RT-TODO: signature crate::unix::FileDescr -> bool
+
+
+// RT-STUB: external fd_kind = "caml_spawn_fd_kind"
+
+pub fn fd_kind() { panic!("RT-STUB fd_kind") } // RT-TODO: signature crate::unix::FileDescr -> i64
+
+
+// RT-STUB: external pipe_available = "caml_spawn_pipe_available"
+
+pub fn pipe_available() { panic!("RT-STUB pipe_available") } // RT-TODO: signature crate::unix::FileDescr -> bool
+
+
+// RT-STUB: external console_available = "caml_spawn_console_available"  // 0 none, 1 byte records, 2 non-byte records discarded
+// (resize wake, surfaced as select exceptional).  Discarding
+// drains the whole non-byte head of the queue (capped in the
+// stub), so a key queued behind focus/resize/key-up records
+// accumulated while the window was unfocused is readable in
+// the same call instead of after repeated 64-record batches.
+
+pub fn console_available() { panic!("RT-STUB console_available") } // RT-TODO: signature crate::unix::FileDescr -> bool
+
+
+// RT-STUB: external console_event_kind = "caml_spawn_console_event_kind"  // True once after a discarded console FOCUS_EVENT_RECORD
+// reported focus-in (legacy conhost shape; VT terminals send
+// CSI I for mode 1004 instead).  The TUI re-asserts its
+// console/VT modes on it.  Always false on POSIX.
+
+pub fn console_event_kind() { panic!("RT-STUB console_event_kind") } // RT-TODO: signature crate::unix::FileDescr -> i64
+
+
+// RT-STUB: external console_take_focus_in = "caml_spawn_console_take_focus_in"  // Windows existence probe (OpenProcess + zero-timeout wait in
+// spawn_stubs.c); see the kill section below for why the POSIX
+// [Unix.kill pid 0] shape cannot be used there.
+
+pub fn console_take_focus_in() { panic!("RT-STUB console_take_focus_in") } // RT-TODO: signature () -> bool
+
+
+// RT-STUB: external process_alive = "caml_spawn_process_alive"  // Real Windows pid for a Spawn.spawn pid (which is the process
+// HANDLE value on Win32, kept so Unix.waitpid works), 0 when
+// the value is not a process handle (external real pid), and
+// the identity on Unix.
+
+pub fn process_alive() { panic!("RT-STUB process_alive") } // RT-TODO: signature i64 -> bool
+
+
+// RT-STUB: external real_pid = "caml_spawn_real_pid"
+
+pub fn real_pid() { panic!("RT-STUB real_pid") } // RT-TODO: signature i64 -> i64
+
+
+pub fn cwd_mutex() {
+ crate::mutex::create ()
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn with_cwd<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(optional = false)*/, cwd: T1, f: T2) {
+  match cwd /*RT-TODO with*/
+  None => f ()
+  Some dir =>
+      crate::mutex::lock cwd_mutex;
+      crate::fun::protect
+        /*RT-TODO label*/ finally: (|| crate::mutex::unlock cwd_mutex)
+        (||
+          let old = crate::sys::getcwd () ;
+          match crate::unix::chdir dir /*RT-TODO with*/
+          () =>
+              crate::fun::protect
+                /*RT-TODO label*/ finally: (|| /*RT-TODO try*/ crate::unix::chdir old /*RT-TODO with*/ _ -> ())
+                f
+          exception crate::unix::unix_error (error, _, _) =>
+              if optional { /*RT-TODO if-then*/ f ()
+              } else { /*RT-TODO else*/ panic! /*RT-TODO raise*/ (crate::unix::unix_error (error, "chdir", dir)))
+
+// Termux (Play build) exec rewrite: Android 10+ SELinux
+// forbids execve of files in the app data directory
+// (targetSdk >= 29, W^X); termux-exec normally rewrites
+// execs to /system/bin/linker64 <elf> through an LD_PRELOAD
+// intercept, but our musl process has no such preload (the
+// launcher unsets it -- a bionic .so cannot load into musl),
+// so a direct execve of sqrequest/sqlite3/sh from here is
+// denied.  Rewrite spawns of app-data files to linker64
+// explicitly:
+// - static-pie ELF (no PT_INTERP; our bundled musl
+// binaries): linker64 <elf> args, LD_PRELOAD and
+// LD_LIBRARY_PATH stripped (bionic preload poisons musl).
+// - bionic ELF (PT_INTERP /system/bin/linker64; Termux
+// packages like sh/git): linker64 <elf> args, with
+// LD_PRELOAD=$PREFIX/lib/libtermux-exec.so ensured so
+// their own children and shebangs keep working.
+// - script (#!): linker64 <interpreter> [shebang arg]
+// <script> args, /bin and /usr/bin interpreters mapped
+// into the Termux prefix, bionic env as above.
+// System binaries (/system/...) and anything outside the
+// app data tree exec directly as before.
+}
+
+
+pub fn termux_linker64() {
+ "/system/bin/linker64"
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn starts_with<T0, T1>(prefix: T0, s: T1) {
+  crate::string::length s >= crate::string::length prefix
+  && crate::string::sub s 0 (crate::string::length prefix) = prefix
+}
+
+
+pub fn read_file_prefix<T0, T1>(path: T0, max_len: T1) {
+  /*RT-TODO try*/
+    let ic = open_in_bin path ;
+    crate::fun::protect
+      /*RT-TODO label*/ finally: (|| close_in_noerr ic)
+      (||
+        let buf = crate::bytes::create max_len ;
+        let n = input ic buf 0 max_len ;
+        crate::bytes::sub_string buf 0 n)
+  /*RT-TODO with*/ _ -> ""
+
+// [Some interp] for a dynamic ELF, [None] for a static ELF
+// or a non-ELF file.
+}
+
+
+pub fn elf_interp<T0>(path: T0) {
+  let head = read_file_prefix path 4096 ;
+  let len = crate::string::length head ;
+  if len < 64 || crate::string::sub head 0 4 != "\x7fELF" || head.[4] != '\x02'
+  { /*RT-TODO if-then*/ None
+  } else { /*RT-TODO else*/
+    let u16 off =
+      crate::char::code head.[off] | (crate::char::code head.[off + 1] << 8)
+    ;
+    let u32 off =
+      crate::char::code head.[off]
+      | (crate::char::code head.[off + 1] << 8)
+      | (crate::char::code head.[off + 2] << 16)
+      | (crate::char::code head.[off + 3] << 24)
+    ;
+    let u64 off =
+      let lo = u32 off and hi = u32 (off + 4) ;
+      lo + (hi << 32)
+    ;
+    let phoff = u64 32 ;
+    let phentsize = u16 54 ;
+    let phnum = u16 56 ;
+    let /*RT-TODO rec*/ scan i =
+      if i >= phnum { /*RT-TODO if-then*/ None
+      } else { /*RT-TODO else*/
+        let off = phoff + (i * phentsize) ;
+        if off + 56 > len { /*RT-TODO if-then*/ None
+        } else { /*RT-TODO else*/ if u32 off = 3 // PT_INTERP { /*RT-TODO if-then*/
+          let str_off = u64 (off + 8) ;
+          let str_len = u64 (off + 32) ;
+          if str_off + str_len > len { /*RT-TODO if-then*/ None
+          } else { /*RT-TODO else*/
+            let raw = crate::string::sub head str_off str_len ;
+            let raw =
+              match crate::string::index_opt raw '\x00' /*RT-TODO with*/
+              Some z => crate::string::sub raw 0 z
+              None => raw
+            ;
+            Some raw
+        } else { /*RT-TODO else*/ scan (i + 1)
+    ;
+    scan 0
+}
+
+
+pub fn env_set<T0, T1, T2>(env: T0, key: T1, value: T2) {
+  let prefix = key  /*RT-TODO concat*/ +  "=" ;
+  let kept =
+    crate::array::to_list env
+    |> crate::list::filter (|entry| !(starts_with prefix entry))
+  ;
+  crate::array::of_list (kept /*RT-TODO append*/ + [ prefix  /*RT-TODO concat*/ +  value ])
+}
+
+
+pub fn env_unset<T0, T1>(env: T0, keys: T1) {
+  crate::array::to_list env
+  |> crate::list::filter (|entry|
+         !(crate::list::exists
+              (|key| starts_with (key  /*RT-TODO concat*/ +  "=") entry)
+              keys))
+  |> crate::array::of_list
+}
+
+
+pub fn termux_exec_plan<T0, T1, T2, T3>(prefix: T0, prog: T1, argv: T2, env: T3) {
+  let env_array =
+    crate::option::value env /*RT-TODO label*/ default: (crate::unix::environment ())
+  ;
+  let env_list =
+    crate::array::to_list env_array
+    |> crate::list::filter_map (|entry|
+           match crate::string::index_opt entry '=' /*RT-TODO with*/
+           Some i =>
+               Some
+                 ( crate::string::sub entry 0 i,
+                   crate::string::sub entry (i + 1)
+                     (crate::string::length entry - i - 1) )
+           None => None)
+  ;
+  let resolved =
+    if crate::string::contains prog '/' { /*RT-TODO if-then*/
+      if crate::filename::is_relative prog { /*RT-TODO if-then*/
+        Some (crate::filename::concat (crate::sys::getcwd ()) prog)
+      } else { /*RT-TODO else*/ Some prog
+    } else { /*RT-TODO else*/ crate::which::which /*RT-TODO label*/ env: env_list prog
+  ;
+  match resolved /*RT-TODO with*/
+  None => (prog, argv, env)
+  Some path =>
+      let in_app_data =
+        starts_with prefix path
+        || starts_with "/data/data/" path
+        || starts_with "/data/user/" path
+      ;
+      if !in_app_data { /*RT-TODO if-then*/ (prog, argv, env)
+      } else { /*RT-TODO else*/
+        let rest =
+          if crate::array::length argv > 1 { /*RT-TODO if-then*/
+            crate::array::sub argv 1 (crate::array::length argv - 1)
+          } else { /*RT-TODO else*/ vec![]
+        ;
+        let bionic_env () =
+          let preload = prefix  /*RT-TODO concat*/ +  "/lib/libtermux-exec.so" ;
+          if crate::sys::file_exists preload { /*RT-TODO if-then*/
+            let current =
+              crate::list::assoc_opt "LD_PRELOAD" env_list
+              |> crate::option::value /*RT-TODO label*/ default: ""
+            ;
+            if starts_with preload current
+               || crate::string::split_on_char ':' current
+                  |> crate::list::mem preload
+            { /*RT-TODO if-then*/ Some env_array
+            } else { /*RT-TODO else*/
+              Some
+                (env_set env_array "LD_PRELOAD"
+                   (if current = "" { /*RT-TODO if-then*/ preload
+                    } else { /*RT-TODO else*/ preload  /*RT-TODO concat*/ +  ":"  /*RT-TODO concat*/ +  current))
+          } else { /*RT-TODO else*/ Some env_array
+        ;
+        let head = read_file_prefix path 256 ;
+        if crate::string::length head >= 2 && crate::string::sub head 0 2 = "#!" { /*RT-TODO if-then*/
+          // Script: parse the shebang interpreter.
+          let line =
+            match crate::string::index_opt head '\n' /*RT-TODO with*/
+            Some i => crate::string::sub head 2 (i - 2)
+            None => crate::string::sub head 2 (crate::string::length head - 2)
+          ;
+          let parts =
+            crate::string::split_on_char ' ' (crate::string::trim line)
+            |> crate::list::filter (|part| part != "")
+          ;
+          match parts /*RT-TODO with*/
+          Vec::new() => (prog, argv, env)
+          interp /*RT-TODO cons*/ :: shebang_args =>
+              let interp =
+                if starts_with "/bin/" interp
+                   || starts_with "/usr/bin/" interp
+                { /*RT-TODO if-then*/ prefix  /*RT-TODO concat*/ +  "/bin/"  /*RT-TODO concat*/ +  crate::filename::basename interp
+                } else { /*RT-TODO else*/ interp
+              ;
+              ( termux_linker64,
+                crate::array::concat
+                  [
+                    vec![ termux_linker64; interp ];
+                    crate::array::of_list shebang_args;
+                    vec![ path ];
+                    rest;
+                  ],
+                bionic_env () )
+        } else { /*RT-TODO else*/ if crate::string::length head >= 4
+                && crate::string::sub head 0 4 = "\x7fELF"
+        { /*RT-TODO if-then*/
+          match elf_interp path /*RT-TODO with*/
+          Some _ =>
+              // Bionic dynamic ELF.
+              ( termux_linker64,
+                crate::array::concat [ vec![ termux_linker64; path ]; rest ],
+                bionic_env () )
+          None =>
+              // Static-pie (musl) ELF: strip bionic preload.
+              ( termux_linker64,
+                crate::array::concat [ vec![ termux_linker64; path ]; rest ],
+                Some
+                  (env_unset env_array
+                     [ "LD_PRELOAD"; "LD_LIBRARY_PATH" ]) )
+        } else { /*RT-TODO else*/ (prog, argv, env)
+}
+
+
+pub fn spawn<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(env: T0, cwd: T1, arg2: T2 /*RT-TODO pattern ?(cwd_optional = false)*/, arg3: T3 /*RT-TODO pattern ?(setsid = false)*/, arg4: T4 /*RT-TODO pattern ?(search_path = true)*/, exec_fail_message: T5, prog: T6, argv: T7, stdin: T8, stdout: T9, stderr: T10) {
+  (match crate::sys::getenv_opt "OCC_SPAWN_DEBUG" /*RT-TODO with*/
+   Some _ =>
+       crate::printf::eprintf
+         "[spawn-debug] prog={} termux={} real_android={} prefix={}\n%!"
+         prog is_termux is_real_android
+         (crate::option::value termux_prefix /*RT-TODO label*/ default: "-")
+   None => ());
+  let prog, argv, env, search_path =
+    match termux_prefix /*RT-TODO with*/
+    | Some prefix
+      if /*RT-TODO guard*/ (!is_windows) && is_real_android
+           && crate::sys::file_exists termux_linker64 ->
+        let prog, argv, env =
+          termux_exec_plan prefix prog argv env
+        ;
+        if prog = termux_linker64 { /*RT-TODO if-then*/ (prog, argv, env, false)
+        } else { /*RT-TODO else*/ (prog, argv, env, search_path)
+    _: > (prog, argv, env, search_path)
+  ;
+  if is_windows { /*RT-TODO if-then*/
+    with_cwd /*RT-TODO label*/ optional: cwd_optional cwd (||
+        crate::unix::create_process_env prog argv
+          (crate::option::value env /*RT-TODO label*/ default: (crate::unix::environment ()))
+          stdin stdout stderr)
+  } else { /*RT-TODO else*/
+    match crate::unix::fork () /*RT-TODO with*/
+    0 =>
+        (/*RT-TODO try*/
+           if setsid { /*RT-TODO if-then*/ let _ = (crate::unix::setsid ());
+           (match cwd /*RT-TODO with*/
+            None => ()
+            Some dir => (
+                /*RT-TODO try*/ crate::unix::chdir dir
+                /*RT-TODO with*/ crate::unix::unix_error _ ->
+                  if !cwd_optional { /*RT-TODO if-then*/ Unix._exit 127));
+           crate::unix::dup2 stdin crate::unix::stdin;
+           crate::unix::dup2 stdout crate::unix::stdout;
+           crate::unix::dup2 stderr crate::unix::stderr;
+           (match (env, search_path) /*RT-TODO with*/
+            Some env, true => crate::unix::execvpe prog argv env
+            Some env, false => crate::unix::execve prog argv env
+            None, true => crate::unix::execvp prog argv
+            None, false => crate::unix::execv prog argv)
+         /*RT-TODO with*/ exn ->
+           // Report on the child's stderr (often a pipe the
+// parent reads) so exec failure is not a bare EOF.
+           (match exec_fail_message /*RT-TODO with*/
+            Some make => (
+                /*RT-TODO try*/
+                  let message = make exn  /*RT-TODO concat*/ +  "\n" ;
+                  let _ = (crate::unix::write crate::unix::stderr
+                       (crate::bytes::unsafe_of_string message)
+                       0 (crate::string::length message))
+                /*RT-TODO with*/ _ -> ())
+            None => ()));
+        Unix._exit 127
+    pid: > pid
+
+// Double-fork detached work (migration): Unix keeps the exact
+// double-fork; Windows has no fork, so the work runs on a thread
+// in-process.  The work must therefore be self-contained and
+// must not call [exit].
+}
+
+
+pub fn fork_detached<T0>(f: T0) {
+  if is_windows { /*RT-TODO if-then*/ let _ = (crate::thread::create f ())
+  } else { /*RT-TODO else*/
+    match crate::unix::fork () /*RT-TODO with*/
+    0 => (
+        (match crate::unix::fork () /*RT-TODO with*/
+         0 => (/*RT-TODO try*/ f () /*RT-TODO with*/ _ -> ())
+         _pid: > ()
+         exception crate::unix::unix_error _ => ());
+        Unix._exit 0)
+    pid: > (/*RT-TODO try*/ let _ = (crate::unix::waitpid Vec::new() pid) /*RT-TODO with*/ _ -> ())
+    exception crate::unix::unix_error _ => ()
+
+// Unix.create_process[_env] drop-in that routes through
+// [spawn] on real Android/Termux, where direct execve of
+// app-data files is SELinux-denied and spawns must be
+// rewritten to linker64 (see termux_exec_plan).  Everywhere
+// else it is Unix.create_process[_env] verbatim, including
+// the Unix_error on exec failure.  On Android a failed exec
+// surfaces as the child exiting 127 (spawn semantics), so
+// callers must already handle EOF/exit -- the service and
+// sqrequest-pool callers do.  Real-device evidence
+// 2026-12-22: service self-spawn and sqrequest spawn both
+// died "Permission denied" through create_process while
+// Platform.spawn callers worked.
+}
+
+
+pub fn create_process_env<T0, T1, T2, T3, T4, T5>(prog: T0, argv: T1, env: T2, stdin: T3, stdout: T4, stderr: T5) {
+  match termux_prefix /*RT-TODO with*/
+  Some _ if /*RT-TODO guard*/ (!is_windows) && is_real_android =>
+      spawn env prog argv stdin stdout stderr ()
+  _: > crate::unix::create_process_env prog argv env stdin stdout stderr
+}
+
+
+pub fn create_process<T0, T1, T2, T3, T4>(prog: T0, argv: T1, stdin: T2, stdout: T3, stderr: T4) {
+  match termux_prefix /*RT-TODO with*/
+  Some _ if /*RT-TODO guard*/ (!is_windows) && is_real_android =>
+      spawn prog argv stdin stdout stderr ()
+  _: > crate::unix::create_process prog argv stdin stdout stderr
+
+// Re-exec this binary with [argv]: Unix.execv everywhere
+// except real Android, where direct execve of the app-data
+// binary is SELinux-denied -- spawn (linker64 rewrite),
+// wait, and mirror the exit code (128+signal).  Never
+// returns on the execv path.
+}
+
+
+pub fn exec_self<T0>(argv: T0) {
+  if crate::android::is_real { /*RT-TODO if-then*/ {
+    let pid =
+      create_process crate::sys::executable_name argv crate::unix::stdin crate::unix::stdout
+        crate::unix::stderr
+    ;
+    match snd (crate::unix::waitpid Vec::new() pid) /*RT-TODO with*/
+    crate::unix::w_e_x_i_t_e_d code => code
+    crate::unix::w_s_i_g_n_a_l_e_d signal | crate::unix::w_s_t_o_p_p_e_d signal => 128 + signal
+  }
+  } else { /*RT-TODO else*/ crate::unix::execv crate::sys::executable_name argv
+
+// Fork a child running [f] (daemon-in-process): Unix only.
+// Windows raises [Failure]; callers must have a re-exec path
+// there (pty daemon re-execs the opencode binary).
+}
+
+
+pub fn fork_child<T0>(f: T0) {
+  if is_windows { /*RT-TODO if-then*/ panic! "Unix.fork not implemented"
+  } else { /*RT-TODO else*/
+    match crate::unix::fork () /*RT-TODO with*/
+    0 =>
+        (/*RT-TODO try*/ f () /*RT-TODO with*/ _ -> ());
+        Unix._exit 0
+    pid: > pid
+
+// ---------- kill: signal mapping + process-tree kill ----------
+//
+// Windows has no POSIX signals and no process groups, and the
+// [Sys.sig*] numbers for signals Windows does not have (sigkill,
+// sighup, sigusr1, sigtstp, ...) collapse to one unavailable
+// value there, so an [int] signal cannot tell "kill it" from
+// "interrupt its turn" (session_claim's SIGUSR1) once compiled
+// for Win32.  Callers therefore name the signal with this type;
+// on Unix it maps straight back to the [Sys] number and [kill]
+// is [Unix.kill] verbatim (negative pid = process group, pid 0
+// = own group, signal 0 = existence probe), so Linux behaviour
+// is unchanged.
+//
+// Windows mapping (original cross-spawn-spawner killGroup /
+// killOne): a terminating signal (Term/Kill/Int/Hup) ends the
+// process -- [kill] terminates just it (TerminateProcess via
+// [Unix.kill] with SIGKILL, [taskkill /F] as fallback), and
+// [kill_tree] runs [taskkill /pid <pid> /T /F] whatever the
+// terminating signal was, falling back to terminating the root
+// alone when taskkill fails (already-dead root, no taskkill).
+// [Probe] is the existence check: OCaml's Win32 [Unix.kill]
+// implements only [Sys.sigkill] -- [Unix.kill pid 0] and
+// [Unix.kill pid Sys.sigterm] raise EINVAL there -- so the
+// probe goes through [process_alive] (OpenProcess + wait) and
+// single-process termination through [Unix.kill pid
+// Sys.sigkill] (TerminateProcess).  Usr1/Tstp have no Windows
+// equivalent and raise [Unix_error (EINVAL, "kill", _)] instead
+// of silently terminating the target -- callers already catch
+// [Unix_error] around these (session_claim then reports the
+// interrupt as not delivered, terminal.suspend is non-Windows).
+//
+// Negative-pid guard: a negative pid never reaches Win32 or
+// taskkill.  [kill (-pid) signal] on Windows means the tree
+// rooted at [pid], exactly what the Unix group kill meant for
+// a setsid child; [kill_tree] requires a positive pid on every
+// platform, and [kill 0 _] on Windows is a probe of self or
+// EINVAL, never a group terminate.
+}
+
+
+pub enum Signal {
+    Probe,
+    Term,
+    Kill,
+    Int,
+    Hup,
+    Usr1,
+    Tstp,
+    Number(i64),
+}
+
+
+pub fn signal_number() {
+ match /*RT-TODO function*/
+  Probe => 0
+  Term => crate::sys::sigterm
+  Kill => crate::sys::sigkill
+  Int => crate::sys::sigint
+  Hup => crate::sys::sighup
+  Usr1 => crate::sys::sigusr1
+  Tstp => crate::sys::sigtstp
+  Number number => number
+} // RT-TODO: value binding, call-site shape
+
+
+pub enum KillAction {
+    Probe_process,
+    Terminate_process,
+    Terminate_tree,
+    Unsupported_signal,
+}
+
+
+pub fn windows_kill_action<T0, T1, T2>(tree: T0, pid: T1, signal: T2) {
+  let terminating =
+    match signal /*RT-TODO with*/
+    Term | Kill | Int | Hup => true
+    Number number =>
+        number < 0 || crate::list::mem number [ 1; 2; 9; 15 ]
+    Probe | Usr1 | Tstp => false
+  ;
+  let probe =
+    match signal /*RT-TODO with*/ Probe | Number 0 -> true | _ -> false
+  ;
+  if pid = 0 { /*RT-TODO if-then*/ if probe { /*RT-TODO if-then*/ Probe_process } else { /*RT-TODO else*/ Unsupported_signal
+  } else { /*RT-TODO else*/ if probe { /*RT-TODO if-then*/ Probe_process
+  } else { /*RT-TODO else*/ if !terminating { /*RT-TODO if-then*/ Unsupported_signal
+  } else { /*RT-TODO else*/ if tree || pid < 0 { /*RT-TODO if-then*/ Terminate_tree
+  } else { /*RT-TODO else*/ Terminate_process
+
+// Original argv order: taskkill /pid <pid> /T /F.
+}
+
+
+pub fn taskkill_argv<T0, T1>(tree: T0, pid: T1) {
+  if tree { /*RT-TODO if-then*/ vec![ "taskkill"; "/pid"; string_of_int pid; "/T"; "/F" ]
+  } else { /*RT-TODO else*/ vec![ "taskkill"; "/pid"; string_of_int pid; "/F" ]
+}
+
+
+pub fn run_taskkill<T0, T1>(tree: T0, pid: T1) {
+  // taskkill needs the real pid; a spawn pid is the process
+// handle value on Windows (see real_pid).
+  let pid = match real_pid pid /*RT-TODO with*/ 0 -> pid | real -> real ;
+  let devnull = open_devnull [ crate::unix::o__r_d_w_r ] ;
+  match
+    spawn /*RT-TODO label*/ prog: "taskkill" /*RT-TODO label*/ argv: (taskkill_argv tree pid)
+      /*RT-TODO label*/ stdin: devnull /*RT-TODO label*/ stdout: devnull /*RT-TODO label*/ stderr: devnull ()
+  /*RT-TODO with*/
+  child: >
+      crate::unix::close devnull;
+      (match crate::unix::waitpid Vec::new() child /*RT-TODO with*/
+       _, crate::unix::w_e_x_i_t_e_d 0 => true
+       _: > false
+       exception crate::unix::unix_error _ => false)
+  exception crate::unix::unix_error _ =>
+      crate::unix::close devnull;
+      false
+}
+
+
+pub fn terminate_one_windows<T0>(pid: T0) {
+  // Sigkill is the one signal Win32 Unix.kill implements
+// (TerminateProcess); sigterm raises EINVAL there.
+  match crate::unix::kill pid crate::sys::sigkill /*RT-TODO with*/
+  () => true
+  exception crate::unix::unix_error _ => run_taskkill /*RT-TODO label*/ tree: false pid
+}
+
+
+pub fn probe_windows<T0>(pid: T0) {
+  if pid != 0 && !(process_alive (abs pid)) { /*RT-TODO if-then*/
+    panic! /*RT-TODO raise*/ (crate::unix::unix_error (crate::unix::e_s_r_c_h, "kill", string_of_int pid))
+}
+
+
+pub fn kill_tree_windows<T0>(pid: T0) {
+  run_taskkill /*RT-TODO label*/ tree: true pid || terminate_one_windows pid
+}
+
+
+pub fn kill<T0, T1>(pid: T0, signal: T1) {
+  logf "spawn kill pid={} signal={} own={} stack={}" pid
+    (signal_number signal) (crate::unix::getpid ())
+    (crate::printexc::raw_backtrace_to_string (crate::printexc::get_callstack 8));
+  if !is_windows { /*RT-TODO if-then*/ crate::unix::kill pid (signal_number signal)
+  } else { /*RT-TODO else*/
+    match windows_kill_action /*RT-TODO label*/ tree: false pid signal /*RT-TODO with*/
+    Probe_process => probe_windows pid
+    Terminate_process =>
+        if !(terminate_one_windows pid) { /*RT-TODO if-then*/
+          panic! /*RT-TODO raise*/ (crate::unix::unix_error (crate::unix::e_s_r_c_h, "kill", string_of_int pid))
+    Terminate_tree =>
+        if !(kill_tree_windows (-pid)) { /*RT-TODO if-then*/
+          panic! /*RT-TODO raise*/ (crate::unix::unix_error (crate::unix::e_s_r_c_h, "kill", string_of_int pid))
+    Unsupported_signal =>
+        panic! /*RT-TODO raise*/ (crate::unix::unix_error (crate::unix::e_i_n_v_a_l, "kill", string_of_int pid))
+
+// Process-group/tree kill for a setsid child: Unix signals the
+// group then the leader (each best-effort, as the historical
+// pairs did); Windows taskkills the tree with the root-only
+// fallback.  Best-effort once the signal is a terminating one:
+// an already-dead tree is not an error for cancel/stop paths.
+// [pid] must be positive -- a group/tree root, never 0 or a
+// pre-negated group id.
+}
+
+
+pub fn kill_tree<T0, T1>(pid: T0, signal: T1) {
+  logf "spawn kill_tree pid={} signal={} own={} stack={}" pid
+    (signal_number signal) (crate::unix::getpid ())
+    (crate::printexc::raw_backtrace_to_string (crate::printexc::get_callstack 8));
+  if pid <= 0 { /*RT-TODO if-then*/
+    panic! /*RT-TODO raise*/ (crate::unix::unix_error (crate::unix::e_i_n_v_a_l, "kill", string_of_int pid))
+  } else { /*RT-TODO else*/ if !is_windows { /*RT-TODO if-then*/ {
+    (/*RT-TODO try*/ crate::unix::kill (-pid) (signal_number signal) /*RT-TODO with*/ _ -> ());
+    /*RT-TODO try*/ crate::unix::kill pid (signal_number signal) /*RT-TODO with*/ _ -> ()
+  }
+  } else { /*RT-TODO else*/
+    match windows_kill_action /*RT-TODO label*/ tree: true pid signal /*RT-TODO with*/
+    Probe_process => probe_windows pid
+    Terminate_tree | Terminate_process => let _ = (kill_tree_windows pid)
+    Unsupported_signal =>
+        panic! /*RT-TODO raise*/ (crate::unix::unix_error (crate::unix::e_i_n_v_a_l, "kill", string_of_int pid))
+
+// Blocking wait stub: console handles + high-resolution timer
+// (spawn_stubs.c).  Returns signaled index, -1 timeout, -2
+// error.  Empty array = precise slice sleep.
+}
+
+
+// RT-STUB: external wait_handles = "caml_spawn_wait"  // Pipe/console-safe select.  Returns (readable, writable,
+// exceptional) like [Unix.select].  On Windows a console reader
+// is readable only when a queued input record will produce
+// bytes on read (key-down/mouse; resize/focus/key-up records
+// are discarded by the stub and resize is polled by size), so
+// a caller that then reads never blocks past its timeout.
+//
+// Lag fix (2026-12-22, user: conversation less smooth than
+// Linux): the previous shape polled every 5ms via
+// [Thread.delay], which the default Windows timer resolution
+// rounds to ~15.6ms, and re-probed every fd through a
+// raising zero-timeout [Unix.select] on every slice.  Keys,
+// sqrequest wake-pipe chunks and sqlite replies were each
+// detected up to ~15ms late.  Now fds are classified once,
+// pure-socket waits are one blocking [Unix.select], console
+// readers block in WaitForMultipleObjects (wake on the key
+// itself), and pipe readers poll PeekNamedPipe on a precise
+// 1-2ms timer slice (anonymous pipes have no waitable
+// data-ready handle; 1-2ms keeps chunk latency at Linux
+// levels for a negligible peek rate). // EINTR-safe Unix.select: a signal (SIGWINCH on terminal
+// resize, SIGCHLD, ...) interrupting the wait must not crash
+// the caller -- user crash 2026-12-26: EINTR in select via
+// Tui_plugin_js.host_read_line/render_slots killed the TUI.
+// Retry with the remaining timeout so the deadline is kept;
+// timeout < 0 waits forever.
+
+pub fn wait_handles() { panic!("RT-STUB wait_handles") } // RT-TODO: signature crate::unix::Vec<file_descr> -> i64 -> i64
+
+
+pub fn unix_select<T0, T1, T2, T3>(readers: T0, writers: T1, except: T2, timeout: T3) {
+  let deadline =
+    if timeout < 0.0 { /*RT-TODO if-then*/ None } else { /*RT-TODO else*/ Some (crate::unix::gettimeofday () + timeout)
+  ;
+  let /*RT-TODO rec*/ go () =
+    let remaining =
+      match deadline /*RT-TODO with*/
+      None => -1.0
+      Some d => max 0.0 (d - crate::unix::gettimeofday ())
+    ;
+    match crate::unix::select readers writers except remaining /*RT-TODO with*/
+    result: > result
+    exception crate::unix::unix_error (crate::unix::e_i_n_t_r, _, _) => go ()
+  ;
+  go ()
+}
+
+
+pub fn select<T0, T1, T2, T3>(readers: T0, writers: T1, except: T2, timeout: T3) {
+  if !is_windows { /*RT-TODO if-then*/ unix_select readers writers except timeout
+  } else { /*RT-TODO else*/
+    let deadline =
+      if timeout < 0.0 { /*RT-TODO if-then*/ infinity } else { /*RT-TODO else*/ crate::unix::gettimeofday () + timeout
+    ;
+    // Classify once.  Socket detection by probing Unix.select
+// itself: GetFileType on a Winsock socket can report
+// FILE_TYPE_PIPE, which made fd_kind call listening/client
+// sockets pipes and PeekNamedPipe never reported them
+// readable, so serve never accepted (CI gate POST hung
+// 30s).  A socket answers a zero-timeout select; a
+// pipe/console/file raises.
+    let classify fd =
+      /*RT-TODO try*/
+        let _ = (unix_select [ fd ] [ fd ] [ fd ] 0.0);
+        `Socket fd
+      /*RT-TODO with*/ crate::unix::unix_error _ -> (
+        match fd_kind fd /*RT-TODO with*/
+        1 => `Pipe fd
+        2 => `Console fd
+        _: > `Ready fd)
+    ;
+    let readers = crate::list::map classify readers ;
+    let writers = crate::list::map classify writers ;
+    let except = crate::list::map classify except ;
+    let all_socket =
+      crate::list::for_all (match /*RT-TODO function*/ `Socket _ -> true | _ -> false)
+        (readers /*RT-TODO append*/ + writers /*RT-TODO append*/ + except)
+    ;
+    if all_socket && (readers != Vec::new() || writers != Vec::new() || except != Vec::new())
+    { /*RT-TODO if-then*/
+      unix_select
+        (crate::list::map (match /*RT-TODO function*/ `Socket fd -> fd | _ -> assert false) readers)
+        (crate::list::map (match /*RT-TODO function*/ `Socket fd -> fd | _ -> assert false) writers)
+        (crate::list::map (match /*RT-TODO function*/ `Socket fd -> fd | _ -> assert false) except)
+        timeout
+    } else { /*RT-TODO else*/ if readers = Vec::new() && writers = Vec::new() && except = Vec::new() { /*RT-TODO if-then*/ {
+      // Pure sleep (machine.ml): one precise timer wait.
+      let ms =
+        if timeout < 0.0 { /*RT-TODO if-then*/ -1
+        } else { /*RT-TODO else*/ max 0 (int_of_float (ceil (timeout * 1000.0)))
+      ;
+      let _ = (wait_handles vec![] ms);
+      (Vec::new(), Vec::new(), Vec::new())
+    }
+    } else { /*RT-TODO else*/
+      let socket_ready fd =
+        /*RT-TODO try*/
+          let r, w, e = unix_select [ fd ] [ fd ] [ fd ] 0.0 ;
+          (r != Vec::new(), w != Vec::new(), e != Vec::new())
+        /*RT-TODO with*/ crate::unix::unix_error _ -> (false, false, false)
+      ;
+      let console_fds =
+        crate::list::filter_map
+          (match /*RT-TODO function*/ `Console fd -> Some fd | _ -> None)
+          readers
+        |> crate::array::of_list
+      ;
+      let has_pipe_reader =
+        crate::list::exists (match /*RT-TODO function*/ `Pipe _ -> true | _ -> false) readers
+      ;
+      let has_socket =
+        crate::list::exists (match /*RT-TODO function*/ `Socket _ -> true | _ -> false)
+          (readers /*RT-TODO append*/ + writers /*RT-TODO append*/ + except)
+      ;
+      let /*RT-TODO rec*/ loop () =
+        let console_kinds =
+          crate::list::filter_map
+            (match /*RT-TODO function*/
+              `Console fd => Some (fd, console_event_kind fd)
+              _: > None)
+            readers
+        ;
+        let readable =
+          crate::list::filter_map
+            (match /*RT-TODO function*/
+              `Socket fd =>
+                  let r, _, _ = socket_ready fd ;
+                  if r { /*RT-TODO if-then*/ Some fd } else { /*RT-TODO else*/ None
+              `Pipe fd => if pipe_available fd { /*RT-TODO if-then*/ Some fd } else { /*RT-TODO else*/ None
+              `Console fd =>
+                  if crate::list::assoc_opt fd console_kinds = Some 1 { /*RT-TODO if-then*/ Some fd
+                  } else { /*RT-TODO else*/ None
+              `Ready fd => Some fd)
+            readers
+        ;
+        let writable =
+          crate::list::filter_map
+            (match /*RT-TODO function*/
+              `Socket fd =>
+                  let _, w, _ = socket_ready fd ;
+                  if w { /*RT-TODO if-then*/ Some fd } else { /*RT-TODO else*/ None
+              // Pipe/console/disk writers have no readiness query
+// without blocking; report them writable.
+              `Pipe fd | `Console fd | `Ready fd => Some fd)
+            writers
+        ;
+        let exceptional =
+          // A console reader in both [readers] and [except]
+// surfaces once, not twice.
+          (let all =
+             crate::list::filter_map
+               (match /*RT-TODO function*/
+                 `Socket fd =>
+                     let _, _, e = socket_ready fd ;
+                     if e { /*RT-TODO if-then*/ Some fd } else { /*RT-TODO else*/ None
+                 `Console fd =>
+                     if crate::list::assoc_opt fd console_kinds = Some 2 { /*RT-TODO if-then*/
+                       Some fd
+                     } else { /*RT-TODO else*/ None
+                 `Pipe _ | `Ready _ => None)
+               except
+             /*RT-TODO append*/ + crate::list::filter_map
+                 (|fd,, kind| if kind = 2 { /*RT-TODO if-then*/ Some fd } else { /*RT-TODO else*/ None)
+                 console_kinds
+           ;
+           crate::list::fold_left
+             (|acc, fd|
+               if crate::list::exists (|seen| seen == fd) acc { /*RT-TODO if-then*/ acc
+               } else { /*RT-TODO else*/ acc /*RT-TODO append*/ + [ fd ])
+             Vec::new() all)
+        ;
+        if readable != Vec::new() || writable != Vec::new() || exceptional != Vec::new() { /*RT-TODO if-then*/
+          (readable, writable, exceptional)
+        } else { /*RT-TODO else*/
+          let remaining = deadline - crate::unix::gettimeofday () ;
+          if remaining <= 0.0 { /*RT-TODO if-then*/ (Vec::new(), Vec::new(), Vec::new())
+          } else { /*RT-TODO else*/
+            // Wait strategy: console-only readers block for the
+// whole remaining timeout (the handle wakes on the
+// key; non-byte records are discarded by
+// console_available and the loop re-waits).  With
+// pipes/sockets mixed in, cap the slice so their
+// readiness is re-checked: 2ms for pipes (streaming
+// chunk latency), 10ms for sockets alone.
+            let slice =
+              if crate::array::length console_fds > 0 && !has_pipe_reader
+                 && !has_socket
+              { /*RT-TODO if-then*/ remaining
+              } else { /*RT-TODO else*/ if has_pipe_reader { /*RT-TODO if-then*/ min remaining 0.002
+              } else { /*RT-TODO else*/ if crate::array::length console_fds > 0 { /*RT-TODO if-then*/
+                min remaining 0.01
+              } else { /*RT-TODO else*/ min remaining 0.01
+            ;
+            let slice_ms =
+              if slice = infinity { /*RT-TODO if-then*/ -1
+              } else { /*RT-TODO else*/ max 1 (int_of_float (ceil (slice * 1000.0)))
+            ;
+            let waited =
+              if crate::array::length console_fds > 0 { /*RT-TODO if-then*/
+                wait_handles console_fds slice_ms
+              } else { /*RT-TODO else*/ wait_handles vec![] slice_ms
+            ;
+            // -2 (wait error): brief precise sleep, never spin.
+            if waited = -2 { /*RT-TODO if-then*/ let _ = (wait_handles vec![] 5);
+            loop ()
+      ;
+      loop ()
+
+// [Unix.set_nonblock] on a Windows pipe is not supported; the
+// pipe-safe [select] above is the readiness mechanism there.
+}
+
+
+pub fn set_nonblock<T0>(fd: T0) {
+ if !is_windows { /*RT-TODO if-then*/ crate::unix::set_nonblock fd
+
+// Socket read/write timeout in seconds.  OCaml win32unix passes
+// a struct timeval to setsockopt, but Windows SO_RCVTIMEO /
+// SO_SNDTIMEO expect a DWORD millisecond count and read tv_sec
+// as milliseconds (60.0 -> 60ms, CI gate ETIMEDOUT); encode the
+// millisecond count in the tv_sec field there.
+}
+
+
+pub fn set_sockopt_timeout<T0, T1, T2>(fd: T0, option: T1, secs: T2) {
+  let value =
+    if is_windows { /*RT-TODO if-then*/ float_of_int (int_of_float (secs * 1000.0))
+    } else { /*RT-TODO else*/ secs
+  ;
+  crate::unix::setsockopt_float fd option value
+
+}
+}
+

@@ -1,0 +1,868 @@
+// Ported from lib/runner_routing.ml (ococ 0.1.249)
+// Runner protocol routing extension: the packages Runner_provider
+// does not route (OpenAI Responses, Gemini generate-content, Amazon
+// Bedrock Converse, Google Vertex Gemini/Messages/Responses, Google
+// and Vertex Interactions, Venice Chat/Responses, Cloudflare Workers
+// AI and AI Gateway) wired into the session runner with the same
+// model selection, settings merge, session headers, timeouts and
+// error mapping, aligned with opencode
+// packages/ai/src/providers/{openai/responses,
+// openai-compatible/responses,google,amazon-bedrock,google-vertex,
+// venice,cloudflare-ai-gateway,cloudflare-workers-ai} and
+// packages/core/src/model-resolver.ts. Other Chat Completions and
+// Anthropic Messages packages keep delegating to Runner_provider
+// unchanged; unknown packages keep its unsupported-package wording.
+//
+// Auth follows each provider: Responses bearer, Gemini
+// x-goog-api-key, Bedrock bearer-or-SigV4 (settings/env/shared
+// credentials file), Vertex express api key or OAuth bearer.
+// Application-default-credentials token minting and the AWS default
+// chain resolve through Credential_chain at prepare time (fresh on
+// every request, like the original SDK chains); only a chain that
+// produces nothing fails as provider.auth.
+
+use crate::credential::Value as CredentialValue;
+use crate::json::Json;
+use crate::models_catalog::{Activation, ModelInfo, Snapshot, Variant};
+use crate::provider_transport::Auth as TransportAuth;
+use crate::runner_provider as rp;
+use crate::session_runner::ProviderError;
+
+pub type Config = rp::Config;
+pub type Request = crate::session_runner::Request;
+
+// Pooled Responses sockets retire with their session: delete and
+// move close the socket (and forget sticky HTTP fallback).
+// RT-TODO: OCaml runs this at module init; Rattle has no module
+// init hook here, so the crate root must call init() once.
+pub fn init() {
+    crate::session_execution::on_deleted(crate::responses_ws::close);
+    crate::session_execution::on_moved(crate::responses_ws::close);
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Route {
+    OpenaiResponses,
+    Gemini,
+    BedrockConverse,
+    BedrockMantleResponses,
+    BedrockMantleChat,
+    BedrockMantleMessages,
+    AlibabaResponses,
+    MetaResponses,
+    MetaMessages,
+    VertexGemini,
+    VertexMessages,
+    VertexMistral,
+    VertexResponses,
+    GoogleInteractions,
+    VertexInteractions,
+    VeniceChat,
+    VeniceResponses,
+    CloudflareWorkersChat,
+    CloudflareGatewayChat,
+    CloudflareGatewayResponses,
+    CloudflareGatewayMessages,
+}
+
+pub fn route_to_string(route: Route) -> String {
+    match route {
+        Route::OpenaiResponses => crate::provider_responses::adapter(),
+        Route::Gemini => crate::provider_gemini::adapter(),
+        Route::BedrockConverse => crate::provider_bedrock::adapter(),
+        Route::BedrockMantleResponses => {
+            "amazon-bedrock-mantle/responses".to_string()
+        }
+        Route::BedrockMantleChat => "amazon-bedrock-mantle/chat".to_string(),
+        Route::BedrockMantleMessages => {
+            "amazon-bedrock-mantle/messages".to_string()
+        }
+        Route::AlibabaResponses => {
+            crate::provider_alibaba::responses_adapter()
+        }
+        Route::MetaResponses => crate::provider_meta::responses_adapter(),
+        Route::MetaMessages => crate::provider_meta::messages_adapter(),
+        Route::VertexGemini => "google-vertex/gemini".to_string(),
+        Route::VertexMessages => "google-vertex/messages".to_string(),
+        Route::VertexMistral => "google-vertex/mistral".to_string(),
+        Route::VertexResponses => "google-vertex/responses".to_string(),
+        Route::GoogleInteractions => {
+            crate::provider_google_inter::google_adapter()
+        }
+        Route::VertexInteractions => "google-vertex/interactions".to_string(),
+        Route::VeniceChat => crate::provider_zai_venice::venice_adapter(),
+        Route::VeniceResponses => "venice/responses".to_string(),
+        Route::CloudflareWorkersChat => "cloudflare-workers-ai/chat".to_string(),
+        Route::CloudflareGatewayChat => "cloudflare-ai-gateway/chat".to_string(),
+        Route::CloudflareGatewayResponses => {
+            "cloudflare-ai-gateway/responses".to_string()
+        }
+        Route::CloudflareGatewayMessages => {
+            "cloudflare-ai-gateway/messages".to_string()
+        }
+    }
+}
+
+pub fn route_of_package(package: &str) -> Option<Route> {
+    let package = rp::normalize_package(package);
+    let responses = [
+        "@opencode/ai/providers/openai",
+        "@opencode/ai/providers/openai/responses",
+        "@opencode/ai/providers/openai-compatible/responses",
+        "@opencode/ai/providers/openai-compatible-responses",
+        // providers/azure.ts: the bare package's first language API
+        // is Responses (chat only via the aisdk-native shape
+        // rewrite), same as azure/responses.
+        "@opencode/ai/providers/azure",
+        "@opencode/ai/providers/azure/responses",
+        // providers/xai.ts: the bare package's first language API
+        // is XAIResponses (chat second, via the aisdk-native shape
+        // rewrite), same as xai/responses.
+        "@opencode/ai/providers/xai",
+        "@opencode/ai/providers/xai/responses",
+        // providers/zai-coding-plan.ts and
+        // providers/vercel-ai-gateway.ts: the /responses shape is
+        // OpenResponses.
+        "@opencode/ai/providers/zai-coding-plan/responses",
+        "@opencode/ai/providers/vercel-ai-gateway/responses",
+        // providers/digitalocean.ts, providers/minimax.ts,
+        // providers/moonshot.ts and providers/openrouter.ts: the
+        // /responses shape is OpenResponses (bare packages default
+        // to Chat/Messages, routed in runner_provider).
+        "@opencode/ai/providers/digitalocean/responses",
+        "@opencode/ai/providers/minimax/responses",
+        "@opencode/ai/providers/moonshot/responses",
+        "@opencode/ai/providers/openrouter/responses",
+        "aisdk:@ai-sdk/openai",
+        "@ai-sdk/openai",
+    ];
+    let gemini = [
+        "@opencode/ai/providers/google",
+        "@opencode/ai/providers/google/gemini",
+        "aisdk:@ai-sdk/google",
+        "@ai-sdk/google",
+    ];
+    let bedrock = [
+        "@opencode/ai/providers/amazon-bedrock",
+        "@opencode/ai/providers/amazon-bedrock/converse",
+        "aisdk:@ai-sdk/amazon-bedrock",
+        "@ai-sdk/amazon-bedrock",
+    ];
+    let vertex_gemini = [
+        "@opencode/ai/providers/google-vertex",
+        "@opencode/ai/providers/google-vertex/gemini",
+        "aisdk:@ai-sdk/google-vertex",
+        "@ai-sdk/google-vertex",
+    ];
+    let vertex_messages = [
+        "@opencode/ai/providers/google-vertex/messages",
+        "@opencode/ai/providers/google-vertex-messages",
+        "aisdk:@ai-sdk/google-vertex/anthropic",
+        "@ai-sdk/google-vertex/anthropic",
+    ];
+    let vertex_responses = ["@opencode/ai/providers/google-vertex/responses"];
+    let vertex_mistral = ["@opencode/ai/providers/google-vertex/mistral"];
+    let package = package.as_str();
+    if package == "@opencode/ai/providers/meta"
+        || package == "@opencode/ai/providers/meta/responses"
+    {
+        Some(Route::MetaResponses)
+    } else if package == "@opencode/ai/providers/meta/messages" {
+        Some(Route::MetaMessages)
+    } else if package == "@opencode/ai/providers/alibaba/responses" {
+        Some(Route::AlibabaResponses)
+    } else if package == "@opencode/ai/providers/amazon-bedrock/mantle"
+        || package == "@opencode/ai/providers/amazon-bedrock/mantle/responses"
+    {
+        Some(Route::BedrockMantleResponses)
+    } else if package == "@opencode/ai/providers/amazon-bedrock/mantle/chat" {
+        Some(Route::BedrockMantleChat)
+    } else if package == "@opencode/ai/providers/amazon-bedrock/mantle/messages" {
+        Some(Route::BedrockMantleMessages)
+    } else if responses.contains(&package) {
+        Some(Route::OpenaiResponses)
+    } else if gemini.contains(&package) {
+        Some(Route::Gemini)
+    } else if bedrock.contains(&package) {
+        Some(Route::BedrockConverse)
+    } else if vertex_gemini.contains(&package) {
+        Some(Route::VertexGemini)
+    } else if vertex_messages.contains(&package) {
+        Some(Route::VertexMessages)
+    } else if vertex_mistral.contains(&package) {
+        Some(Route::VertexMistral)
+    } else if vertex_responses.contains(&package) {
+        Some(Route::VertexResponses)
+    } else if package == "@opencode/ai/providers/google/interactions" {
+        Some(Route::GoogleInteractions)
+    } else if package == "@opencode/ai/providers/google-vertex/interactions"
+        || package == "@opencode/ai/providers/google-vertex-interactions"
+    {
+        Some(Route::VertexInteractions)
+    } else if package == "@opencode/ai/providers/venice"
+        || package == "venice-ai-sdk-provider"
+    {
+        Some(Route::VeniceChat)
+    } else if package == "@opencode/ai/providers/venice/responses" {
+        Some(Route::VeniceResponses)
+    } else if package == "@opencode/ai/providers/cloudflare-workers-ai" {
+        Some(Route::CloudflareWorkersChat)
+    } else if package == "@opencode/ai/providers/cloudflare-ai-gateway"
+        || package == "ai-gateway-provider"
+    {
+        Some(Route::CloudflareGatewayChat)
+    } else {
+        None
+    }
+}
+
+// Legacy/AI-SDK Mantle packages resolve by model id
+// (aisdk-native.ts): anthropic. -> Messages, gpt-oss -> Chat,
+// otherwise Responses.
+pub fn route_of_package_model(package: &str, model_id: &str) -> Option<Route> {
+    let package = rp::normalize_package(package);
+    if package == "@opencode/ai/providers/cloudflare-ai-gateway"
+        || package == "ai-gateway-provider"
+    {
+        // cloudflare-ai-gateway.ts model(): the upstream prefix selects
+        // the protocol; workers-ai/ and every other model use Chat.
+        Some(if rp::starts_with("openai/", model_id) {
+            Route::CloudflareGatewayResponses
+        } else if rp::starts_with("anthropic/", model_id) {
+            Route::CloudflareGatewayMessages
+        } else {
+            Route::CloudflareGatewayChat
+        })
+    } else if package == "@opencode/ai/providers/amazon-bedrock-mantle"
+        || package == "aisdk:@ai-sdk/amazon-bedrock/mantle"
+        || package == "@ai-sdk/amazon-bedrock/mantle"
+    {
+        Some(
+            if crate::provider_openai::contains_ci(model_id, "anthropic.") {
+                Route::BedrockMantleMessages
+            } else if crate::provider_openai::contains_ci(model_id, "gpt-oss") {
+                Route::BedrockMantleChat
+            } else {
+                Route::BedrockMantleResponses
+            },
+        )
+    } else {
+        route_of_package(&package)
+    }
+}
+
+// ---------- errors ----------
+
+pub fn error_of_provider(e: &crate::provider_openai::Error) -> ProviderError {
+    // to-session-error.ts on every route: Console/ChatGPT quota
+    // refusals, unreachable hosts and certificate failures map to
+    // their session errors here, not only on the transport path;
+    // provider.free-limit drives the FreeLimitNotice and the Go
+    // upsell dialog and settles at once.
+    let (type_, message) = rp::session_error_of(
+        &e.problem,
+        &e.message,
+        e.body.as_deref(),
+        e.status,
+        e.code.as_deref(),
+        e.http.as_ref(),
+    );
+    let retryable = if type_ == "provider.free-limit"
+        || type_ == "provider.go-active"
+    {
+        false
+    } else {
+        crate::provider_transport::retryable_of(
+            &e.problem,
+            e.status,
+            match &e.http {
+                Some(http) => &http.headers,
+                None => &[],
+            },
+            &e.message,
+            e.code.as_deref(),
+        )
+    };
+    rp::make_provider_error(
+        e.code.clone(),
+        Some(e.message.clone()),
+        retryable,
+        &type_,
+        &message,
+        e.status,
+        e.retry_after_ms,
+        e.body.clone(),
+        e.http.clone(),
+        None,
+    )
+}
+
+pub fn auth_error(message: &str) -> ProviderError {
+    rp::make_provider_error(
+        None,
+        None,
+        false,
+        "provider.auth",
+        message,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+}
+
+pub fn incomplete_stream() -> ProviderError {
+    error_of_provider(&crate::provider_openai::Error {
+        message: "The stream ended without a finish event.".to_string(),
+        problem: "incomplete-stream".to_string(),
+        status: None,
+        code: None,
+        retry_after_ms: None,
+        body: None,
+        http: None,
+        cause: None,
+    })
+}
+
+// ---------- resolved ----------
+
+#[derive(Clone)]
+pub struct Resolved {
+    pub snapshot: Snapshot,
+    pub model: ModelInfo,
+    pub variant: Option<Variant>,
+    pub package: String,
+    pub route: Route,
+    // Model id as it goes on the wire: Cloudflare Gateway strips or
+    // rewrites the upstream prefix on its native endpoints and the
+    // workers-ai/ prefix on Chat; every other route sends model_id.
+    pub wire_model_id: String,
+    pub base_url: String,
+    pub url: String,
+    pub auth: TransportAuth,
+    pub auth_source: rp::AuthSource,
+    pub credential_id: Option<String>,
+    pub settings: Option<Json>,
+    pub headers: Vec<(String, String)>,
+    // Provider-generated headers (cf-aig-*, Vertex service tier):
+    // user/session headers override them, auth replaces its own.
+    pub route_headers: Vec<(String, String)>,
+    pub require_assistant_content: bool,
+    pub body_overlay: Option<Json>,
+    pub timeouts: crate::provider_transport::Timeouts,
+    pub bedrock_auth: Option<crate::provider_bedrock::AuthPlan>,
+    pub vertex_auth: Option<crate::provider_bedrock::vertex::AuthPlan>,
+}
+
+// Which Responses routes speak the OpenAI protocol
+// (openai-responses.ts) versus generic Open Responses / xAI:
+// openai + azure packages and the Cloudflare gateway's native
+// OpenAI endpoint reuse it; xai-responses and openai-compatible
+// do not. Persistent reasoning, the openai-beta handshake and
+// the OpenAI hosted vocabulary belong to the protocol, not to
+// the route name.
+pub fn xai_responses_route(resolved: &Resolved) -> bool {
+    resolved.route == Route::OpenaiResponses
+        && (resolved.model.provider_id == "xai"
+            || crate::provider_openai::contains_ci(&resolved.package, "/xai"))
+}
+
+pub fn azure_responses_route(resolved: &Resolved) -> bool {
+    resolved.route == Route::OpenaiResponses
+        && (resolved.model.provider_id == "azure"
+            || crate::provider_openai::contains_ci(&resolved.package, "/azure"))
+}
+
+pub fn openai_protocol_route(resolved: &Resolved) -> bool {
+    match resolved.route {
+        Route::CloudflareGatewayResponses => true,
+        Route::OpenaiResponses => {
+            !xai_responses_route(resolved)
+                && !crate::provider_openai::contains_ci(
+                    &resolved.package,
+                    "openai-compatible",
+                )
+        }
+        _ => false,
+    }
+}
+
+pub fn responses_hosted(
+    resolved: &Resolved,
+) -> Option<crate::provider_responses::HostedVocabulary> {
+    if xai_responses_route(resolved) {
+        Some(crate::provider_responses::xai_hosted())
+    } else if openai_protocol_route(resolved) {
+        Some(crate::provider_responses::openai_hosted())
+    } else {
+        None
+    }
+}
+
+pub enum Prepared {
+    Legacy(rp::Resolved, crate::provider_transport::Request),
+    Extended(Resolved, crate::provider_transport::Request),
+}
+
+pub fn env_assoc(config: &Config, names: &[&str]) -> Vec<(String, String)> {
+    names
+        .iter()
+        .filter_map(|name| match (config.getenv)(name) {
+            Some(value) if !value.is_empty() => {
+                Some((name.to_string(), value))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+pub fn setting_string(
+    settings: &Option<Json>,
+    names: &[&str],
+) -> Option<String> {
+    match names
+        .iter()
+        .find_map(|name| rp::json_string_field(name, settings))
+    {
+        Some(value) if !value.is_empty() => Some(value),
+        _ => None,
+    }
+}
+
+// settings.apiKey: false is explicit keyless (provider.ts): no
+// credential/env/configured secret is sent; caller headers stay.
+// A stored credential replaces the setting (model-resolver.ts).
+pub fn explicit_keyless(settings: &Option<Json>) -> bool {
+    rp::json_field("apiKey", settings) == Some(Json::Bool(false))
+}
+
+// encodeURIComponent (Cloudflare account/gateway path segments).
+pub fn encode_uri_component(value: &str) -> String {
+    let mut buf = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        let c = byte as char;
+        if c.is_ascii_alphanumeric()
+            || matches!(c, '-' | '_' | '.' | '!' | '~' | '*' | '\'' | '(' | ')')
+        {
+            buf.push(c);
+        } else {
+            buf.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    buf
+}
+
+// URLSearchParams encoding (Endpoint.applyQuery): space is '+',
+// alphanumerics and *-._ stay, everything else percent-encodes.
+pub fn encode_query_component(value: &str) -> String {
+    let mut buf = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        let c = byte as char;
+        if c.is_ascii_alphanumeric() || matches!(c, '*' | '-' | '.' | '_') {
+            buf.push(c);
+        } else if c == ' ' {
+            buf.push('+');
+        } else {
+            buf.push_str(&format!("%{:02X}", byte));
+        }
+    }
+    buf
+}
+
+// Endpoint.applyQuery: set each parameter, replacing any existing
+// values for the same key and keeping unrelated query pairs.
+pub fn apply_query(url: &str, pairs: &[(String, String)]) -> String {
+    if pairs.is_empty() {
+        return url.to_string();
+    }
+    let (base, existing) = match url.find('?') {
+        None => (url.to_string(), Vec::new()),
+        Some(i) => {
+            let query = &url[i + 1..];
+            (
+                url[..i].to_string(),
+                if query.is_empty() {
+                    Vec::new()
+                } else {
+                    query.split('&').map(|s| s.to_string()).collect()
+                },
+            )
+        }
+    };
+    let key_of = |pair: &str| match pair.find('=') {
+        Some(i) => pair[..i].to_string(),
+        None => pair.to_string(),
+    };
+    let mut kept: Vec<String> = existing
+        .into_iter()
+        .filter(|pair| {
+            !pairs
+                .iter()
+                .any(|(name, _)| encode_query_component(name) == key_of(pair))
+        })
+        .collect();
+    for (name, value) in pairs {
+        kept.push(format!(
+            "{}={}",
+            encode_query_component(name),
+            encode_query_component(value)
+        ));
+    }
+    format!("{}?{}", base, kept.join("&"))
+}
+
+// settings.queryParams: string values only, in declaration order.
+pub fn query_params(settings: &Option<Json>) -> Vec<(String, String)> {
+    match rp::json_field("queryParams", settings) {
+        Some(Json::Object(fields)) => fields
+            .into_iter()
+            .filter_map(|(name, value)| match value {
+                Json::String(value) => Some((name, value)),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+// Key-method form answers ride credential metadata (Cloudflare
+// accountId/gatewayId, plugin/provider/credential-settings.ts).
+pub fn credential_metadata_string(
+    config: &Config,
+    snapshot: &Snapshot,
+    name: &str,
+) -> Option<String> {
+    match crate::credential::active_entry(
+        &config.credentials,
+        &rp::integration_id(snapshot),
+    ) {
+        Some(entry) => match &entry.value {
+            CredentialValue::Key {
+                metadata: Some(fields),
+                ..
+            } => match fields.iter().find(|(k, _)| k == name) {
+                Some((_, Json::String(value))) if !value.is_empty() => {
+                    Some(value.clone())
+                }
+                _ => None,
+            },
+            _ => None,
+        },
+        None => None,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SecretKind {
+    ApiKey,
+    Bearer,
+}
+
+pub type Secret = Option<(String, SecretKind)>;
+
+// Stored credential, then environment, then settings secrets, in the
+// same precedence Runner_provider.resolve_auth uses. Returns the
+// secret plus whether it arrived as a bearer-style token.
+pub fn resolve_secret(
+    config: &Config,
+    snapshot: &Snapshot,
+    model: &ModelInfo,
+    settings: &Option<Json>,
+    env_names: &[String],
+) -> Result<(Secret, rp::AuthSource, Option<String>), ProviderError> {
+    let provider = &snapshot.provider;
+    if let Some(identity) = &provider.identity {
+        // Shared sign-in: identity token only, no saved key, no
+        // credentialID (see Runner_provider.resolve_auth).
+        return Ok((None, rp::AuthSource::IdentityToken(identity.clone()), None));
+    }
+    let credential = crate::credential::active_entry(
+        &config.credentials,
+        &rp::integration_id(snapshot),
+    );
+    match credential {
+        Some(entry) => {
+            let value = rp::resolved_credential_value(config, &entry)?;
+            match value {
+                CredentialValue::Key { key, .. } if !key.is_empty() => Ok((
+                    Some((key, SecretKind::ApiKey)),
+                    rp::AuthSource::StoredCredential(entry.id.clone()),
+                    Some(entry.id.clone()),
+                )),
+                CredentialValue::OAuth { access, .. } if !access.is_empty() => {
+                    Ok((
+                        Some((access, SecretKind::Bearer)),
+                        rp::AuthSource::StoredCredential(entry.id.clone()),
+                        Some(entry.id.clone()),
+                    ))
+                }
+                CredentialValue::External { .. }
+                    if provider.activation == Activation::Enabled =>
+                {
+                    Ok((None, rp::AuthSource::Keyless, Some(entry.id.clone())))
+                }
+                _ => Err(auth_error("Authorization failed")),
+            }
+        }
+        None if explicit_keyless(settings) => {
+            Ok((None, rp::AuthSource::Keyless, None))
+        }
+        None => {
+            match crate::provider_env::lookup(&config.getenv, env_names) {
+                Some((name, secret)) => Ok((
+                    Some((secret, SecretKind::ApiKey)),
+                    rp::AuthSource::Environment(name),
+                    None,
+                )),
+                None => {
+                    let configured =
+                        match setting_string(settings, &["apiKey", "gatewayApiKey"])
+                        {
+                            Some(secret) => Some((secret, SecretKind::ApiKey)),
+                            None => setting_string(
+                                settings,
+                                &["authToken", "accessToken"],
+                            )
+                            .map(|secret| (secret, SecretKind::Bearer)),
+                        };
+                    match configured {
+                        Some(secret) => Ok((
+                            Some(secret),
+                            rp::AuthSource::ConfiguredSettings,
+                            None,
+                        )),
+                        None => {
+                            if provider.activation == Activation::Enabled {
+                                Ok((None, rp::AuthSource::Keyless, None))
+                            } else {
+                                Err(rp::model_unavailable(
+                                    &provider.id,
+                                    &model.id,
+                                ))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn trim_trailing_slashes(value: &str) -> String {
+    rp::trim_trailing_slashes(value)
+}
+
+pub fn join_path(base: &str, path: &str) -> String {
+    let base = trim_trailing_slashes(base.trim());
+    if rp::ends_with(path, &base) {
+        base
+    } else {
+        format!("{}{}", base, path)
+    }
+}
+
+// ---------- Bedrock credentials ----------
+
+pub fn bedrock_env_names() -> Vec<&'static str> {
+    vec![
+        "AWS_BEARER_TOKEN_BEDROCK",
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "AWS_REGION",
+        "AWS_DEFAULT_REGION",
+        "AWS_PROFILE",
+    ]
+}
+
+pub fn shared_credentials(
+    config: &Config,
+    profile: &str,
+) -> Option<crate::provider_bedrock::Credentials> {
+    let path = match (config.getenv)("AWS_SHARED_CREDENTIALS_FILE") {
+        Some(path) if !path.is_empty() => path,
+        _ => format!(
+            "{}/.aws/credentials",
+            (config.getenv)("HOME").unwrap_or_default()
+        ),
+    };
+    if !std::path::Path::new(&path).exists() {
+        return None;
+    }
+    // OCaml open_in raises on failure after the exists check; keep
+    // that loud rather than silently returning None.
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("open_in {}: {}", path, e));
+    let mut section = String::new();
+    let mut values: Vec<(String, String)> = Vec::new();
+    for raw_line in text.lines() {
+        let line = raw_line.trim();
+        if line.len() >= 2 && line.starts_with('[') {
+            section = line[1..line.len().saturating_sub(1)].trim().to_string();
+        } else if section == profile {
+            if let Some(i) = line.find('=') {
+                values.insert(
+                    0,
+                    (
+                        line[..i].trim().to_string(),
+                        line[i + 1..].trim().to_string(),
+                    ),
+                );
+            }
+        }
+    }
+    let assoc = |name: &str| {
+        values
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.clone())
+    };
+    match (assoc("aws_access_key_id"), assoc("aws_secret_access_key")) {
+        (Some(access_key_id), Some(secret_access_key)) => {
+            Some(crate::provider_bedrock::Credentials {
+                region: String::new(),
+                access_key_id,
+                secret_access_key,
+                session_token: assoc("aws_session_token"),
+            })
+        }
+        _ => None,
+    }
+}
+
+pub fn bedrock_credentials(
+    config: &Config,
+    settings: &Option<Json>,
+) -> Option<crate::provider_bedrock::Credentials> {
+    let from_settings = match rp::json_field("credentials", settings) {
+        Some(json @ Json::Object(_)) => {
+            let field = |name: &str| {
+                rp::json_string_field(name, &Some(json.clone()))
+            };
+            match (field("accessKeyId"), field("secretAccessKey")) {
+                (Some(access_key_id), Some(secret_access_key)) => {
+                    Some(crate::provider_bedrock::Credentials {
+                        region: field("region").unwrap_or_default(),
+                        access_key_id,
+                        secret_access_key,
+                        session_token: field("sessionToken"),
+                    })
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    match from_settings {
+        Some(credentials) => Some(credentials),
+        None => match (
+            (config.getenv)("AWS_ACCESS_KEY_ID"),
+            (config.getenv)("AWS_SECRET_ACCESS_KEY"),
+        ) {
+            (Some(access_key_id), Some(secret_access_key))
+                if !access_key_id.is_empty() && !secret_access_key.is_empty() =>
+            {
+                Some(crate::provider_bedrock::Credentials {
+                    region: String::new(),
+                    access_key_id,
+                    secret_access_key,
+                    session_token: (config.getenv)("AWS_SESSION_TOKEN"),
+                })
+            }
+            _ => None,
+        },
+    }
+}
+
+// ---------- resolve ----------
+
+// Model selection: Runner_provider availability only counts stored
+// credentials, environment keys and settings.apiKey. Bedrock SigV4
+// credentials/profile and Vertex project/accessToken also make the
+// provider usable in the original, so an explicit extended-route
+// model with those present selects from the raw catalog.
+pub fn select_model(
+    config: &Config,
+    request: &Request,
+) -> Result<(Snapshot, ModelInfo, Option<String>), ProviderError> {
+    match rp::select_model(config, request) {
+        Ok(ok) => Ok(ok),
+        Err(error) => {
+            if request.model.providerID.is_empty()
+                || request.model.id.is_empty()
+            {
+                return Err(error);
+            }
+            match rp::find_available(
+                &config.catalog,
+                &request.model.providerID,
+                &request.model.id,
+            ) {
+                None => Err(error),
+                Some((snapshot, model)) => {
+                    match rp::package_of(&snapshot, &model) {
+                        Some(package)
+                            if route_of_package_model(&package, &model.model_id)
+                                .is_some() =>
+                        {
+                            let settings = rp::merge_json_options(vec![
+                                snapshot.provider.settings.clone(),
+                                model.settings.clone(),
+                            ]);
+                            let has_settings = [
+                                "apiKey",
+                                "gatewayApiKey",
+                                "accessToken",
+                                "authToken",
+                                "project",
+                                "profile",
+                                "accountId",
+                                "baseURL",
+                            ]
+                            .iter()
+                            .any(|name| {
+                                rp::json_string_field(name, &settings).is_some()
+                            }) || explicit_keyless(&settings)
+                                || rp::json_field("credentials", &settings)
+                                    .is_some();
+                            let mut env_names: Vec<&str> = bedrock_env_names();
+                            env_names.extend([
+                                "GOOGLE_VERTEX_PROJECT",
+                                "GOOGLE_CLOUD_PROJECT",
+                                "GOOGLE_VERTEX_API_KEY",
+                                "GOOGLE_GENERATIVE_AI_API_KEY",
+                                "GEMINI_API_KEY",
+                                "GOOGLE_API_KEY",
+                                "VENICE_API_KEY",
+                                "CLOUDFLARE_API_TOKEN",
+                                "CF_AIG_TOKEN",
+                                "CLOUDFLARE_API_KEY",
+                                "CLOUDFLARE_WORKERS_AI_TOKEN",
+                                "CLOUDFLARE_ACCOUNT_ID",
+                            ]);
+                            let has_env = env_names.iter().any(|name| {
+                                matches!((config.getenv)(name), Some(v) if !v.is_empty())
+                            });
+                            let has_credential = !crate::credential::list(
+                                &config.credentials,
+                                &rp::integration_id(&snapshot),
+                            )
+                            .is_empty();
+                            if has_settings || has_env || has_credential {
+                                Ok((
+                                    snapshot,
+                                    model,
+                                    request.model.variant.clone(),
+                                ))
+                            } else {
+                                Err(error)
+                            }
+                        }
+                        _ => Err(error),
+                    }
+                }
+            }
+        }
+    }
+}

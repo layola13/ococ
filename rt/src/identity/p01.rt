@@ -1,0 +1,528 @@
+// Ported from lib/identity.ml (ococ 0.1.249), part 1 of 4:
+// config decoding, errors, header placeholders, credential
+// ownership, JWT claims, sign-in description.
+//
+// Identity sign-in, mirroring opencode (read as plain text only):
+// - packages/schema/src/config/identity.ts (Oidc / Command config)
+// - packages/core/src/identity.ts (token service, header filling,
+//   owns/invalidated, signIn method, command tokens)
+// - packages/core/src/identity/oidc.ts (discovery with issuer
+//   validation, authorization code + PKCE over the loopback
+//   callback or a pasted redirect, token-endpoint client auth
+//   negotiated from the discovered metadata, refresh with
+//   RefreshRejected classification)
+// Transport and clock are injected through Oauth_exec.env; the
+// loopback listener and command spawn are real. No login happens
+// until a caller drives authorize/token.
+//
+// OCaml strings are byte strings; slicing below is by byte offset
+// and reconstructs with from_utf8_lossy.
+
+use crate::credential::{self, Value as CredentialValue};
+use crate::json::Json;
+
+// The method ID an oidc identity's credentials carry; see owns.
+pub const method_id: &str = "oidc";
+
+// The integration that holds an identity's credentials, in a
+// namespace of its own.
+pub fn integration_id(id: &str) -> String {
+    format!("identity:{}", id)
+}
+
+// Renew this close to expiry, like MCP OAuth.
+pub const refresh_ahead_ms: i64 = 30_000;
+
+// How long a command's token without expires_at is used.
+pub const command_ttl_ms: i64 = 5 * 60 * 1000;
+pub const command_timeout_ms: i64 = 60_000;
+pub const default_scope: &str = "openid";
+pub const unknown_lifetime_ms: i64 = 60 * 60 * 1000;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TokenKind {
+    Access,
+    Id,
+}
+
+#[derive(Clone, Debug)]
+pub struct Oidc {
+    pub name: String,
+    pub issuer: String,
+    pub client_id: String,
+    pub client_secret: Option<String>,
+    pub scope: Option<String>,
+    pub token: Option<TokenKind>,
+    pub callback_port: Option<i64>,
+    pub redirect_uri: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Command {
+    pub command_name: String,
+    pub argv: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Info {
+    Oidc(Oidc),
+    Command(Command),
+}
+
+pub fn name_of(info: &Info) -> String {
+    match info {
+        Info::Oidc(identity) => identity.name.clone(),
+        Info::Command(identity) => identity.command_name.clone(),
+    }
+}
+
+// --- config decoding (Config.Identity) ---
+
+pub fn string_field(fields: &[(String, Json)], key: &str) -> Option<String> {
+    match fields.iter().find(|(k, _)| k == key).map(|(_, v)| v) {
+        Some(Json::String(text)) => Some(text.clone()),
+        _ => None,
+    }
+}
+
+pub fn info_of_json(json: &Json) -> Option<Info> {
+    let fields = match json {
+        Json::Object(fields) => fields,
+        _ => return None,
+    };
+    match string_field(fields, "type").as_deref() {
+        Some("oidc") => {
+            let name = string_field(fields, "name")?;
+            let issuer = string_field(fields, "issuer")?;
+            let client_id = string_field(fields, "client_id")?;
+            let token = match string_field(fields, "token").as_deref() {
+                Some("id") => Some(TokenKind::Id),
+                Some("access") => Some(TokenKind::Access),
+                _ => None,
+            };
+            let callback_port = match fields
+                .iter()
+                .find(|(k, _)| k == "callback_port")
+                .map(|(_, v)| v)
+            {
+                Some(value) => match crate::json::as_int(value) {
+                    Some(port) if (1..=65535).contains(&port) => Some(port),
+                    _ => None,
+                },
+                None => None,
+            };
+            Some(Info::Oidc(Oidc {
+                name,
+                issuer,
+                client_id,
+                client_secret: string_field(fields, "client_secret"),
+                scope: string_field(fields, "scope"),
+                token,
+                callback_port,
+                redirect_uri: string_field(fields, "redirect_uri"),
+            }))
+        }
+        Some("command") => {
+            let name = string_field(fields, "name")?;
+            let items = match fields
+                .iter()
+                .find(|(k, _)| k == "command")
+                .map(|(_, v)| v)
+            {
+                Some(Json::Array(items)) => items,
+                _ => return None,
+            };
+            let argv: Vec<String> = items
+                .iter()
+                .filter_map(|item| match item {
+                    Json::String(text) => Some(text.clone()),
+                    _ => None,
+                })
+                .collect();
+            if argv.len() == items.len() {
+                Some(Info::Command(Command {
+                    command_name: name,
+                    argv,
+                }))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+// Identities from every config document, a later document replacing
+// an earlier one's identity of the same ID. Input is each document's
+// "identities" object in entry order.
+pub fn configured(documents: &[Json]) -> Vec<(String, Info)> {
+    let mut acc: Vec<(String, Info)> = Vec::new();
+    for document in documents {
+        if let Json::Object(fields) = document {
+            for (id, value) in fields {
+                if let Some(info) = info_of_json(value) {
+                    acc.retain(|(existing, _)| existing != id);
+                    acc.insert(0, (id.clone(), info));
+                }
+            }
+        }
+    }
+    acc.reverse();
+    acc
+}
+
+// --- errors (Identity.NotFound / SignInRequired / Token) ---
+
+#[derive(Clone, Debug)]
+pub enum Error {
+    Not_found(String),
+    Sign_in_required {
+        identity: String,
+        name: String,
+        reason: Option<String>,
+    },
+    Token_error {
+        identity: String,
+        name: String,
+        detail: String,
+    },
+}
+
+pub fn error_message(error: &Error) -> String {
+    match error {
+        Error::Not_found(identity) => format!(
+            "Identity \"{}\" isn't defined. Add it to \"identities\" in your config.",
+            identity
+        ),
+        Error::Sign_in_required { name, reason, .. } => format!(
+            "{}Sign in to {} in /connect.",
+            match reason {
+                Some(reason) => format!("{}. ", reason),
+                None => String::new(),
+            },
+            name
+        ),
+        Error::Token_error { name, detail, .. } => {
+            format!("Could not get a token for {}: {}", name, detail)
+        }
+    }
+}
+
+// --- header placeholders ---
+
+pub(crate) fn sub(s: &str, start: usize, len: usize) -> String {
+    String::from_utf8_lossy(&s.as_bytes()[start..start + len]).into_owned()
+}
+
+// The identities header values reference as {identity:<id>}.
+pub fn referenced(headers: &[(String, String)]) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    for (_, value) in headers {
+        let bytes = value.as_bytes();
+        let n = bytes.len();
+        let mut i = 0usize;
+        while i < n {
+            if i + 11 <= n && sub(value, i, 10) == "{identity:" {
+                match bytes[i + 10..].iter().position(|b| *b == b'}') {
+                    Some(offset) if i + 10 + offset > i + 10 => {
+                        let close = i + 10 + offset;
+                        let id = sub(value, i + 10, close - i - 10);
+                        if !found.contains(&id) {
+                            found.push(id);
+                        }
+                        i = close + 1;
+                    }
+                    _ => i += 1,
+                }
+            } else {
+                i += 1;
+            }
+        }
+    }
+    found
+}
+
+pub fn fill_value(tokens: &[(String, String)], value: &str) -> String {
+    let mut buf: Vec<u8> = Vec::new();
+    let bytes = value.as_bytes();
+    let n = bytes.len();
+    let mut i = 0usize;
+    while i < n {
+        if i + 11 <= n && sub(value, i, 10) == "{identity:" {
+            match bytes[i + 10..].iter().position(|b| *b == b'}') {
+                Some(offset) if i + 10 + offset > i + 10 => {
+                    let close = i + 10 + offset;
+                    let id = sub(value, i + 10, close - i - 10);
+                    let token = tokens
+                        .iter()
+                        .find(|(k, _)| *k == id)
+                        .map(|(_, v)| v.as_str())
+                        .unwrap_or("");
+                    buf.extend_from_slice(token.as_bytes());
+                    i = close + 1;
+                }
+                _ => {
+                    buf.push(bytes[i]);
+                    i += 1;
+                }
+            }
+        } else {
+            buf.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+// Sends token as the bearer token, replacing any Authorization
+// header in headers.
+pub fn bearer(headers: &[(String, String)], token: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = headers
+        .iter()
+        .filter(|(key, _)| key.to_ascii_lowercase() != "authorization")
+        .cloned()
+        .collect();
+    out.push((
+        "Authorization".to_string(),
+        format!("Bearer {}", token),
+    ));
+    out
+}
+
+// What a request to a provider that names identity sends.
+pub fn request_headers(
+    identity: &str,
+    token: &str,
+    headers: &[(String, String)],
+    filled: &[(String, String)],
+) -> Vec<(String, String)> {
+    if referenced(headers).iter().any(|id| id == identity) {
+        filled.to_vec()
+    } else {
+        bearer(filled, token)
+    }
+}
+
+// --- credential ownership ---
+
+pub fn strip_trailing_slashes(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut n = bytes.len();
+    while n > 0 && bytes[n - 1] == b'/' {
+        n -= 1;
+    }
+    sub(text, 0, n)
+}
+
+pub fn metadata_string(
+    metadata: &Option<Vec<(String, Json)>>,
+    key: &str,
+) -> Option<String> {
+    match metadata {
+        Some(fields) => match fields.iter().find(|(k, _)| k == key).map(|(_, v)| v) {
+            Some(Json::String(text)) => Some(text.clone()),
+            _ => None,
+        },
+        None => None,
+    }
+}
+
+// Whether a credential is a sign-in for this identity: made by its
+// OAuth method for the same issuer and client.
+pub fn owns(identity: &Oidc, credential: &CredentialValue) -> bool {
+    match credential {
+        CredentialValue::OAuth {
+            method_id: mid,
+            metadata,
+            ..
+        } => {
+            mid == method_id
+                && match metadata_string(metadata, "issuer") {
+                    Some(issuer) => {
+                        strip_trailing_slashes(&issuer)
+                            == strip_trailing_slashes(&identity.issuer)
+                            && metadata_string(metadata, "client_id")
+                                == Some(identity.client_id.clone())
+                    }
+                    None => false,
+                }
+        }
+        CredentialValue::Key { .. } | CredentialValue::External { .. } => false,
+    }
+}
+
+// The credential a refused refresh leaves: still selected, so no
+// other account takes over, but unusable.
+pub fn invalidated(credential: &CredentialValue) -> CredentialValue {
+    match credential {
+        CredentialValue::OAuth {
+            method_id: mid,
+            metadata,
+            ..
+        } => {
+            let mut fields: Vec<(String, Json)> = metadata
+                .clone()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|(k, _)| k != "rejected")
+                .collect();
+            fields.push(("rejected".to_string(), Json::Bool(true)));
+            CredentialValue::OAuth {
+                method_id: mid.clone(),
+                access: String::new(),
+                refresh: String::new(),
+                expires: 0,
+                metadata: Some(fields),
+            }
+        }
+        other => other.clone(),
+    }
+}
+
+pub fn rejected(credential: &CredentialValue) -> bool {
+    match credential {
+        CredentialValue::OAuth {
+            metadata: Some(fields),
+            ..
+        } => {
+            fields
+                .iter()
+                .find(|(k, _)| k == "rejected")
+                .map(|(_, v)| v)
+                == Some(&Json::Bool(true))
+        }
+        _ => false,
+    }
+}
+
+// --- JWT claims (not verified) ---
+
+#[derive(Clone, Debug)]
+pub struct Claims {
+    pub exp: Option<f64>,
+    pub email: Option<String>,
+    pub preferred_username: Option<String>,
+    pub claim_name: Option<String>,
+}
+
+pub fn claims(jwt: &str) -> Option<Claims> {
+    let parts: Vec<&str> = jwt.split('.').collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    let payload = parts[1];
+    match crate::json::parse(&crate::oauth_exec::base64url_decode(payload)) {
+        Ok(Json::Object(fields)) => Some(Claims {
+            exp: match fields.iter().find(|(k, _)| k == "exp").map(|(_, v)| v) {
+                Some(value) => crate::json::as_float(value),
+                None => None,
+            },
+            email: string_field(&fields, "email"),
+            preferred_username: string_field(&fields, "preferred_username"),
+            claim_name: string_field(&fields, "name"),
+        }),
+        _ => None,
+    }
+}
+
+// The exp claim of a JWT in milliseconds, or None.
+pub fn expiry(jwt: &str) -> Option<i64> {
+    match claims(jwt) {
+        Some(Claims { exp: Some(exp), .. }) => Some((exp * 1000.0) as i64),
+        _ => None,
+    }
+}
+
+// --- the sign-in an integration offers (Identity.signIn) ---
+
+#[derive(Clone, Debug)]
+pub struct SignIn {
+    pub sign_in_method_id: String,
+    pub sign_in_label: String,
+    pub identity_integration_id: String,
+    pub identity_name: String,
+    pub required: Option<(String, String)>, // status, message
+}
+
+pub fn sign_in(id: &str, identity: &Oidc, required: bool) -> SignIn {
+    SignIn {
+        sign_in_method_id: format!("identity:{}", id),
+        sign_in_label: format!("Sign in with {}", identity.name),
+        identity_integration_id: integration_id(id),
+        identity_name: identity.name.clone(),
+        required: if required {
+            Some((
+                "needs_auth".to_string(),
+                format!("Sign in with {}", identity.name),
+            ))
+        } else {
+            None
+        },
+    }
+}
+
+// A sign-in that can't be used shows as needing a new one.
+pub fn sign_in_status(
+    identity: &Oidc,
+    credential: &CredentialValue,
+) -> Option<(String, String)> {
+    match credential {
+        CredentialValue::OAuth { .. } if owns(identity, credential) => {
+            if rejected(credential) {
+                Some((
+                    "needs_auth".to_string(),
+                    "The sign-in expired".to_string(),
+                ))
+            } else if identity.token == Some(TokenKind::Id)
+                && match credential {
+                    CredentialValue::OAuth { metadata, .. } => {
+                        metadata_string(metadata, "idToken").is_none()
+                    }
+                    _ => true,
+                }
+            {
+                Some((
+                    "needs_auth".to_string(),
+                    "The identity provider returned no ID token".to_string(),
+                ))
+            } else {
+                None
+            }
+        }
+        _ => Some((
+            "needs_auth".to_string(),
+            "The saved sign-in is for a different identity provider".to_string(),
+        )),
+    }
+}
+
+pub fn sign_in_label(identity: &Oidc, credential: &CredentialValue) -> String {
+    let person = match credential {
+        CredentialValue::OAuth { metadata, .. } => {
+            match metadata_string(metadata, "idToken") {
+                Some(id_token) => claims(&id_token),
+                None => None,
+            }
+        }
+        _ => None,
+    };
+    let who = match person {
+        Some(person) => match person.email {
+            Some(who) => Some(who),
+            None => match person.preferred_username {
+                Some(who) => Some(who),
+                None => person.claim_name,
+            },
+        },
+        None => None,
+    };
+    match who {
+        Some(who) => format!("{} · {}", who, identity.name),
+        None => identity.name.clone(),
+    }
+}
+
+// credential module is referenced for its Value type above; keep
+// the import used even if only the type is named.
+#[allow(dead_code)]
+fn _credential_marker(_: &credential::Value) {}

@@ -1,0 +1,808 @@
+// Ported from lib/session_cmd.ml (ococ 0.1.249) (part p01)
+// Copy phase: no compile/run/proof. OCaml-inferred types are
+// marked RtTodo; compile phase replaces them with real types.
+// Labelled/optional OCaml args are positionalised in OCaml order;
+// cross-module call sites may need None padding for omitted optionals.
+// RT-TODO categories in this module (counts): cons-pattern x4, ctor-owning-type x149, nested-fn-capture x20, param-type x75, partial-application x10, pipe-complex x2, polyvariant x7, record-type-ambiguous x6, reserved-name x3, return-type x53, value-as-fn x1
+// RT-STUBs in this module: unix_localtime
+use crate::json::Json;
+use super::p02::*;
+
+// OCaml stdlib shape helpers (copy phase; compile phase may inline).
+pub fn rt_append<T>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
+pub fn rt_assoc_opt<K: PartialEq, V: Clone>(
+    k: K, xs: Vec<(K, V)>
+) -> Option<V> { xs.into_iter().find(|(kk, _)| *kk == k).map(|(_, v)| v) }
+pub fn rt_cons<T>(x: T, mut xs: Vec<T>) -> Vec<T> { xs.insert(0, x); xs }
+pub fn rt_exists<T, F: FnMut(&T) -> bool>(mut f: F, xs: Vec<T>) -> bool { xs.iter().any(|x| f(x)) }
+pub fn rt_filter<T, F: FnMut(&T) -> bool>(mut f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x)).collect() }
+pub fn rt_filter_map<T, U, F: FnMut(T) -> Option<U>>(
+    mut f: F, xs: Vec<T>
+) -> Vec<U> { xs.into_iter().filter_map(|x| f(x)).collect() }
+pub fn rt_ignore<T>(_: T) {}
+pub fn rt_map<T, U, F: FnMut(T) -> U>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(|x| f(x)).collect() }
+pub fn rt_mapi<T, U, F: FnMut(
+    i64, T
+) -> U>(mut f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
+pub fn rt_mem<T: PartialEq>(x: T, xs: Vec<T>) -> bool { xs.contains(&x) }
+pub fn rt_mem_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(kk, _)| *kk == k) }
+pub fn rt_string_map<F: FnMut(u8) -> u8>(
+    mut f: F, s: String
+) -> String { String::from_utf8_lossy(&s.bytes().map(|b| f(b)).collect::<Vec<u8>>()).into_owned() }
+// RT-STUB: Unix.localtime
+pub fn unix_localtime(_a0: super::RtTodo) -> super::RtTodo { panic!("RT-STUB: Unix.localtime"); }
+
+// Session command logic mirroring opencode cli session handlers:
+// packages/cli/src/commands/handlers/session/{list,delete,export,import}.ts
+// and core/src/session/transfer.ts (export/import/sanitize).
+//
+// The CLI is a client of the background service; this module is the
+// pure command logic over Session_store that the cli wiring calls.
+// [entry] carries the caller's project/directory view; Session.t
+// itself carries the full Session.Info fields.
+#[derive(Clone, Debug)]
+pub enum Format {
+    Table,
+    Json,
+}
+
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub session: crate::session::Session,
+    pub project_id: String,
+    pub directory: String,
+}
+
+pub const eol: &str = "\n";
+
+// --- JSON conversion between Message.json and Json.t ---
+pub fn json_of_message_json(__rt_arg: super::RtTodo) -> super::RtTodo {
+    match __rt_arg {
+        crate::message::Null => Json::Null,
+        crate::message::Bool(b) => Json::Bool(b),
+        crate::message::Int(i) => Json::Number(((i).to_string())),
+        // JSON.stringify: JS number text, non-finite becomes null
+        crate::message::Float(f) => if (f).is_finite() { Json::Number((crate::json::js_number_text(f))) } else { Json::Null },
+        crate::message::String(s) => Json::String(s),
+        crate::message::Array(items) => Json::Array((rt_map(json_of_message_json, items))),
+        crate::message::Object(fields) => {
+            Json::Object((rt_map((|(k, v)| ((k, json_of_message_json(v)))), (crate::json::js_entries(fields)))))
+        }
+    }
+}
+
+pub fn message_json_of_json(__rt_arg: super::RtTodo) -> super::RtTodo {
+    match __rt_arg {
+        Json::Null => crate::message::Null,
+        Json::Bool(b) => crate::message::Bool(b),
+        Json::Number(raw) => {
+            {
+                match (raw).parse::<i64>().ok() {
+                Some(i) => crate::message::Int(i),
+                None => crate::message::Float(((raw).parse::<f64>().expect("Failure: float_of_string"))),
+            }
+            }
+        }
+        Json::String(s) => crate::message::String(s),
+        Json::Array(items) => crate::message::Array((rt_map(message_json_of_json, items))),
+        Json::Object(fields) => crate::message::Object((rt_map((|(k, v)| ((k, message_json_of_json(v)))), fields))),
+    }
+}
+
+// PublicSessionMessage (protocol/src/groups/message.ts): the
+// location-switched variant is PublicLocationSwitched, whose
+// location and previous.location are Location.PublicRef (the
+// stored Location.Ref minus workspaceID). Every HTTP message
+// response (session.messages, session.message, session.context,
+// transfer export) encodes through here so a stored workspaceID
+// never echoes; Message_json.to_json stays the full-Ref
+// persistence encoding and the stored message is not mutated.
+// Opaque metadata is not a location and rides verbatim.
+pub fn public_message_json(message: super::RtTodo) -> super::RtTodo {
+    fn strip_workspace_id(__rt_arg: super::RtTodo) -> super::RtTodo {
+        match __rt_arg {
+            Json::Object(fields) => Json::Object((rt_filter((|(name, _)| name != "workspaceID"), fields))),
+            other => other,
+        }
+    }
+    match json_of_message_json((crate::message_json::to_json(message))) {
+        Json::Object(fields) if rt_assoc_opt("type", fields) == Some((Json::String("location-switched"))) => {
+            Json::Object((rt_map((|(name, value)| match ((name, value)) {
+                ("location", _) => ((name, strip_workspace_id(value))),
+                ("previous", Json::Object(previous)) => {
+                    ((name, Json::Object((rt_map((|(key, item)| if key == "location" { ((key, strip_workspace_id(item))) } else { ((key, item)) }), previous)))))
+                }
+                _ => ((name, value)),
+            }), fields)))
+        }
+        other => other,
+    }
+}
+
+pub fn opt_field(name: super::RtTodo, value: super::RtTodo, fields: super::RtTodo) -> super::RtTodo {
+    match value {
+        None => fields,
+        Some(v) => rt_cons(((name, v)), fields),
+    }
+}
+
+pub fn int64_json(value: super::RtTodo) -> super::RtTodo { Json::Number(((value).to_string())) }
+
+// --- list ---
+// new Date(ms).toLocaleString() in the default en-US locale.
+pub fn format_updated(ms: super::RtTodo) -> super::RtTodo {
+    let tm = unix_localtime(((ms) as f64 / 1000.0));
+    let hour12 = {
+        let h = tm.tm_hour % 12;
+        if h == 0 { 12 } else { h }
+    };
+    format!(
+        "{}/{}/{}, {}:{:02}:{:02} {}", (tm.tm_mon + 1), tm.tm_mday, (tm.tm_year + 1900), hour12, tm.tm_min, tm.tm_sec,
+        (if tm.tm_hour < 12 { "AM" } else { "PM" })
+    )
+}
+
+pub fn clean_title(title: super::RtTodo) -> super::RtTodo { rt_string_map((|c| if ((c == b'\r') || (c == b'\n')) ||
+    (c == b'\t') { b' ' } else { c }), title) }
+
+pub fn list_output(format: super::RtTodo, entries: super::RtTodo) -> super::RtTodo {
+    match format {
+        Table => {
+            if entries == Vec::new() {
+                ""
+            } else {
+                format!(
+                    "{}{}",
+                    ((rt_map((|entry| (vec![entry.session.id, clean_title(((entry.session.title).unwrap_or("Untitled session"))), format_updated(entry.session.time_updated)]).join("\t")), entries))).join(eol),
+                    eol
+                )
+            }
+        }
+        Json => {
+            let items = rt_map((|entry| Json::Object((rt_append((rt_cons((("id", Json::String(entry.session.id))), {
+                match entry.session.title {
+                // handlers/session/list.ts: the mapped title is
+                // [session.title] itself, so JSON.stringify drops
+                // the key for an untitled session (the table form
+                // alone falls back to "Untitled session"); cli-rs
+                // summary() keeps a missing title missing.
+                Some(title) => vec![(("title", Json::String(title)))],
+                None => Vec::new(),
+            }
+            })), vec![(("updated", int64_json(entry.session.time_updated))), (("created", int64_json(entry.session.time_created))), (("projectId", Json::String(entry.project_id))), (("directory", Json::String(entry.directory)))])))), entries);
+            format!("{}{}", crate::json::to_string_pretty((Json::Array(items))), eol)
+        }
+    }
+}
+
+// Top-level sessions in the current project, newest first.
+// --max-count/-n defaults to 100, --format defaults to table.
+// The pager (less -R -S on a TTY without -n/json) is cli wiring.
+pub fn list(
+    store: super::RtTodo, project_id: super::RtTodo, directory: super::RtTodo, max_count: Option<super::RtTodo>,
+    format: Option<super::RtTodo>
+) -> super::RtTodo {
+    let format = format.unwrap_or_else(|| Table);
+    let limit = (max_count).unwrap_or(100);
+    list_output(
+        format,
+        rt_map(
+            (|session| Entry { session, project_id, directory }),
+            crate::session_store::list(store, crate::session_store::Root, limit)
+        )
+    )
+}
+
+// --- delete ---
+pub fn delete(store: super::RtTodo, session_id: super::RtTodo) -> super::RtTodo {
+    match crate::session_store::remove(store, session_id) {
+        Ok(()) => Ok((format!("Session {} deleted{}", session_id, eol))),
+        Error(crate::session_store::Not_found(id)) => Error((format!("Session not found: {}", id))),
+    }
+}
+
+// --- export ---
+pub fn model_json(ref: crate::message::ModelRef) -> super::RtTodo {
+    Json::Object(((opt_field("variant", ((ref_.variant).map((|v| Json::String(v)))), vec![(("id", Json::String(ref_.id))), (("providerID", Json::String(ref_.providerID)))])).into_iter().rev().collect::<Vec<_>>()))
+}
+
+pub fn info_json(entry: super::RtTodo) -> super::RtTodo { crate::session::info_json(entry.project_id, entry.directory, entry.session) }
+
+// transfer.ts isSettled: assistant needs time.completed;
+// shell/compaction need status <> running.
+pub fn is_settled(__rt_arg: super::RtTodo) -> super::RtTodo {
+    match __rt_arg {
+        crate::message::Assistant(m) => m.time_completed != None,
+        crate::message::Shell(m) => m.status != "running",
+        crate::message::Compaction(m) => {
+            {
+                match m.status {
+                crate::message::Compaction_running(_) => false,
+                _ => true,
+            }
+            }
+        }
+        _ => true,
+    }
+}
+
+// transfer.ts redact: [value.trim()] is JS trim, so a value of
+// only JS whitespace (NBSP, U+3000, U+FEFF, LS/PS, ...) is kept
+// verbatim, while U+0085-only is not whitespace and redacts.
+pub fn redact(kind: super::RtTodo, id: super::RtTodo, value: super::RtTodo) -> super::RtTodo {
+    if crate::fuzzy::trim_js(value) == "" { value } else { format!("[redacted:{}:{}]", kind, id) }
+}
+
+pub fn sanitize_metadata(kind: super::RtTodo, id: super::RtTodo) -> super::RtTodo {
+    |__rt_arg| match __rt_arg {
+        Some([_, _ @ ..]) => Some(vec![(("redacted", crate::message::String((format!("{}{}", kind, (format!("{}{}", ":", id)))))))]),
+        other => other,
+    }
+}
+
+pub fn sanitize_tool_content(id: super::RtTodo) -> super::RtTodo {
+    |__rt_arg| match __rt_arg {
+        crate::message::ToolText(t) => crate::message::ToolText { text: redact("tool-output", id, t.text) },
+        crate::message::ToolFile(f) => {
+            crate::message::ToolFile({ let mut __rt = f.clone(); __rt.uri = redact("tool-file-uri", id, f.uri); __rt.name = (f.name).map((redact("tool-file-name", id))); __rt })
+        }
+    }
+}
+
+pub fn sanitize_tool_state(id: super::RtTodo) -> super::RtTodo {
+    |__rt_arg| match __rt_arg {
+        crate::message::Streaming(s) => crate::message::Streaming { input: redact("tool-input", id, s.input) },
+        // transfer.ts sanitizeToolState running: spread keeps
+        // [data] verbatim; only input/metadata are redacted.
+        crate::message::Running(s) => {
+            crate::message::Running {
+                input: vec![(("redacted", crate::message::String((format!("{}{}", "tool-input:", id)))))],
+                metadata: vec![(("redacted", crate::message::String((format!("{}{}", "tool-metadata:", id)))))], data: s.data
+            }
+        }
+        crate::message::Completed(s) => {
+            crate::message::Completed {
+                input: vec![(("redacted", crate::message::String((format!("{}{}", "tool-input:", id)))))],
+                content: rt_map((sanitize_tool_content(id)), s.content),
+                metadata: (s.metadata).map((|_| vec![(("redacted", crate::message::String((format!("{}{}", "tool-metadata:", id)))))]))
+            }
+        }
+        crate::message::Error(s) => {
+            crate::message::Error({ let mut __rt = s.clone(); __rt.input = vec![(("redacted", crate::message::String((format!("{}{}", "tool-input:", id)))))]; __rt.content = (s.content).map((rt_map((sanitize_tool_content(id))))); __rt.metadata = (s.metadata).map((|_| vec![(("redacted", crate::message::String((format!("{}{}", "tool-metadata:", id)))))])); __rt })
+        }
+    }
+}
+
+pub fn sanitize_message(message: super::RtTodo) -> super::RtTodo {
+    let id = crate::message::id(message);
+    fn meta(base: super::RtTodo) -> super::RtTodo {
+        { let mut __rt = base.clone(); __rt.metadata = sanitize_metadata("message-metadata", id); __rt }
+    }
+    // transfer.ts sanitizeMessage user attachments: file data is
+    // emptied and source forced inline; names/descriptions/mentions
+    // redacted by index.
+    fn redact_field(kind: super::RtTodo, index: super::RtTodo, name: super::RtTodo, fields: super::RtTodo) -> super::RtTodo {
+        rt_map((|(key, value)| if key == name {
+            match value {
+                crate::message::String(text) => ((key, crate::message::String((redact(kind, ((index).to_string()), text))))),
+                other => ((key, other)),
+            }
+        } else {
+            ((key, value))
+        }), fields)
+    }
+    fn redact_mention(index: super::RtTodo, fields: super::RtTodo) -> super::RtTodo {
+        rt_map((|(key, value)| if key == "mention" {
+            match value {
+                crate::message::Object(mention) => ((key, crate::message::Object((redact_field("file-mention", index, "text", mention))))),
+                other => ((key, other)),
+            }
+        } else {
+            ((key, value))
+        }), fields)
+    }
+    fn sanitize_items(kind: super::RtTodo, items: super::RtTodo) -> super::RtTodo {
+        (items).map((rt_mapi((|index, item| match item {
+            crate::message::Object(fields) => {
+                let fields = match kind {
+                    File => {
+                        redact_mention(index, redact_field("file-description", index, "description", redact_field("file-name", index, "name", rt_map((|(key, value)| if key == "data" {
+                            ((key, crate::message::String("")))
+                        } else if key == "source" {
+                            ((key, crate::message::Object(vec![(("type", crate::message::String("inline")))])))
+                        } else {
+                            ((key, value))
+                        }), fields))))
+                    }
+                    Agent => {
+                        rt_map((|(key, value)| if key == "mention" {
+                            match value {
+                                crate::message::Object(mention) => ((key, crate::message::Object((redact_field("agent-mention", index, "text", mention))))),
+                                other => ((key, other)),
+                            }
+                        } else {
+                            ((key, value))
+                        }), redact_field("agent-name", index, "name", fields))
+                    }
+                    Skill => {
+                        rt_map((|(key, value)| if key == "mention" {
+                            match value {
+                                crate::message::Object(mention) => ((key, crate::message::Object((redact_field("skill-mention", index, "text", mention))))),
+                                other => ((key, other)),
+                            }
+                        } else {
+                            ((key, value))
+                        }), redact_field("skill", index, "text", redact_field("skill-name", index, "name", fields)))
+                    }
+                };
+                // Original always sets data/source on files, even
+                // when the stored file had neither.
+                let fields = if kind == File {
+                    fn ensure(name: super::RtTodo, value: super::RtTodo, fields: super::RtTodo) -> super::RtTodo {
+                        if rt_mem_assoc(
+                            name, fields
+                        ) { fields } else { rt_append(fields, vec![((name, value))]) }
+                    }
+                    ensure(
+                        "source", (crate::message::Object(vec![(("type", crate::message::String("inline")))])),
+                        ensure("data", (crate::message::String("")), fields)
+                    )
+                } else {
+                    fields
+                };
+                crate::message::Object(fields)
+            }
+            other => other,
+        }))))
+    }
+    match message {
+        crate::message::User(m) => {
+            crate::message::User {
+                base: meta(m.base),
+                text: redact("text", id, m.text),
+                files: sanitize_items(File, m.files),
+                agents: sanitize_items(Agent, m.agents),
+                skills: sanitize_items(Skill, m.skills),
+            }
+        }
+        crate::message::Synthetic(m) => {
+            crate::message::Synthetic {
+                base: meta(m.base), text: redact("synthetic", id, m.text),
+                description: (m.description).map((redact("synthetic-description", id)))
+            }
+        }
+        crate::message::System(m) => {
+            crate::message::System({ let mut __rt = m.clone(); __rt.base = meta(m.base); __rt.text = redact("system", id, m.text); __rt })
+        }
+        crate::message::Assistant(m) => {
+            crate::message::Assistant({ let mut __rt = m.clone(); __rt.base = meta(m.base); __rt.content = rt_map({
+                |__rt_arg| match __rt_arg {
+                crate::message::Text(t) => {
+                    crate::message::Text {
+                        text: redact("text", id, t.text),
+                        native: (t.native).map((|_| vec![(("redacted", crate::message::String((format!("{}{}", "text-native:", id)))))]))
+                    }
+                }
+                crate::message::Reasoning(r) => {
+                    crate::message::Reasoning({ let mut __rt = r.clone(); __rt.text = redact("reasoning", id, r.text); __rt.native = (r.native).map((|_| vec![(("redacted", crate::message::String((format!("{}{}", "reasoning-native:", id)))))])); __rt })
+                }
+                crate::message::Compaction_part(c) => {
+                    crate::message::Compaction_part({ let mut __rt = c.clone(); __rt.encrypted = (c.encrypted).map((|_| format!("{}{}", "redacted:", id))); __rt.text = (c.text).map((redact("compaction", id))); __rt })
+                }
+                crate::message::Tool(t) => {
+                    crate::message::Tool({ let mut __rt = t.clone(); __rt.native = (t.native).map((|_| vec![(("redacted", crate::message::String((format!("{}{}", "tool-native:", id)))))])); __rt.state = sanitize_tool_state(id); __rt })
+                }
+            }
+            }, m.content); __rt })
+        }
+        crate::message::AgentSelected(m) => crate::message::AgentSelected({ let mut __rt = m.clone(); __rt.base = meta(m.base); __rt }),
+        crate::message::ModelSelected(m) => crate::message::ModelSelected({ let mut __rt = m.clone(); __rt.base = meta(m.base); __rt }),
+        crate::message::Idle(m) => crate::message::Idle({ let mut __rt = m.clone(); __rt.base = meta(m.base); __rt }),
+        crate::message::Compaction(m) => {
+            crate::message::Compaction({ let mut __rt = m.clone(); __rt.base = meta(m.base); __rt.status = {
+                match m.status {
+                crate::message::Compaction_running { summary, .. } => {
+                    crate::message::Compaction_running { summary: redact("compaction-summary", id, summary) }
+                }
+                crate::message::Compaction_completed(c) => {
+                    crate::message::Compaction_completed({ let mut __rt = c.clone(); __rt.summary = redact("compaction-summary", id, c.summary); __rt.native_messages = None; __rt.native_extra = {
+                        if (c.native_messages == None) && (c.native_extra == Vec::new()) {
+                        Vec::new()
+                    } else {
+                        vec![(("redacted", crate::message::String((format!("{}{}", "compaction-native:", id)))))]
+                    }
+                    }; __rt })
+                }
+                status @ crate::message::Compaction_failed(_) => status,
+            }
+            }; __rt })
+        }
+        crate::message::LocationSwitched(m) => crate::message::LocationSwitched({ let mut __rt = m.clone(); __rt.base = meta(m.base); __rt }),
+        crate::message::Skill(m) => {
+            crate::message::Skill({ let mut __rt = m.clone(); __rt.base = meta(m.base); __rt.text = redact("skill", id, m.text); __rt })
+        }
+        crate::message::Shell(m) => {
+            crate::message::Shell({ let mut __rt = m.clone(); __rt.base = meta(m.base); __rt.command = redact("shell-command", id, m.command); __rt.output = (m.output).map((|o| { let mut __rt = o.clone(); __rt.output = redact("shell-output", id, o.output); __rt })); __rt })
+        }
+    }
+}
+
+pub fn export(entry: super::RtTodo, sanitize: Option<super::RtTodo>) -> super::RtTodo {
+    let sanitize = sanitize.unwrap_or_else(|| false);
+    let session = entry.session;
+    let messages = if sanitize { rt_map(sanitize_message) } else { |x| x }(rt_filter(is_settled, crate::session::history(session)));
+    let info = if !sanitize {
+        info_json(entry)
+    } else {
+        let title = (session.title).map((redact("session-title", session.id)));
+        let directory = format!("{}{}", "/", redact("session-directory", session.id, entry.directory));
+        let metadata = match session.metadata {
+            Some([_, _ @ ..]) => Some(vec![(("redacted", Json::String((format!("{}{}", "session-metadata:", session.id)))))]),
+            other => other,
+        };
+        let revert = (session.revert).map((|revert| { let mut __rt = revert.clone(); __rt.files = (revert.files).map((rt_mapi((|index, file| match file {
+            Json::Object(fields) => {
+                Json::Object((rt_map((|(key, value)| match ((key, value)) {
+                    ("file", Json::String(text)) => ((key, Json::String((redact("revert-file", ((index).to_string()), text))))),
+                    (
+                        "patch", Json::String(text)
+                    ) => ((key, Json::String((redact("revert-patch", ((index).to_string()), text))))),
+                    pair => pair,
+                }), fields)))
+            }
+            other => other,
+        })))); __rt }));
+        info_json({ let mut __rt = entry.clone(); __rt.session = { let mut __rt = session.clone(); __rt.title = title; __rt.metadata = metadata; __rt.revert = revert; __rt }; __rt.directory = directory; __rt })
+    };
+    |text| format!(
+        "{}{}", text, eol
+    )(crate::json::to_string_pretty(Json::Object(vec![(("info", info)), (("messages", Json::Array((rt_map((|m| public_message_json(m)), messages)))))])))
+}
+
+// routes/session/index.tsx formatSessionTranscript: the markdown
+// session.copy (thinking=true, tools=true) and session.export
+// markdown share. Only user/shell/assistant messages appear;
+// assistant content is text, reasoning (_Thinking:_ when
+// [thinking]), and tool blocks (Tool/Input headings,
+// fenced json, then output: error message, "" while streaming,
+// else toolDisplayContent text / file name-or-uri lines).
+// The one implementation lives in Session (empty parentID
+// reads as a root, empty title is kept); the transcript export
+// title is withTimestampedFallback, same as the sidebar.
+pub fn session_title_fallback(session: crate::session::Session) -> super::RtTodo { crate::session::with_timestamped_fallback(session) }
+
+pub fn format_session_transcript(
+    thinking: Option<super::RtTodo>, tools: Option<super::RtTodo>, session: crate::session::Session, messages: super::RtTodo
+) -> super::RtTodo {
+    let thinking = thinking.unwrap_or_else(|| true);
+    let tools = tools.unwrap_or_else(|| true);
+    fn tool_block(name: super::RtTodo, state: super::RtTodo) -> super::RtTodo {
+        let (input, output) = match state {
+            crate::message::Streaming { input, .. } => ((input, "")),
+            crate::message::Running { input, .. } => {
+                ((crate::json::to_string_pretty((json_of_message_json((crate::message::Object(input))))), ""))
+            }
+            crate::message::Completed { input, content, .. } => {
+                ((crate::json::to_string_pretty((json_of_message_json((crate::message::Object(input))))), (rt_map({
+                    |__rt_arg| match __rt_arg {
+                    crate::message::ToolText(t) => t.text,
+                    crate::message::ToolFile(f) => (f.name).unwrap_or(f.uri),
+                }
+                }, content)).join("\n")))
+            }
+            crate::message::Error { input, error, .. } => {
+                ((crate::json::to_string_pretty((json_of_message_json((crate::message::Object(input))))), error.message))
+            }
+        };
+        format!("**Tool: {}**\n\n**Input:**\n```json\n{}\n```\n\n{}", name, input, output)
+    }
+    // routes/session copy/export format the messages returned by
+    // experimental.session.export, i.e. transfer.ts export has
+    // already dropped unsettled messages (assistant without
+    // time.completed, running shell/compaction).
+    let body = rt_filter_map({
+        |__rt_arg| match __rt_arg {
+        crate::message::User(m) => Some((format!("{}{}", "## User\n\n", m.text))),
+        crate::message::Shell(m) => {
+            Some((format!("## Shell\n\n```\n$ {}\n{}\n```", m.command, {
+                match m.output {
+                Some(output) => output.output,
+                None => "",
+            }
+            })))
+        }
+        crate::message::Assistant(m) => {
+            let content = rt_filter_map({
+                |__rt_arg| match __rt_arg {
+                crate::message::Text(t) => Some(t.text),
+                crate::message::Reasoning(r) => if thinking { Some((format!("{}{}", "_Thinking:_\n\n", r.text))) } else { None },
+                crate::message::Compaction_part(_) => None,
+                crate::message::Tool { name, state, .. } => if tools { Some((tool_block(name, state))) } else { None },
+            }
+            }, m.content);
+            if content == Vec::new() { None } else { Some((format!("{}{}", "## Assistant\n\n", (content).join("\n\n")))) }
+        }
+        _ => None,
+    }
+    }, rt_filter(is_settled, messages));
+    format!(
+        "# {}\n\n**Session ID:** {}\n**Created:** {}\n**Updated:** {}\n\n---\n\n{}\n", (session_title_fallback(session)),
+        session.id, (format_updated(session.time_created)), (format_updated(session.time_updated)),
+        ((body).join("\n\n---\n\n"))
+    )
+}
+
+pub fn export_by_id(
+    store: super::RtTodo, project_id: super::RtTodo, directory: super::RtTodo, sanitize: Option<super::RtTodo>, session_id: super::RtTodo
+) -> super::RtTodo {
+    let sanitize = sanitize.unwrap_or_else(|| false);
+    match crate::session_store::get(store, session_id) {
+        None => Error((format!("Session not found: {}", session_id))),
+        Some(session) => Ok((export(Entry { session, project_id, directory }, Some(sanitize)))),
+    }
+}
+
+// export without an id in a non-interactive terminal
+pub const export_no_id_error: &str = "Pass a session ID when running without an interactive terminal";
+
+// handlers/session/export.ts picker: the 50 newest top-level
+// sessions in this directory (limit 50, parentID null, order
+// desc), not the list command's 100. An untitled session's
+// picker label is its id (cli-rs pick(): title.as_str() or the
+// id), never "Untitled session" -- that fallback is the list
+// table's alone.
+pub const export_picker_limit: i64 = 50;
+
+pub fn export_picker_label(id: super::RtTodo, title: super::RtTodo) -> super::RtTodo { (title).unwrap_or(id) }
+
+// --- import ---
+#[derive(Clone, Debug)]
+pub enum ImportResult {
+    Imported(String),
+    Already_exists,
+}
+
+pub fn import_already_exists_output() -> super::RtTodo { // RT-TODO: OCaml value, call sites add ()
+    format!("{}{}", "Session already exists", eol)
+}
+
+pub fn field(name: super::RtTodo) -> super::RtTodo { |__rt_arg| match __rt_arg { Json::Object(fields) => rt_assoc_opt(name, fields), _ => None, } }
+
+pub fn string_field(
+    name: super::RtTodo, json: super::RtTodo
+) -> super::RtTodo { match field(name) { Some(Json::String(s)) => Some(s), _ => None, } }
+
+pub fn int64_field(
+    name: super::RtTodo, json: super::RtTodo
+) -> super::RtTodo { match field(name) { Some(Json::Number(raw)) => (raw).parse::<i64>().ok(), _ => None, } }
+
+// Payload decode strips excess keys inside each Permission.Rule
+// (schema/src/permission.ts Rule { action, resource, effect },
+// no onExcessProperty:"error") and yields the fields in schema
+// order, so the ruleset transfer.ts stores from
+// info.permissions is the decoded one: excess keys of any type
+// never reach the session row. Serve-side rule validation
+// itself lives in Server_handlers.pv_permissions; a non-array
+// value passes through untouched here.
+pub fn permissions_ruleset(__rt_arg: super::RtTodo) -> super::RtTodo {
+    match __rt_arg {
+        Json::Array(rules) => {
+            Json::Array((rt_map((|rule| Json::Object((rt_filter_map((|name| ((field(name))).map((|value| ((name, value))))), vec!["action", "resource", "effect"])))), rules)))
+        }
+        value => value,
+    }
+}
+
+pub fn model_of_json(__rt_arg: super::RtTodo) -> super::RtTodo {
+    match __rt_arg {
+        value @ Json::Object(_) => {
+            {
+                match ((string_field("id", value), string_field("providerID", value))) {
+                (Some(id), Some(providerID)) => Some { id, providerID, variant: string_field("variant", value) },
+                _ => None,
+            }
+            }
+        }
+        _ => None,
+    }
+}
+
+// Parse an exported transcript ({info, messages}); the server
+// validates it, including exports from earlier releases.
+pub const bad_request: &str = "Error: Failed to import session: Bad Request";
+
+pub fn valid_info(info: super::RtTodo) -> super::RtTodo {
+    fn num(name: super::RtTodo) -> super::RtTodo {
+        match field(name) {
+            Some(Json::Number(_)) => true,
+            _ => false,
+        }
+    }
+    let tokens_ok = match field("tokens") {
+        Some(tokens) => {
+            fn n(name: super::RtTodo) -> super::RtTodo {
+                match field(name) {
+                    Some(Json::Number(_)) => true,
+                    _ => false,
+                }
+            }
+            ((n("input") && n("output")) && n("reasoning")) && {
+                match field("cache") {
+                Some(cache) => {
+                    {
+                        match field("read") {
+                        Some(Json::Number(_)) => true,
+                        _ => false,
+                    }
+                    } && {
+                        match field("write") {
+                        Some(Json::Number(_)) => true,
+                        _ => false,
+                    }
+                    }
+                }
+                None => false,
+            }
+            }
+        }
+        None => false,
+    };
+    let time_ok = match field("time") {
+        Some(time) => {
+            {
+                match field("created") {
+                Some(Json::Number(_)) => true,
+                _ => false,
+            }
+            } && {
+                match field("updated") {
+                Some(Json::Number(_)) => true,
+                _ => false,
+            }
+            }
+        }
+        None => false,
+    };
+    let location_ok = match field("location") {
+        Some(loc) => string_field("directory", loc) != None,
+        None => false,
+    };
+    ((((string_field("projectID", info) != None) && num("cost")) && tokens_ok) && time_ok) && location_ok
+}
+
+// Payload decode strips excess keys at the message level
+// (ImportedMessages decodes to PublicSessionMessage Structs, no
+// onExcessProperty:"error"), and transfer.ts stores the decoded
+// message, so excess never reaches the row. Message_json.of_json
+// instead carries unknown top-level fields in base.extra for
+// stored-row/fork preservation; that preservation is not the
+// import boundary, so imported messages drop extra here.
+pub fn imported_message(message: super::RtTodo) -> super::RtTodo {
+    fn strip(base: crate::message::Base) -> super::RtTodo {
+        { let mut __rt = base.clone(); __rt.extra = Vec::new(); __rt }
+    }
+    // User files/agents/skills items are nested Structs too
+    // (Prompt.FileAttachment/AgentAttachment/SkillAttachment in
+    // schema/src/prompt.ts, reached via SessionMessage.User), so
+    // the same decode strips excess inside each item, its source
+    // (FileSource: inline { type } | uri { type, uri }) and its
+    // mention (PromptMention { start, end, text }). No Record
+    // field exists inside these items. Message.User carries the
+    // items as raw json for stored-row preservation; only the
+    // import boundary strips, and only object items of a known
+    // shape are touched (a non-object item or unknown source
+    // type is a decode-validation face, not excess).
+    fn keep_fields(names: super::RtTodo) -> super::RtTodo {
+        |__rt_arg| match __rt_arg {
+            crate::message::Object(fields) => crate::message::Object((rt_filter((|(name, _)| rt_mem(name, names)), fields))),
+            other => other,
+        }
+    }
+    fn strip_mention(item: super::RtTodo) -> super::RtTodo {
+        match item {
+            crate::message::Object(fields) => {
+                crate::message::Object((rt_map((|(name, value)| if name == "mention" { ((name, keep_fields(vec!["start", "end", "text"], value))) } else { ((name, value)) }), fields)))
+            }
+            other => other,
+        }
+    }
+    fn strip_file(item: super::RtTodo) -> super::RtTodo {
+        let item = keep_fields(vec!["data", "mime", "source", "name", "description", "mention"], item);
+        match item {
+            crate::message::Object(fields) => {
+                strip_mention(crate::message::Object((rt_map((|(name, value)| if name == "source" {
+                    let source_names = match value {
+                        crate::message::Object(source) => {
+                            {
+                                match rt_assoc_opt("type", source) {
+                                Some(crate::message::String("inline")) => vec!["type"],
+                                Some(crate::message::String("uri")) => vec!["type", "uri"],
+                                _ => rt_map(fst, source),
+                            }
+                            }
+                        }
+                        _ => Vec::new(),
+                    };
+                    ((name, keep_fields(source_names, value)))
+                } else {
+                    ((name, value))
+                }), fields))))
+            }
+            other => other,
+        }
+    }
+    fn strip_items(strip_item: super::RtTodo) -> super::RtTodo {
+        |__rt_arg1| (__rt_arg1).map((rt_map(strip_item)))
+    }
+    match message {
+        crate::message::User(m) => {
+            crate::message::User({ let mut __rt = m.clone(); __rt.base = strip(m.base); __rt.files = strip_items(strip_file, m.files); __rt.agents = strip_items((|item| strip_mention((keep_fields(vec!["name", "mention"], item)))), m.agents); __rt.skills = strip_items((|item| strip_mention((keep_fields(vec!["id", "name", "text", "mention"], item)))), m.skills); __rt })
+        }
+        crate::message::Assistant(m) => crate::message::Assistant({ let mut __rt = m.clone(); __rt.base = strip(m.base); __rt }),
+        crate::message::System(m) => crate::message::System({ let mut __rt = m.clone(); __rt.base = strip(m.base); __rt }),
+        crate::message::Synthetic(m) => crate::message::Synthetic({ let mut __rt = m.clone(); __rt.base = strip(m.base); __rt }),
+        crate::message::AgentSelected(m) => crate::message::AgentSelected({ let mut __rt = m.clone(); __rt.base = strip(m.base); __rt }),
+        crate::message::ModelSelected(m) => crate::message::ModelSelected({ let mut __rt = m.clone(); __rt.base = strip(m.base); __rt }),
+        crate::message::Idle(m) => crate::message::Idle({ let mut __rt = m.clone(); __rt.base = strip(m.base); __rt }),
+        crate::message::Compaction(m) => crate::message::Compaction({ let mut __rt = m.clone(); __rt.base = strip(m.base); __rt }),
+        // PublicLocationSwitched (protocol/src/groups/message.ts)
+        // replaces location/previous.location with
+        // Location.PublicRef, which omits workspaceID
+        // (schema/src/location.ts), so an imported workspaceID is
+        // excess and never reaches the row. The stored
+        // Location.Ref shape keeps it; only import strips.
+        // Assistant content/tool-state nested excess needs no
+        // code here: Message_json decodes those Structs typed
+        // (content items, tool states, tool content, model,
+        // snapshot, tokens, retry, error), so excess is already
+        // dropped at decode, pinned by
+        // test_serve_session_import_assistant_content_excess.
+        crate::message::LocationSwitched(m) => {
+            fn public_ref(location: crate::message::LocationRef) -> super::RtTodo {
+                { let mut __rt = location.clone(); __rt.workspaceID = None; __rt }
+            }
+            crate::message::LocationSwitched({ let mut __rt = m.clone(); __rt.base = strip(m.base); __rt.location = public_ref(m.location); __rt.previous = (m.previous).map((|(location, projectID, subpath)| ((public_ref(location), projectID, subpath)))); __rt })
+        }
+        crate::message::Skill(m) => crate::message::Skill({ let mut __rt = m.clone(); __rt.base = strip(m.base); __rt }),
+        crate::message::Shell(m) => crate::message::Shell({ let mut __rt = m.clone(); __rt.base = strip(m.base); __rt }),
+    }
+}
+
+pub fn import_parse(text: super::RtTodo) -> super::RtTodo {
+    match crate::json::parse(text) {
+        Error(_) => Error("SchemaError: Expected a valid JSON string"),
+        Ok(data @ Json::Object(_)) => {
+            {
+                match ((field("info"), field("messages"))) {
+                (Some(info), Some(Json::Array(raw_messages))) => {
+                    {
+                        match string_field("id", info) {
+                        Some(session_id) if (((session_id).len() as i64 >= 3) &&
+                            ((session_id)[(0) as usize..((0) + (3)) as usize].to_string() == "ses")) && valid_info(info) => {
+                            fn decode(acc: super::RtTodo) -> super::RtTodo {
+                                |__rt_arg| match __rt_arg {
+                                    [] => Ok(((acc).into_iter().rev().collect::<Vec<_>>())),
+                                    [raw, rest @ ..] => {
+                                        {
+                                            match crate::message_json::of_json((message_json_of_json(raw))) {
+                                            Ok(message) => decode((rt_cons(imported_message(message), acc)), rest),
+                                            Error(_) => Error(bad_request),
+                                        }
+                                        }
+                                    }
+                                }
+                            }
+                            ((decode(Vec::new(), raw_messages))).map((|messages| ((info, session_id, rt_filter(is_settled, messages)))))
+                        }
+                        _ => Error(bad_request),
+                    }
+                    }
+                }
+                _ => Error(bad_request),
+            }
+            }
+        }
+        Ok(_) => Error("SchemaError: Expected object"),
+    }
+}
+

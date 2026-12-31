@@ -1,0 +1,63 @@
+// Ported from lib/provider_refresh.ml (ococ 0.1.249).
+// ProviderRefresh (core/src/plugin/provider/refresh.ts): a
+// provider config reload another part of the app can ask a plugin
+// for, such as usage limits seeing a Go subscription the cached
+// Console config predates. A plugin registers it at activation; a
+// caller never waits for one to load: [request] forks the
+// registered reload in the background, or does nothing while no
+// plugin has registered one. Registration lasts until the
+// returned unregister runs, and unregistering only removes the
+// registration it created (a newer registration for the same
+// integration wins).
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+
+type Refresh = Arc<dyn Fn() + Send + Sync>;
+
+// OCaml: let mutex = Mutex.create ()
+//        let refreshes : (string, unit -> unit) Hashtbl.t
+fn refreshes() -> &'static Mutex<HashMap<String, Refresh>> {
+    static REFRESHES: OnceLock<Mutex<HashMap<String, Refresh>>> = OnceLock::new();
+    REFRESHES.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub fn register(
+    integration_id: &str,
+    refresh: Refresh,
+) -> Box<dyn FnOnce() + Send> {
+    refreshes()
+        .lock()
+        .unwrap()
+        .insert(integration_id.to_string(), refresh.clone());
+    let integration_id = integration_id.to_string();
+    Box::new(move || {
+        let mut refreshes = refreshes().lock().unwrap();
+        // OCaml physical equality: current == refresh
+        let remove = match refreshes.get(&integration_id) {
+            Some(current) => Arc::ptr_eq(current, &refresh),
+            None => false,
+        };
+        if remove {
+            refreshes.remove(&integration_id);
+        }
+    })
+}
+
+pub fn request(integration_id: &str) {
+    let refresh = refreshes().lock().unwrap().get(integration_id).cloned();
+    match refresh {
+        None => {}
+        Some(refresh) => {
+            // Forked: the caller answers its own request instead of
+            // waiting on a Console fetch it did not ask to complete.
+            // A failing reload stays in its fiber, as in the
+            // original. (OCaml: try refresh () with _ -> ())
+            let _ = std::thread::spawn(move || {
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    refresh()
+                }));
+            });
+        }
+    }
+}

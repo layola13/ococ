@@ -1,0 +1,785 @@
+// Ported from lib/tui_app.ml (ococ 0.1.249)
+// Source lines 17853-18662.
+
+// RT-TODO summary for this part (in-site markers also present):
+// RT-TODO: list-pattern-slice x7 at source lines 17988,18072,18163,18176,18501,18514,18571
+// RT-TODO: recursive-closure x2 at source lines 18501,18571
+// RT-TODO: unknown-record-type x2 at source lines 18166,18266
+
+pub fn apply_paste_text_inner(state: super::State, text: String) -> (super::State, super::Action) {
+    // prompt/index.tsx pasteInputText: stripAnsiSequences +
+    //     newline normalization run before resolvePastedAttachments
+    //     (and the oversized-video check), so an ANSI-wrapped path
+    //     still attaches; the plain insert uses the normalized text
+    let text = crate::tui_input::normalize_newlines(crate::tui_input::strip_ansi(text));
+    let video = state.screens.experiments_flag_enabled("rich_media".to_string());
+    match crate::prompt_attach::resolve_pasted(video, text) {
+        None => {
+            let state = if video && crate::prompt_attach::may_attach(video, text) {
+                match crate::prompt_attach::oversized_video(text) {
+                    Some(file) =>
+                        super::show_toast(
+                            state,
+                            crate::tui_screens::toast_make(
+                            crate::tui_screens::Toast_warning,
+                            format!("{}{}", std::path::Path::new(file).file_name()
+        .map(|__n| __n.to_string_lossy().into_owned()).unwrap_or_default(), " is over the attachment size limit, so its path was pasted as text"),
+                        ),
+                        ),
+                    None => state,
+                }
+            } else {
+                state
+            };
+            // plain text: insert directly. Routing back through
+            //         step_input (Paste) re-enters apply_paste_text_inner and loops
+            //         forever (test_tui_app hang, plain bracketed paste).
+            let (input, _) = crate::tui_input::step_with_candidates(
+                state.input,
+                super::candidates_for(state),
+                crate::tui_input::Paste(text),
+            );
+            (super::sync_input(super::State { input: input, ..state }), super::Action::Continue)
+        }
+        Some(attachments) => {
+            let input = attachments.clone()
+            .into_iter().fold(state.input, |input, attachment| match attachment {
+                    crate::prompt_attach::Svg_text { content, filename } => crate::tui_input::insert_pasted_chip(input, content, format!("{}{}{}", "[SVG: ", filename, "]")),
+                    crate::prompt_attach::File_data { uri, filename, path } =>
+                        match crate::prompt_attach::label_for(filename, input.files, uri) {
+                            Some(label) => crate::tui_input::insert_file_chip(input, uri, Some(filename), Some(path), label),
+                            None => input,
+                        },
+                });
+            // insertText fires onContentChange: an open autocomplete
+            //         rechecks (the chip label's space hides it)
+            let input = crate::tui_input::refresh_autocomplete(input, super::candidates_for(state));
+            (super::sync_input(super::State { input: input, ..state }), super::Action::Continue)
+        }
+    }
+}
+
+pub fn apply_clipboard(state: super::State, content: String) -> (super::State, super::Action) {
+    match content {
+        crate::prompt_attach::Image((mime, data)) => {
+            let uri = format!("{}{}{}{}", "data:", mime, ";base64,", data);
+            match crate::prompt_attach::label_for("clipboard".to_string(), state.input.files, uri) {
+                Some(label) => {
+                    let input =
+                        crate::tui_input::insert_file_chip(state.input, uri, Some("clipboard".to_string()), None, label);
+                    let input = crate::tui_input::refresh_autocomplete(input, super::candidates_for(state));
+                    (super::sync_input(super::State { input: input, ..state }), super::Action::Continue)
+                }
+                None => (state, super::Action::Continue),
+            }
+        }
+        crate::prompt_attach::Text(text) => super::apply_paste_text(state, text),
+    }
+}
+
+pub fn apply_paste_text(state: super::State, text: String) -> (super::State, super::Action) {
+    let trimmed =
+        crate::tui_input::trim_unicode(crate::tui_input::normalize_newlines(crate::tui_input::strip_ansi(text)));
+    match (super::plugin_prompt_prefix_hook.lock().unwrap().clone())(trimmed) {
+        Some(command_id) => (state, super::Action::Command(format!("{}{}{}{}", "plugin.command:", command_id, "\n", trimmed))),
+        None => super::apply_paste_text_inner(state, text),
+    }
+}
+
+pub fn step_input_inner(state: super::State, key: crate::tui_input::Key) -> (super::State, super::Action) {
+    let state = super::State {
+        input: crate::tui_input::TuiInput {
+            tips: crate::tui::tips_enabled(()),
+            hint_state: super::rt_append(match state.goal_view {
+                Some(g) =>
+                    match g.goal_status {
+                        crate::tui_screens::Goal_paused => vec!["goal:paused".to_string()],
+                        Goal_active => vec!["goal:active".to_string()],
+                        Goal_complete => vec![],
+                    },
+                None => vec![],
+            }, if super::memory_indicator_is_enabled() { vec!["memory:on".to_string()] } else { vec![] }),
+            ..state.input
+        },
+        ..state
+    };
+    match key {
+        crate::tui_input::Paste(text) => super::apply_paste_text(state, text),
+        crate::tui_input::Enter if crate::tui_input::trim_unicode(state.input.text) == "" && state.input.autocomplete == None
+            && (super::queued_for_current(state) != vec![]
+            || !super::is_home(state) && state.input.mode == crate::tui_input::Normal) => {
+            // submitInner blank path: only home, shell mode and queue
+            //         delivery return through onEmptySubmit before the
+            //         agent/model checks. A blank normal Enter in a session
+            //         runs those checks and commitSelection even when no
+            //         queued prompt is waiting to steer, then hands off to
+            //         onEmptySubmit; the whitespace draft itself stays. A
+            //         blank shell Enter promotes directly.
+            let session_normal = !super::is_home(state) && state.input.mode == crate::tui_input::Normal;
+            if session_normal && super::tui(state).agent == "" {
+                (state, super::Action::Continue)
+            } else if session_normal && super::tui(state).model == "" {
+                super::prompt_model_warning(state)
+            } else if session_normal && super::model_unavailable(state) != None {
+                super::model_unavailable_toast(state)
+            } else {
+                if session_normal {
+                    super::commit_model_selection(state);
+                    // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match super::queued_for_current(state).as_slice() {
+                        [] => (state, super::Action::Continue),
+                        [(index, entry), _ @ ..] => {
+                            (super::pending_update_hook.lock().unwrap().clone())(
+                                entry.pending_session_id,
+                                entry.pending_id,
+                                super::Delivery::Steer,
+                            );
+                            let queued = state.queued.clone()
+        .into_iter().enumerate().map(|(i, e)| { let i = i as i64; if i == index {
+                                    super::PendingPrompt { pending_delivery: super::Delivery::Steer, ..e }
+                                } else {
+                                    e
+                                } })
+            .collect::<Vec<_>>();
+                            (super::State { queued: queued, ..state }, super::Action::Continue)
+                        }
+                    }
+                }
+            }
+        }
+        _ => {
+            let submitted_mentions = state.input.mentions;
+            let history_before = state.input.history;
+            let mode_before = state.input.mode;
+            // insertPart counts a picked file/reference mention in
+            //     frecency.jsonl (tab expanding a directory picks nothing)
+            let frecency_visit = match (key, state.input.autocomplete) {
+                (crate::tui_input::Enter | crate::tui_input::Tab, Some(ac)) if ac.mode == crate::tui_input::Reference =>
+                    match ac.options.get(ac.selected as usize).cloned() {
+                        Some(opt) if (opt.kind == crate::tui_input::OFile || opt.kind == crate::tui_input::OReference)
+                            && !(key == crate::tui_input::Tab && opt.is_directory) => Some(crate::tui_util::strip_file_line_range(opt.value)),
+                        _ => None,
+                    },
+                _ => None,
+            };
+            let (input, action) =
+                crate::tui_input::step_with_candidates(state.input, super::candidates_for(state), key);
+            // history previous/next is input.setText + setStore(prompt) +
+            //     restoreExtmarksFromPrompt: a changed history index is the
+            //     recall (the live draft coming back included)
+            let input = if input.history_index != state.input.history_index {
+                crate::tui_input::TuiInput { files: super::restore_prompt_files(input.files), ..input }
+            } else {
+                input
+            };
+            let state = match frecency_visit {
+                Some(path) => {
+                    // updateFrecency also bumps the in-memory store; the
+                    //           ranking never reads it back (par462), but the store
+                    //           state mirrors the original provider's
+                    let entry = crate::prompt_attach::record_frecency(
+                        crate::platform::paths::current(()).state,
+                        std::env::current_dir().unwrap().to_string_lossy().into_owned(),
+                        path,
+                    );
+                    let frecency =
+                        super::rt_cons((entry.frecency_path, entry.frequency, entry.last_open), state.candidates.frecency.clone()
+                .into_iter().filter(|(path, _, _)| path != entry.frecency_path)
+                    .collect::<Vec<_>>());
+                    super::State {
+                        candidates: crate::tui_input::Candidates { frecency: frecency, ..state.candidates },
+                        ..state
+                    }
+                }
+                None => state,
+            };
+            let state = super::sync_input(super::State { input: input, ..state });
+            // entering shell mode re-rolls the shell placeholder
+            //     (setStore("placeholder", randomIndex(shell().length)))
+            let state = if mode_before == crate::tui_input::Normal && input.mode == crate::tui_input::Shell {
+                let app = state.live.app;
+                let tui = crate::tui::Tui { placeholder_index: crate::tui::random_placeholder_index(()), ..app.tui };
+                super::State {
+                    live: crate::tui_live::State { app: crate::tui_live::App { tui: tui, ..app }, ..state.live },
+                    ..state
+                }
+            } else {
+                state
+            };
+            match action {
+                crate::tui_input::Continue => {
+                    // clearPrompt retains a long draft via history.append,
+                    //         which writes prompt-history.jsonl, not just memory
+                    if (input.history.len() as i64) > (history_before.len() as i64) {
+                        // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match input.history.clone()
+                        .into_iter().rev().collect::<Vec<_>>().as_slice() {
+                            [entry, _ @ ..] =>
+                                { let _ = crate::prompt_attach::append_history(
+                                    crate::platform::paths::current(()).state,
+                                    history_before,
+                                    entry,
+                                ); },
+                            [] => (),
+                        }
+                    }
+                    // Enter on an empty command popup ("No matching
+                    //         commands") is swallowed by autocomplete_select. When
+                    //         the typed name is a plugin slash whose lazy load has
+                    //         not landed, wake the plugins and run it exactly like
+                    //         selecting it from the popup; a genuinely unknown name
+                    //         keeps the swallowed-Enter behavior.
+                    match (key, input.autocomplete) {
+                        (crate::tui_input::Enter, Some(ac)) if ac.mode == crate::tui_input::Command && ac.options == vec![] =>
+                            match crate::tui_input::slash_head_js(crate::tui_input::normalize_cd_slash(input.text)).and_then(|(name, _)| super::plugin_slash_option(state, name)) {
+                                Some(option) => {
+                                    let state = super::remember_plugin_option(state, option);
+                                    if option.takes_arguments {
+                                        (
+                                            super::sync_input(
+                                                super::State {
+                                                input: crate::tui_input::insert_slash(input, option.value),
+                                                ..state
+                                            },
+                                            ),
+                                            super::Action::Continue,
+                                        )
+                                    } else {
+                                        let input = crate::tui_input::TuiInput {
+                                            autocomplete: None,
+                                            ..crate::tui_input::delete_range(input, ac.index, input.cursor)
+                                        };
+                                        (
+                                            super::sync_input(super::State { input: input, ..state }),
+                                            super::Action::Command(format!("{}{}{}", "plugin.command:", option.command_id.clone().unwrap_or(option.value), "\n")),
+                                        )
+                                    }
+                                }
+                                None =>
+                                    match crate::tui_input::slash_head_js(crate::tui_input::normalize_cd_slash(input.text)) {
+                                        Some((name, _)) if crate::tui_input::known_plugin_slash(name) =>
+                                            (
+                                                super::show_toast(
+                                                    state,
+                                                    crate::tui_screens::toast_make(
+                                                    8000,
+                                                    crate::tui_screens::Toast_warning,
+                                                    crate::tui_input::plugin_slash_install_hint(name),
+                                                ),
+                                                ),
+                                                super::Action::Continue,
+                                            ),
+                                        _ => (state, super::Action::Continue),
+                                    },
+                            },
+                        _ => (state, super::Action::Continue),
+                    }
+                }
+                crate::tui_input::Exit => (state, super::Action::Exit),
+                crate::tui_input::Remove_directory_recent(directory) => {
+                    // the row already left the popup; drop it from the
+                    //         candidates too so a refresh cannot resurrect it before
+                    //         the wiring persists the removal
+                    let state = super::State {
+                        candidates: crate::tui_input::TuiInput {
+                            directory_recents: state.candidates.directory_recents.clone()
+                            .into_iter().filter(|__rt_x| { let recent = __rt_x.clone(); recent != directory })
+                                .collect::<Vec<_>>(),
+                            ..state.candidates
+                        },
+                        ..state
+                    };
+                    (state, super::Action::Directory_recent_remove(directory))
+                }
+                crate::tui_input::Open_editor(text) => (state, super::Action::Open_editor(text)),
+                crate::tui_input::Run_command(name) => super::dispatch_slash(state, name),
+                crate::tui_input::Submit { text, mode, files } => {
+                    // The submitted entry Tui_input.submit appended (or the
+                    //         identical previous one a consecutive duplicate kept).
+                    let entry: crate::tui_input::HistoryEntry = // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match state.input.history.clone()
+                                    .into_iter().rev()
+                                        .collect::<Vec<_>>().as_slice() {
+                        [entry, _ @ ..] => entry,
+                        [] =>
+                            super::RtUnknown /* RT-TODO: record type */ {
+                                text: text,
+                                mode: mode,
+                                pasted: vec![],
+                                mentions: submitted_mentions,
+                                files: files,
+                                raw: None,
+                            },
+                    };
+                    let appended = // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match history_before.clone()
+                                            .into_iter().rev()
+                                                .collect::<Vec<_>>().as_slice() {
+                        [last, _ @ ..] => last != entry,
+                        [] => true,
+                    };
+                    let secret_like = match super::parse_slash_head(crate::tui_input::trim_unicode(text)) {
+                        Some(("secret", _)) => true,
+                        _ => false,
+                    };
+                    let drop_appended = |state| super::sync_input(
+                            super::State {
+                            input: crate::tui_input::TuiInput { history: history_before, ..state.input },
+                            ..state
+                        },
+                        );
+                    let record_history = |_| if appended {
+                            // prompt-history.jsonl append (history.tsx append)
+                            { let _ = crate::prompt_attach::append_history(
+                                crate::platform::paths::current(()).state,
+                                history_before,
+                                entry,
+                            ); }
+                        };
+                    if super::argument_slash(state, text) {
+                        let state = if super::clear_retains_entry(entry) {
+                            record_history();
+                            state
+                        } else {
+                            drop_appended(state)
+                        };
+                        let state = super::sync_input(
+                            super::State { input: crate::tui_input::TuiInput { mode: entry.mode, ..state.input }, ..state },
+                        );
+                        super::submit_prompt(files, submitted_mentions, state, text)
+                    } else if secret_like {
+                        super::submit_prompt(files, submitted_mentions, drop_appended(state), text)
+                    } else if super::tui(state).agent == "" || super::tui(state).model == ""
+                        || (super::is_home(state) || entry.mode != crate::tui_input::Shell)
+                        && super::model_unavailable(state) != None {
+                        let input = crate::tui_input::TuiInput {
+                            text: entry.text,
+                            cursor: (entry.text.len() as i64),
+                            anchor: None,
+                            mode: entry.mode,
+                            pasted: entry.pasted,
+                            mentions: entry.mentions,
+                            files: entry.files,
+                            history: history_before,
+                            history_index: 0,
+                            draft: None,
+                            ..state.input
+                        };
+                        let state = super::sync_input(super::State { input: input, ..state });
+                        if super::tui(state).agent == "" {
+                            (state, super::Action::Continue)
+                        } else if super::tui(state).model == "" {
+                            super::prompt_model_warning(state)
+                        } else {
+                            super::model_unavailable_toast(state)
+                        }
+                    } else if super::is_home(state) && state.move_destination != None {
+                        let selection = state.move_destination.clone().unwrap();
+                        (
+                            super::RtUnknown /* RT-TODO: record type */ {
+                                move_progress: Some(crate::worktree::move_progress_creating_worktree),
+                                move_progress_since: Some(super::rt_now_secs()),
+                                ..drop_appended(state)
+                            },
+                            super::Action::Workspace_staged_submit {
+                                staged_selection: selection,
+                                staged_entry: entry,
+                                staged_history_before: history_before,
+                                staged_delivery: super::Delivery::Steer,
+                            },
+                        )
+                    } else {
+                        record_history();
+                        let state = super::warn_unreadable(state, files);
+                        match mode {
+                            crate::tui_input::Shell =>
+                                (
+                                    if super::is_home(state) { super::reroll_placeholder(state) } else { state },
+                                    super::Action::Shell_command(text),
+                                ),
+                            crate::tui_input::Normal => super::submit_prompt(files, submitted_mentions, state, text),
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Keep the textarea scrollY in step with the window on screen:
+//   normalize the stored value to the shown window before the key
+//   (a direct draft replacement may have left it stale), then, if
+//   the key moved the cursor or changed the text, reveal the new
+//   cursor from that window. Keys that leave both alone
+//   (autocomplete navigation, escape) never scroll the draft.
+pub fn step_input(state: super::State, key: crate::tui_input::Key) -> (super::State, super::RtUnknown) {
+    let scroll = super::effective_prompt_scroll(state);
+    let state = super::State { prompt_scroll: scroll, ..state };
+    let text_before = state.input.text;
+    let cursor_before = state.input.cursor;
+    let (state, action) = super::step_input_inner(state, key);
+    let prompt_scroll = if state.input.text == text_before && state.input.cursor == cursor_before {
+        scroll
+    } else {
+        super::effective_prompt_scroll(state)
+    };
+    (super::State { prompt_scroll: prompt_scroll, ..state }, action)
+}
+
+// routes/home.tsx + routes/session/index.tsx startup effects:
+//   the --prompt auto-submit waits for a current agent and model
+//   and for the composer to still hold the exact startup text,
+//   then fires exactly once through the composer's own submit
+//   (PromptRef.submit -> submitInner).  It is not a bare
+//   submit_prompt: the composer clears, history records the
+//   entry, and the exit-word / blank / argument-slash /
+//   model-unavailable arms all run as a typed Enter would.
+//   [None] keeps waiting; [Some] is the one attempt, including
+//   the submitInner refusals that return without sending (an
+//   open autocomplete, a form or permission disabling the
+//   prompt), after which the original never retries.
+pub fn startup_auto_submit(state: super::State, text: String) -> Option<super::RtUnknown> {
+    let tui = super::tui(state);
+    if tui.agent == "" || tui.model == "" || state.input.text != text {
+        None
+    } else if state.input.autocomplete != None || super::visible_form(state) != None || super::awaiting_visible_permission(state) {
+        Some((state, super::Action::Continue))
+    } else {
+        Some(super::step_input(state, crate::tui_input::Enter))
+    }
+}
+
+// prompt/move.tsx finishSubmit + submitInner restore: both
+//   outcomes clear the destination and progress and put the
+//   entry back in the composer (cursor at the end, history as
+//   it was before the submit appended it). Completion replays
+//   the submit in the fresh session, which records history and
+//   dispatches shell/normal/queue exactly as a typed submit.
+pub fn staged_submit_restore(state: super::State, staged: super::StagedSubmit) -> super::State {
+    let entry = staged.staged_entry;
+    let input = crate::tui_input::TuiInput {
+        text: entry.text,
+        cursor: (entry.text.len() as i64),
+        anchor: None,
+        mode: entry.mode,
+        pasted: entry.pasted,
+        mentions: entry.mentions,
+        files: super::restore_prompt_files(entry.files),
+        history: staged.staged_history_before,
+        history_index: 0,
+        draft: None,
+        autocomplete: None,
+        ..state.input
+    };
+    super::sync_input(
+        super::State { input: input, move_destination: None, move_progress: None, move_progress_since: None, ..state },
+    )
+}
+
+// prompt/move.tsx startSubmit, called by submitInner's shell and
+//   ordinary-prompt branches once the staged destination exists:
+//   a live progress label becomes "Submitting prompt" (creating
+//   stays on, so the dots keep cycling from the original start),
+//   while the server-command branch never calls it and keeps
+//   "Creating session" until finishSubmit. With no progress (an
+//   existing-directory destination) startSubmit is a no-op. The
+//   wiring paints this frame before [complete_staged_submit]
+//   replays the entry and finishSubmit clears the label.
+pub fn staged_submit_start(state: super::State, staged: super::StagedSubmit) -> super::State {
+    match state.move_progress {
+        None => state,
+        Some(_) => {
+            let entry = staged.staged_entry;
+            let server_command = entry.mode != crate::tui_input::Shell
+                && ({
+            let expanded = crate::tui_input::expand_tracked(
+                entry.text,
+                entry.pasted.clone()
+        .into_iter().map(|p: crate::tui_input::Pasted| (p.start, p.stop, p.text))
+            .collect::<Vec<_>>(),
+            );
+            match crate::tui_input::slash_head_js(expanded) {
+                Some((name, _)) => super::candidates_for(state).commands.clone()
+                .into_iter().any(|o: crate::tui_input::CompletionOption| o.queueable && o.value == name),
+                None => false,
+            }
+        });
+            if server_command {
+                state
+            } else {
+                super::State { move_progress: Some(crate::worktree::move_progress_submitting), ..state }
+            }
+        }
+    }
+}
+
+pub fn complete_staged_submit(state: super::State, staged: super::StagedSubmit) -> (super::State, super::RtUnknown) {
+    let state = super::staged_submit_restore(state, staged);
+    match staged.staged_delivery {
+        super::Delivery::Steer => super::step_input(state, crate::tui_input::Enter),
+        super::Delivery::Queue => super::dispatch_command(state, "prompt.queue".to_string()),
+    }
+}
+
+pub fn fail_staged_submit(state: super::State, staged: super::StagedSubmit, message: String) -> super::State {
+    super::show_toast(
+        super::staged_submit_restore(state, staged),
+        crate::tui_screens::toast_make(crate::worktree::move_error_create_title, crate::tui_screens::Toast_error, message),
+    )
+}
+
+// --- connect subview key handling ---
+pub fn connect_prompt_edit(prompt: super::ConnectPrompt, key: crate::tui_input::Key) -> Option<super::ConnectPrompt> {
+    let text = prompt.cp_text;
+    let cursor = prompt.cp_cursor;
+    let cursor = (0).max((cursor).min((text.len() as i64)));
+    match key {
+        crate::tui_dialog::Backspace => {
+            let before = crate::tui_dialog::drop_last_char(text[0 as usize..(0 + cursor) as usize].to_string());
+            Some(
+                super::ConnectPrompt {
+                cp_text: format!("{}{}", before, text[cursor as usize..(cursor + (text.len() as i64) - cursor) as usize].to_string()),
+                cp_cursor: (before.len() as i64),
+                ..prompt
+            },
+            )
+        }
+        crate::tui_dialog::Left => {
+            let before = crate::tui_dialog::drop_last_char(text[0 as usize..(0 + cursor) as usize].to_string());
+            Some(super::ConnectPrompt { cp_cursor: (before.len() as i64), ..prompt })
+        }
+        crate::tui_dialog::Right => {
+            let rest = text[cursor as usize..(cursor + (text.len() as i64) - cursor) as usize].to_string();
+            let step = if rest == "" {
+                0
+            } else {
+                let head = crate::tui::truncate(1, rest);
+                if head == "" { 1 } else { (head.len() as i64) }
+            };
+            Some(super::ConnectPrompt { cp_cursor: cursor + step, ..prompt })
+        }
+        crate::tui_dialog::Home => Some(super::ConnectPrompt { cp_cursor: 0, ..prompt }),
+        crate::tui_dialog::End => Some(super::ConnectPrompt { cp_cursor: (text.len() as i64), ..prompt }),
+        crate::tui_dialog::Char(chars) =>
+            Some(
+                super::ConnectPrompt {
+                cp_text: format!("{}{}{}", text[0 as usize..(0 + cursor) as usize].to_string(), chars, text[cursor as usize..(cursor + (text.len() as i64) - cursor) as usize].to_string()),
+                cp_cursor: cursor + (chars.len() as i64),
+                ..prompt
+            },
+            ),
+        _ => None,
+    }
+}
+
+pub fn connect_form_current(form: super::ConnectForm) -> super::RtUnknown {
+    super::connect_form_current_of(form)
+}
+
+pub fn connect_form_finish(state: super::State, form: super::ConnectForm) -> (super::State, super::Action) {
+    // Hidden defaults were inserted as their fields were passed;
+    //     advancing once more only settles a form built by hand.
+    let form = super::connect_form_advance(form);
+    let answers = super::connect_form_answers(form);
+    match super::connect_integration(state, form.cf_integration) {
+        None => (super::close_connect(state), super::Action::Continue),
+        Some(integration) => {
+            let members = crate::connect::members(integration, state.integrations);
+            let choices = crate::connect::choices(members);
+            match crate::connect::choice_of_method_action_id(choices, form.cf_method).1.clone() {
+                None => (super::close_connect(state), super::Action::Continue),
+                Some(choice) => {
+                    // The method view opens now; the executor receives the
+                    //             answers with the method and starts the attempt (key
+                    //             methods stash them for the key submit).
+                    let (state, _action) = super::open_connect_method_direct(state, choice);
+                    (state, super::Action::Connect_form_answer((form.cf_integration, form.cf_method, answers)))
+                }
+            }
+        }
+    }
+}
+
+pub fn connect_form_answer(state: super::State, form: super::ConnectForm, value: String) -> (super::State, super::Action) {
+    match super::connect_form_current_index(form) {
+        None => super::connect_form_finish(state, form),
+        Some((at, field)) => {
+            // Everything up to the answered field has been passed, even
+            //         in a form that never went through connect_form_init: mark
+            //         it (inserting hidden defaults on the pre-answer answers)
+            //         so a skipped field cannot resurrect on this answer.
+            let form = {
+            // RT-TODO: recursive local fn pass as closure; recursion needs a fn item or fixpoint in compile phase
+            let pass = |index, answers, done_| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                    [] => (answers, done_),
+                    [passed, rest @ ..] =>
+                        if index > at {
+                            (answers, done_)
+                        } else {
+                            let marker = super::connect_form_marker(form.cf_fields, index, passed);
+                            if done_.contains(&marker) {
+                                pass(index + 1, answers, done_, rest)
+                            } else if index == at {
+                                pass(index + 1, answers, super::rt_cons(marker, done_), rest)
+                            } else {
+                                // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match crate::connect::form_plan(vec![passed], answers).as_slice() {
+                                    [crate::permission::Action::Default(passed)] => {
+                                        let answers = match passed.default {
+                                            Some(value) => super::rt_cons((passed.key, value), answers),
+                                            None => answers,
+                                        };
+                                        pass(index + 1, answers, super::rt_cons(marker, done_), rest)
+                                    }
+                                    _ => pass(index + 1, answers, super::rt_cons(marker, done_), rest),
+                                }
+                            }
+                        },
+                };
+            let (answers, done_) = pass(0, form.cf_answers, form.cf_done, form.cf_fields);
+            super::ConnectForm { cf_answers: answers, cf_done: done_, ..form }
+        };
+            let answers =
+                match value { Some(value) => super::rt_cons((field.key, value), form.cf_answers), None => form.cf_answers };
+            let form = super::connect_form_init(super::ConnectForm { cf_answers: answers, ..form });
+            if super::connect_form_current(form) == None {
+                super::connect_form_finish(state, form)
+            } else {
+                (super::set_connect_view(state, Some(super::ConnectView::Connect_form(form))), super::Action::Continue)
+            }
+        }
+    }
+}
+
+// ui/form.rs label: title (even empty) ?? (external ? url : key);
+//   dialogs/integration/form.rs ask then falls back to the method
+//   title when the label is empty, never to the key.
+pub fn form_field_label(field: crate::auth_login::FormField) -> String {
+    match field.title {
+        Some(title) => title,
+        None => if field.field_type == "external" { field.url.clone().unwrap_or(field.key) } else { field.key },
+    }
+}
+
+pub fn form_dialog_title(form: super::ConnectForm, field: crate::auth_login::FormField) -> String {
+    let label = super::form_field_label(field);
+    if label == "" { form.cf_title } else { label }
+}
+
+// DialogSelect filter for form select fields: fuzzy over row
+//   titles, returns original indices in result order
+pub fn form_filter_indices(titles: Vec<super::RtUnknown>, filter: String) -> Vec<super::RtUnknown> {
+    if filter == "" {
+        titles.clone().into_iter()
+        .enumerate().map(|(i, x)| { let i = i as i64; i })
+            .collect::<Vec<_>>()
+    } else {
+        crate::fuzzy::go(
+            |title| vec![Some(title)],
+            |scores, _, _| scores.clone()
+                .into_iter().fold(0.0, |__rt_op_a, __rt_op_b| __rt_op_a + __rt_op_b),
+            filter.to_ascii_lowercase(),
+            titles,
+        )
+    }
+}
+
+// dialog-integration.tsx selectAnswer: current is the string
+//   field's default (marker + focus + filter-clear reselect);
+//   boolean/multiselect/external have no current.
+pub fn form_default_index(field: crate::auth_login::FormField) -> Option<super::RtUnknown> {
+    if field.field_type != "string" || field.custom {
+        None
+    } else {
+        match field.default {
+            Some(crate::json::Json::String(text)) => {
+                // RT-TODO: recursive local fn find as closure; recursion needs a fn item or fixpoint in compile phase
+                let find = |index| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                        [] => None,
+                        [(value, _), _ @ ..] if value == text => Some(index),
+                        [_, rest @ ..] => find(index + 1, rest),
+                    };
+                find(0, field.options)
+            }
+            _ => None,
+        }
+    }
+}
+
+// How many rows a form select shows for [filter]: the enabled
+//   rows only (ui/select.rs recompute drops disabled rows), fuzzy
+//   over their titles. ui/select.rs filter_changed moves to the
+//   first row only when a row matches; with no match the selected
+//   index stands, and clearing the filter reconciles it back
+//   (options_changed) instead of jumping to the top.
+pub fn form_filter_visible_count(form: super::ConnectForm, field: crate::auth_login::FormField, filter: String) -> i64 {
+    let titles = match field.field_type {
+        "boolean" => super::rt_append(crate::connect::boolean_options(field.default)
+        .into_iter().map(|__rt_a0| __rt_a0.0.clone())
+            .collect::<Vec<_>>(), if field.required { vec![] } else { vec![crate::connect::skip_title] }),
+        "string" => super::rt_append(field.options.clone()
+                .into_iter().map(|__rt_a0| __rt_a0.1.clone())
+                    .collect::<Vec<_>>(), super::rt_append(if field.has_options && field.custom { vec![crate::connect::type_your_own_title] } else { vec![] }, if field.required { vec![] } else { vec![crate::connect::skip_title] })),
+        "multiselect" => {
+            let invalid = crate::connect::form_validate_value(
+                field,
+                Some(
+                crate::json::Json::Array(
+                form.cf_multi.clone()
+                        .into_iter().map(|value| crate::json::Json::String(value))
+                            .collect::<Vec<_>>(),
+            ),
+            ),
+            );
+            let rows = super::rt_append(field.options.clone()
+                                .into_iter().map(|(value, label)| (
+                    format!("[{}] {}", if form.cf_multi.contains(&value) { "x".to_string() } else { " ".to_string() }, label),
+                    form.cf_multi.contains(&value)
+                        || (match field.max_items { Some(max) => (form.cf_multi.len() as i64) < max, None => true }),
+                ))
+                                    .collect::<Vec<_>>(), super::rt_append(if field.custom { vec![(crate::connect::type_your_own_title, true)] } else { vec![] }, vec![(crate::connect::continue_title, invalid == None)]));
+            rows.clone()
+                                        .into_iter().filter_map(|(title, enabled)| if enabled { Some(title) } else { None })
+                                            .collect::<Vec<_>>()
+        }
+        "external" => super::rt_cons(crate::connect::open_link_title(form.cf_opened), if form.cf_opened { vec![crate::connect::i_finished_title] } else { vec![] }),
+        _ => vec![],
+    };
+    (super::form_filter_indices(titles, filter).len() as i64)
+}
+
+pub fn form_filter_typed(form: super::ConnectForm, field: crate::auth_login::FormField, text: String) -> super::ConnectForm {
+    let cf_filter = format!("{}{}", form.cf_filter, text);
+    let cf_selected = if super::form_filter_visible_count(form, field, cf_filter) > 0 { 0 } else { form.cf_selected };
+    super::ConnectForm { cf_filter: cf_filter, cf_selected: cf_selected, ..form }
+}
+
+pub fn form_filter_backspace(form: super::ConnectForm, field: crate::auth_login::FormField) -> super::ConnectForm {
+    if form.cf_filter == "" {
+        form
+    } else {
+        let cf_filter = crate::tui_dialog::drop_last_char(form.cf_filter);
+        let cf_selected = if cf_filter != "" {
+            if super::form_filter_visible_count(form, field, cf_filter) > 0 { 0 } else { form.cf_selected }
+        } else {
+            match super::form_default_index(field) {
+                Some(index) => index,
+                None => (0).max((form.cf_selected).min((0).max(super::form_filter_visible_count(form, field, "".to_string()) - 1))),
+            }
+        };
+        super::ConnectForm { cf_filter: cf_filter, cf_selected: cf_selected, ..form }
+    }
+}
+
+// dialog-select.tsx page keys: moveSelection wrap jumps to the
+//   opposite end past either end, not modulo.
+pub fn form_page_selected(selected: i64, count: i64, delta: i64) -> i64 {
+    if count == 0 {
+        0
+    } else {
+        let raw = selected + delta;
+        if raw < 0 { count - 1 } else { if raw >= count { 0 } else { raw } }
+    }
+}

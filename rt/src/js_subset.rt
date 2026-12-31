@@ -1,0 +1,836 @@
+// Ported from lib/js_subset.ml (ococ 0.1.249).
+// Copy phase: no compile/run/proof. Curried application, record
+// construction/update and stdlib calls (String::length, List::map,
+// Unix::read, ...) keep OCaml shapes for the compile/fix loop;
+// RT-TODO markers below and inline name the remaining idioms.
+// RT-TODO: Printf format specifiers converted to {} (x1)
+// RT-TODO: as-pattern (x3)
+// RT-TODO: closures (fun) (x21)
+// RT-TODO: decr (x1)
+// RT-TODO: exception raise -> panic!/Err (x2)
+// RT-TODO: exception type Js_error (x1)
+// RT-TODO: exception type Return_value (x1)
+// RT-TODO: incr (x17)
+// RT-TODO: labelled/optional arguments (x9)
+// RT-TODO: let-and / mutual recursion (x1)
+// RT-TODO: list cons :: (x21)
+// RT-TODO: local let rec (x7)
+// RT-TODO: ref deref ! (x58)
+// RT-TODO: string/list concat ^ @ -> + (x3)
+// RT-TODO: try/catch exception handling (x2)
+
+// Minimal JavaScript subset evaluator for automation "code"
+//   actions. The original runs these through its JS codemode
+//   runtime; opencode-fast removed Bun/Node, so stored automation
+//   programs (return { state: ... } over [input]) would all fail
+//   with the codemode migration error. This covers the pure
+//   data-transformation subset automations use: declarations,
+//   return/if, object/array literals, member access with ?.,
+//   ??/||/&&, arithmetic/comparison, ternary, template strings,
+//   and a few Math/String/Number/JSON builtins. Anything else
+//   (tool calls, loops over host APIs, classes) is a loud error,
+//   never a silent wrong answer. Values are Message.json.
+pub type Value = crate::message::Json;
+
+// OCaml exception Js_error of string; per contract raises become Result<_, String>
+// with the verbatim name "Js_error" (panic! at raise sites in copy phase).
+pub fn js_error_error(value: String) -> String { format!("Js_error: {:?}", value) }
+
+pub fn error<Arg0>(fmt: Arg0) {
+    format! (|s| panic! (Js_error s)) fmt
+}
+
+pub enum Token {
+    TNum(f64),
+    TStr(String),
+    TIdent(String),
+    TPunct(String),
+    TTemplate(Vec<(String, String)>),
+    TEof,
+}
+
+pub fn lex(src: String) -> Vec<Token> {
+    let n = String::length src ;
+      let pos = std::cell::RefCell::new 0 ;
+      let toks = std::cell::RefCell::new [] ;
+      let push = |t| toks = t /*RT-TODO: cons*/ , *toks ;
+      let peek_at = |k| if *pos + k < n { src.as_bytes()[*pos + k] } else { b'\x00' ;
+      let is_digit = |c| c >= b'0' && c <= b'9' ;
+      let is_ident_start = |c|
+        (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || c == b'_' || c == b'$'
+      ;
+      let is_ident = |c| is_ident_start c || is_digit c ;
+      let read_string = |quote|
+        /*RT-TODO: incr*/ pos;
+        let buf = Buffer::create 32 ;
+        /*RT-TODO: local recursive fn*/ let go = |_|
+          if *pos >= n { error "unterminated string";
+          let c = src.as_bytes()[*pos] ;
+          if c == quote { /*RT-TODO: incr*/ pos
+          } else if c == b'\\' { {
+            /*RT-TODO: incr*/ pos;
+            if *pos >= n { error "unterminated escape";
+            (match src.as_bytes()[*pos] {
+              b'n' => Buffer::add_char buf b'\n'
+             , b't' => Buffer::add_char buf b'\t'
+             , b'r' => Buffer::add_char buf b'\r'
+             , b'b' => Buffer::add_char buf b'\b'
+             , b'f' => Buffer::add_char buf b'\x0c'
+             , b'0' => Buffer::add_char buf b'\x00'
+             , b'u' if *pos + 4 < n =>
+                 let hex = String::sub src (*pos + 1) 4 ;
+                 (match int_of_string_opt ("0x" + hex) {
+                   Some code =>
+                      Buffer::add_utf_8_uchar buf (crate::uchar::of_int code);
+                      pos = *pos + 4
+                  , None => Buffer::add_char buf b'u')
+             , other => Buffer::add_char buf other);
+            /*RT-TODO: incr*/ pos;
+            go ()
+          }
+          } else { {
+            Buffer::add_char buf c;
+            /*RT-TODO: incr*/ pos;
+            go ()
+          }
+        ;
+        go ();
+        Buffer::contents buf
+      ;
+      let read_template = |_|
+        /*RT-TODO: incr*/ pos;
+        let parts = std::cell::RefCell::new [] ;
+        let buf = Buffer::create 32 ;
+        /*RT-TODO: local recursive fn*/ let go = |_|
+          if *pos >= n { error "unterminated template literal";
+          let c = src.as_bytes()[*pos] ;
+          if c == b'`' { {
+            /*RT-TODO: incr*/ pos;
+            parts = (Buffer::contents buf, "") /*RT-TODO: cons*/ , *parts
+          }
+          } else if c == b'$' && peek_at 1 == b'{' { {
+            let lit = Buffer::contents buf ;
+            Buffer::clear buf;
+            pos = *pos + 2;
+            let depth = std::cell::RefCell::new 1 ;
+            let start = *pos ;
+            while *depth > 0 && *pos < n {
+              (match src.as_bytes()[*pos] {
+                b'{' => /*RT-TODO: incr*/ depth
+               , b'}' => /*RT-TODO: decr*/ depth
+               , _ => ());
+              if *depth > 0 { /*RT-TODO: incr*/ pos
+            };
+            if *depth != 0 { error "unterminated template substitution";
+            let expr = String::sub src start (*pos - start) ;
+            /*RT-TODO: incr*/ pos;
+            parts = (lit, expr) /*RT-TODO: cons*/ , *parts;
+            go ()
+          }
+          } else if c == b'\\' && *pos + 1 < n { {
+            Buffer::add_char buf src.as_bytes()[*pos + 1];
+            pos = *pos + 2;
+            go ()
+          }
+          } else { {
+            Buffer::add_char buf c;
+            /*RT-TODO: incr*/ pos;
+            go ()
+          }
+        ;
+        go ();
+        TTemplate (List::rev *parts)
+      ;
+      while *pos < n {
+        let c = src.as_bytes()[*pos] ;
+        if c == b' ' || c == b'\t' || c == b'\n' || c == b'\r' { /*RT-TODO: incr*/ pos
+        } else if c == b'/' && peek_at 1 == b'/' {
+          while *pos < n && src.as_bytes()[*pos] != b'\n' {
+            /*RT-TODO: incr*/ pos
+          }
+        } else if c == b'/' && peek_at 1 == b'*' { {
+          pos = *pos + 2;
+          while *pos + 1 < n && ! (src.as_bytes()[*pos] == b'*' && src.as_bytes()[*pos + 1] == b'/') {
+            /*RT-TODO: incr*/ pos
+          };
+          pos = min n (*pos + 2)
+        }
+        } else if is_digit c || (c == b'.' && is_digit (peek_at 1)) { {
+          let start = *pos ;
+          while
+            *pos < n
+            && (is_digit src.as_bytes()[*pos] || src.as_bytes()[*pos] == b'.' || src.as_bytes()[*pos] == b'e'
+               || src.as_bytes()[*pos] == b'E'
+               || ((src.as_bytes()[*pos] == b'+' || src.as_bytes()[*pos] == b'-')
+                   && *pos > start
+                   && (src.as_bytes()[*pos - 1] == b'e' || src.as_bytes()[*pos - 1] == b'E')))
+          {
+            /*RT-TODO: incr*/ pos
+          };
+          let text = String::sub src start (*pos - start) ;
+          match float_of_string_opt text {
+           Some v => push (TNum v)
+          , None => error "bad number %s" text
+        }
+        } else if c == b'"' || c == b'\'' { push (TStr (read_string c))
+    } else if c == b'`' { push (read_template ())
+    } else if is_ident_start c { {
+      let start = *pos ;
+      while *pos < n && is_ident src.as_bytes()[*pos] {
+        /*RT-TODO: incr*/ pos
+      };
+      push (TIdent (String::sub src start (*pos - start)))
+    }
+    } else { {
+      let three =
+        if *pos + 2 < n { String::sub src *pos 3 } else { ""
+      ;
+      let two = if *pos + 1 < n { String::sub src *pos 2 } else { "" ;
+      if three == "===" || three == "!==" || three == "..." { {
+        push (TPunct three);
+        pos = *pos + 3
+      }
+      } else if
+        List::mem two
+          [ "??", "?. ", "||", "&&", "==", "!=", "<=", ">=", "=>", "+=",
+            "-=", "*=", "/=", "++", "--" ]
+        || two == "?."
+      { {
+        push (TPunct two);
+        pos = *pos + 2
+      }
+      } else { {
+        push (TPunct (String::make 1 c));
+        /*RT-TODO: incr*/ pos
+      }
+    }
+  };
+  Array::of_list (List::rev (TEof /*RT-TODO: cons*/ , *toks))
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+}
+
+pub enum Expr {
+    Lit(Value),
+    Var(String),
+    Member(Expr, String, bool),
+    Index(Expr, Expr, bool),
+    Call(Expr, Vec<Expr>),
+    Unary(String, Expr),
+    Binary(String, Expr, Expr),
+    Ternary(Expr, Expr, Expr),
+    Object(Vec<(String, Expr)>),
+    Array(Vec<Expr>),
+    Template(Vec<Option<(String, Expr)>>),
+}
+
+pub enum Stmt {
+    Decl(String, Expr),
+    Assign(String, String, Expr),
+    Return(Option<Expr>),
+    If(Expr, Vec<Stmt>, Vec<Stmt>),
+    Expr_stmt(Expr),
+    Block(Vec<Stmt>),
+}
+
+pub struct Parser {
+    pub toks: Vec<Token>,
+    pub i: i64, // OCaml mutable
+}
+
+pub fn peek<Arg0>(p: Arg0) {
+    p.toks[p.i as usize]
+}
+
+pub fn advance<Arg0>(p: Arg0) {
+    let t = p.toks[p.i as usize] ;
+      if p.i < Array::length p.toks - 1 { p.i = p.i + 1;
+      t
+    }
+}
+
+pub fn expect_punct<Arg0, Arg1>(p: Arg0, s: Arg1) {
+    match advance p {
+       TPunct s' if s' == s => ()
+      , _ => error "expected %s" s
+    }
+}
+
+pub fn accept_punct<Arg0, Arg1>(p: Arg0, s: Arg1) {
+    match peek p {
+       TPunct s' if s' == s =>
+          drop (advance p);
+          true
+      , _ => false
+    }
+}
+
+pub fn parse_expr<Arg0>(p: Arg0) {
+    parse_ternary p
+}
+
+pub fn parse_ternary<Arg0>(p: Arg0) {
+    let cond = parse_binary p 0 ;
+      if accept_punct p "?" { {
+        let yes = parse_expr p ;
+        expect_punct p ":";
+        let no = parse_expr p ;
+        Ternary (cond, yes, no)
+      }
+      } else { cond
+    }
+}
+
+pub fn binary_ops() {
+    vec![ [ "??" ], vec![ "||" ], vec![ "&&" ], vec![ "===", "!==", "==", "!=" ],
+        vec![ "<", ">", "<=", ">=" ], vec![ "+", "-" ], vec![ "*", "/", "%" ] ]
+}
+
+pub fn parse_binary<Arg0, Arg1>(p: Arg0, level: Arg1) {
+    if level >= List::length binary_ops { parse_unary p
+      } else { {
+        /*RT-TODO: local recursive fn*/ let loop = |left|
+          match peek p {
+           TPunct op if List::mem op (List::nth binary_ops level) =>
+              drop (advance p);
+              let right = parse_binary p (level + 1) ;
+              loop (Binary (op, left, right))
+          , _ => left
+        ;
+        loop (parse_binary p (level + 1))
+      }
+    }
+    }
+}
+
+pub fn parse_unary<Arg0>(p: Arg0) {
+    match peek p {
+       TPunct ("!" /*RT-TODO: as-pattern*/ @ op) , TPunct ("-" /*RT-TODO: as-pattern*/ @ op) , TPunct ("+" /*RT-TODO: as-pattern*/ @ op) =>
+          drop (advance p);
+          Unary (op, parse_unary p)
+      , TIdent "typeof" =>
+          drop (advance p);
+          Unary ("typeof", parse_unary p)
+      , _ => parse_postfix p
+    }
+}
+
+pub fn parse_postfix<Arg0>(p: Arg0) {
+    /*RT-TODO: local recursive fn*/ let loop = |e|
+        if accept_punct p "?." { {
+          if accept_punct p "[" { {
+            let idx = parse_expr p ;
+            expect_punct p "]";
+            loop (Index (e, idx, true))
+          }
+          } else {
+            match advance p {
+             TIdent name => loop (Member (e, name, true))
+            , _ => error "expected property after ?."
+        }
+        } else if accept_punct p "." {
+          match advance p {
+           TIdent name => loop (Member (e, name, false))
+          , _ => error "expected property after ."
+        } else if accept_punct p "[" { {
+          let idx = parse_expr p ;
+          expect_punct p "]";
+          loop (Index (e, idx, false))
+        }
+        } else if accept_punct p "(" { {
+          /*RT-TODO: local recursive fn*/ let args = |acc|
+            if accept_punct p ")" { List::rev acc
+            } else { {
+              let a = parse_expr p ;
+              if accept_punct p "," { args (a /*RT-TODO: cons*/ , acc)
+              } else { {
+                expect_punct p ")";
+                List::rev (a /*RT-TODO: cons*/ , acc)
+              }
+            }
+          ;
+          loop (Call (e, args []))
+        }
+        } else { e
+      ;
+      loop (parse_primary p)
+    }
+    }
+    }
+    }
+    }
+    }
+}
+
+pub fn parse_primary<Arg0>(p: Arg0) {
+    match advance p {
+       TNum v =>
+          Lit
+            (if Float::is_integer v && Float::abs v < 9.007199254740992e15 {
+               crate::message::Int (int_of_float v)
+             } else { crate::message::Float v)
+      , TStr s => Lit (crate::message::String s)
+      , TTemplate parts =>
+          Template
+            (List::map
+               (|lit, src|
+                 ( lit,
+                   if src == "" { None
+                   } else {
+                     Some
+                       (parse_expr
+                          { toks : lex src, i : 0 }) ))
+               parts)
+      , TIdent "true" => Lit (crate::message::Bool true)
+      , TIdent "false" => Lit (crate::message::Bool false)
+      , TIdent ("null" , "undefined") => Lit crate::message::Null
+      , TIdent name => Var name
+      , TPunct "(" =>
+          let e = parse_expr p ;
+          expect_punct p ")";
+          e
+      , TPunct "[" =>
+          /*RT-TODO: local recursive fn*/ let items = |acc|
+            if accept_punct p "]" { List::rev acc
+            } else { {
+              let item = parse_expr p ;
+              if accept_punct p "," { items (item /*RT-TODO: cons*/ , acc)
+              } else { {
+                expect_punct p "]";
+                List::rev (item /*RT-TODO: cons*/ , acc)
+              }
+            }
+          ;
+          Array (items [])
+      , TPunct "{" =>
+          /*RT-TODO: local recursive fn*/ let fields = |acc|
+            if accept_punct p "}" { List::rev acc
+            } else { {
+              let key =
+                match advance p {
+                 TIdent name => name
+                , TStr s => s
+                , TNum v => string_of_float v
+                , _ => error "expected object key"
+              ;
+              let value =
+                if accept_punct p ":" { parse_expr p } else { Var key
+              ;
+              if accept_punct p "," { fields ((key, value) /*RT-TODO: cons*/ , acc)
+              } else { {
+                expect_punct p "}";
+                List::rev ((key, value) /*RT-TODO: cons*/ , acc)
+              }
+            }
+          ;
+          Object (fields [])
+      , _ => error "unexpected token in expression"
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+}
+
+pub fn parse_stmts<Arg0, Arg1>(p: Arg0, top: Arg1) {
+    match peek p {
+       TEof => if top { vec![] } else { error "unterminated block"
+      , TPunct "}" => if top { error "unexpected }" } else { []
+      , TPunct ";" =>
+          drop (advance p);
+          parse_stmts p top
+      , _ =>
+          let stmt = parse_stmt p ;
+          stmt /*RT-TODO: cons*/ , parse_stmts p top
+    }
+    }
+    }
+}
+
+pub fn parse_block_or_stmt<Arg0>(p: Arg0) {
+    if accept_punct p "{" { {
+        let body = parse_stmts p top:false ;
+        expect_punct p "}";
+        body
+      }
+      } else { [ parse_stmt p ]
+    }
+}
+
+pub fn parse_stmt<Arg0>(p: Arg0) {
+    match peek p {
+       TIdent ("const" , "let" , "var") =>
+          drop (advance p);
+          (match advance p {
+            TIdent name =>
+               expect_punct p "=";
+               let value = parse_expr p ;
+               drop (accept_punct p ";");
+               Decl (name, value)
+           , _ => error "expected variable name")
+      , TIdent "return" =>
+          drop (advance p);
+          (match peek p {
+            TPunct ";" , TPunct "}" , TEof =>
+               drop (accept_punct p ";");
+               Return None
+           , _ =>
+               let value = parse_expr p ;
+               drop (accept_punct p ";");
+               Return (Some value))
+      , TIdent "if" =>
+          drop (advance p);
+          expect_punct p "(";
+          let cond = parse_expr p ;
+          expect_punct p ")";
+          let yes = parse_block_or_stmt p ;
+          let no =
+            match peek p {
+             TIdent "else" =>
+                drop (advance p);
+                parse_block_or_stmt p
+            , _ => vec![]
+          ;
+          If (cond, yes, no)
+      , TPunct "{" => Block (parse_block_or_stmt p)
+      , TIdent name
+        if (match p.toks[min (p.i + 1) (Array::length p.toks - 1) as usize] {
+               TPunct ("=" , "+=" , "-=" , "*=" , "/=") => true
+              , _ => false) =>
+          drop (advance p);
+          let op =
+            match advance p { TPunct op => op , _ => error "expected ="
+          ;
+          let value = parse_expr p ;
+          drop (accept_punct p ";");
+          Assign (name, op, value)
+      , _ =>
+          let e = parse_expr p ;
+          drop (accept_punct p ";");
+          Expr_stmt e
+    }
+    }
+    }
+    }
+    }
+    }
+}
+
+pub fn truthy<Arg0>(__arg: Arg0) {
+    match __arg {
+       crate::message::Null => false
+      , crate::message::Bool b => b
+      , crate::message::Int i => i != 0
+      , crate::message::Float f => f != 0.0 && ! (Float::is_nan f)
+      , crate::message::String s => s != ""
+      , crate::message::Array _ , crate::message::Object _ => true
+    }
+}
+
+pub fn to_number<Arg0>(__arg: Arg0) {
+    match __arg {
+       crate::message::Int i => float_of_int i
+      , crate::message::Float f => f
+      , crate::message::Bool b => if b { 1.0 } else { 0.0
+      , crate::message::Null => 0.0
+      , crate::message::String s => Option::value (float_of_string_opt (String::trim s)) default:Float::nan
+      , _ => Float::nan
+    }
+    }
+}
+
+pub fn to_string<Arg0>(__arg: Arg0) {
+    match __arg {
+       crate::message::Null => "null"
+      , crate::message::Bool b => if b { "true" } else { "false"
+      , crate::message::Int i => string_of_int i
+      , crate::message::Float f =>
+          if Float::is_integer f { string_of_int (int_of_float f)
+          } else { string_of_float f
+      , crate::message::String s => s
+      , crate::message::Array items =>
+          String::concat ","
+            (List::map
+               (match __arg { crate::message::Null => "" , v => to_string v)
+               items)
+      , crate::message::Object _ => "[object Object]"
+    }
+    }
+    }
+    }
+}
+
+pub fn num_result<Arg0>(f: Arg0) {
+    if Float::is_integer f && Float::abs f < 9.007199254740992e15 {
+        crate::message::Int (int_of_float f)
+      } else { crate::message::Float f
+    }
+}
+
+pub type Env = std::collections::HashMap<String, Value>;
+
+pub fn eval<Arg1>(env: Env, __arg: Arg1) {
+    match __arg {
+       Lit v => v
+      , Var name => (
+          match Hashtbl::find_opt env name {
+           Some v => v
+          , None => error "ReferenceError: %s is not defined" name)
+      , Member (e, name, optional) => (
+          match eval env e {
+           crate::message::Null =>
+              if optional { crate::message::Null
+              } else { error "TypeError: cannot read properties of null (reading '%s')" name
+          , crate::message::Object fields =>
+              Option::value (List::assoc_opt name fields) default:crate::message::Null
+          , crate::message::Array items if name == "length" =>
+              crate::message::Int (List::length items)
+          , crate::message::String s if name == "length" =>
+              crate::message::Int (String::length s)
+          , _ => crate::message::Null)
+      , Index (e, idx, optional) => (
+          let base = eval env e ;
+          match (base, eval env idx) {
+           crate::message::Null, _ =>
+              if optional { crate::message::Null
+              } else { error "TypeError: cannot read properties of null"
+          , crate::message::Object fields, crate::message::String key =>
+              Option::value (List::assoc_opt key fields) default:crate::message::Null
+          , crate::message::Array items, key => (
+              match int_of_float (to_number key) {
+               i if i >= 0 && i < List::length items => List::nth items i
+              , _ => crate::message::Null)
+          , crate::message::String s, key => (
+              match int_of_float (to_number key) {
+               i if i >= 0 && i < String::length s =>
+                  crate::message::String (String::make 1 s.as_bytes()[i])
+              , _ => crate::message::Null)
+          , _ => crate::message::Null)
+      , Unary ("!", e) => crate::message::Bool (! (truthy (eval env e)))
+      , Unary ("-", e) => num_result (- to_number (eval env e))
+      , Unary ("+", e) => num_result (to_number (eval env e))
+      , Unary ("typeof", e) =>
+          crate::message::String
+            (match eval env e {
+              crate::message::Null => "object"
+             , crate::message::Bool _ => "boolean"
+             , crate::message::Int _ , crate::message::Float _ => "number"
+             , crate::message::String _ => "string"
+             , crate::message::Array _ , crate::message::Object _ => "object")
+      , Unary (op, _) => error "unsupported unary %s" op
+      , Binary ("??", a, b) => (
+          match eval env a { crate::message::Null => eval env b , v => v)
+      , Binary ("||", a, b) =>
+          let v = eval env a ;
+          if truthy v { v } else { eval env b
+      , Binary ("&&", a, b) =>
+          let v = eval env a ;
+          if truthy v { eval env b } else { v
+      , Binary (op, a, b) =>
+          let va = eval env a ; let vb = eval env b ;
+          (match op {
+            "+" => (
+               match (va, vb) {
+                crate::message::String _, _ , _, crate::message::String _ =>
+                   crate::message::String (to_string va + to_string vb)
+               , _ => num_result (to_number va + to_number vb))
+           , "-" => num_result (to_number va - to_number vb)
+           , "*" => num_result (to_number va * to_number vb)
+           , "/" => num_result (to_number va / to_number vb)
+           , "%" => num_result (Float::rem (to_number va) (to_number vb))
+           , "===" , "==" => crate::message::Bool (va == vb)
+           , "!==" , "!=" => crate::message::Bool (va != vb)
+           , "<" => crate::message::Bool (to_number va < to_number vb)
+           , ">" => crate::message::Bool (to_number va > to_number vb)
+           , "<=" => crate::message::Bool (to_number va <= to_number vb)
+           , ">=" => crate::message::Bool (to_number va >= to_number vb)
+           , _ => error "unsupported operator %s" op)
+      , Ternary (cond, yes, no) =>
+          if truthy (eval env cond) { eval env yes } else { eval env no
+      , Object fields =>
+          crate::message::Object (List::map (|k, e| (k, eval env e)) fields)
+      , Array items => crate::message::Array (List::map (eval env) items)
+      , Template parts =>
+          crate::message::String
+            (String::concat ""
+               (List::map
+                  (|lit, e|
+                    lit
+                    + match e {
+                       None => ""
+                      , Some e => to_string (eval env e))
+                  parts))
+      , Call (callee, args) => eval_call env callee args
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+}
+
+pub fn eval_call<Arg0, Arg1, Arg2>(env: Arg0, callee: Arg1, args: Arg2) {
+    let argv = List::map (eval env) args ;
+      let num = |i|
+        match List::nth_opt argv i {
+         Some v => to_number v
+        , None => Float::nan
+      ;
+      match callee {
+       Member (Var "Math", name, _) =>
+          num_result
+            (match name {
+              "max" => List::fold_left max Float::neg_infinity (List::map to_number argv)
+             , "min" => List::fold_left min Float::infinity (List::map to_number argv)
+             , "floor" => Float::floor (num 0)
+             , "ceil" => Float::ceil (num 0)
+             , "round" => Float::round (num 0)
+             , "abs" => Float::abs (num 0)
+             , _ => error "Math.%s is not supported in automation code" name)
+      , Member (Var "JSON", "stringify", _) =>
+          crate::message::String
+            (match argv {
+              v /*RT-TODO: cons*/ , _ => crate::json::to_string (json_of_value v)
+             , [] => "undefined")
+      , Member (Var "JSON", "parse", _) => (
+          match argv {
+           crate::message::String s /*RT-TODO: cons*/ , _ => (
+              match crate::json::parse s {
+               Ok json => value_of_json json
+              , Err e => error "JSON.parse: %s" e.crate::json::message)
+          , _ => error "JSON.parse expects a string")
+      , Var "String" =>
+          crate::message::String (match argv { v /*RT-TODO: cons*/ , _ => to_string v , [] => "")
+      , Var "Number" => num_result (num 0)
+      , Var "Boolean" =>
+          crate::message::Bool (match argv { v /*RT-TODO: cons*/ , _ => truthy v , [] => false)
+      , _ =>
+          error
+            "function calls are not supported in automation code (only \
+         Math/JSON/String/Number/Boolean)"
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+}
+
+pub fn json_of_value<Arg0>(__arg: Arg0) {
+    match __arg {
+       crate::message::Null => crate::json::Null
+      , crate::message::Bool b => crate::json::Bool b
+      , crate::message::Int i => crate::json::Number (string_of_int i)
+      , crate::message::Float f => crate::json::Number (string_of_float f)
+      , crate::message::String s => crate::json::String s
+      , crate::message::Array items => crate::json::Array (List::map json_of_value items)
+      , crate::message::Object fields =>
+          crate::json::Object (List::map (|k, v| (k, json_of_value v)) fields)
+    }
+}
+
+pub fn value_of_json<Arg0>(__arg: Arg0) {
+    match __arg {
+       crate::json::Null => crate::message::Null
+      , crate::json::Bool b => crate::message::Bool b
+      , crate::json::Number n => (
+          match int_of_string_opt n {
+           Some i => crate::message::Int i
+          , None => crate::message::Float (Option::value (float_of_string_opt n) default:0.0))
+      , crate::json::String s => crate::message::String s
+      , crate::json::Array items => crate::message::Array (List::map value_of_json items)
+      , crate::json::Object fields =>
+          crate::message::Object (List::map (|k, v| (k, value_of_json v)) fields)
+    }
+    }
+}
+
+// OCaml exception Return_value of value; per contract raises become Result<_, String>
+// with the verbatim name "Return_value" (panic! at raise sites in copy phase).
+pub fn return_value_error(value: Value) -> String { format!("Return_value: {:?}", value) }
+
+pub fn exec<Arg0, Arg1>(env: Arg0, __arg: Arg1) {
+    match __arg {
+       [] => ()
+      , Decl (name, e) /*RT-TODO: cons*/ , rest =>
+          Hashtbl::replace env name (eval env e);
+          exec env rest
+      , Assign (name, op, e) /*RT-TODO: cons*/ , rest =>
+          let value =
+            if op == "=" { eval env e
+            } else {
+              let current =
+                Option::value (Hashtbl::find_opt env name) default:crate::message::Null
+              ;
+              eval env
+                (Binary (String::sub op 0 1, Lit current, e))
+          ;
+          Hashtbl::replace env name value;
+          exec env rest
+      , Return e /*RT-TODO: cons*/ , _ =>
+          panic!
+            (Return_value
+               (match e { Some e => eval env e , None => crate::message::Null))
+      , If (cond, yes, no) /*RT-TODO: cons*/ , rest =>
+          exec env (if truthy (eval env cond) { yes } else { no);
+          exec env rest
+      , Expr_stmt e /*RT-TODO: cons*/ , rest =>
+          drop (eval env e);
+          exec env rest
+      , Block body /*RT-TODO: cons*/ , rest =>
+          exec env body;
+          exec env rest
+    }
+    }
+    }
+    }
+}
+
+// [input] is bound as the [input] variable, matching the
+//   automation code contract.
+pub fn eval_program<Arg0>(input: Arg0, code: String) -> Result<Value, String> {
+    /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
+        let parser = { toks : lex code, i : 0 } ;
+        let stmts = parse_stmts parser top:true ;
+        let env = Hashtbl::create 16 ;
+        Hashtbl::replace env "input" input;
+        (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
+           exec env stmts;
+           Ok crate::message::Null
+         { Return_value v => Ok v)
+      {
+       Js_error message => Err message
+      , Stack_overflow => Err "automation code: stack overflow"
+    })() /*RT-TODO: catch arms*/ { }
+    })() /*RT-TODO: catch arms*/ { }
+}

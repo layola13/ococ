@@ -1,0 +1,335 @@
+// Ported from lib/browser_stream_wire.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+/* Browser stream tunnel wire codec: a 1:1 semantic port of opencode
+   v2.6.6 packages/plugin-browser/src/stream-wire.ts.
+
+   One frame per binary WebSocket message: version(1) type(1)
+   streamID(4, BE) payloadLength(4, BE) payload. */
+pub fn stream_protocol_version() {
+1
+}
+pub fn frame_header_bytes() {
+10
+
+/* Target payload size for outbound DATA frames. */
+}
+pub fn frame_data_chunk_bytes() {
+16 * 1024
+
+/* Maximum payload accepted in any single frame. */
+}
+pub fn max_frame_payload_bytes() {
+64 * 1024
+
+/* Hard WebSocket maxPayload cap including header overhead. */
+}
+pub fn max_ws_frame_bytes() {
+max_frame_payload_bytes + frame_header_bytes + 1024
+
+/* Default server-side per-stream receive window for uploads (1.5 MiB). */
+}
+pub fn default_stream_window_bytes() {
+1536 * 1024
+
+/* Default desktop-side per-stream receive window (512 KiB). */
+}
+pub fn default_client_stream_window_bytes() {
+512 * 1024
+
+/* Hard upper bound on any stream window. */
+}
+pub fn max_stream_window_bytes() {
+4 * 1024 * 1024
+
+/* Bound WebSocket write buffer so control frames are never buried. */
+}
+pub fn max_ws_buffered_bytes() {
+256 * 1024
+
+/* Hard cap on total buffered bytes across one attachment's streams. */
+}
+pub fn max_attachment_buffered_bytes() {
+8 * 1024 * 1024
+
+/* Hard cap on concurrent streams per attachment. */
+}
+pub fn max_streams_per_attachment() {
+128
+
+/* Hard cap on concurrent in-flight TCP connects per attachment. */
+}
+pub fn max_pending_connects_per_attachment() {
+32
+}
+pub fn max_host_bytes() {
+253
+}
+pub fn max_reason_bytes() {
+256
+}
+pub mod frame_type {
+  let open_ = 0x01
+  let opened = 0x02
+  let data = 0x03
+  let window_update = 0x04
+  let fin = 0x05
+  let reset = 0x06
+  let ping = 0x07
+  let pong = 0x08
+  let goaway = 0x09
+}
+pub mod reset_code {
+  let cancelled = 0x0000
+  let connect_failed = 0x0001
+  let policy_denied = 0x0002
+  let limit_exceeded = 0x0003
+  let protocol_error = 0x0004
+  let attachment_closed = 0x0005
+  let internal_error = 0x0006
+}
+pub enum Frame {
+    Open({
+      stream_id : i64;
+      host : String;
+      port : i64;
+      initial_window : i64;
+    }),
+    Opened({ stream_id : i64; initial_window : i64 }),
+    Data({ stream_id : i64; data : String }),
+    Window_update({ stream_id : i64; delta : i64 }),
+    Fin({ stream_id : i64 }),
+    Reset({ stream_id : i64; code : i64; reason : String }),
+    Ping({ token : String }),
+    Pong({ token : String }),
+    Goaway({ code : i64; reason : String }),
+}
+/* RT-TODO: exception */ pub struct Wire_protocol_error(pub String);
+pub fn fail(message: _) {
+return Err(/* RT-TODO: raise */ (Wire_protocol_error message)
+}
+pub fn host_pattern_ok(host: _) {
+string_for_all
+    (|c|       (c >= 'a' && c <= 'z')
+      || (c >= 'A' && c <= 'Z')
+      || (c >= '0' && c <= '9')
+      || c = '.' || c = '_' || c = ':' || c = '%' || c = '-')
+    host
+}
+pub fn assert_stream_id(stream_id: _) {
+if stream_id < 1 || stream_id > 0xffffffff {
+    fail (printf_sprintf "Invalid streamID: %d." stream_id)
+}
+pub fn assert_port(port: _) {
+if port < 1 || port > 65_535 {
+    fail (printf_sprintf "Invalid port: %d." port)
+}
+pub fn assert_window(bytes: _) {
+if bytes < 1 || bytes > max_stream_window_bytes {
+    fail (printf_sprintf "Invalid window/credit size: %d." bytes)
+}
+pub fn set_u16(buffer: _, offset: _, value: _) {
+bytes_set buffer offset (char_chr ((value lsr 8) & 0xff));
+  bytes_set buffer (offset + 1) (char_chr (value & 0xff))
+}
+pub fn set_u32(buffer: _, offset: _, value: _) {
+bytes_set buffer offset (char_chr ((value lsr 24) & 0xff));
+  bytes_set buffer (offset + 1) (char_chr ((value lsr 16) & 0xff));
+  bytes_set buffer (offset + 2) (char_chr ((value lsr 8) & 0xff));
+  bytes_set buffer (offset + 3) (char_chr (value & 0xff))
+}
+pub fn get_u16(text: _, offset: _) {
+(char_code text.[offset] lsl 8) | char_code text.[offset + 1]
+}
+pub fn get_u32(text: _, offset: _) {
+(char_code text.[offset] lsl 24)
+  | (char_code text.[offset + 1] lsl 16)
+  | (char_code text.[offset + 2] lsl 8)
+  | char_code text.[offset + 3]
+}
+pub fn alloc_header(type_: _, stream_id: _, payload_length: _) {
+let out = bytes_create (frame_header_bytes + payload_length);
+  bytes_set out 0 (char_chr stream_protocol_version);
+  bytes_set out 1 (char_chr type_);
+  set_u32 out 2 stream_id;
+  set_u32 out 6 payload_length;
+  out
+
+/* reason.slice(0, 256) then encode then subarray(0, 256): the JS
+   slice is by UTF-16 code units; reasons we send are ASCII, and a
+   byte cap of 256 matches the wire limit either way. */
+}
+pub fn reason_bytes(reason: _) {
+if string_length reason > max_reason_bytes {
+    string_sub reason 0 max_reason_bytes
+  } else { reason
+}
+pub fn encode_frame() {
+match _arg { /* RT-TODO: function arms/close */
+  Open { stream_id; host; port; initial_window } =>       assert_stream_id stream_id;
+      assert_port port;
+      assert_window initial_window;
+      if
+        string_length host < 1
+        || string_length host > max_host_bytes
+        || not (host_pattern_ok host)
+      then fail (printf_sprintf "Invalid OPEN host: %s" host);
+      let out =
+        alloc_header frame_type::open_ stream_id (6 + string_length host);
+      set_u16 out frame_header_bytes port;
+      set_u32 out (frame_header_bytes + 2) initial_window;
+      bytes_blit_string host 0 out (frame_header_bytes + 6)
+        (string_length host);
+      bytes_to_string out
+  Opened { stream_id; initial_window } =>       assert_stream_id stream_id;
+      assert_window initial_window;
+      let out = alloc_header frame_type::opened stream_id 4;
+      set_u32 out frame_header_bytes initial_window;
+      bytes_to_string out
+  Data { stream_id; data } =>       assert_stream_id stream_id;
+      if string_length data < 1 || string_length data > max_frame_payload_bytes {
+        fail
+          (printf_sprintf "Invalid DATA length: %d" (string_length data));
+      let out = alloc_header frame_type::data stream_id (string_length data);
+      bytes_blit_string data 0 out frame_header_bytes (string_length data);
+      bytes_to_string out
+  Window_update { stream_id; delta } =>       assert_stream_id stream_id;
+      assert_window delta;
+      let out = alloc_header frame_type::window_update stream_id 4;
+      set_u32 out frame_header_bytes delta;
+      bytes_to_string out
+  Fin { stream_id } =>       assert_stream_id stream_id;
+      bytes_to_string (alloc_header frame_type::fin stream_id 0)
+  Reset { stream_id; code; reason } =>       assert_stream_id stream_id;
+      let reason = reason_bytes reason;
+      let out =
+        alloc_header frame_type::reset stream_id (2 + string_length reason);
+      set_u16 out frame_header_bytes code;
+      bytes_blit_string reason 0 out (frame_header_bytes + 2)
+        (string_length reason);
+      bytes_to_string out
+  Ping { token } =>       if string_length token != 8 {
+        fail "PING/PONG token must be 8 bytes.";
+      let out = alloc_header frame_type::ping 0 8;
+      bytes_blit_string token 0 out frame_header_bytes 8;
+      bytes_to_string out
+  Pong { token } =>       if string_length token != 8 {
+        fail "PING/PONG token must be 8 bytes.";
+      let out = alloc_header frame_type::pong 0 8;
+      bytes_blit_string token 0 out frame_header_bytes 8;
+      bytes_to_string out
+  Goaway { code; reason } =>       let reason = reason_bytes reason;
+      let out =
+        alloc_header frame_type::goaway 0 (2 + string_length reason);
+      set_u16 out frame_header_bytes code;
+      bytes_blit_string reason 0 out (frame_header_bytes + 2)
+        (string_length reason);
+      bytes_to_string out
+}
+pub fn normalize_reset_code() {
+match _arg { /* RT-TODO: function arms/close */
+  0x0000 | 0x0001 | 0x0002 | 0x0003 | 0x0004 | 0x0005 | 0x0006 as code =>       code
+  _ => reset_code::internal_error
+
+/* TextDecoder("utf-8", {fatal:true}) */
+}
+pub fn decode_utf8(text: _) {
+let length = string_length text;
+  let /* RT-TODO: local rec fn */ loop index =
+    if index >= length { text
+    } else {
+      let byte = char_code text.[index];
+      let width, minimum =
+        if byte < 0x80 { (1, 0)
+        } } else { if byte >= 0xc2 && byte <= 0xdf { (2, 0x80)
+        } } else { if byte >= 0xe0 && byte <= 0xef { (3, 0x800)
+        } } else { if byte >= 0xf0 && byte <= 0xf4 { (4, 0x10000)
+        } else { fail "Frame contains invalid UTF-8.";
+      if index + width > length { fail "Frame contains invalid UTF-8.";
+      let mut codepoint = (byte & (0x7f lsr width));
+      for offset in 1..=width - 1 {
+        let continuation = char_code text.[index + offset];
+        if continuation & 0xc0 != 0x80 {
+          fail "Frame contains invalid UTF-8.";
+        codepoint = (codepoint lsl 6) | (continuation & 0x3f)
+      };
+      if
+        codepoint < minimum || codepoint > 0x10ffff
+        || (codepoint >= 0xd800 && codepoint <= 0xdfff)
+      then fail "Frame contains invalid UTF-8.";
+      loop (index + width);
+  loop 0
+}
+pub fn decode_frame(raw: _) {
+if string_length raw < frame_header_bytes {
+    fail (printf_sprintf "Frame too short: %d bytes." (string_length raw));
+  let version = char_code raw.[0];
+  if version != stream_protocol_version {
+    fail (printf_sprintf "Unsupported stream protocol version: %d." version);
+  let type_ = char_code raw.[1];
+  let stream_id = get_u32 raw 2;
+  let length = get_u32 raw 6;
+  if length > max_frame_payload_bytes {
+    fail (printf_sprintf "Frame payload exceeds limit: %d bytes." length);
+  if string_length raw != frame_header_bytes + length {
+    fail
+      (printf_sprintf "Frame length mismatch: header declares %d, actual %d."
+         length
+         (string_length raw - frame_header_bytes));
+  let payload = string_sub raw frame_header_bytes length;
+  match type_ { /* RT-TODO: match arms/close */
+  0x01 =>       assert_stream_id stream_id;
+      if length < 7 || length > 6 + max_host_bytes {
+        fail (printf_sprintf "Invalid OPEN payload length: %d." length);
+      let port = get_u16 raw frame_header_bytes;
+      assert_port port;
+      let initial_window = get_u32 raw (frame_header_bytes + 2);
+      assert_window initial_window;
+      let host = decode_utf8 (string_sub payload 6 (length - 6));
+      if
+        string_length host < 1
+        || string_length host > max_host_bytes
+        || not (host_pattern_ok host)
+      then fail "Invalid OPEN target host.";
+      Open { stream_id; host; port; initial_window }
+  0x02 =>       assert_stream_id stream_id;
+      if length != 4 {
+        fail (printf_sprintf "Invalid OPENED payload length: %d." length);
+      let initial_window = get_u32 raw frame_header_bytes;
+      assert_window initial_window;
+      Opened { stream_id; initial_window }
+  0x03 =>       assert_stream_id stream_id;
+      if length < 1 { fail "DATA frame must carry at least 1 byte.";
+      Data { stream_id; data: payload }
+  0x04 =>       assert_stream_id stream_id;
+      if length != 4 {
+        fail
+          (printf_sprintf "Invalid WINDOW_UPDATE payload length: %d." length);
+      let delta = get_u32 raw frame_header_bytes;
+      assert_window delta;
+      Window_update { stream_id; delta }
+  0x05 =>       assert_stream_id stream_id;
+      if length != 0 {
+        fail (printf_sprintf "Invalid FIN payload length: %d." length);
+      Fin { stream_id }
+  0x06 =>       assert_stream_id stream_id;
+      if length < 2 || length > 2 + max_reason_bytes {
+        fail (printf_sprintf "Invalid RESET payload length: %d." length);
+      let code = normalize_reset_code (get_u16 raw frame_header_bytes);
+      let reason =
+        if length > 2 { decode_utf8 (string_sub payload 2 (length - 2))
+        } else { "";
+      Reset { stream_id; code; reason }
+  0x07 | 0x08 =>       if stream_id != 0 { fail "PING/PONG must use streamID 0.";
+      if length != 8 {
+        fail (printf_sprintf "Invalid PING/PONG payload length: %d." length);
+      if type_ = 0x07 { Ping { token: payload } } else { Pong { token: payload }
+  0x09 =>       if stream_id != 0 { fail "GOAWAY must use streamID 0.";
+      if length < 2 || length > 2 + max_reason_bytes {
+        fail (printf_sprintf "Invalid GOAWAY payload length: %d." length);
+      let code = normalize_reset_code (get_u16 raw frame_header_bytes);
+      let reason =
+        if length > 2 { decode_utf8 (string_sub payload 2 (length - 2))
+        } else { "";
+      Goaway { code; reason }
+  _ => fail (printf_sprintf "Unknown stream frame type: %d." type_)
+}

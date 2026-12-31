@@ -1,0 +1,134 @@
+// Ported from lib/config_wire.ml (ococ 0.1.249).
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+pub type RtAny = String;
+
+/* Config observer registration wiring (config/plugin/observers.ts
+   + entry-observer.ts): the built-in single-key observers are
+   registered once per location over the loaded config entries and
+   reapply on config.updated. This module owns the domain services
+   the observers feed (shell selection, tool-output bounds,
+   snapshot enablement, websearch selection, image/compaction
+   settings, watcher ignores, worktree directory) and the reload
+   entry point a config.updated publication drives. */
+
+pub struct Cli {
+    pub shell: Platform.Shell,
+    pub websearch: Config_observersWebsearch,
+    pub tool_output: Tool_output,
+    pub snapshot: Snapshot,
+    pub image_limits: Config_observersImage_limits,
+    pub compaction: Config_observersCompaction_settings,
+    pub watcher_ignore: Vec<String> ref,
+    pub worktree_directory: Option<String> ref,
+    pub loaded: Config_observersLoaded,
+    pub subscribers: (() -> ()) list ref,
+    pub home: String,
+    pub directory: String,
+    pub entries: Config_load.Vec<entry>,
+    pub current: Config_load.Vec<entry> ref,
+}
+
+// RT-TODO: compile-loop fix: function pattern match
+pub fn observer_entries(entries: RtAny) -> RtAny {
+      rt_list_map
+        (function
+          | Config_load.Document { info; _ } -> Config_observers.Document info
+          | Config_load.Integration { info; _ } -> Config_observers.Document info
+          | Config_load.Wellknown { info; _ } -> Config_observers.Document info
+          | Config_load.Directory path -> Config_observers.Directory path)
+        entries
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments
+pub fn create(paths: RtAny, directory: RtAny, project_id: RtAny, entries: RtAny) -> RtAny {
+      let shell = crate::platform::shell::create () ;
+      let websearch = crate::config_observers::websearch_create () ;
+      let tool_output = crate::tool_output::create data: paths.crate::platform::paths::data () ;
+      let snapshot =
+        crate::snapshot::create ~directory project_directory: directory
+          data: paths.crate::platform::paths::data ~project_id
+          vcs_git: (crate::system_prompt::is_git_directory directory)
+          ()
+      ;
+      let image_limits : crate::config_observers::image_limits =
+        {
+          auto_resize = None;
+          max_width = None;
+          max_height = None;
+          max_base64_bytes = None;
+        }
+      ;
+      let compaction : crate::config_observers::compaction_settings =
+        { auto = None; background = None; buffer = None; keep = None }
+      ;
+      let watcher_ignore = ref [] ;
+      let worktree_directory = ref None ;
+      let subscribers = ref [] ;
+      let current = ref entries ;
+      let apply loaded =
+        crate::config_observers::apply_shell shell loaded;
+        crate::config_observers::apply_websearch websearch loaded;
+        crate::config_observers::apply_tool_output tool_output loaded;
+        crate::config_observers::apply_snapshot snapshot loaded;
+        crate::config_observers::apply_image image_limits loaded;
+        crate::config_observers::apply_compaction compaction loaded;
+        crate::config_observers::apply_location_watcher
+          (fun ignore -> watcher_ignore = ignore)
+          loaded;
+        crate::config_observers::apply_worktree home: paths.crate::platform::paths::home
+          project_canonical: directory
+          (fun resolved -> worktree_directory = Some resolved)
+          loaded
+      ;
+      let loaded =
+        crate::config_observers::observe
+          entries: (fun () -> observer_entries *current)
+          subscribe: (fun refresh -> subscribers = refresh :: *subscribers)
+          reload: (fun () -> ())
+          ()
+      ;
+      apply loaded;
+      /* tool-output.ts cleanupLayer: 7-day retention sweep when the
+         service is constructed. */
+      ignore (crate::tool_output::cleanup tool_output);
+      {
+        shell;
+        websearch;
+        tool_output;
+        snapshot;
+        image_limits;
+        compaction;
+        watcher_ignore;
+        worktree_directory;
+        loaded;
+        subscribers;
+        home = paths.crate::platform::paths::home;
+        directory;
+        entries;
+        current;
+      }
+}
+
+/* config.updated: re-read entries, refresh the observer slice and
+   reapply every domain editor (each domain reload replays its
+   transform editors over the initial state). */
+// RT-TODO: compile-loop fix: closure, labelled arguments
+pub fn reload(t: RtAny, entries: RtAny) -> RtAny {
+      t.entries <- entries;
+      t.current = entries;
+      t.loaded.entries <- observer_entries entries;
+      crate::platform::shell::reload t.shell;
+      crate::config_observers::websearch_reload t.websearch;
+      crate::tool_output::reload t.tool_output;
+      crate::snapshot::reload t.snapshot;
+      crate::config_observers::apply_image t.image_limits t.loaded;
+      crate::config_observers::apply_compaction t.compaction t.loaded;
+      crate::config_observers::apply_location_watcher
+        (fun ignore -> t.watcher_ignore = ignore)
+        t.loaded;
+      crate::config_observers::apply_worktree home: t.home
+        project_canonical: t.directory
+        (fun resolved -> t.worktree_directory = Some resolved)
+        t.loaded;
+      rt_list_iter (fun refresh -> refresh ()) !(t.subscribers)
+}

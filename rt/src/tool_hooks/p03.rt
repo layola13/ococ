@@ -1,0 +1,664 @@
+// Ported from lib/tool_hooks.ml (ococ 0.1.249)
+// ---------- websearch service + providers ----------
+
+use super::p01::{split_lines, trim};
+use crate::json::Json;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+// plugin/websearch providers registrations, in plugin order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Provider {
+    pub id: String,
+    pub name: String,
+    pub env: String,
+}
+
+pub fn providers() -> Vec<Provider> {
+    vec![
+        Provider {
+            id: "exa".to_string(),
+            name: "Exa".to_string(),
+            env: "EXA_API_KEY".to_string(),
+        },
+        Provider {
+            id: "firecrawl".to_string(),
+            name: "Firecrawl".to_string(),
+            env: "FIRECRAWL_API_KEY".to_string(),
+        },
+        Provider {
+            id: "parallel".to_string(),
+            name: "Parallel".to_string(),
+            env: "PARALLEL_API_KEY".to_string(),
+        },
+        Provider {
+            id: "tavily".to_string(),
+            name: "Tavily".to_string(),
+            env: "TAVILY_API_KEY".to_string(),
+        },
+        Provider {
+            id: "tinyfish".to_string(),
+            name: "TinyFish".to_string(),
+            env: "TINYFISH_API_KEY".to_string(),
+        },
+    ]
+}
+
+// The hosted OpenCode Web Search provider (plugin/provider/
+// opencode.ts): offered only while the Console config selects it
+// and a Console connection is active, so it is not in the static
+// list; the host adds it through [make_service ~providers].
+pub fn hosted_provider() -> Provider {
+    Provider {
+        id: "opencode".to_string(),
+        name: "OpenCode Web Search".to_string(),
+        env: "OPENCODE_API_KEY".to_string(),
+    }
+}
+
+// The Claude Agent web-search provider (claude-agent/
+// websearch.ts): offered only while the Claude Agent
+// integration is connected, never made the default by
+// registration alone; the host adds it through
+// [make_service ~providers] and executes it through the local
+// claude subprocess.
+pub fn claude_provider() -> Provider {
+    Provider {
+        id: "claude-agent".to_string(),
+        name: "Claude Agent".to_string(),
+        env: "".to_string(),
+    }
+}
+
+// providers() sorts by name (localeCompare).
+pub fn providers_sorted() -> Vec<Provider> {
+    let mut list = providers();
+    list.sort_by(|a, b| a.name.cmp(&b.name));
+    list
+}
+
+pub fn sort_providers(mut list: Vec<Provider>) -> Vec<Provider> {
+    list.sort_by(|a, b| a.name.cmp(&b.name));
+    list
+}
+
+pub fn provider_key() -> &'static str {
+    "websearch:provider"
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Selection {
+    Random,
+    Provider(String),
+    Disabled,
+}
+
+pub fn selection_to_json(selection: &Selection) -> Json {
+    match selection {
+        Selection::Random => Json::String("random".to_string()),
+        Selection::Provider(id) => Json::String(id.clone()),
+        Selection::Disabled => Json::Bool(false),
+    }
+}
+
+pub fn selection_of_json(json: &Json) -> Option<Selection> {
+    match json {
+        Json::String(s) if s == "random" => Some(Selection::Random),
+        Json::String(id) => Some(Selection::Provider(id.clone())),
+        Json::Bool(false) => Some(Selection::Disabled),
+        _ => None,
+    }
+}
+
+// config websearch: false | {provider: "random" | id}.
+pub fn selection_of_config(json: &Json) -> Option<Selection> {
+    match json {
+        Json::Bool(false) => Some(Selection::Disabled),
+        Json::Object(fields) => {
+            match fields
+                .iter()
+                .find(|(k, _)| k == "provider")
+                .map(|(_, v)| v)
+            {
+                Some(Json::String(s)) if s == "random" => {
+                    Some(Selection::Random)
+                }
+                Some(Json::String(id)) => {
+                    Some(Selection::Provider(id.clone()))
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+pub type SearchResult = crate::tool_web::websearch::SearchResult;
+pub type Response = crate::tool_web::websearch::Response;
+pub type Error = crate::tool_web::websearch::SearchError;
+
+// One provider execution: results or the leaf error shape.
+// [status]/[mcp_message] feed request_error_message and the
+// random failover cooldowns.
+#[derive(Clone, Debug)]
+pub struct ExecuteError {
+    pub status: Option<i64>,
+    pub retry_after: Option<String>,
+    pub mcp_message: Option<String>,
+    pub message: String,
+}
+
+// OCaml: execute_error ?status ?retry_after ?mcp_message message
+pub fn execute_error(
+    status: Option<i64>,
+    retry_after: Option<String>,
+    mcp_message: Option<String>,
+    message: String,
+) -> ExecuteError {
+    ExecuteError { status, retry_after, mcp_message, message }
+}
+
+pub struct Service {
+    pub providers: Vec<Provider>,
+    // Configured selection (editor.default), wins over kv when it
+    // is false/random/a known provider, as selection() reads.
+    pub configured: Option<Selection>,
+    pub kv_get: Rc<dyn Fn() -> Option<Json>>,
+    pub kv_set: Rc<dyn Fn(Json)>,
+    pub kv_remove: Rc<dyn Fn()>,
+    // provider -> query:string ->
+    //   (search_result list, execute_error) result
+    pub execute: Rc<
+        dyn Fn(
+            &Provider,
+            &str,
+        ) -> Result<Vec<SearchResult>, ExecuteError>,
+    >,
+    pub now_ms: Rc<dyn Fn() -> i64>,
+    pub random: Rc<dyn Fn() -> f64>,
+    // Session affinity + cooldowns, process-lifetime.
+    pub preferred:
+        RefCell<HashMap<Option<String>, Rc<RefCell<Option<String>>>>>,
+    pub cooldowns: RefCell<HashMap<String, (i64, Error)>>,
+}
+
+// OCaml: make_service ~configured ~kv_get ~kv_set ~kv_remove
+//        ~execute ?(providers = providers)
+//        ?(now_ms = fun () -> int_of_float
+//             (Unix.gettimeofday () *. 1000.))
+//        ?(random = fun () -> Random.float 1.0) ()
+pub fn make_service(
+    configured: Option<Selection>,
+    kv_get: Rc<dyn Fn() -> Option<Json>>,
+    kv_set: Rc<dyn Fn(Json)>,
+    kv_remove: Rc<dyn Fn()>,
+    execute: Rc<
+        dyn Fn(&Provider, &str) -> Result<Vec<SearchResult>, ExecuteError>,
+    >,
+    providers: Option<Vec<Provider>>,
+    now_ms: Option<Rc<dyn Fn() -> i64>>,
+    random: Option<Rc<dyn Fn() -> f64>>,
+) -> Service {
+    Service {
+        providers: providers.unwrap_or_else(super::p03::providers),
+        configured,
+        kv_get,
+        kv_set,
+        kv_remove,
+        execute,
+        now_ms: now_ms.unwrap_or_else(|| {
+            Rc::new(|| {
+                // Unix.gettimeofday () *. 1000.
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis() as i64)
+                    .unwrap_or(0)
+            })
+        }),
+        random: random.unwrap_or_else(|| {
+            Rc::new(|| rt_random_float_1())
+        }),
+        preferred: RefCell::new(HashMap::new()),
+        cooldowns: RefCell::new(HashMap::new()),
+    }
+}
+
+// RT-STUB: Random.float (OCaml Random state; std has no RNG).
+// Loud stub: compile phase wires the shared runtime RNG.
+pub fn rt_random_float_1() -> f64 {
+    panic!("RT-STUB: Random.float")
+}
+
+pub fn known_in(list: &[Provider], id: &str) -> bool {
+    list.iter().any(|provider| provider.id == id)
+}
+
+pub fn known(id: &str) -> bool {
+    known_in(&providers(), id)
+}
+
+pub fn selection(service: &Service) -> Option<Selection> {
+    match &service.configured {
+        Some(Selection::Disabled) | Some(Selection::Random) => {
+            service.configured.clone()
+        }
+        Some(Selection::Provider(id))
+            if known_in(&service.providers, id) =>
+        {
+            service.configured.clone()
+        }
+        _ => match (service.kv_get)() {
+            None => None,
+            Some(stored) => match selection_of_json(&stored) {
+                Some(decoded) => Some(decoded),
+                None => {
+                    (service.kv_remove)();
+                    None
+                }
+            },
+        },
+    }
+}
+
+pub fn available(service: &Service) -> bool {
+    selection(service) != Some(Selection::Disabled)
+}
+
+pub fn select(service: &Service, choice: &Selection) {
+    (service.kv_set)(selection_to_json(choice));
+}
+
+pub fn default_provider(
+    service: &Service,
+) -> Result<Option<Provider>, Error> {
+    use crate::tool_web::websearch::SearchError;
+    match selection(service) {
+        Some(Selection::Disabled) => Err(SearchError::Disabled),
+        Some(Selection::Random) => {
+            let active = service
+                .preferred
+                .borrow()
+                .get(&None)
+                .map(|cell| cell.borrow().clone())
+                .unwrap_or(None);
+            let provider = match &active {
+                Some(id) => service
+                    .providers
+                    .iter()
+                    .find(|p| &p.id == id)
+                    .cloned(),
+                None => None,
+            };
+            Ok(match provider {
+                Some(provider) => Some(provider),
+                None => service.providers.first().cloned(),
+            })
+        }
+        Some(Selection::Provider(id)) => Ok(service
+            .providers
+            .iter()
+            .find(|provider| provider.id == id)
+            .cloned()),
+        None => Ok(None),
+    }
+}
+
+// ISO-8601 / RFC-822 date to epoch ms (Date.parse subset:
+// YYYY-MM-DD[Thh:mm[:ss[.fff]][Z|±hh:mm]]).
+pub fn parse_date_ms(text: &str) -> Option<f64> {
+    let text = trim(text);
+    let digits = |start: i64, length: i64| -> Option<i64> {
+        if start + length > text.len() as i64 {
+            None
+        } else {
+            let part =
+                &text[start as usize..(start + length) as usize];
+            if part.bytes().all(|c| c >= b'0' && c <= b'9') {
+                part.parse::<i64>().ok()
+            } else {
+                None
+            }
+        }
+    };
+    match (digits(0, 4), digits(5, 2), digits(8, 2)) {
+        (Some(year), Some(month), Some(day))
+            if text.len() >= 10
+                && text.as_bytes()[4] == b'-'
+                && text.as_bytes()[7] == b'-' =>
+        {
+            let (hour, minute, second, millis, offset_minutes) =
+                if text.len() <= 10 {
+                    (0, 0, 0, 0, 0)
+                } else {
+                    let hour = digits(11, 2).unwrap_or(0);
+                    let minute = digits(14, 2).unwrap_or(0);
+                    let second = if text.len() > 16
+                        && text.as_bytes()[16] == b':'
+                    {
+                        digits(17, 2).unwrap_or(0)
+                    } else {
+                        0
+                    };
+                    let (millis, rest) = {
+                        let start = if text.len() > 16
+                            && text.as_bytes()[16] == b':'
+                        {
+                            19
+                        } else {
+                            16
+                        };
+                        if start < text.len()
+                            && text.as_bytes()[start] == b'.'
+                        {
+                            let mut stop = start + 1;
+                            while stop < text.len()
+                                && text.as_bytes()[stop] >= b'0'
+                                && text.as_bytes()[stop] <= b'9'
+                            {
+                                stop += 1;
+                            }
+                            let fraction = &text[start + 1..stop];
+                            let fraction = if fraction.len() >= 3 {
+                                fraction[..3].to_string()
+                            } else {
+                                format!(
+                                    "{}{}",
+                                    fraction,
+                                    "0".repeat(3 - fraction.len())
+                                )
+                            };
+                            (
+                                fraction.parse::<i64>().unwrap_or(0),
+                                stop as i64,
+                            )
+                        } else {
+                            (0, start as i64)
+                        }
+                    };
+                    let offset = if rest >= text.len() as i64 {
+                        0
+                    } else {
+                        match text.as_bytes()[rest as usize] {
+                            b'Z' | b'z' => 0,
+                            sign @ (b'+' | b'-') => {
+                                let hours =
+                                    digits(rest + 1, 2).unwrap_or(0);
+                                let minutes = {
+                                    let start = if rest + 3
+                                        < text.len() as i64
+                                        && text.as_bytes()
+                                            [(rest + 3) as usize]
+                                            == b':'
+                                    {
+                                        rest + 4
+                                    } else {
+                                        rest + 3
+                                    };
+                                    digits(start, 2).unwrap_or(0)
+                                };
+                                let total = hours * 60 + minutes;
+                                if sign == b'+' {
+                                    total
+                                } else {
+                                    -total
+                                }
+                            }
+                            _ => 0,
+                        }
+                    };
+                    (hour, minute, second, millis, offset)
+                };
+            // days-from-civil (Howard Hinnant).
+            let y = if month <= 2 { year - 1 } else { year };
+            let era = if y >= 0 { y / 400 } else { (y - 399) / 400 };
+            let yoe = y - era * 400;
+            let mp = if month > 2 { month - 3 } else { month + 9 };
+            let doy = (153 * mp + 2) / 5 + day - 1;
+            let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+            let days = era * 146097 + doe - 719468;
+            let seconds = days * 86400 + hour * 3600 + minute * 60
+                + second
+                - offset_minutes * 60;
+            Some(seconds as f64 * 1000.0 + millis as f64)
+        }
+        _ => None,
+    }
+}
+
+pub fn quota_cooldown_ms() -> i64 {
+    15 * 60_000
+}
+
+pub fn cooldown_millis(value: Option<&str>, now: i64) -> i64 {
+    match value {
+        None => 60_000,
+        Some(text) => {
+            let text = trim(text);
+            if text == "" {
+                60_000
+            } else {
+                match text.parse::<f64>() {
+                    Ok(seconds) => {
+                        if seconds >= 0.0 {
+                            (seconds * 1000.0) as i64
+                        } else {
+                            60_000
+                        }
+                    }
+                    Err(_) => {
+                        // HTTP-date retry-after.
+                        match parse_date_ms(text) {
+                            Some(date) => {
+                                std::cmp::max(0, date as i64 - now)
+                            }
+                            None => 60_000,
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// failoverUntil: MCP tool errors and 402/432 cool down 15min,
+// 429 honours retry-after; auth failures stay visible.
+pub fn failover_until(error: &ExecuteError, now: i64) -> Option<i64> {
+    if error.mcp_message.is_some() {
+        Some(now + quota_cooldown_ms())
+    } else {
+        match error.status {
+            Some(429) => {
+                Some(now + cooldown_millis(error.retry_after.as_deref(), now))
+            }
+            Some(402) | Some(432) => Some(now + quota_cooldown_ms()),
+            _ => None,
+        }
+    }
+}
+
+pub fn random_provider(
+    service: &Service,
+    affinity: &Rc<RefCell<Option<String>>>,
+    attempted: &[String],
+) -> Option<Provider> {
+    let now = (service.now_ms)();
+    service.cooldowns.borrow_mut().retain(|id, (until, _)| {
+        !(*until <= now || !known_in(&service.providers, id))
+    });
+    let current = match &*affinity.borrow() {
+        Some(id) => service
+            .providers
+            .iter()
+            .find(|p| &p.id == id)
+            .cloned(),
+        None => None,
+    };
+    match current {
+        Some(provider)
+            if !service.cooldowns.borrow().contains_key(&provider.id)
+                && !attempted.contains(&provider.id) =>
+        {
+            Some(provider)
+        }
+        _ => {
+            let available: Vec<Provider> = service
+                .providers
+                .iter()
+                .filter(|provider| {
+                    !service
+                        .cooldowns
+                        .borrow()
+                        .contains_key(&provider.id)
+                        && !attempted.contains(&provider.id)
+                })
+                .cloned()
+                .collect();
+            if available.is_empty() {
+                None
+            } else {
+                let index = std::cmp::min(
+                    available.len() as i64 - 1,
+                    ((service.random)() * available.len() as f64) as i64,
+                );
+                let provider = available[index as usize].clone();
+                *affinity.borrow_mut() = Some(provider.id.clone());
+                Some(provider)
+            }
+        }
+    }
+}
+
+// WebSearch.query.
+// OCaml: query service ?provider_id ?session_id ?on_provider
+//        ~query ()
+pub fn query<F>(
+    service: &Service,
+    provider_id: Option<&str>,
+    session_id: Option<&str>,
+    on_provider: Option<F>,
+    query_text: &str,
+) -> Result<Response, Error>
+where
+    F: Fn(&str),
+{
+    use crate::tool_web::websearch::SearchError;
+    let choice = if provider_id.is_some() {
+        None
+    } else {
+        selection(service)
+    };
+    let initial = match provider_id {
+        Some(id) => {
+            match service.providers.iter().find(|p| p.id == id) {
+                Some(provider) => Ok(Some(provider.clone())),
+                None => Err(SearchError::ProviderNotFound(id.to_string())),
+            }
+        }
+        None => default_provider(service),
+    };
+    let first = match initial {
+        Err(error) => return Err(error),
+        Ok(None) => return Err(SearchError::ProviderRequired),
+        Ok(Some(first)) => first,
+    };
+    let affinity = {
+        let key = session_id.map(|s| s.to_string());
+        match service.preferred.borrow().get(&key) {
+            Some(cell) => cell.clone(),
+            None => {
+                let cell = Rc::new(RefCell::new(None));
+                if choice == Some(Selection::Random) {
+                    service
+                        .preferred
+                        .borrow_mut()
+                        .insert(key, cell.clone());
+                }
+                cell
+            }
+        }
+    };
+    let first = if choice == Some(Selection::Random) {
+        random_provider(service, &affinity, &[]).unwrap_or(first)
+    } else {
+        first
+    };
+    enum Outcome {
+        Done(Result<Response, Error>),
+        Cooling,
+    }
+    let mut provider = first;
+    let mut attempted: Vec<String> = Vec::new();
+    loop {
+        // onProvider fires for every attempt, cooling or not,
+        // before the provider runs (websearch.ts query).
+        if let Some(callback) = &on_provider {
+            callback(&provider.id);
+        }
+        let now = (service.now_ms)();
+        let cooldown = if choice == Some(Selection::Random) {
+            service
+                .cooldowns
+                .borrow()
+                .get(&provider.id)
+                .cloned()
+        } else {
+            None
+        };
+        let outcome = match cooldown {
+            Some((until, _)) if until > now => Outcome::Cooling,
+            _ => match (service.execute)(&provider, query_text) {
+                Ok(results) => Outcome::Done(Ok(Response {
+                    provider_id: provider.id.clone(),
+                    results,
+                })),
+                Err(execute_error) => {
+                    let error = SearchError::Request {
+                        provider_id: provider.id.clone(),
+                        status: execute_error.status,
+                        mcp_message: execute_error.mcp_message.clone(),
+                    };
+                    let until = if choice == Some(Selection::Random) {
+                        failover_until(&execute_error, (service.now_ms)())
+                    } else {
+                        None
+                    };
+                    match until {
+                        None => Outcome::Done(Err(error)),
+                        Some(until) => {
+                            service.cooldowns.borrow_mut().insert(
+                                provider.id.clone(),
+                                (until, error),
+                            );
+                            Outcome::Cooling
+                        }
+                    }
+                }
+            },
+        };
+        match outcome {
+            Outcome::Done(result) => return result,
+            Outcome::Cooling => {
+                attempted.insert(0, provider.id.clone());
+                match random_provider(service, &affinity, &attempted) {
+                    Some(next) => provider = next,
+                    None => {
+                        return match service
+                            .cooldowns
+                            .borrow()
+                            .get(&provider.id)
+                        {
+                            Some((_, error)) => Err(error.clone()),
+                            None => Err(SearchError::Request {
+                                provider_id: provider.id.clone(),
+                                status: None,
+                                mcp_message: None,
+                            }),
+                        };
+                    }
+                }
+            }
+        }
+    }
+}
+

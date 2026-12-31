@@ -1,0 +1,819 @@
+// Ported from lib/cli.ml (ococ 0.1.249), part 02.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+pub fn plugin_update_help() -> RtAny {
+      rt_string_concat "\n"
+        [
+          "DESCRIPTION";
+          "  Update package plugins";
+          "";
+          "USAGE";
+          "  opencode plugin update [flags] [<target>]";
+          "";
+          "ARGUMENTS";
+          "  target string    Configured package target; omit to update all outdated plugins (optional)";
+          "";
+          server_global_flags;
+          "";
+        ]
+}
+
+pub fn plugin_remove_help() -> RtAny {
+      rt_string_concat "\n"
+        [
+          "DESCRIPTION";
+          "  Remove a plugin from global configuration";
+          "";
+          "USAGE";
+          "  opencode plugin remove [flags] <package>";
+          "";
+          "ARGUMENTS";
+          "  package string    configured package specifier";
+          "";
+          global_flags;
+          "";
+        ]
+}
+
+// RT-TODO: compile-loop fix: extern
+pub fn machine_add_help() -> RtAny {
+      rt_string_concat "\n"
+        [
+          "DESCRIPTION";
+          "  Add a machine and print a one-time join string";
+          "";
+          "USAGE";
+          "  opencode machine add [flags] <name>";
+          "";
+          "ARGUMENTS";
+          "  name string    Name of the machine";
+          "";
+          "FLAGS";
+          "  --url string    Use an external HTTP(S) server URL in the join string";
+          "  --replace       Replace the key of an already-paired machine";
+          "";
+          server_global_flags;
+          "";
+        ]
+}
+
+pub fn machine_list_help() -> RtAny {
+      rt_string_concat "\n"
+        [
+          "DESCRIPTION";
+          "  List machines";
+          "";
+          "USAGE";
+          "  opencode machine list [flags]";
+          "";
+          server_global_flags;
+          "";
+        ]
+}
+
+pub fn machine_remove_help() -> RtAny {
+      rt_string_concat "\n"
+        [
+          "DESCRIPTION";
+          "  Remove a machine";
+          "";
+          "USAGE";
+          "  opencode machine remove [flags] <name>";
+          "";
+          "ARGUMENTS";
+          "  name string    Name of the machine";
+          "";
+          server_global_flags;
+          "";
+        ]
+}
+
+pub fn machine_update_help() -> RtAny {
+      rt_string_concat "\n"
+        [
+          "DESCRIPTION";
+          "  Update a machine's worker";
+          "";
+          "USAGE";
+          "  opencode machine update [flags] [<name>]";
+          "";
+          "ARGUMENTS";
+          "  name string    Name of the machine (optional)";
+          "";
+          "FLAGS";
+          "  --all          Update every online machine";
+          "  --to string    Worker version to update to, such as 0.2.0 (default: the one this server recommends)";
+          "  --force        Stop running commands and port forwards instead of waiting for them";
+          "  --wait         Wait until each machine reconnects on the new version";
+          "";
+          server_global_flags;
+          "";
+        ]
+}
+
+pub fn help_text() -> RtAny {
+     root_help
+}
+
+// RT-TODO: compile-loop fix: exception handling
+pub fn is_directory(path: RtAny) -> RtAny {
+      try rt_sys_is_directory path with Sys_error _ -> false
+}
+
+pub fn bool_expected() -> RtAny {
+      "\"true\" | \"yes\" | \"on\" | \"1\" | \"y\" | \"false\" | \"no\" | \"off\" | \
+       \"0\" | \"n\""
+}
+
+// RT-TODO: compile-loop fix: function pattern match
+pub fn bool_of_string_opt() -> RtAny {
+     function
+      | "true" | "yes" | "on" | "1" | "y" -> Some true
+      | "false" | "no" | "off" | "0" | "n" -> Some false
+      | _ -> None
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn split_eq(arg: RtAny) -> RtAny {
+      match rt_string_index_opt arg '=' with
+      | Some i when i > 0 ->
+          (rt_string_sub arg 0 i, Some (rt_string_sub arg (i + 1) (rt_string_length arg - i - 1)))
+      | _ -> (arg, None)
+}
+
+/* A help/version token: long, --h/--v, short, =bool forms, and
+   short clusters containing h/v (Effect CLI cluster parsing;
+   verified: -hv, -vh, -ch, -xh all show help). Tokens after [--]
+   are positionals, never help/version. */
+// RT-TODO: compile-loop fix: closure
+pub fn cluster_chars(arg: RtAny) -> RtAny {
+      let name, _ = split_eq arg ;
+      if
+        rt_string_length name > 1 && name[0] = '-' && name[1] != '-'
+      then
+        Some
+          (rt_list_init (rt_string_length name - 1) (fun i -> name[i + 1]))
+      else None
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn help_version_token(kind: RtAny, arg: RtAny) -> RtAny {
+      let long, short = if kind = Poly::Help then ("--help", 'h') else ("--version", 'v') ;
+      let name, inline = split_eq arg ;
+      if name = long || name = "--" + rt_string_make 1 short
+         || name = "-" + rt_string_make 1 short
+      then
+        match inline with
+        | None -> Poly::Valid
+        | Some "" -> Poly::Missing
+        | Some value -> (
+            match bool_of_string_opt value with
+            | Some _ -> Poly::Valid
+            | None -> Poly::Invalid value)
+      else
+        match cluster_chars arg with
+        | Some chars when rt_list_mem short chars -> (
+            /* Cluster: the inline value belongs to the last char
+               (-hv=true is help, -vh=bogus invalid help, -hc=bogus
+               valid help); earlier chars are bare occurrences. */
+            let last = rt_list_nth chars (rt_list_length chars - 1) ;
+            let single =
+              rt_list_length (rt_list_filter (( = ) short) chars) = 1
+            ;
+            match inline with
+            | Some "" when last = short && single -> Poly::Missing
+            | Some value
+              when last = short && single && bool_of_string_opt value = None ->
+                Poly::Invalid value
+            | _ -> Poly::Valid)
+        | _ -> Poly::No
+}
+
+// RT-TODO: compile-loop fix: cons/list pattern, function pattern match, list append, match arms/application
+pub fn scan_help_version(kind: RtAny, args: RtAny) -> RtAny {
+      let short = if kind = Poly::Help then 'h' else 'v' ;
+      let go valid invalid = function
+        | [] | "--" :: _ -> (valid, invalid)
+        | arg :: rest -> (
+            match help_version_token kind arg with
+            | Poly::Valid ->
+                /* Each cluster char is an occurrence: -hh and
+                   -hv=false --help are duplicate help. */
+                let occurrences =
+                  let name, _ = split_eq arg ;
+                  if
+                    rt_list_mem name
+                      [ "--help"; "--version"; "--h"; "--v"; "-h"; "-v" ]
+                  then 1
+                  else
+                    match cluster_chars arg with
+                    | Some chars ->
+                        rt_list_length (rt_list_filter (( = ) short) chars)
+                    | None -> 1
+                ;
+                go (valid + occurrences) invalid rest
+            | Poly::Missing ->
+                go valid
+                  (invalid
+                  @ [
+                      format! "Missing value for flag %s. Expected %s"
+                        (if kind = Poly::Help then "--help" else "--version")
+                        bool_expected;
+                    ])
+                  rest
+            | Poly::Invalid value ->
+                go valid
+                  (invalid
+                  @ [
+                      format!
+                        "Invalid value for flag %s: %S. Expected %s"
+                        (if kind = Poly::Help then "--help" else "--version")
+                        value bool_expected;
+                    ])
+                  rest
+            | Poly::No -> go valid invalid rest)
+      ;
+      go 0 [] args
+}
+
+pub fn has_help(args: RtAny) -> RtAny {
+     fst (scan_help_version Poly::Help args) > 0
+}
+
+pub fn has_version(args: RtAny) -> RtAny {
+     fst (scan_help_version Poly::Version args) > 0
+}
+
+/* Effect CLI error shape: help on stdout, blank line + ERROR block
+   on stderr, exit 1 (verified against the original binary).
+   Multiple parse errors print ERRORS with one error per line; the
+   message carries the leading S. */
+/* OPENCODE_PRINT_LOGS=1 (observability/logging.ts): the cli
+   starting line on stderr before anything else, and a cli
+   process failed line on failure. --print-logs alone does not
+   emit these for help/version (verified against the original
+   binary). Timestamp/run id are per-process, as in the
+   original. */
+pub struct Cli_exit(pub i64); // RT-STUB: OCaml exception
+
+pub fn print_logs_state(arg0: RtAny /* pattern: string * string list * bool */, option: RtAny, ref: RtAny) -> RtAny {
+     ref None
+}
+
+pub fn log_timestamp(_unit: ()) -> RtAny {
+      let now = rt_unix_gettimeofday () ;
+      let tm = rt_unix_gmtime now ;
+      let ms = int_of_float ((now - floor now) * 1000.) ;
+      format! "%04d-%02d-%02dT%02d:%02d:%02d.%03dZ" (tm.rt_unix_tm_year + 1900)
+        (tm.rt_unix_tm_mon + 1) tm.rt_unix_tm_mday tm.rt_unix_tm_hour tm.rt_unix_tm_min
+        tm.rt_unix_tm_sec ms
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn json_escape(text: RtAny) -> RtAny {
+      let buffer = rt_buffer_create (rt_string_length text + 8) ;
+      rt_string_iter
+        (fun c ->
+          match c with
+          | '"' -> Buffer.add_string buffer "\\\""
+          | '\\' -> rt_buffer_add_string buffer "\\\\"
+          | '\n' -> rt_buffer_add_string buffer "\\n"
+          | '\r' -> rt_buffer_add_string buffer "\\r"
+          | '\t' -> rt_buffer_add_string buffer "\\t"
+          | c when rt_char_code c < 0x20 ->
+              rt_buffer_add_string buffer (format! "\\u%04x" (rt_char_code c))
+          | c -> rt_buffer_add_char buffer c)
+        text;
+      rt_buffer_contents buffer
+}
+
+// RT-TODO: compile-loop fix: closure
+pub fn log_args(args: RtAny) -> RtAny {
+      "["
+      + rt_string_concat ","
+          (rt_list_map (fun arg -> "\\\"" + json_escape arg + "\\\"") args)
+      + "]"
+}
+
+/* util/observability/logging.ts minimumLogLevel: OPENCODE_LOG_LEVEL
+   DEBUG/INFO/WARN/ERROR (any case), anything else means INFO.
+   The cli starting line is INFO, cli process failed is ERROR. */
+// RT-TODO: compile-loop fix: match arms/application
+pub fn log_level_rank(_unit: ()) -> RtAny {
+      match rt_sys_getenv_opt "OPENCODE_LOG_LEVEL" with
+      | Some value -> (
+          match rt_string_uppercase_ascii value with
+          | "DEBUG" -> 0
+          | "INFO" -> 1
+          | "WARN" -> 2
+          | "ERROR" -> 3
+          | _ -> 1)
+      | None -> 1
+}
+
+/* cli/index.ts loggedArgs: values after [service set] (or
+   [service set env <name>]) may be secrets and are redacted. */
+// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, match arms/application
+pub fn logged_args(args: RtAny) -> RtAny {
+      let find index = function
+        | "service" :: "set" :: rest ->
+            index
+            + (match rest with "env" :: _ -> 4 | _ -> 3)
+        | _ :: rest -> find (index + 1) rest
+        | [] -> rt_list_length args
+      ;
+      let kept = find 0 args ;
+      rt_list_mapi (fun index arg -> if index < kept then arg else "<redacted>") args
+}
+
+/* Observability file logger: every process appends to
+   <log>/opencode.log; OPENCODE_PRINT_LOGS=1 also mirrors to
+   stderr. Global directories are created first, as
+   Global.acquire does before any command runs. */
+pub fn log_trim_started() -> RtAny {
+     ref false
+}
+
+// RT-TODO: compile-loop fix: closure, exception handling
+pub fn append_log_line(line: RtAny) -> RtAny {
+      try
+        let paths = crate::platform::paths::current () ;
+        crate::platform::paths::ensure_directories paths;
+        if not *log_trim_started then {
+          log_trim_started = true;
+          let target =
+            rt_filename_concat paths.crate::platform::paths::log "opencode.log"
+          ;
+          crate::logging::trim target;
+          /* fileLogger: repeat trim spaced LOG_TRIM_INTERVAL (1 hour)
+             for the life of the process, not only at first write. */
+          ignore
+            (rt_thread_create
+               (fun () ->
+                 let loop () =
+                   rt_thread_delay crate::logging::log_trim_interval_seconds;
+                   crate::logging::trim target;
+                   loop ()
+                 ;
+                 loop ())
+               ())
+        };
+        let channel =
+          open_out_gen
+            [ Open_append; Open_creat; Open_binary ]
+            0o666
+            (rt_filename_concat paths.crate::platform::paths::log "opencode.log")
+        ;
+        output_string channel line;
+        close_out channel
+      with Sys_error _ | Unix.Unix_error _ -> ()
+}
+
+// RT-TODO: compile-loop fix: cons/list pattern, exception handling, function pattern match, match arms/application
+pub fn print_logs_start(args: RtAny) -> RtAny {
+      let args = logged_args args ;
+      let seed =
+        int_of_float (rt_unix_gettimeofday () * 1000.) lxor rt_unix_getpid ()
+      ;
+      let run_id = format! "%08x" (seed land 0xffffffff) ;
+      let print_logs_flag =
+        let scan state = function
+          | [] | "--" :: _ -> state
+          | "--print-logs" :: rest -> scan true rest
+          | "--no-print-logs" :: rest -> scan false rest
+          | arg :: rest ->
+              let name, inline = split_eq arg ;
+              if name = "--print-logs" then
+                scan
+                  (match inline with
+                   | Some value -> bool_of_string_opt value = Some true
+                   | None -> true)
+                  rest
+              else if name = "--no-print-logs" then scan false rest
+              else scan state rest
+        ;
+        scan false args
+      ;
+      print_logs_state = Some (run_id, args, print_logs_flag);
+      if log_level_rank () <= 1 then {
+        let line =
+          format!
+            "timestamp=%s level=INFO run=%s message=\"cli starting\" \
+             version=%s channel=%s local=false args=\"%s\" role=cli\n"
+            (log_timestamp ()) run_id version app_channel (log_args args)
+        ;
+        append_log_line line;
+        if rt_sys_getenv_opt "OPENCODE_PRINT_LOGS" = Some "1" then
+          prerr_string line
+      }
+      else
+        /* Directories still exist even when the INFO line is
+           filtered out by the log level. */
+        (try crate::platform::paths::ensure_directories (crate::platform::paths::current ())
+         with Sys_error _ | Unix.Unix_error _ -> ())
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn print_logs_failed(cause: RtAny) -> RtAny {
+      match *print_logs_state with
+      | None -> ()
+      | Some (run_id, args, _) when log_level_rank () <= 3 ->
+          let line =
+            format!
+              "timestamp=%s level=ERROR run=%s message=\"cli process \
+               failed\" cause=\"%s\" args=\"%s\" role=cli\n"
+              (log_timestamp ()) run_id cause (log_args args)
+          ;
+          append_log_line line;
+          if rt_sys_getenv_opt "OPENCODE_PRINT_LOGS" = Some "1" then
+            prerr_string line
+      | Some _ -> ()
+}
+
+/* Handler failure with the original's stack frames (Cause.pretty
+   shape); caught in [run]'s guard. The kind mirrors Effect:
+   Effect.fail is Fail, a thrown error is Die; it only shows in
+   the OPENCODE_PRINT_LOGS cause. */
+pub enum HandlerCause {
+    Fail,
+    Die,
+}
+
+pub struct Handler_error(pub handler_cause * String * Vec<String>); // RT-STUB: OCaml exception
+
+/* Preformatted Cause.pretty (named error + frames + [cause] chain),
+   e.g. NpmInstallFailedError / UnknownError tryPromise. */
+pub struct Handler_pretty(pub handler_cause * String); // RT-STUB: OCaml exception
+
+pub fn handler_fail(message: RtAny, frames: RtAny) -> RtAny {
+     Handler_error (Fail, message, frames)
+}
+
+pub fn handler_die(message: RtAny, frames: RtAny) -> RtAny {
+     Handler_error (Die, message, frames)
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn error_exit(arg0: RtAny /* pattern: handler_log = false */, help: RtAny, message: RtAny) -> RtAny {
+      print_string help;
+      if
+        rt_string_length message > 0
+        && (message[0] = '\n'
+           || (rt_string_length message > 1 && message[0] = 'S'
+              && message[1] = '\n'))
+      then eprint! "\nERROR%s\n" message
+      else eprint! "\nERROR\n  %s\n" message;
+      print_logs_failed
+        "Cause([Fail(~effect/cli/CliError/ShowHelp: Help requested)])";
+      /* Root handler ShowHelp (unknown directory/command) with
+         --print-logs: the original also mirrors the cli process
+         failed line to stderr, even at --log-level none; plain
+         parse errors do not. */
+      (if handler_log && rt_sys_getenv_opt "OPENCODE_PRINT_LOGS" != Some "1" then
+         match *print_logs_state with
+         | Some (run_id, args, true) ->
+             prerr_string
+               (format!
+                  "timestamp=%s level=ERROR run=%s message=\"cli process \
+                   failed\" \
+                   cause=\"Cause([Fail(~effect/cli/CliError/ShowHelp: Help \
+                   requested)])\" args=\"%s\" role=cli\n"
+                  (log_timestamp ()) run_id (log_args args))
+         | _ -> ());
+      1
+}
+
+// RT-TODO: compile-loop fix: closure, function pattern match
+pub fn format_errors() -> RtAny {
+     function
+      | [ error ] -> "  " + error |> fun s -> "\n" + s
+      | errors -> "S\n  " + rt_string_concat "\n  " errors
+}
+
+pub fn print_version(_unit: ()) -> RtAny {
+      print_endline ("opencode v" + version);
+      0
+}
+
+/* Startup dependency gate (user-requested first-run list +
+   install prompt): armed in [run] for every invocation but
+   only flushed by a real startup command (root TUI, run, mini,
+   serve, acp) after its arguments parse, so parse errors,
+   help/version, wizard and management commands never print
+   the list. */
+pub fn deps_gate_pending() -> RtAny {
+     ref false
+}
+
+// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
+pub fn flush_deps_gate(_unit: ()) -> RtAny {
+      if *deps_gate_pending then {
+        deps_gate_pending = false;
+        let gate =
+          crate::platform::deps::gate
+            bin: (Some (crate::platform::paths::current ()).bin)
+            state_dir: (crate::platform::paths::current ()).state
+            interactive: (rt_unix_isatty rt_unix_stdin && rt_unix_isatty rt_unix_stderr)
+            read_line: (fun () ->
+              try Some (input_line stdin) with End_of_file -> None)
+            write: (fun text ->
+              prerr_string text;
+              flush stderr)
+            run_command: crate::platform::deps::run_install euid: (rt_unix_geteuid ()) ()
+        ;
+        match (gate.crate::platform::deps::exit_code, gate.crate::platform::deps::message) with
+        | Some code, message ->
+            prerr_endline message;
+            raise (Cli_exit code)
+        | None, "" -> ()
+        | None, warning -> prerr_endline warning
+      }
+}
+
+/* Did-you-mean: Levenshtein distance <= 2 on dash-stripped names,
+   candidates are the command's own flags (global flags and
+   help/version excluded; verified against the original binary). */
+// RT-TODO: compile-loop fix: closure
+pub fn levenshtein(a: RtAny, b: RtAny) -> RtAny {
+      let la = rt_string_length a and lb = rt_string_length b ;
+      let prev = rt_array_init (lb + 1) (fun j -> j) ;
+      for i = 1 to la do
+        let cur = rt_array_make (lb + 1) i ;
+        for j = 1 to lb do
+          let cost = if a[i - 1] = b[j - 1] then 0 else 1 ;
+          cur.(j) <-
+            min (min (prev.(j) + 1) (cur.(j - 1) + 1)) (prev.(j - 1) + cost)
+        done;
+        rt_array_blit cur 0 prev 0 (lb + 1)
+      done;
+      prev.(lb)
+}
+
+pub fn strip_dashes(name: RtAny) -> RtAny {
+      let go i =
+        if i < rt_string_length name && name[i] = '-' then go (i + 1) else i
+      ;
+      let i = go 0 ;
+      rt_string_sub name i (rt_string_length name - i)
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn suggestions(candidates: RtAny, name: RtAny) -> RtAny {
+      let target = strip_dashes name ;
+      let scored =
+        rt_list_map
+          (fun candidate -> (candidate, levenshtein target (strip_dashes candidate)))
+          candidates
+      ;
+      match scored with
+      | [] -> []
+      | _ ->
+          let best =
+            rt_list_fold_left (fun acc (_, d) -> min acc d) max_int scored
+          ;
+          if best > 2 then []
+          else
+            rt_list_filter_map
+              (fun (candidate, d) -> if d = best then Some candidate else None)
+              scored
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn did_you_mean(candidates: RtAny, name: RtAny) -> RtAny {
+      match suggestions candidates name with
+      | [] -> ""
+      | found ->
+          "\n\n  Did you mean this?\n"
+          + rt_string_concat "\n" (rt_list_map (fun c -> "    " + c) found)
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn unrecognized_flag(command: RtAny, candidates: RtAny, name: RtAny) -> RtAny {
+      format! "Unrecognized flag: %s in command %s%s" name command
+        (did_you_mean candidates name)
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn unknown_subcommand(command: RtAny, candidates: RtAny, name: RtAny) -> RtAny {
+      format! "Unknown subcommand %S for %S%s" name command
+        (did_you_mean candidates name)
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn unexpected_positionals(extras: RtAny) -> RtAny {
+      match extras with
+      | [ extra ] -> format! "Unexpected positional argument: %S" extra
+      | _ ->
+          "Unexpected positional arguments: "
+          + rt_string_concat ", " (rt_list_map (format! "%S") extras)
+}
+
+/* --- generic flag parsing for the wired subcommands --- */
+
+pub struct Parsed {
+    pub values: (String * String) list,
+    pub bools: Vec<String>,
+    pub positionals: Vec<String>,
+}
+
+pub fn global_value_flags() -> RtAny {
+      [ ("--server", "--server"); ("--log-level", "--log-level");
+        ("--completions", "--completions") ]
+}
+
+pub fn global_bool_flags() -> RtAny {
+     [ "--standalone"; "--print-logs"; "--wizard" ]
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn expected_of_flag(command: RtAny, canonical: RtAny) -> RtAny {
+      match (command, canonical) with
+      | _, "--log-level" ->
+          "all | trace | debug | info | warn | warning | error | fatal | none"
+      | _, "--completions" -> "bash | zsh | fish | powershell | sh | pwsh"
+      | "opencode auth list", "--format" -> "default | json"
+      | "opencode session list", "--format" -> "table | json"
+      | "opencode upgrade", "--method" ->
+          "curl | npm | pnpm | bun | yarn | vp | brew | winget"
+      | "opencode mcp add", ("--header" | "--env") -> "key=value"
+      | "opencode api", "--param" -> "key=value"
+      | _, ("--port" | "--days" | "--year" | "--limit" | "--max-count"
+           | "--replay-limit") ->
+          "integer"
+      | _ -> "string"
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn missing_value_message(command: RtAny, canonical: RtAny) -> RtAny {
+      format! "Missing value for flag %s. Expected: %s" canonical
+        (expected_of_flag ~command canonical)
+}
+
+/* Integer flags (commands.ts Flag.Int + optional Schema checks):
+   the value first parses as a finite decimal number (non-numeric
+   text reports "a string representing a finite number"), then
+   must be a safe integer ("Expected an integer" for 1.5, .5,
+   5e-1 and magnitudes past 2^53-1), then the per-flag schema
+   range. Verified against the original binary: +5, 007 and 1e3
+   are accepted; 0x10, 5., Infinity and NaN are not numeric. */
+// RT-TODO: compile-loop fix: function pattern match
+pub fn int_flag_range() -> RtAny {
+     function
+      | "--days" -> Some (0, None)
+      | "--year" -> Some (1970, Some 9999)
+      | "--limit" | "--max-count" -> Some (1, None)
+      | "--port" -> Some (0, Some 65535)
+      | "--replay-limit" -> None
+      | _ -> None
+}
+
+pub fn is_int_flag(canonical: RtAny) -> RtAny {
+      rt_list_mem canonical
+        [ "--port"; "--days"; "--year"; "--limit"; "--max-count";
+          "--replay-limit" ]
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn parse_int_flag(canonical: RtAny, text: RtAny) -> RtAny {
+      let invalid expected =
+        Error
+          (format! "Invalid value for flag %s: %S. %s" canonical text
+             expected)
+      ;
+      let numeric =
+        let n = rt_string_length text ;
+        let digit i = i < n && text[i] >= '0' && text[i] <= '9' ;
+        let digits i = if digit i then digits (i + 1) else i ;
+        let i = if n > 0 && (text[0] = '+' || text[0] = '-') then 1 else 0 ;
+        let int_end = digits i ;
+        let mantissa_end, mantissa_ok =
+          if int_end > i then
+            if int_end < n && text[int_end] = '.' then
+              let frac_end = digits (int_end + 1) ;
+              (frac_end, frac_end > int_end + 1)
+            else (int_end, true)
+          else if i < n && text[i] = '.' then
+            let frac_end = digits (i + 1) ;
+            (frac_end, frac_end > i + 1)
+          else (i, false)
+        ;
+        if not mantissa_ok then false
+        else if mantissa_end = n then true
+        else if text[mantissa_end] = 'e' || text[mantissa_end] = 'E' then
+          let j =
+            if
+              mantissa_end + 1 < n
+              && (text[mantissa_end + 1] = '+'
+                 || text[mantissa_end + 1] = '-')
+            then mantissa_end + 2
+            else mantissa_end + 1
+          ;
+          let exp_end = digits j ;
+          exp_end > j && exp_end = n
+        else false
+      ;
+      if not numeric then
+        invalid "Expected a string representing a finite number"
+      else
+        let value = float_of_string text ;
+        if
+          (not (rt_float_is_integer value))
+          || abs_float value > 9007199254740991.
+        then invalid "Expected an integer"
+        else
+          let n = int_of_float value ;
+          /* Schema range errors echo the normalized number, not the
+             raw token (+0 / 0e3 / -0 report "0", +70000 reports
+             "70000"); the finite/integer errors above echo the raw
+             token. Verified against the original binary. */
+          let invalid_schema expected =
+            Error
+              (format! "Invalid value for flag %s: %S. %s" canonical
+                 (string_of_int n) expected)
+          ;
+          match int_flag_range canonical with
+          | Some (minimum, None) when n < minimum ->
+              invalid_schema
+                (format!
+                   "Expected: Schema validation failed: Expected a value \
+                    greater than or equal to %d"
+                   minimum)
+          | Some (minimum, Some maximum) when n < minimum || n > maximum ->
+              invalid_schema
+                (Printf.sprintf
+                   "Expected: Schema validation failed: Expected a value \
+                    between %d and %d"
+                   minimum maximum)
+          | _ -> Ok n
+}
+
+/* Empty inline value (--format=): choice/integer flags report a
+   missing value with the validation phrasing; string flags accept
+   the empty string (verified against the original binary). */
+// RT-TODO: compile-loop fix: closure, labelled arguments
+pub fn empty_value_message(command: RtAny, canonical: RtAny) -> RtAny {
+      let expected = expected_of_flag ~command canonical ;
+      if expected = "integer" then
+        Some
+          (format!
+             "Missing value for flag %s. Expected a string representing a \
+              finite number"
+             canonical)
+      else if String.contains expected '|' then
+        Some
+          (Printf.sprintf "Missing value for flag %s. Expected: %s" canonical
+             (String.concat " | "
+                (List.map
+                   (fun choice -> Printf.sprintf "%S" (rt_string_trim choice))
+                   (rt_string_split_on_char '|' expected))))
+      else None
+}
+
+pub fn repeatable_flags() -> RtAny {
+      [ "--answer"; "--header"; "--env"; "--cors"; "--file"; "--param" ]
+}
+
+pub fn flag_like(token: RtAny) -> RtAny {
+      rt_string_length token > 1 && token[0] = '-'
+      && (token[1] = '-' || (token[1] >= 'a' && token[1] <= 'z')
+         || (token[1] >= 'A' && token[1] <= 'Z'))
+}
+
+/* Effect CLI: a negative numeric token (-1, -1.5, -.5, -1e3) is a
+   positional argument, never a short-flag cluster (verified
+   against the original binary). */
+pub fn negative_numeric(token: RtAny) -> RtAny {
+      let n = rt_string_length token ;
+      let digit i = i < n && token[i] >= '0' && token[i] <= '9' ;
+      let digits i = if digit i then digits (i + 1) else i ;
+      if n < 2 || token[0] != '-' then false
+      else
+        let int_end = digits 1 ;
+        let mantissa_end, ok =
+          if int_end > 1 then
+            if int_end < n && token[int_end] = '.' then
+              let frac_end = digits (int_end + 1) ;
+              (frac_end, true)
+            else (int_end, true)
+          else if token[1] = '.' then
+            let frac_end = digits 2 ;
+            (frac_end, frac_end > 2)
+          else (1, false)
+        ;
+        if not ok then false
+        else if mantissa_end = n then true
+        else if token[mantissa_end] = 'e' || token[mantissa_end] = 'E' then
+          let j =
+            if
+              mantissa_end + 1 < n
+              && (token[mantissa_end + 1] = '+'
+                 || token[mantissa_end + 1] = '-')
+            then mantissa_end + 2
+            else mantissa_end + 1
+          ;
+          let exp_end = digits j ;
+          exp_end > j && exp_end = n
+        else false
+}

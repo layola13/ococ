@@ -1,0 +1,284 @@
+// Ported from lib/state_group.ml (ococ 0.1.249).
+// State group semantics from core/src/state.ts, exercised by
+// core/test/state-group.test.ts (read as plain text): transforms
+// registered into a group detach together when any grouped transform
+// fails on replay; the failure is reported once with the failing
+// domain name; a refresh effect notifies every affected domain once
+// (deduplicated); a disabled group ignores later registrations;
+// notification failure after successful replay does not disable.
+//
+// OCaml exceptions map per contract to Result<_, String>:
+// transforms, notify and on_failure return Result, and
+// Printexc.to_string exn is the Err message verbatim.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Mutex;
+
+pub struct Registration {
+    pub dispose: Box<dyn FnMut()>,
+}
+
+#[derive(Clone)]
+pub struct Failure {
+    pub state: String,
+    pub message: String,
+}
+
+// OCaml type 'a domain. Shared (Rc<RefCell<..>>) because detach
+// thunks capture the domain. A transform mutates the fresh value
+// in place (OCaml: f value, where 'a is a mutable record).
+pub struct Domain<A> {
+    pub name: String,
+    pub initial: Box<dyn Fn() -> A>,
+    pub notify: Rc<dyn Fn() -> Result<(), String>>,
+    pub transforms: Vec<(i64, Rc<dyn Fn(&mut A) -> Result<(), String>>)>,
+    pub value: A,
+    pub next_id: i64,
+}
+
+pub struct Group {
+    pub on_failure: Box<
+        dyn Fn(&Failure, &dyn Fn() -> Result<(), String>) -> Result<(), String>,
+    >,
+    pub disabled: bool,
+    pub members: Vec<Box<dyn FnMut()>>, // detach thunks
+    pub domains: Vec<String>,
+    pub notifiers: Vec<(String, Rc<dyn Fn() -> Result<(), String>>)>,
+}
+
+pub fn create_domain<A>(
+    name: String,
+    initial: Box<dyn Fn() -> A>,
+    notify: Rc<dyn Fn() -> Result<(), String>>,
+) -> Rc<RefCell<Domain<A>>> {
+    let value = initial();
+    Rc::new(RefCell::new(Domain {
+        name,
+        initial,
+        notify,
+        transforms: Vec::new(),
+        value,
+        next_id: 0,
+    }))
+}
+
+pub fn get<A: Clone>(domain: &Rc<RefCell<Domain<A>>>) -> A {
+    domain.borrow().value.clone()
+}
+
+pub fn rebuild<A>(domain: &Rc<RefCell<Domain<A>>>) -> Result<(), String> {
+    let (mut value, transforms) = {
+        let domain = domain.borrow();
+        ((domain.initial)(), domain.transforms.clone())
+    };
+    for (_, f) in &transforms {
+        f(&mut value)?;
+    }
+    domain.borrow_mut().value = value;
+    Ok(())
+}
+
+pub fn group(
+    on_failure: Box<
+        dyn Fn(&Failure, &dyn Fn() -> Result<(), String>) -> Result<(), String>,
+    >,
+) -> Rc<RefCell<Group>> {
+    Rc::new(RefCell::new(Group {
+        on_failure,
+        disabled: false,
+        members: Vec::new(),
+        domains: Vec::new(),
+        notifiers: Vec::new(),
+    }))
+}
+
+pub fn refresh_of(g: &Rc<RefCell<Group>>) -> impl Fn() -> Result<(), String> {
+    let g = g.clone();
+    move || {
+        let notifiers = g.borrow().notifiers.clone();
+        for (_, n) in &notifiers {
+            n()?;
+        }
+        Ok(())
+    }
+}
+
+pub fn disable(g: &Rc<RefCell<Group>>, failure: &Failure) -> Result<(), String> {
+    let (members, on_failure) = {
+        let mut group = g.borrow_mut();
+        if group.disabled {
+            return Ok(());
+        }
+        group.disabled = true;
+        // OCaml: List.iter detach members; members <- [];
+        // on_failure failure (refresh_of g). The on_failure
+        // callback stays in the group; call it after detaching.
+        (std::mem::take(&mut group.members), ())
+    };
+    let _ = on_failure;
+    for mut detach in members {
+        detach();
+    }
+    let refresh = refresh_of(g);
+    let group = g.borrow();
+    (group.on_failure)(failure, &refresh)
+}
+
+// Register [f] on [domain]; when [g] is given the registration joins
+// the group. Returns a dispose thunk. Replay failure of a grouped
+// transform disables the whole group and rebuilds affected domains
+// without the grouped transforms.
+pub fn transform_grouped_opt<A: 'static>(
+    group: Option<&Rc<RefCell<Group>>>,
+    domain: &Rc<RefCell<Domain<A>>>,
+    f: Rc<dyn Fn(&mut A) -> Result<(), String>>,
+) -> Result<Registration, String> {
+    if let Some(g) = group {
+        if g.borrow().disabled {
+            return Ok(Registration {
+                dispose: Box::new(|| {}),
+            });
+        }
+    }
+    let id = {
+        let mut domain = domain.borrow_mut();
+        let id = domain.next_id;
+        domain.next_id = id + 1;
+        domain.transforms.push((id, f));
+        id
+    };
+    let make_detach = |domain: &Rc<RefCell<Domain<A>>>| {
+        let domain = domain.clone();
+        Box::new(move || {
+            domain
+                .borrow_mut()
+                .transforms
+                .retain(|(i, _)| *i != id);
+            let _ = rebuild(&domain);
+        }) as Box<dyn FnMut()>
+    };
+    if let Some(g) = group {
+        let mut group = g.borrow_mut();
+        group.members.insert(0, make_detach(domain));
+        let (name, notify) = {
+            let domain = domain.borrow();
+            (domain.name.clone(), domain.notify.clone())
+        };
+        if !group.domains.contains(&name) {
+            group.domains.push(name.clone());
+            group.notifiers.push((name, notify));
+        }
+    }
+    match rebuild(domain) {
+        Ok(()) => {}
+        Err(message) => match group {
+            Some(g) => {
+                let failure = Failure {
+                    state: domain.borrow().name.clone(),
+                    message,
+                };
+                disable(g, &failure)?;
+                let _ = rebuild(domain);
+            }
+            None => return Err(message),
+        },
+    }
+    // Notification failure after successful replay propagates
+    // without disabling the group.
+    let notify = domain.borrow().notify.clone();
+    notify()?;
+    Ok(Registration {
+        dispose: make_detach(domain),
+    })
+}
+
+pub fn reload<A>(
+    group: Option<&Rc<RefCell<Group>>>,
+    domain: &Rc<RefCell<Domain<A>>>,
+) -> Result<(), String> {
+    let _ = group;
+    // A grouped transform failing on reload disables its group;
+    // caller supplies the group to route the failure.
+    rebuild(domain)
+}
+
+// Reload where grouped failures disable [g] instead of raising.
+pub fn reload_grouped<A>(
+    g: &Rc<RefCell<Group>>,
+    domain: &Rc<RefCell<Domain<A>>>,
+) -> Result<(), String> {
+    match rebuild(domain) {
+        Ok(()) => Ok(()),
+        Err(message) => {
+            let failure = Failure {
+                state: domain.borrow().name.clone(),
+                message,
+            };
+            disable(g, &failure)?;
+            let _ = rebuild(domain);
+            Ok(())
+        }
+    }
+}
+
+pub fn transform_plain<A: 'static>(
+    domain: &Rc<RefCell<Domain<A>>>,
+    f: Rc<dyn Fn(&mut A) -> Result<(), String>>,
+) -> Result<Registration, String> {
+    transform_grouped_opt(None, domain, f)
+}
+
+pub fn transform_grouped<A: 'static>(
+    g: &Rc<RefCell<Group>>,
+    domain: &Rc<RefCell<Domain<A>>>,
+    f: Rc<dyn Fn(&mut A) -> Result<(), String>>,
+) -> Result<Registration, String> {
+    transform_grouped_opt(Some(g), domain, f)
+}
+
+// State.batch: notifications coalesce until the outermost batch
+// exits; nested reads during a fold see rebuilt values, and a
+// contributor disabled mid-fold detaches before the outer reload
+// publishes (state-group nested-read case).
+// OCaml: let batch_depth = ref 0
+//        let pending_notifies : (unit -> unit) list ref = ref []
+static BATCH_DEPTH: Mutex<i64> = Mutex::new(0);
+static PENDING_NOTIFIES: Mutex<Vec<Box<dyn Fn() -> Result<(), String> + Send>>> =
+    Mutex::new(Vec::new());
+
+pub fn batch<T, F: FnOnce() -> Result<T, String>>(f: F) -> Result<T, String> {
+    *BATCH_DEPTH.lock().unwrap() += 1;
+    let result = f();
+    let depth = {
+        let mut depth = BATCH_DEPTH.lock().unwrap();
+        *depth -= 1;
+        *depth
+    };
+    // OCaml: on exception the depth is restored and the exception
+    // re-raised without flushing pending notifies.
+    let result = result?;
+    if depth == 0 {
+        let mut pending: Vec<_> =
+            std::mem::take(&mut *PENDING_NOTIFIES.lock().unwrap());
+        pending.reverse();
+        for notify in &pending {
+            notify()?;
+        }
+    }
+    Ok(result)
+}
+
+pub fn notify_batched<A>(domain: &Rc<RefCell<Domain<A>>>) -> Result<(), String> {
+    if *BATCH_DEPTH.lock().unwrap() > 0 {
+        let notify = domain.borrow().notify.clone();
+        PENDING_NOTIFIES
+            .lock()
+            .unwrap()
+            .push(Box::new(move || notify()));
+        Ok(())
+    } else {
+        let notify = domain.borrow().notify.clone();
+        notify()
+    }
+}

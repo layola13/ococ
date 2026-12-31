@@ -1,0 +1,449 @@
+// Ported from lib/repository.ml (ococ 0.1.249)
+/* Repository reference parsing, mirroring core/src/repository.ts
+   (read as plain text). */
+
+// RT-TODO: OCaml strings are byte strings; substring helpers below
+// slice bytes and decode lossily, so invalid UTF-8 in a reference
+// becomes U+FFFD instead of round-tripping raw bytes.
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reference {
+    pub host: String,
+    pub path: String,
+    pub segments: Vec<String>,
+    pub repo: String,
+    pub remote: String,
+    pub label: String,
+    pub protocol: Option<String>,
+}
+
+// OCaml exceptions Invalid_reference / Unsupported_local /
+// Invalid_branch of string * string, as a Result error enum.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RepositoryError {
+    InvalidReference(String, String),
+    UnsupportedLocal(String, String),
+    InvalidBranch(String, String),
+}
+
+fn sub(text: &str, start: usize, len: usize) -> String {
+    String::from_utf8_lossy(&text.as_bytes()[start..start + len]).into_owned()
+}
+
+pub fn trim(text: &str) -> String {
+    let len = text.len();
+    let is_space = |c: u8| c == b' ' || c == b'\t' || c == b'\n' || c == b'\r';
+    let mut start = 0usize;
+    while start < len && is_space(text.as_bytes()[start]) {
+        start += 1;
+    }
+    let mut stop = len;
+    while stop > start && is_space(text.as_bytes()[stop - 1]) {
+        stop -= 1;
+    }
+    sub(text, start, stop - start)
+}
+
+pub fn starts_with(prefix: &str, text: &str) -> bool {
+    text.len() >= prefix.len() && &text.as_bytes()[..prefix.len()] == prefix.as_bytes()
+}
+
+pub fn ends_with(suffix: &str, text: &str) -> bool {
+    text.len() >= suffix.len()
+        && &text.as_bytes()[text.len() - suffix.len()..] == suffix.as_bytes()
+}
+
+pub fn strip_suffix(suffix: &str, text: &str) -> String {
+    if ends_with(suffix, text) {
+        sub(text, 0, text.len() - suffix.len())
+    } else {
+        text.to_string()
+    }
+}
+
+pub fn normalize_input(input: &str) -> String {
+    let text = trim(input);
+    let text = if starts_with("git+", &text) {
+        sub(&text, 4, text.len() - 4)
+    } else {
+        text
+    };
+    let text = match text.bytes().position(|c| c == b'#') {
+        Some(i) => sub(&text, 0, i),
+        None => text,
+    };
+    fn strip_slashes(text: String) -> String {
+        if ends_with("/", &text) {
+            strip_slashes(sub(&text, 0, text.len() - 1))
+        } else {
+            text
+        }
+    }
+    strip_slashes(text)
+}
+
+pub fn trim_git_suffix(input: &str) -> String {
+    strip_suffix(".git", input)
+}
+
+pub fn parts(input: &str) -> Vec<String> {
+    input
+        .split('/')
+        .map(|item| trim_git_suffix(&trim(item)))
+        .filter(|item| item != "")
+        .collect()
+}
+
+pub fn safe_segment(input: &str) -> bool {
+    input != "."
+        && input != ".."
+        && !input.contains(':')
+        && !input
+            .bytes()
+            .any(|c| c == b' ' || c == b'\t' || c == b'\n' || c == b'/' || c == b'\\')
+}
+
+/* cachePath makes each `:`-separated host part a directory. */
+pub fn safe_host(input: &str) -> bool {
+    input != ""
+        && !starts_with("-", input)
+        && input.split(':').all(|part| safe_segment(part))
+}
+
+pub fn host_like(input: &str) -> bool {
+    input.contains('.') || input.contains(':') || input == "localhost"
+}
+
+pub fn github_remote(pathname: &str) -> String {
+    match std::env::var("OPENCODE_REPO_CLONE_GITHUB_BASE_URL") {
+        Err(_) => format!("https://github.com/{}.git", pathname),
+        Ok(base) if base == "" => format!("https://github.com/{}.git", pathname),
+        Ok(base) => {
+            let base = if ends_with("/", &base) {
+                base
+            } else {
+                format!("{}/", base)
+            };
+            format!("{}{}.git", base, pathname)
+        }
+    }
+}
+
+pub fn build_remote(
+    host: &str,
+    segments: &[String],
+    remote: Option<String>,
+    protocol: Option<String>,
+) -> Option<Reference> {
+    let segments: Vec<String> = segments
+        .iter()
+        .map(|s| trim_git_suffix(s))
+        .filter(|s| s != "")
+        .collect();
+    if !safe_host(host)
+        || segments.is_empty()
+        || segments.iter().any(|segment| !safe_segment(segment))
+    {
+        None
+    } else {
+        let repository_path = segments.join("/");
+        let host = host.to_ascii_lowercase();
+        Some(Reference {
+            repo: segments[segments.len() - 1].clone(),
+            remote: match remote {
+                Some(remote) => remote,
+                None => {
+                    if host == "github.com" {
+                        github_remote(&repository_path)
+                    } else {
+                        format!("https://{}/{}.git", host, repository_path)
+                    }
+                }
+            },
+            label: if host == "github.com" && segments.len() == 2 {
+                repository_path.clone()
+            } else {
+                format!("{}/{}", host, repository_path)
+            },
+            host,
+            path: repository_path,
+            segments,
+            protocol,
+        })
+    }
+}
+
+pub fn percent_decode(text: &str) -> String {
+    let mut buf: Vec<u8> = Vec::with_capacity(text.len());
+    let hex = |c: u8| -> Option<u8> {
+        match c {
+            b'0'..=b'9' => Some(c - b'0'),
+            b'a'..=b'f' => Some(c - b'a' + 10),
+            b'A'..=b'F' => Some(c - b'A' + 10),
+            _ => None,
+        }
+    };
+    fn loop_(text: &str, hex: &dyn Fn(u8) -> Option<u8>, buf: &mut Vec<u8>, i: usize) {
+        if i < text.len() {
+            if text.as_bytes()[i] == b'%'
+                && i + 2 < text.len()
+                && hex(text.as_bytes()[i + 1]).is_some()
+                && hex(text.as_bytes()[i + 2]).is_some()
+            {
+                let hi = hex(text.as_bytes()[i + 1]).unwrap();
+                let lo = hex(text.as_bytes()[i + 2]).unwrap();
+                buf.push(hi * 16 + lo);
+                loop_(text, hex, buf, i + 3);
+            } else {
+                buf.push(text.as_bytes()[i]);
+                loop_(text, hex, buf, i + 1);
+            }
+        }
+    }
+    loop_(text, &hex, &mut buf, 0);
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+pub fn build_file(url_path: &str, remote: &str) -> Option<Reference> {
+    let file_path = percent_decode(url_path);
+    let segments: Vec<String> = file_path
+        .split('/')
+        .flat_map(|part| part.split('\\').map(|s| s.to_string()).collect::<Vec<_>>())
+        .filter(|s| s != "")
+        .collect();
+    if segments.is_empty() {
+        None
+    } else {
+        Some(Reference {
+            host: "file".to_string(),
+            repo: trim_git_suffix(&segments[segments.len() - 1]),
+            segments: segments.iter().map(|s| strip_suffix(":", s)).collect(),
+            label: file_path.clone(),
+            path: file_path,
+            remote: remote.to_string(),
+            protocol: Some("file:".to_string()),
+        })
+    }
+}
+
+pub fn contains_sub(text: &str, sub_: &str) -> bool {
+    let lt = text.len();
+    let ls = sub_.len();
+    fn loop_(text: &str, sub_: &str, lt: usize, ls: usize, i: usize) -> bool {
+        if i + ls > lt {
+            false
+        } else if &text.as_bytes()[i..i + ls] == sub_.as_bytes() {
+            true
+        } else {
+            loop_(text, sub_, lt, ls, i + 1)
+        }
+    }
+    loop_(text, sub_, lt, ls, 0)
+}
+
+pub fn parse(input: &str) -> Option<Reference> {
+    let cleaned = normalize_input(input);
+    if cleaned == "" {
+        None
+    } else if starts_with("github:", &cleaned) {
+        let rest = sub(&cleaned, 7, cleaned.len() - 7);
+        match parts(&rest).as_slice() {
+            [owner, repo] if !owner.contains(' ') && !repo.contains(' ') => build_remote(
+                "github.com",
+                &[owner.clone(), repo.clone()],
+                None,
+                None,
+            ),
+            _ => None,
+        }
+    } else if !contains_sub(&cleaned, "://") {
+        // scp-like [user@]host:path
+        let scp: Option<(String, String)> =
+            match cleaned.bytes().position(|c| c == b':') {
+                Some(colon) => {
+                    let before = sub(&cleaned, 0, colon);
+                    let after = sub(&cleaned, colon + 1, cleaned.len() - colon - 1);
+                    let host = match before.bytes().rposition(|c| c == b'@') {
+                        Some(at) => sub(&before, at + 1, before.len() - at - 1),
+                        None => before.clone(),
+                    };
+                    if host != ""
+                        && after != ""
+                        && !before.contains('/')
+                        && !host.contains(' ')
+                    {
+                        Some((host, after))
+                    } else {
+                        None
+                    }
+                }
+                None => None,
+            };
+        match scp {
+            Some((host, path)) => {
+                build_remote(&host, &parts(&path), Some(cleaned.clone()), None)
+            }
+            None => {
+                let direct = parts(&cleaned);
+                if direct.len() >= 2 && host_like(&direct[0]) {
+                    build_remote(&direct[0].clone(), &direct[1..], None, None)
+                } else if direct.len() == 2 {
+                    build_remote("github.com", &direct, None, None)
+                } else {
+                    None
+                }
+            }
+        }
+    } else {
+        // URL form
+        fn find(cleaned: &str, i: usize) -> Option<usize> {
+            if i + 2 < cleaned.len() && &cleaned.as_bytes()[i..i + 3] == b"://" {
+                Some(i)
+            } else if i < cleaned.len() {
+                find(cleaned, i + 1)
+            } else {
+                None
+            }
+        }
+        let scheme_end = find(&cleaned, 0);
+        match scheme_end {
+            None => None,
+            Some(colon) => {
+                let protocol = sub(&cleaned, 0, colon + 1);
+                let rest = sub(&cleaned, colon + 3, cleaned.len() - colon - 3);
+                if protocol == "file:" {
+                    let path = if starts_with("/", &rest) {
+                        rest.clone()
+                    } else {
+                        match rest.bytes().position(|c| c == b'/') {
+                            Some(i) => sub(&rest, i, rest.len() - i),
+                            None => format!("/{}", rest),
+                        }
+                    };
+                    build_file(&path, &cleaned)
+                } else {
+                    let (authority, pathname) =
+                        match rest.bytes().position(|c| c == b'/') {
+                            Some(i) => (sub(&rest, 0, i), sub(&rest, i, rest.len() - i)),
+                            None => (rest.clone(), String::new()),
+                        };
+                    let host = match authority.bytes().rposition(|c| c == b'@') {
+                        Some(at) => sub(&authority, at + 1, authority.len() - at - 1),
+                        None => authority,
+                    };
+                    let host = percent_decode(&host);
+                    let segments = parts(&percent_decode(&pathname));
+                    let remote = if host.to_ascii_lowercase() == "github.com" {
+                        github_remote(&segments.join("/"))
+                    } else {
+                        cleaned.clone()
+                    };
+                    build_remote(&host, &segments, Some(remote), Some(protocol))
+                }
+            }
+        }
+    }
+}
+
+pub fn is_file(reference: &Reference) -> bool {
+    reference.protocol.as_deref() == Some("file:")
+}
+
+pub fn is_remote(reference: &Reference) -> bool {
+    !is_file(reference)
+}
+
+pub fn parse_remote(input: &str) -> Result<Reference, RepositoryError> {
+    match parse(input) {
+        None => Err(RepositoryError::InvalidReference(
+            input.to_string(),
+            "Repository must be a git URL, host/path reference, or GitHub owner/repo shorthand"
+                .to_string(),
+        )),
+        Some(reference) => {
+            if !is_remote(&reference) {
+                return Err(RepositoryError::UnsupportedLocal(
+                    input.to_string(),
+                    "Local file repositories are not supported".to_string(),
+                ));
+            }
+            Ok(reference)
+        }
+    }
+}
+
+pub fn validate_branch(branch: &str) -> Result<(), RepositoryError> {
+    let valid_char = |c: u8| {
+        (c >= b'A' && c <= b'Z')
+            || (c >= b'a' && c <= b'z')
+            || (c >= b'0' && c <= b'9')
+            || c == b'/'
+            || c == b'_'
+            || c == b'.'
+            || c == b'-'
+    };
+    if branch != ""
+        && branch.bytes().all(valid_char)
+        && !starts_with("-", branch)
+        && !contains_sub(branch, "..")
+    {
+        Ok(())
+    } else {
+        Err(RepositoryError::InvalidBranch(
+            branch.to_string(),
+            "Branch must contain only alphanumeric characters, /, _, ., and -, and cannot start with - or contain .."
+                .to_string(),
+        ))
+    }
+}
+
+pub fn encode_uri_component(text: &str) -> String {
+    let mut buf = String::with_capacity(text.len());
+    for c in text.bytes() {
+        let unreserved = (c >= b'A' && c <= b'Z')
+            || (c >= b'a' && c <= b'z')
+            || (c >= b'0' && c <= b'9')
+            || [b'-', b'_', b'.', b'!', b'~', b'*', b'\'', b'(', b')'].contains(&c);
+        if unreserved {
+            buf.push(c as char);
+        } else {
+            buf.push_str(&format!("%{:02X}", c));
+        }
+    }
+    buf
+}
+
+/* Checkouts are keyed by remote and branch: a branch-specific
+   reference gets its own directory so branchless refreshes can never
+   move it. The branch is percent-encoded because valid branch names
+   may contain `/`. */
+pub fn cache_path(root: &str, reference: &Reference, branch: Option<&str>) -> String {
+    // Filename.concat fold: join with '/', no trailing slash kept
+    // except a root of "/" itself (Filename.concat "/" x = "/x").
+    let mut pieces: Vec<String> = reference
+        .host
+        .split(':')
+        .map(|s| s.to_string())
+        .collect();
+    pieces.extend(reference.segments.iter().cloned());
+    let mut base = root.to_string();
+    for piece in &pieces {
+        base = if base.ends_with('/') {
+            format!("{}{}", base, piece)
+        } else {
+            format!("{}/{}", base, piece)
+        };
+    }
+    match branch {
+        Some(branch) if branch != "" => format!("{}@{}", base, encode_uri_component(branch)),
+        _ => base,
+    }
+}
+
+pub fn cache_identity(reference: &Reference) -> String {
+    format!("{}/{}", reference.host, reference.path)
+}
+
+pub fn same(left: &Reference, right: &Reference) -> bool {
+    cache_identity(left) == cache_identity(right)
+}

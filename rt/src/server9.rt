@@ -1,0 +1,509 @@
+// Ported from lib/server9.ml (ococ 0.1.249).
+// server batch 9: asset unchecked retry/backoff (asset.ts
+// RETRY_AFTER 30s), automation race guard, stats main
+// aggregation SQL (session/stats.ts), web assets routing.
+
+use std::collections::VecDeque;
+use std::sync::{Condvar, Mutex};
+
+pub const RETRY_AFTER_MS: i64 = 30_000;
+
+// asset.ts Follow: per-session pending queue + draining flag;
+// events are handled in order by one worker per session, so a
+// slow check holds up only its own session.
+#[derive(Clone)]
+pub struct FollowEvent {
+    pub ev_type: String,
+    pub ev_data: crate::json::Json,
+    pub ev_seq: i64,
+}
+
+// OCaml record had mutable unchecked/retry_at/seq/draining plus
+// pending Queue.t guarded by queue_mutex/queue_cond. Here one
+// Mutex<FollowInner> + Condvar carries the same fields; the
+// mutex itself is queue_mutex and the condvar is queue_cond.
+pub struct FollowInner {
+    pub unchecked: Vec<String>,
+    pub retry_at: i64,
+    pub seq: Option<i64>,
+    pub pending: VecDeque<FollowEvent>,
+    pub draining: bool,
+}
+
+pub struct Follow {
+    pub inner: Mutex<FollowInner>,
+    pub queue_cond: Condvar,
+}
+
+pub fn make_follow() -> Follow {
+    Follow {
+        inner: Mutex::new(FollowInner {
+            unchecked: Vec::new(),
+            retry_at: 0,
+            seq: None,
+            pending: VecDeque::new(),
+            draining: false,
+        }),
+        queue_cond: Condvar::new(),
+    }
+}
+
+// Enqueue; returns true when the caller must start the drain
+// worker (original: push, fork drain unless already draining).
+pub fn follow_enqueue(follow: &Follow, event: FollowEvent) -> bool {
+    let mut inner = follow.inner.lock().unwrap();
+    inner.pending.push_back(event);
+    let start = !inner.draining;
+    if start {
+        inner.draining = true;
+    }
+    start
+}
+
+// Worker step: next event, or None with draining cleared.
+pub fn follow_dequeue(follow: &Follow) -> Option<FollowEvent> {
+    let mut inner = follow.inner.lock().unwrap();
+    if inner.pending.is_empty() {
+        inner.draining = false;
+        follow.queue_cond.notify_all();
+        None
+    } else {
+        inner.pending.pop_front()
+    }
+}
+
+pub fn follow_pending_length(follow: &Follow) -> i64 {
+    let inner = follow.inner.lock().unwrap();
+    inner.pending.len() as i64
+}
+
+pub fn follow_peek(follow: &Follow) -> Option<FollowEvent> {
+    let inner = follow.inner.lock().unwrap();
+    inner.pending.front().cloned()
+}
+
+// Drop the head only if it is still [event] (sync reader).
+// RT-TODO: OCaml Queue.peek == event is physical identity; the
+// event arrives by value/reference here, so identity is
+// approximated by (ev_seq, ev_type) equality of the head.
+pub fn follow_drop_head(follow: &Follow, event: &FollowEvent) {
+    let mut inner = follow.inner.lock().unwrap();
+    if let Some(head) = inner.pending.front() {
+        if head.ev_seq == event.ev_seq && head.ev_type == event.ev_type {
+            inner.pending.pop_front();
+        }
+    }
+    follow.queue_cond.notify_all();
+}
+
+pub fn follow_clear(follow: &Follow) {
+    let mut inner = follow.inner.lock().unwrap();
+    inner.pending.clear();
+    follow.queue_cond.notify_all();
+}
+
+// Wait until the queue is empty and no worker is draining.
+pub fn follow_wait_idle(follow: &Follow) {
+    let mut inner = follow.inner.lock().unwrap();
+    while inner.draining || !inner.pending.is_empty() {
+        inner = follow.queue_cond.wait(inner).unwrap();
+    }
+}
+
+// backOff: environment answering + unchecked remain -> retry
+// after RETRY_AFTER; cold environment -> retry right away.
+pub fn back_off(
+    follow: &Follow,
+    environment_ready: bool,
+    unchecked_count: i64,
+    now_ms: i64,
+) {
+    if environment_ready && unchecked_count > 0 {
+        follow.inner.lock().unwrap().retry_at = now_ms + RETRY_AFTER_MS;
+    }
+}
+
+pub fn retry_due(follow: &Follow, now_ms: i64) -> bool {
+    let inner = follow.inner.lock().unwrap();
+    !inner.unchecked.is_empty() && now_ms >= inner.retry_at
+}
+
+pub fn reindex_result(
+    follow: &Follow,
+    message_ids: &[String],
+    unchecked: &[String],
+) {
+    let mut inner = follow.inner.lock().unwrap();
+    for id in message_ids {
+        if unchecked.contains(id) {
+            if !inner.unchecked.contains(id) {
+                inner.unchecked.insert(0, id.clone());
+            }
+        } else {
+            inner.unchecked.retain(|x| x != id);
+        }
+    }
+}
+
+// catchUp current check
+pub fn catch_up_needed(follow: &Follow, latest: i64) -> bool {
+    let inner = follow.inner.lock().unwrap();
+    match inner.seq {
+        Some(seq) if seq >= latest => !inner.unchecked.is_empty(),
+        _ => true,
+    }
+}
+
+pub fn follow_seq(follow: &Follow) -> Option<i64> {
+    follow.inner.lock().unwrap().seq
+}
+
+pub fn set_follow_seq(follow: &Follow, seq: i64) {
+    follow.inner.lock().unwrap().seq = Some(seq);
+}
+
+pub fn unchecked_ids(follow: &Follow) -> Vec<String> {
+    follow.inner.lock().unwrap().unchecked.clone()
+}
+
+// automation race: demote during in-flight run must not start
+// new runs; tick generation guard.
+pub struct RaceGuard {
+    pub generation: i64,
+    pub leading: bool,
+}
+
+pub fn make_guard() -> RaceGuard {
+    RaceGuard { generation: 0, leading: false }
+}
+
+pub fn promote(g: &mut RaceGuard) -> i64 {
+    g.leading = true;
+    g.generation += 1;
+    g.generation
+}
+
+pub fn demote(g: &mut RaceGuard) {
+    g.leading = false;
+    g.generation += 1;
+}
+
+pub fn may_run(g: &RaceGuard, gen: i64) -> bool {
+    g.leading && gen == g.generation
+}
+
+pub fn guard_generation(g: &RaceGuard) -> i64 {
+    g.generation
+}
+
+pub fn guard_leading(g: &RaceGuard) -> bool {
+    g.leading
+}
+
+// stats main aggregation SQL: sessions/prompts/steps/tokens/cost
+// in one query over session_v2 + message_v2 (stats.ts).
+// OCaml %Ld: from_ms/to_ms are int64.
+pub fn stats_main_sql(from_ms: i64, to_ms: i64) -> String {
+    format!(
+        "SELECT COUNT(DISTINCT s.id), \
+         SUM(CASE WHEN m.type='user' THEN 1 ELSE 0 END), \
+         SUM(CASE WHEN m.type='assistant' THEN 1 ELSE 0 END) \
+         FROM session_v2 s LEFT JOIN message_v2 m ON m.session_id=s.id \
+         WHERE s.time_created >= {} AND s.time_created < {}",
+        from_ms, to_ms
+    )
+}
+
+// web assets (cli services/web-ui.ts serveUI): static prefixes
+// and files 404 no-store when missing instead of the SPA shell;
+// everything else falls back to index.html.
+pub const STATIC_ASSET_PREFIXES: [&str; 10] = [
+    "_assets/", "assets/", "fonts/", "i18n/", "icons/", "math/",
+    "plugins/", "snippets/", "sounds/", "spell/",
+];
+
+// favicon.ico is deliberately absent, as in the original set:
+// a bundle without one falls back to the shell, and headless
+// mode answers the empty 404 (our embedded bundle synthesizes
+// an icon in http_server instead).
+pub const STATIC_ASSET_FILES: [&str; 15] = [
+    "LICENSE", "THIRD_PARTY_NOTICES.md", "app.js", "app_bg.wasm",
+    "boot.js", "chunk-loader.js", "highlights.wasm",
+    "manifest.webmanifest", "mermaid.wasm", "spell.wasm",
+    "split-manifest.json", "sw.js", "terminal.wasm", "themes.json",
+    "warm.js",
+];
+
+// SPLIT_CHUNK_WASM: content-addressed lazy split chunks
+// (<name>[.<tag>].<hash12>.wasm) are static assets too.
+pub fn is_split_chunk_wasm(key: &str) -> bool {
+    let bytes = key.as_bytes();
+    let n = bytes.len() as i64;
+    let is_name_char = |c: u8| {
+        (b'a' <= c && c <= b'z')
+            || (b'0' <= c && c <= b'9')
+            || c == b'_'
+            || c == b'-'
+    };
+    let is_hex = |c: u8| {
+        (b'0' <= c && c <= b'9') || (b'a' <= c && c <= b'f')
+    };
+    // <hash12>.wasm suffix: dot + 12 hex + ".wasm" = 18 chars.
+    if !(n > 18
+        && &key[(n - 5) as usize..] == ".wasm"
+        && bytes[(n - 18) as usize] == b'.')
+    {
+        return false;
+    }
+    let mut i = n - 17;
+    while i != n - 5 {
+        if !is_hex(bytes[i as usize]) {
+            return false;
+        }
+        i += 1;
+    }
+    // name part: [a-z0-9][a-z0-9_-]* with at most one ".tag".
+    let name = &key[..(n - 18) as usize];
+    let valid_segment = |segment: &str| {
+        let sb = segment.as_bytes();
+        !sb.is_empty()
+            && ((b'a' <= sb[0] && sb[0] <= b'z')
+                || (b'0' <= sb[0] && sb[0] <= b'9'))
+            && sb[1..].iter().all(|&c| is_name_char(c))
+    };
+    let parts: Vec<&str> = name.split('.').collect();
+    match parts.as_slice() {
+        [one] => valid_segment(one),
+        [one, two] => valid_segment(one) && valid_segment(two),
+        _ => false,
+    }
+}
+
+pub fn is_static_asset_path(key: &str) -> bool {
+    STATIC_ASSET_FILES.contains(&key)
+        || is_split_chunk_wasm(key)
+        || STATIC_ASSET_PREFIXES
+            .iter()
+            .any(|prefix| key.starts_with(prefix))
+}
+
+pub fn is_web_asset(path: &str) -> bool {
+    let key = if path.starts_with('/') { &path[1..] } else { path };
+    is_static_asset_path(key)
+}
+
+// FSUtil.mimeType subset + web-ui contentType overrides.
+// mime-types lookup lowercases the extension first.
+pub fn asset_content_type(path: &str) -> &'static str {
+    let path = path.to_ascii_lowercase();
+    let ends = |ext: &str| path.ends_with(ext);
+    if ends(".svg.body") {
+        "image/svg+xml; charset=utf-8"
+    } else if ends(".dic") || ends(".aff") {
+        "text/plain; charset=utf-8"
+    } else if ends(".psbcpack") {
+        "application/octet-stream"
+    } else if ends(".html") {
+        "text/html"
+    } else if ends(".js") || ends(".mjs") {
+        "text/javascript"
+    } else if ends(".css") {
+        "text/css"
+    } else if ends(".json") || ends(".map") {
+        "application/json"
+    } else if ends(".webmanifest") {
+        "application/manifest+json"
+    } else if ends(".wasm") {
+        "application/wasm"
+    } else if ends(".svg") {
+        "image/svg+xml"
+    } else if ends(".png") {
+        "image/png"
+    } else if ends(".jpg") || ends(".jpeg") {
+        "image/jpeg"
+    } else if ends(".gif") {
+        "image/gif"
+    } else if ends(".webp") {
+        "image/webp"
+    } else if ends(".ico") {
+        "image/vnd.microsoft.icon"
+    } else if ends(".woff2") {
+        "font/woff2"
+    } else if ends(".woff") {
+        "font/woff"
+    } else if ends(".ttf") {
+        "font/ttf"
+    } else if ends(".md") {
+        "text/markdown"
+    } else if ends(".txt") {
+        "text/plain"
+    } else if ends(".mp3") {
+        "audio/mpeg"
+    } else if ends(".wav") {
+        "audio/wav"
+    } else if ends(".mp4") {
+        "video/mp4"
+    } else if ends(".webm") {
+        "video/webm"
+    } else if ends(".opus") {
+        "audio/opus"
+    } else if ends(".ogg") {
+        "audio/ogg"
+    } else if ends(".flac") {
+        "audio/flac"
+    } else if ends(".pdf") {
+        "application/pdf"
+    } else if ends(".avif") {
+        "image/avif"
+    } else if ends(".bmp") {
+        "image/bmp"
+    } else if ends(".csv") {
+        "text/csv"
+    } else if ends(".xml") {
+        "application/xml"
+    } else if ends(".otf") {
+        "font/otf"
+    } else if ends(".eot") {
+        "application/vnd.ms-fontobject"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+// web-ui csp()/cspForHtml: hash is the base64 sha256 of the
+// oc-theme-preload-script inline script, when present.
+// OCaml ?(hash = "") optional argument.
+pub fn web_csp(hash: &str) -> String {
+    "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'".to_string()
+        + &(if hash.is_empty() {
+            String::new()
+        } else {
+            format!(" 'sha256-{}'", hash)
+        })
+        + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: blob:; font-src 'self' data:; media-src 'self' data: blob:; connect-src * data: blob:; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'self' blob:"
+}
+
+pub fn theme_preload_script(html: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    let needle = "oc-theme-preload-script";
+    let at = lower.find(needle)?;
+    // inline script: no src= before the id, body after '>'.
+    let lb = lower.as_bytes();
+    let mut tag_start = at;
+    loop {
+        if tag_start <= 0 {
+            tag_start = 0;
+            break;
+        } else if lb[tag_start] == b'<' {
+            break;
+        } else {
+            tag_start -= 1;
+        }
+    }
+    let tag = &lower[tag_start..at];
+    let has_src = tag.contains("src=");
+    if has_src {
+        return None;
+    }
+    let gt = html[at..].find('>').map(|i| at + i)?;
+    let close = "</script";
+    let stop = lower[gt + 1..].find(close).map(|i| gt + 1 + i)?;
+    Some(html[gt + 1..stop].to_string())
+}
+
+// etagFor: quoted first 16 chars of base64url(sha256(file)),
+// "-br" suffix for the brotli variant. [digest_hex] is the
+// sha256 hex of the served bytes.
+pub fn web_etag(digest_hex: &str, brotli: bool) -> String {
+    let byte = |i: usize| -> i64 {
+        i64::from_str_radix(&digest_hex[i * 2..i * 2 + 2], 16)
+            .expect("int_of_string 0x..")
+    };
+    let alphabet =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut buf: Vec<u8> = Vec::with_capacity(44);
+    let groups = digest_hex.len() / 6;
+    for g in 0..groups {
+        let a = byte(g * 3);
+        let b = byte(g * 3 + 1);
+        let c = byte(g * 3 + 2);
+        buf.push(alphabet[(a >> 2) as usize]);
+        buf.push(alphabet[(((a & 3) << 4) | (b >> 4)) as usize]);
+        buf.push(alphabet[(((b & 15) << 2) | (c >> 6)) as usize]);
+        buf.push(alphabet[(c & 63) as usize]);
+    }
+    let digest = String::from_utf8(buf).unwrap();
+    format!(
+        "\"{}{}\"",
+        &digest[..std::cmp::min(16, digest.len())],
+        if brotli { "-br" } else { "" }
+    )
+}
+
+// matchesIfNoneMatch: * or any quoted tag, weak prefix ignored.
+pub fn if_none_match_matches(header: Option<&str>, etag: &str) -> bool {
+    let header = match header {
+        None => return false,
+        Some(h) => h,
+    };
+    let trimmed = header.trim();
+    if trimmed == "*" {
+        return true;
+    }
+    fn strip_weak<'a>(tag: &'a str) -> &'a str {
+        if tag.len() >= 2 && &tag[..2] == "W/" {
+            &tag[2..]
+        } else {
+            tag
+        }
+    }
+    let target = strip_weak(etag);
+    let bytes = trimmed.as_bytes();
+    let mut i = 0;
+    while i < trimmed.len() {
+        if bytes[i] == b'"' {
+            match trimmed[i + 1..].find('"') {
+                None => return false,
+                Some(rel) => {
+                    let stop = i + 1 + rel;
+                    let tag = &trimmed[i..stop + 1];
+                    if strip_weak(tag) == target {
+                        return true;
+                    }
+                    i = stop + 1;
+                }
+            }
+        } else {
+            i += 1;
+        }
+    }
+    false
+}
+
+// acceptsBrotli: a br entry whose q is not zero.
+pub fn accepts_brotli(header: Option<&str>) -> bool {
+    let header = match header {
+        None => return false,
+        Some(h) => h,
+    };
+    header.split(',').any(|entry| {
+        let parts: Vec<String> = entry
+            .split(';')
+            .map(|part| part.trim().to_ascii_lowercase())
+            .collect();
+        match parts.split_first() {
+            Some((first, params)) if first == "br" => !params.iter().any(|param| {
+                param.len() >= 3
+                    && &param[..2] == "q="
+                    && {
+                        let q = &param[2..];
+                        q == "0"
+                            || (q.len() >= 2
+                                && &q[..2] == "0."
+                                && q[2..].chars().all(|c| c == '0'))
+                    }
+            }),
+            _ => false,
+        }
+    })
+}

@@ -1,0 +1,599 @@
+// Ported from lib/ai_async_tools.ml (ococ 0.1.249)
+// RT-TODO: copy phase: unannotated OCaml params are `_`, labelled/optional
+// args are positional (labels kept as comments), partial applications,
+// closure-captured refs (lowered to mut locals) and record-variant
+// whole-bindings need compile-phase wiring; list patterns are slice
+// patterns; string indexing is byte-wise (char = u8); variant
+// constructors keep module paths pending owning shards.
+use crate::json::Json;
+
+// Async tools (opencode packages/ai src/async-tools.ts,
+// src/tool-history.ts running-result handling, and the OpenAI
+// Responses / Anthropic Messages lowering of async calls, read as
+// text only).
+//
+// An async call gets a [running] result where an ordinary call's
+// result would be, and its final result in a later tool message. A
+// route whose protocol and model both take that sends it as is.
+// Every other route gets the history an ordinary call would have
+// left, so switching models mid-session keeps the history valid.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolCall {
+    pub id: String,
+    pub name: String,
+    pub input: Json,
+    pub native_item_id: Option<String>,
+    pub native_async: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolResult {
+    pub id: String,
+    pub name: String,
+    // "text" | "json" | "error" | "content"
+    pub result: Json,
+    pub result_type: String,
+    pub running: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Part {
+    Text(String),
+    Tool_call(ToolCall),
+    Tool_result(ToolResult),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Message {
+    pub role: String,
+    pub content: Vec<Part>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ToolEntry {
+    Tool { name: String, description: String, input_schema: Json, async_: Option<bool> },
+    Namespace { name: String, tools: Vec<ToolEntry> },
+}
+
+// asyncToolsEnabled: protocol lowers async tools and model takes them
+pub fn async_tools_enabled(protocol_async_tools: _, model_async: _) {
+    (protocol_async_tools && model_async)
+}
+
+pub fn has_async(tools: _) {
+    tools.iter().any(|__x| (|__arg| match __arg {
+        Namespace(ns) => {
+            has_async(ns.tools)
+        }
+        Tool(t) => {
+            (t.async_ != None)
+        }
+    })(__x.clone()))
+}
+
+pub fn ordinary(tools: _) {
+    tools.into_iter().map(|__arg| match __arg {
+        Namespace(ns) => {
+            Namespace({ let mut __r = ns.clone(); __r.tools = ordinary(ns.tools); __r })
+        }
+        Tool(t) => {
+            if (t.async_ == None) {
+                Tool(t)
+            } else {
+                Tool({ let mut __r = t.clone(); __r.async_ = None; __r })
+            }
+        }
+    }).collect::<Vec<_>>()
+}
+
+// A running call's final result takes its first running result's
+// place, and later results for it are dropped. A call still running
+// keeps its running result as an ordinary one. A tool message left
+// empty may have separated two assistant messages, which join so
+// roles still alternate.
+pub fn fold_results(messages: _) {
+    let mut running = Vec::new();
+    let mut finals = Vec::new();
+    for __x in messages { (|message| if (message.role == "tool") {
+        for __x in message.content { (|__arg| match __arg {
+            Tool_result(r) => {
+                if r.running {
+                    if (!running.contains(&r.id)) {
+                        { running = { let mut __v = running.clone(); __v.extend(vec![r.id]); __v }; }
+                    }
+                } else {
+                    if (running.contains(&r.id) && (!finals.iter().any(|(__k, _)| *__k == r.id))) {
+                        { finals = { let mut __v = finals.clone(); __v.extend(vec![(r.id, r)]); __v }; }
+                    }
+                }
+            }
+            _ => {
+                ()
+            }
+        })(__x); }
+    })(__x); }
+    if (running == Vec::new()) {
+        messages
+    } else {
+        let mut placed = Vec::new();
+        let mut dropped = false;
+        let mut folded = Vec::new();
+        for __x in messages { (|message| {
+            let mut previous = match ({ let mut __v = folded.clone(); __v.reverse(); __v }).as_slice() {
+                [last, ..] => {
+                    Some(last)
+                }
+                [] => {
+                    None
+                }
+            };
+            match (message.role, dropped, previous) {
+                ("assistant", true, Some(prev)) if (prev.role == "assistant") => {
+                    { folded = { let mut __v = match ({ let mut __v = folded.clone(); __v.reverse(); __v }).as_slice() {
+                        [_, rest @ ..] => {
+                            { let mut __v = vec![{ let mut __r = prev.clone(); __r.content = { let mut __v = prev.content.clone(); __v.extend(message.content); __v }; __r }]; __v.extend(rest); __v }
+                        }
+                        [] => {
+                            Vec::new()
+                        }
+                    }.clone(); __v.reverse(); __v }; }
+                }
+                ("tool", _, _) => {
+                    ()
+                }
+                _ => {
+                    { folded = { let mut __v = folded.clone(); __v.extend(vec![message]); __v }; }
+                }
+            }
+            { dropped = false; }
+            if (message.role == "tool") {
+                let mut content = message.content.into_iter().filter_map(|__arg| match __arg {
+                    Tool_result(r) if running.contains(&r.id) => {
+                        if placed.contains(&r.id) {
+                            None
+                        } else {
+                            { placed = { let mut __v = placed.clone(); __v.extend(vec![r.id]); __v }; }
+                            let mut final_ = match finals.iter().find(|(__k, _)| *__k == r.id).map(|(_, __v)| __v.clone()) {
+                                Some(f) => {
+                                    f
+                                }
+                                None => {
+                                    r
+                                }
+                            };
+                            Some(Tool_result({ let mut __r = final_.clone(); __r.running = false; __r }))
+                        }
+                    }
+                    part => {
+                        Some(part)
+                    }
+                }).collect::<Vec<_>>();
+                if (content == Vec::new()) {
+                    { dropped = true; }
+                } else {
+                    { folded = { let mut __v = folded.clone(); __v.extend(vec![{ let mut __r = message.clone(); __r.content = content; __r }]); __v }; }
+                }
+            }
+        })(__x); }
+        folded
+    }
+}
+
+// applyAsyncTools: unchanged where enabled, folded elsewhere. The
+// system-message tools-update add list is folded by the caller via
+// [ordinary]; here [declared] covers request + update tools for the
+// unchanged check.
+pub fn apply_async_tools(enabled: _, tools: _, declared: _, messages: _) {
+    if enabled {
+        (tools, messages)
+    } else {
+        let mut folded = fold_results(messages);
+        if ((folded == messages) && (!has_async(declared))) {
+            (tools, messages)
+        } else {
+            (ordinary(tools), folded)
+        }
+    }
+}
+
+// normalizeToolHistory with running results: a running result
+// answers its call, and the later final result is accepted without
+// adding a missing one. Returns [messages] physically when nothing
+// changes, like the original.
+pub fn normalize_tool_history(messages: _) {
+    let mut pending = Vec::new();
+    let mut changed = false;
+    let mut out = Vec::new();
+    let mut append_missing = |_unit| {
+        if (pending != Vec::new()) {
+            { changed = true; }
+            { out = { let mut __v = out.clone(); __v.extend(vec![Message { role: "tool", content: pending.into_iter().map(|(id, name)| Tool_result { id, name, result: Json::String("Tool result missing"), result_type: "error", running: false }).collect::<Vec<_>>() }]); __v }; }
+            { pending = Vec::new(); }
+        }
+    };
+    for __x in messages { (|message| {
+        if ((message.role == "user") || (message.role == "assistant")) {
+            append_missing(())
+        }
+        { out = { let mut __v = out.clone(); __v.extend(vec![message]); __v }; }
+        if (message.role == "assistant") {
+            for __x in message.content { (|__arg| match __arg {
+                Tool_call(c) => {
+                    { pending = { let mut __v = pending.into_iter().filter(|__x| (|(id, _)| (id != c.id))(__x.clone())).collect::<Vec<_>>().clone(); __v.extend(vec![(c.id, c.name)]); __v }; }
+                }
+                _ => {
+                    ()
+                }
+            })(__x); }
+        } else {
+            if (message.role == "tool") {
+                for __x in message.content { (|__arg| match __arg {
+                    Tool_result(r) => {
+                        { pending = pending.into_iter().filter(|__x| (|(id, _)| (id != r.id))(__x.clone())).collect::<Vec<_>>(); }
+                    }
+                    _ => {
+                        ()
+                    }
+                })(__x); }
+            }
+        }
+    })(__x); }
+    append_missing(());
+    if changed {
+        out
+    } else {
+        messages
+    }
+}
+
+pub fn result_output(r: _) {
+    match r.result_type {
+        "text" | "error" => {
+            match r.result {
+                Json::String(s) => {
+                    s
+                }
+                other => {
+                    crate::json::to_string(other)
+                }
+            }
+        }
+        _ => {
+            crate::json::to_string(r.result)
+        }
+    }
+}
+
+// OpenAI Responses input lowering (open-responses.ts): async tools
+// carry async:true; a replayed call keeps async from its native
+// metadata or from a running result in history; running results
+// stay unanswered (dropped), final results become
+// function_call_output. Folded histories send ordinary calls.
+pub fn responses_tools(enabled: _, tools: _) {
+    tools.into_iter().filter_map(|__arg| match __arg {
+        Namespace(_) => {
+            None
+        }
+        Tool(t) => {
+            let mut fields = vec![("type", Json::String("function")), ("name", Json::String(t.name)), ("description", Json::String(t.description)), ("parameters", t.input_schema)];
+            let mut fields = if (enabled && (t.async_ == Some(true))) {
+                { let mut __v = fields.clone(); __v.extend(vec![("async", Json::Bool(true))]); __v }
+            } else {
+                fields
+            };
+            Some(Json::Object(fields))
+        }
+    }).collect::<Vec<_>>()
+}
+
+pub fn responses_input(enabled: _, messages: _) {
+    let mut running_ids = messages.into_iter().flat_map(|message| if (message.role != "tool") {
+        Vec::new()
+    } else {
+        message.content.into_iter().filter_map(|__arg| match __arg {
+            Tool_result(r) if r.running => {
+                Some(r.id)
+            }
+            _ => {
+                None
+            }
+        }).collect::<Vec<_>>()
+    }).collect::<Vec<_>>();
+    messages.into_iter().flat_map(|message| match message.role {
+        "tool" => {
+            message.content.into_iter().filter_map(|__arg| match __arg {
+                Tool_result(r) => {
+                    if (enabled && r.running) {
+                        None
+                    } else {
+                        Some(Json::Object(vec![("type", Json::String("function_call_output")), ("call_id", Json::String(r.id)), ("output", Json::String(result_output(r)))]))
+                    }
+                }
+                _ => {
+                    None
+                }
+            }).collect::<Vec<_>>()
+        }
+        "assistant" => {
+            message.content.into_iter().map(|__arg| match __arg {
+                Tool_call(c) => {
+                    let mut fields = { let mut __v = vec![("type", Json::String("function_call"))].clone(); __v.extend({ let mut __v = match c.native_item_id {
+                        Some(item_id) => {
+                            vec![("id", Json::String(item_id))]
+                        }
+                        None => {
+                            Vec::new()
+                        }
+                    }.clone(); __v.extend(vec![("call_id", Json::String(c.id)), ("name", Json::String(c.name)), ("arguments", Json::String(crate::json::to_string(c.input))), ("status", Json::String("completed"))]); __v }); __v };
+                    let mut fields = if (enabled && (c.native_async || running_ids.contains(&c.id))) {
+                        { let mut __v = fields.clone(); __v.extend(vec![("async", Json::Bool(true))]); __v }
+                    } else {
+                        fields
+                    };
+                    Json::Object(fields)
+                }
+                Text(text) => {
+                    Json::Object(vec![("role", Json::String("assistant")), ("content", Json::String(text))])
+                }
+                Tool_result(_) => {
+                    Json::Null
+                }
+            }).collect::<Vec<_>>().into_iter().filter(|__x| (|item| (item != Json::Null))(__x.clone())).collect::<Vec<_>>()
+        }
+        role => {
+            message.content.into_iter().map(|__arg| match __arg {
+                Text(text) => {
+                    Json::Object(vec![("role", Json::String(role)), ("content", Json::String(text))])
+                }
+                _ => {
+                    Json::Null
+                }
+            }).collect::<Vec<_>>().into_iter().filter(|__x| (|item| (item != Json::Null))(__x.clone())).collect::<Vec<_>>()
+        }
+    }).collect::<Vec<_>>()
+}
+
+// Anthropic Messages lowering: async tools fold even for a model
+// that claims them (the protocol does not lower async tools), so
+// callers pass the folded history. tool_result blocks carry
+// cache_control on the last block of the last message.
+pub fn anthropic_messages(messages: _) {
+    let mut lowered = messages.into_iter().map(|message| {
+        let mut role = if (message.role == "tool") {
+            "user"
+        } else {
+            message.role
+        };
+        let mut content = message.content.into_iter().map(|__arg| match __arg {
+            Text(text) => {
+                Json::Object(vec![("type", Json::String("text")), ("text", Json::String(text))])
+            }
+            Tool_call(c) => {
+                Json::Object(vec![("type", Json::String("tool_use")), ("id", Json::String(c.id)), ("name", Json::String(c.name)), ("input", c.input)])
+            }
+            Tool_result(r) => {
+                Json::Object(vec![("type", Json::String("tool_result")), ("tool_use_id", Json::String(r.id)), ("content", Json::String(result_output(r)))])
+            }
+        }).collect::<Vec<_>>();
+        (role, content)
+    }).collect::<Vec<_>>();
+    let mut total = (lowered.len() as i64);
+    lowered.into_iter().enumerate().map(|(__i, __x)| (|index, (role, content)| {
+        let mut content = if (index == (total - 1)) {
+            match ({ let mut __v = content.clone(); __v.reverse(); __v }).as_slice() {
+                [Json::Object(fields), rest @ ..] => {
+                    { let mut __v = { let mut __v = vec![Json::Object({ let mut __v = fields.clone(); __v.extend(vec![("cache_control", Json::Object(vec![("type", Json::String("ephemeral"))]))]); __v })]; __v.extend(rest); __v }.clone(); __v.reverse(); __v }
+                }
+                _ => {
+                    content
+                }
+            }
+        } else {
+            content
+        };
+        Json::Object(vec![("role", Json::String(role)), ("content", Json::Array(content))])
+    })(__i as i64, __x)).collect::<Vec<_>>()
+}
+
+// Streamed OpenAI call keeps its async flag for replay: native
+// metadata from the completed function_call item.
+pub fn native_of_responses_item(item: _) {
+    match item {
+        Json::Object(fields) => {
+            let mut item_id = match fields.iter().find(|(__k, _)| *__k == "id").map(|(_, __v)| __v.clone()) {
+                Some(Json::String(id)) => {
+                    Some(id)
+                }
+                _ => {
+                    None
+                }
+            };
+            let mut async_ = match fields.iter().find(|(__k, _)| *__k == "async").map(|(_, __v)| __v.clone()) {
+                Some(Json::Bool(true)) => {
+                    true
+                }
+                _ => {
+                    false
+                }
+            };
+            (item_id, async_)
+        }
+        _ => {
+            (None, false)
+        }
+    }
+}
+
+// Bundled catalog capability: GPT-6 on OpenAI Responses takes async
+// tools; earlier models leave it undefined.
+pub fn catalog_model_async(provider: _, model_id: _) {
+    if (((provider == "openai") && ((model_id.len() as i64) >= 5)) && (model_id[0 as usize..(0 + 5) as usize].to_string() == "gpt-6")) {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+// Runner wiring: protocol lowers async tools (Responses) and the
+// model takes them — settings compatibility.supportsAsyncTools
+// overrides the bundled catalog capability either way.
+pub fn async_enabled_for_catalog(catalog_async: _, protocol_async_tools: _, provider: _, model_id: _, settings: _) {
+    let mut override_ = match settings {
+        Some(Json::Object(fields)) => {
+            match fields.iter().find(|(__k, _)| *__k == "compatibility").map(|(_, __v)| __v.clone()) {
+                Some(Json::Object(compat)) => {
+                    match compat.iter().find(|(__k, _)| *__k == "supportsAsyncTools").map(|(_, __v)| __v.clone()) {
+                        Some(Json::Bool(value)) => {
+                            Some(value)
+                        }
+                        _ => {
+                            None
+                        }
+                    }
+                }
+                _ => {
+                    None
+                }
+            }
+        }
+        _ => {
+            None
+        }
+    };
+    let mut model_async = match override_ {
+        Some(value) => {
+            value
+        }
+        None => {
+            match catalog_async {
+                Some(value) => {
+                    value
+                }
+                _ => {
+                    (catalog_model_async(/*~provider*/ provider, /*~model_id*/ model_id) == Some(true))
+                }
+            }
+        }
+    };
+    async_tools_enabled(/*~protocol_async_tools*/ protocol_async_tools, /*~model_async*/ model_async)
+}
+
+// Async-declared tool names from settings.asyncTools (array of
+// names, or object name -> true). Core tool definitions carry no
+// async flag yet, so this is the declaration channel.
+pub fn async_tool_names_of_settings(settings: _) {
+    match settings {
+        Some(Json::Object(fields)) => {
+            match fields.iter().find(|(__k, _)| *__k == "asyncTools").map(|(_, __v)| __v.clone()) {
+                Some(Json::Array(items)) => {
+                    items.into_iter().filter_map(|__arg| match __arg {
+                        Json::String(name) => {
+                            Some(name)
+                        }
+                        _ => {
+                            None
+                        }
+                    }).collect::<Vec<_>>()
+                }
+                Some(Json::Object(entries)) => {
+                    entries.into_iter().filter_map(|(name, value)| if (value == Json::Bool(true)) {
+                        Some(name)
+                    } else {
+                        None
+                    }).collect::<Vec<_>>()
+                }
+                _ => {
+                    Vec::new()
+                }
+            }
+        }
+        _ => {
+            Vec::new()
+        }
+    }
+}
+
+// Mark a lowered Responses body: async-declared tools and
+// replayed calls for running/async tools carry async:true;
+// running results stay unanswered (their outputs are dropped
+// when a final output for the same call follows).
+pub fn mark_responses_body(async_names: _, running_ids: _, body: _) {
+    let mut mark = |fields| {
+        if fields.iter().any(|(__k, _)| *__k == "async") {
+            fields
+        } else {
+            { let mut __v = fields.clone(); __v.extend(vec![("async", Json::Bool(true))]); __v }
+        }
+    };
+    let mut transform_item = |__arg| match __arg {
+        item @ Json::Object(fields) => {
+            match fields.iter().find(|(__k, _)| *__k == "type").map(|(_, __v)| __v.clone()) {
+                Some(Json::String("function_call")) => {
+                    let mut name = match fields.iter().find(|(__k, _)| *__k == "name").map(|(_, __v)| __v.clone()) {
+                        Some(Json::String(name)) => {
+                            name
+                        }
+                        _ => {
+                            ""
+                        }
+                    };
+                    let mut call_id = match fields.iter().find(|(__k, _)| *__k == "call_id").map(|(_, __v)| __v.clone()) {
+                        Some(Json::String(id)) => {
+                            id
+                        }
+                        _ => {
+                            ""
+                        }
+                    };
+                    if (async_names.contains(&name) || running_ids.contains(&call_id)) {
+                        Json::Object(mark(fields))
+                    } else {
+                        item
+                    }
+                }
+                _ => {
+                    item
+                }
+            }
+        }
+        item => {
+            item
+        }
+    };
+    match body {
+        Json::Object(fields) => {
+            Json::Object(fields.into_iter().map(|(key, value)| match (key, value) {
+                ("tools", Json::Array(tools)) => {
+                    (key, Json::Array(tools.into_iter().map(|__arg| match __arg {
+                        tool @ Json::Object(tool_fields) => {
+                            match tool_fields.iter().find(|(__k, _)| *__k == "name").map(|(_, __v)| __v.clone()) {
+                                Some(Json::String(name)) if async_names.contains(&name) => {
+                                    Json::Object(mark(tool_fields))
+                                }
+                                _ => {
+                                    tool
+                                }
+                            }
+                        }
+                        tool => {
+                            tool
+                        }
+                    }).collect::<Vec<_>>()))
+                }
+                ("input", Json::Array(items)) => {
+                    (key, Json::Array(items.into_iter().map(transform_item).collect::<Vec<_>>()))
+                }
+                _ => {
+                    (key, value)
+                }
+            }).collect::<Vec<_>>())
+        }
+        other => {
+            other
+        }
+    }
+}
+
+pub fn async_enabled_for(protocol_async_tools: _, provider: _, model_id: _, settings: _) {
+    async_enabled_for_catalog(/*~catalog_async*/ None, /*~protocol_async_tools*/ protocol_async_tools, /*~provider*/ provider, /*~model_id*/ model_id, /*~settings*/ settings)
+}

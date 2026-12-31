@@ -1,0 +1,12 @@
+// Ported from lib/machine_link.ml (ococ 0.1.249).
+// mux submodule index: declarations split at declaration boundaries.
+// --- mux-v1 (mux.ts): binary channel multiplexer inside Noise
+// transport messages, wire protocol 4. Header is 5 bytes: kind<<4 |
+// flags, then channel_id u32 BE. Channel 0 link frames, channel 1
+// pre-opened control JSON with MSG_END, dynamic >= 2 (odd home,
+// even worker) bulk-read/bulk-write with receiver credits. ---
+use super::*;
+pub mod p01;
+pub use p01::*;
+pub mod p02;
+pub use p02::*;

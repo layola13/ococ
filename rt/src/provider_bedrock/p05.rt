@@ -1,0 +1,298 @@
+// Ported from lib/provider_bedrock.ml (ococ 0.1.249).
+use super::p01::*;
+use super::p03::*;
+use super::p04::*;
+use crate::message::Json;
+use crate::turn;
+
+// onHalt: exactly one finish once messageStop arrived; stop with
+// tool calls becomes tool-calls.
+pub fn finish_events(parser: &mut Parser) -> Vec<turn::Event> {
+    let finish = match &parser.finish {
+        None => return vec![],
+        Some(finish) => finish.clone(),
+    };
+    if parser.finished { return vec![]; }
+    parser.finished = true;
+    let reason = if finish.reason == turn::Finish_reason::Stop
+            && parser.has_tool_calls {
+        turn::Finish_reason::Tool_calls
+    } else { finish.reason.clone() };
+    let mut finish = finish;
+    finish.reason = reason;
+    vec![turn::Event::Finish {
+        finish,
+        usage: parser.usage.clone(),
+        native: None,
+    }]
+}
+
+// Bedrock frames arrive as decoded event-stream JSON objects;
+// includeRaw emits that object before its events.
+pub fn step(parser: &mut Parser, json: &Json)
+        -> Result<Vec<turn::Event>, Error> {
+    match step_inner(parser, json) {
+        Ok(events) if parser.include_raw => {
+            let mut out = vec![turn::Event::Raw(json.clone())];
+            out.extend(events);
+            Ok(out)
+        }
+        result => result,
+    }
+}
+
+pub fn parse_event_stream(metadata_key: &str, include_raw: bool,
+        bytes: &str) -> Result<Vec<turn::Event>, Error> {
+    let mut parser = create_parser(metadata_key, include_raw);
+    let mut decoder = create_frame_decoder();
+    let frames = feed_frames(&mut decoder, bytes)?;
+    finish_frames(&decoder)?;
+    let mut acc: Vec<Vec<turn::Event>> = Vec::new();
+    for frame in &frames {
+        match frame_to_json(frame)? {
+            None => {}
+            Some(json) => acc.push(step(&mut parser, &json)?),
+        }
+    }
+    let mut out: Vec<turn::Event> = acc.into_iter().flatten().collect();
+    out.extend(finish_events(&mut parser));
+    Ok(out)
+}
+
+// --- Google Vertex (providers/google-vertex.ts) ---
+
+pub mod vertex {
+    use super::super::p01::*;
+    use crate::message::Json;
+
+    pub fn provider_id() -> &'static str { "google-vertex" }
+    pub fn metadata_key() -> &'static str { "vertex" }
+    pub fn express_base_url() -> &'static str {
+        "https://aiplatform.googleapis.com/v1/publishers/google"
+    }
+    pub fn anthropic_version() -> &'static str { "vertex-2023-10-16" }
+
+    pub fn host(location: &str) -> String {
+        if location == "global" {
+            "aiplatform.googleapis.com".to_string()
+        } else if location == "eu" || location == "us" {
+            format!("aiplatform.{}.rep.googleapis.com", location)
+        } else {
+            format!("{}-aiplatform.googleapis.com", location)
+        }
+    }
+
+    pub fn env_get(env: &[(String, String)], names: &[&str])
+            -> Option<String> {
+        names.iter().find_map(|name| env.iter()
+            .find(|(n, _)| n == name).map(|(_, v)| v.clone()))
+    }
+
+    pub fn resolve_location(location: Option<&str>,
+            env: &[(String, String)]) -> String {
+        match location {
+            Some(l) => l.to_string(),
+            None => env_get(env, &["GOOGLE_VERTEX_LOCATION",
+                    "GOOGLE_CLOUD_LOCATION", "VERTEX_LOCATION"])
+                .unwrap_or_else(|| "global".to_string()),
+        }
+    }
+
+    pub fn resolve_project(project: Option<&str>,
+            env: &[(String, String)]) -> Option<String> {
+        match project {
+            Some(p) => Some(p.to_string()),
+            None => env_get(env, &["GOOGLE_VERTEX_PROJECT",
+                "GOOGLE_CLOUD_PROJECT", "GCP_PROJECT", "GCLOUD_PROJECT"]),
+        }
+    }
+
+    pub fn tuned(model_id: &str) -> bool {
+        model_id.len() >= 10 && &model_id[..10] == "endpoints/"
+    }
+
+    pub fn publisher_base_url(base_url: Option<&str>,
+            api_key: Option<&str>, project: Option<&str>,
+            location: &str, model_id: &str) -> Result<String, Error> {
+        if api_key.is_some() && tuned(model_id) {
+            return Err(crate::provider_openai::classify(
+                "Google Vertex tuned models do not support Express Mode API keys",
+                None, None, None));
+        }
+        match base_url {
+            Some(url) => Ok(url.to_string()),
+            None => match api_key {
+                Some(key) if !key.is_empty() =>
+                    Ok(express_base_url().to_string()),
+                _ => match project {
+                    None => Err(crate::provider_openai::classify(
+                        "Google Vertex requires a project when baseURL is not configured",
+                        None, None, None)),
+                    Some(project) => Ok(format!(
+                        "https://{}/v1beta1/projects/{}/locations/{}{}",
+                        host(location), project, location,
+                        if tuned(model_id) { "" }
+                        else { "/publishers/google" })),
+                },
+            },
+        }
+    }
+
+    pub fn gemini_path(model_id: &str) -> String {
+        format!("/{}:streamGenerateContent?alt=sse",
+            if tuned(model_id) { model_id.to_string() }
+            else { format!("models/{}", model_id) })
+    }
+
+    pub fn messages_base_url(base_url: Option<&str>,
+            project: Option<&str>, location: &str)
+            -> Result<String, Error> {
+        match base_url {
+            Some(url) => Ok(url.to_string()),
+            None => match project {
+                None => Err(crate::provider_openai::classify(
+                    "Google Vertex requires a project when baseURL is not configured",
+                    None, None, None)),
+                Some(project) => Ok(format!(
+                    "https://{}/v1/projects/{}/locations/{}/publishers/anthropic/models",
+                    host(location), project, location)),
+            },
+        }
+    }
+
+    pub fn messages_path(model_id: &str) -> String {
+        format!("/{}:streamRawPredict", model_id)
+    }
+
+    // Mistral on Vertex (google-vertex.ts): Mistral chat body, model
+    // included, through publishers/mistralai streamRawPredict;
+    // Vertex rejects prompt_cache_key, so it is omitted.
+    pub fn mistral_base_url(base_url: Option<&str>,
+            project: Option<&str>, location: &str)
+            -> Result<String, Error> {
+        match base_url {
+            Some(url) => Ok(url.to_string()),
+            None => match project {
+                None => Err(crate::provider_openai::classify(
+                    "Google Vertex requires a project when baseURL is not configured",
+                    None, None, None)),
+                Some(project) => Ok(format!(
+                    "https://{}/v1/projects/{}/locations/{}/publishers/mistralai/models",
+                    host(location), project, location)),
+            },
+        }
+    }
+
+    pub fn mistral_path(model_id: &str) -> String {
+        format!("/{}:streamRawPredict", model_id)
+    }
+
+    pub fn mistral_body(request: &crate::provider_mistral::Request)
+            -> Result<Json, Error> {
+        match crate::provider_mistral::body(request) {
+            Ok(Json::Object(fields)) => Ok(obj(fields.into_iter()
+                .filter(|(k, _)| k != "prompt_cache_key").collect())),
+            other => other,
+        }
+    }
+
+    pub fn openapi_base_url(project: &str, location: &str) -> String {
+        format!(
+            "https://aiplatform.googleapis.com/v1/projects/{}/locations/{}/endpoints/openapi",
+            project, location)
+    }
+
+    // Interactions (google-vertex.ts): Express Mode keys address the
+    // location alone; project credentials address the project. The
+    // caller appends /interactions?alt=sse.
+    pub fn interactions_base_url(base_url: Option<&str>,
+            api_key: Option<&str>, project: Option<&str>, location: &str)
+            -> Result<String, Error> {
+        match base_url {
+            Some(url) => Ok(url.to_string()),
+            None => match api_key {
+                Some(_) => Ok(format!("https://{}/v1beta1/locations/{}",
+                    host(location), location)),
+                None => match project {
+                    None => Err(crate::provider_openai::classify(
+                        "Google Vertex requires a project when baseURL is not configured",
+                        None, None, None)),
+                    Some(project) => Ok(format!(
+                        "https://{}/v1beta1/projects/{}/locations/{}",
+                        host(location), project, location)),
+                },
+            },
+        }
+    }
+
+    // Anthropic Messages body without [model], plus anthropic_version.
+    pub fn messages_body(request: &crate::provider_anthropic::Request)
+            -> Json {
+        match crate::provider_anthropic::body(request) {
+            Json::Object(fields) => {
+                let mut fields: Vec<(String, Json)> = fields.into_iter()
+                    .filter(|(k, _)| k != "model").collect();
+                fields.push(("anthropic_version".into(),
+                    s(anthropic_version())));
+                obj(fields)
+            }
+            other => other,
+        }
+    }
+
+    #[derive(Clone, Debug)]
+    pub enum Auth_plan {
+        Express_api_key(String),
+        OAuth_bearer(String),
+        Application_default_credentials,
+        No_auth,
+    }
+
+    // apiKey and accessToken cannot combine; an explicit project or
+    // location selects Google credentials over an ambient API key.
+    pub fn resolve_auth(access_token: Option<&str>,
+            api_key: Option<&str>, project: Option<&str>,
+            location: Option<&str>, env: &[(String, String)])
+            -> Result<Auth_plan, Error> {
+        if api_key.is_some() && access_token.is_some() {
+            return Err(crate::provider_openai::classify(
+                "Google Vertex apiKey cannot be combined with accessToken or auth",
+                None, None, None));
+        }
+        match access_token {
+            Some(token) => Ok(Auth_plan::OAuth_bearer(token.to_string())),
+            None => match api_key {
+                Some(key) => Ok(Auth_plan::Express_api_key(key.to_string())),
+                None => {
+                    if project.is_some() || location.is_some() {
+                        Ok(Auth_plan::Application_default_credentials)
+                    } else {
+                        match env_get(env, &["GOOGLE_VERTEX_API_KEY"]) {
+                            Some(key) =>
+                                Ok(Auth_plan::Express_api_key(key)),
+                            None => Ok(
+                                Auth_plan::Application_default_credentials),
+                        }
+                    }
+                }
+            },
+        }
+    }
+
+    pub fn auth_headers(plan: &Auth_plan) -> Vec<(String, String)> {
+        match plan {
+            Auth_plan::Express_api_key(key) =>
+                vec![("x-goog-api-key".into(), key.clone())],
+            Auth_plan::OAuth_bearer(token) =>
+                vec![("authorization".into(), format!("Bearer {}", token))],
+            Auth_plan::Application_default_credentials => vec![],
+            Auth_plan::No_auth => vec![],
+        }
+    }
+
+    pub fn oauth_only_error(label: &str) -> Error {
+        crate::provider_openai::classify(
+            &format!("Google Vertex {} does not support API keys", label),
+            None, None, None)
+    }
+}

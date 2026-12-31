@@ -1,0 +1,918 @@
+// Ported from lib/tool_hooks.ml (ococ 0.1.249)
+// Host-hook built-in tools and their leaves, mirroring opencode's
+// tool plugins (read as plain text from the original tree):
+// - packages/core/src/tool/plugin/skill.ts (+ skill.ts prepare /
+//   toModelOutput / approval)
+// - packages/core/src/tool/plugin/wait.ts (+ tool/wait-guidance.ts)
+// - packages/core/src/tool/plugin/cancel.ts
+// - packages/core/src/tool/plugin/env-secret.ts
+//   (+ env-secret.ts, env-secret/redact.ts)
+// - packages/core/src/tool/plugin/websearch.ts
+//   (+ websearch.ts service, plugin/websearch/{provider,mcp,exa,
+//   tavily,parallel,firecrawl,tinyfish}.ts)
+// - question/subagent host wiring lives in Cli (form UI, child
+//   session start); the leaves are Tool_task.
+//
+// All register with codemode: false. wait registers only when
+// waitOffered (full_codemode + codemode_wait, no subagent_join),
+// cancel only under full_codemode, request_secret only under the
+// env_secrets flag; Runner_provider.model_tools applies those
+// gates. Services are injected: skill resolution, the background
+// job list, the session inbox, the secret store and the form ask
+// are callbacks, so the leaf wording stays testable without a
+// server.
+
+use crate::json::Json;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PermissionRequest {
+    pub action: String,
+    pub resources: Vec<String>,
+    pub save: Option<Vec<String>>,
+}
+
+pub fn trim(text: &str) -> &str {
+    text.trim()
+}
+
+pub fn split_lines(text: &str) -> Vec<String> {
+    text.split('\n').map(|s| s.to_string()).collect()
+}
+
+// ---------- skill ----------
+
+pub mod skill {
+    use super::{trim, PermissionRequest};
+    use crate::json::Json;
+
+    pub fn name() -> &'static str { "skill" }
+    pub fn id() -> &'static str { "opencode.tool.skill" }
+    pub fn codemode() -> bool { false }
+
+    pub fn description() -> String {
+        [
+            "Load a specialized skill's instructions and resources into the current conversation when the task at hand matches its description.",
+            "",
+            "The skill ID must match an available skill or a skill explicitly referenced by the user.",
+        ]
+        .join("\n")
+    }
+
+    pub fn input_description() -> &'static str {
+        "The ID of an available skill or a skill explicitly referenced by the user"
+    }
+
+    #[derive(Clone, Debug)]
+    pub struct Input {
+        pub id: String,
+    }
+
+    #[derive(Clone, Debug)]
+    pub struct Output {
+        pub directory: String,
+        pub content: String,
+    }
+
+    #[derive(Clone, Debug)]
+    pub struct SkillResult {
+        pub output: Output,
+        pub content: String,
+        pub metadata: Json,
+    }
+
+    pub fn unable_to_load(id: &str) -> String {
+        format!("Unable to load skill {}", id)
+    }
+
+    // skill.ts toModelOutput, verbatim shape.
+    // OCaml: to_model_output ~name ~content ~directory files
+    pub fn to_model_output(
+        name: &str,
+        content: &str,
+        directory: &str,
+        files: &[String],
+    ) -> String {
+        let mut lines = vec![
+            format!("<skill_content name=\"{}\">", name),
+            format!("# Skill: {}", name),
+            "".to_string(),
+            trim(content).to_string(),
+            "".to_string(),
+            format!("Base directory for this skill: {}", directory),
+            "Relative paths in this skill (e.g., scripts/, reference/) are relative to this base directory.".to_string(),
+            "Note: file list is sampled.".to_string(),
+            "".to_string(),
+            "<skill_files>".to_string(),
+        ];
+        lines.extend(files.iter().map(|file| format!("<file>{}</file>", file)));
+        lines.push("</skill_files>".to_string());
+        lines.push("</skill_content>".to_string());
+        lines.join("\n")
+    }
+
+    // FSUtil.ignoreGlobs directories.
+    pub fn ignored_directories() -> Vec<&'static str> {
+        vec!["node_modules", ".git", ".venv", "venv", "__pycache__"]
+    }
+
+    fn dirname(path: &str) -> String {
+        // Filename.dirname
+        match path.rfind('/') {
+            Some(0) => "/".to_string(),
+            Some(i) => path[..i].to_string(),
+            None => ".".to_string(),
+        }
+    }
+    fn basename(path: &str) -> String {
+        // Filename.basename
+        match path.rfind('/') {
+            Some(i) => path[i + 1..].to_string(),
+            None => path.to_string(),
+        }
+    }
+
+    // Skill.prepare for an on-disk skill: scan recursively under the skill
+    // directory (dotfiles included, ignored directories pruned),
+    // drop SKILL.md files, sort, sample 10. A skill whose path is
+    // not SKILL.md lists no files.
+    pub fn prepare_files(skill: &crate::instructions::Skill) -> Vec<String> {
+        if crate::instructions::is_uri(&skill.path) {
+            // Virtual skill (skill.ts prepare): files besides SKILL.md,
+            // sorted, sampled 10, addressed skill://<id>/<file>.
+            let mut files: Vec<String> = skill
+                .files
+                .iter()
+                .map(|(file, _)| file.clone())
+                .filter(|file| file != "SKILL.md")
+                .collect();
+            files.sort();
+            files
+                .into_iter()
+                .take(10)
+                .map(|file| {
+                    crate::instructions::uri(Some(&file), &skill.id)
+                })
+                .collect()
+        } else if !skill.files.is_empty() {
+            let mut files: Vec<String> =
+                skill.files.iter().map(|(file, _)| file.clone()).collect();
+            files.sort();
+            files
+                .into_iter()
+                .take(10)
+                .map(|file| format!("{}/{}", dirname(&skill.path), file))
+                .collect()
+        } else if basename(&skill.path) != "SKILL.md" {
+            Vec::new()
+        } else {
+            let directory = dirname(&skill.path);
+            fn walk(dir: &str, mut acc: Vec<String>) -> Vec<String> {
+                // Sys.readdir exception -> acc
+                let entries = match std::fs::read_dir(dir) {
+                    Ok(entries) => entries,
+                    Err(_) => return acc,
+                };
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    if ignored_directories().contains(&name.as_str()) {
+                        continue;
+                    }
+                    let path = format!("{}/{}", dir, name);
+                    // Unix.lstat exception -> acc; S_DIR recurse,
+                    // S_REG collect, other kinds skipped.
+                    match std::fs::symlink_metadata(&path) {
+                        Err(_) => continue,
+                        Ok(stat) => {
+                            if stat.is_dir() {
+                                acc = walk(&path, acc);
+                            } else if stat.is_file() {
+                                acc.push(path);
+                            }
+                        }
+                    }
+                }
+                acc
+            }
+            let mut files: Vec<String> = walk(&directory, Vec::new())
+                .into_iter()
+                .filter(|file| basename(file) != "SKILL.md")
+                .collect();
+            files.sort();
+            files.into_iter().take(10).collect()
+        }
+    }
+
+    // Skill.approval: resources are the id, plus <id>@<version>
+    // for a skill with an origin version; approving saves the exact
+    // version, so a changed skill is asked about again.
+    pub fn permission_request(
+        skill: &crate::instructions::Skill,
+    ) -> PermissionRequest {
+        match (
+            &skill.origin_server,
+            crate::instructions::origin_version_of(&skill.id),
+        ) {
+            (Some(_), Some(version)) => {
+                let versioned = format!("{}@{}", skill.id, version);
+                PermissionRequest {
+                    action: name().to_string(),
+                    resources: vec![skill.id.clone(), versioned.clone()],
+                    save: Some(vec![versioned]),
+                }
+            }
+            _ => PermissionRequest {
+                action: name().to_string(),
+                resources: vec![skill.id.clone()],
+                save: Some(vec![skill.id.clone()]),
+            },
+        }
+    }
+
+    // [resolve] is Skill.resolve + instructions: the skill with its
+    // body loaded, or None; an Error is a load failure. Both settle
+    // as Unable to load skill <id>, as does a permission refusal
+    // (the leaf maps every failure through unableToLoad).
+    // A resolve/load failure carries a plain cause (type
+    // "unknown"); an unknown skill is a bare ToolFailure (type
+    // "tool.execution").
+    // OCaml: execute_typed ~authorize ~resolve input
+    pub fn execute_typed<A, R>(
+        authorize: A,
+        resolve: R,
+        input: &Input,
+    ) -> Result<SkillResult, crate::tool_task::Failure>
+    where
+        A: Fn(&PermissionRequest) -> bool,
+        R: Fn(&str) -> Result<Option<crate::instructions::Skill>, String>,
+    {
+        match resolve(&input.id) {
+            Err(_) => Err(crate::tool_task::Failure {
+                message: unable_to_load(&input.id),
+                type_: "unknown".to_string(),
+            }),
+            Ok(None) => Err(crate::tool_task::failure(
+                None,
+                &unable_to_load(&input.id),
+            )),
+            Ok(Some(skill)) => {
+                if !authorize(&permission_request(&skill)) {
+                    Err(crate::tool_task::Failure {
+                        message: unable_to_load(&input.id),
+                        type_: "permission.rejected".to_string(),
+                    })
+                } else {
+                    let directory = if crate::instructions::is_uri(&skill.path)
+                    {
+                        crate::instructions::uri(None, &skill.id)
+                    } else {
+                        dirname(&skill.path)
+                    };
+                    let content = to_model_output(
+                        &skill.name,
+                        &crate::instructions::instructions_text(&skill),
+                        &directory,
+                        &prepare_files(&skill),
+                    );
+                    Ok(SkillResult {
+                        output: Output {
+                            directory: directory.clone(),
+                            content: content.clone(),
+                        },
+                        content,
+                        metadata: Json::Object(vec![
+                            (
+                                "name".to_string(),
+                                Json::String(skill.name.clone()),
+                            ),
+                            (
+                                "directory".to_string(),
+                                Json::String(directory),
+                            ),
+                        ]),
+                    })
+                }
+            }
+        }
+    }
+
+    // OCaml: execute ~authorize ~resolve input
+    pub fn execute<A, R>(
+        authorize: A,
+        resolve: R,
+        input: &Input,
+    ) -> Result<SkillResult, String>
+    where
+        A: Fn(&PermissionRequest) -> bool,
+        R: Fn(&str) -> Result<Option<crate::instructions::Skill>, String>,
+    {
+        execute_typed(authorize, resolve, input)
+            .map_err(|failure| failure.message)
+    }
+}
+
+// ---------- wait ----------
+
+pub mod wait {
+    use super::{split_lines, trim};
+    use crate::json::Json;
+
+    pub fn name() -> &'static str { "wait" }
+    pub fn id() -> &'static str { "opencode.tool.wait" }
+    pub fn codemode() -> bool { false }
+
+    // ~4.5 min, just under the 5 min prompt-cache TTL.
+    pub fn max_wait_ms() -> i64 { 270_000 }
+    pub fn inline_max_chars() -> i64 { 8_000 }
+    pub fn inline_max_lines() -> i64 { 150 }
+
+    pub fn description() -> &'static str {
+        "Pause until a background job you started finishes. Call it only when you have no other work. It returns as soon as a job finishes, with that job's result, when a user message or automation arrives, or right away if nothing is running. After about 4.5 minutes it returns with the jobs still running and how long each has run; call it again to keep waiting. A result returned here isn't sent again as a <background-result>."
+    }
+
+    // wait-guidance.ts waitOffered.
+    // OCaml: offered ~full_codemode ~codemode_wait ~subagent_join
+    pub fn offered(
+        full_codemode: bool,
+        codemode_wait: bool,
+        subagent_join: bool,
+    ) -> bool {
+        full_codemode && codemode_wait && !subagent_join
+    }
+
+    pub fn format_elapsed(ms: i64) -> String {
+        let sec = std::cmp::max(0, (ms as f64 / 1000.0).round() as i64);
+        if sec < 60 {
+            format!("{}s", sec)
+        } else {
+            let min = sec / 60;
+            let rem = sec % 60;
+            if rem == 0 {
+                format!("{}m", min)
+            } else {
+                format!("{}m {}s", min, rem)
+            }
+        }
+    }
+
+    // JobList.Item, the fields wait/cancel read. [kind] is one of
+    // codemode/shell/subagent/image/video.
+    #[derive(Clone, Debug)]
+    pub struct Job {
+        pub id: String,
+        pub session_id: String,
+        pub kind: String,
+        // running | completed | error | cancelled
+        pub status: String,
+        pub command: String,
+        pub agent: String,
+        pub description: String,
+        pub path: String,
+        pub started_ms: i64,
+        pub completed_ms: Option<i64>,
+    }
+
+    // OCaml: job ?(command = "") ?(agent = "") ?(description = "")
+    //        ?(path = "") ?completed_ms ~id ~session_id ~kind
+    //        ~status ~started_ms ()
+    pub fn job(
+        command: Option<String>,
+        agent: Option<String>,
+        description: Option<String>,
+        path: Option<String>,
+        completed_ms: Option<i64>,
+        id: String,
+        session_id: String,
+        kind: String,
+        status: String,
+        started_ms: i64,
+    ) -> Job {
+        Job {
+            id,
+            session_id,
+            kind,
+            status,
+            command: command.unwrap_or_default(),
+            agent: agent.unwrap_or_default(),
+            description: description.unwrap_or_default(),
+            path: path.unwrap_or_default(),
+            started_ms,
+            completed_ms,
+        }
+    }
+
+    pub fn collapse_whitespace(text: &str) -> String {
+        let mut buffer = String::with_capacity(text.len());
+        let mut pending_space = false;
+        for c in text.bytes() {
+            if c == b' ' || c == b'\t' || c == b'\n' || c == b'\r' {
+                pending_space = !buffer.is_empty();
+            } else {
+                if pending_space {
+                    buffer.push(' ');
+                }
+                pending_space = false;
+                buffer.push(c as char);
+            }
+        }
+        buffer
+    }
+
+    pub fn slice60(text: &str) -> String {
+        if text.len() <= 60 {
+            text.to_string()
+        } else {
+            text[..60].to_string()
+        }
+    }
+
+    pub fn job_label(item: &Job) -> String {
+        match item.kind.as_str() {
+            "codemode" => "Code Mode script".to_string(),
+            "shell" => {
+                format!("shell: {}", slice60(&collapse_whitespace(&item.command)))
+            }
+            "subagent" => format!(
+                "subagent ({}): {}",
+                item.agent,
+                slice60(&collapse_whitespace(&item.description))
+            ),
+            "image" => format!("image: {}", item.path),
+            _ => format!("video: {}", item.path),
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub enum Steer {
+        UserMessage,
+        Automation,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub enum WakeReason {
+        JobWake,
+        Steer(Steer),
+        Timeout,
+    }
+
+    // SessionInbox.Item, the fields interrupt/claim read.
+    #[derive(Clone, Debug)]
+    pub struct InboxItem {
+        pub id: String,
+        // user | synthetic | ...
+        pub kind: String,
+        // steer | queue
+        pub delivery: String,
+        pub text: String,
+        pub metadata: Vec<(String, Json)>,
+    }
+
+    pub fn interrupt(items: &[InboxItem]) -> Option<Steer> {
+        items.iter().find_map(|item| {
+            if item.delivery != "steer" {
+                None
+            } else if item.kind == "user" {
+                Some(Steer::UserMessage)
+            } else if item.kind == "synthetic"
+                && item
+                    .metadata
+                    .iter()
+                    .find(|(k, _)| k == "source")
+                    .map(|(_, v)| v.clone())
+                    == Some(Json::String("automation".to_string()))
+            {
+                Some(Steer::Automation)
+            } else {
+                None
+            }
+        })
+    }
+
+    pub fn extract_background_body(text: &str) -> String {
+        let text = trim(text);
+        let prefix = "<background-result";
+        let suffix = "</background-result>";
+        let starts = text.len() >= prefix.len()
+            && &text[..prefix.len()] == prefix;
+        let ends = text.len() >= suffix.len()
+            && &text[text.len() - suffix.len()..] == suffix;
+        if !(starts && ends) {
+            text.to_string()
+        } else {
+            match text.find('>') {
+                None => text.to_string(),
+                Some(open_end) => {
+                    let body_start = open_end + 1;
+                    let body_end = text.len() - suffix.len();
+                    if body_end < body_start {
+                        text.to_string()
+                    } else {
+                        let body = &text[body_start..body_end];
+                        let body = if body.starts_with('\n') {
+                            &body[1..]
+                        } else {
+                            body
+                        };
+                        let body = if body.ends_with('\n') {
+                            &body[..body.len() - 1]
+                        } else {
+                            body
+                        };
+                        body.to_string()
+                    }
+                }
+            }
+        }
+    }
+
+    // capInlineOutput: preview + saved-path suffix, keeping a shell
+    // notice tail whole when it fits. [save] is ToolOutput.save.
+    // OCaml: cap_inline_output ~save text output_length
+    pub fn cap_inline_output<F>(
+        save: F,
+        text: &str,
+        output_length: Option<i64>,
+    ) -> String
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        let lines = split_lines(text);
+        if lines.len() as i64 <= inline_max_lines()
+            && text.len() as i64 <= inline_max_chars()
+        {
+            return text.to_string();
+        }
+        let tail = match output_length {
+            Some(length)
+                if length + 2 <= text.len() as i64
+                    && &text[length as usize..(length + 2) as usize]
+                        == "\n\n" =>
+            {
+                text[length as usize..].to_string()
+            }
+            _ => "".to_string(),
+        };
+        let extra = split_lines(&tail).len() as i64 - 1;
+        let keep = tail.len() as i64 <= inline_max_chars()
+            && extra < inline_max_lines();
+        let notice = if keep { tail } else { "".to_string() };
+        let preview_lines: Vec<String> = lines
+            .into_iter()
+            .enumerate()
+            .filter(|(index, _)| {
+                (*index as i64)
+                    < inline_max_lines() - if keep { extra } else { 0 }
+            })
+            .map(|(_, line)| line)
+            .collect();
+        let preview = preview_lines.join("\n");
+        let preview = {
+            let limit = inline_max_chars() - notice.len() as i64;
+            if preview.len() as i64 <= limit {
+                preview
+            } else {
+                preview[..std::cmp::max(0, limit) as usize].to_string()
+            }
+        };
+        let existing_path = {
+            let needle = "full output saved to ";
+            let mut found = None;
+            let mut i = 0usize;
+            while i + needle.len() <= text.len() {
+                if &text[i..i + needle.len()] == needle {
+                    let start = i + needle.len();
+                    let mut stop = start;
+                    while stop < text.len()
+                        && !matches!(
+                            text.as_bytes()[stop],
+                            b' ' | b'\t' | b'\n' | b'\r' | b']' | b')'
+                        )
+                    {
+                        stop += 1;
+                    }
+                    found = Some(text[start..stop].to_string());
+                    break;
+                }
+                i += 1;
+            }
+            found
+        };
+        let saved_path = match existing_path {
+            Some(path) => Some(path),
+            None => save(text),
+        };
+        let suffix = match saved_path {
+            Some(path) => format!(
+                "\n\n[output truncated to preview; full output saved to {}]",
+                path
+            ),
+            None => "\n\n[output truncated to preview]".to_string(),
+        };
+        format!("{}{}{}", preview, suffix, notice)
+    }
+
+    pub fn format_running_list(
+        running: &[Job],
+        now_ms: i64,
+    ) -> Option<String> {
+        if running.is_empty() {
+            None
+        } else {
+            let lines: Vec<String> = running
+                .iter()
+                .map(|item| {
+                    format!(
+                        "- {} ({}, running for {})",
+                        item.id,
+                        job_label(item),
+                        format_elapsed(now_ms - item.started_ms)
+                    )
+                })
+                .collect();
+            Some(format!("Still running:\n{}", lines.join("\n")))
+        }
+    }
+
+    #[derive(Clone, Debug)]
+    pub struct Finished {
+        pub id: String,
+        pub status: String,
+        pub duration_ms: Option<i64>,
+        pub body: Option<String>,
+        pub output_length: Option<i64>,
+    }
+
+    // OCaml: render ~save ~woke_by ~timeout_ms ~finished
+    //        ~unclaimed ~running ~now_ms
+    pub fn render<F>(
+        save: F,
+        woke_by: WakeReason,
+        timeout_ms: i64,
+        finished: &[Finished],
+        unclaimed: &[Finished],
+        running: &[Job],
+        now_ms: i64,
+    ) -> String
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        let mut sections: Vec<String> = Vec::new();
+        match woke_by {
+            WakeReason::Steer(Steer::UserMessage) => {
+                sections.push(
+                    "Wait ended early because a user message arrived."
+                        .to_string(),
+                );
+            }
+            WakeReason::Steer(Steer::Automation) => {
+                sections.push(
+                    "Wait ended early because an automation arrived."
+                        .to_string(),
+                );
+            }
+            WakeReason::Timeout if finished.is_empty() && unclaimed.is_empty() => {
+                sections.push(format!(
+                    "Wait timed out after {} with no jobs finished.",
+                    format_elapsed(timeout_ms)
+                ));
+            }
+            WakeReason::JobWake | WakeReason::Timeout => {}
+        }
+        for entry in finished {
+            let duration = match entry.duration_ms {
+                Some(ms) => format!(", took {}", format_elapsed(ms)),
+                None => "".to_string(),
+            };
+            let body = match &entry.body {
+                Some(body) if trim(body) != "" => {
+                    cap_inline_output(&save, body, entry.output_length)
+                }
+                _ => "(no output)".to_string(),
+            };
+            sections.push(format!(
+                "Job {} ({}{}):\n{}",
+                entry.id, entry.status, duration, body
+            ));
+        }
+        for entry in unclaimed {
+            let duration = match entry.duration_ms {
+                Some(ms) => format!(", took {}", format_elapsed(ms)),
+                None => "".to_string(),
+            };
+            sections.push(format!(
+                "Job {} ({}{}): its result arrives as a <background-result> message.",
+                entry.id, entry.status, duration
+            ));
+        }
+        if let Some(text) = format_running_list(running, now_ms) {
+            sections.push(text);
+        }
+        if sections.is_empty() {
+            "No background jobs are currently running.".to_string()
+        } else {
+            sections.join("\n\n")
+        }
+    }
+
+    // Job kinds whose notice is skipped once wait returns inline.
+    pub fn inline_kinds() -> Vec<&'static str> {
+        vec!["codemode", "shell", "image", "video"]
+    }
+
+    // The wait execute, synchronous: [jobs] lists this session's
+    // background jobs, [inbox] its pending inbox items,
+    // [cancel_inbox] claims a queued result (false when it lost the
+    // race), [collect] holds claimable ids while [wait_until] blocks
+    // and returns their settled entries, [get] reads one job's
+    // settled info. Blocking is a poll loop in the host wiring.
+    // OCaml: execute ~session_id ~cap_ms ~now_ms ~jobs ~inbox
+    //        ~cancel_inbox ~collect ~get ~save
+    // collect : claimable -> running_ids -> cap_ms ->
+    //           (unit -> wake_reason) -> wake_reason * finished list
+    pub fn execute<Now, Jobs, Inbox, CancelInbox, Collect, Get, Save>(
+        session_id: &str,
+        cap_ms: i64,
+        now_ms: Now,
+        jobs: Jobs,
+        inbox: Inbox,
+        cancel_inbox: CancelInbox,
+        collect: Collect,
+        get: Get,
+        save: Save,
+    ) -> String
+    where
+        Now: Fn() -> i64,
+        Jobs: Fn() -> Vec<Job>,
+        Inbox: Fn() -> Vec<InboxItem>,
+        CancelInbox: Fn(&str) -> bool,
+        Collect: Fn(
+            Vec<String>,
+            Vec<String>,
+            i64,
+            &dyn Fn() -> WakeReason,
+        ) -> (WakeReason, Vec<Finished>),
+        Get: Fn(&str) -> Option<Job>,
+        Save: Fn(&str) -> Option<String>,
+    {
+        let respond = |woke_by: WakeReason,
+                       finished: &[Finished],
+                       unclaimed: &[Finished]|
+         -> String {
+            let running: Vec<Job> = jobs()
+                .into_iter()
+                .filter(|item| item.status == "running")
+                .collect();
+            render(
+                &save,
+                woke_by,
+                cap_ms,
+                finished,
+                unclaimed,
+                &running,
+                now_ms(),
+            )
+        };
+        let inbox_items = inbox();
+        match interrupt(&inbox_items) {
+            Some(reason) => respond(WakeReason::Steer(reason), &[], &[]),
+            None => {
+                let mut pending_ids: Vec<String> = Vec::new();
+                let mut finished: Vec<Finished> = Vec::new();
+                for item in &inbox_items {
+                    if item.kind == "synthetic" {
+                        let meta = |key: &str| -> Option<Json> {
+                            item.metadata
+                                .iter()
+                                .find(|(k, _)| k == key)
+                                .map(|(_, v)| v.clone())
+                        };
+                        let job_id = match meta("jobID") {
+                            Some(Json::String(id)) => Some(id),
+                            _ => match meta("childID") {
+                                Some(Json::String(id)) => Some(id),
+                                _ => None,
+                            },
+                        };
+                        if let Some(job_id) = job_id {
+                            pending_ids.insert(0, job_id.clone());
+                            if cancel_inbox(&item.id) {
+                                let status = match meta("state") {
+                                    Some(Json::String(state)) => state,
+                                    _ => "completed".to_string(),
+                                };
+                                let output_length =
+                                    match (meta("source"), meta("outputLength"))
+                                    {
+                                        (
+                                            Some(Json::String(source)),
+                                            Some(Json::Number(raw)),
+                                        ) if source == "shell" => {
+                                            raw.parse::<i64>().ok()
+                                        }
+                                        _ => None,
+                                    };
+                                finished.push(Finished {
+                                    id: job_id,
+                                    status,
+                                    duration_ms: None,
+                                    body: Some(extract_background_body(
+                                        &item.text,
+                                    )),
+                                    output_length,
+                                });
+                            }
+                        }
+                    }
+                }
+                if !finished.is_empty() {
+                    respond(WakeReason::JobWake, &finished, &[])
+                } else {
+                    let watch: Vec<Job> = jobs()
+                        .into_iter()
+                        .filter(|item| !pending_ids.contains(&item.id))
+                        .collect();
+                    let claimable: Vec<String> = watch
+                        .iter()
+                        .filter_map(|item| {
+                            if inline_kinds().contains(&item.kind.as_str()) {
+                                Some(item.id.clone())
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    let running_ids: Vec<String> = watch
+                        .iter()
+                        .filter_map(|item| {
+                            if item.status == "running" {
+                                Some(item.id.clone())
+                            } else {
+                                None
+                            }
+                        })
+                        .collect();
+                    if running_ids.is_empty() {
+                        "No background jobs are currently running."
+                            .to_string()
+                    } else {
+                        let wake_check = || match interrupt(&inbox()) {
+                            Some(reason) => WakeReason::Steer(reason),
+                            None => WakeReason::JobWake,
+                        };
+                        let (woke_by, collected) = collect(
+                            claimable.clone(),
+                            running_ids.clone(),
+                            cap_ms,
+                            &wake_check,
+                        );
+                        let finished = collected;
+                        let unclaimed: Vec<Finished> = running_ids
+                            .iter()
+                            .filter(|id| !claimable.contains(id))
+                            .filter_map(|id| {
+                                let info = get(id);
+                                match &info {
+                                    Some(item)
+                                        if item.status == "running" =>
+                                    {
+                                        None
+                                    }
+                                    _ => {
+                                        let (status, duration_ms) =
+                                            match &info {
+                                                Some(item) => (
+                                                    item.status.clone(),
+                                                    item.completed_ms.map(
+                                                        |completed| {
+                                                            std::cmp::max(
+                                                                0,
+                                                                completed
+                                                                    - item
+                                                                        .started_ms,
+                                                            )
+                                                        },
+                                                    ),
+                                                ),
+                                                None => (
+                                                    "completed".to_string(),
+                                                    None,
+                                                ),
+                                            };
+                                        Some(Finished {
+                                            id: id.clone(),
+                                            status,
+                                            duration_ms,
+                                            body: None,
+                                            output_length: None,
+                                        })
+                                    }
+                                }
+                            })
+                            .collect();
+                        let _ = session_id;
+                        respond(woke_by, &finished, &unclaimed)
+                    }
+                }
+            }
+        }
+    }
+}

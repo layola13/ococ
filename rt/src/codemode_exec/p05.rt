@@ -1,0 +1,806 @@
+pub fn execute_call(host: _, run: _, entry: _, method_name: _, params: _) {
+  let mut outcome = 
+    match method_name {
+    "tool" => (
+        let mut path = entry.name;
+        match resolve_tool host path {
+        None => Error (unknown_tool host.entries path)
+        Some tool => 
+          let mut path = tool.path;
+          let mut input = 
+            if tool.freeform {
+              match entry.input {
+              crate::message::String s => crate::message::Object [ ("input", crate::message::String s) ]
+              other => other
+            } else { entry.input
+          match tool_kind host path {
+          Durable phases => (
+              match phases.start /*~*/key: entry.key input {
+              Error d => Error d
+              Ok data => 
+                  let mut detached = 
+                    with_run_lock run (||
+                        entry.phase <- Durable_started data;
+                        run.detached)
+                  if detached { (
+                    /* Suspended while start ran is refused, so this is
+                       an interrupt/end: cancel the started work. */
+                    let mut cancel = 
+                      with_run_lock run (||
+                          if entry.cancel_done { false
+                          } else { (
+                            entry.cancel_done <- true;
+                            true))
+                    if cancel { (/*RT-TODO: try*/ phases.cancel data { // RT-TODO: with _ -> ());
+                    Error (diagnostic "ExecutionFailure" "interrupted"))
+                  } else { phases.wait /*~*/key: entry.key data)
+          Plain | Idempotent => host.handler.call_tool path input)
+    "search" => Ok (search host.entries entry.input)
+    ( "bun_file_text" | "bun_file_bytes" | "bun_file_exists"
+      "bun_file_stat" | "bun_file_delete" | "bun_write" | "bun_glob" ) => 
+        bun_call host method_name params
+    "fetch_begin" => (
+        let mut url = crate::codemode_fetch::strip_fragment (string_field params "url");
+        if String::length url >= 11 && String::sub url 0 11 = "opencode://" {
+          match crate::codemode::api_path url {
+          Error message => Error (diagnostic "ExecutionFailure" message)
+          Ok path => (
+              /* fetchOpencode: shell permission for the equivalent
+                 `opencode api` command, before the request runs;
+                 Corrected feedback reaches the program as the
+                 rejection message (cli formats it). */
+              let mut authorized = 
+                match host.api_authorize {
+                None => Ok ()
+                Some authorize => 
+                    let mut method_ = 
+                      let mut given = string_field params "method";
+                      String::uppercase_ascii
+                        (if given = "" { "GET" } else { given)
+                    authorize url method_ path
+              match authorized {
+              Error message => 
+                  Error (diagnostic "ExecutionFailure" message)
+              Ok () => (
+                  match host.api {
+                  Some api => (
+                      let mut method_ = 
+                        let mut given = string_field params "method";
+                        String::uppercase_ascii
+                          (if given = "" { "GET" } else { given)
+                      let mut headers = 
+                        match field_of params "headers" {
+                        Some (crate::message::Array pairs) => 
+                            list::filter_map
+                              (match __arg { // RT-TODO: function
+                                crate::message::Array
+                                    [ crate::message::String name; crate::message::String value ] ->
+                                    Some (name, value)
+                                _ => None)
+                              pairs
+                        Some (crate::message::Object fields) => 
+                            list::filter_map
+                              (fun (name, value) ->
+                                match value {
+                                crate::message::String value => Some (name, value)
+                                _ => None)
+                              fields
+                        _ => []
+                      let mut body = 
+                        if method_ = "GET" || method_ = "HEAD" { None
+                        } else {
+                          match field_of params "body" {
+                          Some (crate::message::String body) => 
+                              Some
+                                (if
+                                   field_of params "bodyBase64"
+                                   = Some (crate::message::Bool true)
+                                 {
+                                   option::value
+                                     (crate::catalog_fetch::base64_decode body)
+                                     /*~*/default: ""
+                                 } else { body)
+                          _ => None
+                      match
+                        api
+                          {
+                            api_method = method_;
+                            api_path = path;
+                            api_headers = headers;
+                            api_body = body;
+                          }
+                      { // RT-TODO: with
+                      Ok response => 
+                          Ok
+                            (crate::message::Object
+                               [
+                                 ( "api",
+                                   crate::message::Object
+                                     [
+                                       ( "status",
+                                         crate::message::Int response.api_status );
+                                       ( "statusText",
+                                         crate::message::String
+                                           response.api_status_text );
+                                       ("url", crate::message::String url);
+                                       ("redirected", crate::message::Bool false);
+                                       ( "headers",
+                                         crate::message::Array
+                                           (list::map
+                                              (fun (name, value) ->
+                                                crate::message::Array
+                                                  [
+                                                    crate::message::String name;
+                                                    crate::message::String value;
+                                                  ])
+                                              response
+                                                .api_response_headers) );
+                                       ( "body",
+                                         crate::message::String
+                                           response.api_response_body );
+                                     ] );
+                               ])
+                      Error d => Error d)
+                  None => 
+                      Error
+                        (diagnostic "ExecutionFailure"
+                           crate::codemode::api_unavailable_message)))
+        } else {
+          match crate::codemode_fetch::validate_initial url {
+          Error message => Error (diagnostic "ExecutionFailure" message)
+          Ok url => (
+              match host.fetch_authorize {
+              Some authorize => (
+                  match authorize url /*~*/save: (crate::permission::site url) {
+                  Error message => 
+                      Error (diagnostic "ExecutionFailure" message)
+                  Ok () => 
+                      Ok (crate::message::Object [ ("seq", crate::message::Int entry.seq) ]))
+              None => 
+                  Ok (crate::message::Object [ ("seq", crate::message::Int entry.seq) ])))
+    "agent" if host.agent_durable != None => (
+        let mut durable = option::get host.agent_durable;
+        let mut args = 
+          match field_of params "args" {
+          Some (crate::message::Array items) => items
+          _ => []
+        match durable.agent_start args {
+        Error d => Error d
+        Ok data => 
+            let mut detached = 
+              with_run_lock run (||
+                  entry.phase <- Durable_started data;
+                  run.detached)
+            if detached { (
+              let mut cancel = 
+                with_run_lock run (||
+                    if entry.cancel_done { false
+                    } else { (
+                      entry.cancel_done <- true;
+                      true))
+              if cancel { (/*RT-TODO: try*/ durable.agent_cancel data { // RT-TODO: with _ -> ());
+              Error (diagnostic "ExecutionFailure" "interrupted"))
+            } else { durable.agent_wait data args)
+    "fetch_check" => (
+        let mut next = string_field params "url";
+        let mut from = string_field params "redirectedFrom";
+        match crate::codemode_fetch::validate_redirect from next {
+        Error message => Error (diagnostic "ExecutionFailure" message)
+        Ok next => (
+            match host.fetch_assert_not_denied {
+            Some assert_not_denied => (
+                match assert_not_denied /*~*/url: next /*~*/redirected_from: from {
+                Error message => 
+                    Error (diagnostic "ExecutionFailure" message)
+                Ok () => Ok (crate::message::Object [ ("url", crate::message::String next) ]))
+            None => Ok (crate::message::Object [ ("url", crate::message::String next) ])))
+    ("agent" | "llm" | "agent_start" | "worker") as kind => (
+        match host.handler.agents {
+        None => 
+            Error
+              (diagnostic "ExecutionFailure"
+                 "agent() and llm() are not available in this session.")
+        Some agents => 
+            let mut args = 
+              match field_of params "args" {
+              Some (crate::message::Array items) => items
+              _ => []
+            let mut wrap = match __arg { // RT-TODO: function
+              Ok v => Ok v
+              Error message => Error (diagnostic "ToolFailure" message)
+            wrap
+              (match kind {
+              "agent" => agents.agent args
+              "llm" => agents.llm args
+              "agent_start" => agents.agent_start args
+              _ => 
+                  let mut op = string_field params "op";
+                  let mut id = string_field params "id";
+                  agents.worker op (crate::message::String id /*RT-TODO: cons ::*/ , args)))
+    other => 
+        Error (diagnostic "ExecutionFailure" ("unknown reverse method " + other))
+  outcome
+
+/* Run one admitted host call synchronously and return its outcome
+   (the deleted JS host received it over NDJSON; the OCaml evaluator
+   calls in-process, on [all] threads for parallel calls). Admission
+   (seq, journal, limit) happens in [admit]/[over_limit] before. */
+}
+pub fn reverse_call(host: _, run: _, entry: _, method_name: _, params: _) {
+  let mut replayed = 
+    with_run_lock run (||
+        match hashtbl::find_opt run.replay entry.seq {
+        Some saved if saved == entry => (
+            match entry.phase {
+            Settled outcome => Some outcome
+            Durable_started _ | Running_idempotent | Running_blocking => 
+                None)
+        _ => None)
+  let mut outcome = 
+    match replayed {
+    Some outcome => 
+        /* Completed before the suspend: recorded outcome, no rerun,
+           no second admission against maxToolCalls. */
+        if entry.counted {
+          record_call host entry
+            (match outcome with Ok _ -> "completed" | Error _ -> "error");
+        (match (method_name, outcome) {
+        "fetch_begin", Ok (crate::message::Object fields)
+          when !(list::mem_assoc "api" fields) ->
+            Ok (crate::message::Object [ ("replayed", crate::message::Object fields) ])
+        _ => outcome)
+    None => (
+        let mut saved_phase = 
+          with_run_lock run (|| entry.phase)
+        match (method_name, saved_phase) {
+        "agent", Durable_started data => (
+            /* Resume reconnects through wait(data); start never reruns. */
+            match host.agent_durable {
+            Some durable => 
+                let mut args = 
+                  match field_of entry.input "args" {
+                  Some (crate::message::Array items) => items
+                  _ => []
+                let mut outcome = durable.agent_wait data args;
+                settle host run entry outcome;
+                outcome
+            None => 
+                Error
+                  (diagnostic "ExecutionFailure"
+                     "cannot resume because that function is no longer a \
+                      durable function"))
+        "tool", Durable_started data => (
+            /* Resume reconnects through wait(data); start never reruns. */
+            match tool_kind host entry.name {
+            Durable phases => 
+                let mut outcome = phases.wait /*~*/key: entry.key data;
+                settle host run entry outcome;
+                outcome
+            Plain | Idempotent => 
+                Error
+                  (diagnostic "ExecutionFailure"
+                     "cannot resume because that function is no longer a \
+                      durable function"))
+        "fetch_begin", Settled _ => assert false
+        _ => 
+            let mut detached = with_run_lock run (|| run.detached);
+            let mut outcome = 
+              if detached {
+                Error (diagnostic "ExecutionFailure" "interrupted")
+              } else {
+                match fire_before host entry {
+                Error d => Error d
+                Ok () => execute_call host run entry method_name params
+            /* fetch_begin for a real HTTP request settles at fetch_end. */
+            let mut pending_fetch = 
+              method_name = "fetch_begin"
+              && (match outcome {
+                 Ok (crate::message::Object fields) => 
+                     list::mem_assoc "seq" fields
+                 _ => false)
+            if *pending_fetch { settle host run entry outcome;
+            outcome)
+  outcome
+
+/* Admit a reverse call: assign its seq/key in call order, journal
+   it, and enforce maxToolCalls. A call over the limit is not
+   admitted and does not appear in toolCalls. */
+}
+pub fn admit(host: _, run: _, method_name: _, params: _) {
+  let display = |__arg0, __arg1, __arg2, kind| { classify host method_name params in };
+  let mut entry = 
+    with_run_lock run (||
+      let mut seq = run.next_seq;
+      run.next_seq <- seq + 1;
+      match hashtbl::find_opt run.replay seq {
+      Some saved => 
+          /* Replay of a saved call: same entry, same key. */
+          saved
+      None => 
+          let mut entry = 
+            {
+              seq;
+              key = run.run_id + ":" + string_of_int seq;
+              display;
+              name;
+              method_name;
+              input = journal_input method_name params;
+              counted;
+              durable =
+                (match kind with Durable _ -> true | Plain | Idempotent -> false)
+                || (method_name = "agent" && host.agent_durable != None);
+              phase =
+                (match kind {
+                Idempotent => Running_idempotent
+                Plain | Durable _ => Running_blocking);
+              cancel_done = false;
+              before_done = false;
+              after_done = false;
+            }
+          run.journal <- run.journal /*RT-TODO: list append @*/ + [ entry ];
+          entry)
+  /* progressHooks tool.before: the running row publishes at once
+     (outside the run lock; the publisher reads rows under it). */
+  if counted || row_of_entry (ref 0) entry != None {
+    notify_diff_changed host.diffs;
+  entry
+
+}
+pub fn over_limit(host: _, run: _, entry: _) {
+  entry.counted
+  &&
+  match host.limits.max_tool_calls {
+  None => false
+  Some max => 
+      with_run_lock run (||
+          match hashtbl::find_opt run.replay entry.seq {
+          Some saved if saved == entry => false
+          _ => 
+              if run.admitted >= max { (
+                entry.phase <-
+                  Settled
+                    (Error
+                       (diagnostic "ToolCallLimitExceeded"
+                          (format! "Tool call limit of %d exceeded."
+                             max)));
+                run.journal <-
+                  list::filter (|e| e.seq != entry.seq) run.journal;
+                true)
+              } else { (
+                run.admitted <- run.admitted + 1;
+                host.call_count <- run.admitted;
+                false))
+
+/* Cancel started durable work left in flight when a run ends or is
+   interrupted for real. Never called on suspend. */
+}
+pub fn cancel_started(host: _, run: _) {
+  /* A durable call admitted just before the program ended may still
+     be in start on its thread; wait for it to settle into started
+     (or finish) so its work is cancelled, not leaked. */
+  let mut deadline = unix::gettimeofday () + 2.;
+  let wait_starts = || {  };
+    let mut pending = 
+      with_run_lock run (||
+          list::exists
+            (|entry|
+              entry.durable
+              &&
+              match entry.phase {
+              Running_blocking => true
+              Running_idempotent | Durable_started _ | Settled _ => false)
+            run.journal)
+    if pending && unix::gettimeofday () < deadline { (
+      thread::delay 0.001;
+      wait_starts ())
+  wait_starts ();
+  let mut started = 
+    with_run_lock run (||
+        run.detached <- true;
+        list::filter_map
+          (|entry|
+            match entry.phase {
+            Durable_started data if *entry.cancel_done => 
+                entry.cancel_done <- true;
+                Some (entry, data)
+            _ => None)
+          run.journal)
+  list::iter
+    (fun (entry, data) ->
+      if entry.method_name = "agent" {
+        match host.agent_durable {
+        Some durable => (/*RT-TODO: try*/ durable.agent_cancel data { // RT-TODO: with _ -> ())
+        None => ()
+      } else {
+        match tool_kind host entry.name {
+        Durable phases => (/*RT-TODO: try*/ phases.cancel data { // RT-TODO: with _ -> ())
+        Plain | Idempotent => ())
+    started;
+  /* Calls still in flight when the run ends or is interrupted for
+     real settle their after hook as interrupted, once. */
+  let mut in_flight = 
+    with_run_lock run (||
+        list::filter
+          (|entry|
+            match entry.phase {
+            Settled _ => false
+            Running_blocking | Running_idempotent | Durable_started _ => 
+                true)
+          run.journal)
+  list::iter (|entry| fire_after host entry Interrupted_result) in_flight
+
+}
+pub fn blocking_calls(run: _) {
+  with_run_lock run (||
+      list::filter_map
+        (|entry|
+          match entry.phase {
+          Running_blocking => Some (entry.key, entry.display)
+          Running_idempotent | Durable_started _ | Settled _ => None)
+        run.journal)
+
+/* ---------- compile / execute ---------- */
+
+/* Language dispatch: OPENCODE_CODEMODE=ocaml|js forces a language
+   (js now only selects the migration error below); otherwise the
+   Codemode_ocaml.looks_like_ocaml heuristic decides. Every entry
+   point (execute, compile, run_program) dispatches through here. */
+}
+pub fn codemode_language(code: _) {
+  match sys::getenv_opt "OPENCODE_CODEMODE" {
+  Some "js" => Js
+  Some "ocaml" => Ocaml
+  _ => if crate::codemode_ocaml::looks_like_ocaml code { Ocaml } else { Js
+
+/* JS/TS codemode programs are never run or silently skipped: the
+   Bun/Node host is deleted, so they fail with this migration error
+   (same style as the JS/TS plugin migration error). */
+}
+pub fn js_migration_diagnostic() {
+  diagnostic "ExecutionFailure"
+    "JS/TS codemode program is not supported: opencode-fast removed \
+     the Bun/Node codemode runtime. Migrate the program to OCaml \
+     codemode: let result = tools.read {|{\"path\":\"README.md\"}|} in \
+     return result (tools.<path> <input>, search \"query\", \
+     inputs.<name>, session_id, log \"msg\")."
+
+}
+pub fn js_migration_failure() {
+  Failure
+    { error = js_migration_diagnostic; logs = []; truncated = false; tool_calls = [] }
+
+}
+pub fn compile(_host: _, code: _) {
+  match crate::codemode::parse_input_blocks code {
+  Error e => Error (diagnostic /*~*/line: e.line /*~*/column: e.column e.kind e.message)
+  Ok parsed => (
+      match codemode_language parsed.crate::codemode::code {
+      Js => Error js_migration_diagnostic
+      Ocaml => (
+          /*RT-TODO: try*/
+            let mut _ = (crate::codemode_ocaml::parse parsed.crate::codemode::code);
+            Ok ()
+          { // RT-TODO: with crate::codemode_ocaml::Eval_error message ->
+            Error (diagnostic "ParseError" message)))
+
+}
+pub fn truncate_output(limits: _, value: _, logs: _) {
+  match limits.max_output_bytes {
+  None => (value, logs, false)
+  Some max => 
+      let mut text = crate::codemode::json_compact value;
+      if String::length text <= max { (value, logs, false)
+      } else {
+        ( crate::message::String (crate::tui_util::utf8_byte_prefix text max),
+          logs,
+          true )
+
+}
+pub fn uuid_counter() {
+    ref 0
+
+}
+pub fn new_run_id() {
+  uuid_counter += 1;
+  let mut seed = 
+    int_of_float (unix::gettimeofday () * 1000.)
+    ^ (unix::getpid () << 16) ^ (*uuid_counter * 2654435761)
+  let mut state = ref seed;
+  let next = || {  };
+    state = (*state * 1103515245 + 12345) & 0x7fffffff;
+    *state
+  format! "%04x%04x-%04x-4%03x-%04x-%04x%04x%04x" (next () & 0xffff)
+    (next () & 0xffff) (next () & 0xffff) (next () & 0xfff)
+    (0x8000 | (next () & 0x3fff))
+    (next () & 0xffff) (next () & 0xffff) (next () & 0xffff)
+
+}
+pub fn seed_of_run_id(run_id: _) {
+  let mut hash = ref 2166136261;
+  String::iter
+    (|c| hash = (*hash ^ u8::code c) * 16777619 & 0xffffffff)
+    run_id;
+  if *hash = 0 { 1 } else { *hash
+
+/* ---------- OCaml codemode ---------- */
+
+
+/* ---------- extension globals (fetch / agents / bun) ---------- */
+
+/* fetch.ts response shape for the OCaml surface: the streaming
+   response's data fields plus the body text (json_of_string it). */
+}
+pub fn merge_headers(headers: _) {
+  list::fold_left
+    (fun acc (name, value) ->
+      match list::assoc_opt name acc {
+      Some existing => 
+          (name, existing + ", " + value)
+          /*RT-TODO: cons ::*/ , list::remove_assoc name acc
+      None => acc /*RT-TODO: list append @*/ + [ (name, value) ])
+    [] headers
+
+/* fetch.ts StreamingResponse data fields; [body] is present only
+   once collected (journal replay / settled), [__handle] names the
+   live body for fetch_read/fetch_text/fetch_cancel. */
+}
+pub fn fetch_response_json((reason: Option<_>) {
+    "") ?handle status headers url
+    redirected body () =
+  crate::message::Object
+    ([
+       ("status", crate::message::Int status);
+       ( "statusText",
+         crate::message::String
+           (if reason != "" { reason } else { crate::http_server::reason status) );
+       ("ok", crate::message::Bool (status >= 200 && status < 300));
+       ( "headers",
+         crate::message::Object
+           (list::map
+              (fun (name, value) -> (name, crate::message::String value))
+              (merge_headers headers)) );
+       ("url", crate::message::String url);
+       ("redirected", crate::message::Bool redirected);
+     ]
+    /*RT-TODO: list append @*/ + (match body {
+       Some body => [ ("body", crate::message::String body) ]
+       None => [])
+    /*RT-TODO: list append @*/ +
+    match handle {
+    Some handle => [ ("__handle", crate::message::String handle) ]
+    None => [])
+}
+pub fn fetch_init(args: _) {
+  let url = |__arg0, init| {  };
+    match args {
+    | crate::message::String url /*RT-TODO: cons ::*/ , init /*RT-TODO: cons ::*/ , _ => (url, init)
+    [ crate::message::String url ] => (url, crate::message::Object [])
+    _ => ("", crate::message::Object [])
+  let field = |name| { field_of init name in };
+  let mut method_ = 
+    match field "method" {
+    None => Ok "GET"
+    Some (crate::message::String m) => Ok (String::uppercase_ascii m)
+    Some _ => Error "fetch method must be a string"
+  let mut stringify = match __arg { // RT-TODO: function
+    crate::message::String s => Some s
+    crate::message::Int n => Some (string_of_int n)
+    crate::message::Float f => Some (format! "%g" f)
+    crate::message::Bool b => Some (string_of_bool b)
+    _ => None
+  let mut headers = 
+    match field "headers" {
+    None | Some crate::message::Null => Ok []
+    Some (crate::message::Object fields) => 
+        list::fold_left
+          (fun acc (name, value) ->
+            match (acc, stringify value) {
+            Ok pairs, Some value => Ok (pairs /*RT-TODO: list append @*/ + [ (name, value) ])
+            Ok _, None => 
+                Error
+                  (format!
+                     "The \"headers.%s\" property must be of type string"
+                     name)
+            Error _, _ => acc)
+          (Ok []) fields
+    Some (crate::message::Array pairs) => 
+        list::fold_left
+          (fun acc pair ->
+            match (acc, pair) {
+            Ok pairs, crate::message::Array [ crate::message::String name; value ] => (
+                match stringify value {
+                Some value => Ok (pairs /*RT-TODO: list append @*/ + [ (name, value) ])
+                None => 
+                    Error "The \"headers\" entries must be string pairs")
+            Ok _, _ => Error "The \"headers\" entries must be string pairs"
+            Error _, _ => acc)
+          (Ok []) pairs
+    Some _ => Error "The \"headers\" property must be an object or array"
+  /* fetch.ts: body whitelist, checked before permission; null is
+     no body; GET/HEAD with a body is rejected by global fetch. */
+  let mut body = 
+    match field "body" {
+    None | Some crate::message::Null => Ok None
+    Some (crate::message::String body) => Ok (Some body)
+    Some _ => 
+        Error
+          "A fetch body must be a string, a Uint8Array, an ArrayBuffer,            URLSearchParams, or a file from Bun.file()."
+  let mut redirect = 
+    match field "redirect" {
+    None => Ok "follow"
+    Some (crate::message::String ("follow" | "manual" | "error" as r)) => Ok r
+    Some (crate::message::String r) => 
+        Error
+          (format!
+             "The \"redirect\" property must be \"follow\", \"manual\", or               \"error\", got \"%s\""
+             r)
+    Some _ => Error "The \"redirect\" property must be a string"
+  match (method_, headers, body, redirect) {
+  Error message, _, _, _ => Error message
+  _, Error message, _, _ => Error message
+  _, _, Error message, _ => Error message
+  _, _, _, Error message => Error message
+  Ok method_, Ok headers, Ok body, Ok redirect => 
+      if (method_ = "GET" || method_ = "HEAD") && body != None {
+        Error "Request { // RT-TODO: with GET/HEAD method cannot have body"
+      } else { Ok (url, method_, headers, body, redirect)
+
+/* Resolve a redirect Location against the current URL (RFC 3986
+   subset: absolute, scheme-relative, absolute-path, relative). */
+}
+pub fn resolve_location(base: _, location: _) {
+  if crate::codemode_fetch::scheme_of location != None { location
+  } else {
+    let mut origin = crate::codemode_fetch::origin_of base;
+    if String::length location >= 2 && String::sub location 0 2 = "//" {
+      let mut scheme = 
+        match String::index_opt base b':' {
+        Some i => String::sub base 0 i
+        None => "https"
+      scheme + ":" + location
+    } else { if location != "" && location[0] = b'/' { origin + location
+    } else {
+      let mut path = 
+        let mut after_origin = 
+          String::sub base (String::length origin)
+            (String::length base - String::length origin)
+        match String::rindex_opt after_origin b'/' {
+        Some i => String::sub after_origin 0 (i + 1)
+        None => "/"
+      origin + path + location
+
+/* fetch.ts request loop: manual redirects, each hop checked
+   (assertNotDenied), 30s timeout, redirected() method/header
+   rules. [check ~url ~redirected_from] is the per-hop gate. */
+}
+pub fn perform_fetch(host: _, (check : _, (url : _, (method_ : _, (headers : _, (body : _, (redirect : _, __arg7: _ /*RT-TODO: pattern :*/, __arg8: _ /*RT-TODO: pattern (Message.json, diagnostic)*/, result: _) {
+  let mut deadline = 
+    unix::gettimeofday () + (float_of_int crate::codemode_fetch::timeout_ms / 1000.)
+  let loop = |redirects, target, method_, headers, body| {  };
+    let curl_argv = |_config, head| {  };
+      [ "curl"; "-q"; "-sS"; "-D"; head; "-N"; "--compressed";
+        "--max-redirs"; "0"; "-X"; method_ ]
+      /*RT-TODO: list append @*/ + list::concat_map (fun (name, value) -> [ "-H"; name + ": " + value ]) headers
+      /*RT-TODO: list append @*/ + (match body with Some _ -> [ "--data-binary"; "@-" ] | None -> [])
+      /*RT-TODO: list append @*/ + [ "--"; target ]
+    match
+      crate::http_engine::spawn_stream method_ /*~*/url: target headers body /*~*/redirects: 0
+        curl_argv ()
+    { // RT-TODO: with
+    Error message => Error (diagnostic "ExecutionFailure" message)
+    Ok spawned => (
+        match crate::http_engine::read_head deadline spawned {
+        Error crate::http_engine::Timeout => 
+            crate::http_engine::abort_stream spawned;
+            Error
+              (diagnostic "ExecutionFailure"
+                 (format! "fetch timed out after %dms"
+                    crate::codemode_fetch::timeout_ms))
+        Error (crate::http_engine::Eof_without_head detail) => 
+            let status = |__arg0, stderr| { crate::http_engine::finish_stream spawned in };
+            let mut detail = 
+              if detail != "" { detail } else { String::trim stderr
+            Error
+              (diagnostic "ExecutionFailure"
+                 (if detail != "" { detail
+                  } else {
+                    format! "fetch failed { // RT-TODO: with exit code %d"
+                      (crate::http_engine::exit_code status)))
+        Ok head => 
+            let mut status = head.crate::http_engine::status;
+            let mut response_headers = head.crate::http_engine::headers;
+            let mut location = list::assoc_opt "location" response_headers;
+            if
+              (!(crate::codemode_fetch::is_redirect_status status))
+              || location = None || redirect = "manual"
+            { {
+              host.fetch_counter <- host.fetch_counter + 1;
+              let mut handle_id = 
+                format! "fetch-%d" host.fetch_counter
+              let mut json = 
+                fetch_response_json /*~*/reason: head.crate::http_engine::reason
+                  /*~*/handle: handle_id status /*~*/headers: response_headers
+                  /*~*/url: target /*~*/redirected: (redirects > 0) /*~*/body: None ()
+              hashtbl::replace host.fetch_handles handle_id
+                {
+                  spawned = Some spawned;
+                  prefix = head.crate::http_engine::prefix;
+                  deadline;
+                  done_ = false;
+                  read_any = false;
+                  collected = buffer::create 8192;
+                  settle = None;
+                  head_json = json;
+                };
+              Ok json
+}
+            } else { {
+              /* fetch.ts: response.body?.cancel() on redirect hops;
+                 the hop body is never downloaded. */
+              crate::http_engine::abort_stream spawned;
+              if redirect = "error" {
+                Error
+                  (diagnostic "ExecutionFailure"
+                     (format!
+                        "fetch got a redirect from %s { // RT-TODO: with redirect: \"error\"."
+                        target))
+              } else { if redirects >= crate::codemode_fetch::max_redirects {
+                Error
+                  (diagnostic "ExecutionFailure"
+                     (format! "Too many redirects (more than %d)"
+                        crate::codemode_fetch::max_redirects))
+              } else {
+                let mut next = 
+                  crate::codemode_fetch::strip_fragment
+                    (resolve_location target (option::get location))
+                match crate::codemode_fetch::validate_redirect /*~*/from: target next {
+                Error message => 
+                    Error (diagnostic "ExecutionFailure" message)
+                Ok next => (
+                    match check /*~*/url: next /*~*/redirected_from: target {
+                    Error message => 
+                        Error (diagnostic "ExecutionFailure" message)
+                    Ok () => 
+                        let method_ = |__arg0, to_get| {  };
+                          crate::codemode_fetch::redirected_method status method_
+                        let mut headers = 
+                          let mut headers = 
+                            if to_get {
+                              list::filter
+                                (fun (name, _) ->
+                                  not
+                                    (list::mem (String::lowercase_ascii name)
+                                       [
+                                         "content-type";
+                                         "content-length";
+                                         "content-encoding";
+                                         "content-language";
+                                         "content-location";
+                                       ]))
+                                headers
+                            } else { headers
+                          if
+                            crate::codemode_fetch::origin_of target
+                            != crate::codemode_fetch::origin_of next
+                          {
+                            list::filter
+                              (fun (name, _) ->
+                                not
+                                  (list::mem (String::lowercase_ascii name)
+                                     [
+                                       "authorization";
+                                       "cookie";
+                                       "proxy-authorization";
+                                     ]))
+                              headers
+                          } else { headers
+                        loop /*~*/redirects: (redirects + 1) /*~*/target: next
+                          method_ headers
+                          /*~*/body: (if to_get { None } else { body))
+            })
+  loop /*~*/redirects: 0 /*~*/target: url method_ headers body
+
+/* StreamingResponse body operations. A body is single-consume:
+   fetch_read takes chunks until done, fetch_text/fetch_json
+   collect the rest (only before any read), fetch_cancel drops
+   it. The 30s deadline covers reads, not just the head. */

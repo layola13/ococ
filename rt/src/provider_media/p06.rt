@@ -1,0 +1,782 @@
+// Ported from lib/provider_media.ml (ococ 0.1.249)
+
+use super::p01::*;
+use super::p02::*;
+use crate::json::Json;
+
+/* AssemblyAI job status mapping (job-outcomes identity.status:
+   an unknown state is invalid output, not running). */
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AssemblyaiJobStatus {
+    Pending,
+    Completed,
+    Failed,
+    Unknown,
+}
+
+pub fn assemblyai_job_status(body: &Json) -> AssemblyaiJobStatus {
+    match crate::ai_job_outcomes::assemblyai_status(body) {
+        crate::ai_job_outcomes::Outcome::Running => AssemblyaiJobStatus::Pending,
+        crate::ai_job_outcomes::Outcome::Completed => {
+            AssemblyaiJobStatus::Completed
+        }
+        crate::ai_job_outcomes::Outcome::Failed(_) => AssemblyaiJobStatus::Failed,
+        _ => AssemblyaiJobStatus::Unknown,
+    }
+}
+
+// ---------- embeddings ----------
+
+#[derive(Clone, Debug)]
+pub struct EmbeddingRequest {
+    pub model: String,
+    pub values: Vec<String>,
+    pub dimensions: Option<i64>,
+    pub input_type: Option<String>,
+    pub native: Option<Json>,
+}
+
+pub fn embedding_request(
+    model: &str,
+    values: Vec<String>,
+    dimensions: Option<i64>,
+    input_type: Option<String>,
+    native: Option<Json>,
+) -> EmbeddingRequest {
+    EmbeddingRequest {
+        model: model.to_string(),
+        values,
+        dimensions,
+        input_type,
+        native,
+    }
+}
+
+pub const google_embed_max_batch: i64 = 100;
+
+pub fn openai_embeddings_body(r: &EmbeddingRequest) -> Json {
+    merge_native(
+        obj(vec![
+            kv("encoding_format", str_("float")),
+            kv("model", str_(&r.model)),
+            kv(
+                "input",
+                Some(Json::Array(
+                    r.values
+                        .iter()
+                        .map(|v| Json::String(v.clone()))
+                        .collect(),
+                )),
+            ),
+            kv("dimensions", opt_int(r.dimensions)),
+        ]),
+        r.native.clone(),
+    )
+}
+
+pub fn google_task_type(input_type: &Option<String>) -> Option<String> {
+    match input_type.as_deref() {
+        Some("query") => Some("RETRIEVAL_QUERY".to_string()),
+        Some("document") => Some("RETRIEVAL_DOCUMENT".to_string()),
+        _ => input_type.clone(),
+    }
+}
+
+pub fn google_embed_body(r: &EmbeddingRequest) -> Json {
+    let fields = obj(vec![
+        kv("taskType", opt_str(&google_task_type(&r.input_type))),
+        kv("outputDimensionality", opt_int(r.dimensions)),
+    ]);
+    merge_native(
+        obj(vec![kv(
+            "requests",
+            Some(Json::Array(
+                r.values
+                    .iter()
+                    .map(|value| {
+                        merge(
+                            obj(vec![
+                                kv("model", str_(&format!("models/{}", r.model))),
+                                kv(
+                                    "content",
+                                    Some(obj(vec![kv(
+                                        "parts",
+                                        Some(Json::Array(vec![obj(vec![kv(
+                                            "text",
+                                            str_(value),
+                                        )])])),
+                                    )])),
+                                ),
+                            ]),
+                            fields.clone(),
+                        )
+                    })
+                    .collect(),
+            )),
+        )]),
+        r.native.clone(),
+    )
+}
+
+pub fn vertex_predict_embeddings_body(r: &EmbeddingRequest) -> Json {
+    merge_native(
+        obj(vec![
+            kv(
+                "instances",
+                Some(Json::Array(
+                    r.values
+                        .iter()
+                        .map(|value| {
+                            obj(vec![
+                                kv("content", str_(value)),
+                                kv(
+                                    "task_type",
+                                    opt_str(&google_task_type(&r.input_type)),
+                                ),
+                            ])
+                        })
+                        .collect(),
+                )),
+            ),
+            kv(
+                "parameters",
+                Some(obj(vec![kv(
+                    "outputDimensionality",
+                    opt_int(r.dimensions),
+                )])),
+            ),
+        ]),
+        r.native.clone(),
+    )
+}
+
+#[derive(Clone, Debug)]
+pub struct EmbeddingResult {
+    pub embeddings: Vec<Vec<f64>>,
+    pub input_tokens: Option<f64>,
+    pub total_tokens: Option<f64>,
+}
+
+pub fn floats_of_json(value: &Json) -> Vec<f64> {
+    match value {
+        Json::Array(items) => items
+            .iter()
+            .filter_map(|item| crate::json::as_float(item))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+// base64 little-endian float32
+pub fn base64_decode(s: &str) -> Vec<u8> {
+    let table = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut buf: Vec<u8> = Vec::with_capacity(s.len() * 3 / 4);
+    let mut acc: i64 = 0;
+    let mut bits: i64 = 0;
+    for c in s.bytes() {
+        if c != b'=' && c != b'\n' && c != b'\r' {
+            if let Some(v) = table.iter().position(|t| *t == c) {
+                acc = (acc << 6) | v as i64;
+                bits += 6;
+                if bits >= 8 {
+                    bits -= 8;
+                    buf.push(((acc >> bits) & 0xff) as u8);
+                }
+            }
+        }
+    }
+    buf
+}
+
+pub fn float32_of_bytes(bytes: &[u8], offset: usize) -> f64 {
+    let bits = (bytes[offset] as u32)
+        | ((bytes[offset + 1] as u32) << 8)
+        | ((bytes[offset + 2] as u32) << 16)
+        | ((bytes[offset + 3] as u32) << 24);
+    f32::from_bits(bits) as f64
+}
+
+pub fn decode_openai_embeddings(body: &Json) -> Result<EmbeddingResult, Error> {
+    let route = find_route("openai-embeddings").unwrap();
+    match crate::json::find("data", body) {
+        Some(Json::Array(items)) => {
+            let mut indexed: Vec<(i64, Option<Json>)> = items
+                .iter()
+                .enumerate()
+                .map(|(pos, item)| {
+                    let index = match crate::json::find("index", item) {
+                        Some(v) => {
+                            crate::json::as_int(v).unwrap_or(pos as i64)
+                        }
+                        None => pos as i64,
+                    };
+                    (
+                        index,
+                        crate::json::find("embedding", item).cloned(),
+                    )
+                })
+                .collect();
+            indexed.sort_by(|(a, _), (b, _)| a.cmp(b));
+            let mut embeddings: Vec<Vec<f64>> = Vec::new();
+            for (_, embedding) in &indexed {
+                match embedding {
+                    Some(arr @ Json::Array(_)) => {
+                        embeddings.push(floats_of_json(arr))
+                    }
+                    Some(Json::String(b64)) => {
+                        let bytes = base64_decode(b64);
+                        if bytes.len() % 4 != 0 {
+                            return invalid(
+                                &route,
+                                &format!(
+                                    "{} returned an invalid base64 embedding: byte length {} is not a multiple of 4",
+                                    route.name,
+                                    bytes.len()
+                                ),
+                            );
+                        }
+                        embeddings.push(
+                            (0..bytes.len() / 4)
+                                .map(|i| float32_of_bytes(&bytes, i * 4))
+                                .collect(),
+                        );
+                    }
+                    _ => {
+                        return invalid(
+                            &route,
+                            &format!("{} returned an invalid embedding", route.name),
+                        )
+                    }
+                }
+            }
+            let usage = crate::json::find("usage", body);
+            let field = |name: &str| -> Option<f64> {
+                match usage {
+                    Some(u) => match crate::json::find(name, u) {
+                        Some(v) => crate::json::as_float(v),
+                        None => None,
+                    },
+                    None => None,
+                }
+            };
+            Ok(EmbeddingResult {
+                embeddings,
+                input_tokens: field("prompt_tokens"),
+                total_tokens: field("total_tokens"),
+            })
+        }
+        _ => invalid(
+            &route,
+            &format!("{} returned no embeddings", route.name),
+        ),
+    }
+}
+
+pub fn decode_google_embeddings(body: &Json) -> Result<EmbeddingResult, Error> {
+    match crate::json::find("embeddings", body) {
+        Some(Json::Array(items)) => Ok(EmbeddingResult {
+            embeddings: items
+                .iter()
+                .map(|item| match crate::json::find("values", item) {
+                    Some(arr) => floats_of_json(arr),
+                    None => Vec::new(),
+                })
+                .collect(),
+            input_tokens: None,
+            total_tokens: None,
+        }),
+        _ => invalid(
+            &find_route("google-embed-content").unwrap(),
+            "Google embedContent returned no embeddings",
+        ),
+    }
+}
+
+/* Cohere native /v2/embed over the shared embedding request:
+   inputType query|document lowers to search_query/search_document. */
+pub fn cohere_embed_body(r: &EmbeddingRequest) -> Json {
+    let request = crate::provider_cohere::embed_request(
+        &r.model,
+        Some(r.values.clone()),
+        None,
+        r.input_type.clone(),
+        None,
+        None,
+        r.dimensions,
+        None,
+    );
+    fn convert(value: &crate::message::Json) -> Json {
+        match value {
+            crate::message::Json::Object(fields) => Json::Object(
+                fields
+                    .iter()
+                    .map(|(k, v)| (k.clone(), convert(v)))
+                    .collect(),
+            ),
+            crate::message::Json::Array(items) => {
+                Json::Array(items.iter().map(|item| convert(item)).collect())
+            }
+            crate::message::Json::String(s) => Json::String(s.clone()),
+            crate::message::Json::Bool(b) => Json::Bool(*b),
+            crate::message::Json::Null => Json::Null,
+            crate::message::Json::Int(i) => Json::Number(i.to_string()),
+            crate::message::Json::Float(f) => Json::Number(fmt_g(*f)),
+        }
+    }
+    match crate::provider_cohere::embed_body(&request) {
+        Ok(body) => merge_native(convert(&body), r.native.clone()),
+        Err(e) => Json::Object(vec![(
+            "error".to_string(),
+            Json::String(e.message.clone()),
+        )]),
+    }
+}
+
+pub fn decode_cohere_embeddings(body: &Json) -> Result<EmbeddingResult, Error> {
+    let route = find_route("cohere-embed").unwrap();
+    fn convert(value: &Json) -> crate::message::Json {
+        match value {
+            Json::Object(fields) => crate::message::Json::Object(
+                fields
+                    .iter()
+                    .map(|(k, v)| (k.clone(), convert(v)))
+                    .collect(),
+            ),
+            Json::Array(items) => crate::message::Json::Array(
+                items.iter().map(|item| convert(item)).collect(),
+            ),
+            Json::String(s) => crate::message::Json::String(s.clone()),
+            Json::Bool(b) => crate::message::Json::Bool(*b),
+            Json::Null => crate::message::Json::Null,
+            Json::Number(n) => match n.parse::<i64>() {
+                Ok(i) => crate::message::Json::Int(i),
+                Err(_) => {
+                    crate::message::Json::Float(n.parse::<f64>().unwrap_or(0.0))
+                }
+            },
+        }
+    }
+    match crate::provider_cohere::decode_embed(&convert(body)) {
+        Ok(result) => Ok(EmbeddingResult {
+            embeddings: result.embeddings.clone(),
+            input_tokens: result.input_tokens,
+            total_tokens: result.input_tokens,
+        }),
+        Err(e) => invalid(&route, &e.message.clone()),
+    }
+}
+
+// ---------- decisions ----------
+
+#[derive(Clone, Debug)]
+pub enum Question {
+    Predicate {
+        name: String,
+        instructions: String,
+        criteria_true: Option<String>,
+        criteria_false: Option<String>,
+    },
+    Choice {
+        name: String,
+        instructions: String,
+        choices: Vec<(String, Option<String>)>,
+    },
+    Score {
+        name: String,
+        instructions: String,
+        labels: Vec<String>,
+    },
+}
+
+pub fn question_name(question: &Question) -> &str {
+    match question {
+        Question::Predicate { name, .. } => name,
+        Question::Choice { name, .. } => name,
+        Question::Score { name, .. } => name,
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum DecisionPart {
+    TextPart(String),
+    JsonPart(Json),
+    ImagePart(String),
+}
+
+pub fn openai_decisions_body(
+    model: &str,
+    input: &[DecisionPart],
+    questions: &[Question],
+    native: Option<Json>,
+) -> Json {
+    let input_part = |part: &DecisionPart| -> Json {
+        match part {
+            DecisionPart::TextPart(text) => obj(vec![
+                kv("type", str_("input_text")),
+                kv("text", str_(text)),
+            ]),
+            DecisionPart::JsonPart(value @ Json::Object(_)) => obj(vec![
+                kv("type", str_("input_json")),
+                kv("data", Some(value.clone())),
+            ]),
+            DecisionPart::JsonPart(value @ Json::Array(items))
+                if items
+                    .iter()
+                    .all(|item| matches!(item, Json::Object(_))) =>
+            {
+                obj(vec![
+                    kv("type", str_("input_json")),
+                    kv("data", Some(value.clone())),
+                ])
+            }
+            DecisionPart::JsonPart(value) => obj(vec![
+                kv("type", str_("input_text")),
+                kv("text", str_(&crate::json::to_string(value))),
+            ]),
+            DecisionPart::ImagePart(url) => obj(vec![
+                kv("type", str_("input_image")),
+                kv("image_url", str_(url)),
+            ]),
+        }
+    };
+    let question_json = |question: &Question| -> Json {
+        match question {
+            Question::Predicate {
+                name,
+                instructions,
+                criteria_true,
+                criteria_false,
+            } => {
+                let meanings: Vec<String> = [
+                    criteria_true
+                        .as_ref()
+                        .map(|t| format!("True means: {}", t)),
+                    criteria_false
+                        .as_ref()
+                        .map(|f| format!("False means: {}", f)),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                obj(vec![
+                    kv("name", str_(name)),
+                    kv("type", str_("predicate")),
+                    kv(
+                        "instructions",
+                        str_(&if meanings.is_empty() {
+                            instructions.clone()
+                        } else {
+                            format!("{}\n\n{}", instructions, meanings.join("\n"))
+                        }),
+                    ),
+                ])
+            }
+            Question::Choice {
+                name,
+                instructions,
+                choices,
+            } => obj(vec![
+                kv("name", str_(name)),
+                kv("type", str_("choice")),
+                kv("instructions", str_(instructions)),
+                kv(
+                    "choices",
+                    Some(Json::Array(
+                        choices
+                            .iter()
+                            .map(|(value, description)| {
+                                obj(vec![
+                                    kv("value", str_(value)),
+                                    kv(
+                                        "description",
+                                        str_(description.as_deref().unwrap_or("")),
+                                    ),
+                                ])
+                            })
+                            .collect(),
+                    )),
+                ),
+            ]),
+            Question::Score {
+                name,
+                instructions,
+                labels,
+            } => obj(vec![
+                kv("name", str_(name)),
+                kv("type", str_("score")),
+                kv("instructions", str_(instructions)),
+                kv(
+                    "labels",
+                    Some(Json::Array(
+                        labels
+                            .iter()
+                            .map(|l| Json::String(l.clone()))
+                            .collect(),
+                    )),
+                ),
+            ]),
+        }
+    };
+    merge_native(
+        obj(vec![
+            kv("model", str_(model)),
+            kv(
+                "input",
+                Some(Json::Array(vec![obj(vec![
+                    kv("role", str_("user")),
+                    kv(
+                        "content",
+                        Some(Json::Array(
+                            input.iter().map(|part| input_part(part)).collect(),
+                        )),
+                    ),
+                ])])),
+            ),
+            kv(
+                "questions",
+                Some(Json::Array(
+                    questions
+                        .iter()
+                        .map(|question| question_json(question))
+                        .collect(),
+                )),
+            ),
+        ]),
+        native,
+    )
+}
+
+#[derive(Clone, Debug)]
+pub enum Answer {
+    PredicateAnswer {
+        name: String,
+        probability: f64,
+    },
+    ChoiceAnswer {
+        name: String,
+        choice: String,
+        probabilities: Vec<(String, f64)>,
+        confidence: f64,
+    },
+    ScoreAnswer {
+        name: String,
+        score: f64,
+        probabilities: Vec<(i64, String, f64)>,
+        confidence: f64,
+    },
+    RefusalAnswer {
+        name: String,
+        message: Option<String>,
+    },
+}
+
+pub fn answer_name(answer: &Answer) -> &str {
+    match answer {
+        Answer::PredicateAnswer { name, .. } => name,
+        Answer::ChoiceAnswer { name, .. } => name,
+        Answer::ScoreAnswer { name, .. } => name,
+        Answer::RefusalAnswer { name, .. } => name,
+    }
+}
+
+pub fn probability_ok(p: f64) -> bool {
+    p >= 0.0 && p <= 1.0
+}
+
+pub fn decode_decisions(
+    route: &Route,
+    questions: &[Question],
+    body: &Json,
+) -> Result<Vec<Answer>, Error> {
+    match crate::json::find("answers", body) {
+        Some(Json::Array(items)) => {
+            let decode = |item: &Json| -> Result<Answer, Error> {
+                let name = match crate::json::find("name", item) {
+                    Some(Json::String(s)) => s.clone(),
+                    _ => String::new(),
+                };
+                match crate::json::find("type", item) {
+                    Some(Json::String(kind)) if kind == "predicate" => {
+                        let p = match crate::json::find("probability", item) {
+                            Some(v) => {
+                                crate::json::as_float(v).unwrap_or(-1.0)
+                            }
+                            None => -1.0,
+                        };
+                        if probability_ok(p) {
+                            Ok(Answer::PredicateAnswer {
+                                name,
+                                probability: p,
+                            })
+                        } else {
+                            invalid(
+                                route,
+                                &format!(
+                                    "{} returned an invalid probability",
+                                    route.name
+                                ),
+                            )
+                        }
+                    }
+                    Some(Json::String(kind)) if kind == "choice" => {
+                        let choice = match crate::json::find("choice", item) {
+                            Some(Json::String(s)) => s.clone(),
+                            Some(Json::Bool(b)) => b.to_string(),
+                            _ => String::new(),
+                        };
+                        let probabilities: Vec<(String, f64)> =
+                            match crate::json::find("probabilities", item) {
+                                Some(Json::Array(ps)) => ps
+                                    .iter()
+                                    .filter_map(|p| {
+                                        match (
+                                            crate::json::find("value", p),
+                                            crate::json::find("probability", p),
+                                        ) {
+                                            (
+                                                Some(Json::String(v)),
+                                                Some(prob),
+                                            ) => crate::json::as_float(prob)
+                                                .map(|f| (v.clone(), f)),
+                                            (
+                                                Some(Json::Bool(b)),
+                                                Some(prob),
+                                            ) => crate::json::as_float(prob)
+                                                .map(|f| (b.to_string(), f)),
+                                            _ => None,
+                                        }
+                                    })
+                                    .collect(),
+                                _ => Vec::new(),
+                            };
+                        let confidence =
+                            match crate::json::find("confidence", item) {
+                                Some(v) => {
+                                    crate::json::as_float(v).unwrap_or(0.0)
+                                }
+                                None => 0.0,
+                            };
+                        Ok(Answer::ChoiceAnswer {
+                            name,
+                            choice,
+                            probabilities,
+                            confidence,
+                        })
+                    }
+                    Some(Json::String(kind)) if kind == "score" => {
+                        let score = match crate::json::find("score", item) {
+                            Some(v) => crate::json::as_float(v).unwrap_or(0.0),
+                            None => 0.0,
+                        };
+                        let probabilities: Vec<(i64, String, f64)> =
+                            match crate::json::find("probabilities", item) {
+                                Some(Json::Array(ps)) => ps
+                                    .iter()
+                                    .filter_map(|p| {
+                                        match (
+                                            crate::json::find("value", p),
+                                            crate::json::find("label", p),
+                                            crate::json::find("probability", p),
+                                        ) {
+                                            (
+                                                Some(v),
+                                                Some(Json::String(label)),
+                                                Some(prob),
+                                            ) => match (
+                                                crate::json::as_int(v),
+                                                crate::json::as_float(prob),
+                                            ) {
+                                                (Some(i), Some(f)) => {
+                                                    Some((i, label.clone(), f))
+                                                }
+                                                _ => None,
+                                            },
+                                            _ => None,
+                                        }
+                                    })
+                                    .collect(),
+                                _ => Vec::new(),
+                            };
+                        let confidence =
+                            match crate::json::find("confidence", item) {
+                                Some(v) => {
+                                    crate::json::as_float(v).unwrap_or(0.0)
+                                }
+                                None => 0.0,
+                            };
+                        Ok(Answer::ScoreAnswer {
+                            name,
+                            score,
+                            probabilities,
+                            confidence,
+                        })
+                    }
+                    Some(Json::String(kind)) if kind == "refusal" => {
+                        Ok(Answer::RefusalAnswer {
+                            name,
+                            message: match crate::json::find("message", item) {
+                                Some(Json::String(s)) => Some(s.clone()),
+                                _ => None,
+                            },
+                        })
+                    }
+                    _ => invalid(
+                        route,
+                        &format!("{} returned an unknown answer type", route.name),
+                    ),
+                }
+            };
+            let mut answers: Vec<Answer> = Vec::new();
+            for item in items {
+                answers.push(decode(item)?);
+            }
+            // reorder to question order when every question is answered
+            let ordered: Vec<Answer> = questions
+                .iter()
+                .filter_map(|q| {
+                    answers
+                        .iter()
+                        .find(|a| answer_name(a) == question_name(q))
+                        .cloned()
+                })
+                .collect();
+            Ok(if ordered.len() == answers.len() {
+                ordered
+            } else {
+                answers
+            })
+        }
+        _ => invalid(route, &format!("{} returned no answers", route.name)),
+    }
+}
+
+/* Cloudflare run envelope: result is the System One response or a
+   completed run record wrapping it. */
+pub fn cloudflare_decisions_body(model: &str, input_json: Json) -> Json {
+    obj(vec![
+        kv("model", str_(model)),
+        kv("input", Some(input_json)),
+    ])
+}
+
+pub fn cloudflare_decisions_unwrap(body: &Json) -> Option<Json> {
+    match crate::json::find("result", body) {
+        Some(result @ Json::Object(_)) => {
+            match crate::json::find("answers", result) {
+                Some(_) => Some(result.clone()),
+                None => match (
+                    crate::json::find("state", result),
+                    crate::json::find("result", result),
+                ) {
+                    (Some(Json::String(state)), Some(inner))
+                        if state == "Completed" =>
+                    {
+                        Some(inner.clone())
+                    }
+                    _ => None,
+                },
+            }
+        }
+        _ => None,
+    }
+}

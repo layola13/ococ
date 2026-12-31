@@ -1,0 +1,758 @@
+// Ported from lib/instructions.ml (ococ 0.1.249) — part 6:
+// parse_value (block parser value dispatch + sanitize recovery).
+use super::p01::*;
+use super::p02::*;
+use super::p03::*;
+use super::p04::*;
+use super::p05::*;
+use std::collections::HashMap;
+
+fn drop_trailing_blank(lines: Vec<String>) -> Vec<String> {
+    let mut lines = lines;
+    while matches!(lines.last(), Some(line) if line.is_empty()) {
+        lines.pop();
+    }
+    lines
+}
+
+fn literal_body(collected: &[String]) -> Vec<String> {
+    collected
+        .iter()
+        .map(|line| {
+            if trim(line).is_empty() {
+                String::new()
+            } else {
+                line[2..].to_string()
+            }
+        })
+        .collect()
+}
+
+fn collect_following(
+    following: &[String],
+    indent: i64,
+) -> (Vec<String>, Vec<String>) {
+    let mut collected = Vec::new();
+    let mut index = 0;
+    while index < following.len()
+        && (trim(&following[index]).is_empty()
+            || indent_of(&following[index]) > indent)
+    {
+        collected.push(following[index].clone());
+        index += 1;
+    }
+    (collected, following[index..].to_vec())
+}
+
+fn finish(
+    anchor: &Option<String>,
+    tag: &Option<String>,
+    value: YamlValue,
+) -> Option<YamlValue> {
+    let value = match tag {
+        Some(token)
+            if token.len() > 3
+                && token.starts_with("!<")
+                && token.contains(':')
+                && !yaml_verbatim_known(token) =>
+        {
+            value
+        }
+        _ => yaml_apply_tag(tag.as_deref(), value),
+    };
+    if let Some(name) = anchor {
+        if value != YamlValue::YInvalid {
+            yaml_anchors
+                .lock()
+                .unwrap()
+                .insert(name.clone(), value.clone());
+        }
+    }
+    // A tag that cannot resolve its block node is a
+    // js-yaml parse error for the whole frontmatter,
+    // like the scalar/flow paths (par728).
+    if value == YamlValue::YInvalid {
+        None
+    } else {
+        Some(value)
+    }
+}
+
+fn tag_unknown(tag: Option<&str>) -> bool {
+    !matches!(
+        tag,
+        None | Some(
+            "!" | "!!str" | "!!int" | "!!float" | "!!bool" | "!!null"
+                | "!!timestamp" | "!!binary" | "!!seq" | "!!map" | "!!set"
+                | "!!omap" | "!!pairs"
+        )
+    )
+}
+
+impl MdParser {
+    fn flow_literal(
+        &mut self,
+        raw: &str,
+        indent: i64,
+        following: Vec<String>,
+        flow_anchors: &Option<HashMap<String, YamlValue>>,
+    ) -> Option<YamlValue> {
+        // The literal sanitize builds from this line and
+        // the following lines unchanged: blank or indented
+        // lines join it dedented by the two spaces
+        // sanitize inserts (sanitize only reaches a
+        // top-level line, so indent is 0), trailing blanks
+        // stripped by its |-; a line indented by one ends
+        // the rewritten block scalar and leaves a stray
+        // indented line, still a parse error (par740).
+        if let Some(snapshot) = flow_anchors {
+            restore_anchors(snapshot);
+        }
+        let (collected, rest) = collect_following(&following, indent);
+        self.lines = rest.into_iter().collect();
+        if collected
+            .iter()
+            .any(|line| !trim(line).is_empty() && indent_of(line) < 2)
+        {
+            return None;
+        }
+        let body = literal_body(&collected);
+        let mut parts = vec![trim(raw).to_string()];
+        parts.extend(drop_trailing_blank(body));
+        let literal = parts.join("\n");
+        if yaml_nonprintable(&literal) {
+            None
+        } else {
+            Some(YamlValue::YString(literal))
+        }
+    }
+    fn recover_following(
+        &mut self,
+        raw: &str,
+        indent: i64,
+        following: &[String],
+        anchors: &HashMap<String, YamlValue>,
+    ) -> Option<YamlValue> {
+        // The sanitize rewrite of the key line as a block
+        // scalar holding the literal value, following lines
+        // unchanged: the literal tag line plus the following
+        // indented/blank lines dedented by the two spaces
+        // sanitize inserts, trailing blanks stripped by its
+        // |-, as in the block-scalar recovery (par740). The
+        // rewrite drops any anchor defined on the key or
+        // following lines, so restore the anchors from
+        // before the attempt.
+        let (collected, _) = collect_following(following, indent);
+        if collected
+            .iter()
+            .any(|line| !trim(line).is_empty() && indent_of(line) < 2)
+        {
+            // A following line indented by one ends the
+            // rewritten block scalar and leaves a stray
+            // indented line: still a parse error.
+            return None;
+        }
+        let body = literal_body(&collected);
+        let mut parts = vec![trim(raw).to_string()];
+        parts.extend(drop_trailing_blank(body));
+        let literal = parts.join("\n");
+        if yaml_nonprintable(&literal) {
+            None
+        } else {
+            restore_anchors(anchors);
+            self.lines = following[collected.len()..].iter().cloned().collect();
+            Some(YamlValue::YString(literal))
+        }
+    }
+    pub fn parse_value(
+        &mut self,
+        sanitize: bool,
+        indent: i64,
+        raw: &str,
+    ) -> Option<YamlValue> {
+        let (anchor, tag, bare) = yaml_split_prefix(raw);
+        // A scalar tag on a flow collection fails the js-yaml
+        // kind check, and a scalar tag that cannot resolve its
+        // scalar text fails the explicit-tag resolve (par730);
+        // on a sanitize-eligible top-level line whose value
+        // contains a colon, markdown.ts retries the value as
+        // a block scalar, i.e. the literal text (par729).
+        let sanitize_literal = sanitize
+            && (matches!(
+                yaml_normalize_tag(tag.clone()).as_deref(),
+                Some(
+                    "!!str" | "!!int" | "!!float" | "!!bool" | "!!null"
+                    | "!!timestamp" | "!!binary"
+                )
+            )
+                // An alias node that fails on its own line --
+                // a property on the alias, an undefined name,
+                // trailing junk -- is invalid YAML alone
+                // whatever property it carries (a collection
+                // or unknown tag, a bare anchor, none), so a
+                // colon in the value recovers the literal
+                // text the same way (par743).
+                || bare.starts_with('*'))
+            && !bare.is_empty()
+            && raw.contains(':');
+        // A verbatim tag on a flow collection that fails --
+        // a collection tag's failed resolve, an unknown
+        // tag, invalid flow syntax, trailing junk, or a
+        // multi-line flow under a scalar tag -- recovers
+        // the same way: the tag supplies the colon and
+        // keeps the value from starting with [ or {, which
+        // sanitize leaves alone, and the line alone is
+        // invalid (an unclosed first line always is)
+        // (par741). Shorthand collection tags stay the
+        // collection-tag residual.
+        let verbatim_tag = match &tag {
+            Some(token) => {
+                token.len() > 3 && token.starts_with("!<") && token.ends_with('>')
+            }
+            None => false,
+        };
+        let unknown_verbatim = match &tag {
+            Some(token) => {
+                verbatim_tag && token.contains(':') && !yaml_verbatim_known(token)
+            }
+            None => false,
+        };
+        let flow_sanitize = sanitize
+            && raw.contains(':')
+            && !bare.is_empty()
+            && (bare.starts_with('[') || bare.starts_with('{'))
+            && (verbatim_tag || sanitize_literal);
+        // The sanitize rewrite drops anchors, including any
+        // defined inside the flow collection, so a literal
+        // recovery restores the anchors from before it.
+        let flow_anchors = if flow_sanitize {
+            Some(snapshot_anchors())
+        } else {
+            None
+        };
+        let unknown_tag = tag_unknown(yaml_normalize_tag(tag.clone()).as_deref());
+        // A bare tag whose node follows (or is absent) reaches
+        // the markdown.ts sanitize retry exactly when the
+        // key line is invalid YAML on its own and its value
+        // contains a colon: !!int/!!float/!!bool/!!timestamp
+        // and any unknown tag do not resolve an empty node
+        // (a verbatim tag supplies the colon, a shorthand or
+        // colon-free verbatim tag needs one in the trailing
+        // comment), while !!str/!!binary/!!null/! and the
+        // collection tags resolve it, so their following-line
+        // failures stay errors (par742).
+        let following_sanitize = sanitize
+            && raw.contains(':')
+            && (unknown_tag
+                || matches!(
+                    yaml_normalize_tag(tag.clone()).as_deref(),
+                    Some("!!int" | "!!float" | "!!bool" | "!!timestamp")
+                ));
+        if bare.is_empty() || bare.starts_with('#') {
+            // Empty, a comment-only value, or a bare anchor/tag
+            // whose node follows. Snapshot the following lines
+            // and anchors before peek/attempt consume them:
+            // the sanitize literal below is built from them
+            // (par742).
+            let following: Vec<String> = self.lines.iter().cloned().collect();
+            let anchors = if following_sanitize {
+                snapshot_anchors()
+            } else {
+                HashMap::new()
+            };
+            let attempt = match self.peek() {
+                Some(line) if indent_of(&line) > indent => {
+                    let line_indent = indent_of(&line);
+                    let text = trim(&line[line_indent as usize..]).to_string();
+                    // A scalar node on the following indented line is
+                    // the value, and a bare tag on the key line
+                    // resolves on that scalar's text, exactly as on
+                    // the same line (par730-par736): !!int over 1.0
+                    // on the next line is the explicit-tag error,
+                    // !!str over ~ is "~", !!binary over 0012 is a
+                    // Buffer (par737). Collections keep the
+                    // parse_node path; an unknown tag fails here,
+                    // recovered only by the sanitize literal below
+                    // on a top-level simple-key line (par742). The
+                    // scalar is parsed at the key's indent so plain
+                    // continuation lines
+                    // at the scalar's own indent fold in, while
+                    // sibling keys stop it.
+                    let scalar_line = !text.is_empty()
+                        && !text.starts_with('[')
+                        && !text.starts_with('{')
+                        && !(text == "-" || text.starts_with("- "))
+                        && !(text == "?" || text.starts_with("? "))
+                        && self.entry_of(&text).is_none()
+                        && !tag_unknown(
+                            yaml_normalize_tag(tag.clone()).as_deref(),
+                        );
+                    if scalar_line {
+                        let (inner_anchor, inner_tag, _) =
+                            yaml_split_prefix(&text);
+                        // Anchor and tag may split across the two
+                        // lines, but a duplicated property is a
+                        // js-yaml parse error. An unknown tag on the
+                        // following line alone is an error too: the
+                        // same-line literal recovery in yaml_scalar
+                        // belongs to a top-level key line, not to an
+                        // indented node (par742).
+                        if (anchor.is_some() && inner_anchor.is_some())
+                            || (tag.is_some() && inner_tag.is_some())
+                            || (tag.is_none()
+                                && tag_unknown(
+                                    yaml_normalize_tag(inner_tag).as_deref(),
+                                ))
+                        {
+                            None
+                        } else {
+                            self.advance();
+                            // Re-attach the key-line properties to the
+                            // scalar line so the tag resolves on the
+                            // scalar text through the same-line paths,
+                            // not on the already-resolved value.
+                            let prefix = format!(
+                                "{}{}",
+                                match &anchor {
+                                    Some(name) => format!("&{} ", name),
+                                    None => String::new(),
+                                },
+                                match &tag {
+                                    Some(token) => format!("{} ", token),
+                                    None => String::new(),
+                                }
+                            );
+                            self.parse_value(
+                                false,
+                                indent,
+                                &format!("{}{}", prefix, text),
+                            )
+                        }
+                    } else {
+                        match self.parse_node(line_indent) {
+                            Some(value) => {
+                                if unknown_tag {
+                                    None
+                                } else {
+                                    finish(&anchor, &tag, value)
+                                }
+                            }
+                            None => None,
+                        }
+                    }
+                }
+                _ => {
+                    if unknown_tag {
+                        None
+                    } else {
+                        finish(
+                            &anchor,
+                            &tag,
+                            match tag.as_deref() {
+                                Some("!!str" | "!<tag:yaml.org,2002:str>" | "!") => {
+                                    YamlValue::YString(String::new())
+                                }
+                                _ => YamlValue::YNull,
+                            },
+                        )
+                    }
+                }
+            };
+            match attempt {
+                Some(value) if following_sanitize => {
+                    // A stray indented line after a resolving node
+                    // fails the whole parse, so the sanitize retry
+                    // still recovers the literal (par742).
+                    match self.peek() {
+                        Some(line) if indent_of(&line) > indent => {
+                            self.recover_following(raw, indent, &following, &anchors)
+                        }
+                        _ => Some(value),
+                    }
+                }
+                Some(value) => Some(value),
+                None if following_sanitize => {
+                    self.recover_following(raw, indent, &following, &anchors)
+                }
+                None => None,
+            }
+        } else if bare.starts_with('|') || bare.starts_with('>') {
+            // Block scalar header: [|>] then an optional chomping
+            // and indent indicator in either order, then spaces
+            // and an optional comment. Anything else (|foo, |10,
+            // |-x, |#c) is a js-yaml parse error (par171).
+            let header_ok = {
+                let bytes = bare.as_bytes();
+                let mut index = 1;
+                let (mut chomp, mut indent_digit) = (false, false);
+                loop {
+                    if index >= bare.len() {
+                        break true;
+                    }
+                    match bytes[index] {
+                        b'-' | b'+' if !chomp => {
+                            chomp = true;
+                            index += 1;
+                        }
+                        b'1'..=b'9' if !indent_digit => {
+                            indent_digit = true;
+                            index += 1;
+                        }
+                        b' ' => {
+                            let mut rest = index;
+                            break loop {
+                                if rest >= bare.len() {
+                                    break true;
+                                } else if bytes[rest] == b' ' {
+                                    rest += 1;
+                                } else {
+                                    break bytes[rest] == b'#';
+                                }
+                            };
+                        }
+                        _ => break false,
+                    }
+                }
+            };
+            // Snapshot the following lines before block_scalar
+            // consumes them: the sanitize literal below is built
+            // from them (par740).
+            let following: Vec<String> = self.lines.iter().cloned().collect();
+            let text = if header_ok {
+                self.block_scalar(&bare, indent)
+            } else {
+                String::new()
+            };
+            // An unknown verbatim tag is a js-yaml parse error
+            // on a block scalar, as on any node; only the
+            // markdown.ts sanitize retry below recovers it, and
+            // only on a top-level simple-key line. finish would
+            // pass the content through (the same-line plain
+            // recovery of par171), so apply the tag directly
+            // here and register the anchor only on success:
+            // the sanitize rewrite drops the anchor.
+            let applied = if unknown_verbatim {
+                YamlValue::YInvalid
+            } else {
+                yaml_apply_tag(tag.as_deref(), YamlValue::YString(text.clone()))
+            };
+            if header_ok && !yaml_nonprintable(&text) && applied != YamlValue::YInvalid {
+                if let Some(name) = &anchor {
+                    yaml_anchors
+                        .lock()
+                        .unwrap()
+                        .insert(name.clone(), applied.clone());
+                }
+                Some(applied)
+            } else if sanitize
+                && raw.contains(':')
+                && (!header_ok
+                    || match yaml_normalize_tag(tag.clone()).as_deref() {
+                        Some("!!str" | "!!binary" | "!") => false,
+                        Some(_) => true,
+                        None => false,
+                    })
+            {
+                // markdown.ts sanitize rewrites a top-level
+                // simple-key line whose value contains a colon
+                // and which is invalid YAML on its own as a
+                // block scalar holding the literal value, with
+                // the following lines unchanged (par729). A
+                // verbatim tag supplies the colon, so a known
+                // verbatim tag whose resolve fails on the block
+                // content (int/float/bool/timestamp/null, or a
+                // collection tag on a scalar node) and an
+                // unknown verbatim tag recover as the literal
+                // header line plus the content lines dedented
+                // by the two spaces sanitize inserts, trailing
+                // blanks stripped by its |- (par740). The line
+                // alone is the same header over an empty block
+                // scalar: !!str, !!binary and ! resolve the
+                // empty string, so their failures (an invalid
+                // !!binary block) never reach sanitize and stay
+                // errors; an invalid header is invalid alone
+                // whatever the tag. A shorthand tag reaches
+                // this only through a colon in the header
+                // comment.
+                let (collected, _) = collect_following(&following, indent);
+                // A valid header already consumed these lines
+                // through block_scalar; an invalid one did not.
+                if !header_ok {
+                    for _ in 0..collected.len() {
+                        self.lines.pop_front();
+                    }
+                }
+                if collected
+                    .iter()
+                    .any(|line| !trim(line).is_empty() && indent_of(line) < 2)
+                {
+                    // A content line indented by one ends the
+                    // rewritten block scalar (whose first line
+                    // sanitize indents by two) and leaves a stray
+                    // indented line: still a parse error.
+                    None
+                } else {
+                    let body = literal_body(&collected);
+                    let mut parts = vec![trim(raw).to_string()];
+                    parts.extend(drop_trailing_blank(body));
+                    let literal = parts.join("\n");
+                    if yaml_nonprintable(&literal) {
+                        None
+                    } else {
+                        Some(YamlValue::YString(literal))
+                    }
+                }
+            } else {
+                None
+            }
+        } else if bare.starts_with('[') || bare.starts_with('{') {
+            // A flow collection node. An unknown verbatim tag
+            // on it is a js-yaml parse error; only the
+            // sanitize retry above recovers it, and only on a
+            // top-level simple-key line, so nested
+            // occurrences error instead of keeping the
+            // literal text or the collection (par741).
+            let following: Vec<String> = self.lines.iter().cloned().collect();
+            if unknown_verbatim {
+                if flow_sanitize {
+                    self.flow_literal(raw, indent, following, &flow_anchors)
+                } else {
+                    None
+                }
+            } else if flow_open(&bare) {
+                let mut joined = bare.clone();
+                while flow_open(&joined) {
+                    match self.lines.pop_front() {
+                        None => break,
+                        Some(line) => {
+                            joined = format!("{}\n{}", joined, line);
+                        }
+                    }
+                }
+                match yaml_scalar(&joined) {
+                    YamlValue::YInvalid => {
+                        if flow_sanitize {
+                            self.flow_literal(raw, indent, following, &flow_anchors)
+                        } else {
+                            None
+                        }
+                    }
+                    value => match finish(&anchor, &tag, value) {
+                        None => {
+                            if flow_sanitize {
+                                self.flow_literal(
+                                    raw,
+                                    indent,
+                                    following,
+                                    &flow_anchors,
+                                )
+                            } else {
+                                None
+                            }
+                        }
+                        Some(result) => {
+                            // A resolving multi-line flow is
+                            // untouched, unless a stray indented
+                            // line after it fails the document:
+                            // its first line alone is invalid, so
+                            // sanitize rewrites it and the stray
+                            // line joins the literal. A valid
+                            // closed line alone is not rewritten
+                            // that way, below.
+                            let extra = {
+                                let mut found = false;
+                                for line in self.lines.iter() {
+                                    if trim(line).is_empty()
+                                        || indent_of(line) > indent
+                                    {
+                                        if !trim(line).is_empty()
+                                            && !trim(line).starts_with('#')
+                                        {
+                                            found = true;
+                                            break;
+                                        }
+                                    } else {
+                                        break;
+                                    }
+                                }
+                                found
+                            };
+                            if flow_sanitize && extra {
+                                self.flow_literal(
+                                    raw,
+                                    indent,
+                                    following,
+                                    &flow_anchors,
+                                )
+                            } else {
+                                Some(result)
+                            }
+                        }
+                    },
+                }
+            } else {
+                let scalar_text = if anchor.is_none() && tag.is_none() {
+                    bare.as_str()
+                } else {
+                    raw
+                };
+                match yaml_scalar(scalar_text) {
+                    YamlValue::YInvalid => {
+                        if flow_sanitize {
+                            self.flow_literal(raw, indent, following, &flow_anchors)
+                        } else {
+                            None
+                        }
+                    }
+                    value => match finish(&anchor, &tag, value) {
+                        None => {
+                            if flow_sanitize {
+                                self.flow_literal(
+                                    raw,
+                                    indent,
+                                    following,
+                                    &flow_anchors,
+                                )
+                            } else {
+                                None
+                            }
+                        }
+                        result => result,
+                    },
+                }
+            }
+        } else if (bare.starts_with('"') || bare.starts_with('\''))
+            && yaml_unquote(&bare).is_none()
+            && !(bare.len() >= 2
+                && bare.as_bytes()[bare.len() - 1] == bare.as_bytes()[0]
+                && bare.as_bytes()[bare.len() - 2] != b'\\')
+        {
+            // Multi-line quoted scalar: fold breaks to spaces.
+            let mut joined = bare.clone();
+            while yaml_unquote(&joined).is_none() {
+                match self.lines.pop_front() {
+                    None => break,
+                    Some(line) => {
+                        joined = format!("{} {}", joined, trim(&line));
+                    }
+                }
+            }
+            // A quoted scalar with a trailing comment is not
+            // unquotable as a whole, so it lands here even on
+            // one line; when no following line was consumed,
+            // a failed explicit-tag resolve still gets the
+            // sanitize literal recovery of the plain path
+            // (par735: !!null "" with a colon in the comment).
+            let single_line = joined == bare;
+            match yaml_scalar(&joined) {
+                YamlValue::YInvalid => {
+                    if sanitize_literal && single_line {
+                        Some(YamlValue::YString(trim(raw).to_string()))
+                    } else {
+                        None
+                    }
+                }
+                value => match finish(&anchor, &tag, value) {
+                    None if sanitize_literal && single_line => {
+                        Some(YamlValue::YString(trim(raw).to_string()))
+                    }
+                    result => result,
+                },
+            }
+        } else {
+            // Plain scalar, possibly continued on more-indented
+            // lines (folded with spaces, blank line = newline).
+            let mut parts: Vec<String> = vec![if anchor.is_none() && tag.is_none() {
+                bare.clone()
+            } else {
+                raw.to_string()
+            }];
+            if !bare.starts_with('"')
+                && !bare.starts_with('\'')
+                && !bare.starts_with('[')
+                && !bare.starts_with('{')
+                && !bare.starts_with('*')
+            {
+                loop {
+                    let front = self.lines.front().cloned();
+                    match front {
+                        Some(line)
+                            if !trim(&line).is_empty()
+                                && indent_of(&line) > indent
+                                && self.entry_of(trim(&line)).is_none()
+                                && !trim(&line).starts_with("- ") =>
+                        {
+                            self.lines.pop_front();
+                            parts.push(trim(&line).to_string());
+                        }
+                        Some(line) if line.is_empty() => {
+                            let next = self.lines.get(1).cloned();
+                            match next {
+                                Some(next)
+                                    if !trim(&next).is_empty()
+                                        && indent_of(&next) > indent =>
+                                {
+                                    self.lines.pop_front();
+                                    parts.push(String::new());
+                                }
+                                _ => break,
+                            }
+                        }
+                        _ => break,
+                    }
+                }
+            }
+            let text = parts.iter().fold(String::new(), |acc, part| {
+                if acc.is_empty() {
+                    part.clone()
+                } else if part.is_empty() {
+                    format!("{}\n", acc)
+                } else if acc.ends_with('\n') {
+                    format!("{}{}", acc, part)
+                } else {
+                    format!("{} {}", acc, part)
+                }
+            });
+            match yaml_scalar(&text) {
+                YamlValue::YInvalid => {
+                    if !sanitize_literal {
+                        None
+                    } else if !bare.starts_with('*') {
+                        Some(YamlValue::YString(trim(raw).to_string()))
+                    } else {
+                        // The sanitize rewrite is a |- block scalar
+                        // holding the literal value, with the
+                        // following lines unchanged: indented lines
+                        // join the block dedented by the two spaces
+                        // sanitize inserts, trailing blanks are
+                        // stripped, and a line indented by one ends
+                        // the block and leaves a stray line, still
+                        // an error (par740's block-scalar shape,
+                        // par743).
+                        let following: Vec<String> =
+                            self.lines.iter().cloned().collect();
+                        let (collected, rest) =
+                            collect_following(&following, indent);
+                        self.lines = rest.into_iter().collect();
+                        if collected.iter().any(|line| {
+                            !trim(line).is_empty() && indent_of(line) < 2
+                        }) {
+                            None
+                        } else {
+                            let body = literal_body(&collected);
+                            let mut parts = vec![trim(raw).to_string()];
+                            parts.extend(drop_trailing_blank(body));
+                            let literal = parts.join("\n");
+                            if yaml_nonprintable(&literal) {
+                                None
+                            } else {
+                                Some(YamlValue::YString(literal))
+                            }
+                        }
+                    }
+                }
+                value => finish(&anchor, &tag, value),
+            }
+        }
+    }
+}

@@ -1,0 +1,21 @@
+// Ported from lib/session_store.ml (ococ 0.1.249)
+// part 02 of session_store
+
+pub fn messages<T0, T1, T2, T3, T4>(store: T0, session_id: T1, arg2: T2 /*RT-TODO pattern ?(order = Desc)*/, limit: T3, type_: T4) {
+  match get store session_id /*RT-TODO with*/
+  None => Err (Not_found session_id)
+  Some session =>
+      let history = crate::session::history session ;
+      let filtered =
+        match type_ /*RT-TODO with*/
+        None => history
+        Some wanted =>
+            crate::list::filter
+              (|message| crate::message::type_name message = wanted)
+              history
+      ;
+      let ordered =
+        match order /*RT-TODO with*/ Asc -> filtered | Desc -> crate::list::rev filtered
+      ;
+      Ok (match limit /*RT-TODO with*/ None -> ordered | Some n -> take n ordered)
+}

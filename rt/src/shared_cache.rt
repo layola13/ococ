@@ -1,0 +1,245 @@
+// Ported from lib/shared_cache.ml (ococ 0.1.249).
+// RT-TODO: parameter/return types not annotated in OCaml are inferred
+//   approximately in this copy phase; pin exact types in compile phase.
+// RT-TODO: list helpers to move to a shared runtime module in compile phase.
+pub fn cons<T>(head: T, mut tail: Vec<T>) -> Vec<T> { tail.insert(0, head); tail }
+pub fn list_append<T>(mut a: Vec<T>, b: Vec<T>) -> Vec<T> { a.extend(b); a }
+// --- RT-STUBs: no std equivalent in copy phase; loud panic, never fake success. ---
+// RT-STUB: Condition.wait
+macro_rules! rt_stub_condition_wait { ($($a:expr),*) => { panic!("RT-STUB Condition.wait") } }
+// RT-STUB: Obj.obj
+macro_rules! rt_stub_obj_obj { ($($a:expr),*) => { panic!("RT-STUB Obj.obj") } }
+// RT-STUB: Obj.repr
+macro_rules! rt_stub_obj_repr { ($($a:expr),*) => { panic!("RT-STUB Obj.repr") } }
+// RT-STUB: Obj.t (type-erased value; generic redesign in compile phase)
+pub type ObjT = String;
+// SharedCache (core/src/shared-cache.ts): one load per key, joined
+// by concurrent callers; a result stays fresh for the caller's
+// interval (10 minutes by default), transient failures retry 3
+// times with exponential backoff, a failure the caller keeps
+// preserves the last good value, and entries unread for 24 hours
+// (or two of their intervals, if longer) are dropped. Interrupts
+// and defects are never kept. The clock is injected so tests run
+// on virtual time; loads run on their own thread so callers can
+// join, or abandon the join, without stopping the load.
+#[derive(Clone)]
+pub struct Clock {
+    pub now_ms: std::sync::Arc<dyn Fn(()) -> i64 + Send + Sync>,
+    pub sleep_ms: std::sync::Arc<dyn Fn(i64) -> () + Send + Sync>,
+}
+// RT-TODO: module-level value real_clock needs lazy static in compile phase.
+pub static real_clock: String = Clock { now_ms: (|_unit| { (((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() * 1000.0)) as i64) }), sleep_ms: (|ms| { std::thread::sleep(std::time::Duration::from_secs_f64((((ms as f64) / 1000.0)))) }) };
+
+pub mod virtual_clock {
+    use super::*;
+    #[derive(Clone)]
+    pub struct VirtualClock {
+        pub now: i64, // mutable in OCaml
+        pub mutex: std::sync::Arc<std::sync::Mutex<()>>,
+        pub cond: std::sync::Arc<std::sync::Condvar>,
+    }
+    // RT-TODO: return type of make to pin in compile phase.
+    pub fn make(_unit: ()) {
+        VirtualClock { now: 0, mutex: std::sync::Arc::new(std::sync::Mutex::new(())), cond: std::sync::Arc::new(std::sync::Condvar::new()) }
+    }
+
+    // RT-TODO: return type of now_ms to pin in compile phase.
+    pub fn now_ms(t: String) {
+        {
+        let _guard = t.mutex.lock().unwrap();
+        let now = t.now;
+        {
+        drop(_guard);
+        now
+        }
+        }
+    }
+
+    // RT-TODO: return type of advance to pin in compile phase.
+    pub fn advance(mut t: String, ms: i64) {
+        {
+        let _guard = t.mutex.lock().unwrap();
+        t.now = (t.now + ms);
+        t.cond.notify_all();
+        drop(_guard)
+        }
+    }
+
+    // RT-TODO: return type of sleep_ms to pin in compile phase.
+    pub fn sleep_ms(t: String, ms: i64) {
+        {
+        let _guard = t.mutex.lock().unwrap();
+        let deadline = (t.now + ms);
+        {
+        while (t.now < deadline) { rt_stub_condition_wait!(t.cond, t.mutex); };
+        drop(_guard)
+        }
+        }
+    }
+
+    // RT-TODO: return type of clock to pin in compile phase.
+    pub fn clock(t: String) {
+        Clock { now_ms: (|_unit| { now_ms(t) }), sleep_ms: sleep_ms(t) }
+    }
+
+}
+// How long a result stays fresh unless a caller passes its own.
+pub const interval_ms: i64 = ((10 * 60) * 1000);
+
+pub const unread_ms: i64 = (((24 * 60) * 60) * 1000);
+
+// A short, one-way stand-in for a secret in a cache key.
+// RT-TODO: return type of fingerprint to pin in compile phase.
+pub fn fingerprint(secret: String) {
+    (crate::provider_bedrock::sha256_hex(secret))[0 as usize..(0 + 16) as usize].to_string()
+}
+
+// The failure shapes SharedCache.transient counts: network errors,
+// timeouts and HTTP 408, 429, 500, 502, 503 or 504. Anything else
+// (a bare status number, a message, an invalid URL) is not
+// transient, matching the original's HttpClientError check.
+#[derive(Clone)]
+pub enum Failure {
+    Transport,
+    Timeout,
+    Status(i64),
+    Invalid_url,
+    Message(String),
+    Number(i64),
+}
+pub fn transient(_arg: String) -> bool {
+    match _arg {
+    Transport | Timeout => { true },
+    Status(code) => { vec![408, 429, 500, 502, 503, 504].contains(&code) },
+    Invalid_url | Message(_) | Number(_) => { false }
+    }
+}
+
+#[derive(Clone)]
+pub enum Exit<A, E> {
+    Success(A),
+    Failure(E),
+    Die(String),
+    Interrupt,
+}
+#[derive(Clone)]
+pub struct Handle<A, E> {
+    pub result: Option<Exit<A, E>>, // mutable in OCaml
+    pub cond: std::sync::Arc<std::sync::Condvar>,
+}
+#[derive(Clone)]
+pub struct Entry {
+    pub last: Option<(ObjT /* RT-STUB Obj.t */, i64)>, // mutable in OCaml
+    pub loading: Option<ObjT /* RT-STUB Obj.t */>, // mutable in OCaml
+    pub read: i64, // mutable in OCaml
+    pub unread: i64, // mutable in OCaml
+}
+// exit, delivery time
+// handle
+#[derive(Clone)]
+pub struct SharedCache {
+    pub clock: Clock,
+    pub entries: std::collections::HashMap<String, Entry>,
+    pub mutex: std::sync::Arc<std::sync::Mutex<()>>,
+}
+// RT-TODO: return type of make to pin in compile phase.
+pub fn make(clock: Clock) {
+    SharedCache { clock: clock.clone(), entries: std::collections::HashMap::new(), mutex: std::sync::Arc::new(std::sync::Mutex::new(())) }
+}
+
+// RT-TODO: return type of with_lock to pin in compile phase.
+pub fn with_lock(cache: SharedCache, run: String) {
+    {
+    let _guard = cache.mutex.lock().unwrap();
+    { let _r = run(); ((|_unit| { drop(_guard) }))(); _r }
+    }
+}
+
+// RT-TODO: return type of poll to pin in compile phase.
+pub fn poll(handle: Handle) {
+    handle.result
+}
+
+// RT-TODO: return type of join to pin in compile phase.
+pub fn join(cache: SharedCache, handle: Handle) {
+    with_lock(cache, (|_unit| { {
+    while (handle.result == None) { rt_stub_condition_wait!(handle.cond, cache.mutex); };
+    handle.result.clone().unwrap()
+    } }))
+}
+
+// RT-TODO: return type of get_async to pin in compile phase.
+pub fn get_async(cache: SharedCache, key: String /* ~key */, interval_ms: i64 /* ?(interval_ms = interval_ms) */, force: bool /* ?(force = false) */, keep: std::sync::Arc<dyn Fn(String) -> String + Send + Sync> /* ?(keep = fun _ -> true) */, transient: std::sync::Arc<dyn Fn(String) -> String + Send + Sync> /* ?(transient = fun _ -> false) */, load: std::sync::Arc<dyn Fn(String) -> String + Send + Sync> /* ~load */, _unit: ()) {
+    with_lock(cache, (|_unit| { let now = cache.clock.now_ms(());
+    let dropped = cache.entries.iter().fold(Vec::new(), |_acc, (_k, _v)| (|key, item, acc| { if ((item.loading == None) && ((now - item.read) > item.unread)) { cons(key, acc) /* RT-TODO cons helper */ } else { acc } })(_k.clone(), _v.clone(), _acc));
+    {
+    for _x in dropped.iter().cloned() { (cache.entries.remove(&()))(_x); };
+    let mut entry = match cache.entries.get(&key).cloned() {
+    Some(entry) => { entry },
+    None => { let entry = Entry { last: None, loading: None, read: now, unread: unread_ms };
+    {
+    cache.entries.insert(key, entry);
+    entry
+    } }
+    };
+    {
+    entry.read = now;
+    entry.unread = std::cmp::max(entry.unread, ((2 * interval_ms)));
+    match entry.last {
+    Some((exit, time)) if (((!force)) && ((now - time) < interval_ms)) => { Handle { result: Some((rt_stub_obj_obj!(exit))), cond: std::sync::Arc::new(std::sync::Condvar::new()) } },
+    _ => { (match entry.loading {
+    Some(handle) => { rt_stub_obj_obj!(handle) },
+    None => { let mut handle = Handle { result: None, cond: std::sync::Arc::new(std::sync::Condvar::new()) };
+    {
+    entry.loading = Some((rt_stub_obj_repr!(handle)));
+    let _thread = std::thread::spawn(move || (|_unit| { let attempt = |retries| { match load(()) {
+    Failure(error) if (transient(error) && (retries < 3)) => { cache.clock.sleep_ms(((1000 << retries)));
+    attempt(((retries + 1))) },
+    exit => { exit }
+    } }; /* RT-TODO inner recursive fn -> closure */
+    let exit = attempt(0);
+    with_lock(cache, (|_unit| { let time = cache.clock.now_ms(());
+    {
+    entry.read = time;
+    let delivered = match exit {
+    Interrupt | Die(_) => { exit },
+    Success(_) => { entry.last = Some((rt_stub_obj_repr!(exit), time));
+    exit },
+    Failure(error) => { let kept = match entry.last {
+    Some((previous, _)) if ((match rt_stub_obj_obj!(previous) {
+    Success(_) => { true },
+    _ => { false }
+    }) && keep(error)) => { Some(previous) },
+    _ => { None }
+    };
+    let stored = match kept {
+    Some(previous) => { previous },
+    None => { rt_stub_obj_repr!(exit) }
+    };
+    {
+    entry.last = Some((stored, time));
+    rt_stub_obj_obj!(stored)
+    } }
+    };
+    {
+    entry.loading = None;
+    handle.result = Some(delivered);
+    handle.cond.notify_all()
+    }
+    } })) })(()));
+    handle
+    } }
+    }) }
+    }
+    }
+    } }))
+}
+
+// Drop entries nobody asked for within their unread window,
+// never one still loading.
+// A caller refreshing less often than daily must never find
+// its entry dropped between two of its refreshes.
+// RT-TODO: return type of get to pin in compile phase.
+pub fn get(cache: SharedCache, key: String /* ~key */, interval_ms: Option<String> /* ?interval_ms */, force: Option<String> /* ?force */, keep: Option<String> /* ?keep */, transient: Option<String> /* ?transient */, load: std::sync::Arc<dyn Fn(String) -> String + Send + Sync> /* ~load */, _unit: ()) {
+    join(cache, (get_async(cache, key, interval_ms, force, keep, transient, load, ())))
+}

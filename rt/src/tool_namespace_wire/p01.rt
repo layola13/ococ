@@ -1,0 +1,770 @@
+// Ported from lib/tool_namespace_wire.ml (ococ 0.1.249)
+// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
+// translation, samples inspected. RT-TODO marks unannotated param/return
+// types, labelled/optional-arg order, global-value accessors, local-rec
+// captures, cons/record-update shapes and exception->Result sites for the
+// compile/fix loop. RT-STUB helpers panic loud. Strings/comments preserved.
+use crate::json::Json;
+use super::p02::*;
+use super::p03::*;
+use super::p04::*;
+// ---- copy-phase helpers (OCaml stdlib shapes; compile loop refines types) ----
+#[derive(Clone, Debug)]
+pub struct UnixTm { pub tm_sec: i64, pub tm_min: i64, pub tm_hour: i64, pub tm_mday: i64, pub tm_mon: i64, pub tm_year: i64, pub tm_wday: i64, pub tm_yday: i64, pub tm_isdst: bool }
+#[derive(Clone, Debug)]
+pub struct UnixStats { pub st_dev: i64, pub st_ino: i64, pub st_kind: String, pub st_perm: i64, pub st_nlink: i64, pub st_uid: i64, pub st_gid: i64, pub st_rdev: i64, pub st_size: i64, pub st_atime: f64, pub st_mtime: f64, pub st_ctime: f64 }
+#[derive(Clone, Debug)]
+pub struct UnixStats { pub st_dev: i64, pub st_ino: i64, pub st_kind: String, pub st_perm: i64, pub st_nlink: i64, pub st_uid: i64, pub st_gid: i64, pub st_rdev: i64, pub st_size: i64, pub st_atime: f64, pub st_mtime: f64, pub st_ctime: f64 }
+pub fn abs_i64(n: i64) -> i64 { n.abs() }
+pub fn array_to_list<T>(xs: Vec<T>) -> Vec<T> { xs }
+pub fn char_code(c: u8) -> i64 { c as i64 }
+// RT-STUB: close_in
+pub fn close_in_stub<A0, T>(_a0: A0) -> T { panic!("RT-STUB: close_in") }
+// RT-STUB: close_out
+pub fn close_out_stub<A0, T>(_a0: A0) -> T { panic!("RT-STUB: close_out") }
+pub fn compare_generic<T: PartialOrd>(a: T, b: T) -> i64 { if a < b { -1 } else if a > b { 1 } else { 0 } }
+pub fn cons<T: Clone>(head: T, tail: Vec<T>) -> Vec<T> { let mut v = vec![head]; v.extend(tail); v }
+pub fn filename_concat(a: impl AsRef<str>, b: impl AsRef<str>) -> String { let a = a.as_ref(); let b = b.as_ref(); if b.starts_with('/') { b.to_string() } else if a.ends_with('/') { format!("{}{}", a, b) } else { format!("{}/{}", a, b) } }
+pub fn filename_dirname(p: impl AsRef<str>) -> String { std::path::Path::new(p.as_ref()).parent().map(|s| if s.as_os_str().is_empty() { ".".to_string() } else { s.to_string_lossy().into_owned() }).unwrap_or_else(|| ".".to_string()) }
+pub fn filename_is_relative(p: impl AsRef<str>) -> bool { !p.as_ref().starts_with('/') }
+pub fn float_of_int(n: i64) -> f64 { n as f64 }
+pub fn float_of_string_opt(s: impl AsRef<str>) -> Option<f64> { s.as_ref().trim().parse().ok() }
+pub fn fst_pair<A, B>(p: (A, B)) -> A { p.0 }
+pub fn fun_id<T>(x: T) -> T { x }
+pub fn fun_protect<T, F: Fn() -> T, G: Fn()>(finally: G, f: F) -> T { let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)); finally(); match r { Ok(v) => v, Err(e) => std::panic::resume_unwind(e) } }
+pub fn hashtbl_create<K, V>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
+pub fn hashtbl_find_opt<K: Eq + std::hash::Hash, V: Clone>(tbl: std::collections::HashMap<K, V>, k: K) -> Option<V> { tbl.get(&k).cloned() }
+pub fn hashtbl_remove<K: Eq + std::hash::Hash, V>(tbl: &mut std::collections::HashMap<K, V>, k: K) { tbl.remove(&k); }
+pub fn hashtbl_replace<K: Eq + std::hash::Hash, V>(tbl: &mut std::collections::HashMap<K, V>, k: K, v: V) { tbl.insert(k, v); }
+// RT-STUB: in_channel_length
+pub fn in_channel_length_stub<A0, T>(_a0: A0) -> T { panic!("RT-STUB: in_channel_length") }
+pub fn int64_compare(a: i64, b: i64) -> i64 { a.cmp(&b) as i64 }
+pub fn int64_of_string_opt(s: impl AsRef<str>) -> Option<i64> { s.as_ref().trim().parse().ok() }
+pub fn int64_rem(a: i64, b: i64) -> i64 { a % b }
+pub fn int64_to_float(n: i64) -> f64 { n as f64 }
+pub fn int64_to_int(n: i64) -> i64 { n }
+pub fn int64_to_string(n: i64) -> String { n.to_string() }
+pub fn int_of_float(x: f64) -> i64 { x as i64 }
+pub fn int_of_string_opt(s: impl AsRef<str>) -> Option<i64> { s.as_ref().trim().parse().ok() /* RT-TODO: OCaml int syntax */ }
+pub fn list_append<T: Clone>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
+pub fn list_assoc_opt<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
+pub fn list_concat_map<T, U, F: Fn(T) -> Vec<U>>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().flat_map(f).collect() }
+pub fn list_exists<T, F: Fn(T) -> bool>(f: F, xs: Vec<T>) -> bool { xs.into_iter().any(f) }
+pub fn list_filter<T: Clone, F: Fn(T) -> bool>(f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x.clone())).collect() }
+pub fn list_filter_map<T, U, F: Fn(T) -> Option<U>>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(f).collect() }
+pub fn list_filteri<T: Clone, F: Fn(i64, T) -> bool>(f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().enumerate().filter(|(i, x)| f(*i as i64, x.clone())).map(|(_, x)| x).collect() }
+pub fn list_find_opt<T: Clone, F: Fn(T) -> bool>(f: F, xs: Vec<T>) -> Option<T> { xs.into_iter().find(|x| f(x.clone())) }
+pub fn list_fold_left<A, T, F: Fn(A, T) -> A>(f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, f) }
+pub fn list_for_all<T, F: Fn(T) -> bool>(f: F, xs: Vec<T>) -> bool { xs.into_iter().all(f) }
+pub fn list_hd<T: Clone>(xs: Vec<T>) -> T { xs.first().cloned().expect("List.hd") }
+pub fn list_iter<T, F: Fn(T)>(f: F, xs: Vec<T>) { for x in xs { f(x); } }
+pub fn list_length<T>(xs: Vec<T>) -> i64 { xs.len() as i64 }
+pub fn list_map<T, U, F: Fn(T) -> U>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(f).collect() }
+pub fn list_mem<T: PartialEq>(x: T, xs: Vec<T>) -> bool { xs.contains(&x) }
+pub fn list_mem_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(a, _)| *a == k) }
+pub fn list_nth<T: Clone>(xs: Vec<T>, n: i64) -> T { xs.get(n as usize).cloned().expect("List.nth") }
+pub fn list_remove_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> Vec<(K, V)> { xs.into_iter().filter(|(a, _)| *a != k).collect() }
+pub fn list_rev<T>(mut xs: Vec<T>) -> Vec<T> { xs.reverse(); xs }
+pub fn list_sort<T: Clone, F: Fn(T, T) -> i64>(f: F, mut xs: Vec<T>) -> Vec<T> { xs.sort_by(|a, b| f(a.clone(), b.clone()).cmp(&0)); xs }
+pub fn list_tl<T>(xs: Vec<T>) -> Vec<T> { xs.into_iter().skip(1).collect() }
+pub fn max_generic<T: PartialOrd>(a: T, b: T) -> T { if a >= b { a } else { b } }
+pub fn min_generic<T: PartialOrd>(a: T, b: T) -> T { if a <= b { a } else { b } }
+pub fn mod_float(a: f64, b: f64) -> f64 { a % b }
+// RT-STUB: open_in_bin
+pub fn open_in_bin_stub<A0, T>(_a0: A0) -> T { panic!("RT-STUB: open_in_bin") }
+// RT-STUB: open_out_bin
+pub fn open_out_bin_stub<A0, T>(_a0: A0) -> T { panic!("RT-STUB: open_out_bin") }
+pub fn option_bind<T, U, F: Fn(T) -> Option<U>>(opt: Option<T>, f: F) -> Option<U> { opt.and_then(f) }
+pub fn option_fold<T, A, F: Fn(A, T) -> A>(f: F, init: A, opt: Option<T>) -> A { match opt { Some(v) => f(init, v), None => init } }
+pub fn option_iter<T, F: Fn(T)>(f: F, opt: Option<T>) { if let Some(v) = opt { f(v); } }
+pub fn option_map<T, U, F: Fn(T) -> U>(f: F, opt: Option<T>) -> Option<U> { opt.map(f) }
+pub fn option_value<T>(opt: Option<T>, default: T) -> T { opt.unwrap_or(default) }
+// RT-STUB: output_string
+pub fn output_string_stub<A0, A1, T>(_a0: A0, _a1: A1) -> T { panic!("RT-STUB: output_string") }
+// RT-STUB: really_input_string
+pub fn really_input_string_stub<A0, A1, T>(_a0: A0, _a1: A1) -> T { panic!("RT-STUB: really_input_string") }
+pub fn ref_new<T>(v: T) -> T { v }
+pub fn result_map<T, U, E, F: Fn(T) -> U>(f: F, r: Result<T, E>) -> Result<U, E> { r.map(f) }
+pub fn snd_pair<A, B>(p: (A, B)) -> B { p.1 }
+pub fn string_cat(a: impl AsRef<str>, b: impl AsRef<str>) -> String { format!("{}{}", a.as_ref(), b.as_ref()) }
+pub fn string_compare(a: impl AsRef<str>, b: impl AsRef<str>) -> i64 { match a.as_ref().cmp(b.as_ref()) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
+pub fn string_concat(sep: impl AsRef<str>, parts: Vec<String>) -> String { parts.join(sep.as_ref()) }
+pub fn string_contains(s: impl AsRef<str>, c: u8) -> bool { s.as_ref().as_bytes().contains(&c) }
+pub fn string_get(s: impl AsRef<str>, i: i64) -> u8 { s.as_ref().as_bytes().get(i as usize).copied().unwrap_or(0) }
+pub fn string_index_opt(s: impl AsRef<str>, c: u8) -> Option<i64> { s.as_ref().as_bytes().iter().position(|b| *b == c).map(|i| i as i64) }
+pub fn string_length(s: impl AsRef<str>) -> i64 { s.as_ref().len() as i64 }
+pub fn string_lowercase_ascii(s: impl AsRef<str>) -> String { s.as_ref().to_ascii_lowercase() }
+pub fn string_map<F: Fn(u8) -> u8>(f: F, s: impl AsRef<str>) -> String { s.as_ref().bytes().map(|b| f(b) as char).collect() }
+pub fn string_of_int(n: i64) -> String { n.to_string() }
+pub fn string_split_on_char(c: u8, s: impl AsRef<str>) -> Vec<String> { s.as_ref().split(c as char).map(|p| p.to_string()).collect() }
+pub fn string_starts_with(prefix: impl AsRef<str>, s: impl AsRef<str>) -> bool { s.as_ref().starts_with(prefix.as_ref()) }
+pub fn string_sub(s: impl AsRef<str>, start: i64, len: i64) -> String { let s = s.as_ref(); let a = start.max(0) as usize; let b = (start + len).max(0) as usize; s.get(a..b).unwrap_or("").to_string() /* RT-TODO: byte indices */ }
+pub fn string_trim(s: impl AsRef<str>) -> String { s.as_ref().trim().to_string() }
+pub fn sys_file_exists(p: impl AsRef<str>) -> bool { std::path::Path::new(p.as_ref()).exists() }
+pub fn sys_getenv_opt(name: impl AsRef<str>) -> Option<String> { std::env::var(name.as_ref()).ok() }
+pub fn sys_is_directory(p: impl AsRef<str>) -> bool { std::path::Path::new(p.as_ref()).is_dir() }
+pub fn sys_readdir(p: impl AsRef<str>) -> Vec<String> { std::fs::read_dir(p.as_ref()).map(|rd| rd.filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned())).collect()).unwrap_or_default() /* RT-TODO: Sys.readdir raises on error */ }
+pub fn sys_remove(p: impl AsRef<str>) { std::fs::remove_file(p.as_ref()).expect("Sys.remove"); }
+// RT-STUB: Unix.gmtime
+pub fn unix_gmtime<A0, T>(_a0: A0) -> T { panic!("RT-STUB: Unix.gmtime") }
+// RT-STUB: Unix.localtime
+pub fn unix_localtime<A0, T>(_a0: A0) -> T { panic!("RT-STUB: Unix.localtime") }
+pub fn unix_lstat(p: impl AsRef<str>) -> UnixStats { unix_stat_impl(p.as_ref()) }
+// RT-STUB: Unix.mktime
+pub fn unix_mktime<A0, T>(_a0: A0) -> T { panic!("RT-STUB: Unix.mktime") }
+pub fn unix_putenv(name: impl AsRef<str>, value: impl AsRef<str>) { std::env::set_var(name.as_ref(), value.as_ref()); }
+pub fn unix_realpath(p: impl AsRef<str>) -> String { std::fs::canonicalize(p.as_ref()).map(|x| x.to_string_lossy().into_owned()).unwrap_or_else(|_| p.as_ref().to_string()) }
+pub fn unix_rename(a: impl AsRef<str>, b: impl AsRef<str>) { std::fs::rename(a.as_ref(), b.as_ref()).expect("Unix.rename"); }
+pub fn unix_stat_impl(p: &str) -> UnixStats { let md = std::fs::metadata(p).expect("Unix.stat"); UnixStats { st_dev: 0, st_ino: 0, st_kind: if md.is_dir() { "S_DIR".to_string() } else if md.is_file() { "S_REG".to_string() } else { "S_LNK".to_string() }, st_perm: 0, st_nlink: 1, st_uid: 0, st_gid: 0, st_rdev: 0, st_size: md.len() as i64, st_atime: 0.0, st_mtime: md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs_f64()).unwrap_or(0.0), st_ctime: 0.0 } }
+#[derive(Clone, Debug)]
+pub struct RtRecord { /* RT-TODO: record type unknown; fields at construction sites */ }
+
+// Host handler for the namespace tools (tool/plugin/{opencode,
+// cross-session,session-search,session-interrupt,artifact,
+// mcp-resource,mcp-events,machine,automation}.ts), composed by the
+// CLI from the location's real services: session store + deep
+// inbox/location state, worktree service, model catalog, the
+// server-gap artifact/automation/machine collections and registry,
+// and the MCP wiring. Tool_loop dispatch validates the leaf first
+// (Tool_namespace.validate), then calls [handler] with the
+// qualified path; a handler returns model content, structured
+// output and metadata, or the model-facing failure message with
+// the original wording.
+#[derive(Clone, Debug)]
+pub struct Env {
+    pub session_id: String,
+    pub store: crate::session_store::SessionStore,
+    pub deep: crate::session_deep::State,
+    pub agents: crate::agent::Registry,
+    pub catalog: crate::models_catalog::Catalog,
+    pub project_id: String,
+    pub directory: String,
+    pub home: String,
+    pub gates: crate::tool_namespace::Gates,
+    pub persist: std::sync::Arc<dyn Fn(crate::session::Session) -> () + Send + Sync>,
+    // sessions.prompt: admit into the target inbox with the
+    // sessionOrigin metadata and wake it (steer) or leave it queued.
+    pub deliver_prompt: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> () + Send + Sync> + Send + Sync> + Send + Sync> + Send + Sync>,
+    // jobs.cancelSession + sessions.interrupt for one session; the
+    // recursive child walk lives in [handler].
+    pub interrupt_session: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
+    pub worktree: std::sync::Arc<dyn Fn(()) -> (crate::worktree::Service, crate::worktree::Project) + Send + Sync>,
+    pub server_state: crate::server_gap::State,
+    pub mcp: std::sync::Arc<dyn Fn(()) -> crate::mcp_wiring::McpWiring + Send + Sync>,
+}
+
+pub type Outcome = Result<(String, Option<crate::message::Json>, Option<Vec<(String, crate::message::Json)>>), String>;
+
+// Environment of the calling session, installed by the CLI
+// wiring per call: (environment.local, environment.id is the
+// local id). Registration gates and the handler recheck share
+// these (move/worktree/cross-session vs machine/automation).
+// RT-TODO: global ref (OnceLock<Mutex<..>>)
+pub fn local_environment() -> &'static std::sync::Mutex<(bool, bool)> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<(bool, bool)>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new((true, true)))
+}
+
+// Skill lookup for the read_mcp_resource skill:// guard:
+// skill id -> its files are virtual (skill:// path).
+// RT-TODO: global ref (OnceLock<Mutex<..>>)
+pub fn skill_virtual() -> &'static std::sync::Mutex<std::sync::Arc<dyn Fn(String) -> bool + Send + Sync>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<std::sync::Arc<dyn Fn(String) -> bool + Send + Sync>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new(((|_: String /* RT-TODO: param type */| { false }))))
+}
+
+pub fn ok(mut output: Option<String>, mut content: String) -> Outcome { Ok((content, output, None)) }
+
+pub fn fail(mut message: String) -> Outcome { Error(message) }
+
+pub fn fields(__arg: String /* RT-TODO: param type */) {
+    match __arg { crate::message::Message::Object(fields) => { fields }, _ => { Vec::new() } }
+}
+
+pub fn string_field(mut input: String /* RT-TODO: param type */, mut name: String) {
+    match list_assoc_opt(name, (fields(input))) { Some(crate::message::Message::String(value)) => { Some(value) }, _ => { None } }
+}
+
+pub fn bool_field(mut input: String /* RT-TODO: param type */, mut name: String) {
+    match list_assoc_opt(name, (fields(input))) { Some(crate::message::Message::Bool(value)) => { Some(value) }, _ => { None } }
+}
+
+pub fn int_field(mut input: String /* RT-TODO: param type */, mut name: String) {
+    match list_assoc_opt(name, (fields(input))) {
+        Some(crate::message::Message::Int(value)) => { Some(value) },
+        Some(crate::message::Message::Float(value)) => { Some((int_of_float(value))) },
+        _ => { None }
+    }
+}
+
+pub fn json_of_message(__arg: String /* RT-TODO: param type */) -> std::sync::Arc<dyn Fn(crate::message::Json) -> Json + Send + Sync> {
+    match __arg {
+        crate::message::Message::Null => { Json::Null },
+        crate::message::Message::Bool(value) => { Json::Bool(value) },
+        crate::message::Message::Int(value) => { Json::Number((string_of_int(value))) },
+        crate::message::Message::Float(value) => { Json::Number((format!("{}", value))) },
+        crate::message::Message::String(text) => { Json::String(text) },
+        crate::message::Message::Array(items) => { Json::Array((list_map(json_of_message, items))) },
+        crate::message::Message::Object(fields) => {
+            Json::Object((list_map(((|(key, value): String /* RT-TODO: param type */| { (key, json_of_message(value)) })), fields)))
+        }
+    }
+}
+
+pub fn message_of_json(__arg: String /* RT-TODO: param type */) -> std::sync::Arc<dyn Fn(Json) -> crate::message::Json + Send + Sync> {
+    match __arg {
+        Json::Null => { crate::message::Message::Null },
+        Json::Bool(value) => { crate::message::Message::Bool(value) },
+        Json::Number(text) => {
+            (match int_of_string_opt(text) {
+                Some(value) => { crate::message::Message::Int(value) },
+                None => {
+                    (match float_of_string_opt(text) {
+                        Some(value) => { crate::message::Message::Float(value) },
+                        None => { crate::message::Message::String(text) }
+                    })
+                }
+            })
+        },
+        Json::String(text) => { crate::message::Message::String(text) },
+        Json::Array(items) => { crate::message::Message::Array((list_map(message_of_json, items))) },
+        Json::Object(fields) => {
+            crate::message::Message::Object((list_map(((|(key, value): String /* RT-TODO: param type */| {
+                (key, message_of_json(value))
+            })), fields)))
+        }
+    }
+}
+
+// Output-only tools: without content the model reads the
+// stringified output (tool/runtime.ts), Code Mode reads output.
+pub fn output_only(mut output: String) { ok((message_of_json(output)), (crate::json::to_string(output))) }
+
+pub fn iso_of_ms(mut ms: i64) {
+    let mut seconds = (int64_to_float(ms) / 1000.0);
+    let mut tm = unix_gmtime(seconds);
+        format!("{04}-{02}-{02}T{02}:{02}:{02}.{03}Z", ((tm.tm_year + 1900)), ((tm.tm_mon + 1)), tm.tm_mday,
+        tm.tm_hour, tm.tm_min, tm.tm_sec, (int64_to_int((int64_rem(ms, 1000)))))
+}
+
+pub fn now_iso() { iso_of_ms((crate::message::now_ms())) }
+
+// ---------- gates (plugin registration conditions) ----------
+// machine: Flag machines; automation: config automations latest
+// (default true); artifact: Flag artifacts; session search/read:
+// Flag sqlite_fts. The CLI resolves flags/config into [gates];
+// [handler] rechecks per call, as automation's caller does.
+pub fn gates_of(mut machines: String /* RT-TODO: param type */, mut automations: String /* RT-TODO: param type */, mut artifacts: String /* RT-TODO: param type */, mut session_search: String /* RT-TODO: param type */, mut browser: Option<String> /* RT-TODO: param type */, mut console_watch: Option<String> /* RT-TODO: param type */) -> crate::tool_namespace::Gates {
+    let mut browser = browser.unwrap_or(false);
+    let mut console_watch = console_watch.unwrap_or(false);
+    /* RT-TODO: record type */ RtRecord {
+                machines: machines, automations: automations, artifacts: artifacts, session_search: session_search,
+            browser: browser, console_watch: console_watch
+    }
+}
+
+// artifact_create description rendered from the active providers
+// (artifact.ts renderCreateDescription). The CLI fills
+// [artifact_providers] with the local provider plus any plugin
+// providers (the Console provider while connected); the default
+// is the registry default.
+pub use crate::artifact_provider::local_prompt as artifact_local_prompt;
+
+pub use crate::artifact_provider::active as artifact_providers;
+
+pub fn artifact_create_description() {
+    match crate::artifact_provider::render_create_description((artifact_providers).clone() /* deref */) {
+        Some(description) => { description },
+        None => {
+                        crate::tool_namespace::artifact_create_description((("local", vec!["static"],
+                vec!["local"]), artifact_local_prompt), Vec::new())
+        }
+    }
+}
+
+// ---------- session helpers ----------
+pub fn session_not_found(mut session_id: String) { string_cat("Session not found: ", session_id) }
+
+// experimental.subagent_depth, installed by the CLI wiring
+// (same pattern as search_db); default until then.
+// RT-TODO: global ref (OnceLock<Mutex<..>>)
+pub fn depth_limit() -> &'static std::sync::Mutex<String /* RT-TODO: global ref type */> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<String /* RT-TODO: global ref type */>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new(crate::tool_task::subagent::default_depth_limit))
+}
+
+// session.renamed funnel, installed by cli wiring
+// (notify_title_changed: ACP + serve SSE).
+// RT-TODO: global ref (OnceLock<Mutex<..>>)
+pub fn on_title_changed() -> &'static std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> () + Send + Sync> + Send + Sync>>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> () + Send + Sync> + Send + Sync>>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+pub fn caller(mut env: Env) {
+    match crate::session_store::get(env.store, env.session_id) {
+        None => { Error((session_not_found(env.session_id))) },
+        Some(session) => {
+            (match crate::tool_task::subagent::depth_reached(env.store, (depth_limit(session)).clone() /* deref */) {
+                Some(limit) => { Error((crate::tool_namespace::depth_limit_reached(limit))) },
+                None => { Ok(session) }
+            })
+        }
+    }
+}
+
+pub fn resolve_path(mut base: String /* RT-TODO: param type */, mut input: String /* RT-TODO: param type */) {
+    let mut input = string_trim(input);
+    let mut expanded = crate::session_deep::expand_home((option_value(sys_getenv_opt("HOME"), "")), input);
+    crate::session_deep::normalize_path((if filename_is_relative(expanded) { filename_concat(base, expanded) }
+    else { expanded }))
+}
+
+pub fn is_dir(mut path: String) {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        sys_is_directory(path)
+    })) { Ok(__v) => __v, Err(_) => { false }
+    }
+    /* RT-TODO: try/with arms: _ -> false */
+}
+
+// ---------- opencode.session.rename / move ----------
+pub fn rename(mut env: Env, mut input: String /* RT-TODO: param type */) {
+    let mut session_id = option_value((string_field(input, "sessionID")), env.session_id);
+    match crate::tool_namespace::rename_title(input) {
+        Error(message) => { fail(message) },
+        Ok(title) => {
+            (match crate::session_store::get(env.store, session_id) {
+                None => { fail((format!("Unable to rename session {}", session_id))) },
+                Some(session) => {
+                    session.title = Some(title);
+                    crate::session::touch(session);
+                    env.persist(session);
+                    (match on_title_changed().lock().unwrap().clone() {
+                        Some(notify) => { notify(session_id, title) },
+                        None => { () }
+                    });
+                                        ok((crate::message::Message::Object(vec![("sessionID", crate::message::Message::String(session_id)), ("title", crate::message::Message::String(title))])),
+                        (crate::tool_namespace::renamed_content(session_id, title)))
+                }
+            })
+        }
+    }
+}
+
+pub fn move_(mut env: Env, mut input: String /* RT-TODO: param type */) {
+    let mut session_id = option_value((string_field(input, "sessionID")), env.session_id);
+    let mut directory_input = option_value((string_field(input, "directory")), "");
+    match crate::session_store::get(env.store, session_id) {
+        None => { fail((format!("Unable to move session to {}", directory_input))) },
+        Some(session) => {
+            if (session.location.workspaceID != None) {
+                fail((format!("Unable to move session {}: a session in a workspace environment cannot change directories.", session_id)))
+            }
+            else {
+                let mut directory = resolve_path(session.location.directory, directory_input);
+                (match crate::session_deep::resolve_destination(session.location.directory, env.home, directory_input) {
+                    Error(_) => { fail((format!("Unable to move session to {}", directory_input))) },
+                    Ok(location) => {
+                        if crate::session_deep::is_active(env.deep, session_id) {
+                                                        let _ = (crate::session_deep::admit(env.deep,
+                                session_id, (string_cat("msg_", crate::message::identifier::ascending())),
+                                "move", (crate::session_deep::move_payload(location)), "steer", 0));
+                        }
+                        else {
+                            crate::session_deep::apply_move(env.deep, session_id, location);
+                            session.location = /* RT-TODO: record type */ RtRecord {
+                                directory: location.directory, workspaceID: None
+                            };
+                            session.projectID = location.project_id;
+                            session.subpath = location.subpath;
+                            crate::session::touch(session);
+                            env.persist(session)
+                        };
+                                                ok((crate::message::Message::Object(vec![("sessionID", crate::message::Message::String(session_id)), ("directory", crate::message::Message::String(directory))])),
+                            (crate::tool_namespace::moved_content(session_id, directory)))
+                    }
+                })
+            }
+        }
+    }
+}
+
+// session.move delivery steer: admitted to the inbox,
+// applied at the next safe boundary; an idle session
+// applies now (move.ts).
+// ---------- opencode.worktree_* ----------
+pub fn worktree_create(mut env: Env, mut input: String /* RT-TODO: param type */) {
+    let mut name = option_value((string_field(input, "name")), "");
+    let mut (service, project) = env.worktree();
+    match crate::worktree::create(service, project, /* RT-TODO: record type */ RtRecord {
+        project_id: project.id, name: Some((string_trim(name))), branch: None, from: None, directory: None
+    }) {
+        Ok(info) => {
+            ok((message_of_json((crate::worktree::info_to_json(info)))), (crate::tool_namespace::worktree_created_content(info.directory)))
+        },
+        Error(_) => { fail((format!("Unable to create worktree {}", name))) }
+    }
+}
+
+pub fn worktree_list(mut env: Env) {
+    let mut (service, project) = env.worktree();
+    match crate::worktree::refresh(service, project) {
+        Error(_) => { fail("Unable to list worktrees") },
+        Ok(()) => {
+            output_only((Json::Object(vec![("worktrees", crate::worktree::list_to_json((crate::worktree::list(service, project))))])))
+        }
+    }
+}
+
+pub fn worktree_remove(mut env: Env, mut input: String /* RT-TODO: param type */) {
+    let mut directory = option_value((string_field(input, "directory")), "");
+    let mut force = option_value((bool_field(input, "force")), false);
+    let mut (service, project) = env.worktree();
+    let mut absolute = resolve_path(env.directory, directory);
+    match crate::worktree::remove(service, project, /* RT-TODO: record type */ RtRecord {
+        project_id: project.id, directory: absolute, force: force
+    }) {
+        Ok(()) => {
+                        ok((crate::message::Message::Object(vec![("directory", crate::message::Message::String(absolute)), ("removed", crate::message::Message::Bool(true))])),
+                (crate::tool_namespace::worktree_removed_content(absolute)))
+        },
+        Error(error) => {
+            let mut (kind, strategy) = match error {
+                crate::worktree::Worktree::Directory_unavailable(_) => { (DirectoryUnavailable, None) },
+                crate::worktree::Worktree::Invalid_directory(_) => { (InvalidDirectory, None) },
+                crate::worktree::Worktree::Strategy_unavailable(id) => { (StrategyUnavailable, Some(id)) },
+                _ if (crate::worktree::error_force_required(error) == Some(true)) => { (ForceRequired, None) },
+                _ => { (Other, None) }
+            };
+            fail((crate::tool_namespace::worktree_remove_failure(absolute, kind, Some(strategy), ())))
+        }
+    }
+}
+
+// ---------- opencode.models ----------
+pub fn models(mut env: Env, mut input: String /* RT-TODO: param type */) {
+    let mut own = option_bind((crate::session_store::get(env.store, env.session_id)), ((|mut session: String| {
+        option_map(((|mut ref_: crate::message::ModelRef| { ref_.providerID })), session.model)
+    })));
+    let mut type_ = option_value((string_field(input, "type")), "chat");
+    let mut entries = list_concat_map(((|mut snapshot: crate::models_catalog::Snapshot| {
+        list_map(((|mut model: crate::models_catalog::ModelInfo| {
+            (/* RT-TODO: record type */ RtRecord {
+                                provider_id: model.provider_id, provider_name: snapshot.provider.name,
+                    id: model.id, name: model.name, released: int_of_float(model.released), family: model.family
+            },
+            list_map(((|mut variant: crate::models_catalog::Variant| {
+                variant.id
+            })), model.variants), message_of_json((Json::Array((list_map(crate::models_catalog::cost_to_json, model.cost))))), model.status)
+        })), list_filter(((|mut model: crate::models_catalog::ModelInfo| {
+            ((((model.type_ == type_) || (((type_ == "chat") && (model.type_ == ""))))) && model.enabled)
+        })), snapshot.models))
+    })), env.catalog);
+    output_only((json_of_message((crate::tool_namespace::models_output_json(own, (string_field(input, "query")), (string_field(input, "provider")), (option_value((bool_field(input, "all")), false)), (option_value((int_field(input, "limit")), 20)), (option_value((int_field(input, "offset")), 0)), entries)))))
+}
+
+// ---------- opencode.session.create / prompt ----------
+pub fn session_create(mut env: Env, mut input: String /* RT-TODO: param type */) {
+    match caller(env) {
+        Error(message) => {
+            if string_starts_with("Subagent depth limit reached", message) { fail(message) }
+            else { fail("Unable to create session") }
+        },
+        Ok(from) => {
+            let mut directory = resolve_path(from.location.directory, (option_value((string_field(input, "directory")), ".")));
+            if (!(is_dir(directory))) { fail((crate::tool_namespace::directory_missing(directory))) }
+            else {
+                let mut agent_id = string_field(input, "agent");
+                let mut agent = match agent_id {
+                    None => { crate::agent::selected_default(env.agents) },
+                    Some(id) => { crate::agent::get(env.agents, id) }
+                };
+                (match agent {
+                    Some(agent) if ((!agent.hidden) && (agent.mode != crate::agent::Agent::Subagent)) => {
+                        let mut model = match string_field(input, "model") {
+                            None => { Ok(from.model) },
+                            Some(text) => {
+                                (match crate::model_ref::parse(text) {
+                                    Ok(ref_) => {
+                                        Ok((Some(/* RT-TODO: record type */ RtRecord {
+                                            id: ref_.model_id, providerID: ref_.provider_id, variant: ref_.variant
+                                        })))
+                                    },
+                                    Error(message) => { Error(message) }
+                                })
+                            }
+                        };
+                        (match model {
+                            Error(message) => { fail(message) },
+                            Ok(model) => {
+                                                                (match crate::session_store::create(env.store,
+                                    (crate::project_id::resolve(directory)), agent.id, Some(model), Some((string_field(input, "title"))),
+                                    /* RT-TODO: record type */ RtRecord {
+                                    directory: directory, workspaceID: None
+                                },
+                                Some(from.permissions), ()) {
+                                    Error(crate::session_store::SessionStore::Not_found(_)) => { fail("Unable to create session") },
+                                    Ok(session) => {
+                                        env.persist(session);
+                                        {
+                                            let mut prompt = string_field(input, "prompt");
+                                            option_iter(((|mut text: String| {
+                                                env.deliver_prompt(session.id, text, "steer", from.id)
+                                            })), prompt);
+                                                                                        ok((crate::message::Message::Object(vec![("sessionID", crate::message::Message::String(session.id)), ("directory", crate::message::Message::String(directory))])),
+                                                (crate::tool_namespace::session_created_content(session.id,
+                                                directory, ((prompt != None)))))
+                                        }
+                                    }
+                                })
+                            }
+                        })
+                    },
+                    _ => { fail((crate::tool_namespace::agent_cannot_run((option_value(agent_id, "default"))))) }
+                })
+            }
+        }
+    }
+}
+
+// Depth refusal is a ToolFailure and passes through;
+// anything else settles as the bare wrapper.
+pub fn session_prompt(mut env: Env, mut input: String /* RT-TODO: param type */) {
+    let mut session_id = option_value((string_field(input, "sessionID")), "");
+    match caller(env) {
+        Error(message) => {
+            if string_starts_with("Subagent depth limit reached", message) { fail(message) }
+            else { fail((format!("Unable to prompt session {}", session_id))) }
+        },
+        Ok(from) => {
+            (match crate::session_store::get(env.store, session_id) {
+                None => { fail((format!("Unable to prompt session {}", session_id))) },
+                Some(target) => {
+                                        env.deliver_prompt(target.id, (option_value((string_field(input, "text")),
+                        "")), (if option_value((bool_field(input, "queue")), false) {
+                        "queue"
+                    }
+                    else { "steer" }),
+                    from.id);
+                                        ok((crate::message::Message::Object(vec![("delivered", crate::message::Message::Bool(true))])),
+                        (crate::tool_namespace::prompt_delivered_content(target.id)))
+                }
+            })
+        }
+    }
+}
+
+// ---------- opencode.session.search / read ----------
+pub fn session_summary(mut session: crate::session::Session) {
+        Json::Object((list_append(vec![("sessionID", Json::String(session.id)), ("title", Json::String((option_value(session.title, "")))), ("directory", Json::String(session.location.directory)), ("created", Json::String((iso_of_ms(session.time_created)))), ("updated", Json::String((iso_of_ms(session.time_updated))))],
+        match session.parentID {
+        Some(parent) => { vec![("parentID", Json::String(parent))] },
+        None => { Vec::new() }
+    })))
+}
+
+pub fn message_text(mut message: crate::message::Message) {
+    match message {
+        crate::message::Message::Compaction { status: crate::message::Message::Compaction_completed { summary, _ }, _ }
+        => { summary },
+        crate::message::Message::Compaction(_) => { "" },
+        _ => { crate::message::text_of(message) }
+    }
+}
+
+pub fn message_id(mut message: crate::message::Message) { crate::message::id(message) }
+
+pub fn message_time(mut message: crate::message::Message) { crate::message::time_created(message) }
+
+pub fn contains_ci(mut haystack: String, mut needle: String) {
+    let mut haystack = string_lowercase_ascii(haystack);
+    let mut needle = string_lowercase_ascii(needle);
+    fn go(mut i: i64) {
+        (((i + string_length(needle)) <= string_length(haystack)) && (((string_sub(haystack, i, (string_length(needle))) == needle) || go(((i + 1))))))
+    }
+    /* RT-TODO: local rec captures */;
+    ((needle == "") || go(0))
+}
+
+pub fn snippet(mut text: String, mut terms: Vec<String>) {
+    let mut lower = string_lowercase_ascii(text);
+    let mut index = option_value(list_fold_left(((|mut acc: String /* RT-TODO: param type */, mut term: String| {
+        let mut term = string_lowercase_ascii(term);
+        fn find(mut i: i64) {
+            if ((i + string_length(term)) > string_length(lower)) { None }
+            else { if (string_sub(lower, i, (string_length(term))) == term) { Some(i) } else { find(((i + 1))) } }
+        }
+        /* RT-TODO: local rec captures */;
+        match (acc, find(0)) {
+            (Some(a), Some(b)) => { Some((min_generic(a, b))) },
+            (a @ Some(_), None) => { a },
+            (None, found) => { found }
+        }
+    })), None, terms), 0);
+    let mut start = max_generic(0, ((index - 120)));
+    let mut length = min_generic(((string_length(text) - start)), 240);
+    string_sub(text, start, length)
+}
+
+// The wired database, when the CLI has one: session search then
+// runs over the FTS5 index (session/search.ts), building it first
+// if needed. Without a database the in-memory scan below answers.
+// RT-TODO: global ref (OnceLock<Mutex<..>>)
+pub fn search_db() -> &'static std::sync::Mutex<Option<crate::sqlite_store::SqliteStore>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Option<crate::sqlite_store::SqliteStore>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+pub fn session_search_fts(mut env: Env, mut input: String /* RT-TODO: param type */) {
+    match search_db().lock().unwrap().clone() {
+        None => { None },
+        Some(db) => {
+            (match crate::session_search::build_all(db) {
+                Error(message) => { Some((fail(message))) },
+                Ok(()) => {
+                    ( {
+                        let mut scope_all = (string_field(input, "scope") == Some("all"));
+                        match crate::session_search::search(db, /* RT-TODO: record type */ RtRecord {
+                            query: string_field(input, "query"), project_id: (if scope_all { None }
+                            else { Some(env.project_id) }),
+                                                        session_id: string_field(input, "sessionID"),
+                                directory: string_field(input, "directory"), subagents: bool_field(input,
+                                "subagents"), limit: int_field(input, "limit"), offset: int_field(input,
+                                "offset")
+                        }) { Ok(output) => { Some((output_only(output))) },
+                            Error(message) => { Some((fail(message))) }
+                        }
+                    })
+                }
+            })
+        }
+    }
+}
+
+// SessionSearch over the in-memory store when no database is wired:
+// same output shape, ranking by matching messages then recency.
+pub fn session_search_memory(mut env: Env, mut input: String /* RT-TODO: param type */) {
+    let mut query = string_field(input, "query");
+    let mut scope_all = (string_field(input, "scope") == Some("all"));
+    let mut only_session = string_field(input, "sessionID");
+    let mut directory = string_field(input, "directory");
+    let mut subagents = bool_field(input, "subagents");
+    let mut offset = max_generic(0, (option_value((int_field(input, "offset")), 0)));
+    let mut sessions = list_filter(((|mut session: crate::session::Session| {
+        ((match only_session {
+            Some(id) => { (session.id == id) },
+            None => { (scope_all || (session.projectID == env.project_id)) }
+        }) && match directory { None => { true },
+            Some(directory) => {
+                ((session.location.directory == directory) || string_starts_with((string_cat(directory, "/")), session.location.directory))
+            }
+        })
+    })), crate::session_store::list(env.store, max_int, ()));
+    match query {
+        None | Some("") => {
+            let mut sessions = if option_value(subagents, false) { sessions }
+            else { list_filter(((|mut session: crate::session::Session| { (session.parentID == None) })), sessions) };
+            let mut limit = {
+                let mut limit = option_value((int_field(input, "limit")), 20);
+                max_generic(1, (min_generic(100, limit)))
+            };
+            let mut page = list_filteri(((|mut i: i64, _: String /* RT-TODO: param type */| {
+                ((i >= offset) && (i < (offset + limit)))
+            })), sessions);
+            let mut next = if ((offset + limit) < list_length(sessions)) { Json::Number((string_of_int(((offset + limit))))) }
+            else { Json::Null };
+            output_only((Json::Object(vec![("next", next), ("sessions", Json::Array((list_map(session_summary, page))))])))
+        },
+        Some(query) => {
+            let mut terms = list_filter(((|mut term: String| { (term != "") })), string_split_on_char(' ', query));
+            let mut results = list_sort(((|(a_count, a, _): String /* RT-TODO: param type */, (b_count, b, _): String /* RT-TODO: param type */| {
+                match compare_generic(b_count, a_count) {
+                    0 => { int64_compare(b.time_updated, a.time_updated) },
+                    order => { order }
+                }
+            })), list_filter_map(((|mut session: crate::session::Session| {
+                let mut title_match = option_fold(false, ((|mut title: String| {
+                    list_exists((contains_ci(title)), terms)
+                })), session.title);
+                let mut matches = list_map(((|mut message: String| {
+                                        Json::Object(vec![("messageID", Json::String((message_id(message)))),
+                        ("type", Json::String((crate::message::type_name(message)))), ("time", Json::String((iso_of_ms((message_time(message)))))),
+                        ("snippet", Json::String((snippet((message_text(message)), terms))))])
+                })), list_filter(((|mut message: String| { let mut text = message_text(message);
+                    ((text != "") && list_exists((contains_ci(text)), terms))
+                })), (match crate::session_store::load_uncached(env.store, session.id) {
+                    Some(full) => { crate::session::history(full) },
+                    None => { crate::session::history(session) }
+                })));
+                let mut matches = if (title_match && (matches == Vec::new())) {
+                                        vec![Json::Object(vec![("type", Json::String("title")), ("time", Json::String((iso_of_ms(session.time_updated)))),
+                        ("snippet", Json::String((option_value(session.title, ""))))])]
+                }
+                else { matches };
+                if (matches == Vec::new()) { None }
+                else {
+                    Some((list_length(matches), session, list_filteri(((|mut i: i64, _: String /* RT-TODO: param type */| {
+                        (i < 3)
+                    })), matches)))
+                }
+            })), sessions));
+            let mut limit = {
+                let mut limit = option_value((int_field(input, "limit")), 5);
+                max_generic(1, (min_generic(20, limit)))
+            };
+            let mut page = list_filteri(((|mut i: i64, _: String /* RT-TODO: param type */| { (i < limit) })), results);
+            output_only((Json::Object(vec![("results", Json::Array((list_map(((|(_, session, matches): String /* RT-TODO: param type */| {
+                match session_summary(session) {
+                    Json::Object(fields) => { Json::Object((list_append(fields, vec![("matches", Json::Array(matches))]))) },
+                    other => { other }
+                }
+            })), page))))])))
+        }
+    }
+}
+
+// listed may be metadata; scan history uncached
+pub fn call_summary(mut full: String /* RT-TODO: param type */, mut part: crate::message::AssistantContent) {
+    match part {
+        crate::message::Message::Tool { name, state, _ }
+        => {
+            let mut input_json = match state {
+                crate::message::Message::Streaming { input }
+                => { Json::String(input) },
+                crate::message::Message::Running { input, _ }
+                | crate::message::Message::Completed { input, _ }
+                | crate::message::Message::Error { input, _ }
+                => { json_of_message((crate::message::Message::Object(input))) }
+            };
+            if (!full) {
+                let mut input = crate::json::to_string(input_json);
+                let mut input = if (string_length(input) > 120) { string_sub(input, 0, 120) }
+                else { input };
+                Some((Json::String((string_cat(name, string_cat(" ", input))))))
+            }
+            else {
+                let mut status = crate::message::tool_state_status(state);
+                let mut (output, error) = match state {
+                    crate::message::Message::Completed { content, _ }
+                    => {
+                        (Some((string_concat("\n", (list_filter_map(((|__arg: String /* RT-TODO: param type */| match __arg {
+                            crate::message::Message::ToolText { text }
+                            => { Some(text) },
+                            crate::message::Message::ToolFile(_) => { None }
+                        })), content))))), None)
+                    },
+                    crate::message::Message::Error { error, _ }
+                    => { (None, Some(error.message)) },
+                    _ => { (None, None) }
+                };
+                Some((Json::Object((list_append(vec![("name", Json::String(name)), ("status", Json::String(status)), ("input", Json::String((crate::json::to_string(input_json))))], list_append((match output {
+                    Some(output) => { vec![("output", Json::String(output))] },
+                    None => { Vec::new() }
+                }),
+                match error { Some(error) => { vec![("error", Json::String(error))] }, None => { Vec::new() } }))))))
+            }
+        },
+        _ => { None }
+    }
+}

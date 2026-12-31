@@ -1,0 +1,768 @@
+// Ported from lib/formatter.ml (ococ 0.1.249)
+// Formatter subsystem, mirroring opencode:
+// - packages/core/src/formatter.ts (service, editor, command cache,
+//   first successful matching formatter wins)
+// - packages/core/src/formatter/builtins.ts (built-in table and
+//   enabled probes, in order)
+// - packages/core/src/config/plugin/formatter.ts (configured
+//   overrides over the built-ins)
+// - packages/schema/src/config/formatter.ts (config shape, decoded
+//   in Config)
+//
+// A formatter only exists once configuration mentions [formatter]:
+// [true] enables the built-ins, an object enables them plus the
+// named overrides, [false] (or no mention at all) leaves the
+// registry empty.
+use crate::config::{FormatterConfig, FormatterEntry};
+use crate::json::Json;
+use std::collections::HashMap;
+use std::io::Read;
+use std::os::unix::fs::PermissionsExt;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+pub type EnabledFn = Arc<dyn Fn() -> Option<Vec<String>> + Send + Sync>;
+pub type GetenvFn = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+#[derive(Clone)]
+pub struct Info {
+    pub id: i64, pub name: String, pub environment: Vec<(String, String)>, pub extensions: Vec<String>,
+    // [None] is the original's [false]: not enabled here.
+    pub enabled: EnabledFn, }
+pub static NEXT_ID: Mutex<i64> = Mutex::new(0);
+pub fn make_info( name: &str, environment: Vec<(String, String)>, extensions: Vec<String>, enabled: EnabledFn,
+) -> Info {
+    let id = {
+        let mut next = NEXT_ID.lock().unwrap();
+        *next += 1;
+        *next
+    };
+    Info {
+        id, name: name.to_string(), environment, extensions, enabled, }
+}
+pub struct Editor {
+    pub set: Arc<dyn Fn(Info) + Send + Sync>, pub remove: Arc<dyn Fn(&str) + Send + Sync>, }
+pub struct Formatter {
+    pub directory: String, pub worktree: String, pub bin: String, pub cache_dir: String, pub getenv: GetenvFn,
+    pub npm_which: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>, pub log: Arc<dyn Fn(&str) + Send + Sync>,
+    pub formatters: Mutex<Vec<Info>>, pub transforms: Mutex<Vec<Arc<dyn Fn(&Editor) + Send + Sync>>>,
+    pub configured: Mutex<Option<FormatterConfig>>,
+    // WeakMap<Info, string[]> in the original: only successful
+    // resolutions are cached, keyed by the formatter object.
+    pub commands: Mutex<HashMap<i64, Vec<String>>>, }
+// ---------- small filesystem / process helpers ----------
+pub fn join(dir: &str, name: &str) -> String {
+    crate::platform::paths::join(dir, name)
+}
+pub fn contains(text: &str, needle: &str) -> bool {
+    // Byte-wise like the OCaml String.sub scan; empty needle matches.
+    if needle.is_empty() {
+        return true;
+    }
+    text.as_bytes()
+        .windows(needle.len())
+        .any(|window| window == needle.as_bytes())
+}
+pub fn exists(path: &str) -> bool {
+    std::path::Path::new(path).exists()
+}
+pub fn read_text(path: &str) -> Option<String> {
+    match std::fs::read(path) {
+        Ok(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()), Err(_) => None, }
+}
+pub fn dirname(path: &str) -> String {
+    let trimmed = if path.len() > 1 && path.ends_with('/') {
+        &path[..path.len() - 1]
+    } else {
+        path
+    };
+    match trimmed.rfind('/') {
+        None => ".".to_string(), Some(0) => "/".to_string(), Some(index) => trimmed[..index].to_string(), }
+}
+// FSUtil.up: check [start], then each parent, stopping after the
+// [stop] directory itself has been checked.
+pub fn find_up(start: &str, stop: &str, target: &str) -> Vec<String> {
+    let mut acc = Vec::new();
+    let mut current = start.to_string();
+    loop {
+        let candidate = join(&current, target);
+        if exists(&candidate) {
+            acc.push(candidate);
+        }
+        if current == stop {
+            break;
+        }
+        let parent = dirname(&current);
+        if parent == current {
+            break;
+        }
+        current = parent;
+    }
+    acc
+}
+pub fn _is_executable(path: &str) -> bool {
+    match std::fs::metadata(path) {
+        Ok(stat) => {
+            !stat.is_dir() && stat.permissions().mode() & 0o111 != 0
+        }
+        Err(_) => false, }
+}
+// core/src/util/which.ts: PATH with the global bin directory
+// appended (lib/which_util.ml).
+pub fn which(getenv: &GetenvFn, bin: &str, command: &str) -> Option<String> {
+    let mut env = vec![( "PATH".to_string(), getenv("PATH").unwrap_or_default(), )];
+    if let Some(path) = getenv("Path") {
+        env.push(("Path".to_string(), path));
+    }
+    crate::platform::which::which(Some(env), Some(bin.to_string()), command)
+}
+pub fn environment_array( getenv: &GetenvFn, overrides: &[(String, String)], ) -> Vec<String> {
+    let base: Vec<(String, String)> = std::env::vars_os()
+        .filter_map(|(key, value)| {
+            Some(( key.to_string_lossy().into_owned(), value.to_string_lossy().into_owned(), ))
+        })
+        .collect();
+    // [getenv] is the process environment in production; tests inject
+    // PATH through it, so let it win for the keys it defines.
+    let mut base = base;
+    for (key, _) in base.clone() {
+        if let Some(value) = getenv(&key) {
+            base.retain(|(k, _)| k != &key);
+            base.insert(0, (key, value));
+        }
+    }
+    let mut merged = base;
+    for (key, value) in overrides {
+        merged.retain(|(k, _)| k != key);
+        merged.insert(0, (key.clone(), value.clone()));
+    }
+    merged
+        .iter()
+        .map(|(key, value)| format!("{}={}", key, value))
+        .collect()
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProcessStatus {
+    Exited(i64), Signaled(i64), Stopped(i64), }
+fn status_of(status: std::process::ExitStatus) -> ProcessStatus {
+    use std::os::unix::process::ExitStatusExt;
+    if let Some(code) = status.code() {
+        ProcessStatus::Exited(code as i64)
+    } else if let Some(signal) = status.signal() {
+        ProcessStatus::Signaled(signal as i64)
+    } else if let Some(signal) = status.stopped_signal() {
+        ProcessStatus::Stopped(signal as i64)
+    } else {
+        ProcessStatus::Exited(-1)
+    }
+}
+fn command_with_env( getenv: &GetenvFn, cwd: &str, environment: &[(String, String)], command: &[String],
+) -> Command {
+    let mut cmd = Command::new(&command[0]);
+    cmd.args(&command[1..]).current_dir(cwd).env_clear();
+    for entry in environment_array(getenv, environment) {
+        if let Some((key, value)) = entry.split_once('=') {
+            cmd.env(key, value);
+        }
+    }
+    cmd
+}
+// AppProcess.run with stdin/stdout/stderr ignored, in the location
+// directory (pint's ./vendor/bin/pint is relative to it). [None] is
+// a spawn failure, which the original logs and skips.
+// RT-TODO: Platform.Process.spawn also handles Termux/Android and
+// Windows CreateProcess shapes; std::process::Command covers the
+// Unix spawn/wait and the spawn-failure-as-None shape here.
+pub fn run_in( getenv: &GetenvFn, cwd: &str, environment: &[(String, String)], command: &[String],
+) -> Option<ProcessStatus> {
+    if command.is_empty() {
+        return None;
+    }
+    let devnull = || {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(crate::platform::process::devnull_path())
+            .ok()
+    };
+    let stdin = devnull()?;
+    let stdout = devnull()?;
+    let stderr = devnull()?;
+    let mut child = command_with_env(getenv, cwd, environment, command)
+        .stdin(Stdio::from(stdin))
+        .stdout(Stdio::from(stdout))
+        .stderr(Stdio::from(stderr))
+        .spawn()
+        .ok()?;
+    match child.wait() {
+        Ok(status) => Some(status_of(status)), Err(_) => None, }
+}
+pub fn run_capture( getenv: &GetenvFn, cwd: &str, command: &[String], ) -> Option<(ProcessStatus, String)> {
+    if command.is_empty() {
+        return None;
+    }
+    let devnull = std::fs::OpenOptions::new()
+        .read(true)
+        .open(crate::platform::process::devnull_path())
+        .ok()?;
+    let mut child = command_with_env(getenv, cwd, &[], command)
+        .stdin(Stdio::from(devnull))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .ok()?;
+    // OCaml merges stdout+stderr into one pipe; drain both here.
+    // RT-TODO: interleaving of the two streams is not preserved.
+    let mut out_pipe = child.stdout.take();
+    let mut err_pipe = child.stderr.take();
+    let out_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(pipe) = out_pipe.as_mut() {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let err_thread = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(pipe) = err_pipe.as_mut() {
+            let _ = pipe.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let status = child.wait().ok()?;
+    let mut bytes = out_thread.join().unwrap_or_default();
+    bytes.extend(err_thread.join().unwrap_or_default());
+    Some(( status_of(status), String::from_utf8_lossy(&bytes).into_owned(), ))
+}
+pub fn exit_code(status: ProcessStatus) -> Option<i64> {
+    match status {
+        ProcessStatus::Exited(code) => Some(code), ProcessStatus::Signaled(_) | ProcessStatus::Stopped(_) => None, }
+}
+// ---------- Npm.which (util/npm.ts) ----------
+pub fn npm_cache_key(package: &str) -> String {
+    // Bare registry names install as name@latest.
+    format!("{}@latest", package)
+}
+pub fn npm_pick(cache_dir: &str, package: &str, directory: &str) -> Option<String> {
+    let bin_dir = join(&join(directory, "node_modules"), ".bin");
+    let files: Vec<String> = match std::fs::read_dir(&bin_dir) {
+        Ok(entries) => entries
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect(), Err(_) => Vec::new(), };
+    match files.len() {
+        0 => None, 1 => Some(join(&bin_dir, &files[0])), _ => {
+            let manifest = join( &join(&join(directory, "node_modules"), package), "package.json", );
+            let parsed = read_text(&manifest).and_then(|text| {
+                match crate::json::parse(&text) {
+                    Ok(value) => Some(value), Err(_) => None, }
+            });
+            let unscoped = if package.starts_with('@') {
+                match package.find('/') {
+                    Some(index) => package[index + 1..].to_string(), None => package.to_string(), }
+            } else {
+                package.to_string()
+            };
+            match parsed.and_then(|value| crate::json::find("bin", value)) {
+                Some(Json::String(_)) => Some(join(&bin_dir, &unscoped)), Some(Json::Object(fields)) => {
+                    let selected = if fields.iter().any(|(k, _)| k == &unscoped) {
+                        Some(unscoped)
+                    } else {
+                        fields.first().map(|(key, _)| key.clone())
+                    };
+                    selected.map(|name| join(&bin_dir, &name))
+                }
+                _ => {
+                    let _ = cache_dir;
+                    Some(join(&bin_dir, &files[0]))
+                }
+            }
+        }
+    }
+}
+pub fn npm_which_default( cache_dir: &str, getenv: &GetenvFn, bin: &str, package: &str, ) -> Option<String> {
+    let root = join(&join(cache_dir, "npm"), &npm_cache_key(package));
+    let generation = |root: &str| -> Option<String> {
+        let entries = std::fs::read_dir(root).ok()?;
+        let mut numbers: Vec<i64> = entries
+            .filter_map(|entry| entry.ok())
+            .filter_map(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .parse::<i64>()
+                    .ok()
+            })
+            .collect();
+        numbers.sort();
+        numbers
+            .last()
+            .map(|latest| join(root, &latest.to_string()))
+    };
+    let pick = |root: &str| match generation(root) {
+        Some(directory) => npm_pick(cache_dir, package, &directory), None => None, };
+    if let Some(found) = pick(&root) {
+        return Some(found);
+    }
+    // Npm.which installs on a miss (Arborist in the original; the
+    // npm CLI into the same cache layout here).
+    let npm = which(getenv, bin, "npm")?;
+    let directory = match generation(&root) {
+        Some(directory) => directory, None => join(&root, "1"), };
+    crate::tool_edit::mkdir_p(&directory);
+    let manifest = join(&directory, "package.json");
+    if !exists(&manifest) {
+        // OCaml open_out_bin raises on failure; keep it loud.
+        std::fs::write(&manifest, "{\"private\":true}\n")
+            .unwrap_or_else(|e| panic!("open_out_bin {}: {}", manifest, e));
+    }
+    match run_capture( getenv, &directory, &[
+            npm, "install".to_string(), "--prefix".to_string(), directory.clone(), "--ignore-scripts".to_string(),
+            "--no-audit".to_string(), "--no-fund".to_string(), "--save-exact".to_string(), package.to_string(), ], ) {
+        Some((ProcessStatus::Exited(0), _)) => pick(&root), _ => None, }
+}
+// ---------- built-ins (formatter/builtins.ts) ----------
+pub fn web_extensions() -> Vec<String> {
+    [
+        ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts", ".html",
+        ".htm", ".css", ".scss", ".sass", ".less", ".vue", ".svelte", ".json",
+        ".jsonc", ".yaml", ".yml", ".toml", ".xml", ".md", ".mdx", ".graphql", ".gql", ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+pub fn has_record_key(value: &Json, field: &str, key: &str) -> bool {
+    match crate::json::find(field, value.clone()) {
+        Some(Json::Object(fields)) => fields.iter().any(|(k, _)| k == key), _ => false, }
+}
+pub fn has_dependency(value: &Json, dependency: &str) -> bool {
+    has_record_key(value, "dependencies", dependency)
+        || has_record_key(value, "devDependencies", dependency)
+}
+fn strings(items: &[&str]) -> Vec<String> {
+    items.iter().map(|s| s.to_string()).collect()
+}
+pub fn builtins(service: &Arc<Formatter>) -> Vec<Info> {
+    let directory = service.directory.clone();
+    let find_executable = {
+        let getenv = service.getenv.clone();
+        let bin = service.bin.clone();
+        Arc::new(move |name: &str| which(&getenv, &bin, name))
+            as Arc<dyn Fn(&str) -> Option<String> + Send + Sync>
+    };
+    let find_up_fn = {
+        let start = directory.clone();
+        let stop = service.worktree.clone();
+        Arc::new(move |target: &str| find_up(&start, &stop, target))
+            as Arc<dyn Fn(&str) -> Vec<String> + Send + Sync>
+    };
+    // read_json raises Not_found on missing/unparsable; guarded
+    // probes turn that into None, exactly like the OCaml.
+    let read_json = Arc::new(|path: &str| -> Option<Json> {
+        let text = read_text(path)?;
+        match crate::json::parse(&text) {
+            Ok(value) => Some(value), Err(_) => None, }
+    }) as Arc<dyn Fn(&str) -> Option<Json> + Send + Sync>;
+    let read_text_or_empty = Arc::new(|path: &str| read_text(path).unwrap_or_default())
+            as Arc<dyn Fn(&str) -> String + Send + Sync>;
+    let command_output = {
+        let getenv = service.getenv.clone();
+        let cwd = directory.clone();
+        Arc::new(move |command: &[String]| run_capture(&getenv, &cwd, command))
+            as Arc<
+                dyn Fn(&[String]) -> Option<(ProcessStatus, String)> + Send + Sync, >
+    };
+    let executable = {
+        let find_executable = find_executable.clone();
+        move |name: &str, extensions: Vec<String>, args: Vec<String>| -> Info {
+            let find_executable = find_executable.clone();
+            let name_owned = name.to_string();
+            make_info( name, Vec::new(), extensions, Arc::new(move || {
+                    find_executable(&name_owned).map(|found| {
+                        let mut cmd = vec![found];
+                        cmd.extend(args.clone());
+                        cmd
+                    })
+                }), )
+        }
+    };
+    let bun_environment = vec![("BUN_BE_BUN".to_string(), "1".to_string())];
+    let gofmt = executable("gofmt", strings(&[".go"]), strings(&["-w", "$FILE"]));
+    let mix = executable( "mix", strings(&[".ex", ".exs", ".eex", ".heex", ".leex", ".neex", ".sface"]),
+        strings(&["format", "$FILE"]), );
+    let npm_dependency = {
+        let find_up_fn = find_up_fn.clone();
+        let read_json = read_json.clone();
+        let npm_which = service.npm_which.clone();
+        let bun_environment = bun_environment.clone();
+        move |name: &str, package: &str, extensions: Vec<String>, args: Vec<String>|
+              -> Info {
+            let find_up_fn = find_up_fn.clone();
+            let read_json = read_json.clone();
+            let npm_which = npm_which.clone();
+            let package = package.to_string();
+            make_info( name, bun_environment.clone(), extensions, Arc::new(move || {
+                    // guarded: any failure inside is None.
+                    for file in find_up_fn("package.json") {
+                        let json = read_json(&file)?;
+                        if !has_dependency(&json, &package) {
+                            continue;
+                        }
+                        return npm_which(&package).map(|found| {
+                            let mut cmd = vec![found];
+                            cmd.extend(args.clone());
+                            cmd
+                        });
+                    }
+                    None
+                }), )
+        }
+    };
+    let prettier = npm_dependency( "prettier", "prettier", web_extensions(), strings(&["--write", "$FILE"]), );
+    let oxfmt = npm_dependency( "oxfmt", "oxfmt",
+        strings(&[".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"]), strings(&["$FILE"]), );
+    let biome = {
+        let find_up_fn = find_up_fn.clone();
+        let npm_which = service.npm_which.clone();
+        make_info( "biome", bun_environment.clone(), web_extensions(), Arc::new(move || {
+                let mut found = find_up_fn("biome.json");
+                found.extend(find_up_fn("biome.jsonc"));
+                if found.is_empty() {
+                    None
+                } else {
+                    npm_which("@biomejs/biome").map(|found| {
+                        vec![
+                            found, "format".to_string(), "--write".to_string(), "$FILE".to_string(), ]
+                    })
+                }
+            }), )
+    };
+    let zig = executable("zig", strings(&[".zig", ".zon"]), strings(&["fmt", "$FILE"]));
+    let clang = {
+        let find_up_fn = find_up_fn.clone();
+        let find_executable = find_executable.clone();
+        make_info( "clang-format", Vec::new(), strings(&[
+                ".c", ".cc", ".cpp", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx", ".h++", ".ino", ".C", ".H", ]),
+            Arc::new(move || {
+                if find_up_fn(".clang-format").is_empty() {
+                    None
+                } else {
+                    find_executable("clang-format")
+                        .map(|found| vec![found, "-i".to_string(), "$FILE".to_string()])
+                }
+            }), )
+    };
+    let ktlint = executable( "ktlint", strings(&[".kt", ".kts"]), strings(&["-F", "$FILE"]), );
+    let ruff = {
+        let find_up_fn = find_up_fn.clone();
+        let find_executable = find_executable.clone();
+        let read_text_or_empty = read_text_or_empty.clone();
+        make_info( "ruff", Vec::new(), strings(&[".py", ".pyi"]), Arc::new(move || {
+                let found = find_executable("ruff")?;
+                let config_match = ["pyproject.toml", "ruff.toml", ".ruff.toml"]
+                    .iter()
+                    .any(|config| {
+                        let files = find_up_fn(config);
+                        match files.first() {
+                            None => false, Some(first) => {
+                                *config != "pyproject.toml"
+                                    || contains(&read_text_or_empty(first), "[tool.ruff]")
+                            }
+                        }
+                    });
+                let dependency_match = ["requirements.txt", "pyproject.toml", "Pipfile"]
+                        .iter()
+                        .any(|dependency| {
+                            let files = find_up_fn(dependency);
+                            match files.first() {
+                                None => false, Some(first) => {
+                                    contains(&read_text_or_empty(first), "ruff")
+                                }
+                            }
+                        });
+                if config_match || dependency_match {
+                    Some(vec![found, "format".to_string(), "$FILE".to_string()])
+                } else {
+                    None
+                }
+            }), )
+    };
+    let air = {
+        let find_executable = find_executable.clone();
+        let command_output = command_output.clone();
+        make_info( "air", Vec::new(), strings(&[".R"]), Arc::new(move || {
+                let found = find_executable("air")?;
+                match command_output(&[found.clone(), "--help".to_string()]) {
+                    Some((ProcessStatus::Exited(0), output)) => {
+                        let first = output.split('\n').next().unwrap_or("");
+                        if contains(first, "R language")
+                            && contains(first, "formatter")
+                        {
+                            Some(vec![
+                                found, "format".to_string(), "$FILE".to_string(), ])
+                        } else {
+                            None
+                        }
+                    }
+                    _ => None, }
+            }), )
+    };
+    let uv = {
+        let find_executable = find_executable.clone();
+        let command_output = command_output.clone();
+        make_info( "uv", Vec::new(), strings(&[".py", ".pyi"]), Arc::new(move || {
+                let found = find_executable("uv")?;
+                match command_output(&[
+                    found.clone(), "format".to_string(), "--help".to_string(), ]) {
+                    Some((ProcessStatus::Exited(0), _)) => Some(vec![
+                        found, "format".to_string(), "--".to_string(), "$FILE".to_string(), ]), _ => None, }
+            }), )
+    };
+    let rubocop = executable( "rubocop", strings(&[".rb", ".rake", ".gemspec", ".ru"]),
+        strings(&["--autocorrect", "$FILE"]), );
+    let standardrb = executable( "standardrb", strings(&[".rb", ".rake", ".gemspec", ".ru"]),
+        strings(&["--fix", "$FILE"]), );
+    let htmlbeautifier = executable( "htmlbeautifier", strings(&[".erb", ".html.erb"]), strings(&["$FILE"]), );
+    let dart = executable("dart", strings(&[".dart"]), strings(&["format", "$FILE"]));
+    let ocamlformat = {
+        let find_up_fn = find_up_fn.clone();
+        let find_executable = find_executable.clone();
+        make_info( "ocamlformat", Vec::new(), strings(&[".ml", ".mli"]), Arc::new(move || {
+                if find_up_fn(".ocamlformat").is_empty() {
+                    None
+                } else {
+                    find_executable("ocamlformat")
+                        .map(|found| vec![found, "-i".to_string(), "$FILE".to_string()])
+                }
+            }), )
+    };
+    let terraform = executable( "terraform", strings(&[".tf", ".tfvars"]), strings(&["fmt", "$FILE"]), );
+    let latexindent = executable( "latexindent", strings(&[".tex"]), strings(&["-w", "-s", "$FILE"]), );
+    let gleam = executable( "gleam", strings(&[".gleam"]), strings(&["format", "$FILE"]), );
+    let shfmt = executable( "shfmt", strings(&[".sh", ".bash"]), strings(&["-w", "$FILE"]), );
+    let nixfmt = executable("nixfmt", strings(&[".nix"]), strings(&["$FILE"]));
+    let rustfmt = executable("rustfmt", strings(&[".rs"]), strings(&["$FILE"]));
+    let pint = {
+        let find_up_fn = find_up_fn.clone();
+        let read_json = read_json.clone();
+        make_info( "pint", Vec::new(), strings(&[".php"]), Arc::new(move || {
+                for file in find_up_fn("composer.json") {
+                    let json = read_json(&file)?;
+                    if has_record_key(&json, "require", "laravel/pint")
+                        || has_record_key(&json, "require-dev", "laravel/pint")
+                    {
+                        return Some(strings(&["./vendor/bin/pint", "$FILE"]));
+                    }
+                }
+                None
+            }), )
+    };
+    let ormolu = executable("ormolu", strings(&[".hs"]), strings(&["-i", "$FILE"]));
+    let cljfmt = executable( "cljfmt", strings(&[".clj", ".cljs", ".cljc", ".edn"]),
+        strings(&["fix", "--quiet", "$FILE"]), );
+    let dfmt = executable("dfmt", strings(&[".d"]), strings(&["-i", "$FILE"]));
+    vec![
+        gofmt, mix, oxfmt, prettier, biome, zig, clang, ktlint, ruff, air, uv,
+        rubocop, standardrb, htmlbeautifier, dart, ocamlformat, terraform,
+        latexindent, gleam, shfmt, nixfmt, rustfmt, pint, ormolu, cljfmt, dfmt, ]
+}
+// ---------- service (formatter.ts + config plugin) ----------
+pub fn editor_of(service: &Arc<Formatter>) -> Editor {
+    let set_service = service.clone();
+    let remove_service = service.clone();
+    Editor {
+        set: Arc::new(move |formatter: Info| {
+            let mut formatters = set_service.formatters.lock().unwrap();
+            if formatters.iter().any(|item| item.name == formatter.name) {
+                for item in formatters.iter_mut() {
+                    if item.name == formatter.name {
+                        *item = formatter.clone();
+                    }
+                }
+            } else {
+                formatters.push(formatter);
+            }
+        }), remove: Arc::new(move |name: &str| {
+            remove_service
+                .formatters
+                .lock()
+                .unwrap()
+                .retain(|item| item.name != name);
+        }), }
+}
+pub fn apply_configured(service: &Arc<Formatter>, editor: &Editor) {
+    let configured = service.configured.lock().unwrap().clone();
+    match configured {
+        None | Some(FormatterConfig::FormatterBool(false)) => {}
+        Some(FormatterConfig::FormatterBool(true)) => {
+            for info in builtins(service) {
+                (editor.set)(info);
+            }
+        }
+        Some(FormatterConfig::FormatterEntries(configured)) => {
+            let built_ins = builtins(service);
+            for info in &built_ins {
+                (editor.set)(info.clone());
+            }
+            for (name, entry) in &configured {
+                apply_entry(editor, &built_ins, name, entry);
+            }
+        }
+    }
+}
+fn apply_entry( editor: &Editor, built_ins: &[Info], name: &str, entry: &FormatterEntry, ) {
+    if entry.disabled == Some(true) {
+        (editor.remove)(name);
+        return;
+    }
+    let built_in = built_ins.iter().find(|item| item.name == name);
+    let extensions = match &entry.extensions {
+        Some(extensions) => extensions.clone(), None => match built_in {
+            Some(built_in) => built_in.extensions.clone(), None => Vec::new(), }, };
+    let environment = {
+        let base = match built_in {
+            Some(built_in) => built_in.environment.clone(), None => Vec::new(), };
+        let mut merged = base;
+        for (key, value) in entry.environment.clone().unwrap_or_default() {
+            merged.retain(|(k, _)| k != &key);
+            merged.insert(0, (key, value));
+        }
+        merged.reverse();
+        merged
+    };
+    let enabled: EnabledFn = match (built_in, &entry.command) {
+        (Some(built_in), None) => built_in.enabled.clone(), (_, Some(command)) => {
+            let command = command.clone();
+            Arc::new(move || Some(command.clone()))
+        }
+        (_, None) => Arc::new(|| None), };
+    (editor.set)(make_info(name, environment, extensions, enabled));
+}
+pub fn reload(service: &Arc<Formatter>) {
+    service.formatters.lock().unwrap().clear();
+    service.commands.lock().unwrap().clear();
+    let editor = editor_of(service);
+    apply_configured(service, &editor);
+    let transforms = service.transforms.lock().unwrap().clone();
+    for transform in transforms {
+        transform(&editor);
+    }
+}
+pub fn create( directory: &str, worktree: Option<String>, bin: Option<String>, cache_dir: Option<String>,
+    getenv: Option<GetenvFn>, npm_which: Option<Arc<dyn Fn(&str) -> Option<String> + Send + Sync>>,
+    log: Option<Arc<dyn Fn(&str) + Send + Sync>>, configured: Option<FormatterConfig>, ) -> Arc<Formatter> {
+    let paths = crate::platform::paths::current();
+    let bin = bin.unwrap_or_else(|| paths.bin.clone());
+    let cache_dir = cache_dir.unwrap_or_else(|| paths.cache.clone());
+    let getenv: GetenvFn = getenv.unwrap_or_else(|| {
+        Arc::new(|name: &str| std::env::var(name).ok())
+    });
+    let npm_which = npm_which.unwrap_or_else(|| {
+        let cache_dir = cache_dir.clone();
+        let getenv = getenv.clone();
+        let bin = bin.clone();
+        Arc::new(move |package: &str| {
+            npm_which_default(&cache_dir, &getenv, &bin, package)
+        })
+    });
+    let service = Arc::new(Formatter {
+        directory: directory.to_string(), worktree: worktree.unwrap_or_else(|| directory.to_string()), bin, cache_dir,
+        getenv, npm_which, log: log.unwrap_or_else(|| Arc::new(|_| {})), formatters: Mutex::new(Vec::new()),
+        transforms: Mutex::new(Vec::new()), configured: Mutex::new(configured), commands: Mutex::new(HashMap::new()),
+    });
+    reload(&service);
+    service
+}
+pub fn of_config( directory: &str, worktree: Option<String>, config: &crate::config::Config, ) -> Arc<Formatter> {
+    create( directory, worktree, None, None, None, None, None, config.formatter.clone(), )
+}
+// ConfigEntryObserver reload: replace the configured selection and
+// rebuild, clearing resolved commands.
+pub fn set_configured( service: &Arc<Formatter>, configured: Option<FormatterConfig>, ) {
+    *service.configured.lock().unwrap() = configured;
+    reload(service);
+}
+pub fn transform( service: &Arc<Formatter>, callback: Arc<dyn Fn(&Editor) + Send + Sync>, ) {
+    service.transforms.lock().unwrap().push(callback.clone());
+    callback(&editor_of(service));
+}
+pub fn formatters(service: &Arc<Formatter>) -> Vec<Info> {
+    service.formatters.lock().unwrap().clone()
+}
+pub fn command(service: &Arc<Formatter>, formatter: &Info) -> Option<Vec<String>> {
+    if let Some(cached) = service.commands.lock().unwrap().get(&formatter.id) {
+        return Some(cached.clone());
+    }
+    match (formatter.enabled)() {
+        Some(resolved) => {
+            service
+                .commands
+                .lock()
+                .unwrap()
+                .insert(formatter.id, resolved.clone());
+            Some(resolved)
+        }
+        None => None, }
+}
+// Node path.extname
+pub fn extension(filepath: &str) -> String {
+    let base = match filepath.rfind('/') {
+        Some(index) => &filepath[index + 1..], None => filepath, };
+    match base.rfind('.') {
+        None | Some(0) => String::new(), Some(index) => base[index..].to_string(), }
+}
+pub fn replace_first(text: &str, from: &str, to: &str) -> String {
+    if from.is_empty() {
+        return text.to_string();
+    }
+    // Byte-wise scan like the OCaml.
+    let text_b = text.as_bytes();
+    let from_b = from.as_bytes();
+    let mut index = 0usize;
+    while index + from_b.len() <= text_b.len() {
+        if &text_b[index..index + from_b.len()] == from_b {
+            return format!( "{}{}{}", &text[..index], to, &text[index + from_b.len()..]
+            );
+        }
+        index += 1;
+    }
+    text.to_string()
+}
+// Formatter.file: local targets only; matching formatters in
+// registry order; the first exit-0 wins, failures fall through.
+pub fn file(service: &Arc<Formatter>, local: bool, filepath: &str) -> bool {
+    if !local {
+        return false;
+    }
+    let ext = extension(filepath);
+    let matching: Vec<Info> = service
+        .formatters
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|formatter| formatter.extensions.contains(&ext))
+        .cloned()
+        .collect();
+    for formatter in &matching {
+        let enabled = match command(service, formatter) {
+            None => continue, Some(enabled) => enabled, };
+        let cmd: Vec<String> = enabled
+            .iter()
+            .map(|argument| replace_first(argument, "$FILE", filepath))
+            .collect();
+        (service.log)(&format!( "formatting file {}: {}", filepath, cmd.join(" ")
+        ));
+        match run_in( &service.getenv, &service.directory, &formatter.environment, &cmd, ) {
+            None => {
+                (service.log)(&format!( "failed to format file {}: {}", filepath, cmd.join(" ")
+                ));
+            }
+            Some(status) => match exit_code(status) {
+                Some(0) => return true, Some(code) => {
+                    (service.log)(&format!( "formatter exited unsuccessfully {}: {} ({})", filepath, cmd.join(" "),
+                        code
+                    ));
+                }
+                None => {}
+            }, }
+    }
+    false
+}

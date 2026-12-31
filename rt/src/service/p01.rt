@@ -1,0 +1,925 @@
+// Ported from lib/service.ml (ococ 0.1.249), part 01.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+/* Service / serve lifecycle, 1:1 semantic replica of opencode.
+   Mirrors packages/cli/src/commands/handlers/{serve,service/*}.ts,
+   packages/cli/src/server-process.ts, services/{service-config,
+   service-registration,standalone,server-connection,service-urls}.ts,
+   packages/client/src/{service,service-probe,service-timing,
+   service-version,service-contender,effect/service}.ts and
+   packages/server/src/{cors,process,service-status}.ts.
+
+   The v2 serve command has no --mdns flag (that was v1); its flags are
+   --hostname, --port (0..65535), repeatable non-empty --cors, --service
+   and --stdio, and --service/--stdio cannot be combined. The background
+   service advertises itself through a registration file in the state
+   directory (service.json, mode 0600: id?, version?, url, pid,
+   password?); clients discover it by probing GET /api/info and checking
+   pid/version against the registration. Service configuration lives in
+   the config directory under the same filename. */
+
+/* --- small helpers --- */
+
+pub fn starts_with(prefix: RtAny, s: RtAny) -> RtAny {
+      let n = rt_string_length prefix ;
+      rt_string_length s >= n && rt_string_sub s 0 n = prefix
+}
+
+pub fn ends_with(suffix: RtAny, s: RtAny) -> RtAny {
+      let n = rt_string_length suffix and m = rt_string_length s ;
+      m >= n && rt_string_sub s (m - n) n = suffix
+}
+
+pub fn trim() -> RtAny {
+     crate::http_server::trim
+}
+
+// RT-TODO: compile-loop fix: exception handling
+pub fn mkdir_p(dir: RtAny) -> RtAny {
+      let go path =
+        if path = "" || path = "." || path = "/" then ()
+        else if rt_sys_file_exists path then ()
+        else {
+          go (rt_filename_dirname path);
+          try rt_unix_mkdir path 0o777 with Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+        }
+      ;
+      go dir
+}
+
+// RT-TODO: compile-loop fix: exception handling
+pub fn read_file(path: RtAny) -> RtAny {
+      try
+        let ic = open_in_bin path ;
+        let buf = rt_buffer_create 1024 ;
+        (try
+           while true do
+             rt_buffer_add_channel buf ic 4096
+           done
+         with End_of_file -> ());
+        close_in ic;
+        Some (rt_buffer_contents buf)
+      with Sys_error _ -> None
+}
+
+/* Atomic write like the original: temp file mode 0600, then rename. */
+pub fn write_file_atomic(path: RtAny, contents: RtAny) -> RtAny {
+      mkdir_p (rt_filename_dirname path);
+      let temp =
+        format! "%s.%d.tmp" path (rt_unix_getpid ())
+      ;
+      let fd =
+        rt_unix_openfile temp [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ] 0o600
+      ;
+      rt_unix_fchmod fd 0o600;
+      crate::http_server::write_all fd contents;
+      rt_unix_close fd;
+      rt_unix_rename temp path
+}
+
+pub fn random_bytes(n: RtAny) -> RtAny {
+     crate::bytes::to_string (crate::platform::process::random_bytes n)
+}
+
+pub fn base64url_encode(s: RtAny) -> RtAny {
+      let alphabet =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+      ;
+      let buf = rt_buffer_create ((rt_string_length s + 2) / 3 * 4) ;
+      let go i =
+        if i < rt_string_length s then {
+          let a = rt_char_code s[i] ;
+          let b = if i + 1 < rt_string_length s then rt_char_code s[i + 1] else 0 ;
+          let c = if i + 2 < rt_string_length s then rt_char_code s[i + 2] else 0 ;
+          rt_buffer_add_char buf alphabet[a lsr 2];
+          rt_buffer_add_char buf alphabet[((a land 3) lsl 4) lor (b lsr 4)];
+          if i + 1 < rt_string_length s then
+            rt_buffer_add_char buf alphabet[((b land 15) lsl 2) lor (c lsr 6)];
+          if i + 2 < rt_string_length s then rt_buffer_add_char buf alphabet[c land 63];
+          go (i + 3)
+        }
+      ;
+      go 0;
+      rt_buffer_contents buf
+}
+
+pub fn base64_encode(s: RtAny) -> RtAny {
+      let alphabet =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+      ;
+      let buf = rt_buffer_create ((rt_string_length s + 2) / 3 * 4) ;
+      let go i =
+        if i < rt_string_length s then {
+          let a = rt_char_code s[i] ;
+          let b = if i + 1 < rt_string_length s then rt_char_code s[i + 1] else 0 ;
+          let c = if i + 2 < rt_string_length s then rt_char_code s[i + 2] else 0 ;
+          rt_buffer_add_char buf alphabet[a lsr 2];
+          rt_buffer_add_char buf alphabet[((a land 3) lsl 4) lor (b lsr 4)];
+          rt_buffer_add_char buf
+            (if i + 1 < rt_string_length s then
+               alphabet[((b land 15) lsl 2) lor (c lsr 6)]
+             else '=');
+          rt_buffer_add_char buf
+            (if i + 2 < rt_string_length s then alphabet[c land 63] else '=');
+          go (i + 3)
+        }
+      ;
+      go 0;
+      rt_buffer_contents buf
+}
+
+/* randomBytes(32).toString("base64url") in the original. */
+pub fn random_password(_unit: ()) -> RtAny {
+     base64url_encode (random_bytes 32)
+}
+
+/* 64 random bits as 16 hex characters, a valid DNS label (remote route). */
+// RT-TODO: compile-loop fix: closure
+pub fn random_route(_unit: ()) -> RtAny {
+      let bytes = random_bytes 8 ;
+      let buf = rt_buffer_create 16 ;
+      rt_string_iter (fun c -> crate::printf::bprintf buf "%02x" (rt_char_code c)) bytes;
+      rt_buffer_contents buf
+}
+
+pub fn random_uuid(_unit: ()) -> RtAny {
+      let bytes = crate::bytes::of_string (random_bytes 16) ;
+      crate::bytes::set bytes 6
+        (rt_char_chr ((rt_char_code (crate::bytes::get bytes 6) land 0x0f) lor 0x40));
+      crate::bytes::set bytes 8
+        (rt_char_chr ((rt_char_code (crate::bytes::get bytes 8) land 0x3f) lor 0x80));
+      let hex i = format! "%02x" (rt_char_code (crate::bytes::get bytes i)) ;
+      rt_string_concat ""
+        [
+          hex 0; hex 1; hex 2; hex 3; "-"; hex 4; hex 5; "-"; hex 6; hex 7; "-";
+          hex 8; hex 9; "-"; hex 10; hex 11; hex 12; hex 13; hex 14; hex 15;
+        ]
+}
+
+/* SHA-1, for Hash.fast in packages/util/src/hash.ts (channel port and
+   legacy registration filename). */
+// RT-TODO: compile-loop fix: closure
+pub fn sha1_hex(input: RtAny) -> RtAny {
+      let len = rt_string_length input ;
+      let bitlen = crate::int64::mul (crate::int64::of_int len) 8L ;
+      let padded_len = ((len + 9 + 63) / 64) * 64 ;
+      let msg = crate::bytes::make padded_len '\000' ;
+      crate::bytes::blit_string input 0 msg 0 len;
+      crate::bytes::set msg len '\128';
+      for i = 0 to 7 do
+        crate::bytes::set msg (padded_len - 1 - i)
+          (rt_char_chr
+             (crate::int64::to_int (crate::int64::shift_right_logical bitlen (8 * i)) land 0xff))
+      done;
+      let ( <<< ) x n =
+        crate::int32::logor (crate::int32::shift_left x n) (crate::int32::shift_right_logical x (32 - n))
+      ;
+      let h =
+        vec![
+          0x67452301l; 0xEFCDAB89l; 0x98BADCFEl; 0x10325476l; 0xC3D2E1F0l;
+        ]
+      ;
+      let w = rt_array_make 80 0l ;
+      for chunk = 0 to padded_len / 64 - 1 do
+        for i = 0 to 15 do
+          let o = (chunk * 64) + (i * 4) ;
+          w.(i) <-
+            crate::int32::logor
+              (crate::int32::shift_left (crate::int32::of_int (rt_char_code (crate::bytes::get msg o))) 24)
+              (crate::int32::logor
+                 (crate::int32::shift_left
+                    (crate::int32::of_int (rt_char_code (crate::bytes::get msg (o + 1))))
+                    16)
+                 (crate::int32::logor
+                    (crate::int32::shift_left
+                       (crate::int32::of_int (rt_char_code (crate::bytes::get msg (o + 2))))
+                       8)
+                    (crate::int32::of_int (rt_char_code (crate::bytes::get msg (o + 3))))))
+        done;
+        for i = 16 to 79 do
+          w.(i) <-
+            (crate::int32::logxor w.(i - 3)
+               (crate::int32::logxor w.(i - 8) (crate::int32::logxor w.(i - 14) w.(i - 16))))
+            <<< 1
+        done;
+        let a = ref h.(0) and b = ref h.(1) and c = ref h.(2) ;
+        let d = ref h.(3) and e = ref h.(4) ;
+        for i = 0 to 79 do
+          let f, k =
+            if i < 20 then
+              ( crate::int32::logor
+                  (crate::int32::logand *b *c)
+                  (crate::int32::logand (crate::int32::lognot *b) *d),
+                0x5A827999l )
+            else if i < 40 then
+              (crate::int32::logxor *b (crate::int32::logxor *c *d), 0x6ED9EBA1l)
+            else if i < 60 then
+              ( crate::int32::logor (crate::int32::logand *b *c)
+                  (crate::int32::logor (crate::int32::logand *b *d) (crate::int32::logand *c *d)),
+                0x8F1BBCDCl )
+            else (crate::int32::logxor *b (crate::int32::logxor *c *d), 0xCA62C1D6l)
+          ;
+          let temp =
+            crate::int32::add
+              (crate::int32::add
+                 (crate::int32::add (*a <<< 5) f)
+                 (crate::int32::add *e k))
+              w.(i)
+          ;
+          e = *d;
+          d = *c;
+          c = *b <<< 30;
+          b = *a;
+          a = temp
+        done;
+        h.(0) <- crate::int32::add h.(0) *a;
+        h.(1) <- crate::int32::add h.(1) *b;
+        h.(2) <- crate::int32::add h.(2) *c;
+        h.(3) <- crate::int32::add h.(3) *d;
+        h.(4) <- crate::int32::add h.(4) *e
+      done;
+      let buf = rt_buffer_create 40 ;
+      rt_array_iter (fun x -> crate::printf::bprintf buf "%08lx" x) h;
+      rt_buffer_contents buf
+}
+
+/* --- channel, filenames, default port (service-config.ts) --- */
+
+/* OPENCODE_CHANNEL is a build-time constant in the original; an
+   unchannelled build is "local". */
+pub fn default_channel() -> RtAny {
+     "local"
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn filename(arg0: RtAny /* pattern: channel = default_channel */, _unit: ()) -> RtAny {
+      match channel with
+      | "latest" | "dev" | "beta" | "next" -> "service.json"
+      | _ ->
+          let sanitized =
+            rt_string_map
+              (fun c ->
+                match c with
+                | 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '.' | '_' | '-' -> c
+                | _ -> '-')
+              channel
+          ;
+          "service-" + sanitized + ".json"
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn legacy_filename(arg0: RtAny /* pattern: channel = default_channel */, _unit: ()) -> RtAny {
+      match channel with
+      | "latest" | "local" -> None
+      | _ -> Some ("service-" + sha1_hex channel + ".json")
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn channel_port(channel: RtAny) -> RtAny {
+      match channel with
+      | "latest" | "dev" | "beta" | "next" -> 0xc0de
+      | "local" -> 0xc0df
+      | _ ->
+          let hash = sha1_hex channel ;
+          10_000 + (int_of_string ("0x" + rt_string_sub hash 0 8) % 50_000)
+}
+
+pub fn default_port(arg0: RtAny /* pattern: channel = default_channel */, arg1: RtAny /* pattern: platform = Platform.node_platform */, _unit: ()) -> RtAny {
+      let port = channel_port channel ;
+      /* Windows reserved ranges: 0xC0DE becomes 0x70DE (see original). */
+      if platform = "win32" && port >= 0x8000 then 0x7000 lor (port land 0xfff)
+      else port
+}
+
+pub fn registration_file(paths: RtAny, channel: RtAny, _unit: ()) -> RtAny {
+      crate::platform::paths::join paths.crate::platform::paths::state (filename ?channel ())
+}
+
+pub fn config_file(paths: RtAny, channel: RtAny, _unit: ()) -> RtAny {
+      crate::platform::paths::join paths.crate::platform::paths::config (filename ?channel ())
+}
+
+/* ServiceConfig.storageKey (2.6.6): explicit connections to the
+   registered service share the managed TUI's existing layout
+   (no key); any other explicit --server gets a per-server
+   storage key, sha256 of origin + pathname with trailing
+   slashes stripped. URL origin normalization lowercases scheme
+   and host and drops the default port, as new URL does. */
+// RT-TODO: compile-loop fix: match arms/application
+pub fn server_address(server: RtAny) -> RtAny {
+      let strip_trailing_slashes text =
+        let go n =
+          if n > 0 && text[n - 1] = '/' then go (n - 1) else n
+        ;
+        rt_string_sub text 0 (go (rt_string_length text))
+      ;
+      match rt_string_index_opt server ':' with
+      | None -> strip_trailing_slashes server
+      | Some colon ->
+          let scheme =
+            rt_string_lowercase_ascii (rt_string_sub server 0 colon)
+          ;
+          let rest =
+            rt_string_sub server (colon + 1) (rt_string_length server - colon - 1)
+          ;
+          if not (starts_with "//" rest) then strip_trailing_slashes server
+          else
+            let authority_and_path =
+              rt_string_sub rest 2 (rt_string_length rest - 2)
+            ;
+            let authority, path =
+              match rt_string_index_opt authority_and_path '/' with
+              | Some i ->
+                  ( rt_string_sub authority_and_path 0 i,
+                    rt_string_sub authority_and_path i
+                      (rt_string_length authority_and_path - i) )
+              | None -> (authority_and_path, "")
+            ;
+            let authority =
+              /* drop userinfo; origin never carries it */
+              match rt_string_rindex_opt authority '@' with
+              | Some i ->
+                  rt_string_sub authority (i + 1)
+                    (rt_string_length authority - i - 1)
+              | None -> authority
+            ;
+            let host, port =
+              if starts_with "[" authority then
+                match rt_string_index_opt authority ']' with
+                | Some close ->
+                    let host = rt_string_sub authority 0 (close + 1) ;
+                    let tail =
+                      rt_string_sub authority (close + 1)
+                        (rt_string_length authority - close - 1)
+                    ;
+                    if starts_with ":" tail then
+                      ( host,
+                        Some
+                          (rt_string_sub tail 1 (rt_string_length tail - 1)) )
+                    else (host, None)
+                | None -> (authority, None)
+              else
+                match rt_string_rindex_opt authority ':' with
+                | Some i ->
+                    ( rt_string_sub authority 0 i,
+                      Some
+                        (rt_string_sub authority (i + 1)
+                           (rt_string_length authority - i - 1)) )
+                | None -> (authority, None)
+            ;
+            let default_port =
+              match scheme with "http" | "ws" -> Some "80" | "https" | "wss" -> Some "443" | _ -> None
+            ;
+            let authority =
+              rt_string_lowercase_ascii host
+              +
+              match port with
+              | Some port when Some port != default_port -> ":" + port
+              | _ -> ""
+            ;
+            scheme + "://" + authority + strip_trailing_slashes path
+}
+
+// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
+pub fn storage_key(paths: RtAny, channel: RtAny, server: RtAny) -> RtAny {
+      let address = server_address server ;
+      let registered_url =
+        let file = registration_file paths ~channel () ;
+        match (try Some (open_in_bin file) with _ -> None) with
+        | None -> None
+        | Some channel_in ->
+            let text =
+              crate::fun::protect
+                finally: (fun () -> close_in_noerr channel_in)
+                (fun () ->
+                  really_input_string channel_in (in_channel_length channel_in))
+            ;
+            match crate::json::parse text with
+            | Ok json -> (
+                match crate::json::find "url" json with
+                | Some (Json.String url) -> Some url
+                | _ -> None)
+            | Error _ -> None
+      ;
+      match registered_url with
+      | Some url
+        when (let strip n =
+                if n > 0 && url[n - 1] = '/' then strip (n - 1) else n
+              ;
+              rt_string_sub url 0 (strip (rt_string_length url)))
+             = address ->
+          None
+      | _ -> Some (crate::provider_bedrock::sha256_hex address)
+}
+
+/* --- service configuration (ServiceConfig.Info) --- */
+
+pub struct Config {
+    pub disabled: Option<bool>,
+    pub remote_route: Option<String>,
+    pub remote_accepted: bool,
+    pub hostname: Option<String>,
+    pub port: Option<i64>,
+    pub password: Option<String>,
+    pub cors: Vec<String> option,
+    pub env: (String * String) Option<list>,
+}
+
+pub fn empty_config() -> RtAny {
+      {
+        disabled = None;
+        remote_route = None;
+        remote_accepted = false;
+        hostname = None;
+        port = None;
+        password = None;
+        cors = None;
+        env = None;
+      }
+}
+
+pub fn config_keys() -> RtAny {
+      [ "disabled"; "remote"; "hostname"; "port"; "password"; "cors"; "env" ]
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, match arms/application
+pub fn config_to_json(config: RtAny) -> RtAny {
+      let fields = ref [] ;
+      let add name value = fields = (name, value) :: *fields ;
+      (match config.disabled with
+       | Some value -> add "disabled" (Json.Bool value)
+       | None -> ());
+      (match config.remote_route with
+       | Some route ->
+           add "remote" (Json.Object [ ("route", Json.String route) ])
+       | None -> ());
+      if config.remote_accepted then add "remoteAccepted" (Json.Bool true);
+      (match config.hostname with
+       | Some value -> add "hostname" (Json.String value)
+       | None -> ());
+      (match config.port with
+       | Some value -> add "port" (Json.Number (string_of_int value))
+       | None -> ());
+      (match config.password with
+       | Some value -> add "password" (Json.String value)
+       | None -> ());
+      (match config.cors with
+       | Some values ->
+           add "cors" (Json.Array (rt_list_map (fun v -> Json.String v) values))
+       | None -> ());
+      (match config.env with
+       | Some values ->
+           add "env"
+             (Json.Object (rt_list_map (fun (k, v) -> (k, Json.String v)) values))
+       | None -> ());
+      Json.Object (rt_list_rev *fields)
+}
+
+/* Returns (config, legacy_remote) where legacy_remote is [Some enabled]
+   when the file used the old boolean remote form. */
+// RT-TODO: compile-loop fix: cons/list pattern, function pattern match, match arms/application, object
+pub fn config_of_json(json: RtAny) -> RtAny {
+      match json with
+      | Json.Object _ ->
+          let bool_field name =
+            match crate::json::find name json with
+            | None -> Ok None
+            | Some (Json.Bool value) -> Ok (Some value)
+            | Some _ -> Error (name + " must be a boolean")
+          ;
+          let string_field name =
+            match crate::json::find name json with
+            | None -> Ok None
+            | Some (Json.String value) -> Ok (Some value)
+            | Some _ -> Error (name + " must be a string")
+          ;
+          let ( let* ) = crate::result::bind ;
+          let* disabled = bool_field "disabled" ;
+          let* remote_accepted =
+            match crate::json::find "remoteAccepted" json with
+            | None -> Ok false
+            | Some (Json.Bool true) -> Ok true
+            | Some _ -> Error "remoteAccepted must be true"
+          ;
+          let* hostname = string_field "hostname" ;
+          let* password = string_field "password" ;
+          let* port =
+            match crate::json::find "port" json with
+            | None -> Ok None
+            | Some value -> (
+                match crate::json::as_int value with
+                | Some port when port >= 1 && port <= 65_535 -> Ok (Some port)
+                | _ -> Error "port must be an integer between 1 and 65535")
+          ;
+          let* cors =
+            match crate::json::find "cors" json with
+            | None -> Ok None
+            | Some (Json.Array items) ->
+                let go acc = function
+                  | [] -> Ok (Some (rt_list_rev acc))
+                  | Json.String value :: rest -> go (value :: acc) rest
+                  | _ -> Error "cors must be an array of strings"
+                ;
+                go [] items
+            | Some _ -> Error "cors must be an array of strings"
+          ;
+          let* env =
+            match crate::json::find "env" json with
+            | None -> Ok None
+            | Some (Json.Object fields) ->
+                let go acc = function
+                  | [] -> Ok (Some (rt_list_rev acc))
+                  | (key, Json.String value) :: rest -> go ((key, value) :: acc) rest
+                  | _ -> Error "env must be a record of strings"
+                ;
+                go [] fields
+            | Some _ -> Error "env must be a record of strings"
+          ;
+          let* remote_route, legacy_remote =
+            match crate::json::find "remote" json with
+            | None -> Ok (None, None)
+            | Some (Json.Bool enabled) -> Ok (None, Some enabled)
+            | Some (Json.Object _ as remote) -> (
+                match crate::json::find "route" remote with
+                | Some (Json.String route) -> Ok (Some route, None)
+                | _ -> Error "remote.route must be a string")
+            | Some _ -> Error "remote must be an object with a route"
+          ;
+          Ok
+            ( {
+                disabled;
+                remote_route;
+                remote_accepted;
+                hostname;
+                port;
+                password;
+                cors;
+                env;
+              },
+              legacy_remote )
+      | _ -> Error "service config must be a JSON object"
+}
+
+pub fn write_config_file(path: RtAny, config: RtAny) -> RtAny {
+      write_file_atomic path (crate::json::to_string_pretty (config_to_json config) + "\n")
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn read_config_file(path: RtAny) -> RtAny {
+      match read_file path with
+      | None -> Ok empty_config
+      | Some text -> (
+          match crate::json::parse text with
+          | Error parse_error ->
+              Error
+                (format! "Invalid service config at %s: %s" path
+                   (crate::json::error_to_string parse_error))
+          | Ok json -> (
+              match config_of_json json with
+              | Error issue ->
+                  Error
+                    (format! "Invalid service config at %s: %s" path issue)
+              | Ok (config, None) -> Ok config
+              | Ok (config, Some enabled) ->
+                  /* Repair the legacy boolean form in place, as the original. */
+                  let repaired =
+                    if enabled then
+                      { config with remote_route = Some (random_route ()) }
+                    else config
+                  ;
+                  write_config_file path repaired;
+                  Ok repaired))
+}
+
+pub fn read_config(paths: RtAny, channel: RtAny, _unit: ()) -> RtAny {
+      read_config_file (config_file paths ?channel ())
+}
+
+pub fn write_config(paths: RtAny, channel: RtAny, config: RtAny) -> RtAny {
+      write_config_file (config_file paths ?channel ()) config
+}
+
+/* Saved env for the service process; XDG_STATE_HOME is dropped so the
+   registration stays where clients look for it. */
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn process_env(config: RtAny) -> RtAny {
+      match config.env with
+      | None -> []
+      | Some env -> rt_list_filter (fun (key, _) -> key != "XDG_STATE_HOME") env
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn config_password(paths: RtAny, channel: RtAny, value: RtAny, _unit: ()) -> RtAny {
+      match read_config paths ?channel () with
+      | Error _ as error -> error
+      | Ok existing -> (
+          match (value, existing.password) with
+          | None, Some password -> Ok password
+          | _ ->
+              let next = rt_option_value value default: (random_password ()) ;
+              write_config paths ?channel { existing with password = Some next };
+              Ok next)
+}
+
+/* --- registration file (Service.Info) --- */
+
+pub struct Info {
+    pub id: Option<String>,
+    pub version: Option<String>,
+    pub url: String,
+    pub pid: i64,
+    pub password: Option<String>,
+}
+
+pub struct Endpoint {
+    pub url: String,
+    pub password: Option<String>,
+}
+
+pub fn endpoint_of_info(info: info) -> endpoint {
+      { url = info.url; password = info.password }
+}
+
+// RT-TODO: compile-loop fix: cons/list pattern, match arms/application
+pub fn info_to_json(info: RtAny) -> RtAny {
+      let fields = ref [] ;
+      let add name value = fields = (name, value) :: *fields ;
+      (match info.id with Some id -> add "id" (Json.String id) | None -> ());
+      (match info.version with
+       | Some version -> add "version" (Json.String version)
+       | None -> ());
+      add "url" (Json.String info.url);
+      add "pid" (Json.Number (string_of_int info.pid));
+      (match info.password with
+       | Some password -> add "password" (Json.String password)
+       | None -> ());
+      Json.Object (rt_list_rev *fields)
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn info_of_json(json: RtAny) -> RtAny {
+      match (crate::json::find "url" json, crate::json::find "pid" json) with
+      | Some (Json.String url), Some pid_value -> (
+          match crate::json::as_int pid_value with
+          | Some pid when pid > 0 ->
+              let string_field name =
+                match crate::json::find name json with
+                | Some (Json.String value) -> Some value
+                | _ -> None
+              ;
+              Some
+                {
+                  id = string_field "id";
+                  version = string_field "version";
+                  url;
+                  pid;
+                  password = string_field "password";
+                }
+          | _ -> None)
+      | _ -> None
+}
+
+/* A missing or corrupt file means no valid info. */
+// RT-TODO: compile-loop fix: match arms/application
+pub fn read_info(file: RtAny) -> RtAny {
+      match read_file file with
+      | None -> None
+      | Some text -> (
+          match crate::json::parse text with Ok json -> info_of_json json | Error _ -> None)
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn write_info(file: RtAny, info: RtAny) -> RtAny {
+      mkdir_p (rt_filename_dirname file);
+      let temp =
+        file + "." + rt_option_value info.id default: (string_of_int info.pid)
+        + ".tmp"
+      ;
+      let fd =
+        rt_unix_openfile temp [ Unix.O_CLOEXEC; Unix.O_WRONLY; Unix.O_CREAT; Unix.O_TRUNC ] 0o600
+      ;
+      rt_unix_fchmod fd 0o600;
+      crate::http_server::write_all fd (crate::json::to_string (info_to_json info));
+      rt_unix_close fd;
+      rt_unix_rename temp file
+}
+
+pub fn same_info(left: RtAny, right: RtAny) -> RtAny {
+      left.id = right.id && left.version = right.version && left.url = right.url
+      && left.pid = right.pid
+}
+
+pub fn owns_info(registered: RtAny, info: RtAny) -> RtAny {
+      same_info registered info && registered.password = info.password
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn auth_headers(endpoint: RtAny) -> RtAny {
+      match endpoint.password with
+      | None -> []
+      | Some password ->
+          [ ("authorization", "Basic " + base64_encode ("opencode:" + password)) ]
+}
+
+/* --- health probe (service-probe.ts) --- */
+
+pub enum ProbeState {
+    Ready,
+    Waiting,
+    Failed,
+}
+
+pub struct Probed {
+    pub info: info,
+    pub endpoint: endpoint,
+    pub version: Option<String>,
+    pub state: probe_state,
+    pub compatible: bool,
+}
+
+/* Parse http://host[:port][/path]; https is not probed locally. */
+// RT-TODO: compile-loop fix: match arms/application
+pub fn parse_http_url(url: RtAny) -> RtAny {
+      if not (starts_with "http://" url) then None
+      else
+        let rest = rt_string_sub url 7 (rt_string_length url - 7) ;
+        let authority, path =
+          match rt_string_index_opt rest '/' with
+          | Some i ->
+              (rt_string_sub rest 0 i, rt_string_sub rest i (rt_string_length rest - i))
+          | None -> (rest, "")
+        ;
+        let host, port =
+          if starts_with "[" authority then
+            match rt_string_index_opt authority ']' with
+            | Some i ->
+                let host = rt_string_sub authority 1 (i - 1) ;
+                let tail =
+                  rt_string_sub authority (i + 1) (rt_string_length authority - i - 1)
+                ;
+                if starts_with ":" tail then
+                  ( host,
+                    int_of_string_opt
+                      (rt_string_sub tail 1 (rt_string_length tail - 1)) )
+                else (host, Some 80)
+            | None -> (authority, None)
+          else
+            match rt_string_rindex_opt authority ':' with
+            | Some i ->
+                ( rt_string_sub authority 0 i,
+                  int_of_string_opt
+                    (rt_string_sub authority (i + 1)
+                       (rt_string_length authority - i - 1)) )
+            | None -> (authority, Some 80)
+        ;
+        match port with
+        | Some port when host != "" && port > 0 && port <= 65_535 ->
+            Some (host, port, path)
+        | _ -> None
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, list append, match arms/application
+pub fn http_get(timeout_ms: RtAny, url: RtAny, headers: RtAny, path: RtAny) -> RtAny {
+      if starts_with "https://" url then
+        /* Remote --server health check over TLS goes through the
+           generic sqrequest/curl engine, like fetch in the original. */
+        let full =
+          let base =
+            if rt_string_length url > 0 && url[rt_string_length url - 1] = '/' then
+              rt_string_sub url 0 (rt_string_length url - 1)
+            else url
+          ;
+          base + path
+        ;
+        let seconds = max 1 ((timeout_ms + 999) / 1000) ;
+        let curl_argv _config =
+          [ "curl"; "-sS"; "-i"; "--max-time"; string_of_int seconds ]
+          @ rt_list_concat_map
+              (fun (name, value) -> [ "-H"; name + ": " + value ])
+              headers
+          @ [ full ]
+        ;
+        match
+          crate::http_engine::request method_: "GET" url: full ~headers body: None
+            redirects: 0 ~curl_argv
+            deadline: (rt_unix_gettimeofday () + float_of_int seconds)
+            ()
+        with
+        | Error _ -> None
+        | Ok collected -> (
+            match crate::http_engine::split_head collected.raw with
+            | Some (status, headers, body) -> Some (status, headers, body)
+            | None -> None)
+      else
+      match parse_http_url url with
+      | None -> None
+      | Some (host, port, base_path) -> (
+          try
+            let address =
+              (rt_unix_gethostbyname host).rt_unix_h_addr_list.(0)
+            ;
+            let fd = rt_unix_socket Unix.PF_INET Unix.SOCK_STREAM 0 ;
+            rt_unix_set_close_on_exec fd;
+            rt_unix_set_nonblock fd;
+            (try rt_unix_connect fd (Unix.ADDR_INET (address, port))
+             with Unix.Unix_error (Unix.EINPROGRESS, _, _) -> ());
+            let timeout = float_of_int timeout_ms / 1000.0 ;
+            let _, writable, _ = crate::platform::process::select [] [ fd ] [] timeout ;
+            if writable = [] then {
+              rt_unix_close fd;
+              raise Exit
+            };
+            (match rt_unix_getsockopt_error fd with
+             | Some error -> raise (Unix.Unix_error (error, "connect", ""))
+             | None -> ());
+            rt_unix_clear_nonblock fd;
+            /* Generated client joins relative to baseUrl: a trailing
+               slash on --server must not become //api/info (404). */
+            let base_path =
+              let strip s =
+                if ends_with "/" s then
+                  strip (rt_string_sub s 0 (rt_string_length s - 1))
+                else s
+              ;
+              strip base_path
+            ;
+            let target = base_path + path ;
+            let request =
+              format! "GET %s HTTP/1.1\r\nhost: %s\r\n%sconnection: close\r\n\r\n"
+                target host
+                (rt_string_concat ""
+                   (rt_list_map
+                      (fun (name, value) -> name + ": " + value + "\r\n")
+                      headers))
+            ;
+            crate::http_server::write_all fd request;
+            let buf = rt_buffer_create 4096 ;
+            let chunk = crate::bytes::create 4096 ;
+            let deadline = rt_unix_gettimeofday () + timeout ;
+            let loop () =
+              let remaining = deadline - rt_unix_gettimeofday () ;
+              if remaining <= 0.0 then raise Exit;
+              let readable, _, _ = crate::platform::process::select [ fd ] [] [] remaining ;
+              if readable = [] then raise Exit;
+              let n = rt_unix_read fd chunk 0 (crate::bytes::length chunk) ;
+              if n > 0 then {
+                rt_buffer_add_subbytes buf chunk 0 n;
+                loop ()
+              }
+            ;
+            loop ();
+            rt_unix_close fd;
+            let raw = rt_buffer_contents buf ;
+            match crate::http_server::parse_request raw with
+            | _ -> (
+                /* Response line is not a request line; parse it directly. */
+                let line_end =
+                  rt_option_value (rt_string_index_opt raw '\n') default: 0
+                ;
+                let status_line = trim (rt_string_sub raw 0 line_end) ;
+                match rt_string_split_on_char ' ' status_line with
+                | _version :: code :: _ -> (
+                    match int_of_string_opt code with
+                    | Some status ->
+                        let head_end, body =
+                          let find i =
+                            if
+                              i + 4 <= rt_string_length raw
+                              && rt_string_sub raw i 4 = "\r\n\r\n"
+                            then Some (i, i + 4)
+                            else if
+                              i + 2 <= rt_string_length raw
+                              && rt_string_sub raw i 2 = "\n\n"
+                            then Some (i, i + 2)
+                            else if i < rt_string_length raw then find (i + 1)
+                            else None
+                          ;
+                          match find 0 with
+                          | Some (head_end, start) ->
+                              ( head_end,
+                                rt_string_sub raw start (rt_string_length raw - start)
+                              )
+                          | None -> (rt_string_length raw, "")
+                        ;
+                        let headers =
+                          rt_string_sub raw 0 head_end
+                          |> rt_string_split_on_char '\n'
+                          |> rt_list_tl
+                          |> rt_list_filter_map (fun line ->
+                                 match rt_string_index_opt line ':' with
+                                 | Some i ->
+                                     Some
+                                       ( rt_string_lowercase_ascii
+                                           (trim (rt_string_sub line 0 i)),
+                                         trim
+                                           (rt_string_sub line (i + 1)
+                                              (rt_string_length line - i - 1)) )
+                                 | None -> None)
+                        ;
+                        Some (status, headers, body)
+                    | None -> None)
+                | _ -> None)
+          with _ -> None)
+}

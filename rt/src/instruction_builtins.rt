@@ -1,0 +1,168 @@
+// Ported from lib/instruction_builtins.ml (ococ 0.1.249).
+// Built-in instructions aligned with opencode
+// packages/core/src/instructions/builtins.ts
+// (InstructionBuiltIns): core/date and core/environment.
+
+#[derive(Clone)]
+pub struct Cwd {
+    pub path: String,
+    pub machine: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct Local {
+    pub directory: String,
+    pub project_directory: String,
+    pub git: bool,
+    pub platform: String,
+    pub temporary: String,
+}
+
+pub struct Entry {
+    pub key: String,
+    pub value: String,
+    pub initial: String,
+    pub changed: Box<dyn Fn(&str) -> String>,
+}
+
+pub fn box_lines(lines: &[String]) -> String {
+    let mut all: Vec<String> = vec!["<env>".to_string()];
+    all.extend(lines.iter().cloned());
+    all.push("</env>".to_string());
+    all.join("\n")
+}
+
+pub fn prefer_temporary(path: &str) -> String {
+    format!(
+        "  Prefer {} over generic system temporary directories such as \
+         /tmp; it is pre-created and approved for external access.",
+        path
+    )
+}
+
+// A cwd on a paired machine is a different computer, so this
+// server's workspace, repository and platform are left out rather
+// than claimed for it.
+pub fn local_box(local: &Local) -> String {
+    box_lines(&[
+        format!("  Working directory: {}", local.directory),
+        format!("  Workspace root folder: {}", local.project_directory),
+        format!(
+            "  Is directory a git repo: {}",
+            if local.git { "yes" } else { "no" }
+        ),
+        format!("  Platform: {}", local.platform),
+        prefer_temporary(&local.temporary),
+    ])
+}
+
+pub fn environment(cwd: Option<&Cwd>, local: &Local) -> String {
+    match cwd {
+        None => local_box(local),
+        Some(Cwd { machine: None, path }) if *path == local.directory => {
+            local_box(local)
+        }
+        Some(Cwd {
+            machine: Some(machine),
+            path,
+        }) => box_lines(&[
+            format!("  Working directory: {}", path),
+            format!("  Machine: {}", machine),
+            format!(
+                "  Commands and relative paths run on {}, not on this \
+                 server.",
+                machine
+            ),
+        ]),
+        Some(Cwd {
+            machine: None,
+            path,
+        }) => box_lines(&[
+            format!("  Working directory: {}", path),
+            format!("  Platform: {}", local.platform),
+            prefer_temporary(&local.temporary),
+        ]),
+    }
+}
+
+pub const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+pub const MONTHS: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct",
+    "Nov", "Dec",
+];
+
+// RT-TODO: Unix.localtime has no std equivalent; broken-down local
+// time via a named stub (libc localtime_r in the fix phase).
+// RT-STUB: Unix.localtime
+pub struct Tm {
+    pub tm_year: i64,
+    pub tm_mon: i64,
+    pub tm_mday: i64,
+    pub tm_wday: i64,
+}
+pub fn localtime(_time: f64) -> Tm {
+    panic!("RT-STUB: Unix.localtime")
+}
+
+// JS Date.toDateString: "Wed Jun 03 2026" in host-local time.
+pub fn date_string(time: f64) -> String {
+    let tm = localtime(time);
+    format!(
+        "{} {} {:02} {:04}",
+        WEEKDAYS[tm.tm_wday as usize],
+        MONTHS[tm.tm_mon as usize],
+        tm.tm_mday,
+        tm.tm_year + 1900
+    )
+}
+
+// OCaml: load ?cwd ~now local
+pub fn load(cwd: Option<&Cwd>, now: f64, local: &Local) -> Vec<Entry> {
+    let date = date_string(now);
+    let env = environment(cwd, local);
+    vec![
+        Entry {
+            key: "core/date".to_string(),
+            initial: format!("Today's date: {}", date),
+            value: date,
+            changed: Box::new(|date| format!("Today's date is now: {}", date)),
+        },
+        Entry {
+            key: "core/environment".to_string(),
+            initial: format!(
+                "Here is some useful information about the environment you \
+                 are running in:\n{}",
+                env
+            ),
+            value: env,
+            changed: Box::new(|env| {
+                format!("The environment you are running in is now:\n{}", env)
+            }),
+        },
+    ]
+}
+
+// Instructions initial render: entries joined by a blank line.
+pub fn render_initial(entries: &[Entry]) -> String {
+    entries
+        .iter()
+        .map(|entry| entry.initial.clone())
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
+// Instructions update render against a previous load: only entries
+// whose value changed, rendered with their changed form.
+pub fn render_update(previous: &[Entry], entries: &[Entry]) -> (bool, String) {
+    let changed: Vec<String> = entries
+        .iter()
+        .filter_map(|entry| {
+            match previous.iter().find(|old| old.key == entry.key) {
+                Some(old) if old.value == entry.value => None,
+                _ => Some((entry.changed)(&entry.value)),
+            }
+        })
+        .collect();
+    (!changed.is_empty(), changed.join("\n\n"))
+}

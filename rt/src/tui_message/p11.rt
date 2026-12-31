@@ -1,0 +1,703 @@
+// Ported from lib/tui_message.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+pub fn inline_tool_row(color: _, true: _, theme: _, ui_theme: _, default: _, animations: _, not: _, c_policy: _, minimal_ui: _, frame: _, spinner: _, false: _, failed: _, denied: _, error: _, error_expanded: _, width: _, row_fg: _, icon: _, pending: _, complete: _, label: _) /* RT-TODO: labelled/optional params */ {
+let muted = theme.crate::tui_theme::text_muted;
+  let error_fg = theme.crate::tui_theme::text_feedback_error.base;
+  /* InlineTool fg: an explicit color prop wins over the
+     failed/muted choice (Execute passes error.base whenever
+     hasRuntimeError, metadata error included) */
+  let fg =
+    match row_fg { /* RT-TODO: match arms/close */
+    Some fg => fg
+    None => if failed { error_fg } else { muted;
+  let decorate text =
+    let text = styled ~color fg text;
+    if denied { strikethrough ~color text } else { text;
+  /* InlineToolRow label is a flexGrow text: it word-wraps in the
+     column right of the 2-cell icon (paddingLeft 3 + icon), and
+     the expanded error wraps in the same column. */
+  let wrap_label text =
+    if width <= 5 { [ text ] } else { wrap (width - 5) text;
+  let rows =
+    if spinner || not (complete || failed) {
+      let text = if spinner { label } else { pending;
+      wrap_label text
+      > mapi_tail (|i l|              if i = 0 {
+               "   "
+               + spinner_line ~color ~theme ~animations ~frame ~fg l
+             } else { "     " + decorate l)
+    } else {
+      wrap_label label
+      > mapi_tail (|i l|              if i = 0 { "   " + decorate icon + " " + decorate l
+             } else { "     " + decorate l);
+  match (failed, error_expanded, error) { /* RT-TODO: match arms/close */
+  true, true, Some message =>       append_tail rows
+        (wrap_label (crate::tui_util::strip_ansi message)
+        > map_tail (|l| "     " + styled ~color error_fg l))
+  _ => rows
+
+/* BlockTool: left border, raised background, padding 1 vertical /
+   2 horizontal, optional "# Title" or "label path" header. */
+}
+pub fn block_tool_lines(color: _, true: _, theme: _, ui_theme: _, default: _, animations: _, not: _, c_policy: _, minimal_ui: _, frame: _, width: _, header: _, header_path: _, header_spinner: _, false: _, header_fg: _, hovered: _, body: _) /* RT-TODO: labelled/optional params */ {
+/* BlockTool: backgroundColor hover() ? decrease(raised) :
+     raised, hover only armed when onClick is passed (the shell
+     display's expandable toggle); other block tools never pass
+     onClick, so their callers leave [hovered] false */
+  let bg =
+    if hovered {
+      crate::tui_theme::decrease theme theme.crate::tui_theme::background_raised_base 1
+    } else { theme.crate::tui_theme::background_raised_base;
+  let inner = max 1 (width - 1 - 4);
+  let line visible rendered =
+    styled ~color theme.crate::tui_theme::background_base "┃"
+    + crate::tui_theme::style ~enabled:color ~bg
+        ("  " + rendered
+        + string_make (max 0 (inner - crate::tui::text_width visible)) ' ' + "  ");
+  let blank = line "" "";
+  /* BlockTool is a column with gap 1: header, each child and the
+     error sit a blank row apart (children add their own gaps
+     where the original nests boxes). A path header is
+     label + FilePath truncated to width - 6 - label width
+     (minus the spinner column while spinning); a spinning
+     header drops the "# " title marker. */
+  let header_lines =
+    let fg = option_value header_fg ~default:theme.crate::tui_theme::text_muted;
+    let render visible =
+      let visible = crate::tui::truncate inner visible;
+      if header_spinner {
+        let label =
+          if starts_with "# " visible {
+            string_sub visible 2 (string_length visible - 2)
+          } else { visible;
+        line ("  " + label)
+          (crate::tui_theme::style ~enabled:color ~bg
+             (spinner_line ~color ~theme ~animations ~frame ~fg label))
+      } else {
+        line visible
+          (crate::tui_theme::style ~enabled:color ~fg ~bg visible);
+    match (header, header_path) { /* RT-TODO: match arms/close */
+    _, Some (label, path) =>         let max_path =
+          max 2
+            (width - 6 - crate::tui::text_width label
+            - if header_spinner { 2 } else { 0);
+        [ render (label + " " + crate::tui_util::truncate_file_path path max_path) ]
+    Some text, None => [ render text ]
+    None, None => Vec::new();
+  let body_lines =
+    map_tail
+      (|(visible, rendered)| line visible rendered)
+      body;
+  let gap = if header_lines != Vec::new() && body_lines != Vec::new() { [ blank ] } else { Vec::new();
+  blank
+   /* RT-TODO: cons */ +  append_tail header_lines
+       (append_tail gap (append_tail body_lines [ blank ]))
+
+/* A plain <text> in a block column word-wraps at the column
+   width, preserving leading indentation (wrap_rows ranges);
+   explicit newlines stay row boundaries. */
+}
+pub fn wrap_plain(width: _, text: _) {
+string_split_on_char '\n' (normalize_line_endings text)
+  > concat_map_tail (|line|          crate::tui_util::wrap_rows (max 1 width) line
+         > map_tail (|(start, stop)|                 let seg = string_sub line start (stop - start);
+                let mut len = (string_length seg);
+                while len > 0 && seg.[len - 1] = ' ' {
+                  len -= 1
+                };
+                if len = string_length seg { seg
+                } else { string_sub seg 0 len))
+}
+pub fn plain_body(color: _, theme: _, fg: _, lines: _) /* RT-TODO: labelled/optional params */ {
+let fg = option_value fg ~default:theme.crate::tui_theme::text_base;
+  map_tail (|l| (l, styled ~color fg l)) lines
+
+/* routes/session parseApplyPatchFiles: a file needs a type (or a
+   status naming one), relativePath/file, filePath, patch and both
+   counts, or it is dropped. Returns
+   (type, relativePath, patch, additions, deletions). */
+}
+pub fn metadata_files(metadata: _) {
+match list_assoc_opt "files" metadata { /* RT-TODO: match arms/close */
+  Some (crate::message::Array items) =>       items
+      > filter_map_tail (match _arg { /* RT-TODO: function arms/close */
+           crate::message::Object fields =>                let status = json_string fields "status";
+               let type_ =
+                 match json_string fields "type" { /* RT-TODO: match arms/close */
+                 Some _ as v => v
+                 None => (
+                     match status { /* RT-TODO: match arms/close */
+                     Some "added" => Some "add"
+                     Some "deleted" => Some "delete"
+                     Some "modified" => Some "update"
+                     _ => None);
+               let relative_path =
+                 match json_string fields "file" { /* RT-TODO: match arms/close */
+                 Some _ as v => v
+                 None => json_string fields "relativePath";
+               let file_path =
+                 match json_string fields "filePath" { /* RT-TODO: match arms/close */
+                 Some _ as v => v
+                 None => relative_path;
+               (match
+                  ( type_,
+                    relative_path,
+                    file_path,
+                    json_string fields "patch",
+                    json_number fields "additions",
+                    json_number fields "deletions" )
+                with
+                Some type_, Some path, Some file_path, Some patch,
+                  Some additions, Some deletions
+                  when type_ != "" && path != "" && file_path != "" =>                     /* parseApplyPatchFiles: !type || !relativePath
+                       || !filePath drops the file, so an empty
+                       string (kept by the ?? fallbacks above, e.g.
+                       type="" beside status="added", or file=""
+                       beside a relativePath) is dropped just like a
+                       missing field; only patch/additions/deletions
+                       are undefined-checked, so ""/0 there render */
+                    Some (type_, path, patch, additions, deletions)
+                _ => None)
+           _ => None)
+  _ => Vec::new()
+
+/* util/path.ts normalizePath: identity off win32; on win32
+   win32.normalize(win32.resolve(input with / -> \)) then
+   realpathSync.native when it succeeds. The diagnostics map is
+   keyed by the server's absolute path, so a relative or
+   forward-slash input path must resolve the same way or the
+   lookup misses. */
+}
+pub fn normalize_win32_path(cwd: _, input: _) /* RT-TODO: labelled/optional params */ {
+let slash_to_back s =
+    string_map (|c| if c = '/' { '\\' } else { c) s;
+  let input = slash_to_back input;
+  let cwd = slash_to_back cwd;
+  let is_drive s =
+    string_length s >= 2
+    && ((s.[0] >= 'a' && s.[0] <= 'z') || (s.[0] >= 'A' && s.[0] <= 'Z'))
+    && s.[1] = ':';
+  let drive_of s = if is_drive s { string_sub s 0 2 } else { "";
+  /* split into (root, rest): root is "C:\\", "\\\\server\\share\\"
+     or "" for a still-relative path */
+  let /* RT-TODO: local rec fn */ split_root s =
+    if string_length s >= 2 && s.[0] = '\\' && s.[1] = '\\' {
+      let parts =
+        string_split_on_char '\\' s  /* RT-TODO: pipe */  list_filter (( != ) "");
+      match parts { /* RT-TODO: match arms/close */
+      server  /* RT-TODO: cons */ +  share  /* RT-TODO: cons */ +  rest =>           ("\\\\" + server + "\\" + share + "\\", rest)
+      _ => ("\\\\", parts)
+    } } else { if is_drive s && string_length s >= 3 && s.[2] = '\\' {
+      (drive_of s + "\\", string_split_on_char '\\' (string_sub s 3 (string_length s - 3)))
+    } } else { if string_length s >= 1 && s.[0] = '\\' {
+      /* root-relative: current drive */
+      (drive_of cwd + "\\", string_split_on_char '\\' s)
+    } } else { if is_drive s {
+      /* drive-relative C:foo: cwd on that drive, else drive root */
+      let rest = string_sub s 2 (string_length s - 2);
+      if drive_of cwd = drive_of s {
+        split_root (cwd + "\\" + rest)
+      } else { (drive_of s + "\\", string_split_on_char '\\' rest)
+    } } else { if cwd != "" { split_root (cwd + "\\" + s)
+    } else { ("", string_split_on_char '\\' s);
+  let root, parts = split_root input;
+  let parts =
+    list_fold_left
+      (|acc part|         match part { /* RT-TODO: match arms/close */
+        "" | "." => acc
+        ".." => ( match acc { /* RT-TODO: match arms/close */ Vec::new() => Vec::new() | _  /* RT-TODO: cons */ +  rest => rest)
+        _ => part  /* RT-TODO: cons */ +  acc)
+      Vec::new() parts
+    > list_rev;
+  match parts { /* RT-TODO: match arms/close */
+  Vec::new() => if root = "" { "." } else { root
+  _ => root + string_concat "\\" parts
+}
+pub fn normalize_diagnostics_path(windows: _, latform: _, is_windows: _, cwd: _, ys: _, getcwd: _, file_path: _) /* RT-TODO: labelled/optional params */ {
+if not windows { file_path
+  } else {
+    let resolved = normalize_win32_path ~cwd file_path;
+    /* realpathSync.native: canonical case/8.3 expansion when the
+       file exists; the resolved path otherwise */
+    match unix_realpath resolved { /* RT-TODO: match arms/close */
+    real => string_map (|c| if c = '/' { '\\' } else { c) real
+    exception _ => resolved
+
+/* routes/session Diagnostics + parseDiagnostics: severity-1 only,
+   at most 3, "Error [line+1:character+1] message" in error fg.
+   line/character are finiteNumber (any finite float, printed as
+   a JS number, not truncated). The lookup key is
+   normalizePath(input.path). */
+}
+pub fn diagnostics_lines(windows: _, cwd: _, color: _, theme: _, width: _, metadata: _, file_path: _) /* RT-TODO: labelled/optional params */ {
+let file_path = normalize_diagnostics_path ?windows ?cwd file_path;
+  let items =
+    match list_assoc_opt "diagnostics" metadata { /* RT-TODO: match arms/close */
+    Some (crate::message::Object fields) => (
+        match list_assoc_opt file_path fields { /* RT-TODO: match arms/close */
+        Some (crate::message::Array items) => items
+        _ => Vec::new())
+    _ => Vec::new();
+  let errors =
+    items
+    > filter_map_tail (match _arg { /* RT-TODO: function arms/close */
+         crate::message::Object fields => (
+             let start =
+               match list_assoc_opt "range" fields { /* RT-TODO: match arms/close */
+               Some (crate::message::Object range) => (
+                   match list_assoc_opt "start" range { /* RT-TODO: match arms/close */
+                   Some (crate::message::Object start) => start
+                   _ => Vec::new())
+               _ => Vec::new();
+             match
+               ( list_assoc_opt "severity" fields,
+                 json_number start "line",
+                 json_number start "character",
+                 json_string fields "message" )
+             with
+             ( Some (crate::message::Int 1 | crate::message::Float 1.),
+                 Some line,
+                 Some character,
+                 Some message )
+               when message != "" =>                  Some
+                   (printf_sprintf "Error [%s:%s] %s"
+                      (crate::json::js_number_text (line + 1.))
+                      (crate::json::js_number_text (character + 1.))
+                      message)
+             _ => None)
+         _ => None);
+  let errors = list_filteri (|i _| i < 3) errors;
+  /* Diagnostics text wraps in the block column (width - 5);
+     callers pass the session width via [width] */
+  plain_body ~color ~theme
+    ~fg:theme.crate::tui_theme::text_feedback_error.base
+    (if width <= 5 { errors
+     } else { concat_map_tail (|e| wrap (width - 5) e) errors)
+
+/* routes/session changeCounts: "+2 lines" / "-40 lines" /
+   "+5 -1 lines"; nothing when both counts are zero.  The
+   separating space is counts().additions && counts().deletions
+   over the count *strings* changeCounts returns ("" when the
+   count is not positive), so a negative count (finiteNumber
+   admits one) shows no separator: (-1, 2) shows "-2 line",
+   (2, -1) "+2 line", (-1, -1) " lines". */
+}
+pub fn change_counts(additions: _, deletions: _) {
+if additions = 0. && deletions = 0. { None
+  } else {
+    Some
+      ((if additions > 0. { "+" + crate::json::js_number_text additions } else { "")
+      + (if additions > 0. && deletions > 0. { " " } else { "")
+      + (if deletions > 0. { "-" + crate::json::js_number_text deletions } else { "")
+      + if additions + deletions = 1. { " line" } else { " lines")
+
+/* PatchedFiles renders the counts as spans: "+N" in
+   diff.text.added, "-N" in diff.text.removed, and the separating
+   space and unit in the plain <text>, which carries no fg --
+   OpenTUI's default, white, in every theme.  The visible text is
+   exactly [change_counts]. */
+}
+pub fn change_counts_body(color: _, theme: _, additions: _, deletions: _) /* RT-TODO: labelled/optional params */ {
+match change_counts additions deletions { /* RT-TODO: match arms/close */
+  None => Vec::new()
+  Some visible =>       let span fg text = crate::tui_theme::style ~enabled:color ~fg text;
+      let rendered =
+        (if additions > 0. {
+           span theme.crate::tui_theme::diff.text_added
+             ("+" + crate::json::js_number_text additions)
+         } else { "")
+        + (if additions > 0. && deletions > 0. {
+             span (crate::tui_theme::rgb 255 255 255) " "
+           } else { "")
+        + (if deletions > 0. {
+             span theme.crate::tui_theme::diff.text_removed
+               ("-" + crate::json::js_number_text deletions)
+           } else { "")
+        + span (crate::tui_theme::rgb 255 255 255)
+            (if additions + deletions = 1. { " line" } else { " lines");
+      [ (visible, rendered) ]
+
+/* routes/session subagentModelLabel: "provider/model#variant"
+   resolves to the catalog name when the model is known, else
+   the reference as typed; the variant rides in parentheses. */
+}
+pub fn subagent_model_label(value: _, model_names: _) {
+match value { /* RT-TODO: match arms/close */
+  None | Some "" => None
+  Some value =>       let reference, variant =
+        match string_index_opt value '#' { /* RT-TODO: match arms/close */
+        None => (value, None)
+        Some i =>             let rest =
+              string_sub value (i + 1) (string_length value - i - 1);
+            let variant =
+              match string_index_opt rest '#' { /* RT-TODO: match arms/close */
+              None => rest
+              Some j => string_sub rest 0 j;
+            ( string_sub value 0 i,
+              if variant = "" { None } else { Some variant );
+      let provider_id, model_id =
+        match string_index_opt reference '/' { /* RT-TODO: match arms/close */
+        None => ("", reference)
+        Some i =>             ( string_sub reference 0 i,
+              string_sub reference (i + 1)
+                (string_length reference - i - 1) );
+      let name =
+        list_find_map
+          (|(provider, model, name)|             if provider = provider_id && model = model_id { Some name
+            } else { None)
+          model_names;
+      /* model() is a template string: an empty label (model
+         "#") is falsy upstream and appends no separator */
+      match
+        option_value name ~default:reference
+        + (match variant { /* RT-TODO: match arms/close */
+           Some variant => " (" + variant + ")"
+           None => "")
+      with
+      "" => None
+      label => Some label
+
+/* JSON.stringify(value, null, 2) for tool detail values: JS
+   own-property order, JS number text, non-finite as null */
+}
+pub fn message_json_to_json() {
+match _arg { /* RT-TODO: function arms/close */
+  crate::message::Null => crate::json::Null
+  crate::message::Bool b => crate::json::Bool b
+  crate::message::Int i => crate::json::Number (string_of_int i)
+  crate::message::Float f =>       if float_is_finite f { crate::json::Number (crate::json::js_number_text f)
+      } else { crate::json::Null
+  crate::message::String s => crate::json::String s
+  crate::message::Array items => crate::json::Array (map_tail message_json_to_json items)
+  crate::message::Object fields =>       crate::json::Object
+        (map_tail
+           (|(k, v)| (k, message_json_to_json v))
+           (crate::json::js_entries fields))
+
+/* routes/session/dialog-execute.tsx DialogExecute view of a
+   part: code from input.code, output text (error message, or
+   completed text content joined and trimmed, ANSI stripped),
+   status with duration from ran/created to completed, failed
+   on error status or metadata.error (streaming never failed).
+   The dialog follows the live part, so the app rebuilds this
+   from the current history on every frame it shows. */
+}
+pub fn execute_view_of_part(part: _) {
+match part { /* RT-TODO: match arms/close */
+  crate::message::Tool { state; time_created; time_ran; time_completed; _ } =>       let input = tool_input state;
+      let metadata = tool_metadata state;
+      let status = crate::message::tool_state_status state;
+      let failed =
+        status = "error"
+        || (status != "streaming"
+           && list_assoc_opt "error" metadata = Some (crate::message::Bool true));
+      let output =
+        match state { /* RT-TODO: match arms/close */
+        crate::message::Err { error; _ } => (
+            match crate::tui_util::strip_ansi error.message { /* RT-TODO: match arms/close */
+            "" => None
+            text => Some text)
+        crate::message::Completed { content; _ } => (
+            /* dialogs/execute.rs Shown::new: ANSI stripped first,
+               then Rust trim -- whitespace the codes wrapped
+               ("\x1b[31m  hi  \x1b[0m") goes too, U+0085 trims
+               and U+FEFF stays; the TS dialog trimmed first */
+            let text =
+              content
+              > filter_map_tail (match _arg { /* RT-TODO: function arms/close */
+                   crate::message::ToolText { text } => Some text
+                   crate::message::ToolFile _ => None)
+              > string_concat "\n"  /* RT-TODO: pipe */  crate::tui_util::strip_ansi
+              > crate::fuzzy::trim_rust;
+            match text { /* RT-TODO: match arms/close */ "" => None | text => Some text)
+        _ => None;
+      let status_text =
+        if status = "streaming" { "Receiving code\u{2026}"
+        } } else { if status = "running" { "Running"
+        } else {
+          let duration =
+            /* dialog-execute.tsx: [time.completed ? ... : ""]
+               -- a completed stamp of 0 is falsy and shows no
+               duration, not a negative one */
+            match time_completed { /* RT-TODO: match arms/close */
+            Some completed when completed != 0L =>                 " \u{00b7} "
+                + duration_ms
+                    (int64_to_int
+                       (int64_sub completed
+                          (option_value time_ran ~default:time_created)))
+            _ => "";
+          (if failed { "Failed" } else { "Completed") + duration;
+      Some
+        {
+          crate::tui_screens::execute_code =
+            (match json_string input "code" { /* RT-TODO: match arms/close */
+             Some code when code != "" => Some code
+             _ => None);
+          execute_output = output;
+          execute_status = status_text;
+          execute_failed = failed;
+          execute_completed = status = "completed";
+        }
+  _ => None
+
+/* A tool call's disclosure keys (dispatch.rs Switch keys): the
+   reader's toggles ride in expanded_groups under these names. */
+}
+pub fn tool_error_key(id: _) {
+"error " + id
+}
+pub fn tool_details_key(id: _) {
+"details " + id
+}
+pub fn tool_shell_key(id: _) {
+"shell " + id
+}
+pub fn tool_execute_key(id: _, index: _) {
+"execute " + id + " " + string_of_int index
+
+/* GenericTool/ExecuteCallView detail value: a <text> in the
+   column right of "key: ", word-wrapping there.  Explicit
+   newlines (pretty JSON, a multiline string) are row boundaries
+   in that column too -- wrap_styled alone treats '\n' as a word
+   character, so later lines lost the column indent. */
+}
+pub fn detail_value_lines(color: _, theme: _, width: _, value: _) /* RT-TODO: labelled/optional params */ {
+string_split_on_char '\n' (normalize_line_endings value)
+  > concat_map_tail (|piece|          /* the value text keeps its leading indent (pretty-JSON
+            nesting); only the first wrapped row carries it */
+         let indent = min (leading_spaces piece) (max 0 (width - 1));
+         let rest =
+           string_sub piece indent (string_length piece - indent);
+         wrap_styled (max 1 (width - indent))
+           (styled ~color theme.crate::tui_theme::text_base rest)
+         > mapi_tail (|i line|                 if i = 0 { string_make indent ' ' + line } else { line))
+
+/* ShellDisplay live output (routes/session/index.tsx): while a
+   shell is in the running store, shell.output is polled every
+   1s with an incremental cursor and the accumulated text is
+   tail-capped at SHELL_DISPLAY_LIMIT (1MiB), prefixing
+   "[earlier output omitted]" once capped.  A background call
+   (completed part, metadata status still running) does not
+   poll while collapsed; expanding polls immediately and then
+   every 1s.  When the shell leaves the running store the
+   output drains once so the final lines land.  Here the job
+   registry is in-process and the output streams to job.path,
+   so the poll is an incremental file read at the cursor.
+
+   The cache is keyed by shell ID (the original component state
+   is per part; two parts sharing an ID share the output).
+   [lines] counts newlines in the retained text so a collapsed
+   preview can slice only the tail bytes yet still label the
+   true "(N earlier lines)" count. */
+}
+pub fn shell_display_limit() {
+1024 * 1024
+}
+pub struct ShellLive {
+    pub live_path: String,
+    pub live_cursor: i64,
+    pub live_text: String,
+    pub live_lines: i64,
+    pub live_truncated: bool,
+    pub live_last_poll: f64,
+    pub live_was_running: bool,
+    pub live_polled: bool,
+    pub live_expanded: bool,
+}
+pub fn shell_live_cache() {
+hashtbl_create 16
+}
+pub fn count_newlines(s: _) {
+let mut n = 0;
+  string_iter (|c| if c = '\n' { n += 1) s;
+  n
+
+/* Lines in the JS-trimmed text, which is what the collapse
+   counts: trailing/leading blank lines do not add lines. */
+}
+pub fn trimmed_line_count(s: _) {
+let len = string_length s;
+  let mut lo = 0;
+  while lo < len && (s.[lo] = ' ' || s.[lo] = '\t' || s.[lo] = '\r' || s.[lo] = '\n') {
+    lo += 1
+  };
+  let mut hi = len;
+  while
+    hi > lo
+    && (s.[hi - 1] = ' ' || s.[hi - 1] = '\t' || s.[hi - 1] = '\r'
+        || s.[hi - 1] = '\n')
+  do
+    hi -= 1
+  };
+  if hi <= lo { 0
+  } else { count_newlines (string_sub s lo (hi - lo)) + 1
+
+/* Drop a partial UTF-8 sequence at the cut, like TextBoundary.tail */
+}
+pub fn utf8_tail(s: _, limit: _) {
+let len = string_length s;
+  if len <= limit { s
+  } else {
+    let mut start = (len - limit);
+    while
+      start < len
+      && char_code s.[start] >= 0x80
+      && char_code s.[start] < 0xc0
+    do
+      start += 1
+    };
+    string_sub s start (len - start)
+}
+pub fn shell_live_poll(entry: _, path: _) {
+entry.live_last_poll = unix_gettimeofday ();
+  entry.live_polled = true;
+  /* RT-TODO: try/exception => Result match */ {
+    let fd = unix_openfile path [ unix_O_RDONLY; unix_O_CLOEXEC ] 0;
+    fun::protect
+      ~finally:(|()| unix_close fd)
+      (|()|         let size = (unix_fstat fd).unix_st_size;
+        if entry.live_path != path || size < entry.live_cursor { {
+          /* a reused ID / replaced file starts over */
+          entry.live_path = path;
+          entry.live_cursor = 0;
+          entry.live_text = "";
+          entry.live_lines = 0;
+          entry.live_truncated = false
+        };
+        if size > entry.live_cursor { {
+          /* first read of an already-huge output (or a burst
+             bigger than the cap) seeks to the tail instead of
+             replaying megabytes the cap would drop anyway */
+          let start =
+            if size - entry.live_cursor > shell_display_limit { {
+              entry.live_truncated = true;
+              size - shell_display_limit
+            }
+            } else { entry.live_cursor;
+          let want = size - start;
+          let _ = (unix_lseek fd start unix_SEEK_SET);
+          let buffer = bytes_create want;
+          let /* RT-TODO: local rec fn */ fill offset =
+            if offset < want {
+              let read = unix_read fd buffer offset (want - offset);
+              if read > 0 { fill (offset + read) } else { offset
+            } else { offset;
+          let length = fill 0;
+          if length > 0 { {
+            let chunk = bytes_sub_string buffer 0 length;
+            let next = entry.live_text + chunk;
+            let kept = utf8_tail next shell_display_limit;
+            if string_length kept < string_length next {
+              entry.live_truncated = true;
+            entry.live_text = kept;
+            entry.live_lines = trimmed_line_count kept;
+            entry.live_cursor = start + length
+          }
+        })
+  with unix_Unix_error _ => ()
+
+/* Returns (job_running, output, earlier_lines): [output] is
+   [None] when the caller should fall back to the part's stored
+   output (no live job, or a collapsed background call, which
+   the original does not poll and paints empty).  A collapsed
+   preview returns only the tail slice; [earlier_lines] is how
+   many retained lines precede the slice, for the label. */
+}
+pub fn shell_live_output(shell_id: _, background: _, expanded: _) /* RT-TODO: labelled/optional params */ {
+match crate::background_jobs::find_any shell_id { /* RT-TODO: match arms/close */
+  Some job
+    when job.crate::background_jobs::kind = crate::background_jobs::Shell
+         && not job.crate::background_jobs::quiet_cancelled => (
+      let running = job.crate::background_jobs::status = crate::background_jobs::Running;
+      match job.crate::background_jobs::path { /* RT-TODO: match arms/close */
+      None => (running, None, 0)
+      Some path =>           let entry =
+            match hashtbl_find_opt shell_live_cache shell_id { /* RT-TODO: match arms/close */
+            Some entry => entry
+            None =>                 let entry =
+                  {
+                    live_path = path;
+                    live_cursor = 0;
+                    live_text = "";
+                    live_lines = 0;
+                    live_truncated = false;
+                    live_last_poll = 0.;
+                    live_was_running = false;
+                    live_polled = false;
+                    live_expanded = false;
+                  };
+                /* bounded: finished shells' entries are only a
+                   drain cache; a long session must not grow it
+                   without limit */
+                if hashtbl_length shell_live_cache >= 64 {
+                  hashtbl_clear shell_live_cache;
+                hashtbl_replace shell_live_cache shell_id entry;
+                entry;
+          let just_expanded = expanded && not entry.live_expanded;
+          entry.live_expanded = expanded;
+          if background && not expanded { {
+            entry.live_was_running = running;
+            (running, None, 0)
+          }
+          } else { {
+            let now = unix_gettimeofday ();
+            let drain = entry.live_was_running && not running;
+            if
+              (not entry.live_polled) || just_expanded || drain
+              || (running && now - entry.live_last_poll >= 1.0)
+            then shell_live_poll entry path;
+            entry.live_was_running = running;
+            let text =
+              if entry.live_truncated {
+                "[earlier output omitted]\n" + entry.live_text
+              } else { entry.live_text;
+            if expanded { (running, Some text, 0)
+            } else {
+              /* collapsed: slice the last ~16 lines / 16KiB;
+                 collapse_shell_output only keeps the tail, and
+                 [earlier] restores the label count */
+              let len = string_length text;
+              let mut start = len;
+              let mut newlines = 0;
+              while start > 0 && len - start < 16384 && newlines < 16 {
+                start -= 1;
+                if text.[start] = '\n' { newlines += 1
+              };
+              if start = 0 { (running, Some text, 0)
+              } else {
+                let slice = string_sub text start (len - start);
+                let total_lines =
+                  entry.live_lines
+                  + if entry.live_truncated { 1 } else { 0;
+                let earlier =
+                  max 0 (total_lines - trimmed_line_count slice);
+                (running, Some slice, earlier)
+          })
+  _ => (false, None, 0)
+
+/* Restore the true earlier-line count in a collapsed live
+   preview's "(N earlier lines)" label (the preview sliced the
+   tail before collapsing). */
+}
+pub fn fix_earlier_label(earlier: _, collapsed: _) {
+if earlier <= 0 { collapsed
+  } else {
+    match
+      ( string_length collapsed > 2 && collapsed.[0] = '(',
+        string_index_opt collapsed ' ' )
+    with
+    true, Some space => (
+        match int_of_string_opt (string_sub collapsed 1 (space - 1)) { /* RT-TODO: match arms/close */
+        Some count =>             printf_sprintf "(%d%s" (count + earlier)
+              (string_sub collapsed space
+                 (string_length collapsed - space))
+        None => collapsed)
+    _ => collapsed
+}
+pub fn shell_job_running(shell_id: _) {
+match crate::background_jobs::find_any shell_id { /* RT-TODO: match arms/close */
+  Some job =>       job.crate::background_jobs::kind = crate::background_jobs::Shell
+      && job.crate::background_jobs::status = crate::background_jobs::Running
+      && not job.crate::background_jobs::quiet_cancelled
+  None => false
+}

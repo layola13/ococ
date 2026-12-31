@@ -1,0 +1,627 @@
+// Ported from lib/responses_ws.ml (ococ 0.1.249), part 1 of 2.
+
+// Open Responses WebSocket channel (protocols/open-responses-channel.ts
+// + open-responses-continuation.ts + route/transport/websocket-pool.ts):
+// response.create frames over a per-session socket, continuation
+// checkpoints with previous_response_id deltas, rejected-continuation
+// retry-full, sticky HTTP fallback on connect failure. The socket
+// itself is carried by the sqrequest standalone program in --ws
+// mode (OCaml RFC 6455 client, wss via its TLS stack; 0.1.13 no
+// Bun); without sqrequest the caller falls back to HTTP, as the
+// pool does when no connector is available.
+pub const protocol: &str = "open-responses.websocket.v1";
+
+// openai-responses.ts transport headers: the beta opt-in rides the
+// handshake only; an existing openai-beta value is never replaced.
+// sqrequest --ws forwards init headers verbatim into the upgrade
+// request, so no sqrequest-side change is needed.
+pub const websocket_protocol_header: &str = "responses_websockets=2026-02-06";
+
+pub fn with_openai_beta(headers) {
+  if
+  list::exists(
+    (|(name, _)| string::lowercase_ascii(name) == "openai-beta"),
+    headers)
+  { headers
+  } else { headers + vec![("openai-beta", websocket_protocol_header)] }
+}
+
+// azure.ts channel enabled/url: only the v1 Responses endpoint on an
+// Azure OpenAI host upgrades, and api-version drops for the socket.
+// Returns the socket URL (still https; caller swaps scheme).
+pub fn azure_websocket_url(url) {
+  fn starts(prefix) {
+    string::length(url) >= string::length(prefix)
+    && string::sub(url, 0, (string::length(prefix))) == prefix
+  }
+  if !( (starts("https://")) }) None
+  else
+    let rest = string::sub(url, 8, (string::length(url, - 8)));
+    match string::index_opt(rest, '/') {
+      None => { None
+    } Some(slash) => {
+        let host = string::sub(rest, 0, slash);
+        let path_query =
+          string::sub(rest, slash, (string::length(rest, - slash)))
+        ;
+        let (path, query) =
+          match string::index_opt(path_query, '?') {
+            Some(q) => {
+              (string::sub(path_query, 0, q),
+                string::sub(path_query, (q + 1),
+                  (string::length(path_query, - q, - 1))))
+          } None => { (path_query, "")
+        } };
+        let params =
+          if query == "" { vec![] } else { string::split_on_char('&', query)
+        };
+        fn ends(suffix, value) {
+          string::length(value) >= string::length(suffix)
+          && string::sub(value,
+               (string::length(value, - string::length, suffix)),
+               (string::length(suffix)))
+             == suffix
+        }
+        if
+          ends(".openai.azure.com", (string::lowercase_ascii(host)))
+          && ends("/openai/v1/responses", path)
+          && list::mem("api-version=v1", params)
+        {
+          let kept =
+            list::filter(
+              (|param|
+                !(
+                  (string::length(param) >= 12
+                  && string::sub(param, 0, 12) == "api-version="))),
+              params)
+          ;
+          Some(
+            ("https://" + host + path
+            + if kept == vec![] { "" } else { "?" + string::concat("&", kept) }) } } })
+        else None
+}
+
+pub fn to_websocket_url(url) {
+  fn swap(prefix, replacement) {
+    if
+      string::length(url) >= string::length(prefix)
+      && string::sub(url, 0, (string::length(prefix))) == prefix
+    {
+      Some(
+        (replacement
+        + string::sub(url, (string::length(prefix)),
+            (string::length(url, - string::length, prefix)))))
+    } else { None
+  } }
+  match swap("https://", "wss://") {
+    Some(_) @ value => { value
+  } None => { swap("http://", "ws://") } }
+}
+
+// channel message(): strip stream/stream_options/background, tag
+// response.create. Body must be a JSON object.
+pub fn channel_message(body) {
+  match crate::json::parse(body) {
+    Ok((crate::json::Object(fields))) => {
+      let fields =
+        list::filter(
+          (|(name, _)|
+            !( (list::mem(name, vec!["stream", "stream_options", "background"])))),
+          fields)
+      ;
+      Ok((crate::json::Object((("type", crate::json::String("response.create"))::fields))) } })
+  | _ -> Error("Open Responses WebSocket body must be a JSON object")
+}
+
+pub fn field(name, __arg) {
+  match __arg {
+  crate::json::Object(fields) => { list::assoc_opt(name, fields)
+  } _ => { None } }
+}
+
+pub fn string_field(name, json) {
+  match field(name, json) { Some((crate::json::String(value))) => { Some(value) } _ => { None } }
+}
+
+// ---- continuation checkpoint ----
+pub struct Checkpoint {
+  pub response_id: String,
+  pub request: crate::json::Json, // channel message
+  pub output: Vec<crate::json::Json>,
+}
+
+pub fn canonical(__arg) {
+  match __arg {
+  crate::json::Object(fields) => {
+    let fields =
+      list::sort((|(a, _), (b, _)| string::compare(a, b)), fields)
+    ;
+    "{"
+    + string::concat(",",
+        (list::map(
+           (|(name, value)|
+             crate::json::to_string((crate::json::String(name))) + ":" + canonical(value)),
+           fields)))
+    + "}"
+  } crate::json::Array(items) => {
+    "[" + string::concat(",", (list::map(canonical, items))) + "]"
+  } other => { crate::json::to_string(other) } }
+}
+
+pub fn comparable(item) {
+  match (string_field("type", item), string_field("role", item)) {
+  Some("message"), Some("assistant") => {
+    let content =
+      match field("content", item) {
+        Some((crate::json::Array(parts))) => {
+          crate::json::Array(
+            (list::map(
+               (|part|
+                 if string_field("type", part) == Some("output_text") {
+                   crate::json::Object(
+                     vec![
+                       ("type", crate::json::String("output_text")),
+                       ("text",
+                         option::value((field("text", part)), crate::json::Null))
+                     ])
+                 } else { part }),
+               parts)))
+      } _ => { option::value((field("content", item)), crate::json::Null)
+    } };
+    crate::json::Object(
+      (vec![("role", crate::json::String("assistant")), ("content", content)]
+      + (match field("phase", item) {
+           Some(phase) => { vec![("phase", phase)]
+         } None => { vec![] } })))
+  } Some("function_call"), _ => {
+    let arguments =
+      match field("arguments", item) {
+        Some((crate::json::String(text))) => { (
+          match crate::json::parse(text) { Ok(json) => { json } Error(_) => { crate::json::String(text) } })
+      } Some(other) => { other
+      } None => { crate::json::Null
+    } };
+    crate::json::Object(
+      vec![
+        ("type", crate::json::String("function_call")),
+        ("call_id", option::value((field("call_id", item)), crate::json::Null)),
+        ("name", option::value((field("name", item)), crate::json::Null)),
+        ("arguments", arguments)
+      ])
+  } Some("custom_tool_call"), _ => {
+    crate::json::Object(
+      vec![
+        ("type", crate::json::String("custom_tool_call")),
+        ("call_id", option::value((field("call_id", item)), crate::json::Null)),
+        ("name", option::value((field("name", item)), crate::json::Null)),
+        ("input", option::value((field("input", item)), crate::json::Null))
+      ])
+  } Some("reasoning"), _ => {
+    crate::json::Object(
+      vec![
+        ("type", crate::json::String("reasoning")),
+        ("summary", option::value((field("summary", item)), crate::json::Null)),
+        ("encrypted_content",
+          option::value((field("encrypted_content", item)), crate::json::Null))
+      ])
+  } _ => { item } }
+}
+
+pub fn invariant(request) {
+  match request {
+    crate::json::Object(fields) => {
+      let has_budget = list::mem_assoc("max_output_tokens", fields);
+      let fields =
+        list::filter(
+          (|(name, _)|
+            !(
+              (list::mem(name,
+                 vec!["type", "input", "previous_response_id", "max_output_tokens"])))),
+          fields)
+      ;
+      crate::json::Object(
+        (fields
+        + if has_budget { vec![("max_output_tokens", crate::json::Bool(true))] } else { vec![] }) } })
+  | other -> other
+}
+
+pub fn input_items(request) {
+  match field("input", request) {
+  Some((crate::json::Array(items))) => { Some(items)
+  } _ => { None } }
+}
+
+pub fn incremental(request, checkpoint: Checkpoint) {
+  match (input_items(request), input_items(checkpoint.request)) {
+  Some(input), Some(previous_input) => {
+  if canonical((invariant(request)))
+       == canonical((invariant(checkpoint.request)))
+    let baseline = previous_input + checkpoint.output;
+    if list::length(input) <= list::length(baseline) { None
+    } else {
+      fn prefix_matches(index, __arg) { match __arg {
+          [] => { true
+        } item::rest => {
+            canonical((comparable(item)))
+            == canonical((comparable((list::nth(input, index)))))
+            && prefix_matches((index + 1), rest)
+      } } }
+      if prefix_matches(0, baseline) {
+        Some(
+          (list::filteri((|index, _arg1| index >= list::length(baseline)), input)))
+      } else { None
+  } } } _ => { None } }
+}
+
+pub enum Mode {
+  Full,
+  Incremental,
+}
+
+// open-responses-continuation.ts Shape: fields to send beside
+// previous_response_id, or None to send the step in full.
+pub type ContinuationShape = std::sync::Arc<dyn Fn(crate::json::Json) -> Option<crate::json::Json> + Send + Sync>;
+
+// xai-responses.ts continuation: a chain continues only from stored
+// responses (store:false, the xAI default, goes full over the reused
+// socket) and instructions never ride beside previous_response_id.
+pub fn xai_continuation_shape(request) -> ContinuationShape {
+  match request {
+  crate::json::Object(fields) => {
+    if list::assoc_opt("store", fields) == Some((crate::json::Bool(false))) { None
+    } else {
+      Some(
+        (crate::json::Object(
+           (list::filter((|(name, _)| name != "instructions"), fields)))))
+  } } _ => { None } }
+}
+
+pub fn create(shape /*RT-TODO optional param type*/, checkpoint /*RT-TODO optional param type*/, request) {
+  let request =
+    match request {
+      crate::json::Object(fields) => {
+        crate::json::Object(
+          (list::filter((|(name, _)| name != "previous_response_id"), fields)))
+    } other => { other
+  } };
+  match checkpoint {
+    Some(checkpoint) => { (
+// Ask the route first: diffing the whole history is wasted
+// when it declines the continuation.
+      let shaped =
+        match shape { Some(shape) => { shape(request) } None => { Some(request)
+      } };
+      match shaped {
+        None => { (request, Full)
+      } Some(shaped) => { (
+          match incremental(request, checkpoint) {
+            Some(delta) => { (
+              match shaped {
+                crate::json::Object(fields) => {
+                  let fields =
+                    list::filter((|(name, _)| name != "input"), fields)
+                  ;
+                  (crate::json::Object(
+                      (fields
+                      + vec![
+                          ("input", crate::json::Array(delta)),
+                          ("previous_response_id",
+                            crate::json::String(checkpoint.response_id))
+                        ])),
+                    Incremental)
+              } _ => { (request, Full) } })
+          } None => { (request, Full) } }) } })
+  } None => { (request, Full) } }
+}
+
+// ---- observer ----
+pub enum Observation {
+  Frame,
+  Completed(Option<Checkpoint>),
+  Incomplete,
+  Provider_failure(crate::provider_transport::Error),
+  Rejected(String, crate::provider_transport::Error),
+}
+
+pub struct Observer {
+  pub name: String,
+  pub response_id: Option<String>,
+  pub terminal: bool,
+  pub output: Vec<crate::json::Json>,
+  pub request: crate::json::Json,
+  pub mode: Mode,
+}
+
+pub fn make_observer(name, request, mode) {
+  Observer { name: name, response_id: None, terminal: false, output: vec![], request: request, mode: mode }
+}
+
+pub fn event_error(_observer, message, frame) {
+  crate::provider_transport::make_error(message, "invalid-output",
+  frame, ())
+}
+
+pub fn provider_failure(observer, frame, event) {
+  let detail =
+    match field("error", event) {
+      Some(error) => { error
+    } None => { (
+        match field("response", event) {
+          Some(response) => { option::value((field("error", response)), crate::json::Null)
+        } None => { crate::json::Null } })
+  } };
+  let message =
+    option::value((string_field("message", detail)),
+               (observer.name + " stream error"))
+  ;
+  let code = string_field("code", detail);
+  (code,
+    crate::provider_transport::make_error(message, "internal", code,
+            frame, ()))
+}
+
+pub fn observe(observer, frame) {
+  match crate::json::parse(frame) {
+  Error(_) => {
+    Provider_failure(
+      (event_error(observer,
+         (printf::sprintf("Invalid %s WebSocket event", observer.name)),
+         frame)))
+  } Ok(event) => { (
+    let type_ = option::value((string_field("type", event)), "");
+    if observer.terminal {
+      Provider_failure(
+        (event_error(observer,
+           (printf::sprintf("%s emitted %s after a terminal event",
+              observer.name, type_)),
+           frame)))
+    } else if type_ == "error" || type_ == "response.failed" { {
+      observer.terminal = true;
+      let response_id =
+        match field("response", event) {
+          Some(response) => { string_field("id", response)
+        } None => { None
+      } };
+      match (observer.response_id, response_id) {
+        Some(expected), Some(actual) if expected != actual => {
+          Provider_failure(
+            (event_error(observer,
+               (observer.name + " response ID changed during execution"),
+               frame)))
+      } _ => {
+          let (code, error) = provider_failure(observer, frame, event);
+          (match code {
+             Some("previous_response_not_found") => {
+               Rejected(("retry-full", error))
+           } Some("websocket_connection_limit_reached") => {
+               Rejected(("rotate-and-retry-full", error))
+           } _ => {
+               if observer.mode == Incremental {
+                 Rejected(("retry-full", error))
+               } else { Provider_failure(error) } } })
+    } } }
+    } else if type_ == "response.created" {
+      let created =
+        match field("response", event) {
+          Some(response) => { string_field("id", response)
+        } None => { None
+      } };
+      if observer.response_id != None {
+        Provider_failure(
+          (event_error(observer,
+             (observer.name + " emitted duplicate response.created"),
+             frame)))
+      } else {
+        match created {
+          None | Some("") => {
+            Provider_failure(
+              (event_error(observer,
+                 (observer.name
+                + " response.created is missing response.id"),
+                 frame)))
+        } Some(id) => {
+            observer.response_id = Some(id);
+            Frame
+    } } } else if
+      !(
+        (string::length(type_) >= 9 && string::sub(type_, 0, 9) == "response.") } })
+         Frame
+    else if observer.response_id == None {
+      Provider_failure(
+        (event_error(observer,
+           (printf::sprintf("%s emitted %s before response.created",
+              observer.name, type_)),
+           frame)))
+    } else {
+      let response_id =
+        match field("response", event) {
+          Some(response) => { string_field("id", response)
+        } None => { None
+      } };
+      match (observer.response_id, response_id) {
+        Some(expected), Some(actual) if expected != actual => {
+          Provider_failure(
+            (event_error(observer,
+               (observer.name + " response ID changed during execution"),
+               frame)))
+      } _ => {
+          if type_ == "response.output_item.done" {
+            (match field("item", event) {
+               Some(item) => { observer.output = observer.output + vec![item]
+             } None => { () } });
+          } if type_ == "response.completed" { {
+            observer.terminal = true;
+            let trigger =
+              match input_items(observer.request) {
+                Some(items) => {
+                  list::exists(
+                    (|item|
+                      string_field("type", item) == Some("compaction_trigger")),
+                    items)
+              } None => { false
+            } };
+            if trigger { Completed(None)
+            } else {
+              match response_id {
+                Some(id) if string::trim(id) != "" => {
+                  let output =
+                    match field("response", event) {
+                      Some(response) => { (
+                        match field("output", response) {
+                          Some((crate::json::Array((_::_ @ items)))) => { items
+                        } _ => { observer.output } })
+                    } None => { observer.output
+                  } };
+                  Completed(
+                    (Some(
+                       Checkpoint {
+                         response_id: id,
+                         request: observer.request,
+                         output: output
+                       })))
+              } _ => { Completed(None)
+          } } } }
+          } else if type_ == "response.incomplete" { {
+            observer.terminal = true;
+            Incomplete
+          }
+          } else { Frame } } } } } })
+}
+
+// ---- sqrequest ws host pool ----
+pub struct Host {
+  pub pid: i64,
+  pub to_host: std::os::unix::io::RawFd,
+  pub from_host: std::os::unix::io::RawFd,
+  pub buffer: String,
+  pub pending: Vec<String>,
+  pub checkpoint: Option<Checkpoint>,
+  pub pending_checkpoint: Option<Checkpoint>,
+  pub affinity: String,
+  pub opened_at: f64,
+}
+
+pub enum Entry {
+  Host(Host),
+  Sticky_fallback,
+}
+
+// websocket-pool.ts Fallback: sticky keeps a failed session on
+// HTTP until closed, request falls back once, never fails.
+pub enum FallbackMode {
+  Sticky,
+  Request,
+  Never,
+}
+
+pub static pool: std::sync::Mutex<std::collections::HashMap<String, Entry>> = std::sync::Mutex::new(std::collections::HashMap::new());
+
+pub static pool_mutex: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub static stream_failures: std::sync::Mutex<std::collections::HashMap<String, i64>> = std::sync::Mutex::new(std::collections::HashMap::new());
+
+// websocket-pool.ts Event/onEvent + counters: connect,
+// connect-failure, reuse, rotation, reconnect, send, terminal,
+// rejection, cancellation, ambiguous-delivery, protocol-failure,
+// fallback, close.
+pub struct Event {
+  pub type_: String,
+  pub session: String,
+  pub attributes: Vec<(String, String)>,
+}
+
+pub static on_event: std::sync::Mutex<Box<std::sync::Arc<dyn Fn(Event) -> () + Send + Sync>>> = std::sync::Mutex::new(Box::new((|_arg1| ())));
+
+pub static counters: std::sync::Mutex<std::collections::HashMap<String, i64>> = std::sync::Mutex::new(std::collections::HashMap::new());
+
+pub fn emit(session, type_, attributes) {
+  mutex::lock(pool_mutex);
+  hashtbl::replace(counters, type_,
+    (option::value((hashtbl::find_opt(counters, type_)), 0) + 1));
+  mutex::unlock(pool_mutex);
+  ({ /*try*/ *on_event(Event { type_: type_, session: session, attributes: attributes }) } /*catch*/ match __rt_exn { _ => { () } })
+}
+
+pub fn metrics() {
+  mutex::lock(pool_mutex);
+  let items = hashtbl::fold((|k, v, acc| (k, v)::acc), counters, vec![]);
+  mutex::unlock(pool_mutex);
+  list::sort((|(a, _), (b, _)| string::compare(a, b)), items)
+}
+
+pub fn reset_metrics() {
+  mutex::lock(pool_mutex);
+  hashtbl::clear(counters);
+  mutex::unlock(pool_mutex)
+}
+
+pub const default_rotate_after_ms: i64 = 55 * 60 * 1000;
+
+pub const default_connect_timeout_ms: i64 = 15 * 1000;
+
+pub const max_stream_failures: i64 = 5;
+
+pub static session_locks: std::sync::Mutex<std::collections::HashMap<String, std::sync::Mutex<()>>> = std::sync::Mutex::new(std::collections::HashMap::new());
+
+pub fn session_lock(session) {
+  mutex::lock(pool_mutex);
+  let lock =
+    match hashtbl::find_opt(session_locks, session) {
+      Some(lock) => { lock
+    } None => {
+        let lock = mutex::create(());
+        hashtbl::replace(session_locks, session, lock);
+        lock
+  } };
+  mutex::unlock(pool_mutex);
+  lock
+}
+
+pub fn write_line(fd, text) {
+  let bytes = bytes::of_string((text + "\n"));
+  fn go(offset) {
+    if offset < bytes::length(bytes) {
+      go((offset + rt_stub_unix_write(fd, bytes, offset, (bytes::length(bytes, - offset)))))
+  } }
+  go(0)
+}
+
+pub fn read_line(host, timeout_ms) {
+  match host.pending {
+    line::rest => {
+      host.pending = rest;
+      Some(line)
+  } [] => {
+  let deadline = rt_stub_unix_gettimeofday(()) + (float_of_int(timeout_ms) / 1000.);
+  fn go() {
+    match string::index_opt(host.buffer, '\n') {
+      Some(index) => {
+        let line = string::sub(host.buffer, 0, index);
+        host.buffer =
+          string::sub(host.buffer, (index + 1),
+            (string::length(host.buffer, - index, - 1)));
+        Some(line)
+    } None => {
+        if crate::provider_transport::interrupted(()) {
+          panic!("{}", crate::provider_transport::Interrupted_stream);
+        } let remaining = deadline - rt_stub_unix_gettimeofday(());
+        if remaining <= 0. { None
+        } else {
+          match
+            rt_stub_platform_process_select(vec![host.from_host], vec![], vec![], (min(remaining, 0.05)))
+          {
+            [_], _, _ => {
+              let chunk = bytes::create(65536);
+              (match rt_stub_unix_read(host.from_host, chunk, 0, (bytes::length(chunk))) {
+                 0 => { None
+               } n => {
+                   host.buffer =
+                     host.buffer + bytes::sub_string(chunk, 0, n);
+                   go(())
+               } /*exception*/ unix::Unix_error(_) => { None } })
+          } _ => { go(())
+          } /*exception*/ unix::Unix_error((rt_stub_unix_eintr, _, _)) => { go(())
+          } /*exception*/ unix::Unix_error(_) => { None
+  } } } } } }
+  go(()) } }
+}

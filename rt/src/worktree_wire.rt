@@ -1,0 +1,446 @@
+// Ported from lib/worktree_wire.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+/* Worktree wiring: connects Worktree core semantics to the CLI,
+   server handlers, TUI dialog, and plugin strategy loading.
+   Mirrors:
+   - packages/server/src/handlers/worktree.ts (list/create/remove/
+     refresh, ProjectNotFoundError vs WorktreeError mapping)
+   - packages/cli/src/session-target.ts createWorktreeLocation +
+     run/run.ts --worktree (dim "worktree <root>" line, subfolder kept)
+   - packages/core/src/plugin/host.ts worktree.transform editor
+     (add strategy -> selected) + worktree/strategies.ts settings
+   - packages/core/src/worktree.ts loadSettings: config worktree
+     directory overrides the default parent directory
+   - packages/tui dialog-workspaces.tsx / dialog-worktree-name.tsx
+     rendering over Worktree.dialog_options semantics
+   No invented names, texts, or behavior.  */
+// ---------- plugin strategy loading (host.ts transform) ----------
+/* A plugin-registered strategy definition, as host.ts wraps it:
+   id through StrategyID.make (trim + non-empty), create/remove/list
+   decoded to Worktree.Info / ListEntry shapes.  */
+#[derive(Clone, Debug, PartialEq)]
+pub struct StrategyDefinition {
+    pub id: String,
+    pub create: fn(String, String, Option<String>) -> Result<crate::worktree::Info, crate::worktree::Error>,
+    pub remove: fn(String, bool) -> Result<(), crate::worktree::Error>,
+    pub list: fn(String) -> Result<Vec<crate::worktree::ListEntry>, crate::worktree::Error>,
+}
+
+pub fn strategy_of_definition(definition: _) {
+    match crate::worktree::strategy_id_of_string(definition.id) {
+        None => None,
+        Some(id) => Some(StrategyDefinition { id, create: definition.create, remove: definition.remove, list: definition.list }),
+    }
+}
+
+/* transform(editor): each add moves the strategy to the end of the
+   map and makes it selected (strategies.ts Editor.add). Invalid
+   strategy ids are dropped, as StrategyID.make would reject them.  */
+pub fn apply_plugin_strategies(settings: _, definitions: _) {
+    definitions.iter().cloned().fold(settings, |acc, x| (|settings, definition| match (strategy_of_definition)(definition) {
+        None => settings,
+        Some(strategy) => crate::worktree::settings_add(settings, strategy),
+    })(acc, x))
+}
+
+// ---------- settings loading (worktree.ts loadSettings) ----------
+/* Config worktree.directory (config/worktree.ts, directory only)
+   overrides the default <data>/worktree/<project prefix> parent;
+   relative values resolve against the primary checkout. Plugin
+   strategies then transform over the result.  */
+pub fn load_settings(data_dir: _, project_id: _, primary_checkout: _, _unit: (), config: _, plugins: _) {
+    let plugins = plugins.unwrap_or(Vec::new());
+    {
+        let settings = crate::worktree::default_settings(data_dir, project_id);
+        {
+            let settings = match config {
+                Some(json) => match crate::worktree::config_directory(primary_checkout, json) {
+                    Some(directory) => crate::worktree::settings_configure(settings, directory),
+                    None => settings,
+                },
+                None => settings,
+            };
+            (apply_plugin_strategies)(settings, plugins)
+        }
+    }
+}
+
+pub fn config_of(config: crate::config::Config) {
+    config.extra.iter().find(|(k, _)| *k == "worktree").map(|(_, v)| v.clone())
+}
+
+// ---------- service construction ----------
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wiring {
+    pub service: crate::worktree::Service,
+    pub resolve_project: fn(String) -> Option<crate::worktree::Project>,
+}
+
+/* Stored-row backend for cli wiring: the sqlite worktree table over
+   an open database (Store_wiring.db). The project row must exist
+   before seed_root/create write rows (worktree.project_id cascades
+   from project); without [~store], make keeps the in-memory rows.  */
+pub fn sqlite_store(db: _) {
+    crate::worktree::store_create_sqlite(db)
+}
+
+pub fn make(data_dir: _, resolve_project: _, _unit: (), config: _, plugins: _, local: _, on_updated: _, store: _) {
+    let local = local.unwrap_or(true);
+    let on_updated = on_updated.unwrap_or(|project_id| crate::server_gap::record_event(crate::server_gap::default_state, "worktree.updated", crate::json::Json::Object(vec![("projectID", crate::json::Json::String(project_id))])));
+    {
+        /* Event.Updated {projectID} on create/remove/refresh
+           inventory change, no envelope location.  */
+        let store = store.unwrap_or(crate::worktree::store_create(()));
+        {
+            let service = /* RT-TODO: record literal type */ { store, local, load_settings: |primary_checkout| {
+                /* project id is recovered from the checkout the same way
+             the CLI derives it; settings are per-location  */
+                let project_id = crate::project_id::resolve(primary_checkout);
+                Ok((load_settings)(data_dir, project_id, primary_checkout, config, plugins, ()))
+            }, on_updated };
+            Wiring { service, resolve_project }
+        }
+    }
+}
+
+/* make over the persistent sqlite worktree table; the cli passes
+   its wired database here instead of the in-memory default.  */
+pub fn make_sqlite(db: _, data_dir: _, resolve_project: _, _unit: (), config: _, plugins: _, local: _, on_updated: _) {
+    (make)(data_dir, resolve_project, config, plugins, local, on_updated, (sqlite_store)(db), ())
+}
+
+/* Seed the stored inventory with the project's own checkout as an
+   unowned root, as refresh discovery records it; create() requires
+   the source to be a known checkout row. Only a git checkout gets
+   a root row: a plain project lists [] and create fails
+   source-not-found, as in the original.  */
+pub fn seed_root(wiring: _, project: crate::worktree::Project) {
+    if (crate::worktree::store_list(wiring.service.store, project.id) == Vec::new()) {
+        match crate::worktree::git_discover(project.worktree) {
+            /* Only an empty inventory is seeded: after project.update
+     moves canonical elsewhere, the stored rows still name the
+     old checkout and no new root appears (list keeps the old
+     root, create fails source-not-found on the new canonical).  */
+            Some(top, _) if (top == project.worktree) => { let _ = crate::worktree::store_create_row(wiring.service.store, project.id, project.worktree, ()); },
+            _ => (),
+        };
+    }
+}
+
+// ---------- server handlers (handlers/worktree.ts) ----------
+pub fn project_not_found(project_id: _) {
+    crate::http_server::json_response(404, crate::json::Json::Object(vec![("_tag", crate::json::Json::String("ProjectNotFoundError")), ("projectID", crate::json::Json::String(project_id)), ("message", crate::json::Json::String(format!("{}{}", "Project not found: ", project_id)))]))
+}
+
+pub fn worktree_error(error: _) {
+    match error {
+        crate::worktree::Project_not_found(project_id) => (project_not_found)(project_id),
+        _ => crate::http_server::json_response(400, crate::worktree::error_to_json(error)),
+    }
+}
+
+pub fn no_content() {
+    /* RT-TODO: record literal type */ { status: 204, headers: Vec::new(), body: "" }
+}
+
+pub fn with_project(wiring: _, project_id: _, f: _) {
+    match (wiring.resolve_project)(project_id) {
+        None => (project_not_found)(project_id),
+        Some(project) => {
+            (seed_root)(wiring, project);
+            (f)(project)
+        },
+    }
+}
+
+/* Activation records a git project's own checkout as an
+         unowned root row (list shows it, create uses it as the
+         source). A plain project gets no root row: list is []
+         and create fails source-not-found, as in the original.  */
+pub fn parse_body(request: crate::http_server::Request) {
+    match crate::json::parse_strict(request.body) {
+        Ok(json) => Some(json),
+        Err(_) => None,
+    }
+}
+
+// worktree.list: query projectID, saved inventory only
+pub fn handle_list(wiring: _, request: crate::http_server::Request) {
+    match request.query.iter().find(|(k, _)| *k == "projectID").map(|(_, v)| v.clone()) {
+        None => (project_not_found)(""),
+        Some(project_id) => (with_project)(wiring, project_id, |project| crate::http_server::json_response(crate::worktree::list_to_json(crate::worktree::list(wiring.service, project)))),
+    }
+}
+
+pub fn handle_create(wiring: _, request: crate::http_server::Request) {
+    match (parse_body)(request) {
+        None => (worktree_error)(crate::worktree::Operation { message: "Invalid worktree create payload", force_required: None }),
+        Some(json) => match crate::worktree::create_input_of_json(json) {
+            Err(message) => (worktree_error)(crate::worktree::Operation { message, force_required: None }),
+            Ok(input) => (with_project)(wiring, input.project_id, |project| match crate::worktree::create(wiring.service, project, input) {
+                Ok(info) => crate::http_server::json_response(crate::worktree::info_to_json(info)),
+                Err(error) => (worktree_error)(error),
+            }),
+        },
+    }
+}
+
+pub fn handle_remove(wiring: _, request: crate::http_server::Request) {
+    match (parse_body)(request) {
+        None => (worktree_error)(crate::worktree::Operation { message: "Invalid worktree remove payload", force_required: None }),
+        Some(json) => match crate::worktree::remove_input_of_json(json) {
+            Err(message) => (worktree_error)(crate::worktree::Operation { message, force_required: None }),
+            Ok(input) => (with_project)(wiring, input.project_id, |project| match crate::worktree::remove(wiring.service, project, input) {
+                Ok(()) => no_content,
+                Err(error) => (worktree_error)(error),
+            }),
+        },
+    }
+}
+
+pub fn handle_refresh(wiring: _, request: crate::http_server::Request) {
+    match (parse_body)(request) {
+        None => (project_not_found)(""),
+        Some(json) => match crate::json::find("projectID", json) {
+            Some(crate::json::Json::String(project_id)) => (with_project)(wiring, project_id, |project| match crate::worktree::refresh(wiring.service, project) {
+                Ok(()) => no_content,
+                Err(error) => (worktree_error)(error),
+            }),
+            _ => (project_not_found)(""),
+        },
+    }
+}
+
+// Dispatch for the four protocol operations; None = not ours.
+pub fn handle(wiring: _, request: crate::http_server::Request, route: crate::protocol::Route) {
+    match route.operation {
+        "worktree.list" => Some((handle_list)(wiring, request)),
+        "worktree.create" => Some((handle_create)(wiring, request)),
+        "worktree.remove" => Some((handle_remove)(wiring, request)),
+        "worktree.refresh" => Some((handle_refresh)(wiring, request)),
+        _ => None,
+    }
+}
+
+// ---------- CLI location (session-target.ts) ----------
+#[derive(Clone, Debug, PartialEq)]
+pub struct Location {
+    pub root: String,
+    pub directory: String,
+}
+
+/* createWorktreeLocation: create from the project checkout, keep
+   the caller's subfolder when the worktree has it, else the root.  */
+pub fn create_location(wiring: _, project: crate::worktree::Project, directory: _, _unit: (), name: _) {
+    {
+        let input = /* RT-TODO: record literal type */ { project_id: project.id, from: Some(project.worktree), branch: None, directory: None, name };
+        match crate::worktree::create(wiring.service, project, input) {
+            e @ Err(_) => e,
+            Ok(created) => {
+                let root = created.directory;
+                {
+                    let subfolder = if (directory == project.worktree) {
+                        ""
+                    } else {
+                        crate::worktree::relative_subpath(project.worktree, directory)
+                    };
+                    if (((subfolder == "") || (subfolder == directory)) || (((subfolder.len() as i64) >= 2) && (subfolder[(0) as usize..((0) + (2)) as usize].to_string() == ".."))) {
+                        Ok(Location { root, directory: root })
+                    } else {
+                        {
+                            let candidate = format!("{}/{}", root, subfolder);
+                            if crate::worktree::is_dir(candidate) {
+                                Ok(Location { root, directory: candidate })
+                            } else {
+                                Ok(Location { root, directory: root })
+                            }
+                        }
+                    }
+                }
+            },
+        }
+    }
+}
+
+// run.ts: UI.println(dim + "worktree " + root + normal)
+pub fn run_line(root: _) {
+    format!("{}{}", "[90mworktree ", format!("{}{}", root, "[0m"))
+}
+
+// ---------- TUI dialog (dialog-workspaces.tsx) ----------
+#[derive(Clone, Debug, PartialEq)]
+pub struct DialogState {
+    pub options: Vec<crate::worktree::DialogOption>,
+    pub selected: i64,
+    pub to_delete: Option<String>,
+    pub removing: Option<String>,
+    pub loading: bool,
+    pub error: bool,
+    pub query: String,
+}
+
+pub fn dialog_open(roots: _, current_directory: _, sessions: _, project_id: _, home: _) {
+    DialogState { options: crate::worktree::dialog_options(roots, current_directory, sessions, project_id, home, None, None, "ctrl+d"), selected: 0, to_delete: None, removing: None, loading: false, error: false, query: "" }
+}
+
+pub fn dialog_loading() {
+    DialogState { options: Vec::new(), selected: 0, to_delete: None, removing: None, loading: true, error: false, query: "" }
+}
+
+pub fn dialog_failed(state: _) {
+    { loading: false, error: true, ..state.clone() }
+}
+
+/* DialogSelect filtered (ui/dialog-select.tsx): no needle keeps the
+   option order; otherwise fuzzysort.go over title/category/searchText
+   with scoreFn title*2 + category + searchText and no filterThreshold
+   (dialog-workspaces.tsx passes none, and its options carry no
+   searchText), best score first. The needle is lowercased first, as
+   store.filter.toLowerCase() does (ASCII here, as in Tui_dialog).  */
+pub fn filtered(state: _) {
+    if (state.query == "") {
+        state.options
+    } else {
+        {
+            let options = state.options.clone();
+            crate::fuzzy::go(|option| vec![Some(option.title), Some(option.category), None], |scores, _combined, _index| match scores {
+                [title, category, search_text] => (((title * 2.0) + category) + search_text),
+                _ => 0.0,
+            }, state.query.to_ascii_lowercase(), state.options).iter().cloned().map(|index| options[(index) as usize]).collect::<Vec<_>>()
+        }
+    }
+}
+
+pub fn selected_option(state: _) {
+    match (filtered)(state) {
+        [] => None,
+        options => Some(options[(std::cmp::max(0, std::cmp::min(state.selected, ((options.len() as i64) - 1)))) as usize].clone()),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum DialogAction {
+    Dialog_continue,
+    Dialog_move(String),
+    Dialog_new,
+    Dialog_remove { directory: String, force: bool },
+    Dialog_refresh,
+    Dialog_close,
+}
+
+// ctrl+m: move session to directory
+// ctrl+a: open name dialog
+// ctrl+r
+// Key actions from keybind.ts dialog.move_session.*
+pub fn dialog_key(roots: _, state: _, key: _) {
+    match key {
+        "ctrl+m" => match (selected_option)(state) {
+            Some(/* RT-TODO: record pattern type */ { value: crate::worktree::Directory { directory, .. }, .. }) => (state, Dialog_move(directory)),
+            _ => (state, Dialog_continue),
+        },
+        "ctrl+a" => (state, Dialog_new),
+        "ctrl+r" => ({ loading: true, ..state.clone() }, Dialog_refresh),
+        "ctrl+d" => match (selected_option)(state) {
+            None => (state, Dialog_continue),
+            Some(option) => match crate::worktree::dialog_remove_step(roots, state.to_delete, state.removing, option.value) {
+                crate::worktree::Arm_confirmation(directory) => ({ to_delete: Some(directory), ..state.clone() }, Dialog_continue),
+                crate::worktree::Remove_now { directory, force } => ({ removing: Some(directory), to_delete: None, ..state.clone() }, Dialog_remove { directory, force }),
+                crate::worktree::Ignore => (state, Dialog_continue),
+            },
+        },
+        "up" => ({ selected: std::cmp::max(0, (state.selected - 1)), ..state.clone() }, Dialog_continue),
+        "down" => {
+            let count = ((filtered)(state).len() as i64);
+            ({ selected: std::cmp::min(std::cmp::max(0, (count - 1)), (state.selected + 1)), ..state.clone() }, Dialog_continue)
+        },
+        "escape" => (state, Dialog_close),
+        _ => (state, Dialog_continue),
+    }
+}
+
+/* Render: title, category groups (Current/Other), option rows with
+   deleting/removing title views, empty/loading/error texts, and the
+   action footer. Plain lines; the TUI layer styles them.  */
+pub fn dialog_render(in_session: _, state: _) {
+    {
+        let header = vec![crate::worktree::dialog_title];
+        {
+            let body = if state.loading {
+                vec![crate::worktree::dialog_empty_loading]
+            } else {
+                if state.error {
+                    vec![crate::worktree::dialog_error_title, crate::worktree::dialog_error_hint]
+                } else {
+                    match (filtered)(state) {
+                        [] => vec![if (state.query == "") {
+                            crate::worktree::dialog_empty_none
+                        } else {
+                            crate::worktree::dialog_no_match
+                        }],
+                        options => {
+                            let (_, lines) = options.iter().cloned().fold((0, Vec::new()), |acc, x| (|__p0, option| {
+                                let (index, lines) = __p0;
+                                {
+                                    /* flat={true}: a non-empty filter flattens the list,
+                   so category headers only show unfiltered  */
+                                    let category_line = if (state.query != "") {
+                                        Vec::new()
+                                    } else {
+                                        if ((index == 0) || (options[((index - 1)) as usize].clone().category != option.category)) {
+                                            vec![option.category]
+                                        } else {
+                                            Vec::new()
+                                        }
+                                    };
+                                    {
+                                        let title = option.title_view.unwrap_or(option.title);
+                                        {
+                                            let marker = if (index == state.selected) {
+                                                "> "
+                                            } else {
+                                                "  "
+                                            };
+                                            ((index + 1), { let mut v = lines.clone(); v.extend({ let mut v = category_line.clone(); v.extend(vec![format!("{}{}", marker, title)]); v }); v })
+                                        }
+                                    }
+                                }
+                            })(acc, x));
+                            lines
+                        },
+                    }
+                }
+            };
+            {
+                let footer = crate::worktree::dialog_actions(in_session).iter().cloned().map(|__p0| {
+                    let (_, label, shortcut) = __p0;
+                    format!("{}{}", shortcut, format!("{}{}", " ", label))
+                }).collect::<Vec<_>>().join(&"  ");
+                { let mut v = header.clone(); v.extend({ let mut v = body.clone(); v.extend(vec![footer]); v }); v }
+            }
+        }
+    }
+}
+
+/* Name dialog (dialog-worktree-name.tsx): slugified input, empty
+   generates a slug; generate action fills a fresh slug.  */
+#[derive(Clone, Debug, PartialEq)]
+pub struct NameState {
+    pub input: String,
+}
+
+pub fn name_submit(state: _) {
+    crate::worktree::worktree_name_of_input(state.input)
+}
+
+pub fn name_generate(_state: _) {
+    NameState { input: crate::worktree::slug_create(()) }
+}
+
+pub fn name_render(new_designs: _, state: _) {
+    vec![crate::worktree::name_dialog_title, if (state.input == "") {
+        crate::worktree::name_dialog_placeholder
+    } else {
+        state.input
+    }, crate::worktree::name_dialog_generate_title(new_designs)]
+}

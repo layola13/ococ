@@ -1,0 +1,991 @@
+// Ported from lib/provider_gemini.ml (ococ 0.1.249)
+// Gemini (generate-content) protocol adapter, aligned with opencode
+// packages/ai/src/protocols/gemini.ts (adapter id "gemini", api name
+// "generate-content", DEFAULT_BASE_URL, model-embedding SSE path,
+// request lowering, thought signatures, stream parser state machine,
+// finish/usage mapping, prompt-feedback blocking, error finish
+// reasons) and protocols/utils/gemini-generate-content.ts
+// (content-filter finish reasons). Error classification reuses the
+// provider-error.ts core cases in Provider_openai.classify.
+
+use crate::message::Json as MessageJson;
+
+pub fn adapter() -> &'static str { "gemini" }
+pub fn api_name() -> &'static str { "generate-content" }
+pub fn default_base_url() -> &'static str {
+    "https://generativelanguage.googleapis.com/v1beta"
+}
+
+// Gemini's path embeds the model id and pins SSE framing at the URL.
+pub fn path(model: &str) -> String {
+    format!("/models/{}:streamGenerateContent?alt=sse", model)
+}
+
+// Google documents this sentinel for replaying function calls after
+// their original signature was lost.
+pub fn skip_thought_signature_validator() -> &'static str {
+    "skip_thought_signature_validator"
+}
+
+// Gemini 2.5 rejects a budget under the model's minimum: 512 on
+// Flash-Lite, the highest, and 128 on Pro.
+pub fn min_thinking_budget() -> i64 { 512 }
+
+pub fn native_keys() -> Vec<&'static str> {
+    vec!["cachedContent", "safetySettings", "serviceTier", "thinkingConfig"]
+}
+
+pub fn lower(s: &str) -> String { s.to_ascii_lowercase() }
+
+pub fn starts_with(prefix: &str, s: &str) -> bool {
+    s.len() >= prefix.len() && &s[..prefix.len()] == prefix
+}
+
+// Gemini 3 accepts media nested inside function responses; matched
+// Gemini 2.5 variants reject it, so their tool-result attachments
+// lower as a separate user turn instead. Original regex:
+// /gemini-2[.-]5(?:[.-]|$)/i
+pub fn routes_legacy_tool_media(model_id: &str) -> bool {
+    let s = lower(model_id);
+    let n = s.len() as i64;
+    fn find(s: &str, n: i64, i: i64) -> bool {
+        if i + 10 > n {
+            false
+        } else if &s[i as usize..(i + 8) as usize] == "gemini-2"
+            && (s.as_bytes()[(i + 8) as usize] == b'.'
+                || s.as_bytes()[(i + 8) as usize] == b'-')
+            && s.as_bytes()[(i + 9) as usize] == b'5'
+            && (i + 10 == n
+                || s.as_bytes()[(i + 10) as usize] == b'.'
+                || s.as_bytes()[(i + 10) as usize] == b'-')
+        {
+            true
+        } else {
+            find(s, n, i + 1)
+        }
+    }
+    find(&s, n, 0)
+}
+
+// Blacklist: Gemini 1.x/2.x ignore or reject explicit function call
+// ids. Every other model id (Gemini 3+, gemma, anything
+// unrecognized) gets them. Original regex: /^gemini(?:-live)?-(\d+)/i
+pub fn omits_function_call_ids(model_id: &str) -> bool {
+    let s = lower(model_id);
+    let rest: Option<String> = if starts_with("gemini-live-", &s) {
+        Some(s[12..].to_string())
+    } else if starts_with("gemini-", &s) {
+        Some(s[7..].to_string())
+    } else {
+        None
+    };
+    match rest {
+        None => false,
+        Some(rest) => {
+            fn digits(rest: &str, i: i64, acc: i64) -> (i64, i64) {
+                if i < rest.len() as i64
+                    && rest.as_bytes()[i as usize] >= b'0'
+                    && rest.as_bytes()[i as usize] <= b'9'
+                {
+                    digits(
+                        rest,
+                        i + 1,
+                        acc * 10 + (rest.as_bytes()[i as usize] - b'0') as i64,
+                    )
+                } else {
+                    (i, acc)
+                }
+            }
+            let (count, major) = digits(&rest, 0, 0);
+            count > 0 && major < 3
+        }
+    }
+}
+
+// type tool = Provider_openai.tool
+pub type Tool = crate::provider_openai::Tool;
+
+#[derive(Clone, Debug)]
+pub struct ToolCall {
+    pub id: String,
+    pub name: String,
+    pub input: MessageJson,
+    pub signature: Option<String>,
+}
+
+// type part = Ai_core.Content_part.t
+pub type Part = crate::ai_core::content_part::ContentPart;
+
+#[derive(Clone, Debug)]
+pub enum Message {
+    // chronological system update, wrapped as user text
+    System(String),
+    User(String),
+    UserContent(Vec<Part>),
+    Assistant {
+        text: String,
+        text_signature: Option<String>,
+        reasoning: Option<String>,
+        reasoning_signature: Option<String>,
+        tool_calls: Vec<ToolCall>,
+    },
+    ToolResult { id: String, name: String, content: String },
+    ToolResultContent { id: String, name: String, content: Vec<Part> },
+    // Generated media replays as model-role inline data.
+    AssistantContent(Vec<Part>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ToolChoice {
+    Auto,
+    NoneChoice,
+    Required,
+    Function(String),
+}
+
+#[derive(Clone, Debug)]
+pub struct ThinkingConfig {
+    pub thinking_budget: Option<i64>,
+    pub include_thoughts: Option<bool>,
+    // minimal|low|medium|high
+    pub thinking_level: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Options {
+    pub cached_content: Option<String>,
+    pub safety_settings: Option<MessageJson>,
+    // standard|flex|priority
+    pub service_tier: Option<String>,
+    pub thinking_config: Option<ThinkingConfig>,
+    pub labels: Vec<(String, String)>,
+    pub continuation_token: Option<String>,
+}
+
+pub fn default_options() -> Options {
+    Options {
+        cached_content: None,
+        safety_settings: None,
+        service_tier: None,
+        thinking_config: None,
+        labels: Vec::new(),
+        continuation_token: None,
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Request {
+    pub provider: String,
+    pub model: String,
+    pub system: Vec<String>,
+    pub messages: Vec<Message>,
+    pub tools: Vec<Tool>,
+    pub tool_choice: Option<ToolChoice>,
+    pub max_tokens: Option<i64>,
+    pub temperature: Option<f64>,
+    pub top_p: Option<f64>,
+    pub top_k: Option<i64>,
+    pub frequency_penalty: Option<f64>,
+    pub presence_penalty: Option<f64>,
+    pub seed: Option<i64>,
+    pub stop: Option<Vec<String>>,
+    pub options: Options,
+}
+
+// OCaml: default_request ~provider ~model messages
+pub fn default_request(
+    provider: String,
+    model: String,
+    messages: Vec<Message>,
+) -> Request {
+    Request {
+        provider,
+        model,
+        system: Vec::new(),
+        messages,
+        tools: Vec::new(),
+        tool_choice: None,
+        max_tokens: None,
+        temperature: None,
+        top_p: None,
+        top_k: None,
+        frequency_penalty: None,
+        presence_penalty: None,
+        seed: None,
+        stop: None,
+        options: default_options(),
+    }
+}
+
+pub fn obj(fields: Vec<(String, MessageJson)>) -> MessageJson {
+    crate::provider_openai::obj(fields)
+}
+pub fn str_(s: &str) -> MessageJson { crate::provider_openai::str_(s) }
+pub fn field(name: &str, json: &MessageJson) -> Option<MessageJson> {
+    crate::provider_openai::field(name, json)
+}
+pub fn string_field(name: &str, json: &MessageJson) -> Option<String> {
+    crate::provider_openai::string_field(name, json)
+}
+pub fn float_field(name: &str, json: &MessageJson) -> Option<f64> {
+    crate::provider_openai::float_field(name, json)
+}
+pub fn int_field(name: &str, json: &MessageJson) -> Option<i64> {
+    crate::provider_openai::int_field(name, json)
+}
+
+pub fn opt_field(
+    name: &str,
+    value: Option<MessageJson>,
+    mut fields: Vec<(String, MessageJson)>,
+) -> Vec<(String, MessageJson)> {
+    match value {
+        None => fields,
+        Some(v) => {
+            fields.push((name.to_string(), v));
+            fields
+        }
+    }
+}
+
+pub fn escape_system_update_text(text: &str) -> String {
+    let mut buf = String::with_capacity(text.len());
+    for c in text.bytes() {
+        match c {
+            b'&' => buf.push_str("&amp;"),
+            b'<' => buf.push_str("&lt;"),
+            b'>' => buf.push_str("&gt;"),
+            c => buf.push(c as char),
+        }
+    }
+    buf
+}
+
+pub fn wrap_system_update(text: &str) -> String {
+    format!("<system-update>\n{}\n</system-update>", escape_system_update_text(text))
+}
+
+// ProviderShared.fitThinkingBudget
+pub fn fit_thinking_budget(budget: i64, max_tokens: Option<i64>) -> i64 {
+    match max_tokens {
+        None => budget,
+        Some(max_tokens) => {
+            if budget as f64 <= max_tokens as f64 / 2.0 {
+                budget
+            } else {
+                std::cmp::max(min_thinking_budget(), max_tokens / 2)
+            }
+        }
+    }
+}
+
+// OCaml: text_part ?signature text
+pub fn text_part(signature: Option<&str>, text: &str) -> MessageJson {
+    obj(opt_field(
+        "thoughtSignature",
+        signature.map(|s| str_(s)),
+        vec![("text".to_string(), str_(text))],
+    ))
+}
+
+pub fn lower_tool(tool: &Tool) -> MessageJson {
+    obj(vec![
+        ("name".to_string(), str_(&tool.name)),
+        ("description".to_string(), str_(&tool.description)),
+        ("parametersJsonSchema".to_string(), tool.input_schema.clone()),
+    ])
+}
+
+pub fn lower_tool_config(choice: &ToolChoice) -> MessageJson {
+    match choice {
+        ToolChoice::Auto => obj(vec![(
+            "functionCallingConfig".to_string(),
+            obj(vec![("mode".to_string(), str_("AUTO"))]),
+        )]),
+        ToolChoice::NoneChoice => obj(vec![(
+            "functionCallingConfig".to_string(),
+            obj(vec![("mode".to_string(), str_("NONE"))]),
+        )]),
+        ToolChoice::Required => obj(vec![(
+            "functionCallingConfig".to_string(),
+            obj(vec![("mode".to_string(), str_("ANY"))]),
+        )]),
+        ToolChoice::Function(name) => obj(vec![(
+            "functionCallingConfig".to_string(),
+            obj(vec![
+                ("mode".to_string(), str_("ANY")),
+                (
+                    "allowedFunctionNames".to_string(),
+                    MessageJson::Array(vec![str_(name)]),
+                ),
+            ]),
+        )]),
+    }
+}
+
+// GeminiGenerateContent.mediaPart: video http(s) urls and google
+// refs lower as fileData, everything else must be inline.
+// OCaml failwith -> Err(String) verbatim.
+pub fn media_part(
+    asset: &crate::ai_core::media::Asset,
+) -> Result<MessageJson, String> {
+    use crate::ai_core::media::Source;
+    let media_type = &asset.media_type;
+    let starts = |prefix: &str| -> bool {
+        media_type.len() >= prefix.len()
+            && &media_type[..prefix.len()] == prefix
+    };
+    let file_uri: Option<String> = match &asset.source {
+        Source::Url { url, .. }
+            if starts("video/")
+                && (starts_with("http://", &lower(url))
+                    || starts_with("https://", &lower(url))
+                    || starts_with("gs://", &lower(url))) =>
+        {
+            Some(url.clone())
+        }
+        Source::Ref { provider, id, .. } if provider == "google" => {
+            Some(id.clone())
+        }
+        _ => None,
+    };
+    match file_uri {
+        Some(file_uri) => Ok(obj(vec![(
+            "fileData".to_string(),
+            obj(vec![
+                ("mimeType".to_string(), str_(media_type)),
+                ("fileUri".to_string(), str_(&file_uri)),
+            ]),
+        )])),
+        None => match crate::ai_core::media::inline(asset) {
+            Some((inline_type, data, _)) => Ok(obj(vec![(
+                "inlineData".to_string(),
+                obj(vec![
+                    ("mimeType".to_string(), str_(&inline_type)),
+                    ("data".to_string(), str_(&data)),
+                ]),
+            )])),
+            None => {
+                let source = match &asset.source {
+                    Source::Url { .. } => "url",
+                    Source::Ref { .. } => "ref",
+                    _ => "url",
+                };
+                Err(format!(
+                    "Gemini requires inline media (bytes or base64); {} sources must be materialized first",
+                    source
+                ))
+            }
+        },
+    }
+}
+
+pub fn lower_content_part(part: &Part) -> Result<MessageJson, String> {
+    use crate::ai_core::content_part::ContentPart;
+    match part {
+        ContentPart::Text(text) => Ok(text_part(None, text)),
+        ContentPart::Media { asset, .. } => media_part(asset),
+    }
+}
+
+// Contents lowering. A content is (role, parts); consecutive tool
+// results join the open function-response user turn, and a system
+// update merges into the previous user turn unless that turn carries
+// function responses.
+pub fn lower_contents(request: &Request) -> Result<Vec<MessageJson>, String> {
+    use crate::ai_core::content_part::ContentPart;
+    let omit_ids = omits_function_call_ids(&request.model);
+    // OCaml contents ref is a reversed list; here push-order Vec,
+    // last element is the open turn.
+    let mut contents: Vec<(String, Vec<MessageJson>)> = Vec::new();
+    let has_function_response = |parts: &[MessageJson]| -> bool {
+        parts.iter().any(|part| field("functionResponse", part).is_some())
+    };
+    let legacy_tool_media = routes_legacy_tool_media(&request.model);
+    let mut pending_media: Vec<MessageJson> = Vec::new();
+    for message in &request.messages {
+        match message {
+            Message::System(_)
+            | Message::User(_)
+            | Message::UserContent(_)
+            | Message::Assistant { .. }
+            | Message::AssistantContent(_) => {
+                // flush_media ()
+                if !pending_media.is_empty() {
+                    let mut parts = vec![text_part(
+                        None,
+                        "Attached media from tool result:",
+                    )];
+                    parts.extend(pending_media.drain(..));
+                    contents.push(("user".to_string(), parts));
+                }
+                match message {
+                    Message::System(text) => {
+                        let part = text_part(None, &wrap_system_update(text));
+                        match contents.last_mut() {
+                            Some((role, previous))
+                                if role == "user"
+                                    && !has_function_response(previous) =>
+                            {
+                                previous.push(part);
+                            }
+                            _ => contents
+                                .push(("user".to_string(), vec![part])),
+                        }
+                    }
+                    Message::User(text) => contents.push((
+                        "user".to_string(),
+                        vec![text_part(None, text)],
+                    )),
+                    Message::UserContent(parts) => {
+                        let mut lowered = Vec::new();
+                        for part in parts {
+                            lowered.push(lower_content_part(part)?);
+                        }
+                        contents.push(("user".to_string(), lowered));
+                    }
+                    Message::AssistantContent(parts) => {
+                        let mut lowered = Vec::new();
+                        for part in parts {
+                            lowered.push(lower_content_part(part)?);
+                        }
+                        contents.push(("model".to_string(), lowered));
+                    }
+                    Message::Assistant {
+                        text,
+                        text_signature,
+                        reasoning,
+                        reasoning_signature,
+                        tool_calls,
+                    } => {
+                        let mut parts: Vec<MessageJson> = Vec::new();
+                        if let Some(reasoning_text) = reasoning {
+                            parts.push(obj(opt_field(
+                                "thoughtSignature",
+                                reasoning_signature
+                                    .as_deref()
+                                    .map(|s| str_(s)),
+                                vec![
+                                    ("text".to_string(), str_(reasoning_text)),
+                                    ("thought".to_string(), MessageJson::Bool(true)),
+                                ],
+                            )));
+                        }
+                        if text != "" {
+                            parts.push(text_part(
+                                text_signature.as_deref(),
+                                text,
+                            ));
+                        }
+                        // Parallel Gemini 3 calls may carry one signature on the
+                        // first call; unsigned sibling calls are valid. The first
+                        // unsigned call before any signed one gets the skip
+                        // sentinel.
+                        let mut has_signed = false;
+                        for call in tool_calls {
+                            let signature: Option<String> =
+                                match &call.signature {
+                                    Some(_) => call.signature.clone(),
+                                    None => {
+                                        if has_signed {
+                                            None
+                                        } else {
+                                            Some(
+                                                skip_thought_signature_validator()
+                                                    .to_string(),
+                                            )
+                                        }
+                                    }
+                                };
+                            if call.signature.is_some() {
+                                has_signed = true;
+                            }
+                            let mut fc_fields: Vec<(String, MessageJson)> =
+                                if omit_ids {
+                                    Vec::new()
+                                } else {
+                                    vec![("id".to_string(), str_(&call.id))]
+                                };
+                            fc_fields.push(("name".to_string(), str_(&call.name)));
+                            fc_fields.push(("args".to_string(), call.input.clone()));
+                            let function_call = obj(fc_fields);
+                            parts.push(obj(opt_field(
+                                "thoughtSignature",
+                                signature.as_deref().map(|s| str_(s)),
+                                vec![("functionCall".to_string(), function_call)],
+                            )));
+                        }
+                        contents.push(("model".to_string(), parts));
+                    }
+                    Message::ToolResult { .. }
+                    | Message::ToolResultContent { .. } => {
+                        unreachable!("assert false in OCaml source")
+                    }
+                }
+            }
+            Message::ToolResult { id, name, content } => {
+                let mut fr_fields: Vec<(String, MessageJson)> = if omit_ids {
+                    Vec::new()
+                } else {
+                    vec![("id".to_string(), str_(id))]
+                };
+                fr_fields.push(("name".to_string(), str_(name)));
+                fr_fields.push((
+                    "response".to_string(),
+                    obj(vec![
+                        ("name".to_string(), str_(name)),
+                        ("content".to_string(), str_(content)),
+                    ]),
+                ));
+                let function_response = obj(fr_fields);
+                // merge_or_push
+                let parts = vec![obj(vec![(
+                    "functionResponse".to_string(),
+                    function_response,
+                )])];
+                match contents.last_mut() {
+                    Some((role, previous))
+                        if role == "user" && has_function_response(previous) =>
+                    {
+                        previous.extend(parts);
+                    }
+                    _ => contents.push(("user".to_string(), parts)),
+                }
+            }
+            Message::ToolResultContent { id, name, content } => {
+                let texts: Vec<String> = content
+                    .iter()
+                    .filter_map(|part| match part {
+                        ContentPart::Text(text) => Some(text.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                let mut media: Vec<MessageJson> = Vec::new();
+                for part in content {
+                    match part {
+                        ContentPart::Text(_) => {}
+                        ContentPart::Media { asset, .. } => {
+                            let value = media_part(asset)?;
+                            if legacy_tool_media
+                                || field("fileData", &value).is_some()
+                            {
+                                pending_media.push(value);
+                            } else {
+                                media.push(value);
+                            }
+                        }
+                    }
+                }
+                // OCaml media/pending refs are newest-first and
+                // reversed at use; push-order Vecs here already hold
+                // oldest-first, so use as-is.
+                let mut fr_fields: Vec<(String, MessageJson)> = if omit_ids {
+                    Vec::new()
+                } else {
+                    vec![("id".to_string(), str_(id))]
+                };
+                fr_fields.push(("name".to_string(), str_(name)));
+                fr_fields.push((
+                    "response".to_string(),
+                    obj(vec![
+                        ("name".to_string(), str_(name)),
+                        (
+                            "content".to_string(),
+                            str_(&texts.join("\n")),
+                        ),
+                    ]),
+                ));
+                if !media.is_empty() {
+                    fr_fields.push((
+                        "parts".to_string(),
+                        MessageJson::Array(media),
+                    ));
+                }
+                let function_response = obj(fr_fields);
+                let parts = vec![obj(vec![(
+                    "functionResponse".to_string(),
+                    function_response,
+                )])];
+                match contents.last_mut() {
+                    Some((role, previous))
+                        if role == "user" && has_function_response(previous) =>
+                    {
+                        previous.extend(parts);
+                    }
+                    _ => contents.push(("user".to_string(), parts)),
+                }
+            }
+        }
+    }
+    // flush_media ()
+    if !pending_media.is_empty() {
+        let mut parts = vec![text_part(None, "Attached media from tool result:")];
+        parts.extend(pending_media.into_iter());
+        contents.push(("user".to_string(), parts));
+    }
+    Ok(contents
+        .into_iter()
+        .map(|(role, parts)| {
+            obj(vec![
+                ("role".to_string(), str_(&role)),
+                ("parts".to_string(), MessageJson::Array(parts)),
+            ])
+        })
+        .collect())
+}
+
+pub fn generation_config(request: &Request) -> Option<MessageJson> {
+    let thinking = match &request.options.thinking_config {
+        None => None,
+        Some(config) => {
+            // A thinkingConfig object that omits includeThoughts asks
+            // for thoughts. Gemini accepts a budget above maxOutputTokens,
+            // but thinking then leaves the answer empty, so fit it.
+            let fields = opt_field(
+                "thinkingBudget",
+                config.thinking_budget.map(|budget| {
+                    MessageJson::Int(fit_thinking_budget(
+                        budget,
+                        request.max_tokens,
+                    ))
+                }),
+                Vec::new(),
+            );
+            let mut fields = fields;
+            fields.push((
+                "includeThoughts".to_string(),
+                MessageJson::Bool(config.include_thoughts.unwrap_or(true)),
+            ));
+            let fields = opt_field(
+                "thinkingLevel",
+                config.thinking_level.as_deref().map(|s| str_(s)),
+                fields,
+            );
+            Some(obj(fields))
+        }
+    };
+    let fields: Vec<(String, MessageJson)> = Vec::new();
+    let fields = opt_field(
+        "maxOutputTokens",
+        request.max_tokens.map(MessageJson::Int),
+        fields,
+    );
+    let fields = opt_field(
+        "temperature",
+        request.temperature.map(MessageJson::Float),
+        fields,
+    );
+    let fields = opt_field("topP", request.top_p.map(MessageJson::Float), fields);
+    let fields = opt_field("topK", request.top_k.map(MessageJson::Int), fields);
+    let fields = opt_field(
+        "frequencyPenalty",
+        request.frequency_penalty.map(MessageJson::Float),
+        fields,
+    );
+    let fields = opt_field(
+        "presencePenalty",
+        request.presence_penalty.map(MessageJson::Float),
+        fields,
+    );
+    let fields = opt_field("seed", request.seed.map(MessageJson::Int), fields);
+    let fields = opt_field(
+        "stopSequences",
+        request.stop.as_ref().map(|stops| {
+            MessageJson::Array(stops.iter().map(|s| str_(s)).collect())
+        }),
+        fields,
+    );
+    let fields = opt_field("thinkingConfig", thinking, fields);
+    match fields.len() {
+        0 => None,
+        _ => Some(obj(fields)),
+    }
+}
+
+pub fn body(request: &Request) -> Result<MessageJson, String> {
+    let has_tools = !request.tools.is_empty();
+    let fields = opt_field(
+        "cachedContent",
+        request.options.cached_content.as_deref().map(|s| str_(s)),
+        Vec::new(),
+    );
+    let mut fields = fields;
+    fields.push((
+        "contents".to_string(),
+        MessageJson::Array(lower_contents(request)?),
+    ));
+    if !request.options.labels.is_empty() {
+        fields.push((
+            "labels".to_string(),
+            obj(request
+                .options
+                .labels
+                .iter()
+                .map(|(k, v)| (k.clone(), str_(v)))
+                .collect()),
+        ));
+    }
+    let fields = opt_field(
+        "safetySettings",
+        request.options.safety_settings.clone(),
+        fields,
+    );
+    let fields = opt_field(
+        "serviceTier",
+        request.options.service_tier.as_deref().map(|s| str_(s)),
+        fields,
+    );
+    let mut fields = fields;
+    if !request.system.is_empty() {
+        fields.push((
+            "systemInstruction".to_string(),
+            obj(vec![(
+                "parts".to_string(),
+                MessageJson::Array(
+                    request
+                        .system
+                        .iter()
+                        .map(|text| {
+                            obj(vec![("text".to_string(), str_(text))])
+                        })
+                        .collect(),
+                ),
+            )]),
+        ));
+    }
+    if has_tools {
+        fields.push((
+            "tools".to_string(),
+            MessageJson::Array(vec![obj(vec![(
+                "functionDeclarations".to_string(),
+                MessageJson::Array(
+                    request.tools.iter().map(lower_tool).collect(),
+                ),
+            )])]),
+        ));
+    }
+    let fields = match (has_tools, &request.tool_choice) {
+        (true, Some(choice)) => {
+            let mut fields = fields;
+            fields.push(("toolConfig".to_string(), lower_tool_config(choice)));
+            fields
+        }
+        _ => fields,
+    };
+    let fields = opt_field("generationConfig", generation_config(request), fields);
+    let fields = opt_field(
+        "continuationToken",
+        request
+            .options
+            .continuation_token
+            .as_deref()
+            .map(|s| str_(s)),
+        fields,
+    );
+    Ok(obj(fields))
+}
+
+// --- error classification ---
+
+// type error = Provider_openai.error
+pub type Error = crate::provider_openai::Error;
+
+pub fn classify(
+    message: &str,
+    status: Option<i64>,
+    code: Option<&str>,
+    raw_body: Option<&str>,
+) -> Error {
+    // OCaml: Provider_openai.classify ~message ?status ?code
+    // ?raw_body ?url ?headers ?retry_after_ms ?cause ()
+    crate::provider_openai::classify(
+        message, status, code, raw_body, None, None, None, None,
+    )
+}
+
+// OCaml: error_of_event ?raw json
+pub fn error_of_event(raw: Option<&str>, json: &MessageJson) -> Error {
+    let error_json = field("error", json)
+        .unwrap_or_else(|| MessageJson::Object(Vec::new()));
+    let message = match string_field("message", &error_json) {
+        Some(message) if message != "" => message,
+        _ => match string_field("status", &error_json) {
+            Some(status) if status != "" => status,
+            _ => "Gemini provider error".to_string(),
+        },
+    };
+    let raw_body = raw
+        .map(|r| r.to_string())
+        .unwrap_or_else(|| crate::provider_openai::json_to_string(json));
+    classify(
+        &message,
+        int_field("code", &error_json),
+        string_field("status", &error_json).as_deref(),
+        Some(&raw_body),
+    )
+}
+
+// --- finish / usage mapping ---
+
+pub fn content_filter_reasons() -> Vec<&'static str> {
+    vec![
+        "IMAGE_SAFETY",
+        "RECITATION",
+        "SAFETY",
+        "BLOCKLIST",
+        "PROHIBITED_CONTENT",
+        "SPII",
+        "MODEL_ARMOR",
+        "IMAGE_PROHIBITED_CONTENT",
+        "IMAGE_RECITATION",
+        "LANGUAGE",
+    ]
+}
+
+pub fn content_filtered(reason: Option<&str>) -> bool {
+    match reason {
+        Some(reason) => content_filter_reasons().contains(&reason),
+        None => false,
+    }
+}
+
+pub fn recoverable_finish_reasons() -> Vec<&'static str> {
+    vec!["MALFORMED_RESPONSE", "MALFORMED_FUNCTION_CALL", "UNEXPECTED_TOOL_CALL"]
+}
+
+pub fn error_finish_reasons() -> Vec<&'static str> {
+    let mut reasons = recoverable_finish_reasons();
+    reasons.extend(["NO_IMAGE", "TOO_MANY_TOOL_CALLS", "MISSING_THOUGHT_SIGNATURE"]);
+    reasons
+}
+
+pub fn map_finish_reason(
+    finish_reason: Option<&str>,
+    has_tool_calls: bool,
+) -> crate::turn::FinishReason {
+    use crate::turn::FinishReason;
+    match finish_reason {
+        None => {
+            if has_tool_calls {
+                FinishReason::ToolCalls
+            } else {
+                FinishReason::Unknown
+            }
+        }
+        Some("STOP") => {
+            if has_tool_calls {
+                FinishReason::ToolCalls
+            } else {
+                FinishReason::Stop
+            }
+        }
+        Some("MAX_TOKENS") => FinishReason::Length,
+        Some(reason) if content_filtered(Some(reason)) => {
+            FinishReason::ContentFilter
+        }
+        Some(reason) if error_finish_reasons().contains(&reason) => {
+            FinishReason::Error
+        }
+        Some(_) => FinishReason::Unknown,
+    }
+}
+
+pub fn terminal_finish_reason(
+    reason: Option<String>,
+) -> Option<String> {
+    match reason.as_deref() {
+        Some("FINISH_REASON_UNSPECIFIED") | None => None,
+        Some(_) => reason,
+    }
+}
+
+pub fn sum_tokens(values: Vec<Option<f64>>) -> Option<f64> {
+    crate::provider_openai::sum_tokens(values)
+}
+
+// Gemini reports promptTokenCount with a cachedContentTokenCount
+// subset; toolUsePromptTokenCount is additional billed input.
+// candidatesTokenCount is exclusive of thoughtsTokenCount, so sum
+// the two for the inclusive outputTokens.
+pub fn map_usage(usage_json: Option<&MessageJson>) -> Option<crate::turn::Usage> {
+    let usage = match usage_json {
+        None | Some(MessageJson::Null) => return None,
+        Some(usage) => usage,
+    };
+    let prompt = sum_tokens(vec![
+        float_field("promptTokenCount", usage),
+        float_field("toolUsePromptTokenCount", usage),
+    ]);
+    let cached = float_field("cachedContentTokenCount", usage);
+    let thoughts = float_field("thoughtsTokenCount", usage);
+    let visible = float_field("candidatesTokenCount", usage);
+    let non_cached = match (prompt, cached) {
+        (Some(prompt), Some(cached)) => Some(f64::max(0.0, prompt - cached)),
+        (Some(prompt), None) => Some(prompt),
+        (None, _) => None,
+    };
+    let output = match visible {
+        Some(visible) => Some(visible + thoughts.unwrap_or(0.0)),
+        None => None,
+    };
+    let total = match float_field("totalTokenCount", usage) {
+        Some(total) => Some(total),
+        None => sum_tokens(vec![prompt, output]),
+    };
+    let mut usage_out = crate::turn::empty_usage();
+    usage_out.inputTokens = prompt;
+    usage_out.outputTokens = output;
+    usage_out.nonCachedInputTokens = non_cached;
+    usage_out.cacheReadInputTokens = cached;
+    usage_out.reasoningTokens = thoughts;
+    usage_out.totalTokens = total;
+    usage_out.cost_usd = match float_field("cost", usage) {
+        Some(cost) if cost.is_finite() && cost >= 0.0 => Some(cost),
+        _ => None,
+    };
+    usage_out.cost_source = match float_field("cost", usage) {
+        Some(cost) if cost.is_finite() && cost >= 0.0 => {
+            Some("provider".to_string())
+        }
+        _ => None,
+    };
+    Some(usage_out)
+}
+
+// Continued requests retain the first request's input instead of
+// summing re-billed prompts; output and cost sum across requests.
+pub fn map_continued_usage(
+    usages: &[MessageJson],
+) -> Option<crate::turn::Usage> {
+    match usages.split_first() {
+        None => None,
+        Some((first, _)) => {
+            let sum = |name: &str| -> Option<f64> {
+                sum_tokens(
+                    usages.iter().map(|u| float_field(name, u)).collect(),
+                )
+            };
+            let pairs: Vec<(&str, Option<f64>)> = vec![
+                ("promptTokenCount", float_field("promptTokenCount", first)),
+                (
+                    "toolUsePromptTokenCount",
+                    float_field("toolUsePromptTokenCount", first),
+                ),
+                (
+                    "cachedContentTokenCount",
+                    float_field("cachedContentTokenCount", first),
+                ),
+                ("candidatesTokenCount", sum("candidatesTokenCount")),
+                ("thoughtsTokenCount", sum("thoughtsTokenCount")),
+                ("cost", sum("cost")),
+            ];
+            let merged = obj(pairs
+                .into_iter()
+                .filter_map(|(name, value)| {
+                    value.map(|v| (name.to_string(), MessageJson::Float(v)))
+                })
+                .collect());
+            map_usage(Some(&merged))
+        }
+    }
+}

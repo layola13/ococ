@@ -1,0 +1,293 @@
+// Ported from lib/cli_wire.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+/* Server-start fork (Layer.effectDiscard + forkScoped): migration
+   runs beside the server; failure is logged, never fatal.
+   [Platform.Process.fork_detached] double-forks on Unix so the migration
+   grandchild is reparented and reaped by init: ignoring SIGCHLD
+   here would auto-reap every later child of the server process and
+   make all subsequent waitpid calls fail with ECHILD (git
+   discovery, curl, sqlite3, shell tools).  On Windows it runs the
+   migration on a thread in-process instead.  */
+pub fn start_v1_migration(db_path: _, data_dir: _) {
+    if ((db_path != ":memory:") && std::path::Path::new(&db_path).exists()) {
+        crate::platform::process::fork_detached(|()| /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({ let _ = (run_v1_migration)(db_path, data_dir); }) })() {
+            Ok(__v) => __v,
+            Err(__exn) => match __exn {
+                _ => (),
+            },
+        });
+    }
+}
+
+// experimental.migration.v1.status over the real database.
+pub fn v1_status_json(db_path: _) {
+    if ((db_path == ":memory:") || (!std::path::Path::new(&db_path).exists())) {
+        crate::v1_migration::status_to_json(crate::v1_migration::Completed)
+    } else {
+        match crate::sqlite_store::open_store(false, db_path) {
+            Error(error) => crate::v1_migration::status_to_json(crate::v1_migration::Error(crate::sqlite_store::error_to_string(error))),
+            Ok(db) => {
+                let status = match crate::v1_migration::status(db) {
+                    Ok(status) => status,
+                    Error(error) => crate::v1_migration::Error(crate::sqlite_store::error_to_string(error)),
+                };
+                {
+                    crate::sqlite_store::close(db);
+                    crate::v1_migration::status_to_json(status)
+                }
+            },
+        }
+    }
+}
+
+// ---------- experimental.machine_relays (handlers/machine.ts) ----------
+/* schema/machine.ts isRelayUrl: http(s) URL, no controls/backslash,
+   authority without userinfo, valid host labels / IPv4 / bracketed
+   IPv6, port 1..65535.  */
+pub fn relay_url_valid(value: _) {
+    {
+        let len = (value.len() as i64);
+        {
+            let bad_char = {
+                fn go(i: _) {
+                    ((i < len) && {
+                        let c = value[(i) as usize];
+                        ((((c <= b' ') || (c == b'\x7f')) || (c == b'\\')) || (go)((i + 1)))
+                    })
+                }
+                (go)(0)
+            };
+            {
+                let rest = if ((len > 8) && (value[(0) as usize..((0) + (8)) as usize].to_string() == "https://")) {
+                    Some(value[(8) as usize..((8) + ((len - 8))) as usize].to_string())
+                } else {
+                    if ((len > 7) && (value[(0) as usize..((0) + (7)) as usize].to_string() == "http://")) {
+                        Some(value[(7) as usize..((7) + ((len - 7))) as usize].to_string())
+                    } else {
+                        None
+                    }
+                };
+                match rest {
+                    None => false,
+                    Some(_) if ((len == 0) || bad_char) => false,
+                    Some(rest) => {
+                        let authority = {
+                            fn find(i: _) {
+                                if (i >= (rest.len() as i64)) {
+                                    rest
+                                } else {
+                                    if (((rest[(i) as usize] == b'/') || (rest[(i) as usize] == b'?')) || (rest[(i) as usize] == b'#')) {
+                                        rest[(0) as usize..((0) + (i)) as usize].to_string()
+                                    } else {
+                                        (find)((i + 1))
+                                    }
+                                }
+                            }
+                            (find)(0)
+                        };
+                        {
+                            fn port_valid(port: _) {
+                                (((port != "") && port.bytes().all(|c| ((c >= b'0') && (c <= b'9')))) && match (int_of_string_opt)(port) {
+                                    Some(n) => ((n >= 1) && (n <= 65535)),
+                                    None => false,
+                                })
+                            }
+                            {
+                                fn label_valid(label: _) {
+                                    {
+                                        let n = (label.len() as i64);
+                                        (((((n >= 1) && (n <= 63)) && (label[(0) as usize] != b'-')) && (label[((n - 1)) as usize] != b'-')) && label.bytes().all(|c| (((((c >= b'a') && (c <= b'z')) || ((c >= b'A') && (c <= b'Z'))) || ((c >= b'0') && (c <= b'9'))) || (c == b'-'))))
+                                    }
+                                }
+                                {
+                                    fn host_valid(host: _) {
+                                        if (host == "") {
+                                            false
+                                        } else {
+                                            {
+                                                let domain = if (host[(((host.len() as i64) - 1)) as usize] == b'.') {
+                                                    host[(0) as usize..((0) + (((host.len() as i64) - 1))) as usize].to_string()
+                                                } else {
+                                                    host
+                                                };
+                                                if ((domain == "") || ((domain.len() as i64) > 253)) {
+                                                    false
+                                                } else {
+                                                    {
+                                                        let labels = domain.split(b'.' as char).map(|x| x.to_string()).collect::<Vec<_>>();
+                                                        (labels.iter().cloned().all(label_valid) && match { let mut v = labels.clone(); v.reverse(); v } {
+                                                            // numeric TLD is not a domain (RELAY_NUMERIC_TLD)
+                                                            /* RT-TODO: cons pattern head/tail */ [tld, ..] /* tail: _ */ => ((!tld.bytes().all(|c| ((c >= b'0') && (c <= b'9')))) || (((labels.len() as i64) == 4) && labels.iter().cloned().all(|part| match (int_of_string_opt)(part) {
+                                                                Some(n) => ((n >= 0) && (n <= 255)),
+                                                                None => false,
+                                                            }))),
+                                                            [] => false,
+                                                        })
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if ((authority == "") || authority.contains(b'@' as char)) {
+                                        false
+                                    } else {
+                                        if (authority[(0) as usize] == b'[') {
+                                            match authority.find(b']' as char).map(|i| i as i64) {
+                                                None => false,
+                                                Some(close) => {
+                                                    let tail = authority[((close + 1)) as usize..(((close + 1)) + ((((authority.len() as i64) - close) - 1))) as usize].to_string();
+                                                    ((tail == "") || ((((tail.len() as i64) > 1) && (tail[(0) as usize] == b':')) && (port_valid)(tail[(1) as usize..((1) + (((tail.len() as i64) - 1))) as usize].to_string())))
+                                                },
+                                            }
+                                        } else {
+                                            match authority.rfind(b':' as char).map(|i| i as i64) {
+                                                None => (host_valid)(authority),
+                                                Some(colon) => ((host_valid)(authority[(0) as usize..((0) + (colon)) as usize].to_string()) && (port_valid)(authority[((colon + 1)) as usize..(((colon + 1)) + ((((authority.len() as i64) - colon) - 1))) as usize].to_string())),
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                }
+            }
+        }
+    }
+}
+
+/* baseConfigMachineRelays: the last document entry whose
+   experimental.machine_relays is set wins; [false] and [] disable
+   relays, a list gives custom relay URLs, absent means n0 public
+   relays. An invalid value falls back to the defaults, as the
+   original's failed read does.  */
+pub fn machine_relays_of_entries(entries: Vec<crate::config_load::Entry>) -> crate::machine_iroh::Relays {
+    {
+        fn last(__arg: _) {
+            match __arg {
+                [] => None,
+                /* RT-TODO: cons pattern head/tail */ [crate::config_load::Document(/* RT-TODO: record pattern type */ { info, _ }), ..] /* tail: rest */ => match info.extra.iter().find(|(k, _)| *k == "experimental").map(|(_, v)| v.clone()) {
+                Some(crate::json::Json::Object(experimental)) => match experimental.iter().find(|(k, _)| *k == "machine_relays").map(|(_, v)| v.clone()) {
+                    Some(value) => match (last)(rest) {
+                        later @ Some(_) => later,
+                        None => Some(value),
+                    },
+                    None => (last)(rest),
+                },
+                _ => (last)(rest),
+            },
+                /* RT-TODO: cons pattern head/tail */ [crate::config_load::Integration(/* RT-TODO: record pattern type */ { info, _ }), ..] /* tail: rest */ => match info.extra.iter().find(|(k, _)| *k == "experimental").map(|(_, v)| v.clone()) {
+                Some(crate::json::Json::Object(experimental)) => match experimental.iter().find(|(k, _)| *k == "machine_relays").map(|(_, v)| v.clone()) {
+                    Some(value) => match (last)(rest) {
+                        later @ Some(_) => later,
+                        None => Some(value),
+                    },
+                    None => (last)(rest),
+                },
+                _ => (last)(rest),
+            },
+                /* RT-TODO: cons pattern head/tail */ [crate::config_load::Wellknown(/* RT-TODO: record pattern type */ { info, _ }), ..] /* tail: rest */ => match info.extra.iter().find(|(k, _)| *k == "experimental").map(|(_, v)| v.clone()) {
+                Some(crate::json::Json::Object(experimental)) => match experimental.iter().find(|(k, _)| *k == "machine_relays").map(|(_, v)| v.clone()) {
+                    Some(value) => match (last)(rest) {
+                        later @ Some(_) => later,
+                        None => Some(value),
+                    },
+                    None => (last)(rest),
+                },
+                _ => (last)(rest),
+            },
+                /* RT-TODO: cons pattern head/tail */ [crate::config_load::Directory(_), ..] /* tail: rest */ => (last)(rest),
+            }
+        }
+        match (last)(entries) {
+            None => None,
+            Some(crate::json::Json::Bool(false)) => Some(Vec::new()),
+            Some(crate::json::Json::Array(items)) => {
+                let urls = items.iter().cloned().filter_map(crate::json::as_string).collect::<Vec<_>>();
+                if (((urls.len() as i64) == (items.len() as i64)) && urls.iter().cloned().all(relay_url_valid)) {
+                    Some(urls)
+                } else {
+                    None
+                }
+            },
+            Some(_) => None,
+        }
+    }
+}
+
+// ---------- OPENCODE_PTY_HANDOFF (cli/server-process.ts) ----------
+/* PersistentPty.Handoff schema decode of the inherited env value;
+   [None] on any mismatch (the caller logs the original warning and
+   persistent terminals start fresh).  */
+pub fn pty_handoff_of_string(text: _) {
+    match crate::json::parse(text) {
+        Ok(value @ crate::json::Json::Object(_)) => match (crate::json::find("directory", value), crate::json::find("instanceID", value), crate::json::find("ticket", value), crate::json::find("expiresAt", value)) {
+            (Some(crate::json::Json::String(_)), Some(crate::json::Json::String(_)), Some(crate::json::Json::String(_)), Some(crate::json::Json::Number(_))) => Some(value),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+pub const pty_handoff_warning: &str = "Ignoring invalid PTY restart handoff; persistent terminals will start fresh";
+
+// ---------- release channel / version (cli/version.ts) ----------
+/* The embedded build identity: a release build carries channel
+   "latest" and its version; OPENCODE_CHANNEL / OPENCODE_VERSION in
+   the build environment are what script/index.ts embeds, so the
+   same values here select the same identity (preview channel from
+   the branch name, preview version 0.0.0-<channel>-<build>).
+   Defaults are the aligned release: latest / 2.6.6.  */
+pub fn release_identity(_unit: (), env_channel: _, env_version: _, branch: _, run_number: _, run_attempt: _, now_iso: _) {
+    let branch = branch.unwrap_or("latest");
+    let now_iso = now_iso.unwrap_or("");
+    {
+        let channel = crate::release::channel_of(env_channel, env_version, branch);
+        {
+            let build_number = crate::release::preview_build_number(run_number, run_attempt, now_iso);
+            {
+                let version = match crate::release::version_of(env_version, channel, build_number) {
+                    Ok(version) => version,
+                    Error(_) => "2.6.6",
+                };
+                (channel, version)
+            }
+        }
+    }
+}
+
+// ---------- handler error stack (cli/index.ts Cause.pretty) ----------
+/* An uncaught handler failure prints the pretty cause to stderr:
+   "Error: <message>" followed by indented stack frames. Frames are
+   the OCaml backtrace slots, rendered in the same shape.  */
+pub fn handler_error_pretty(exn: _, backtrace: _) {
+    {
+        let message = match exn {
+            Failure(message) => message,
+            Invalid_argument(message) => message,
+            _ => /* RT-TODO: stdlib Printexc.to_string */ crate::ocaml_std::printexc::to_string(exn),
+        };
+        {
+            let frames = backtrace.split(b'\n' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().filter(|x| (|line| (line.trim().to_string() != ""))(x.clone())).collect::<Vec<_>>().iter().cloned().map(|line| format!("{}{}", "    at ", line.trim().to_string())).collect::<Vec<_>>();
+            { let mut v = vec![format!("{}{}", "Error: ", message)]; v.extend(frames); v }.join(&"\n")
+        }
+    }
+}
+
+// RT-STUB: Digest.string
+pub fn stub_digest_string(_a0: _) -> _ { panic!("RT-STUB: Digest.string") }
+// RT-STUB: Digest.to_hex
+pub fn stub_digest_to_hex(_a0: _) -> _ { panic!("RT-STUB: Digest.to_hex") }
+// RT-STUB: Marshal.to_string
+pub fn stub_marshal_to_string(_a0: _, _a1: _) -> _ { panic!("RT-STUB: Marshal.to_string") }
+// RT-STUB: Sys.Signal_handle
+pub fn stub_sys_Signal_handle(_a0: _) -> _ { panic!("RT-STUB: Sys.Signal_handle") }
+// RT-STUB: Sys.set_signal
+pub fn stub_sys_set_signal(_a0: _, _a1: _) -> _ { panic!("RT-STUB: Sys.set_signal") }
+// RT-STUB: Thread.create
+pub fn stub_thread_create(_a0: _, _a1: _) -> _ { panic!("RT-STUB: Thread.create") }
+// RT-STUB: Thread.delay
+pub fn stub_thread_delay(_a0: _) -> _ { panic!("RT-STUB: Thread.delay") }
+// RT-STUB: Unix.alarm
+pub fn stub_unix_alarm(_a0: _) -> _ { panic!("RT-STUB: Unix.alarm") }

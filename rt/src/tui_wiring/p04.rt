@@ -1,0 +1,798 @@
+// Ported from lib/tui_wiring.ml (ococ 0.1.249) — part 04 of 14,
+// source lines 2300-3058.
+// Copy phase: script-assisted OCaml -> Rattle transliteration;
+// RT-TODO marks untranslatable shapes for the compile/fix loop.
+use super::*;
+
+// lib/tui_wiring.ml:2300-2515
+// --- terminal run loop ---
+#[derive(Clone)] /* RT-TODO: Fn fields not Debug */ pub struct Hooks {
+    pub on_command: std::sync::Arc<dyn Fn(String) -> bool + Send + Sync>,
+    // app.tsx service.restart / location.reload: async client
+    // calls; the wiring shows the info toast, runs these off the
+    // render path, then success/error toast + refresh.
+    pub on_service_restart: std::sync::Arc<dyn Fn(()) -> Result<(), String> + Send + Sync>, pub on_location_reload: std::sync::Arc<dyn Fn(()) -> Result<(),
+    String> + Send + Sync>,
+    // tab/session activation: receives the current state so the
+    // outgoing session can be persisted before the switch -- a
+    // fresh/new session lives only in state until its first turn
+    // lands in the store, and activating its tab used to find
+    // nothing and silently stay on the old session
+    pub on_activate_session: std::sync::Arc<dyn Fn(crate::tui_app::State) -> std::sync::Arc<dyn Fn(String) -> Option<crate::session::Session> + Send + Sync> + Send + Sync>,
+    // command-palette.tsx remote session.get for an exact id the
+    // local snapshot misses
+    pub on_session_lookup: std::sync::Arc<dyn Fn(String) -> Option<crate::tui_dialog::SessionEntry> + Send + Sync>,
+    // live session replaced (session.new/session.clear, tab or
+    // list activation, fork): host-side state keyed to the current
+    // session (usage, goal target, exit persist) must follow
+    pub on_session_changed: std::sync::Arc<dyn Fn(crate::session::Session) -> () + Send + Sync>, pub on_model_selected: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
+    pub on_agent_selected: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>, pub on_theme_selected: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
+    pub on_shell: std::sync::Arc<dyn Fn(String) -> Result<(), String> + Send + Sync>, pub on_connect_selected: std::sync::Arc<dyn Fn(crate::tui_app::State) -> std::sync::Arc<dyn Fn(String) -> crate::tui_app::State + Send + Sync> + Send + Sync>,
+    pub on_connect_prompt_warning: std::sync::Arc<dyn Fn(crate::tui_app::State) -> crate::tui_app::State + Send + Sync>,
+    // Connect executor: performs the action and returns the next
+    // state (attempt fed in, toast, dialog closed, model picker);
+    // on_connect_poll is the 500ms attempt poll tick, returning
+    // whether to keep waking.
+    pub on_connect_action: std::sync::Arc<dyn Fn(crate::tui_app::State) -> std::sync::Arc<dyn Fn(crate::tui_app::Action) -> crate::tui_app::State + Send + Sync> + Send + Sync>,
+    pub on_connect_poll: std::sync::Arc<dyn Fn(crate::tui_app::State) -> (crate::tui_app::State, bool) + Send + Sync>,
+    // (error, revert lookup): config.update rejection toasts and
+    // the stored value reverts (dialog-config.tsx)
+    pub on_setting_changed: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(crate::tui_dialogs::SettingValue) -> (Option<String>,
+        Option<std::sync::Arc<dyn Fn(crate::tui_dialogs::Setting) -> Option<crate::tui_dialogs::SettingValue> + Send + Sync >>) + Send + Sync> + Send + Sync>,
+    // dialogs/mcp.rs toggle: the connect/disconnect call is
+    // async; [done] fires when it settles, with the error to
+    // toast (call.catch(toast.error)) or None. Until then the
+    // server stays in the loading set (Connecting …, toggle
+    // is a no-op).
+    pub on_mcp_toggle: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(std::sync::Arc<dyn Fn(Option<String>) -> () + Send + Sync>) -> () + Send + Sync> + Send + Sync>,
+    pub on_mcp_sign_in: std::sync::Arc<dyn Fn(crate::tui_app::State) -> std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> crate::tui_app::State + Send + Sync> + Send + Sync> + Send + Sync>,
+    pub on_debug_copy: std::sync::Arc<dyn Fn(String) -> bool + Send + Sync>, pub on_rename_submit: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> Result<(),
+    String> + Send + Sync> + Send + Sync>, pub on_session_delete: std::sync::Arc<dyn Fn(String) -> Result<(),
+    String> + Send + Sync>, pub on_session_pin_toggle: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
+    pub on_session_all_projects: std::sync::Arc<dyn Fn(bool) -> () + Send + Sync>, pub on_secret_submit: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> Result<(),
+    String> + Send + Sync> + Send + Sync>, pub on_secret_remove: std::sync::Arc<dyn Fn(String) -> Result<(),
+    String> + Send + Sync>, pub on_open_selected: std::sync::Arc<dyn Fn(crate::tui_screens::OpenTarget) -> Option<crate::session::Session> + Send + Sync>,
+    // dialog-open ctrl+n: create worktree, navigate home there
+    pub on_open_new_worktree: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(Option<String>) -> Result<crate::session::Session,
+    String> + Send + Sync> + Send + Sync>, pub on_experiment_changed: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(bool) -> () + Send + Sync> + Send + Sync>,
+    // PromptStash (prompt/stash.tsx): every operation re-reads under
+    // the flock and returns the retained list; selected/delete take
+    // the caller's current entries so removal matches the exact row
+    // by deep equality. reload is the watch poll: Some when another
+    // terminal changed the file.
+    pub on_stash_push: std::sync::Arc<dyn Fn(crate::tui_input::HistoryEntry) -> Vec<crate::tui_screens::StashEntry> + Send + Sync>,
+    pub on_stash_pop: std::sync::Arc<dyn Fn(()) -> (Option<crate::tui_input::HistoryEntry>, Vec<crate::tui_screens::StashEntry>) + Send + Sync>,
+    pub on_stash_selected: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(Vec<crate::tui_screens::StashEntry>) -> (Option<crate::tui_input::HistoryEntry>,
+        Vec<crate::tui_screens::StashEntry>) + Send + Sync> + Send + Sync>, pub on_stash_delete: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(Vec<crate::tui_screens::StashEntry>) -> Vec<crate::tui_screens::StashEntry> + Send + Sync> + Send + Sync>,
+    pub on_stash_reload: std::sync::Arc<dyn Fn(Vec<crate::tui_screens::StashEntry>) -> Option<Vec<crate::tui_screens::StashEntry >> + Send + Sync>,
+    pub on_stash_loaded: std::sync::Arc<dyn Fn(()) -> Vec<crate::tui_screens::StashEntry> + Send + Sync>,
+    pub on_session_metadata: std::sync::Arc<dyn Fn(String) -> Option<crate::session::Session> + Send + Sync>,
+    // reactive tab attention: fresh idle/viewed/outcome for the
+    // open tabs (data.session.get is event-fed in the original;
+    // here the idle tick re-reads the session rows, merging the
+    // cached copy with the fresh row so foreign completions and
+    // foreign session.view acks both land)
+    pub on_tab_attention: std::sync::Arc<dyn Fn(Vec<String>) -> Vec<(String, crate::session_view::Attention)> + Send + Sync>,
+    // session.view acknowledgement (session-tabs.tsx): post the
+    // viewed watermark for the root session being read; Error
+    // drives the retry backoff
+    pub on_session_view: std::sync::Arc<dyn Fn(crate::session::Session) -> std::sync::Arc<dyn Fn(i64) -> Result<(),
+    String> + Send + Sync> + Send + Sync>, pub on_update_action: std::sync::Arc<dyn Fn(crate::tui_screens::UpdateAction) -> () + Send + Sync>,
+    // component/migration-overlay.tsx status poll:
+    // experimental.migration.v1.status, transient = transport/5xx
+    pub on_migration_status: std::sync::Arc<dyn Fn(()) -> String /* RT-TODO: poly variant type `Status `Transient `Fatal */ + Send + Sync>,
+    pub on_workspace_delete: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>, pub on_workspace_refresh: std::sync::Arc<dyn Fn(()) -> () + Send + Sync>,
+    // DialogWorkspaces onSelect / ctrl+m: recovery and move go
+    // through session.move, ordinary Enter navigates to a session
+    // at the location; Ok session is switched to
+    pub on_workspace_move: std::sync::Arc<dyn Fn(crate::tui_app::State) -> std::sync::Arc<dyn Fn(String /* RT-TODO: poly variant type `Select `Move */) -> std::sync::Arc<dyn Fn(crate::worktree::Selection) -> Result<crate::session::Session,
+    String> + Send + Sync> + Send + Sync> + Send + Sync>,
+    // prompt/index.tsx session.cd: move the session (or the home
+    // location) to the typed directory; Ok session is switched
+    // to, Error toasts "Failed to change directory"
+    pub on_cd_directory: std::sync::Arc<dyn Fn(crate::tui_app::State) -> std::sync::Arc<dyn Fn(String) -> Result<crate::session::Session,
+    String> + Send + Sync> + Send + Sync>,
+    // autocomplete destructive remove of a recent directory
+    pub on_directory_recent_remove: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
+    // dialog-fork/dialog-message effects: fork returns the new
+    // session plus restored prompt; revert returns the restored
+    // prompt once staged; copy writes the message text
+    pub on_fork: std::sync::Arc<dyn Fn(crate::tui_app::State) -> std::sync::Arc<dyn Fn(Option<String>) -> Result<(crate::session::Session,
+        Option<String>, Option<crate::tui_input::HistoryEntry>), String> + Send + Sync> + Send + Sync>, pub on_revert: std::sync::Arc<dyn Fn(crate::tui_app::State) -> std::sync::Arc<dyn Fn(String) -> Result<(Option<String>,
+        Option<crate::tui_input::HistoryEntry>), String> + Send + Sync> + Send + Sync>, pub on_copy_message: std::sync::Arc<dyn Fn(crate::tui_app::State) -> std::sync::Arc<dyn Fn(String) -> bool + Send + Sync> + Send + Sync>,
+    // plugins.tsx toggle/update/check
+    pub on_plugin_action: std::sync::Arc<dyn Fn(String) -> Result<Option<Vec<crate::tui_feature::PluginEntry >>,
+    String> + Send + Sync>,
+    // external TUI plugin keymap command dispatch: id -> input ->
+    // toast messages shown by the host run
+    pub on_plugin_command: std::sync::Arc<dyn Fn(std::sync::Arc<dyn Fn(crate::tui_plugin_js::DialogRequest) -> Json + Send + Sync>) -> std::sync::Arc<dyn Fn(std::sync::Arc<dyn Fn(crate::tui_plugin_js::Toast) -> () + Send + Sync>) -> std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(Option<String>) -> std::sync::Arc<dyn Fn(String) -> (Vec<crate::tui_plugin_js::Toast>,
+        Option<Json>, Option<Json>, Option<String>, Option<String>, Option<String>, Option<String>) + Send + Sync> + Send + Sync> + Send + Sync> + Send + Sync> + Send + Sync>,
+    // toasts, theme request, layout request, mode request,
+    // permission-mode request ("prompt" | "autoaccept"),
+    // model-switch request ("providerID/modelID")
+    pub on_permission_mode: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
+    // generic plugin permission-mode request applied live
+    pub on_plugin_panel_close: std::sync::Arc<dyn Fn(()) -> () + Send + Sync>,
+    // slot re-render with the real panel-host input; returns
+    // fresh claim texts + focus/close/toggle events
+    pub on_plugin_slots: std::sync::Arc<dyn Fn(crate::tui_plugin_js::SlotInput) -> (Vec<(String, String, String)>,
+        Vec<crate::tui_plugin_js::PanelEvent>) + Send + Sync>,
+    // diff-viewer source switch: files + source detail
+    pub on_diff_source: std::sync::Arc<dyn Fn(crate::tui_app::State) -> std::sync::Arc<dyn Fn(String) -> (Vec<crate::tui_feature::DiffFile>,
+        Option<String>) + Send + Sync> + Send + Sync>,
+    // DiffBaseDialog onSelect: reload current source vs chosen base
+    pub on_diff_base: std::sync::Arc<dyn Fn(crate::tui_app::State) -> std::sync::Arc<dyn Fn(String) -> (Vec<crate::tui_feature::DiffFile>,
+        Option<String>) + Send + Sync> + Send + Sync>,
+    // Panel/dialog data is a startup snapshot in the original's
+    // reactive stores; the loop re-feeds it after a turn, a shell
+    // command, and whenever a panel/dialog opens. None keeps the
+    // snapshot (tests, static data).
+    // `Models: targeted model/connect snapshot (catalog ensure +
+    // model fields over the last snapshot); it must not run the
+    // full build (git diff/stats/skills scans), which held the
+    // first /models list fill for seconds -- in a repo with many
+    // untracked files, minutes -- while the dialog sat empty.
+    pub on_refresh_data: std::sync::Arc<dyn Fn(String /* RT-TODO: poly variant type `Full `Models `Diff `Stats */) -> Option<Data> + Send + Sync>,
+    // lazy catalog (memory): the models.dev catalog decode is
+    // deferred past startup until first use; opening the model or
+    // connect dialog is such a use. The host marks the catalog
+    // wanted and the refresh that follows the dialog open decodes
+    // it off the render path. First prompt send ensures it in the
+    // transport instead.
+    pub on_catalog_needed: std::sync::Arc<dyn Fn(()) -> () + Send + Sync>,
+    // startup async loads (MCP connect, TUI plugin activation,
+    // update check) land after the first frame; idle tick polls
+    pub on_startup_data: std::sync::Arc<dyn Fn(()) -> Option<Data> + Send + Sync>,
+    // setup-time ui.dialog requests queued by plugin hosts
+    pub on_plugin_pending_dialogs: std::sync::Arc<dyn Fn(std::sync::Arc<dyn Fn(crate::tui_plugin_js::DialogRequest) -> Json + Send + Sync>) -> (bool,
+        Vec<crate::tui_plugin_js::Toast>) + Send + Sync>,
+    // mid-turn prompt admission (steer/queue) into the session
+    // inbox, and delivery change / cancel
+    // turn settled (final assistant message in session): host
+    // persists immediately, not only at exit
+    pub on_turn_settled: std::sync::Arc<dyn Fn(crate::session::Session) -> () + Send + Sync>,
+    // cross-process ownership: persist + durable claim at turn
+    // start, release at settle; reload a session another process
+    // appended to; resume prompt for a stale claim (owner process
+    // died mid-turn: close terminal, crash)
+    pub on_turn_started: std::sync::Arc<dyn Fn(crate::session::Session) -> () + Send + Sync>, pub on_turn_released: std::sync::Arc<dyn Fn(crate::session::Session) -> () + Send + Sync>,
+    pub on_reload_session: std::sync::Arc<dyn Fn(String) -> Option<crate::session::Session> + Send + Sync>,
+    // own-process background drain (idle /compact) activity:
+    // the idle loop watches the active -> inactive edge to
+    // reload the settled compaction at once (user 2026-12-31:
+    // sidebar history waited for the next turn)
+    pub on_session_active: std::sync::Arc<dyn Fn(String) -> bool + Send + Sync>, pub on_resume_prompt: std::sync::Arc<dyn Fn(crate::session::Session) -> Option<String> + Send + Sync>,
+    pub on_pending_admit: std::sync::Arc<dyn Fn(crate::tui_app::PendingPrompt) -> () + Send + Sync>, pub on_pending_update: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String /* RT-TODO: poly variant type `Steer `Queue `Cancel */) -> () + Send + Sync> + Send + Sync> + Send + Sync>,
+    // dialogs/automations/mod.rs: list fetch for a directory
+    // (rows or error, creatable) and pause/resume/run/delete;
+    // both async, [done] fires on settle (run executes inline
+    // server-side and can block)
+    pub on_automations_fetch: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(std::sync::Arc<dyn Fn((Result<Vec<crate::tui_automations::Row>,
+        String>, bool)) -> () + Send + Sync>) -> () + Send + Sync> + Send + Sync>, pub on_automation_action: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String /* RT-TODO: poly variant type `Pause `Resume `Run `Delete */) -> std::sync::Arc<dyn Fn(std::sync::Arc<dyn Fn((Option<crate::tui_automations::Row>,
+        Option<String>)) -> () + Send + Sync>) -> () + Send + Sync> + Send + Sync> + Send + Sync>,
+}
+
+// lib/tui_wiring.ml:2517-2598
+// RT-TODO: global value as accessor fn (call sites add ())
+pub fn default_hooks() -> Hooks { Hooks { on_command: ((| _: String /* RT-TODO: param type */ | {
+                true
+            })), on_service_restart: ((| (): () | { Ok(())
+            })), on_location_reload: ((| (): () | { Ok(())
+            })), on_activate_session: ((| _: String /* RT-TODO: param type */, _: String /* RT-TODO: param type */ | {
+                None
+            })), on_session_lookup: ((| _: String /* RT-TODO: param type */ | {
+                None
+            })), on_session_changed: ((| _: String /* RT-TODO: param type */ | {
+                ()
+            })), on_model_selected: ((| _: String /* RT-TODO: param type */ | {
+                ()
+            })), on_agent_selected: ((| _: String /* RT-TODO: param type */ | {
+                ()
+            })), on_theme_selected: ((| _: String /* RT-TODO: param type */ | {
+                ()
+            })), on_shell: ((| _: String /* RT-TODO: param type */ | {
+                Ok(())
+            })), on_connect_selected: ((| mut state: String /* RT-TODO: param type */, _: String /* RT-TODO: param type */ | {
+                state
+            })), on_connect_prompt_warning: ((| mut state: String /* RT-TODO: param type */ | {
+                state
+            })), on_connect_action: ((| mut state: String /* RT-TODO: param type */, _: String /* RT-TODO: param type */ | {
+                state
+            })), on_connect_poll: ((| mut state: String /* RT-TODO: param type */ | {
+                (state, false)
+            })), on_setting_changed: ((| _: String /* RT-TODO: param type */, _: String /* RT-TODO: param type */ | {
+                (None, None)
+            })), on_mcp_toggle: ((| _: String /* RT-TODO: param type */, mut done_: String /* RT-TODO: param type */ | {
+                done_(None)
+            })), on_mcp_sign_in: ((| mut state: String /* RT-TODO: param type */, _: String /* RT-TODO: param type */,
+            _: String /* RT-TODO: param type */ | { state
+            })), on_debug_copy: ((| mut text: String /* RT-TODO: param type */ | {
+                crate::tui_effects::copy_to_clipboard(text)
+            })), on_rename_submit: ((| _: String /* RT-TODO: param type */, _: String /* RT-TODO: param type */ | {
+                Ok(())
+            })), on_session_delete: ((| _: String /* RT-TODO: param type */ | {
+                Ok(())
+            })), on_session_pin_toggle: ((| _: String /* RT-TODO: param type */ | {
+                ()
+            })), on_session_all_projects: ((| _: String /* RT-TODO: param type */ | {
+                ()
+            })), on_secret_submit: ((| _: String /* RT-TODO: param type */, _: String /* RT-TODO: param type */ | {
+                Ok(())
+            })), on_secret_remove: ((| _: String /* RT-TODO: param type */ | {
+                Ok(())
+            })), on_open_selected: ((| _: String /* RT-TODO: param type */ | {
+                None
+            })), on_open_new_worktree: ((| _: String /* RT-TODO: param type */, _: String /* RT-TODO: param type */ | {
+                Error("Worktrees unavailable")
+            })), on_experiment_changed: ((| _: String /* RT-TODO: param type */, _: String /* RT-TODO: param type */ | {
+                ()
+            })), on_stash_push: ((| _: String /* RT-TODO: param type */ | {
+                Vec::new()
+            })), on_stash_pop: ((| (): () | { (None, Vec::new())
+            })), on_stash_selected: ((| _: String /* RT-TODO: param type */, mut entries: String /* RT-TODO: param type */ | {
+                (None, entries)
+            })), on_stash_delete: ((| _: String /* RT-TODO: param type */, mut entries: String /* RT-TODO: param type */ | {
+                entries
+            })), on_stash_reload: ((| _: String /* RT-TODO: param type */ | {
+                None
+            })), on_stash_loaded: ((| (): () | { Vec::new()
+            })), on_session_metadata: ((| _: String /* RT-TODO: param type */ | {
+                None
+            })), on_tab_attention: ((| _: String /* RT-TODO: param type */ | {
+                Vec::new()
+            })), on_session_view: ((| mut session: String /* RT-TODO: param type */, mut idle: String /* RT-TODO: param type */ | {
+                { crate::session_view::apply_view(session, idle); Ok(())
+                }
+            })), on_update_action: ((| _: String /* RT-TODO: param type */ | {
+                ()
+            })), on_migration_status: ((| (): () | { Status(crate::tui_screens::TuiScreens::Migration_completed)
+            })), on_workspace_delete: ((| _: String /* RT-TODO: param type */ | {
+                ()
+            })), on_workspace_refresh: ((| (): () | { ()
+            })), on_workspace_move: ((| _: String /* RT-TODO: param type */, _: String /* RT-TODO: param type */,
+            _: String /* RT-TODO: param type */ | { Error("Workspaces unavailable")
+            })), on_cd_directory: ((| _: String /* RT-TODO: param type */, _: String /* RT-TODO: param type */ | {
+                Error("Directory change unavailable")
+            })), on_directory_recent_remove: ((| _: String /* RT-TODO: param type */ | {
+                ()
+            })), on_fork: ((| _: String /* RT-TODO: param type */, _: String /* RT-TODO: param type */ | {
+                Error("Fork unavailable")
+            })), on_revert: ((| _: String /* RT-TODO: param type */, _: String /* RT-TODO: param type */ | {
+                Error("Revert unavailable")
+            })), on_copy_message: ((| mut state: String /* RT-TODO: param type */, mut message_id: String /* RT-TODO: param type */ | {
+                match crate::tui_app::message_by_id(state, message_id) {
+                    Some(message) => { crate::tui_effects::copy_to_clipboard((crate::tui_feature::message_copy_text(message)))
+                    }, None => { false
+                    }
+                }
+            })), on_plugin_action: ((| _: String /* RT-TODO: param type */ | {
+                Ok(None)
+            })), on_plugin_command: ((| _: String /* RT-TODO: param type */, _: String /* RT-TODO: param type */,
+            _: String /* RT-TODO: param type */, _: String /* RT-TODO: param type */, _: String /* RT-TODO: param type */ | {
+                (Vec::new(), None, None, None, None, None, None)
+            })), on_permission_mode: ((| _: String /* RT-TODO: param type */ | {
+                ()
+            })), on_plugin_panel_close: ((| (): () | { ()
+            })), on_plugin_slots: ((| _: String /* RT-TODO: param type */ | {
+                (Vec::new(), Vec::new())
+            })), on_diff_source: ((| _: String /* RT-TODO: param type */, _: String /* RT-TODO: param type */ | {
+                (Vec::new(), None)
+            })), on_diff_base: ((| _: String /* RT-TODO: param type */, _: String /* RT-TODO: param type */ | {
+                (Vec::new(), None)
+            })), on_refresh_data: ((| _: String /* RT-TODO: param type */ | {
+                None
+            })), on_catalog_needed: ((| (): () | { ()
+            })), on_startup_data: ((| (): () | { None
+            })), on_plugin_pending_dialogs: ((| _: String /* RT-TODO: param type */ | {
+                (false, Vec::new())
+            })), on_turn_settled: ((| _: String /* RT-TODO: param type */ | {
+                ()
+            })), on_turn_started: ((| _: String /* RT-TODO: param type */ | {
+                ()
+            })), on_turn_released: ((| _: String /* RT-TODO: param type */ | {
+                ()
+            })), on_reload_session: ((| _: String /* RT-TODO: param type */ | {
+                None
+            })), on_session_active: ((| _: String /* RT-TODO: param type */ | {
+                false
+            })), on_resume_prompt: ((| _: String /* RT-TODO: param type */ | {
+                None
+            })), on_pending_admit: ((| _: String /* RT-TODO: param type */ | {
+                ()
+            })), on_pending_update: ((| _: String /* RT-TODO: param type */, _: String /* RT-TODO: param type */,
+            _: String /* RT-TODO: param type */ | { ()
+            })), on_automations_fetch: ((| _: String /* RT-TODO: param type */, mut done_: String /* RT-TODO: param type */ | {
+                done_((Error("Automations unavailable"), false))
+            })), on_automation_action: ((| _: String /* RT-TODO: param type */, _: String /* RT-TODO: param type */,
+            mut done_: String /* RT-TODO: param type */ | {
+                done_((None, Some("Automations unavailable")))
+            }))
+    }
+}
+
+// lib/tui_wiring.ml:2603-3058
+// Real hooks over a Tui_data.env: settings/experiments persist to
+// the TUI config, stash reads/writes prompt-stash.jsonl, rename
+// updates the store, open activates the stored session.
+pub fn hooks_of_env(mut env: crate::tui_data::Env) { { let mut config_path = crate::tui_data::tui_config_path(env.paths);
+        { let mut config = (crate::tui_effects::load_config(config_path));
+            { crate::tui_app::apply_config_show_fps((match crate::tui_effects::get_path((config).clone() /* deref */,
+                    vec!["debug", "show_fps"]) { Some(Json::Bool(value)) => {
+                            Some(value)
+                        }, _ => { None
+                        }
+                    })); { let mut stash_file = crate::tui_data::stash_path(env.paths);
+                    { let mut stash_watcher = crate::tui_data::stash_watcher_create(stash_file);
+                        { let mut prompt_server = /* promptServer(client.url): the server origin a server file is recorded under, "" when there is none */ crate::prompt_attach::prompt_server((match env.server_urls {
+                                    [] => { None
+                                    }, /* RT-TODO: cons pattern */ [url, _ @ ..] => {
+                                        Some(url)
+                                    }
+                                })); { let mut stash_entry_of_prompt = | mut entry: crate::tui_screens::StashEntry | {
+                                    match crate::prompt_attach::entry_of_json(entry.prompt) {
+                                        Some(prompt) => { prompt
+                                        }, None => { crate::tui_input::HistoryEntry {
+                                        text: entry.text, mode: crate::tui_input::TuiInput::Normal, pasted: Vec::new(),
+                                        mentions: Vec::new(), files: Vec::new(), raw: None
+                                        }
+                                        }
+                                    }
+                                }; { let mut stash_remove_by_id = | mut stash_id: String /* RT-TODO: param type */,
+                                    mut current: String /* RT-TODO: param type */ | {
+                                        match list_find_opt(((| mut entry: crate::tui_screens::StashEntry | {
+                                            (entry.stash_id == stash_id)
+                                            })), current) {
+                                        Some(target) => { crate::tui_data::stash_remove_entry(stash_file,
+                                            target)
+                                        }, None => { (None, crate::tui_data::stash_remove(stash_file, stash_id))
+                                        }
+                                        }
+                                    }; Hooks /* RT-TODO: record type inferred (ambiguous) */ {
+                                        on_migration_status: ({
+                                            let mut cached_db = None; (| (): () | {
+                                            { let mut db_path =
+                                            /* experimental.migration.v1.status over the real database; a
+                                               missing db is completed, sqlite contention while the
+                                               migration fork writes is the transient 503 case. The store
+                                               is opened once and reused across polls. */
+                                            env.paths.db; if ((db_path == ":memory:") || (!(sys_file_exists(db_path)))) {
+                                            Status(crate::tui_screens::TuiScreens::Migration_completed)
+                                            }  else { { let mut opened = match (cached_db).clone() /* deref */ {
+                                            Some(db) => { Ok(db)
+                                            }, None => { (match crate::sqlite_store::open_store(false, db_path) {
+                                            Ok(db) => { { cached_db = Some(db); Ok(db)
+                                            }
+                                            }, error @ Error(_) => {
+                                            error
+                                            }
+                                            })
+                                            }
+                                            }; match opened {
+                                            Error(error) => {
+                                            Transient((crate::sqlite_store::error_to_string(error)))
+                                            }, Ok(db) => { (match crate::v1_migration::status(db) {
+                                            Ok(status) => {
+                                            if (status == crate::v1_migration::V1Migration::Completed) {
+                                            { { { crate::sqlite_store::close(db); cached_db = None
+                                            }
+                                            }; Status((crate::tui_screens::migration_status_of_json((crate::v1_migration::status_to_json(status)))))
+                                            };
+                                            }
+                                            }, Error(error) => {
+                                            Transient((crate::sqlite_store::error_to_string(error)))
+                                            }
+                                            })
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            })
+                                            }), on_session_delete: ((| mut id: String /* RT-TODO: param type */ | {
+                                            match crate::session_store::remove(env.store, id) {
+                                            Ok(()) => { { save_pinned((list_filter(((| mut pinned: String /* RT-TODO: param type */ | {
+                                            (pinned != id)
+                                            })), (load_pinned(()))))); Ok(())
+                                            }
+                                            }, Error(crate::session_store::SessionStore::Not_found(id)) =>
+                                            { Error((string_cat("Session not found: ", id)))
+                                            }
+                                            }
+                                            })), on_session_pin_toggle: ((| mut id: String /* RT-TODO: param type */ | {
+                                            { let mut pinned = load_pinned(()); save_pinned((if list_mem(id,
+                                            pinned) { list_filter(((| mut pinned: String /* RT-TODO: param type */ | {
+                                            (pinned != id)
+                                            })), pinned)
+                                            }  else { list_append(pinned, vec![id])
+                                            }))
+                                            }
+                                            })), on_session_all_projects: save_session_all_projects, on_turn_started: ((| mut session: String /* RT-TODO: param type */ | {
+                                            { { let _ = (
+                                            /* persist session + admitted user message and record the
+                                               durable claim before the turn runs: another terminal
+                                               switching here sees the active turn, and a dead owner
+                                               leaves a resumable claim behind */
+                                            crate::session_store::put(env.store, session));
+                                            }; match option_bind(env.deep, crate::session_deep::db_of) {
+                                            Some(db) => { {
+                                            { let _ = (crate::sqlite_store::save_session(db, session));
+                                            }; { let _ = (crate::sqlite_store::claim_session(db, (crate::session::id(session))));
+                                            }
+                                            }
+                                            }, None => { ()
+                                            }
+                                            }
+                                            }
+                                            })), on_turn_released: ((| mut session: String /* RT-TODO: param type */ | {
+                                            match option_bind(env.deep, crate::session_deep::db_of) {
+                                            Some(db) => { {
+                                            let _ = (crate::sqlite_store::release_session_claim(db, (crate::session::id(session))));
+                                            }
+                                            }, None => { ()
+                                            }
+                                            }
+                                            })), on_reload_session: ((| mut id: String /* RT-TODO: param type */ | {
+                                            crate::session_store::reload(env.store, id)
+                                            })), on_session_active: ((| mut id: String /* RT-TODO: param type */ | {
+                                            match env.deep {
+                                            Some(deep) => {
+                                            crate::session_deep::is_active(deep, id)
+                                            }, None => { false
+                                            }
+                                            }
+                                            })), on_resume_prompt: ((| mut session: String /* RT-TODO: param type */ | {
+                                            { let mut id = crate::session::id(session); if crate::session_claim::foreign_active(id) {
+                                            None
+                                            }  else { match option_bind(env.deep, crate::session_deep::db_of) {
+                                            None => { None
+                                            }, Some(db) => {
+                                            (match crate::sqlite_store::session_claimed(db, id) {
+                                            Ok(true) => { ({
+                                            let mut session =
+                                            /* stale claim: the owning process died mid-turn (terminal
+                                               closed, crash). Resume from the last user prompt; it is
+                                               already in history, so driving it does not duplicate it. A
+                                               completed assistant tail means the turn had settled and
+                                               only the release was lost. */
+                                            /* our copy may predate the dead owner's last turn; reload before judging the tail */ option_value((crate::session_store::reload(env.store,
+                                            id)), session); {
+                                            let mut history = crate::session::history(session); {
+                                            let mut last_user = list_find_opt(((| mut message: String /* RT-TODO: param type */ | {
+                                            (crate::message::type_name(message) == "user")
+                                            })), list_rev(history)); match (list_rev(history), last_user) {
+                                            (/* RT-TODO: cons pattern */ [crate::message::Message::Assistant {
+                                            time_completed: Some(_), _
+                                            }, _ @ ..], _) => {
+                                            { { let _ = (crate::sqlite_store::release_session_claim(db, id));
+                                            }; None
+                                            }
+                                            }, (_, Some(user)) => {
+                                            { { let _ = (crate::sqlite_store::count_session_resume(db, id));
+                                            }; Some((crate::message::text_of(user)))
+                                            }
+                                            }, _ => { None
+                                            }
+                                            }
+                                            }
+                                            }
+                                            })
+                                            }, _ => { None
+                                            }
+                                            })
+                                            }
+                                            }
+                                            }
+                                            }
+                                            })), on_activate_session: ((| mut state: String /* RT-TODO: param type */,
+                                            mut id: String /* RT-TODO: param type */ | {
+                                            { let mut current =
+                                            /* persist the outgoing session first (it may exist only in
+                                               state: initial session, /new draft), then load the target
+                                               fresh from the store (another terminal may have appended
+                                               turns); a target tab whose session never reached the store
+                                               materializes as a fresh session under its id so the click
+                                               always switches -- unless another process is driving it,
+                                               where materializing would overwrite its live history */
+                                            (crate::tui_app::tui(state)).session; if (crate::session::id(current) == id) {
+                                            Some(current)
+                                            }  else { { { {
+                                            let _ = (crate::session_store::put(env.store, current));
+                                            }; match crate::session_store::reload(env.store, id) {
+                                            found @ Some(_) => {
+                                            found
+                                            }, None => { if crate::session_claim::foreign_active(id) {
+                                            None
+                                            }  else { { let mut session = crate::session::create(/* RT-TODO: record type */ RtRecord {
+                                            directory: env.directory, workspaceID: None
+                                            }, id); { { let _ = (crate::session_store::put(env.store, session));
+                                            }; Some(session)
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            })), on_session_lookup: ((| mut id: String /* RT-TODO: param type */ | {
+                                            option_map((session_entry_of(env.directory, Some(env.project_info))),
+                                            (crate::session_store::get_metadata(env.store, id)))
+                                            })), on_open_selected: ((| __arg | match __arg {
+                                            crate::tui_screens::TuiScreens::Open_session(id) => {
+                                            crate::session_store::get(env.store, id)
+                                            }, crate::tui_screens::TuiScreens::Open_project(_) => {
+                                            None
+                                            }
+                                            })), on_setting_changed: ((| mut id: String /* RT-TODO: param type */,
+                                            mut value: String /* RT-TODO: param type */ | {
+                                            match crate::tui_effects::find_setting(id) {
+                                            Some(setting) => {
+                                            { let mut (next, error) = crate::tui_effects::save_setting_result(config_path,
+                                            (config).clone() /* deref */, setting, value); {
+                                            config = next; (error, if (error == None) {
+                                            None
+                                            }  else { Some((crate::tui_effects::stored_lookup((config).clone() /* deref */)))
+                                            })
+                                            }
+                                            }
+                                            }, None => { (None, None)
+                                            }
+                                            }
+                                            })), on_theme_selected: ((| mut name: String /* RT-TODO: param type */ | {
+                                            /* context/theme.tsx set(): a confirmed /theme pick persists
+                                               theme.name in cli.json (config.update), so the last theme
+                                               chosen anywhere wins at startup -- including over a plugin
+                                               theme (cxu writes the same entry). Preview moves and esc
+                                               restore never reach this hook. save_setting re-reads the
+                                               file, so external writes (cxu) are not clobbered. */
+                                            match list_find_opt(((| mut setting: crate::tui_dialogs::Setting | {
+                                            (setting.path == vec!["theme", "name"])
+                                            })), crate::tui_dialogs::settings) {
+                                            Some(setting) => {
+                                            { let mut (next, _error) = crate::tui_effects::save_setting_result(config_path,
+                                            (config).clone() /* deref */, setting, (crate::tui_dialogs::TuiDialogs::SString(name))); config = next
+                                            }
+                                            }, None => { ()
+                                            }
+                                            }
+                                            })), on_experiment_changed: ((| mut id: String /* RT-TODO: param type */,
+                                            mut next: String /* RT-TODO: param type */ | {
+                                            config = crate::tui_data::save_experiment(config_path, (config).clone() /* deref */,
+                                            id, next)
+                                            })), on_stash_push: ((| mut entry: String /* RT-TODO: param type */ | {
+                                            { let mut entry =
+                                            /* persistablePrompt: media bytes become kept files, server
+                                               files record their origin; mode rides explicitly */
+                                            crate::prompt_attach::persistable_entry(prompt_server, env.paths.state,
+                                            entry); { let mut prompt = match crate::prompt_attach::entry_to_json(entry) {
+                                            Json::Object(fields) => {
+                                            { let mut fields = list_append(list_filter(((| (key, _): String /* RT-TODO: param type */ | {
+                                            (key != "mode")
+                                            })), fields), list_append(list_filter_map(((| mut key: String /* RT-TODO: param type */ | {
+                                            if list_mem_assoc(key, fields) {
+                                            None
+                                            }  else { Some((key, Json::Array(Vec::new())))
+                                            }
+                                            })), vec!["files", "agents", "skills"]), vec![("mode", Json::String((match entry.mode {
+                                            crate::tui_input::TuiInput::Shell => {
+                                            "shell"
+                                            }, crate::tui_input::TuiInput::Normal => {
+                                            "normal"
+                                            }
+                                            })))])); Json::Object(fields)
+                                            }
+                                            }, other => { other
+                                            }
+                                            }; crate::tui_data::stash_push_prompt(stash_file, ((unix_gettimeofday() *1000.0)),
+                                            prompt)
+                                            }
+                                            }
+                                            })), on_stash_pop: ((| (): () | {
+                                            { let mut (entry, entries) = crate::tui_data::stash_pop(stash_file); (option_map(stash_entry_of_prompt,
+                                            entry), entries)
+                                            }
+                                            })), on_stash_selected: ((| mut stash_id: String /* RT-TODO: param type */,
+                                            mut current: String /* RT-TODO: param type */ | {
+                                            { let mut (entry, entries) =
+                                            /* DialogStash onSelect removes the entry, then restores it; a
+                                               row another terminal already took restores nothing */
+                                            stash_remove_by_id(stash_id, current); (option_map(stash_entry_of_prompt,
+                                            entry), entries)
+                                            }
+                                            })), on_stash_delete: ((| mut stash_id: String /* RT-TODO: param type */,
+                                            mut current: String /* RT-TODO: param type */ | {
+                                            snd_pair((stash_remove_by_id(stash_id, current)))
+                                            })), on_stash_reload: ((| mut current: String /* RT-TODO: param type */ | {
+                                            crate::tui_data::stash_watch_poll(stash_watcher, current)
+                                            })), on_stash_loaded: ((| (): () | {
+                                            crate::tui_data::stash_loaded(stash_file)
+                                            })), on_session_metadata: ((| mut id: String /* RT-TODO: param type */ | {
+                                            crate::session_store::get_metadata(env.store, id)
+                                            })), on_tab_attention: ((| mut ids: String /* RT-TODO: param type */ | {
+                                            list_filter_map(((| mut id: String /* RT-TODO: param type */ | {
+                                            { let mut cached = option_map(crate::session_view::attention_of_session,
+                                            (crate::session_store::get_metadata(env.store, id))); {
+                                            let mut fresh = option_map(crate::session_view::attention_of_session,
+                                            (crate::session_store::fresh_metadata(env.store, id))); match (cached,
+                                            fresh) { (Some(cached), Some(fresh)) => {
+                                            Some((id, crate::session_view::merge_attention(cached, fresh)))
+                                            }, (Some(attention), None) | (None, Some(attention)) => {
+                                            Some((id, attention))
+                                            }, (None, None) => {
+                                            None
+                                            }
+                                            }
+                                            }
+                                            }
+                                            })), ids)
+                                            })), on_session_view: ((| mut session: String /* RT-TODO: param type */,
+                                            mut idle: String /* RT-TODO: param type */ | {
+                                            { crate::session_view::apply_view(session, idle); match (option_bind(env.deep,
+                                            crate::session_deep::db_of), session.time_viewed) {
+                                            (Some(db), Some(viewed)) => {
+                                            (match crate::sqlite_store::mark_session_viewed(db, (crate::session::id(session)),
+                                            viewed) { Ok(()) => {
+                                            Ok(())
+                                            }, Error(_) => {
+                                            Error("session.view persist failed")
+                                            }
+                                            })
+                                            }, _ => { Ok(())
+                                            }
+                                            }
+                                            }
+                                            })), on_rename_submit: ((| mut session_id: String /* RT-TODO: param type */,
+                                            mut title: String /* RT-TODO: param type */ | {
+                                            match crate::session_store::get(env.store, session_id) {
+                                            Some(session) => {
+                                            if /* an empty title is the regenerate request (title.generate); never store it as the title */ (title != "") {
+                                            { { { session.title = Some(title); crate::session::touch(session)
+                                            }
+                                            }; Ok(())
+                                            };
+                                            }
+                                            }, None => { Error((string_cat("Session not found: ", session_id)))
+                                            }
+                                            }
+                                            })), on_fork: ((| mut state: String /* RT-TODO: param type */,
+                                            mut before: String /* RT-TODO: param type */ | {
+                                            { let mut session = (crate::tui_app::tui(state)).session; {
+                                            let mut session =
+                                            /* fork reads the server's history in the original: a foreign
+                                               owner's appends land first; the live session may not be in
+                                               the store yet */
+                                            match crate::session_store::reload(env.store, (crate::session::id(session))) {
+                                            Some(reloaded) => {
+                                            reloaded
+                                            }, None => { { {
+                                            let _ = (crate::session_store::put(env.store, session));
+                                            }; session
+                                            }
+                                            }
+                                            }; { let mut blob_dir = filename_concat(env.paths.data, "blobs"); {
+                                            let mut missing =
+                                            /* dialog-fork.tsx: the prompt is restored before the fork,
+                                               allowMissing:false -- a gone blob rejects and no fork is
+                                               made */
+                                            match before { Some(message_id) => {
+                                            (match crate::tui_app::message_by_id(state, message_id) {
+                                            Some(message) => {
+                                            crate::prompt_attach::restored_media_missing(blob_dir, message)
+                                            }, None => { Vec::new()
+                                            }
+                                            })
+                                            }, None => { Vec::new()
+                                            }
+                                            }; match missing {
+                                            /* RT-TODO: cons pattern */ [hash, _ @ ..] => {
+                                            Error((string_cat("Media blob not found: ", hash)))
+                                            }, [] => { { let mut (restored, entry) = match before {
+                                            Some(message_id) => {
+                                            (match crate::tui_app::message_by_id(state, message_id) {
+                                            Some(message) => {
+                                            (crate::tui_feature::restored_prompt_text(message), crate::prompt_attach::restored_prompt_entry(blob_dir,
+                                            message))
+                                            }, None => { (None, None)
+                                            }
+                                            })
+                                            }, None => { (None, None)
+                                            }
+                                            }; { let mut deep = option_value(env.deep, (crate::session_deep::make_state(()))); match crate::session_deep::fork(deep,
+                                            env.store, (crate::session::id(session)), before, crate::session_deep::Location {
+                                            directory: env.directory, workspace_id: None, project_id: crate::project_id::resolve(env.directory),
+                                            subpath: None
+                                            }) { Ok(forked) => {
+                                            Ok((forked, restored, entry))
+                                            }, Error(SessionNotFound) => {
+                                            Error("Session not found")
+                                            }, Error(Fork(crate::session_deep::SessionDeep::Fork_message_not_found(id))) =>
+                                            { Error((string_cat("Message not found: ", id)))
+                                            }, Error(Fork(crate::session_deep::SessionDeep::Fork_empty)) =>
+                                            { Error("Cannot fork an empty session")
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            })), on_revert: ((| mut state: String /* RT-TODO: param type */,
+                                            mut message_id: String /* RT-TODO: param type */ | {
+                                            { let mut session = (crate::tui_app::tui(state)).session; {
+                                            let mut session = match crate::session_store::reload(env.store,
+                                            (crate::session::id(session))) {
+                                            Some(reloaded) => {
+                                            reloaded
+                                            }, None => { { {
+                                            let _ = (crate::session_store::put(env.store, session));
+                                            }; session
+                                            }
+                                            }
+                                            }; { let mut (restored, entry) = match crate::tui_app::message_by_id(state,
+                                            message_id) { Some(message) => {
+                                            (crate::tui_feature::restored_prompt_text(message), crate::prompt_attach::restored_prompt_entry((filename_concat(env.paths.data,
+                                            "blobs")), message))
+                                            }, None => { (None, None)
+                                            }
+                                            }; { let mut deep = option_value(env.deep, (crate::session_deep::make_state(()))); if (env.deep == None) {
+                                            { crate::session_deep::attach_snapshot(deep, (crate::snapshot::create(env.directory,
+                                            env.directory, (crate::platform::paths::current(())).data, (crate::project_id::resolve(env.directory)),
+                                            (crate::system_prompt::is_git_directory(env.directory)), ()))); match crate::session_deep::stage_revert(deep,
+                                            env.store, (crate::session::id(session)), message_id, ()) {
+                                            Ok(_) => { Ok((restored, entry))
+                                            }, Error(crate::session_deep::SessionDeep::Revert_busy) => {
+                                            Error("Session is busy")
+                                            }, Error(crate::session_deep::SessionDeep::Revert_message_not_found(id)) =>
+                                            { Error((string_cat("Message not found: ", id)))
+                                            }
+                                            }
+                                            };
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            })), on_diff_source: ((| mut state: String /* RT-TODO: param type */,
+                                            mut mode: String /* RT-TODO: param type */ | {
+                                            if (mode == "turn") {
+                                            { let mut session = /* diffs/load.rs: session.diff of the shown session */ (crate::tui_app::tui(state)).session; {
+                                            let mut deep = option_value(env.deep, (crate::session_deep::make_state(()))); if (env.deep == None) {
+                                            { crate::session_deep::attach_snapshot(deep, (crate::snapshot::create(env.directory,
+                                            env.directory, (crate::platform::paths::current(())).data, (crate::project_id::resolve(env.directory)),
+                                            (crate::system_prompt::is_git_directory(env.directory)), ()))); crate::tui_data::turn_diff_files((crate::session::history(session)),
+                                            ((crate::session_deep::is_active(deep, (crate::session::id(session))) || crate::tui_app::is_running(state))),
+                                            (crate::session_deep::snapshot_of(deep)), ())
+                                            }
+                                            }  else { crate::tui_data::diff_files_of_source(env.directory,
+                                            mode, Some(state.screens.diff_base), ())
+                                            }
+                                            }
+                                            };
+                                            }
+                                            })), on_diff_base: ((| mut state: String /* RT-TODO: param type */,
+                                            mut base: String /* RT-TODO: param type */ | {
+                                            { let mut mode = state.screens.diff_source; {
+                                            let mut mode = if ((mode == "branch") || (mode == "committed")) {
+                                            mode
+                                            }  else { "branch"
+                                            }; crate::tui_data::diff_files_of_source(env.directory, mode,
+                                            base, ())
+                                            }
+                                            }
+                                            })), .. (default_hooks()).clone()
+                                    }
+                                    /* RT-TODO: record update */
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

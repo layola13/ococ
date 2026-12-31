@@ -1,0 +1,541 @@
+// Ported from lib/prompt_attach.ml (ococ 0.1.249).
+// Persistable history entries, prompt-media pruning, mention
+// URIs, known-shape entry JSON, raw prompt normalization.
+
+use crate::json::Json;
+use crate::tui_input::{FileChip, HistoryEntry, Mention, MentionKind, Mode};
+use crate::tui_util;
+
+use super::p01::*;
+use super::p03::{data_media_uri, is_server_file, prompt_media_directory, write_kept_media};
+
+// history.tsx persistablePrompt: a server's own file keeps the
+// server it came from, [server] (the current origin) unless it
+// was recalled from another
+pub fn persistable_entry(
+    server: Option<&str>,
+    state_dir: &str,
+    entry: &HistoryEntry,
+) -> HistoryEntry {
+    let server = server.unwrap_or("");
+    let directory = prompt_media_directory(state_dir);
+    let files = entry
+        .files
+        .iter()
+        .map(|f| {
+            if is_server_file(f) {
+                let mut f = f.clone();
+                if f.server.is_none() {
+                    f.server = Some(server.to_string());
+                }
+                f
+            } else {
+                match data_media_uri(&f.uri) {
+                    None => f.clone(),
+                    Some((mime_, data)) => {
+                        let gone = match &f.path {
+                            Some(path) => {
+                                dirname(path) == directory
+                                    && !std::path::Path::new(path).exists()
+                            }
+                            None => false,
+                        };
+                        let local = if gone {
+                            write_kept_media(&directory, &mime_, &data)
+                        } else {
+                            // (gone ? undefined : file.path) ?? writeVideo:
+                            // an empty path is falsy and gets a kept copy
+                            match &f.path {
+                                Some(path) if !path.is_empty() => {
+                                    Some(path.clone())
+                                }
+                                _ => write_kept_media(&directory, &mime_, &data),
+                            }
+                        };
+                        match local {
+                            Some(path) => {
+                                let mut f = f.clone();
+                                f.uri = file_url_of_path(&path);
+                                f.path = Some(path);
+                                f
+                            }
+                            None => f.clone(),
+                        }
+                    }
+                }
+            }
+        })
+        .collect();
+    let mut entry = entry.clone();
+    entry.files = files;
+    entry
+}
+
+pub(crate) fn dirname(path: &str) -> String {
+    // Filename.dirname (POSIX)
+    let trimmed = path.trim_end_matches('/');
+    match trimmed.rfind('/') {
+        Some(0) => "/".to_string(),
+        Some(i) => trimmed[..i].to_string(),
+        None => ".".to_string(),
+    }
+}
+
+// prunePromptMedia: delete kept media no history/stash entry names,
+// past the 24h grace window; nothing deleted when a file cannot be
+// read (missing counts as empty).
+pub fn prune_prompt_media(state_dir: &str) {
+    let directory = prompt_media_directory(state_dir);
+    let names: Vec<String> = match std::fs::read_dir(&directory) {
+        Ok(entries) => entries
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    if names.is_empty() {
+        return;
+    }
+    let read = |name: &str| -> Option<String> {
+        let path = concat_path(state_dir, name);
+        match std::fs::read(&path) {
+            Ok(data) => Some(text(&data)),
+            Err(_) => {
+                if std::path::Path::new(&path).exists() {
+                    None
+                } else {
+                    Some(String::new())
+                }
+            }
+        }
+    };
+    if let (Some(history), Some(stash)) =
+        (read("prompt-history.jsonl"), read("prompt-stash.jsonl"))
+    {
+        for name in &names {
+            if !(history.contains(name.as_str()) || stash.contains(name.as_str())) {
+                let file = concat_path(&directory, name);
+                if let Ok(meta) = std::fs::metadata(&file) {
+                    let age_ok = meta
+                        .modified()
+                        .ok()
+                        .and_then(|mtime| mtime.elapsed().ok())
+                        .map(|age| age.as_secs_f64() >= 24.0 * 60.0 * 60.0)
+                        .unwrap_or(false);
+                    if meta.is_file() && age_ok {
+                        let _ = std::fs::remove_file(&file);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Submitted file uri for a file/reference mention
+// (autocomplete insertPart): the reference server path when the
+// mention came from a reference, else the mentioned path; a
+// #start(-end)? line range becomes ?start=&end= (open-ended
+// #9- is ?start=9), never part of the path.
+pub fn mention_uri(m: &Mention) -> String {
+    let parsed = tui_util::parse_file_line_range(&m.name);
+    // The mention name is createFilePart's filename, whose range
+    // suffix already printed the JS double: "#1e+21" / "#Infinity"
+    // no longer parses as typed digits, so read that printed form
+    // back (the original carries the uri built beside the name).
+    let parsed = if parsed.line_range.is_some() {
+        parsed
+    } else {
+        match rindex_opt(&m.name, b'#') {
+            Some(hash) if hash > 0 => {
+                let tail = &m.name[hash + 1..];
+                let digits = |s: &str| {
+                    !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit())
+                };
+                let js_number = |text_: &str| -> Option<f64> {
+                    if text_ == "Infinity" {
+                        Some(f64::INFINITY)
+                    } else {
+                        let parts: Vec<&str> = text_.split('e').collect();
+                        match parts.as_slice() {
+                            [mantissa, exponent]
+                                if exponent.len() > 1
+                                    && exponent.as_bytes()[0] == b'+'
+                                    && digits(&exponent[1..])
+                                    && match mantissa.split('.').collect::<Vec<_>>().as_slice()
+                                    {
+                                        [whole] => digits(whole),
+                                        [whole, frac] => {
+                                            digits(whole) && digits(frac)
+                                        }
+                                        _ => false,
+                                    } =>
+                            {
+                                text_.parse::<f64>().ok()
+                            }
+                            _ => None,
+                        }
+                    }
+                };
+                let range = match split_on_char(tail, b'-').as_slice() {
+                    [start] => js_number(start).map(|s| (s, Some(s))),
+                    [start, end] if end.is_empty() => {
+                        js_number(start).map(|s| (s, None))
+                    }
+                    [start, end] => match (js_number(start), js_number(end)) {
+                        (Some(s), Some(e)) => Some((s, Some(e))),
+                        (Some(s), None) if digits(end) => {
+                            Some((s, Some(end.parse::<f64>().unwrap_or(0.0))))
+                        }
+                        (None, Some(e)) if digits(start) => {
+                            Some((start.parse::<f64>().unwrap_or(0.0), Some(e)))
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                match range {
+                    Some(range) => tui_util::ParsedFileLineRange {
+                        base: m.name[..hash].to_string(),
+                        line_range: Some(range),
+                    },
+                    None => parsed,
+                }
+            }
+            _ => parsed,
+        }
+    };
+    let base = m.path.clone().unwrap_or_else(|| parsed.base.clone());
+    let uri = file_url_of_path(&base);
+    match parsed.line_range {
+        None => uri,
+        Some((start_line, end_line)) => {
+            // createFilePart: searchParams.set("start", String(line))
+            // on a JS double; URLSearchParams encodes the "+" of an
+            // exponent form as %2B. &end= rides whenever the range
+            // has an end, a single line "#7" included; only "#7-"
+            // omits it.
+            let param = |value: f64| {
+                crate::json::js_number_text(value).replace('+', "%2B")
+            };
+            format!(
+                "{}?start={}{}",
+                uri,
+                param(start_line),
+                match end_line {
+                    Some(end_line) => format!("&end={}", param(end_line)),
+                    None => String::new(),
+                }
+            )
+        }
+    }
+}
+
+pub fn entry_to_json_known(entry: &HistoryEntry) -> Json {
+    let pasted = Json::Array(
+        entry
+            .pasted
+            .iter()
+            .map(|p| {
+                Json::Object(vec![
+                    ("text".to_string(), Json::String(p.text.clone())),
+                    (
+                        "source".to_string(),
+                        Json::Object(vec![
+                            (
+                                "start".to_string(),
+                                Json::Number(p.start.to_string()),
+                            ),
+                            ("end".to_string(), Json::Number(p.stop.to_string())),
+                            ("text".to_string(), Json::String(p.label.clone())),
+                        ]),
+                    ),
+                ])
+            })
+            .collect(),
+    );
+    let mention_json = |start: i64, stop: i64, text_: &str| {
+        Json::Object(vec![
+            ("start".to_string(), Json::Number(start.to_string())),
+            ("end".to_string(), Json::Number(stop.to_string())),
+            ("text".to_string(), Json::String(text_.to_string())),
+        ])
+    };
+    // codec.ts projected prompt: an agent/skill/file mention may
+    // be absent; a mention with empty text is that mentionless
+    // shape and serializes without the mention field
+    let mention_field = |m: &Mention| -> Vec<(String, Json)> {
+        if m.text.is_empty() {
+            Vec::new()
+        } else {
+            vec![(
+                "mention".to_string(),
+                mention_json(m.start, m.stop, &m.text),
+            )]
+        }
+    };
+    let agents: Vec<Json> = entry
+        .mentions
+        .iter()
+        .filter(|m| m.kind == MentionKind::Agent)
+        .map(|m| {
+            let mut fields =
+                vec![("name".to_string(), Json::String(m.name.clone()))];
+            fields.extend(mention_field(m));
+            Json::Object(fields)
+        })
+        .collect();
+    let skills: Vec<Json> = entry
+        .mentions
+        .iter()
+        .filter(|m| m.kind == MentionKind::Skill)
+        .map(|m| {
+            let mut fields =
+                vec![("id".to_string(), Json::String(m.name.clone()))];
+            fields.extend(mention_field(m));
+            Json::Object(fields)
+        })
+        .collect();
+    // File/reference mentions are file parts in the original
+    // (autocomplete insertPart): uri is the server file URL, name the
+    // mentioned path, mention text "@path".
+    let mention_files: Vec<(i64, Json)> = entry
+        .mentions
+        .iter()
+        .filter(|m| m.kind == MentionKind::File || m.kind == MentionKind::Reference)
+        .map(|m| {
+            (
+                m.start,
+                Json::Object(vec![
+                    ("uri".to_string(), Json::String(mention_uri(m))),
+                    ("name".to_string(), Json::String(m.name.clone())),
+                    (
+                        "mention".to_string(),
+                        mention_json(m.start, m.stop, &m.text),
+                    ),
+                ]),
+            )
+        })
+        .collect();
+    let chip_files: Vec<(i64, Json)> = entry
+        .files
+        .iter()
+        .map(|f: &FileChip| {
+            // pasteAttachment/codec.ts file part order: uri, name,
+            // description, path, mention; persistablePrompt appends
+            // server last for a server's own file
+            let mut fields =
+                vec![("uri".to_string(), Json::String(f.uri.clone()))];
+            if let Some(name) = &f.name {
+                fields.push(("name".to_string(), Json::String(name.clone())));
+            }
+            if let Some(description) = &f.description {
+                fields.push((
+                    "description".to_string(),
+                    Json::String(description.clone()),
+                ));
+            }
+            if let Some(path) = &f.path {
+                fields.push(("path".to_string(), Json::String(path.clone())));
+            }
+            if !f.label.is_empty() {
+                fields.push((
+                    "mention".to_string(),
+                    mention_json(f.start, f.stop, &f.label),
+                ));
+            }
+            if let Some(server) = &f.server {
+                fields
+                    .push(("server".to_string(), Json::String(server.clone())));
+            }
+            (f.start, Json::Object(fields))
+        })
+        .collect();
+    // The original keeps one files list (insertPart/pasteAttachment
+    // push in composer order, and syncExtmarksWithPromptParts
+    // refills the mentioned slots in document order on every edit,
+    // preserveMentionlessPromptAttachments keeping a mentionless
+    // part's slot). This replica splits file mentions from chips,
+    // so writing every mention before every chip reordered a prompt
+    // like "[Image 1] @a.ts" on its way into history/the stash --
+    // and a history entry the original wrote came back reordered.
+    // Merge the two lists by mention start instead, each list's
+    // own order kept; a mentionless chip's recorded start (0 for
+    // an absent mention) is its merge key, and a tie goes to the
+    // mention, as an @ part at the same offset was the one the
+    // sync placed there.
+    let files = {
+        let mut mentions = mention_files.into_iter().peekable();
+        let mut chips = chip_files.into_iter().peekable();
+        let mut merged = Vec::new();
+        loop {
+            match (mentions.peek(), chips.peek()) {
+                (None, None) => break,
+                (Some(_), None) => merged.push(mentions.next().unwrap().1),
+                (None, Some(_)) => merged.push(chips.next().unwrap().1),
+                (Some((m_start, _)), Some((c_start, _))) => {
+                    if m_start <= c_start {
+                        merged.push(mentions.next().unwrap().1);
+                    } else {
+                        merged.push(chips.next().unwrap().1);
+                    }
+                }
+            }
+        }
+        merged
+    };
+    // history.tsx/stash.tsx entry shape: the composer prompt
+    // (emptyPrompt field order text/files/agents/skills/pasted,
+    // empty arrays kept) with mode appended explicitly, normal
+    // included. The original's isDuplicateEntry compares
+    // JSON.stringify of the whole entry, so field order and the
+    // empty arrays decide whether a resubmitted prompt dedups
+    // across terminals; omitting them appended a duplicate.
+    Json::Object(vec![
+        ("text".to_string(), Json::String(entry.text.clone())),
+        ("files".to_string(), Json::Array(files)),
+        ("agents".to_string(), Json::Array(agents)),
+        ("skills".to_string(), Json::Array(skills)),
+        ("pasted".to_string(), pasted),
+        (
+            "mode".to_string(),
+            Json::String(
+                match entry.mode {
+                    Mode::Shell => "shell",
+                    Mode::Normal => "normal",
+                }
+                .to_string(),
+            ),
+        ),
+    ])
+}
+
+// parsePromptInfo (prompt/history.tsx) only checks text/pasted,
+// then maps files through isServerFile: a files value that is
+// neither absent/null nor an array, a file that is not an object
+// with a string uri, or a mention present without a string text
+// (mention?.text.startsWith) throws, and the history/stash line
+// is dropped whole -- not kept with the bad file filtered out.
+pub fn prompt_files_well_formed(json: &Json) -> bool {
+    match json.find("files") {
+        None | Some(Json::Null) => true,
+        Some(Json::Array(items)) => items.iter().all(|item| match item {
+            Json::Object(_) => match item.find("uri") {
+                Some(Json::String(_)) => match item.find("mention") {
+                    None | Some(Json::Null) => true,
+                    Some(mention) => {
+                        matches!(mention.find("text"), Some(Json::String(_)))
+                    }
+                },
+                _ => false,
+            },
+            _ => false,
+        }),
+        Some(_) => false,
+    }
+}
+
+// parsePromptInfo's output shape: {...prompt, files: mapped}.
+// A null files reads back undefined and is omitted on rewrite;
+// a server file gains server:"" when its origin was not
+// recorded (a recorded null also becomes ""). Every other
+// field, known or unknown, rides through untouched.
+pub fn normalize_raw_prompt(json: &Json) -> Json {
+    let fields = match json {
+        Json::Object(fields) => fields,
+        _ => return json.clone(),
+    };
+    let assoc = |key: &str| {
+        fields
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.clone())
+    };
+    let fields: Vec<(String, Json)> = match assoc("files") {
+        Some(Json::Null) => fields
+            .iter()
+            .filter(|(key, _)| key != "files")
+            .cloned()
+            .collect(),
+        Some(Json::Array(files)) => {
+            let files: Vec<Json> = files
+                .iter()
+                .map(|file| {
+                    let is_server = match file.find("uri") {
+                        Some(Json::String(uri)) => {
+                            starts_with(uri, "file:")
+                                && match file.find("path") {
+                                    None
+                                    | Some(Json::Null)
+                                    | Some(Json::Bool(false)) => true,
+                                    Some(Json::String(s)) => s.is_empty(),
+                                    Some(Json::Number(raw)) => {
+                                        raw.parse::<f64>().ok() == Some(0.0)
+                                    }
+                                    Some(_) => false,
+                                }
+                                && match file.find("mention") {
+                                    Some(mention) => {
+                                        match mention.find("text") {
+                                            Some(Json::String(text_)) => {
+                                                !starts_with(text_, "@")
+                                            }
+                                            _ => true,
+                                        }
+                                    }
+                                    None => true,
+                                }
+                        }
+                        _ => false,
+                    };
+                    match file {
+                        Json::Object(file_fields) if is_server => {
+                            match file_fields
+                                .iter()
+                                .find(|(k, _)| k == "server")
+                                .map(|(_, v)| v)
+                            {
+                                None => {
+                                    let mut out = file_fields.clone();
+                                    out.push((
+                                        "server".to_string(),
+                                        Json::String(String::new()),
+                                    ));
+                                    Json::Object(out)
+                                }
+                                Some(Json::Null) => Json::Object(
+                                    file_fields
+                                        .iter()
+                                        .map(|(key, value)| {
+                                            if key == "server" {
+                                                (
+                                                    key.clone(),
+                                                    Json::String(String::new()),
+                                                )
+                                            } else {
+                                                (key.clone(), value.clone())
+                                            }
+                                        })
+                                        .collect(),
+                                ),
+                                Some(_) => file.clone(),
+                            }
+                        }
+                        _ => file.clone(),
+                    }
+                })
+                .collect();
+            fields
+                .iter()
+                .map(|(key, value)| {
+                    if key == "files" {
+                        (key.clone(), Json::Array(files.clone()))
+                    } else {
+                        (key.clone(), value.clone())
+                    }
+                })
+                .collect()
+        }
+        _ => fields.clone(),
+    };
+    Json::Object(fields)
+}

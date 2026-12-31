@@ -1,0 +1,69 @@
+// Ported from lib/location_watcher_policy.ml (ococ 0.1.249).
+
+// LocationWatcherPolicy (core/src/filesystem/
+// location-watcher-policy.ts, read as plain text), over
+// Plugin_transform.State: transforms add ignore patterns, observers
+// are notified with the current policy read per listener -- a
+// reentrant transform inside an earlier listener reaches later
+// ones with the latest value. Batched registrations/disposals are
+// read before notifying (State.batch).
+pub struct Editor {
+  pub add: std::sync::Arc<dyn Fn(Vec<String>) -> () + Send + Sync>,
+  pub list: std::sync::Arc<dyn Fn(()) -> Vec<String> + Send + Sync>,
+}
+
+pub struct LocationWatcherPolicy {
+  pub state: crate::plugin_transform::state::State<Box<Vec<String>>, Editor>,
+  pub listeners: Box<Vec<std::sync::Arc<dyn Fn(Vec<String>) -> () + Send + Sync>>>,
+}
+
+pub fn current(policy) {
+  *(crate::plugin_transform::state::get(policy.state))
+}
+
+pub fn create() {
+  let listeners = Box::new(vec![]);
+  let self = Box::new(None);
+  let state =
+    crate::plugin_transform::state::create("location-watcher-policy",
+               (|| Box::new(vec![])),
+              (|ignore|
+        Editor {
+          add: (|patterns| *ignore = *ignore + patterns),
+          list: (|| *ignore)
+        }),
+              (|_arg1|
+// Read per listener, as the original notify does.
+        match *self {
+          None => { ()
+        } Some(policy) => {
+            list::iter(
+              (|listener| listener((current(policy)))),
+              *listeners) } }),
+      ())
+  ;
+  let policy = LocationWatcherPolicy { state: state, listeners: listeners };
+  *self = Some(policy);
+  policy
+}
+
+pub fn transform(policy, update) {
+  crate::plugin_transform::state::transform(policy.state, update)
+}
+
+pub fn reload(policy) {
+  crate::plugin_transform::state::reload(policy.state)
+}
+
+// observe returns its dispose, the Scope finalizer of the
+// original.
+pub fn observe(policy, listener) {
+  let active = Box::new(true);
+  *policy.listeners = *(policy.listeners) + vec![listener];
+  ||
+  if *active { {
+    *active = false;
+    *policy.listeners =
+      list::filter((|other| other != listener), *(policy.listeners))
+  } }
+}

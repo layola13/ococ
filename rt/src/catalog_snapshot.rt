@@ -1,0 +1,41 @@
+// Ported from lib/catalog_snapshot.ml (ococ 0.1.249)
+// Bundled models.dev catalog snapshot, gzipped+base64 (see source header).
+// Raw 10989488 bytes, gzipped 588947 bytes,
+// sha256 fa6427f9e0561e5de499b8609d903f5d8bd2e9537efb0dd1cb3fca5254c0cbe0.
+pub const RAW_LENGTH: i64 = 10989488;
+
+pub mod p01;
+pub use p01::*;
+pub mod p02;
+pub use p02::*;
+pub mod p03;
+pub use p03::*;
+pub mod p04;
+pub use p04::*;
+pub mod p05;
+pub use p05::*;
+pub mod p06;
+pub use p06::*;
+pub mod p07;
+pub use p07::*;
+pub mod p08;
+pub use p08::*;
+pub mod p09;
+pub use p09::*;
+pub mod p10;
+pub use p10::*;
+
+pub fn gzip_base64() -> String {
+    let mut s = String::new();
+    s.push_str(gzip_base64_part01());
+    s.push_str(gzip_base64_part02());
+    s.push_str(gzip_base64_part03());
+    s.push_str(gzip_base64_part04());
+    s.push_str(gzip_base64_part05());
+    s.push_str(gzip_base64_part06());
+    s.push_str(gzip_base64_part07());
+    s.push_str(gzip_base64_part08());
+    s.push_str(gzip_base64_part09());
+    s.push_str(gzip_base64_part10());
+    s
+}

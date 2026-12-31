@@ -1,0 +1,24 @@
+// Ported from lib/app.ml (ococ 0.1.249)
+// App metadata (core/src/app.ts, read as plain text): the Info
+// record, its defaults, and the user-agent formatting. The Effect
+// Service/layer/node wiring has no counterpart here; callers pass
+// the Info value explicitly.
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Info {
+    pub name: String,
+    pub version: String,
+    pub channel: String,
+}
+
+pub fn make(name: Option<String>, version: Option<String>, channel: Option<String>) -> Info {
+    Info {
+        name: name.unwrap_or_else(|| "opencode".to_string()),
+        version: version.unwrap_or_else(|| "unknown".to_string()),
+        channel: channel.unwrap_or_else(|| "unknown".to_string()),
+    }
+}
+
+pub fn useragent(app: &Info) -> String {
+    format!("opencode/{}/{}/{}", app.channel, app.version, app.name)
+}

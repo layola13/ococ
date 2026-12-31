@@ -1,0 +1,555 @@
+// Ported from lib/provider_alibaba.ml (ococ 0.1.249), part 2 of 3:
+// Chat body, Messages message types/lowering/body.
+
+use super::p01::*;
+use crate::ai_core::cache_policy;
+use crate::ai_core::content_part::ContentPart;
+use crate::message::Json;
+use crate::provider_anthropic;
+use crate::provider_openai;
+
+pub fn chat_body(request: &ChatRequest) -> Result<Json, Error> {
+    let native = &request.native;
+    let reasoning_effort = opt_string(native, "reasoningEffort")?;
+    let enable_thinking = opt_bool(native, "enableThinking")?;
+    let thinking_budget = opt_int(native, "thinkingBudget")?;
+    let preserve_thinking = opt_bool(native, "preserveThinking")?;
+    let clear_thinking = opt_bool(native, "clearThinking")?;
+    let thinking = opt_object(native, "thinking")?;
+    match &thinking {
+        None => {}
+        Some(thinking) => {
+            opt_string(thinking, "type")?;
+        }
+    }
+    let tool_stream = opt_bool(native, "toolStream")?;
+    let parallel_tool_calls = opt_bool(native, "parallelToolCalls")?;
+    let repetition_penalty = opt_float(native, "repetitionPenalty")?;
+    let response_format = opt_object(native, "responseFormat")?;
+    let enable_search = opt_bool(native, "enableSearch")?;
+    let search_options = opt_object(native, "searchOptions")?;
+    // AlibabaChat always passes cacheControl(); Qwen models place
+    // system+messages breakpoints, manual hints lower on any model.
+    let placeholder = |message: &ChatMessage| -> provider_openai::Message {
+        use provider_openai::Message as M;
+        match message {
+            ChatMessage::Chat_system(text) => M::System(text.clone()),
+            ChatMessage::Chat_system_update(text) => {
+                M::System_update(text.clone())
+            }
+            ChatMessage::Chat_user(text) => M::User(text.clone()),
+            ChatMessage::Chat_user_audio { .. } => M::Assistant {
+                text: String::new(),
+                reasoning: Some(String::new()),
+                reasoning_parts: Vec::new(),
+                tool_calls: Vec::new(),
+            },
+            ChatMessage::Chat_user_content(parts) => {
+                M::User_content(parts.clone())
+            }
+            ChatMessage::Chat_assistant {
+                text,
+                reasoning,
+                tool_calls,
+            } => M::Assistant {
+                text: text.clone(),
+                reasoning: reasoning.clone(),
+                reasoning_parts: Vec::new(),
+                tool_calls: tool_calls.clone(),
+            },
+            ChatMessage::Chat_assistant_content(parts) => {
+                M::Assistant_content(parts.clone())
+            }
+            ChatMessage::Chat_assistant_compaction {
+                provider,
+                id,
+                encrypted,
+                text,
+            } => M::Assistant_compaction {
+                provider: provider.clone(),
+                id: id.clone(),
+                encrypted: encrypted.clone(),
+                text: text.clone(),
+            },
+            ChatMessage::Chat_tool_result { id, content } => M::Tool_result {
+                id: id.clone(),
+                content: content.clone(),
+            },
+            ChatMessage::Chat_tool_result_content { id, content } => {
+                M::Tool_result_content {
+                    id: id.clone(),
+                    content: content.clone(),
+                }
+            }
+        }
+    };
+    let openai_request = provider_openai::Request {
+        tools: request.tools.clone(),
+        tool_choice: request.tool_choice.clone(),
+        max_tokens: request.max_tokens,
+        temperature: request.temperature,
+        top_p: request.top_p,
+        reasoning_effort,
+        cache: request.cache.clone(),
+        cache_explicit: request.cache_explicit.clone(),
+        cache_manual: request.cache_manual.clone(),
+        cache_marker_writer: Some(true),
+        freeform_formats: request.freeform_formats.clone(),
+        ..provider_openai::default_request(
+            provider_id,
+            &request.model,
+            request.messages.iter().map(placeholder).collect(),
+        )
+    };
+    let base = provider_openai::body(&openai_request);
+    // RT-TODO: cache_markers shape assumed (Vec<(i64, Option<Json>)>,
+    // tool markers) from the OCaml assoc-list use.
+    let (message_markers, _tool_markers) =
+        provider_openai::cache_markers(&openai_request);
+    let fields = body_fields(&base);
+    let custom = provider_openai::custom_tools(
+        &request.tools,
+        &request.freeform_formats,
+    );
+    let lowered: Vec<Json> = request
+        .messages
+        .iter()
+        .enumerate()
+        .flat_map(|(index, message)| {
+            let marker = message_markers
+                .iter()
+                .find(|(i, _)| *i == index as i64)
+                .and_then(|(_, marker)| marker.clone());
+            lower_chat_messages_cached(&custom, marker.as_ref(), message)
+        })
+        .collect();
+    let fields = set_field(
+        "messages",
+        Some(Json::Array(lowered)),
+        fields,
+    );
+    let bool_field = |name: &str,
+                      value: Option<bool>,
+                      fields: Vec<(String, Json)>|
+     -> Vec<(String, Json)> {
+        set_field(name, value.map(Json::Bool), fields)
+    };
+    let fields = bool_field("enable_thinking", enable_thinking, fields);
+    let fields = set_field(
+        "thinking_budget",
+        thinking_budget.map(|budget| {
+            Json::Int(fit_thinking_budget(budget, request.max_tokens))
+        }),
+        fields,
+    );
+    let fields = bool_field("preserve_thinking", preserve_thinking, fields);
+    let fields = bool_field("clear_thinking", clear_thinking, fields);
+    let fields = set_field("thinking", thinking, fields);
+    let fields = bool_field("tool_stream", tool_stream, fields);
+    let parallel = match parallel_tool_calls {
+        Some(value) => Some(value),
+        None => request.disable_parallel_tool_use.map(|v| !v),
+    };
+    let fields = bool_field("parallel_tool_calls", parallel, fields);
+    let fields = set_field(
+        "repetition_penalty",
+        repetition_penalty.map(Json::Float),
+        fields,
+    );
+    let fields = set_field("top_k", request.top_k.map(Json::Int), fields);
+    let fields = set_field("response_format", response_format, fields);
+    let fields = bool_field("enable_search", enable_search, fields);
+    let fields = set_field("search_options", search_options, fields);
+    let mut fields = fields;
+    fields.reverse();
+    Ok(obj(fields))
+}
+
+// --- Messages (alibaba-messages.ts) ---
+
+#[derive(Clone, Debug)]
+pub struct ReasoningPart {
+    pub text: String,
+    pub signature: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub enum MessagesMessage {
+    Messages_system_update(String),
+    Messages_user(String),
+    Messages_user_content(Vec<ContentPart>),
+    Messages_assistant {
+        text: String,
+        reasoning: Vec<ReasoningPart>,
+        tool_calls: Vec<provider_openai::ToolCall>,
+    },
+    Messages_assistant_content(Vec<ContentPart>),
+    Messages_assistant_compaction {
+        provider: String,
+        text: Option<String>,
+    },
+    Messages_tool_result {
+        id: String,
+        content: String,
+        is_error: bool,
+    },
+    Messages_tool_result_content {
+        id: String,
+        content: Vec<ContentPart>,
+        is_error: bool,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct MessagesRequest {
+    pub model: String,
+    pub system: Vec<String>,
+    pub messages: Vec<MessagesMessage>,
+    pub tools: Vec<provider_openai::Tool>,
+    pub tool_choice: Option<provider_anthropic::ToolChoice>,
+    pub max_tokens: Option<i64>,
+    pub temperature: Option<f64>,
+    pub top_p: Option<f64>,
+    pub top_k: Option<i64>,
+    pub native: Json,
+    pub cache: Option<cache_policy::Policy>,
+    pub cache_explicit: Option<cache_policy::Explicit>,
+    pub cache_manual: cache_policy::Manual,
+}
+
+pub fn default_messages_request(
+    model: &str,
+    messages: Vec<MessagesMessage>,
+) -> MessagesRequest {
+    MessagesRequest {
+        model: model.to_string(),
+        system: Vec::new(),
+        messages,
+        tools: Vec::new(),
+        tool_choice: None,
+        max_tokens: None,
+        temperature: None,
+        top_p: None,
+        top_k: None,
+        native: Json::Object(Vec::new()),
+        cache: None,
+        cache_explicit: None,
+        cache_manual: cache_policy::empty_manual(),
+    }
+}
+
+// OCaml name is _lower_messages_message (unused elsewhere in the
+// module; messages_body has its own cached lowering).
+pub fn _lower_messages_message(message: &MessagesMessage) -> Json {
+    use provider_anthropic::Message as M;
+    // RT-TODO: provider_anthropic::lower_message optional arg
+    // (?provider): assumed positional (provider, message), with
+    // the OCaml default "anthropic" passed explicitly.
+    match message {
+        MessagesMessage::Messages_system_update(text) => {
+            provider_anthropic::lower_message(
+                "anthropic",
+                &M::System_update(text.clone()),
+            )
+        }
+        MessagesMessage::Messages_user(text) => {
+            provider_anthropic::lower_message("anthropic", &M::User(text.clone()))
+        }
+        MessagesMessage::Messages_user_content(parts) => {
+            provider_anthropic::lower_message(
+                "anthropic",
+                &M::User_content(parts.clone()),
+            )
+        }
+        MessagesMessage::Messages_assistant_content(parts) => {
+            provider_anthropic::lower_message(
+                "anthropic",
+                &M::Assistant_content(parts.clone()),
+            )
+        }
+        MessagesMessage::Messages_assistant_compaction { provider, text } => {
+            provider_anthropic::lower_message(
+                provider,
+                &M::Assistant_compaction {
+                    provider: provider.clone(),
+                    text: text.clone(),
+                },
+            )
+        }
+        MessagesMessage::Messages_tool_result_content {
+            id,
+            content,
+            is_error,
+        } => provider_anthropic::lower_message(
+            "anthropic",
+            &M::Tool_result_content {
+                id: id.clone(),
+                content: content.clone(),
+                is_error: *is_error,
+            },
+        ),
+        MessagesMessage::Messages_assistant {
+            text,
+            reasoning,
+            tool_calls,
+        } => {
+            // requireSignature: false — unsigned thinking serializes with
+            // an empty signature, signed keeps its opaque signature.
+            let mut blocks: Vec<Json> = reasoning
+                .iter()
+                .map(|part| {
+                    obj(vec![
+                        ("type".to_string(), str("thinking")),
+                        ("thinking".to_string(), str(&part.text)),
+                        (
+                            "signature".to_string(),
+                            str(part.signature.as_deref().unwrap_or("")),
+                        ),
+                    ])
+                })
+                .collect();
+            if !text.is_empty() {
+                blocks.push(provider_anthropic::text_block(text));
+            }
+            blocks.extend(tool_calls.iter().map(|call| {
+                obj(vec![
+                    ("type".to_string(), str("tool_use")),
+                    ("id".to_string(), str(&call.id)),
+                    ("name".to_string(), str(&call.name)),
+                    ("input".to_string(), call.input.clone()),
+                ])
+            }));
+            obj(vec![
+                ("role".to_string(), str("assistant")),
+                ("content".to_string(), Json::Array(blocks)),
+            ])
+        }
+        MessagesMessage::Messages_tool_result {
+            id,
+            content,
+            is_error,
+        } => provider_anthropic::lower_message(
+            "anthropic",
+            &M::Tool_result {
+                id: id.clone(),
+                content: content.clone(),
+                is_error: *is_error,
+            },
+        ),
+    }
+}
+
+pub fn messages_body(request: &MessagesRequest) -> Result<Json, Error> {
+    let native = &request.native;
+    let effort = opt_string(native, "effort")?;
+    let thinking = opt_object(native, "thinking")?;
+    let (thinking_type, budget) = match &thinking {
+        None => (None, None),
+        Some(thinking) => {
+            let type_ = opt_string(thinking, "type")?;
+            let budget_tokens = opt_int(thinking, "budgetTokens")?;
+            let budget_tokens_snake = opt_int(thinking, "budget_tokens")?;
+            let budget = match budget_tokens {
+                Some(value) => Some(value),
+                None => budget_tokens_snake,
+            };
+            (type_, budget)
+        }
+    };
+    let placeholder =
+        |message: &MessagesMessage| -> provider_anthropic::Message {
+            use provider_anthropic::Message as M;
+            match message {
+                MessagesMessage::Messages_system_update(text) => {
+                    M::System_update(text.clone())
+                }
+                MessagesMessage::Messages_user(text) => M::User(text.clone()),
+                MessagesMessage::Messages_user_content(parts) => {
+                    M::User_content(parts.clone())
+                }
+                MessagesMessage::Messages_assistant_content(parts) => {
+                    M::Assistant_content(parts.clone())
+                }
+                MessagesMessage::Messages_assistant_compaction {
+                    provider,
+                    text,
+                } => M::Assistant_compaction {
+                    provider: provider.clone(),
+                    text: text.clone(),
+                },
+                MessagesMessage::Messages_tool_result_content {
+                    id,
+                    content,
+                    is_error,
+                } => M::Tool_result_content {
+                    id: id.clone(),
+                    content: content.clone(),
+                    is_error: *is_error,
+                },
+                MessagesMessage::Messages_assistant {
+                    text,
+                    reasoning,
+                    tool_calls,
+                } => M::Assistant {
+                    text: text.clone(),
+                    thinking: reasoning.first().map(|part| part.text.clone()),
+                    signature: reasoning
+                        .first()
+                        .and_then(|part| part.signature.clone()),
+                    tool_calls: tool_calls.clone(),
+                },
+                MessagesMessage::Messages_tool_result {
+                    id,
+                    content,
+                    is_error,
+                } => M::Tool_result {
+                    id: id.clone(),
+                    content: content.clone(),
+                    is_error: *is_error,
+                },
+            }
+        };
+    let anthropic_request = provider_anthropic::Request {
+        system: request.system.clone(),
+        tools: request.tools.clone(),
+        tool_choice: request.tool_choice.clone(),
+        max_tokens: request.max_tokens,
+        temperature: request.temperature,
+        top_p: request.top_p,
+        top_k: request.top_k,
+        cache: request.cache.clone(),
+        cache_explicit: request.cache_explicit.clone(),
+        cache_manual: request.cache_manual.clone(),
+        ..provider_anthropic::default_request(
+            "anthropic",
+            &request.model,
+            request.messages.iter().map(placeholder).collect(),
+        )
+    };
+    let base = provider_anthropic::body(&anthropic_request);
+    // RT-TODO: cache_markers shape assumed (tool, system,
+    // Vec<Vec<Option<Json>>>) from the OCaml nth_opt use.
+    let (_tool_markers, _system_markers, message_markers) =
+        provider_anthropic::cache_markers(&anthropic_request);
+    let marker_of = |index: usize, part: i64| -> Option<Json> {
+        match message_markers.get(index) {
+            Some(markers) => markers
+                .get(part as usize)
+                .cloned()
+                .unwrap_or(None),
+            None => None,
+        }
+    };
+    let lower_cached = |index: usize, message: &MessagesMessage| -> Json {
+        match message {
+            MessagesMessage::Messages_assistant {
+                text,
+                reasoning,
+                tool_calls,
+            } => {
+                let mut blocks: Vec<Json> = reasoning
+                    .iter()
+                    .map(|part| {
+                        obj(vec![
+                            ("type".to_string(), str("thinking")),
+                            ("thinking".to_string(), str(&part.text)),
+                            (
+                                "signature".to_string(),
+                                str(part.signature.as_deref().unwrap_or("")),
+                            ),
+                        ])
+                    })
+                    .collect();
+                let text_part: i64 = if reasoning.is_empty() { 0 } else { 1 };
+                if !text.is_empty() {
+                    let block = provider_anthropic::text_block(text);
+                    let block = match marker_of(index, text_part) {
+                        Some(marker) => match block {
+                            Json::Object(mut fields) => {
+                                fields.push((
+                                    "cache_control".to_string(),
+                                    marker,
+                                ));
+                                Json::Object(fields)
+                            }
+                            other => other,
+                        },
+                        None => block,
+                    };
+                    blocks.push(block);
+                }
+                let call_start = text_part + if text.is_empty() { 0 } else { 1 };
+                blocks.extend(tool_calls.iter().enumerate().map(
+                    |(call_index, call)| {
+                        let mut fields = vec![
+                            ("type".to_string(), str("tool_use")),
+                            ("id".to_string(), str(&call.id)),
+                            ("name".to_string(), str(&call.name)),
+                            ("input".to_string(), call.input.clone()),
+                        ];
+                        if let Some(marker) =
+                            marker_of(index, call_start + call_index as i64)
+                        {
+                            fields.push(("cache_control".to_string(), marker));
+                        }
+                        obj(fields)
+                    },
+                ));
+                obj(vec![
+                    ("role".to_string(), str("assistant")),
+                    ("content".to_string(), Json::Array(blocks)),
+                ])
+            }
+            message => {
+                // RT-TODO: provider_anthropic::lower_message_cached
+                // optional arg (?provider) and marker_of shape:
+                // assumed (provider, marker_of closure, message).
+                let marker_of = |part: i64| marker_of(index, part);
+                provider_anthropic::lower_message_cached(
+                    "anthropic",
+                    &marker_of,
+                    &placeholder(message),
+                )
+            }
+        }
+    };
+    let max_tokens = request
+        .max_tokens
+        .unwrap_or(provider_anthropic::default_max_tokens);
+    let fields = body_fields(&base);
+    let lowered: Vec<Json> = request
+        .messages
+        .iter()
+        .enumerate()
+        .map(|(index, message)| lower_cached(index, message))
+        .collect();
+    let fields = set_field("messages", Some(Json::Array(lowered)), fields);
+    // Model Studio accepts enabled thinking without Anthropic's
+    // mandatory token budget; an explicit budget is fitted to half
+    // the output limit.
+    let fields = match thinking_type {
+        None => fields,
+        Some(type_) => {
+            let mut thinking_fields =
+                vec![("type".to_string(), str(&type_))];
+            if let Some(budget) = budget {
+                thinking_fields.push((
+                    "budget_tokens".to_string(),
+                    Json::Int(fit_thinking_budget(budget, Some(max_tokens))),
+                ));
+            }
+            set_field("thinking", Some(obj(thinking_fields)), fields)
+        }
+    };
+    let fields = match effort {
+        None => fields,
+        Some(effort) => set_field(
+            "output_config",
+            Some(obj(vec![("effort".to_string(), str(&effort))])),
+            fields,
+        ),
+    };
+    let mut fields = fields;
+    fields.reverse();
+    Ok(obj(fields))
+}

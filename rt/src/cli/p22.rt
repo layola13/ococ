@@ -1,0 +1,411 @@
+// Ported from lib/cli.ml (ococ 0.1.249), part 22.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+// RT-TODO: continuation of run_remote (scope fixed in compile loop)
+pub fn run_remote_cont1() -> RtAny {
+                                                          if approve then []
+                                                          else
+                                                            [ ("message",
+                                                               Json.String
+                                                                 Permission
+                                                                 .permission_rejected_feedback)
+                                                            ])))))
+                                        | _ -> ())
+                                      asks
+                                | _ -> ())
+                            | None -> ());
+                           /* question forms: cancel with feedback */
+                           (match
+                              json_request method_: "GET"
+                                ("/api/session/" + session_id + "/form") None
+                            with
+                            | Some json -> (
+                                match data_of json with
+                                | Json.Array forms ->
+                                    rt_list_iter
+                                      (fun form ->
+                                        match crate::json::find "id" form with
+                                        | Some (Json.String id)
+                                          when not (rt_hashtbl_mem replied id) ->
+                                            rt_hashtbl_replace replied id ();
+                                            let question =
+                                              match crate::json::find "metadata" form with
+                                              | Some metadata ->
+                                                  crate::json::find "kind" metadata
+                                                  = Some (Json.String "question")
+                                              | None -> false
+                                            in
+                                            ignore
+                                              (request method_: "DELETE"
+                                                 ("/api/session/" + session_id
+                                                 + "/form/" + id
+                                                 + if question then
+                                                     "?message="
+                                                     + question_cancelled_feedback
+                                                   else "")
+                                                 None)
+                                        | _ -> ())
+                                      forms
+                                | _ -> ())
+                            | None -> ());
+                           match
+                             json_request method_: "GET"
+                               ("/api/session/" + session_id
+                               + "/message?limit=200&order=asc")
+                               None
+                           with
+                           | Some json -> (
+                               match data_of json with
+                               | Json.Array messages ->
+                                   let after =
+                                     let rec go seen = function
+                                       | [] -> []
+                                       | m :: rest ->
+                                           if seen then m :: go true rest
+                                           else if
+                                             crate::json::find "id" m
+                                             = Some (Json.String message_id)
+                                           then go true rest
+                                           else go false rest
+                                     in
+                                     go false messages
+                                   in
+                                   let idles =
+                                     rt_list_filter
+                                       (fun m ->
+                                         crate::json::find "type" m
+                                         = Some (Json.String "idle"))
+                                       after
+                                   in
+                                   let idle =
+                                     match idles with
+                                     | first :: _ -> Some first
+                                     | [] -> None
+                                   in
+                                   /* Settled steps render as they land;
+                                      the idle marker reconciles the rest. */
+                                   rt_list_iter
+                                     (fun m ->
+                                       if
+                                         crate::json::find "type" m
+                                         = Some (Json.String "assistant")
+                                         && (idle != None
+                                            || string_field "finish" m != None)
+                                       then render_message m)
+                                     after;
+                                   (match idle with
+                                    | None ->
+                                        rt_thread_delay 0.2;
+                                        poll ()
+                                    | Some _ -> (
+                                        match background_pending () with
+                                        | Poly::Jobs running ->
+                                            waited = true;
+                                            if rt_list_length running != *shown
+                                            then {
+                                              shown = rt_list_length running;
+                                              let jobs =
+                                                Json.Array
+                                                  (rt_list_map
+                                                     (fun job ->
+                                                       Json.Object
+                                                         (rt_list_filter_map
+                                                            (fun name ->
+                                                              rt_option_map
+                                                                (fun value ->
+                                                                  ( name,
+                                                                    Json.String
+                                                                      value ))
+                                                                (string_field
+                                                                   name job))
+                                                            [ "id"; "kind";
+                                                              "title" ]))
+                                                     running)
+                                              in
+                                              if
+                                                not
+                                                  (emit "background_wait"
+                                                     (crate::int64::to_string
+                                                        (crate::message::now_ms ()))
+                                                     [ ("jobs", jobs) ])
+                                              then
+                                                sink.crate::run_cmd::stdout
+                                                  (crate::run_cmd::text_dim
+                                                  + format!
+                                                      "waiting for %d \
+                                                       background job%s"
+                                                      (List.length running)
+                                                      (if
+                                                         List.length running
+                                                         = 1
+                                                       then ""
+                                                       else "s")
+                                                  ^ Run_cmd.text_normal
+                                                  ^ "\n")
+                                            };
+                                            rt_thread_delay 0.2;
+                                            poll ()
+                                        | Poly::Wake ->
+                                            waited = true;
+                                            rt_thread_delay 0.2;
+                                            poll ()
+                                        | Poly::Done ->
+                                            /* finalError: the first idle
+                                               closes this prompt's turn;
+                                               later ones count only as
+                                               replies woken by this
+                                               prompt's background jobs. */
+                                            let turns =
+                                              if *waited then idles
+                                              else
+                                                match idles with
+                                                | first :: _ -> [ first ]
+                                                | [] -> []
+                                            in
+                                            let outcome_of idle =
+                                              match crate::json::find "outcome" idle with
+                                              | Some (Json.String o) -> o
+                                              | _ -> "succeeded"
+                                            in
+                                            let idle =
+                                              match
+                                                rt_list_find_opt
+                                                  (fun idle ->
+                                                    outcome_of idle
+                                                    != "succeeded")
+                                                  turns
+                                              with
+                                              | Some idle -> idle
+                                              | None -> rt_list_hd turns
+                                            in
+                                            let outcome = outcome_of idle in
+                                            if outcome = "succeeded" then
+                                              finish 0
+                                            else {
+                                          let error_json = crate::json::find "error" idle in
+                                          let message =
+                                            match error_json with
+                                            | Some error -> (
+                                                match
+                                                  string_field "message" error
+                                                with
+                                                | Some m -> m
+                                                | None -> "Session " + outcome)
+                                            | None -> "Session " + outcome
+                                          in
+                                          let error =
+                                            match error_json with
+                                            | Some error ->
+                                                Some
+                                                  {
+                                                    crate::message::type_ =
+                                                      rt_option_value
+                                                        (string_field "type" error)
+                                                        default: "unknown";
+                                                    message;
+                                                    status =
+                                                      (match
+                                                         crate::json::find "status" error
+                                                       with
+                                                       | Some (Json.Number text) ->
+                                                           int_of_string_opt text
+                                                       | _ -> None);
+                                                    retryAfterMs =
+                                                      (match
+                                                         crate::json::find "retryAfterMs"
+                                                           error
+                                                       with
+                                                       | Some (Json.Number text) ->
+                                                           int_of_string_opt text
+                                                       | _ -> None);
+                                                    response_body =
+                                                      (match
+                                                         crate::json::find "response"
+                                                           error
+                                                       with
+                                                       | Some response ->
+                                                           string_field "body"
+                                                             response
+                                                       | None -> None);
+                                                  }
+                                            | None -> None
+                                          ;
+                                          finish
+                                            (fail ~session_id ?error message)
+                                            }))
+                               | _ ->
+                                   rt_thread_delay 0.2;
+                                   poll ())
+                           | None ->
+                               rt_thread_delay 0.2;
+                               poll ()
+                         }
+                       ;
+                       poll ())))
+}
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn run_command(args: RtAny) -> RtAny {
+      if has_help args then {
+        print_string run_help;
+        0
+      }
+      else if has_version args then print_version ()
+      else
+        match crate::run_cmd::parse args with
+        | Error message -> error_exit run_help message
+        | Ok options ->
+            let sink : crate::run_cmd::sink =
+              {
+                /* process.stdout.write per event: flush each write so
+                   json/text consumers see events during a long turn. */
+                stdout =
+                  (fun text ->
+                    print_string text;
+                    flush stdout);
+                stderr = prerr_string;
+                is_tty = rt_unix_isatty rt_unix_stdout;
+              }
+            ;
+            /* SIGINT/SIGTERM (index.ts + shutdown-deadline.ts):
+               cancel the session, persist, exit 130/143, bounded by
+               the client-service shutdown deadline; a second signal
+               exits at once. SIGHUP forwards as SIGTERM only with a
+               terminal. The remote poll interrupts the server
+               session on signal. */
+            run_signal_exit = 0;
+            crate::run_cmd::set_cancelled false;
+            noninteractive_forms = true;
+            let release_deadline =
+              crate::shutdown_deadline::install
+                on_first: (fun signum ->
+                  run_signal_exit = (if signum = rt_sys_sigint then 130 else 143);
+                  crate::run_cmd::set_cancelled true;
+                  rt_list_iter
+                    (fun id -> ignore (crate::session_execution::interrupt id))
+                    (crate::session_execution::active ()))
+                ()
+            ;
+            let restore_signals () =
+              release_deadline ();
+              noninteractive_forms = false
+            ;
+            /* run.ts validates fork/worktree before reading stdin: a
+               bad combination must not block on an open pipe. */
+            match crate::run_cmd::validate options with
+            | Error message ->
+                crate::run_cmd::report_error ~sink format: options.crate::run_cmd::format
+                  message;
+                restore_signals ();
+                1
+            | Ok () ->
+            flush_deps_gate ();
+            let piped =
+              if rt_unix_isatty rt_unix_stdin then None
+              else
+                read_piped_input
+                  has_message: 
+                    (rt_string_concat " " options.crate::run_cmd::message != "")
+                  rt_unix_stdin
+            ;
+            let directory = rt_sys_getcwd () ;
+            /* run.ts order: fork/worktree validation, merged message,
+               and file preparation all fail before execute() creates
+               a worktree or resolves the session target; errors go
+               through reportRunError (json line on stdout under
+               --format json, red UI error otherwise). */
+            let preflight =
+              match crate::run_cmd::validate options with
+              | Error _ as error -> error
+              | Ok () -> (
+                  match crate::run_cmd::prepare_message options piped with
+                  | Error _ as error -> error
+                  | Ok _ -> (
+                      match
+                        crate::run_cmd::prepare_files ~directory options.crate::run_cmd::files
+                      with
+                      | Error _ as error -> error
+                      | Ok _ -> Ok ()))
+            ;
+            let worktree_directory =
+              match preflight with
+              | Error _ as error -> error
+              | Ok () -> (
+                  match options.crate::run_cmd::worktree with
+              | None -> Ok directory
+              | Some worktree ->
+                  /* Worktree creation still runs over the local
+                     wiring; the context is closed before the server
+                     child starts so the two never share the DB. */
+                  let ctx = load_context () ;
+                  let result =
+                    let wiring, project = worktree_wiring ctx ~directory ;
+                    let name =
+                      match worktree with
+                      | Run_cmd.Unnamed -> None
+                      | Run_cmd.Named name -> Some name
+                    ;
+                    match
+                      crate::worktree_wire::create_location wiring ~project ~directory
+                        ?name ()
+                    with
+                    | Ok location ->
+                        prerr_endline (crate::worktree_wire::run_line location.root);
+                        Ok location.directory
+                    | Error error -> Error (crate::worktree::error_message error)
+                  ;
+                  close_context ctx;
+                  result)
+            ;
+            /* handlers/run.ts: ServerConnection.resolve({
+                 autostart: false }) -- the background service when
+               already up, otherwise a private standalone server for
+               this run alone; --standalone forces the private
+               server, --server names an explicit one. Execution is
+               never in-process, so run shares serve mode's provider
+               transport exactly. */
+            let outcome =
+              match worktree_directory with
+              | Error message ->
+                  crate::run_cmd::report_error ~sink format: options.crate::run_cmd::format
+                    message;
+                  1
+              | Ok directory -> (
+                  match
+                    crate::service::resolve_connection
+                      server: 
+                        (rt_option_map
+                           (fun url ->
+                             match crate::service::infer_server_url url with
+                             | Ok inferred -> inferred
+                             | Error _ -> url)
+                           options.crate::run_cmd::server)
+                      standalone: options.crate::run_cmd::standalone
+                      autostart: false mismatch: Poly::Ignore ~version
+                      standalone_command: [ self_executable (); "serve" ]
+                      command: [ self_executable (); "serve"; "--service" ]
+                      (crate::platform::paths::current ()) ()
+                  with
+                  | Error message ->
+                      crate::debug_log::logf "run resolve_connection error: %s" message;
+                      crate::run_cmd::report_error ~sink
+                        format: options.crate::run_cmd::format message;
+                      1
+                  | Ok connection ->
+                      let code =
+                        run_remote
+                          endpoint: (crate::service::connection_endpoint connection)
+                          ~options ~sink ~directory ~piped
+                      ;
+                      (match connection with
+                       | Service.Standalone_conn standalone ->
+                           crate::service::stop_standalone standalone
+                       | Service.Explicit _ | Service.Managed _ -> ());
+                      code)
+            ;
+            restore_signals ();
+            if *run_signal_exit != 0 then *run_signal_exit else outcome
+}

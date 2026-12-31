@@ -1,0 +1,581 @@
+// Ported from lib/simulated_provider.ml (ococ 0.1.249).
+// simulation/src/backend/simulated-provider.ts + openai.ts +
+// control-server.ts: the DRIVE backend endpoint. A loopback
+// WebSocket JSON-RPC control server (simulation.handshake,
+// llm.attach/pending/chunk/finish/disconnect,
+// tool.attach/update/finish/fail) drives the scripted model:
+// provider requests to the OpenAI chat endpoint become pending
+// invocations (inv_N) notified to the attached controller as
+// llm.request, and driver items stream back as OpenAI Chat SSE
+// terminated by [DONE]. Simulated tools registered by
+// tool.attach invoke over the same socket (tool_N,
+// tool.invocation / tool.cancel notifications).
+//
+// OCaml failwith maps to Result<_, String> with verbatim text.
+// OCaml per-invocation Condition.t maps to one provider Condvar
+// broadcast on every event (extra wakeups only; waiters re-check
+// their own queue/completion under the provider mutex).
+
+use std::collections::{HashMap, VecDeque};
+use std::io::Write;
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+
+use crate::json::Json;
+use crate::websocket;
+
+pub fn capabilities() -> Vec<&'static str> {
+    vec![
+        "llm.attach",
+        "llm.chunk",
+        "llm.finish",
+        "llm.disconnect",
+        "llm.pending",
+        "llm.request",
+        "llm.tool-input-delta",
+        "tool.attach",
+        "tool.update",
+        "tool.finish",
+        "tool.fail",
+        "tool.invocation",
+        "tool.cancel",
+    ]
+}
+
+pub const OPENAI_URL: &str = "https://api.openai.com/v1/chat/completions";
+pub fn openai_url() -> &'static str {
+    OPENAI_URL
+}
+
+#[derive(Clone)]
+pub enum Event {
+    Item(Json),
+    Finish(String),
+    Disconnected,
+}
+
+pub struct Invocation {
+    pub id: String,
+    pub url: String,
+    pub body: Json,
+    pub events: VecDeque<Event>,
+}
+
+pub struct Client {
+    pub fd: TcpStream,
+    pub send_mutex: Mutex<()>,
+    pub closed: AtomicBool,
+}
+
+impl Client {
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
+    }
+}
+
+pub struct ToolInvocation {
+    pub tool_id: String,
+    pub notification: Json,
+    pub progress: Arc<dyn Fn(Json) + Send + Sync>,
+    pub update: Option<(i64, String)>,
+    pub completion: Option<Result<(Json, Vec<Json>), String>>,
+}
+
+pub struct Inner {
+    pub version: String,
+    pub counter: i64,
+    pub tool_counter: i64,
+    pub pending: HashMap<String, Invocation>,
+    pub pending_order: Vec<String>,
+    pub controller: Option<Arc<Client>>,
+    pub tool_controller: Option<Arc<Client>>,
+    pub registrations: Vec<Json>,
+    pub generation: i64,
+    pub tool_pending: HashMap<String, ToolInvocation>,
+    pub tool_order: Vec<String>,
+    pub completed: HashMap<String, String>,
+    // Settled completions awaiting their invoke_tool waiter
+    // (OCaml: inv.completion on the record the waiter closes over;
+    // the record is already removed from tool_pending).
+    pub tool_completions: HashMap<String, Result<(Json, Vec<Json>), String>>,
+    // Terminal stream events parked after llm.finish/disconnect
+    // removed the invocation (OCaml: events stay on the record the
+    // stream thread closes over, queued items before Finish kept).
+    pub stream_events: HashMap<String, VecDeque<Event>>,
+    pub completed_order: Vec<String>,
+    pub listen_fd: Option<TcpListener>,
+    pub url: String,
+    pub stopped: bool,
+}
+
+pub struct SimulatedProvider {
+    pub inner: Mutex<Inner>,
+    pub cond: Condvar,
+}
+
+// OCaml type t.
+pub type T = SimulatedProvider;
+
+pub fn write_all(fd: &TcpStream, text: &str) -> Result<(), String> {
+    let mut stream = fd;
+    stream
+        .write_all(text.as_bytes())
+        .map_err(|e| format!("Unix.write: {}", e))
+}
+
+pub const MAX_OUTBOUND_BYTES: i64 = 64 * 1024 * 1024;
+pub fn max_outbound_bytes() -> i64 {
+    MAX_OUTBOUND_BYTES
+}
+
+pub fn send_text(client: &Client, message: &str) -> Result<(), String> {
+    if message.len() as i64 > MAX_OUTBOUND_BYTES {
+        return Err(format!(
+            "Simulation outbound queue exceeds {} bytes",
+            MAX_OUTBOUND_BYTES
+        ));
+    }
+    let _guard = client.send_mutex.lock().unwrap();
+    if client.is_closed() {
+        return Err("Simulation control socket is not open".to_string());
+    }
+    write_all(&client.fd, &websocket::text_frame(message))
+}
+
+pub fn notify(client: &Client, method_: &str, params: Json) -> Result<(), String> {
+    send_text(
+        client,
+        &Json::Object(vec![
+            ("jsonrpc".to_string(), Json::String("2.0".to_string())),
+            ("method".to_string(), Json::String(method_.to_string())),
+            ("params".to_string(), params),
+        ])
+        .to_string(),
+    )
+}
+
+pub fn invocation_json(inv: &Invocation) -> Json {
+    Json::Object(vec![
+        ("id".to_string(), Json::String(inv.id.clone())),
+        ("url".to_string(), Json::String(inv.url.clone())),
+        ("body".to_string(), inv.body.clone()),
+    ])
+}
+
+// with_lock t f — callers lock t.inner directly; this helper keeps
+// the OCaml shape for simple closures.
+pub fn with_lock<R, F: FnOnce(&mut Inner) -> R>(t: &SimulatedProvider, f: F) -> R {
+    let mut inner = t.inner.lock().unwrap();
+    f(&mut inner)
+}
+
+// ---- validation helpers (protocol/src/simulation.ts Backend) ----
+
+pub fn provider_safe(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    let n = bytes.len();
+    if !(1..=64).contains(&n) {
+        return false;
+    }
+    let c = bytes[0] as char;
+    if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+        return false;
+    }
+    let mut i = 1;
+    while i < n {
+        let c = bytes[i] as char;
+        if !((c >= 'a' && c <= 'z')
+            || (c >= 'A' && c <= 'Z')
+            || (c >= '0' && c <= '9')
+            || c == '_'
+            || c == '-')
+        {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+pub fn string_field(obj: &Json, name: &str) -> Option<String> {
+    match obj.find(name) {
+        Some(Json::String(value)) => Some(value.clone()),
+        _ => None,
+    }
+}
+
+pub fn exposed_tool_name(registration: &Json) -> String {
+    match string_field(registration, "name") {
+        None => String::new(),
+        Some(name) => match registration.find("options") {
+            Some(options) => match string_field(options, "namespace") {
+                Some(namespace) => {
+                    format!(
+                        "{}_{}",
+                        namespace
+                            .chars()
+                            .map(|c| if c == '.' { '_' } else { c })
+                            .collect::<String>(),
+                        name
+                    )
+                }
+                None => name,
+            },
+            None => name,
+        },
+    }
+}
+
+pub fn validate_tools(tools: &[Json]) -> Result<(), String> {
+    for tool in tools {
+        match string_field(tool, "name") {
+            Some(name) if provider_safe(&name) => {}
+            _ => return Err("simulated tool names must be provider-safe".to_string()),
+        }
+        if let Some(options) = tool.find("options") {
+            if let Some(namespace) = string_field(options, "namespace") {
+                if !namespace.split('.').all(provider_safe) {
+                    return Err(
+                        "simulated tool namespaces must contain provider-safe segments"
+                            .to_string(),
+                    );
+                }
+            }
+        }
+        if string_field(tool, "name").as_deref() == Some("execute")
+            && match tool.find("options") {
+                Some(options) => {
+                    string_field(options, "namespace").is_none()
+                        && options.find("codemode") == Some(&Json::Bool(false))
+                }
+                None => false,
+            }
+        {
+            return Err(
+                "direct simulated tool name \"execute\" is reserved".to_string(),
+            );
+        }
+    }
+    let names: Vec<String> = tools.iter().map(exposed_tool_name).collect();
+    if names.iter().any(|name| !provider_safe(name)) {
+        return Err(
+            "simulated tool names including namespaces must be provider-safe"
+                .to_string(),
+        );
+    }
+    let mut seen: HashMap<String, ()> = HashMap::new();
+    for name in &names {
+        if seen.contains_key(name) {
+            return Err(
+                "simulated tool registrations must have unique exposed names"
+                    .to_string(),
+            );
+        }
+        seen.insert(name.clone(), ());
+    }
+    Ok(())
+}
+
+pub fn canonical(value: &Json) -> Json {
+    match value {
+        Json::Object(fields) => {
+            let mut fields = fields.clone();
+            fields.sort_by(|(a, _), (b, _)| a.cmp(b));
+            Json::Object(
+                fields
+                    .into_iter()
+                    .map(|(k, v)| (k, canonical(&v)))
+                    .collect(),
+            )
+        }
+        Json::Array(items) => Json::Array(items.iter().map(canonical).collect()),
+        other => other.clone(),
+    }
+}
+
+pub fn fingerprint(value: &Json) -> String {
+    canonical(value).to_string()
+}
+
+// ---- driver operations ----
+
+pub fn require_invocation<'a>(
+    inner: &'a mut Inner,
+    id: &str,
+) -> Result<&'a mut Invocation, String> {
+    match inner.pending.get_mut(id) {
+        Some(inv) => Ok(inv),
+        None => Err(format!(
+            "Simulated provider invocation not found or already finished: {}",
+            id
+        )),
+    }
+}
+
+pub fn remove_invocation(inner: &mut Inner, id: &str) {
+    inner.pending.remove(id);
+    inner.pending_order.retain(|other| other != id);
+}
+
+// push_event inv event + Condition.broadcast inv.cond; the
+// broadcast is the provider condvar, done by callers via
+// t.cond.notify_all() after unlocking/releasing as needed.
+pub fn push_event(inv: &mut Invocation, event: Event) {
+    inv.events.push_back(event);
+}
+
+pub fn pending_list(inner: &Inner) -> Vec<Json> {
+    // OCaml returns invocation records; JSON snapshots are what
+    // every caller uses (invocation_json).
+    inner
+        .pending_order
+        .iter()
+        .filter_map(|id| inner.pending.get(id))
+        .map(invocation_json)
+        .collect()
+}
+
+pub fn registrations(t: &SimulatedProvider) -> Vec<Json> {
+    with_lock(t, |inner| inner.registrations.clone())
+}
+
+// Registration snapshot with its generation: a tool definition
+// captured for a step must fail if tool.attach replaced the
+// registrations before the call runs (invoke generation check in
+// simulated-provider.ts).
+pub fn registrations_snapshot(t: &SimulatedProvider) -> (i64, Vec<Json>) {
+    with_lock(t, |inner| (inner.generation, inner.registrations.clone()))
+}
+
+pub fn require_tool_controller(
+    inner: &Inner,
+    client: &Arc<Client>,
+) -> Result<(), String> {
+    match &inner.tool_controller {
+        Some(current) if Arc::ptr_eq(current, client) => Ok(()),
+        _ => Err("Drive tool controller is not attached".to_string()),
+    }
+}
+
+// require_tool t client id: controller check + pending lookup
+// (inlined at the tool.update site in p02, kept here by name).
+pub fn require_tool<'a>(
+    inner: &'a mut Inner,
+    client: &Arc<Client>,
+    id: &str,
+) -> Result<&'a mut ToolInvocation, String> {
+    require_tool_controller(inner, client)?;
+    match inner.tool_pending.get_mut(id) {
+        Some(inv) => Ok(inv),
+        None => Err(format!(
+            "Simulated tool invocation not found or already finished: {}",
+            id
+        )),
+    }
+}
+
+pub fn settle_tool(
+    t: &SimulatedProvider,
+    client: &Arc<Client>,
+    id: &str,
+    completion: &Json,
+) -> Result<(), String> {
+    let mut inner = t.inner.lock().unwrap();
+    require_tool_controller(&inner, client)?;
+    let print = fingerprint(completion);
+    if !inner.tool_pending.contains_key(id) {
+        if inner.completed.get(id) == Some(&print) {
+            return Ok(());
+        }
+        return Err(format!(
+            "Simulated tool invocation not found or already finished: {}",
+            id
+        ));
+    }
+    inner.tool_pending.remove(id);
+    inner.tool_order.retain(|other| other != id);
+    inner.completed.insert(id.to_string(), print);
+    inner.completed_order.push(id.to_string());
+    while inner.completed_order.len() > 256 {
+        let oldest = inner.completed_order.remove(0);
+        inner.completed.remove(&oldest);
+    }
+    // OCaml sets inv.completion on the removed record; the waiter
+    // reads it from tool_completions here.
+    let result = match completion.find("type") {
+        Some(Json::String(kind)) if kind == "success" => {
+            match completion.find("output") {
+                Some(output) => {
+                    let structured = output
+                        .find("structured")
+                        .cloned()
+                        .unwrap_or(Json::Null);
+                    let content = match output.find("content") {
+                        Some(Json::Array(parts)) => parts
+                            .iter()
+                            .map(|part| {
+                                if string_field(part, "type").as_deref()
+                                    == Some("file")
+                                {
+                                    let mime = string_field(part, "mime")
+                                        .unwrap_or_default();
+                                    let data = string_field(part, "data")
+                                        .unwrap_or_default();
+                                    let mut fields = vec![
+                                        (
+                                            "type".to_string(),
+                                            Json::String("file".to_string()),
+                                        ),
+                                        (
+                                            "uri".to_string(),
+                                            Json::String(format!(
+                                                "data:{};base64,{}",
+                                                mime, data
+                                            )),
+                                        ),
+                                        (
+                                            "mime".to_string(),
+                                            Json::String(mime),
+                                        ),
+                                    ];
+                                    if let Some(name) =
+                                        string_field(part, "name")
+                                    {
+                                        fields.push((
+                                            "name".to_string(),
+                                            Json::String(name),
+                                        ));
+                                    }
+                                    Json::Object(fields)
+                                } else {
+                                    part.clone()
+                                }
+                            })
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    Ok((structured, content))
+                }
+                None => Ok((Json::Null, Vec::new())),
+            }
+        }
+        _ => Err(string_field(completion, "message").unwrap_or_default()),
+    };
+    inner.tool_completions.insert(id.to_string(), result);
+    drop(inner);
+    t.cond.notify_all(); // Condition.broadcast inv.cond
+    Ok(())
+}
+
+// Invoke a simulated tool; blocks until tool.finish/tool.fail or
+// cancellation. The notification is replayed to a reconnecting
+// controller by tool.attach.
+#[allow(clippy::too_many_arguments)]
+pub fn invoke_tool(
+    t: &SimulatedProvider,
+    name: &str,
+    input: Json,
+    session_id: &str,
+    agent: &str,
+    message_id: &str,
+    call_id: &str,
+    progress: Arc<dyn Fn(Json) + Send + Sync>,
+    generation: Option<i64>,
+) -> Result<Result<(Json, Vec<Json>), String>, String> {
+    let id = {
+        let mut inner = t.inner.lock().unwrap();
+        if let Some(expected) = generation {
+            if expected != inner.generation {
+                return Err(format!(
+                    "Simulated tool registration is no longer active: {}",
+                    name
+                ));
+            }
+        }
+        inner.tool_counter += 1;
+        let id = format!("tool_{}", inner.tool_counter);
+        let notification = Json::Object(vec![
+            ("id".to_string(), Json::String(id.clone())),
+            ("name".to_string(), Json::String(name.to_string())),
+            ("input".to_string(), input),
+            (
+                "context".to_string(),
+                Json::Object(vec![
+                    (
+                        "sessionID".to_string(),
+                        Json::String(session_id.to_string()),
+                    ),
+                    ("agent".to_string(), Json::String(agent.to_string())),
+                    (
+                        "messageID".to_string(),
+                        Json::String(message_id.to_string()),
+                    ),
+                    ("id".to_string(), Json::String(call_id.to_string())),
+                ]),
+            ),
+        ]);
+        let controller = inner.tool_controller.clone();
+        inner.tool_pending.insert(
+            id.clone(),
+            ToolInvocation {
+                tool_id: id.clone(),
+                notification: notification.clone(),
+                progress,
+                update: None,
+                completion: None,
+            },
+        );
+        inner.tool_order.push(id.clone());
+        if let Some(client) = controller {
+            if !client.is_closed() {
+                // ignore (notify ...) — OCaml ignores the result
+                // value but an exception would propagate; send_text
+                // failure is likewise surfaced here as ignored to
+                // match `ignore` on the unit result.
+                let _ = notify(&client, "tool.invocation", notification);
+            }
+        }
+        id
+    };
+    let mut inner = t.inner.lock().unwrap();
+    loop {
+        match inner.tool_completions.remove(&id) {
+            Some(completion) => return Ok(completion),
+            None => {
+                inner = t.cond.wait(inner).unwrap();
+            }
+        }
+    }
+}
+
+pub fn cancel_tool(t: &SimulatedProvider, id: &str) {
+    let controller = {
+        let mut inner = t.inner.lock().unwrap();
+        if !inner.tool_pending.contains_key(id) {
+            return;
+        }
+        inner.tool_pending.remove(id);
+        inner.tool_order.retain(|other| other != id);
+        inner
+            .tool_completions
+            .insert(id.to_string(), Err("interrupted".to_string()));
+        inner.tool_controller.clone()
+    };
+    t.cond.notify_all(); // Condition.broadcast inv.cond
+    if let Some(client) = controller {
+        if !client.is_closed() {
+            let _ = notify(
+                &client,
+                "tool.cancel",
+                Json::Object(vec![
+                    ("id".to_string(), Json::String(id.to_string())),
+                    (
+                        "reason".to_string(),
+                        Json::String("interrupted".to_string()),
+                    ),
+                ]),
+            );
+        }
+    }
+}

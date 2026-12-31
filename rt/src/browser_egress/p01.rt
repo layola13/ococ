@@ -1,0 +1,856 @@
+// Ported from lib/browser_egress.ml (ococ 0.1.249).
+// Part p01 (split at top-level declaration boundaries; every .rt < 1000 lines).
+// Copy phase: no compile/run/proof. Curried application, record
+// construction/update and stdlib calls (String::length, List::map,
+// Unix::read, ...) keep OCaml shapes for the compile/fix loop;
+// RT-TODO markers below and inline name the remaining idioms.
+// RT-TODO: Printf format specifiers converted to {} (x12)
+// RT-TODO: as-pattern (x2)
+// RT-TODO: closures (fun) (x33)
+// RT-TODO: decr (x1)
+// RT-TODO: exception raise -> panic!/Err (x3)
+// RT-TODO: labelled/optional arguments (x20)
+// RT-TODO: list cons :: (x12)
+// RT-TODO: local let rec (x11)
+// RT-TODO: module-level mutable state (x2)
+// RT-TODO: pipe |> (x2)
+// RT-TODO: ref deref ! (x3)
+// RT-TODO: string/list concat ^ @ -> + (x1)
+// RT-TODO: try/catch exception handling (x9)
+// RT-TODO: variant record payload (x1)
+
+use super::*;
+
+// Browser egress policy: a 1:1 semantic port of opencode v2.6.6
+//   packages/plugin-browser/src/egress-policy.ts.
+//
+//   One policy belongs to one desktop attachment (created only when the
+//   stream tunnel experiment is enabled; the legacy tunnel then also
+//   runs under it). It grants explicit private preview host/ports,
+//   resolves a tunnel target once on the server, validates EVERY
+//   resolved address (single uniform class, sticky process-wide class
+//   pins), and connects only to the verified IPs.
+//
+//   Approximations, where the original leans on Node:
+//   - DNS is [Unix.getaddrinfo] (the system resolver, as Node's
+//     dns.lookup) instead of Node's verbatim lookup; result order and
+//     duplicates follow the system.
+//   - Connect tries the verified addresses in order under one shared
+//     deadline instead of Node's autoSelectFamily happy-eyeballs.
+//   - The hosts-file cache keys on (dev, ino, mtime, ctime, size) at
+//     second granularity (Unix.stat has no ns timestamps).
+pub enum AddressClass {
+    Public,
+    Loopback,
+    Private,
+    Metadata,
+    Reserved,
+}
+
+pub fn address_class_to_string<Arg0>(__arg: Arg0) {
+    match __arg {
+       Public => "public"
+      , Loopback => "loopback"
+      , Private => "private"
+      , Metadata => "metadata"
+      , Reserved => "reserved"
+    }
+}
+
+// Hard caps on sticky hostname pins; a full table fails closed on new
+//   hosts without evicting history. Public and local capacities are
+//   separate so public-name exhaustion cannot starve local previews.
+pub const default_max_public_pins: i64 = 65_536;
+
+pub const default_max_local_pins: i64 = 4_096;
+
+// Maximum OS hosts file size parsed for automatic loopback alias
+//   authorization (1 MiB).
+pub fn max_hosts_file_bytes() {
+    1024 * 1024
+}
+
+pub struct PinStore {
+    pub public_pins: std::collections::HashMap<String, ()>,
+    pub local_pins: std::collections::HashMap<String, AddressClass>,
+    pub max_public_pins: i64,
+    pub max_local_pins: i64,
+    pub pin_mutex: std::sync::Mutex<()>,
+}
+
+pub fn create_pin_store<Arg0, Arg1>(max_public_pins: Arg0, max_local_pins: Arg1) {
+    {
+        public_pins : Hashtbl::create 64,
+        local_pins : Hashtbl::create 64,
+        max_public_pins,
+        max_local_pins,
+        pin_mutex : Mutex::create (),
+      }
+}
+
+pub struct ResolvedAddress {
+    pub address: String,
+    pub family: i64,
+}
+
+pub type Resolver = Box<dyn Fn(String) -> Result<Vec<ResolvedAddress>, String>>;
+
+pub enum Decision {
+    Allowed(AddressClass),
+    Denied { /*RT-TODO: record payload*/ { address_class : address_class; reason : string } },
+}
+
+// EgressDeniedError: [denied] distinguishes policy refusals (the mux
+//   maps them to POLICY_DENIED) from plain connect/resolve failures.
+pub struct Error {
+    pub message: String,
+    pub denied: bool,
+}
+
+pub fn denied<Arg0>(message: Arg0) {
+    { message, denied : true }
+}
+
+pub fn plain<Arg0>(message: Arg0) {
+    { message, denied : false }
+}
+
+// Non-HTTP infrastructure and management ports refused on loopback
+//   and private targets so a loaded page cannot reach local SSH, mail,
+//   SMB, Docker, or Kubernetes control planes.
+pub const blocked_management_ports: &[i64] = &[22, 23, 25, 111, 135, 137, 138, 139, 445, 2375, 2376, 6443, 10250];
+
+pub fn metadata_hosts() {
+    vec![
+        "metadata",
+        "metadata.google.internal",
+        "metadata.goog",
+        "instance-data",
+        "instance-data.ec2.internal",
+        "metadata.azure.internal",
+        "metadata.packet.net",
+        "metadata.platformequinix.com",
+      ]
+}
+
+pub fn read_allow_private_lan_env<Arg0>(getenv: Arg0) {
+    match getenv "OPENCODE_BROWSER_ALLOW_PRIVATE_LAN" {
+       None => false
+      , Some value => (
+          match String::lowercase_ascii (String::trim value) {
+           "1" , "true" , "yes" => true
+          , _ => false)
+    }
+    }
+}
+
+// --- host / IP parsing (egress-policy.ts helpers) ---
+pub fn normalize_host<Arg0>(host: Arg0) {
+    let host = String::trim host ;
+      let host =
+        // replace(/^\[|\]$/g, ""): a leading [ and a trailing ] each go.
+        let host =
+          if String::length host > 0 && host.as_bytes()[0] == b'[' {
+            String::sub host 1 (String::length host - 1)
+          } else { host
+        ;
+        if String::length host > 0 && host.as_bytes()[String::length host - 1] == b']' {
+          String::sub host 0 (String::length host - 1)
+        } else { host
+      ;
+      let length = std::cell::RefCell::new (String::length host) ;
+      while *length > 0 && host.as_bytes()[*length - 1] == b'.' {
+        /*RT-TODO: decr*/ length
+      };
+      String::lowercase_ascii (String::sub host 0 *length)
+    }
+    }
+}
+
+pub fn is_metadata_host<Arg0>(host: Arg0) {
+    let normalized = normalize_host host ;
+      List::mem normalized metadata_hosts
+      || String::ends_with suffix:".metadata.google.internal" normalized
+}
+
+pub fn is_reserved_localhost_domain<Arg0>(normalized: Arg0) {
+    normalized == "localhost"
+      || String::ends_with suffix:".localhost" normalized
+}
+
+// Strict dotted-quad (Node isIP === 4): four decimal parts, no
+//   leading zeros unless the part is exactly "0", each 0..255.
+pub fn parse_ipv4_strict<Arg0>(text: Arg0) {
+    match String::split_on_char b'.' text {
+       [ a, b, c, d ] =>
+          let part = |text|
+            let length = String::length text ;
+            if length == 0 || length > 3 { None
+            } else if length > 1 && text.as_bytes()[0] == b'0' { None
+            } else if
+              String::for_all (|c| c >= b'0' && c <= b'9') text
+            {
+              let value = int_of_string text ;
+              if value <= 255 { Some value } else { None
+            } else { None
+          ;
+          (match (part a, part b, part c, part d) {
+           Some a, Some b, Some c, Some d =>
+              Some ((a << 24) | (b << 16) | (c << 8) | d)
+          , _ => None)
+      , _ => None
+    }
+    }
+    }
+    }
+}
+
+// IPv6 groups (parseIpv6): embedded IPv4 suffix, one "::", hex
+//   groups. Node isIP === 6 also rejects bad groups; parseInt in the
+//   original would accept some, but isIP gates every caller.
+pub fn parse_ipv6<Arg0>(text: Arg0) {
+    let hex_group = |group|
+        let length = String::length group ;
+        if length == 0 || length > 4 { None
+        } else if
+          String::for_all
+            (|c|
+              (c >= b'0' && c <= b'9')
+              || (c >= b'a' && c <= b'f')
+              || (c >= b'A' && c <= b'F'))
+            group
+        { Some (int_of_string ("0x" + group))
+        } else { None
+      ;
+      let normalized =
+        match String::rindex_opt text b':' {
+         Some index
+          if String::contains
+                 (String::sub text (index + 1) (String::length text - index - 1))
+                 b'.' => (
+            let ipv4_text =
+              String::sub text (index + 1) (String::length text - index - 1)
+            ;
+            match parse_ipv4_strict ipv4_text {
+             None => None
+            , Some v4 =>
+                Some
+                  (format! "{}:{}:{}"
+                     (String::sub text 0 index)
+                     ((v4 >> 16) & 0xffff)
+                     (v4 & 0xffff)))
+        , _ => Some text
+      ;
+      match normalized {
+       None => None
+      , Some normalized => (
+          // split("::")
+          let halves =
+            /*RT-TODO: local recursive fn*/ let find = |from|
+              if from + 1 >= String::length normalized { None
+              } else if normalized.as_bytes()[from] == b':' && normalized.as_bytes()[from + 1] == b':' {
+                Some from
+              } else { find (from + 1)
+            ;
+            match find 0 {
+             None => vec![ normalized ]
+            , Some index =>
+                let left = String::sub normalized 0 index ;
+                let right =
+                  String::sub normalized (index + 2)
+                    (String::length normalized - index - 2)
+                ;
+                if String::contains right b':' && false { vec![ left, right ]
+                } else { [ left, right ]
+          ;
+          let groups_of = |text|
+            if text == "" { Some []
+            } else {
+              let parts = String::split_on_char b':' text ;
+              /*RT-TODO: local recursive fn*/ let loop = |acc| match __arg {
+                 [] => Some (List::rev acc)
+                , part /*RT-TODO: cons*/ , rest => (
+                    match hex_group part {
+                     Some value => loop (value /*RT-TODO: cons*/ , acc) rest
+                    , None => None)
+              ;
+              loop [] parts
+          ;
+          match halves {
+           [ single ] => (
+              match groups_of single {
+               Some groups if List::length groups == 8 => Some (Array::of_list groups)
+              , _ => None)
+          , [ left, right ] => (
+              // A second "::" makes the original's split longer than 2.
+              /*RT-TODO: local recursive fn*/ let has_double = |from|
+                from + 1 < String::length right
+                && ((right.as_bytes()[from] == b':' && right.as_bytes()[from + 1] == b':')
+                   || has_double (from + 1))
+              ;
+              if has_double 0 { None
+              } else {
+                match (groups_of left, groups_of right) {
+                 Some left, Some right
+                  if List::length left + List::length right <= 7 =>
+                    let out = Array::make 8 0 ;
+                    List::iteri (|i, value| out[i as usize] = value) left;
+                    let offset = 8 - List::length right ;
+                    List::iteri (|i, value| out[offset + i as usize] = value) right;
+                    Some out
+                , _ => None)
+          , _ => None)
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+}
+
+pub fn is_ip<Arg0>(text: Arg0) {
+    if parse_ipv4_strict text != None { 4
+      } else if String::contains text b':' && parse_ipv6 text != None { 6
+      } else { 0
+    }
+}
+
+//* Strict direct-loopback check used for positive authorization
+//    (`.localhost` and OS hosts-file entries): ONLY 127.0.0.0/8, ::1,
+//    and ::ffff:127.0.0.0/8.
+pub fn is_direct_loopback_address<Arg0>(input: Arg0) {
+    let trimmed = String::lowercase_ascii (String::trim input) ;
+      if trimmed == "" || String::contains trimmed b'%' { false
+      } else {
+        match is_ip trimmed {
+         4 => (
+            match parse_ipv4_strict trimmed {
+             Some ip => ip >> 24 == 127
+            , None => false)
+        , 6 => (
+            match parse_ipv6 trimmed {
+             None => false
+            , Some groups =>
+                let hi0 =
+                  groups[0 as usize] | groups[1 as usize] | groups[2 as usize] | groups[3 as usize]
+                  | groups[4 as usize] | groups[5 as usize] | groups[6 as usize]
+                ;
+                if hi0 == 0 && groups[7 as usize] == 1 { true
+                } else if
+                  groups[0 as usize] == 0 && groups[1 as usize] == 0 && groups[2 as usize] == 0
+                  && groups[3 as usize] == 0 && groups[4 as usize] == 0 && groups[5 as usize] == 0xffff
+                { groups[6 as usize] >> 8 == 127
+                } else { false)
+        , _ => false
+    }
+    }
+    }
+    }
+    }
+}
+
+// WHATWG URL IPv4 canonicalization for nonstandard forms (decimal,
+//   octal, hex, shorthand): 2130706433, 0x7f000001, 0177.0.0.1, 127.1.
+//   Returns the canonical dotted quad.
+pub fn parse_ipv4_whatwg<Arg0>(text: Arg0) {
+    let number = |part|
+        if part == "" { None
+        } else {
+          let radix, digits ==
+            if
+              String::length part >= 2
+              && part.as_bytes()[0] == b'0'
+              && (part.as_bytes()[1] == b'x' || part.as_bytes()[1] == b'X')
+            { (16, String::sub part 2 (String::length part - 2))
+            } else if String::length part >= 2 && part.as_bytes()[0] == b'0' {
+              (8, String::sub part 1 (String::length part - 1))
+            } else { (10, part)
+          ;
+          if digits == "" { Some 0
+          } else {
+            let digit = |c|
+              match c {
+               b'0' .. b'9' => Char::code c - Char::code b'0'
+              , b'a' .. b'f' => Char::code c - Char::code b'a' + 10
+              , b'A' .. b'F' => Char::code c - Char::code b'A' + 10
+              , _ => -1
+            ;
+            /*RT-TODO: local recursive fn*/ let loop = |index, acc|
+              if index >= String::length digits { Some acc
+              } else {
+                let value = digit digits.as_bytes()[index] ;
+                if value < 0 || value >= radix { None
+                } else {
+                  let acc = (acc * radix) + value ;
+                  if acc > 0xffffffff { None } else { loop (index + 1) acc
+            ;
+            loop 0 0
+      ;
+      let parts = String::split_on_char b'.' text ;
+      let parts =
+        match List::rev parts {
+         "" /*RT-TODO: cons*/ , rest if List::length parts > 1 => List::rev rest
+        , _ => parts
+      ;
+      if parts == vec![] || List::length parts > 4 { None
+      } else {
+        /*RT-TODO: local recursive fn*/ let numbers = |acc| match __arg {
+           [] => Some (List::rev acc)
+          , part /*RT-TODO: cons*/ , rest => (
+              match number part {
+               Some value => numbers (value /*RT-TODO: cons*/ , acc) rest
+              , None => None)
+        ;
+        match numbers [] parts {
+         None => None
+        , Some numbers =>
+            let count = List::length numbers ;
+            /*RT-TODO: local recursive fn*/ let check = |index| match __arg {
+               [] => true
+              , [ last ] =>
+                  last < 1 << (8 * (5 - count))
+              , value /*RT-TODO: cons*/ , rest => value <= 255 && check (index + 1) rest
+            ;
+            if ! (check 0 numbers) { None
+            } else {
+              let ipv4 =
+                List::fold_left
+                  (|acc, index, value|
+                    if index == count - 1 { acc + value
+                    } else { acc + (value << (8 * (3 - index))))
+                  0
+                  (List::mapi (|index, value| (index, value)) numbers)
+              ;
+              Some
+                (format! "{}.{}.{}.{}"
+                   ((ipv4 >> 24) & 0xff)
+                   ((ipv4 >> 16) & 0xff)
+                   ((ipv4 >> 8) & 0xff)
+                   (ipv4 & 0xff))
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+}
+
+//* Parses IPv4 (including nonstandard forms via WHATWG
+//    canonicalization) and IPv6 literals (zone IDs stripped).
+pub fn parse_ip_literal<Arg0>(host: Arg0) {
+    let normalized = normalize_host host ;
+      if normalized == "" { None
+      } else {
+        let bare =
+          match String::index_opt normalized b'%' {
+           Some index => String::sub normalized 0 index
+          , None => normalized
+        ;
+        match is_ip bare {
+         4 => Some { address : bare, family : 4 }
+        , 6 => Some { address : bare, family : 6 }
+        , _ =>
+            if
+              (! (String::contains bare b':'))
+              && String::length bare > 0
+              && String::for_all
+                   (|c|
+                     (c >= b'0' && c <= b'9')
+                     || (c >= b'a' && c <= b'f')
+                     || (c >= b'A' && c <= b'F')
+                     || c == b'x' || c == b'X' || c == b'.')
+                   bare
+            {
+              match parse_ipv4_whatwg bare {
+               Some address => Some { address, family : 4 }
+              , None => None
+            } else { None
+    }
+    }
+    }
+    }
+    }
+}
+
+pub fn is_loopback_host_name<Arg0>(host: Arg0) {
+    let normalized = normalize_host host ;
+      if is_reserved_localhost_domain normalized { true
+      } else {
+        match parse_ip_literal normalized {
+         Some literal => is_direct_loopback_address literal.address
+        , None => false
+    }
+    }
+}
+
+pub fn classify_ipv4<Arg0>(ip: Arg0) {
+    let a = (ip >> 24) & 0xff ;
+      let b = (ip >> 16) & 0xff ;
+      let c = (ip >> 8) & 0xff ;
+      let d = ip & 0xff ;
+      // 0.0.0.0/8 and 240.0.0.0/4 + 224.0.0.0/4 multicast
+      if a == 0 || a >= 224 { Reserved
+      } else if a == 127 { Loopback
+      } else if a == 169 && b == 254 { Metadata
+      } else if a == 100 && b == 100 && c == 100 && d == 200 { Metadata
+      } else if a == 10 { Private
+      } else if a == 172 && b >= 16 && b <= 31 { Private
+      } else if a == 192 && b == 168 { Private
+      } else if a == 100 && b >= 64 && b <= 127 { Private
+      } else { Public
+    }
+}
+
+pub fn classify_ipv6<Arg0>(groups: Arg0) {
+    match groups {
+       None => Reserved
+      , Some groups =>
+          if Array::for_all (|group| group == 0) groups { Reserved
+          } else if
+            groups[0 as usize] == 0 && groups[1 as usize] == 0 && groups[2 as usize] == 0 && groups[3 as usize] == 0
+            && groups[4 as usize] == 0 && groups[5 as usize] == 0 && groups[6 as usize] == 0
+            && groups[7 as usize] == 1
+          { Loopback
+          } else if groups[0 as usize] & 0xff00 == 0xff00 { Reserved
+          } else if
+            groups[0 as usize] == 0x0100 && groups[1 as usize] == 0 && groups[2 as usize] == 0
+            && groups[3 as usize] == 0
+          { Reserved
+          } else if groups[0 as usize] == 0x0064 && groups[1 as usize] == 0xff9b && groups[2 as usize] == 1
+          { Reserved
+          } else if
+            groups[0 as usize] & 0xffc0 == 0xfe80 || groups[0 as usize] & 0xffc0 == 0xfec0
+          { Metadata
+          } else if
+            groups[0 as usize] == 0xfd00 && groups[1 as usize] == 0x0ec2 && groups[2 as usize] == 0
+            && groups[3 as usize] == 0 && groups[4 as usize] == 0 && groups[5 as usize] == 0
+            && groups[6 as usize] == 0 && groups[7 as usize] == 0x0254
+          { Metadata
+          } else {
+            let is_mapped =
+              groups[0 as usize] == 0 && groups[1 as usize] == 0 && groups[2 as usize] == 0
+              && groups[3 as usize] == 0
+              && ((groups[4 as usize] == 0 && groups[5 as usize] == 0xffff)
+                 || (groups[4 as usize] == 0xffff && groups[5 as usize] == 0))
+            ;
+            let is_nat64 =
+              groups[0 as usize] == 0x0064 && groups[1 as usize] == 0xff9b && groups[2 as usize] == 0
+              && groups[3 as usize] == 0 && groups[4 as usize] == 0 && groups[5 as usize] == 0
+            ;
+            if is_mapped || is_nat64 {
+              classify_ipv4 ((groups[6 as usize] << 16) | groups[7 as usize])
+            } else if groups[0 as usize] == 0x2002 {
+              classify_ipv4 ((groups[1 as usize] << 16) | groups[2 as usize])
+            } else if groups[0 as usize] & 0xfe00 == 0xfc00 { Private
+            } else { Public
+    }
+    }
+    }
+}
+
+pub fn classify_ip<Arg0>(input: Arg0) {
+    let address =
+        let bare =
+          match String::index_opt input b'%' {
+           Some index => String::sub input 0 index
+          , None => input
+        ;
+        String::lowercase_ascii (String::trim bare)
+      ;
+      match is_ip address {
+       4 => (
+          match parse_ipv4_strict address {
+           Some ip => classify_ipv4 ip
+          , None => Reserved)
+      , 6 => classify_ipv6 (parse_ipv6 address)
+      , _ => Reserved
+    }
+    }
+    }
+}
+
+// --- OS hosts file loopback aliases ---
+pub fn default_hosts_file_path() {
+    if crate::platform::is_windows {
+        let root =
+          match Sys::getenv_opt "SystemRoot" {
+           Some root => root
+          , None => (
+              match Sys::getenv_opt "windir" {
+               Some root => root
+              , None => "C:\\Windows")
+        ;
+        Filename::concat
+          (Filename::concat (Filename::concat root "System32") "drivers")
+          (Filename::concat "etc" "hosts")
+      } else { "/etc/hosts"
+    }
+    }
+    }
+}
+
+//* Hostnames UNAMBIGUOUSLY mapped to direct loopback addresses in a
+//    hosts file; a hostname also appearing with a non-loopback IP
+//    anywhere is excluded.
+pub fn parse_hosts_loopback_entries<Arg0>(content: Arg0) {
+    let content =
+        // Strip a UTF-8 BOM (the original strips U+FEFF after decoding).
+        if
+          String::length content >= 3
+          && content.as_bytes()[0] == b'\xef' && content.as_bytes()[1] == b'\xbb' && content.as_bytes()[2] == b'\xbf'
+        { String::sub content 3 (String::length content - 3)
+        } else { content
+      ;
+      let loopback_hosts = Hashtbl::create 16 ;
+      let non_loopback_hosts = Hashtbl::create 16 ;
+      List::iter
+        (|raw_line|
+          let line =
+            match String::index_opt raw_line b'#' {
+             Some index => String::sub raw_line 0 index
+            , None => raw_line
+          ;
+          let tokens =
+            String::split_on_char b' ' (String::trim line)
+            /*RT-TODO: pipe*/ List::concat_map (String::split_on_char b'\t')
+            /*RT-TODO: pipe*/ List::filter (|token| token != "")
+          ;
+          match tokens {
+           [] , [ _ ] => ()
+          , address /*RT-TODO: cons*/ , aliases =>
+              let is_loopback = is_direct_loopback_address address ;
+              List::iter
+                (|alias|
+                  let alias = normalize_host alias ;
+                  if
+                    alias != "" && ! (is_metadata_host alias)
+                    && parse_ip_literal alias == None
+                  {
+                    if is_loopback {
+                      Hashtbl::replace loopback_hosts alias ()
+                    } else { Hashtbl::replace non_loopback_hosts alias ())
+                aliases)
+        (String::split_on_char b'\n' content);
+      Hashtbl::iter (|host| Hashtbl::remove loopback_hosts host)
+        non_loopback_hosts;
+      loopback_hosts
+    }
+    }
+    }
+    }
+    }
+}
+
+pub struct HostsCacheEntry {
+    pub dev: i64,
+    pub ino: i64,
+    pub mtime: f64,
+    pub ctime: f64,
+    pub size: i64,
+    pub hosts: std::collections::HashMap<String, ()>,
+}
+
+// RT-TODO: module-level mutable state; becomes a static (Mutex/OnceLock) in fix phase.
+pub fn hosts_cache() -> std::collections::HashMap<String, HostsCacheEntry> {
+    Hashtbl::create 4
+}
+
+// RT-TODO: module-level mutable state; becomes a static (Mutex/OnceLock) in fix phase.
+pub fn hosts_cache_mutex() {
+    Mutex::create ()
+}
+
+//* Opens the hosts file once, validates it via fstat on the open
+//    descriptor (regular file, <= 1 MiB), reads at most 1 MiB + 1
+//    bytes, caches by file identity + timestamps.
+pub fn load_hosts_loopback_set<Arg0>(path: Arg0) {
+    let empty = Hashtbl::create 1 ;
+      let fd =
+        /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
+          Some
+            (Unix::openfile path
+               [ Unix::O_RDONLY, Unix::O_NONBLOCK, Unix::O_CLOEXEC ]
+               0)
+        { Unix::Unix_error _ =>
+          Mutex::lock hosts_cache_mutex;
+          Hashtbl::remove hosts_cache path;
+          Mutex::unlock hosts_cache_mutex;
+          None
+      ;
+      match fd {
+       None => empty
+      , Some fd => (
+          let close = |_| /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( Unix::close fd { Unix::Unix_error _ => () ;
+          /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
+            let info = Unix::fstat fd ;
+            if
+              info.Unix::st_kind != Unix::S_REG
+              || info.Unix::st_size > max_hosts_file_bytes
+            { {
+              Mutex::lock hosts_cache_mutex;
+              Hashtbl::remove hosts_cache path;
+              Mutex::unlock hosts_cache_mutex;
+              close ();
+              empty
+            }
+            } else {
+              let cached =
+                Mutex::lock hosts_cache_mutex;
+                let cached = Hashtbl::find_opt hosts_cache path ;
+                Mutex::unlock hosts_cache_mutex;
+                cached
+              ;
+              match cached {
+               Some entry
+                if entry.dev == info.Unix::st_dev
+                     && entry.ino == info.Unix::st_ino
+                     && entry.mtime == info.Unix::st_mtime
+                     && entry.ctime == info.Unix::st_ctime
+                     && entry.size == info.Unix::st_size =>
+                  close ();
+                  entry.hosts
+              , _ =>
+                  let buffer = Bytes::create (max_hosts_file_bytes + 1) ;
+                  /*RT-TODO: local recursive fn*/ let read_all = |offset|
+                    if offset >= Bytes::length buffer { offset
+                    } else {
+                      match
+                        Unix::read fd buffer offset (Bytes::length buffer - offset)
+                      {
+                       0 => offset
+                      , count => read_all (offset + count)
+                      , exception Unix::Unix_error (Unix::EAGAIN, _, _) => offset
+                  ;
+                  let total = read_all 0 ;
+                  close ();
+                  if total > max_hosts_file_bytes { {
+                    Mutex::lock hosts_cache_mutex;
+                    Hashtbl::remove hosts_cache path;
+                    Mutex::unlock hosts_cache_mutex;
+                    empty
+                  }
+                  } else {
+                    let hosts =
+                      parse_hosts_loopback_entries (Bytes::sub_string buffer 0 total)
+                    ;
+                    Mutex::lock hosts_cache_mutex;
+                    if Hashtbl::length hosts_cache >= 16 {
+                      Hashtbl::clear hosts_cache;
+                    Hashtbl::replace hosts_cache path
+                      {
+                        dev : info.Unix::st_dev,
+                        ino : info.Unix::st_ino,
+                        mtime : info.Unix::st_mtime,
+                        ctime : info.Unix::st_ctime,
+                        size : info.Unix::st_size,
+                        hosts,
+                      };
+                    Mutex::unlock hosts_cache_mutex;
+                    hosts
+          { Unix::Unix_error _ =>
+            close ();
+            empty)
+    }
+    }
+    }
+    }
+    }
+    }
+    })() /*RT-TODO: catch arms*/ { }
+    })() /*RT-TODO: catch arms*/ { }
+    }
+    })() /*RT-TODO: catch arms*/ { }
+}
+
+// --- the attachment policy ---
+pub struct Policy {
+    pub granted: std::collections::HashMap<String, Vec<i64>>,
+    pub granted_mutex: std::sync::Mutex<()>,
+    pub allow_private_lan: bool,
+    pub reserved_local_ports: Box<dyn Fn(()) -> Vec<i64>>,
+    pub pin_store: PinStore,
+    pub hosts_file_path: String,
+    pub resolve: Option<Resolver>,
+}
+
+pub fn default_resolve<Arg0>(host: Arg0) {
+    /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
+        let infos =
+          Unix::getaddrinfo host "0" [ Unix::AI_SOCKTYPE Unix::SOCK_STREAM ]
+        ;
+        Ok
+          (List::filter_map
+             (|info|
+               match info.Unix::ai_addr {
+                Unix::ADDR_INET (address, _) =>
+                   Some
+                     {
+                       address : Unix::string_of_inet_addr address,
+                       family :
+                         (if String::contains (Unix::string_of_inet_addr address) b':'
+                          { 6
+                          } else { 4),
+                     }
+               , Unix::ADDR_UNIX _ => None)
+             infos)
+      {
+       Unix::Unix_error (error, _, _) =>
+          Err
+            (format! "getaddrinfo {} {}" (Unix::error_message error) host)
+      , Not_found => Err (format! "getaddrinfo ENOTFOUND {}" host)
+    }
+    }
+    })() /*RT-TODO: catch arms*/ { }
+}
+
+pub fn make_policy<Arg0, Arg1, Arg2, Arg3, Arg4>(reserved_local_ports: Arg0, allow_private_lan: Arg1, pin_store: Arg2, hosts_file_path: Arg3, resolve: Arg4) {
+    {
+        granted : Hashtbl::create 8,
+        granted_mutex : Mutex::create (),
+        allow_private_lan :
+          (match allow_private_lan {
+           Some value => value
+          , None => read_allow_private_lan_env ()),
+        reserved_local_ports :
+          Option::value reserved_local_ports default:(|_| []),
+        pin_store : Option::value pin_store default:(create_pin_store ()),
+        hosts_file_path :
+          Option::value hosts_file_path default:(default_hosts_file_path ()),
+        resolve,
+      }
+    }
+}
+
+pub fn is_reserved_port<Arg0, Arg1>(policy: Arg0, port: Arg1) {
+    List::mem port blocked_management_ports
+      || List::mem port (policy.reserved_local_ports ())
+}
+
+pub fn is_granted<Arg0, Arg1, Arg2>(policy: Arg0, host: Arg1, port: Arg2) {
+    Mutex::lock policy.granted_mutex;
+      let granted =
+        match Hashtbl::find_opt policy.granted (normalize_host host) {
+         Some ports => List::mem port ports
+        , None => false
+      ;
+      Mutex::unlock policy.granted_mutex;
+      granted
+    }
+}

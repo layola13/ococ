@@ -1,0 +1,712 @@
+// Ported from lib/variant.ml (ococ 0.1.249)
+/* Mirrors core/src/variant.ts of opencode: reasoning variant
+   spellings per provider package/API dialect. resolve() picks the
+   protocol for the model's package (provider-packages table, with
+   provider-specific dialect overrides and AI SDK packages), then
+   combines the toggle "none" variant with the effort (or budget)
+   variants, deduplicated by id. */
+
+pub enum Support {
+    Effort(Vec<String> option),
+    Toggle,
+    Budget_tokens({ min : Option<i64>; max : Option<i64> }),
+    
+}
+pub struct Model {
+    pub provider_id: String,
+    pub id: String,
+    pub model_id: Option<String>,
+    pub package: Option<String>,
+    pub limit_output: i64,
+}
+
+pub struct Variant {
+    pub id: String,
+    pub settings: crate::json::t option,
+    pub body: crate::json::t option,
+}
+
+/* Reasoning controls in models.dev v2's shape, where [default] is
+   the provider default rather than a variant. */
+pub fn supports(reasoning: _) {
+  let bool_field = |key| {  };
+    match crate::json::find key reasoning with Some (crate::json::Bool b) -> b | _ -> false
+  if !(bool_field "supported") { []
+  } else {
+    (if bool_field "toggle" { [ Toggle ] } else { [])
+    /*RT-TODO: list append @*/ + (match crate::json::find "effort" reasoning {
+       Some (crate::json::Array values) => 
+           [
+             Effort
+               (Some
+                  (list::filter_map
+                     (match __arg { // RT-TODO: function
+                       crate::json::String "default" => None
+                       crate::json::String value => Some value
+                       _ => None)
+                     values));
+           ]
+       _ => [])
+    /*RT-TODO: list append @*/ +
+    match crate::json::find "budget" reasoning {
+    Some budget => 
+        [
+          Budget_tokens
+            {
+              min = option::bind (crate::json::find "min" budget) crate::json::as_int;
+              max = option::bind (crate::json::find "max" budget) crate::json::as_int;
+            };
+        ]
+    None => []
+
+/* --- overlay helpers --- */
+
+}
+pub struct Overlay {
+     o_settings : crate::json::t option; o_body : crate::json::t option }
+    
+}
+pub fn no_overlay() {
+    { o_settings = None; o_body = None }
+}
+pub fn settings_overlay(fields: _) {
+    { no_overlay with o_settings = Some (crate::json::Object fields) }
+}
+pub fn body_overlay(fields: _) {
+    { no_overlay with o_body = Some (crate::json::Object fields) }
+
+}
+pub fn merge_json(base: _, overlay: _) {
+  match (base, overlay) {
+  None, other => other
+  other, None => other
+  Some (crate::json::Object base_fields), Some (crate::json::Object overlay_fields) => 
+      Some
+        (crate::json::Object
+           (list::filter
+              (fun (key, _) -> !(list::mem_assoc key overlay_fields))
+              base_fields
+           /*RT-TODO: list append @*/ + overlay_fields))
+  _, (Some _ as other) => other
+
+}
+pub fn merge_overlay(a: _, b: _) {
+  {
+    o_settings = merge_json a.o_settings b.o_settings;
+    o_body = merge_json a.o_body b.o_body;
+  }
+
+}
+pub fn variant(id: _, overlay: _) {
+  { id; settings = overlay.o_settings; body = overlay.o_body }
+
+}
+pub fn efforts(values: _, spell: _) {
+    list::map (fun effort -> variant effort (spell effort)) values
+
+}
+pub fn toggle(off: _, on: _) {
+    [ variant "none" off; variant "thinking" on ]
+
+}
+pub fn str(value: _) {
+    crate::json::String value
+}
+pub fn int(value: _) {
+    crate::json::Number (string_of_int value)
+}
+pub fn bool(value: _) {
+    crate::json::Bool value
+
+}
+pub fn thinking(type_: _, extra: _) {
+  settings_overlay [ ("thinking", crate::json::Object (("type", str type_) /*RT-TODO: cons ::*/ , extra)) ]
+
+}
+pub fn thinking_budget(tokens: _) {
+    thinking "enabled" [ ("budgetTokens", i64 tokens) ]
+}
+pub fn thinking_body(type_: _) {
+    body_overlay [ ("thinking", crate::json::Object [ ("type", str type_) ]) ]
+}
+pub fn reasoning_effort(effort: _) {
+    settings_overlay [ ("reasoningEffort", str effort) ]
+}
+pub fn reasoning_enabled(enabled: _) {
+  settings_overlay [ ("reasoning", crate::json::Object [ ("enabled", bool enabled) ]) ]
+
+}
+pub fn enable_thinking(enabled: _) {
+    settings_overlay [ ("enableThinking", bool enabled) ]
+
+}
+pub fn chat_template(kwargs: _) {
+  body_overlay [ ("chat_template_kwargs", crate::json::Object kwargs) ]
+
+}
+pub fn template_toggle(key: _) {
+  toggle (chat_template [ (key, bool false) ]) (chat_template [ (key, bool true) ])
+
+}
+pub fn efforts_default() {
+    [ "low"; "medium"; "high" ]
+}
+pub fn encrypted_reasoning() {
+    crate::json::Array [ str "reasoning.encrypted_content" ]
+
+}
+pub fn adaptive_thinking() {
+  crate::json::Object [ ("type", str "adaptive"); ("display", str "summarized") ]
+
+}
+pub fn anthropic_output_token_max() {
+    32_000
+}
+pub fn alibaba_thinking_budget_max() {
+    64_000
+
+}
+pub fn model_id(model: _) {
+    option::value model.model_id /*~*/default: model.id
+
+}
+pub fn contains(haystack: _, needle: _) {
+  let mut n = String::length needle and h = String::length haystack;
+  let go = |i| { i + n <= h && (String::sub haystack i n = needle || go (i + 1)) in };
+  n = 0 || go 0
+
+}
+pub fn starts_with(value: _, prefix: _) {
+  String::length value >= String::length prefix
+  && String::sub value 0 (String::length prefix) = prefix
+
+}
+pub fn budgets(model: _, min_budget: _, max_budget: _, spell: _, ceiling: _) {
+  let mut ceiling = option::value ceiling /*~*/default: model.limit_output;
+  let mut maximum = 
+    min
+      (option::value max_budget /*~*/default: (ceiling - 1))
+      (min (model.limit_output - 1) (ceiling - 1))
+  if maximum <= 0 { []
+  } else {
+    let mut high = 
+      min (max (option::value min_budget /*~*/default: 0) ((maximum + 1) / 2)) maximum
+    [ variant "high" (spell high); variant "max" (spell maximum) ]
+
+/* --- Claude version recognition --- */
+
+}
+pub struct ClaudeInfo {
+    pub family: Option<String>,
+    pub major: i64,
+    pub minor: i64,
+    pub manual: bool,
+    pub always: bool,
+}
+
+pub fn families() {
+    [ "opus"; "sonnet"; "haiku"; "fable"; "mythos" ]
+
+}
+pub fn parse_digits(value: _, start: _) {
+  let go = |i| {  };
+    if i < String::length value && value[i] >= b'0' && value[i] <= b'9' {
+      go (i + 1)
+    } else { i
+  let mut stop = go start;
+  if stop = start { None
+  } else { Some (int_of_string (String::sub value start (stop - start)), stop)
+
+/* Optional [.-]minor after a major version at [start]. */
+}
+pub fn parse_minor(value: _, start: _) {
+  if
+    start < String::length value
+    && (value[start] = b'.' || value[start] = b'-')
+  {
+    match parse_digits value (start + 1) {
+    Some (minor, stop) => (minor, stop)
+    None => (0, start)
+  } else { (0, start)
+
+}
+pub fn claude_info(model: _) {
+  let mut id = String::lowercase_ascii (model_id model);
+  let mut length = String::length id;
+  /* (?:claude-)?(family)-(\d+)(?:[.-](\d+))? */
+  let mut family_first = 
+    let scan = |i| {  };
+      if i >= length { None
+      } else {
+        let mut at_family = 
+          list::find_map
+            (|family|
+              if starts_with (String::sub id i (length - i)) (family + "-") {
+                match parse_digits id (i + String::length family + 1) {
+                Some (major, stop) => 
+                    let minor = |__arg0, _| { parse_minor id stop in };
+                    Some (family, major, minor)
+                None => None
+              } else { None)
+            families
+        match at_family with Some _ as hit -> hit | None -> scan (i + 1)
+    scan 0
+  /* claude-(\d+)(?:[.-](\d+))?-(family) */
+  let mut version_first = 
+    let scan = |i| {  };
+      if i + 7 > length { None
+      } else { if String::sub id i 7 != "claude-" { scan (i + 1)
+      } else {
+        match parse_digits id (i + 7) {
+        None => scan (i + 1)
+        Some (major, stop) => 
+            let minor = |__arg0, stop| { parse_minor id stop in };
+            if stop < length && id[stop] = b'-' {
+              match
+                list::find_opt
+                  (|family|
+                    starts_with
+                      (String::sub id (stop + 1) (length - stop - 1))
+                      family)
+                  families
+              { // RT-TODO: with
+              Some family => Some (family, major, minor)
+              None => scan (i + 1)
+            } else { scan (i + 1)
+    scan 0
+  let family = |__arg0, __arg1, minor| {  };
+    match (family_first, version_first) {
+    Some (family, major, minor), _ => (Some family, major, minor)
+    None, Some (family, major, minor) => (Some family, major, minor)
+    None, None => (None, 0, 0)
+  {
+    family;
+    major;
+    minor;
+    manual = (major = 3 && minor = 7) || (major = 4 && minor < 6);
+    always =
+      family = Some "fable" || family = Some "mythos"
+      || contains id "mythos-preview";
+  }
+
+}
+pub fn manual_thinking(model: _) {
+  let mut tokens = min 16_000 (model.limit_output - 1);
+  if tokens < 1024 { None } else { Some (thinking_budget tokens)
+
+/* --- protocols --- */
+
+}
+pub type Protocol = model -> support -> support list -> variant list;
+
+pub fn openai_chat(_model: _, support: _, _supports: _) {
+  match support {
+  Effort values => efforts (option::value values /*~*/default: efforts_default) reasoning_effort
+  _ => []
+
+/* Vertex MaaS models switch thinking through the chat template. */
+}
+pub fn vertex_chat(model: _, support: _, supports: _) {
+  match support {
+  Toggle => 
+      template_toggle
+        (if contains (String::lowercase_ascii (model_id model)) "deepseek" {
+           "thinking"
+         } else { "enable_thinking")
+  _ => openai_chat model support supports
+
+}
+pub fn responses_effort(effort: _) {
+  settings_overlay
+    [
+      ("reasoningEffort", str effort);
+      ("reasoningSummary", str "auto");
+      ("include", encrypted_reasoning);
+    ]
+
+}
+pub fn openai_responses(_model: _, support: _, _supports: _) {
+  match support {
+  Effort values => 
+      efforts
+        (option::value values
+           /*~*/default: ([ "none"; "minimal" ] /*RT-TODO: list append @*/ + efforts_default /*RT-TODO: list append @*/ + [ "xhigh" ]))
+        responses_effort
+  _ => []
+
+}
+pub fn open_responses(_model: _, support: _, _supports: _) {
+  match support {
+  Effort values => 
+      efforts (option::value values /*~*/default: efforts_default) responses_effort
+  _ => []
+
+}
+pub fn google_interactions(_model: _, support: _, supports: _) {
+  match support {
+  Toggle if list::for_all (fun s => s = Toggle) supports ->
+      /* Budget models such as Gemini 2.5 do not accept "minimal". */
+      toggle
+        (settings_overlay [ ("thinkingLevel", str "minimal") ])
+        (settings_overlay
+           [ ("thinkingLevel", str "high"); ("thinkingSummaries", str "auto") ])
+  Effort values => 
+      efforts (option::value values /*~*/default: efforts_default) (|effort|
+          settings_overlay
+            [ ("thinkingLevel", str effort); ("thinkingSummaries", str "auto") ])
+  _ => []
+
+}
+pub fn google_interactions_images(_model: _, support: _, supports: _) {
+  let level = |value| {  };
+    settings_overlay
+      [ ("generation_config", crate::json::Object [ ("thinking_level", str value) ]) ]
+  match support {
+  Toggle if list::for_all (fun s => s = Toggle) supports ->
+      toggle (level "minimal") (level "high")
+  Effort values => efforts (option::value values /*~*/default: efforts_default) level
+  _ => []
+
+}
+pub fn anthropic_messages(model: _, support: _, supports: _) {
+  let mut info = claude_info model;
+  let mut opus45 = info.family = Some "opus" && info.major = 4 && info.minor = 5;
+  match support {
+  Effort values => 
+      if info.manual && *opus45 {
+        anthropic_messages model
+          (Budget_tokens { min = Some 1024; max = None })
+          supports
+      } else {
+        let mut enabled = 
+          if opus45 { manual_thinking model
+          } else { Some (settings_overlay [ ("thinking", adaptive_thinking) ])
+        (match enabled {
+         None => []
+         Some enabled => 
+             let mut defaults = 
+               if info.major = 4 && info.minor = 6 { efforts_default /*RT-TODO: list append @*/ + [ "max" ]
+               } else { efforts_default /*RT-TODO: list append @*/ + [ "xhigh"; "max" ]
+             let mut values = 
+               list::filter
+                 (|effort| (*info.always) || effort != "none")
+                 (option::value values /*~*/default: defaults)
+             efforts values (|effort|
+                 if effort = "none" { thinking "disabled" []
+                 } else {
+                   merge_overlay enabled
+                     (settings_overlay [ ("effort", str effort) ])))
+  Toggle => 
+      if info.always { []
+      } else {
+        let mut enabled = 
+          if info.manual { manual_thinking model
+          } else { Some (settings_overlay [ ("thinking", adaptive_thinking) ])
+        (match enabled {
+         None => []
+         Some enabled => toggle (thinking "disabled" []) enabled)
+  Budget_tokens { min; max } => 
+      budgets model min max thinking_budget (Some anthropic_output_token_max)
+
+}
+pub fn cloudflare_ai_gateway(model: _, support: _, supports: _) {
+  let mut id = model_id model;
+  if starts_with id "openai/" { openai_responses model support supports
+  } else { if starts_with id "anthropic/" { anthropic_messages model support supports
+  } else { openai_chat model support supports
+
+}
+pub fn deepseek_chat(_model: _, support: _, _supports: _) {
+  match support {
+  Effort values => 
+      efforts
+        (option::value values /*~*/default: [ "low"; "high"; "max" ])
+        (|effort|
+          if effort = "none" { thinking_body "disabled"
+          } else { merge_overlay (reasoning_effort effort) (thinking_body "enabled"))
+  Toggle => toggle (thinking_body "disabled") (thinking_body "enabled")
+  Budget_tokens _ => []
+
+}
+pub fn nvidia_chat(model: _, support: _, supports: _) {
+  let mut id = String::lowercase_ascii (model_id model);
+  if contains id "deepseek-v4" {
+    match support {
+    Toggle => template_toggle "thinking"
+    Effort values => 
+        efforts
+          (option::value values /*~*/default: [ "none"; "high"; "max" ])
+          (|effort|
+            if effort = "none" { chat_template [ ("thinking", bool false) ]
+            } else {
+              chat_template
+                [ ("thinking", bool true); ("reasoning_effort", str effort) ])
+    Budget_tokens _ => []
+  } else { if contains id "kimi-k2.6" || contains id "kimi-k2-6" {
+    template_toggle "thinking"
+  } else { if contains id "kimi-k3" {
+    match support {
+    Toggle => template_toggle "thinking"
+    Effort values => 
+        efforts (option::value values /*~*/default: [ "low"; "high"; "max" ]) reasoning_effort
+    Budget_tokens _ => []
+  } else { if contains id "minimax-m3" {
+    toggle
+      (chat_template [ ("thinking_mode", str "disabled") ])
+      (chat_template [ ("thinking_mode", str "enabled") ])
+  } else { if contains id "glm" {
+    toggle
+      (chat_template [ ("enable_thinking", bool false) ])
+      (chat_template [ ("enable_thinking", bool true); ("clear_thinking", bool false) ])
+  } else {
+    let mut toggle_only = 
+      contains id "qwen" || contains id "gemma" || contains id "nemotron"
+    match support {
+    Effort values => 
+        if toggle_only && values = None { template_toggle "enable_thinking"
+        } else { openai_chat model support supports
+    Toggle => template_toggle "enable_thinking"
+    Budget_tokens { min; max } => 
+        budgets model min max
+          (|tokens|
+            body_overlay
+              [
+                ( "chat_template_kwargs",
+                  crate::json::Object [ ("enable_thinking", bool true) ] );
+                ("reasoning_budget", i64 tokens);
+              ])
+          None
+
+/* Workers AI ignores or rejects reasoning_effort "none" on most
+   models; both template keys are sent. */
+}
+pub fn workers_ai_template(enabled: _) {
+  body_overlay
+    [
+      ( "chat_template_kwargs",
+        crate::json::Object
+          [ ("enable_thinking", bool enabled); ("thinking", bool enabled) ] );
+    ]
+
+}
+pub fn workers_ai_chat(_model: _, support: _, _supports: _) {
+  match support {
+  Effort values => 
+      efforts (option::value values /*~*/default: efforts_default) (|effort|
+          if effort = "none" { workers_ai_template false
+          } else { reasoning_effort effort)
+  Toggle => toggle (workers_ai_template false) (workers_ai_template true)
+  Budget_tokens _ => []
+
+}
+pub fn baseten_template(enable: _) {
+  body_overlay [ ("chat_template_args", crate::json::Object [ ("enable_thinking", bool enable) ]) ]
+
+}
+pub fn baseten_chat(model: _, support: _, _supports: _) {
+  let mut id = String::lowercase_ascii (model_id model);
+  match support {
+  Effort values => 
+      let mut glm = 
+        contains id "glm-5.2" || contains id "glm-5-2" || contains id "glm-5p2"
+      efforts (option::value values /*~*/default: efforts_default) (|effort|
+          let mut overlay = reasoning_effort effort;
+          let mut overlay = 
+            if glm { merge_overlay overlay (baseten_template (effort != "none"))
+            } else { overlay
+          if contains id "deepseek-v4-pro-0813" && effort != "none" {
+            merge_overlay overlay (thinking_body "enabled")
+          } else { overlay)
+  Toggle => toggle (baseten_template false) (baseten_template true)
+  Budget_tokens _ => []
+
+}
+pub fn deepinfra_chat(model: _, support: _, supports: _) {
+  let mut id = String::lowercase_ascii (model_id model);
+  /* /kimi[-.]?k2[.-]7-code/i */
+  let mut kimi_k27 = 
+    list::exists (contains id)
+      [ "kimi-k2.7-code"; "kimi-k2-7-code"; "kimik2.7-code"; "kimik2-7-code";
+        "kimi.k2.7-code"; "kimi.k2-7-code" ]
+  if kimi_k27 { []
+  } else {
+    match support {
+    Effort _ => openai_chat model support supports
+    Toggle => 
+        toggle
+          (body_overlay [ ("reasoning", crate::json::Object [ ("enabled", bool false) ]) ])
+          (body_overlay [ ("reasoning", crate::json::Object [ ("enabled", bool true) ]) ])
+    Budget_tokens _ => []
+
+}
+pub fn openai_compatible(model: _, support: _, supports: _) {
+  if model.provider_id = "nvidia" { nvidia_chat model support supports
+  } else { openai_chat model support supports
+
+}
+pub fn venice_chat(_model: _, support: _, _supports: _) {
+  match support {
+  Effort values => 
+      efforts (option::value values /*~*/default: efforts_default) reasoning_effort
+  Toggle => toggle (reasoning_enabled false) (reasoning_enabled true)
+  Budget_tokens _ => []
+
+}
+pub fn moonshot_chat(model: _, support: _, _supports: _) {
+  let mut id = String::lowercase_ascii (model_id model);
+  let mut toggleable = 
+    list::exists (contains id) [ "k2.5"; "k2-5"; "k2.6"; "k2-6" ]
+  let mut fixed = 
+    list::exists (contains id) [ "k2-thinking"; "k2.7-code"; "k2-7-code" ]
+  if fixed { []
+  } else { if
+    toggleable
+    && (support = Toggle || (match support with Effort None -> true | _ -> false))
+  { toggle (thinking "disabled" []) (thinking "enabled" [])
+  } else { if toggleable { []
+  } else {
+    match support {
+    Effort values => 
+        efforts (option::value values /*~*/default: [ "low"; "high"; "max" ]) reasoning_effort
+    _ => []
+
+}
+pub fn alibaba_chat(model: _, support: _, _supports: _) {
+  let mut id = String::lowercase_ascii (model_id model);
+  let mut fixed = 
+    list::exists (contains id)
+      [ "-thinking"; "qwq"; "deepseek-r1"; "minimax-m2" ]
+  match support {
+  Effort values => 
+      if fixed && values = None { []
+      } else {
+        let mut hosted = contains id "glm" || contains id "deepseek";
+        let mut values = 
+          option::value values
+            /*~*/default: (if hosted { [ "high"; "max" ] } else { [ "low"; "medium"; "xhigh" ])
+        efforts values (|effort|
+            if effort = "none" { enable_thinking false
+            } else {
+              settings_overlay
+                [ ("enableThinking", bool true); ("reasoningEffort", str effort) ])
+  Toggle => toggle (enable_thinking false) (enable_thinking true)
+  Budget_tokens { min; max } => 
+      budgets model min max
+        (|tokens|
+          settings_overlay
+            [ ("enableThinking", bool true); ("thinkingBudget", i64 tokens) ])
+        (Some alibaba_thinking_budget_max)
+
+}
+pub fn zai_chat(model: _, support: _, _supports: _) {
+  let mut id = String::lowercase_ascii (model_id model);
+  /* /glm-?(\d+)(?:(?:[.-]|p)(\d+))?/ */
+  let mut version = 
+    let scan = |i| {  };
+      if i + 3 > String::length id { None
+      } else { if String::sub id i 3 != "glm" { scan (i + 1)
+      } else {
+        let mut start = if i + 3 < String::length id && id[i + 3] = b'-' { i + 4 } else { i + 3;
+        match parse_digits id start {
+        None => scan (i + 1)
+        Some (major, stop) => 
+            let mut minor = 
+              if
+                stop < String::length id
+                && (id[stop] = b'.' || id[stop] = b'-' || id[stop] = b'p')
+              {
+                match parse_digits id (stop + 1) {
+                Some (minor, _) => minor
+                None => 0
+              } else { 0
+            Some (major, minor)
+    scan 0
+  let major = |__arg0, minor| { option::value version /*~*/default: (0, 0) in };
+  let mut coding = 
+    match model.package {
+    Some package => contains package "zai-coding-plan"
+    None => false
+  let mut latest = 
+    coding || version = None || major > 5 || (major = 5 && minor >= 3)
+  let mut effort = major = 5 && minor = 2;
+  if
+    support = Toggle
+    || ((*latest) && (*effort)
+        && (match support with Effort None -> true | _ -> false))
+  {
+    if latest { []
+    } else {
+      toggle (thinking "disabled" [])
+        (thinking "enabled" [ ("clear_thinking", bool false) ])
+  } else {
+    match support {
+    Effort values => 
+        efforts
+          (option::value values
+             /*~*/default: (if latest { [ "low"; "high"; "max" ] } else { [ "high"; "max" ]))
+          (|value|
+            if value = "none" || value = "minimal" { thinking "disabled" []
+            } else {
+              settings_overlay
+                [
+                  ( "thinking",
+                    crate::json::Object
+                      [ ("type", str "enabled"); ("clear_thinking", bool false) ] );
+                  ("reasoningEffort", str value);
+                ])
+    _ => []
+
+}
+pub fn minimax_messages(model: _, support: _, _supports: _) {
+  let mut id = String::lowercase_ascii (model_id model);
+  /* /minimax[-.]?m2(?:[.-]|$)/i */
+  let mut m2 = 
+    list::exists
+      (|prefix|
+        let scan = |i| {  };
+          if i + String::length prefix > String::length id { false
+          } else { if String::sub id i (String::length prefix) = prefix {
+            let mut after = i + String::length prefix;
+            after >= String::length id || id[after] = b'.' || id[after] = b'-'
+          } else { scan (i + 1)
+        scan 0)
+      [ "minimax-m2"; "minimaxm2"; "minimax.m2" ]
+  if m2 { []
+  } else {
+    let mut configurable = 
+      support = Toggle || (match support with Effort None -> true | _ -> false)
+    if *configurable { []
+    } else { toggle (thinking "disabled" []) (thinking "adaptive" [])
+
+}
+pub fn moonshot_messages(model: _, support: _, _supports: _) {
+  let mut id = String::lowercase_ascii (model_id model);
+  /* /kimi[-.]?k2/i */
+  let mut k2 = 
+    list::exists (contains id) [ "kimi-k2"; "kimik2"; "kimi.k2" ]
+  match support {
+  Effort values if *k2 => 
+      efforts
+        (option::value values /*~*/default: [ "low"; "high"; "max" ])
+        (|effort| settings_overlay [ ("effort", str effort) ])
+  _ => []
+
+}
+pub fn alibaba_messages(model: _, support: _, _supports: _) {
+  let mut id = String::lowercase_ascii (model_id model);
+  match support {
+  Effort values => 
+      let mut hosted = contains id "glm" || contains id "deepseek";
+      let mut values = 
+        option::value values
+          /*~*/default: (if hosted { [ "high"; "max" ] } else { [ "low"; "medium"; "xhigh" ])
+      efforts values (|effort|
+          if effort = "none" { thinking "disabled" []
+          } else {
+            merge_overlay (thinking "enabled" [])
+              (settings_overlay [ ("effort", str effort) ]))
+  Toggle => toggle (thinking "disabled" []) (thinking "enabled" [])
+  Budget_tokens { min; max } => 
+      budgets model min max thinking_budget (Some alibaba_thinking_budget_max)
+
+}

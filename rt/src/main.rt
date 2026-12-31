@@ -1,0 +1,400 @@
+// Ported from bin/main.ml (ococ 0.1.249)
+pub mod acp;
+pub mod agent;
+pub mod ai_async_tools;
+pub mod ai_core;
+pub mod ai_executor;
+pub mod ai_freeform;
+pub mod ai_http_runtime;
+pub mod ai_job_outcomes;
+pub mod ai_llm_request;
+pub mod ai_loop;
+pub mod ai_media_jobs;
+pub mod ai_media_outcomes;
+pub mod ai_request_transport;
+pub mod ai_speech;
+pub mod ai_tool_stream;
+pub mod aisdk_native;
+pub mod api_with;
+pub mod app;
+pub mod artifact_provider;
+pub mod auth_login;
+pub mod auth_models;
+pub mod background_jobs;
+pub mod blob_store;
+pub mod browser_connection;
+pub mod browser_egress;
+pub mod browser_rpc;
+pub mod browser_stream_mux;
+pub mod browser_stream_wire;
+pub mod browser_tools;
+pub mod bun_path;
+pub mod bus;
+pub mod c_flags;
+pub mod catalog_fetch;
+pub mod catalog_marshal;
+pub mod catalog_snapshot;
+pub mod claude_agent;
+pub mod claude_agent_proc;
+pub mod cli;
+pub mod cli_wire;
+pub mod codemode;
+pub mod codemode_agents_wire;
+pub mod codemode_exec;
+pub mod codemode_fetch;
+pub mod codemode_inventory;
+pub mod codemode_ocaml;
+pub mod codemode_path;
+pub mod codemode_schema;
+pub mod codex_clean;
+pub mod command_service;
+pub mod compaction;
+pub mod compaction_exec;
+pub mod completions;
+pub mod config;
+pub mod config_discovery;
+pub mod config_load;
+pub mod config_model;
+pub mod config_observers;
+pub mod config_update;
+pub mod config_watch;
+pub mod config_wire;
+pub mod connect;
+pub mod connect_exec;
+pub mod console_watch;
+pub mod context_usage;
+pub mod credential;
+pub mod credential_chain;
+pub mod cxu_web;
+pub mod cxu_web_api;
+pub mod debug_log;
+pub mod decision;
+pub mod drive_manifest;
+pub mod drive_ui;
+pub mod editor_context;
+pub mod editor_transport;
+pub mod effort_updates;
+pub mod embedding;
+pub mod error_summary;
+pub mod event_logger;
+pub mod file_access;
+pub mod file_mutation;
+pub mod file_preview;
+pub mod flag_service;
+pub mod form_elicitation;
+pub mod form_present;
+pub mod formatter;
+pub mod free_models;
+pub mod frontend_plugin;
+pub mod fs_search;
+pub mod fs_util;
+pub mod fuzzy;
+pub mod fuzzy_accents;
+pub mod gc_policy;
+pub mod generate_ops;
+pub mod generation;
+pub mod goal;
+pub mod goal_wire;
+pub mod handoff_signal;
+pub mod hashcons_obj;
+pub mod home_memory;
+pub mod host_metrics;
+pub mod html_entities;
+pub mod http_engine;
+pub mod http_server;
+pub mod i18n;
+pub mod i18n_catalog;
+pub mod identity;
+pub mod identity_wire;
+pub mod image_decode;
+pub mod image_resize;
+pub mod image_web_preview;
+pub mod instruction_builtins;
+pub mod instructions;
+pub mod job_recovery;
+pub mod js_subset;
+pub mod json;
+pub mod jsonc_edit;
+pub mod keyed_mutex;
+pub mod kv;
+pub mod live_overlay;
+pub mod location;
+pub mod location_watcher_policy;
+pub mod logging;
+pub mod machine;
+pub mod machine_iroh;
+pub mod machine_link;
+pub mod managed_policy;
+pub mod mcp;
+pub mod mcp_remote;
+pub mod mcp_resilience;
+pub mod mcp_skill;
+pub mod mcp_wiring;
+pub mod media_limit;
+pub mod media_limit_wire;
+pub mod media_lowering;
+pub mod memdiag;
+pub mod message;
+pub mod message_json;
+pub mod migrations;
+pub mod mime;
+pub mod mini;
+pub mod mini_live;
+pub mod mini_service;
+pub mod model_preference;
+pub mod model_ref;
+pub mod models_catalog;
+pub mod network_guard;
+pub mod npm_config;
+pub mod oauth_exec;
+pub mod oauth_page;
+pub mod oauth_refresh;
+pub mod openapi;
+pub mod openapi_snapshot;
+pub mod permission;
+pub mod platform;
+pub mod plugin;
+pub mod plugin_js;
+pub mod plugin_ocaml;
+pub mod plugin_sdk;
+pub mod plugin_transform;
+pub mod plugin_wiring;
+pub mod port_owner;
+pub mod priten_auto;
+pub mod private_executable;
+pub mod project_id;
+pub mod prompt_attach;
+pub mod prompt_guard;
+pub mod protocol;
+pub mod provider3_wire;
+pub mod provider_alibaba;
+pub mod provider_anthropic;
+pub mod provider_bedrock;
+pub mod provider_cohere;
+pub mod provider_compact;
+pub mod provider_env;
+pub mod provider_error;
+pub mod provider_gateway;
+pub mod provider_gemini;
+pub mod provider_google_inter;
+pub mod provider_media;
+pub mod provider_meta;
+pub mod provider_mistral;
+pub mod provider_openai;
+pub mod provider_options_v1;
+pub mod provider_packages;
+pub mod provider_plugins;
+pub mod provider_refresh;
+pub mod provider_responses;
+pub mod provider_transport;
+pub mod provider_zai_venice;
+pub mod proxy_flag;
+pub mod pty;
+pub mod pty_info;
+pub mod pty_protocol;
+pub mod pty_socket;
+pub mod push_crypto;
+pub mod push_sender;
+pub mod qr;
+pub mod reference;
+pub mod release;
+pub mod repository;
+pub mod repository_cache;
+pub mod responses_ws;
+pub mod run_cmd;
+pub mod runner_multistep;
+pub mod runner_provider;
+pub mod runner_routing;
+pub mod save_limit;
+pub mod schema_contracts;
+pub mod server9;
+pub mod server_auth;
+pub mod server_events;
+pub mod server_gap;
+pub mod server_handlers;
+pub mod server_media;
+pub mod server_seed;
+pub mod server_sse;
+pub mod service;
+pub mod session;
+pub mod session_asset;
+pub mod session_blob;
+pub mod session_claim;
+pub mod session_cmd;
+pub mod session_deep;
+pub mod session_diff;
+pub mod session_environment;
+pub mod session_execution;
+pub mod session_mention;
+pub mod session_runner;
+pub mod session_search;
+pub mod session_store;
+pub mod session_usage;
+pub mod session_view;
+pub mod shared_cache;
+pub mod shell_analysis;
+pub mod shell_cleanup;
+pub mod shell_registry;
+pub mod shell_result;
+pub mod shutdown_deadline;
+pub mod simulated_provider;
+pub mod skill_builtins;
+pub mod skill_discovery;
+pub mod snapshot;
+pub mod sqlite_store;
+pub mod sqrequest;
+pub mod startup_target;
+pub mod state_group;
+pub mod stats_debug;
+pub mod store_wiring;
+pub mod stream;
+pub mod subscription_models;
+pub mod system_prompt;
+pub mod token_price;
+pub mod tool_bash;
+pub mod tool_cd_classify;
+pub mod tool_edit;
+pub mod tool_glob;
+pub mod tool_grep;
+pub mod tool_hooks;
+pub mod tool_loop;
+pub mod tool_media;
+pub mod tool_model_policy;
+pub mod tool_namespace;
+pub mod tool_namespace_wire;
+pub mod tool_output;
+pub mod tool_patch;
+pub mod tool_read;
+pub mod tool_schema_projection;
+pub mod tool_task;
+pub mod tool_updates;
+pub mod tool_web;
+pub mod tool_wire;
+pub mod tui;
+pub mod tui_app;
+pub mod tui_attention;
+pub mod tui_attention_sounds;
+pub mod tui_automations;
+pub mod tui_data;
+pub mod tui_dialog;
+pub mod tui_dialogs;
+pub mod tui_effects;
+pub mod tui_feature;
+pub mod tui_find;
+pub mod tui_graphics;
+pub mod tui_indicator;
+pub mod tui_input;
+pub mod tui_keybind;
+pub mod tui_live;
+pub mod tui_message;
+pub mod tui_notty;
+pub mod tui_pixel;
+pub mod tui_plugin_js;
+pub mod tui_program_status;
+pub mod tui_screens;
+pub mod tui_sidebar;
+pub mod tui_slash;
+pub mod tui_slot;
+pub mod tui_theme;
+pub mod tui_themes;
+pub mod tui_util;
+pub mod tui_wiring;
+pub mod turn;
+pub mod unicode_norm;
+pub mod upstream_session;
+pub mod usage_limits;
+pub mod v1_migration;
+pub mod variant;
+pub mod verbosity;
+pub mod video_generation;
+pub mod web_bundle;
+pub mod web_shell_snapshot;
+pub mod websocket;
+pub mod wellknown;
+pub mod worktree;
+pub mod worktree_wire;
+pub mod x25519;
+
+// Writing to a pipe whose reader exited (curl/sqrequest child, closed
+// stdout) must surface as EPIPE, not kill the process with SIGPIPE
+// (audit test_tool_web rc=141).
+// Windows CRT text mode translates \n -> \r\n on pipes, corrupting HTTP
+// heads (\r\r\n) and binary bodies.
+// Memory red line (low-spec machines): space_overhead 40 (upstream
+// 7e2dc3b), automatic compaction only as an emergency brake, idle-time
+// compaction from the TUI loop -- see gc_policy (stutter R1 without the
+// memory cost of never compacting).
+// --mem <MB> / --mem=<MB>: memory tier for this session (see
+// gc_policy::tier). Taken out of argv before anything else reads it and
+// exported as OPENCODE_MEM so children (pty daemon, subagents) run in
+// the same tier.
+fn valid_mb(mb: &str) -> bool {
+    // only a parseable budget is stripped: "--mem hi" is not a tier and
+    // must not swallow the prompt
+    let mb = mb.trim().to_lowercase();
+    let mb = if mb.len() > 1 && mb.ends_with('m') {
+        &mb[..mb.len() - 1]
+    } else {
+        &mb[..]
+    };
+    match mb.parse::<i64>() {
+        Ok(n) => n > 0,
+        Err(_) => false,
+    }
+}
+
+fn strip_mem(acc: Vec<String>, args: &[String]) -> Vec<String> {
+    if args.len() >= 2 && args[0] == "--mem" && valid_mb(&args[1]) {
+        std::env::set_var("OPENCODE_MEM", &args[1]);
+        return strip_mem(acc, &args[2..]);
+    }
+    if !args.is_empty() {
+        let a = &args[0];
+        if a.len() > 6 && &a[..6] == "--mem=" && valid_mb(&a[6..]) {
+            std::env::set_var("OPENCODE_MEM", &a[6..]);
+            return strip_mem(acc, &args[1..]);
+        }
+        if a == "--" {
+            let mut out: Vec<String> = acc.into_iter().rev().collect();
+            out.extend(args.iter().cloned());
+            return out;
+        }
+        let mut acc = acc;
+        acc.push(a.clone());
+        return strip_mem(acc, &args[1..]);
+    }
+    acc.into_iter().rev().collect()
+}
+
+#[unconfined]
+fn main() {
+    // RT-STUB: Sys.set_signal sigpipe ignore (no std equivalent pinned yet)
+    // RT-STUB: set_binary_mode_in/out stdin/stdout/stderr (Windows CRT)
+    let raw: Vec<String> = std::env::args().collect();
+    let argv: Vec<String> = if raw.is_empty() {
+        raw
+    } else {
+        let mut v = vec![raw[0].clone()];
+        v.extend(strip_mem(Vec::new(), &raw[1..]));
+        v
+    };
+    // RT-TODO: at_exit debug_log::log "process at_exit"
+    crate::gc_policy::configure();
+    crate::memdiag::start();
+    // The same binary is the opencode-pty daemon when spawned as one
+    // (argv0 opencode-pty, or the marker the daemon transport sets when
+    // it execs itself): opencode-pty daemon --runtime-dir <root>
+    // --name <id>.
+    let is_daemon = argv.len() > 1
+        && argv[1] == "daemon"
+        && (std::path::Path::new(&argv[0])
+            .file_name()
+            .map(|s| s == "opencode-pty")
+            .unwrap_or(false)
+            || std::env::var("OPENCODE_PTY_DAEMON_CHILD").ok().as_deref() == Some("1"));
+    if is_daemon {
+        std::process::exit(crate::pty::persistent::daemon_main(argv[1..].to_vec()));
+    } else {
+        std::process::exit(crate::cli::run(argv));
+    }
+}

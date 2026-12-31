@@ -1,0 +1,773 @@
+// Ported from lib/tui_live.ml (ococ 0.1.249)
+// part 01 of tui_live
+
+// TUI live turn wiring: submit -> streaming Turn.event fold ->
+// message rendering, with spinner, two-stage esc interrupt and the
+// permission footer. Interface semantics are 1:1 opencode: layout,
+// keybindings and theme stay in lib/tui.ml, lib/tui_message.ml,
+// lib/tui_dialog.ml and lib/tui_theme.ml; the permission footer
+// state machine is Mini_service's (permission.shared.ts) and the
+// interrupt hint/spinner come from Tui_message
+// (component/prompt/index.tsx InterruptHint, component/spinner.tsx).
+// This module is the transport-independent core: the caller injects
+// a [transport] emitting provider-neutral [Turn.event]s (mock in
+// tests; Provider_transport.stream_openai/stream_anthropic adapt to
+// it at the cli wiring segment) and an [ask] for permission
+// requests raised while a turn runs.
+
+// [session] is the live session object the prompt was admitted
+// to (the user message is already appended to it): after
+// session.new/session.clear or a tab switch this is NOT the
+// session the TUI started on, so transports must run the turn
+// against it, never a startup-captured session.
+
+
+pub struct Request {
+    pub session: crate::session::Session,
+    pub session_id: String,
+    pub prompt: String,
+    pub agent: String,
+    pub model: crate::message::ModelRef,
+}
+
+
+pub type Ask = crate::permission::Request -> crate::permission::Reply , Option<String>;
+
+
+pub type Transport = request -> (crate::turn::Event -> ()) -> ask -> Result<(), String>;
+
+
+pub fn structured_errors<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (int, Message.error option)*/, arg2: T2 /*RT-TODO pattern Hashtbl.t*/) {
+  crate::hashtbl::create 8
+}
+
+
+pub fn structured_errors_mutex() {
+ crate::mutex::create ()
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn set_structured_error<T0>(error: T0) {
+  crate::mutex::lock structured_errors_mutex;
+  crate::hashtbl::replace structured_errors (crate::thread::id (crate::thread::self ())) error;
+  crate::mutex::unlock structured_errors_mutex
+}
+
+
+pub fn take_structured_error<T0>(message: T0) {
+  crate::mutex::lock structured_errors_mutex;
+  let error =
+    crate::option::join
+      (crate::hashtbl::find_opt structured_errors (crate::thread::id (crate::thread::self ())))
+  ;
+  crate::hashtbl::remove structured_errors (crate::thread::id (crate::thread::self ()));
+  crate::mutex::unlock structured_errors_mutex;
+  match error /*RT-TODO with*/
+  Some error if /*RT-TODO guard*/ error.crate::message::message = message => Some error
+  _: > None
+}
+
+
+pub enum Phase {
+    Idle,
+    Running,
+}
+
+
+pub struct PermissionFooter {
+    pub request: crate::permission::Request,
+    pub footer: crate::mini_service::PermissionState,
+    pub expanded: bool,
+    pub child: bool,
+    pub show_view: bool,
+    pub origin: Option<String>,
+    pub scroll: i64,
+}
+
+
+pub struct State {
+    pub app: crate::tui_notty::App,
+    pub turn_session: crate::session::Option<t>,
+    pub turn_agent: String,
+    pub turn_model: crate::message::ModelRef,
+    pub phase: phase,
+    pub turn: crate::turn::Option<state>,
+    pub frame: i64,
+    pub started_at: Option<f64>,
+    pub interrupt_armed_at: Option<f64>,
+    pub interrupt_clear_at: Vec<f64>,
+    pub permission: Option<permission_footer>,
+    pub last_error: Option<String>,
+    pub expanded_reasoning_groups: Vec<String>,
+}
+
+
+pub enum Action {
+    Continue,
+    Exit,
+    Submit(String),
+    Command(String),
+    Interrupt,
+    Permission_reply(crate::mini_service::PermissionReply),
+    Permission_view(String),
+}
+
+
+pub fn create<T0, T1, T2>(width: T0, height: T1, tui: T2) {
+  {
+    app:  crate::tui_notty::create_app ?width ?height tui;
+    turn_session:  None;
+    turn_agent:  tui.crate::tui::agent;
+    turn_model: 
+      { crate::message::id = tui.crate::tui::model; providerID:  tui.crate::tui::provider; variant:  tui.crate::tui::variant };
+    phase:  Idle;
+    turn:  None;
+    frame:  0;
+    started_at:  None;
+    interrupt_armed_at:  None;
+    interrupt_clear_at:  Vec::new();
+    permission:  None;
+    last_error:  None;
+    expanded_reasoning_groups:  Vec::new();
+  }
+}
+
+
+pub fn of_app<T0>(app: T0) {
+  {
+    app;
+    turn_session:  None;
+    turn_agent:  app.tui.crate::tui::agent;
+    turn_model: 
+      {
+        crate::message::id = app.tui.crate::tui::model;
+        providerID:  app.tui.crate::tui::provider;
+        variant:  app.tui.crate::tui::variant;
+      };
+    phase:  Idle;
+    turn:  None;
+    frame:  0;
+    started_at:  None;
+    interrupt_armed_at:  None;
+    interrupt_clear_at:  Vec::new();
+    permission:  None;
+    last_error:  None;
+    expanded_reasoning_groups:  Vec::new();
+  }
+}
+
+
+pub fn is_running<T0>(state: T0) {
+ state.phase = Running
+}
+
+
+pub fn awaiting_permission<T0>(state: T0) {
+ state.permission != None
+}
+
+
+pub fn model_ref<T0>(state: T0) {
+  let tui = state.app.tui ;
+  {
+    crate::message::id = tui.crate::tui::model;
+    providerID:  tui.crate::tui::provider;
+    variant:  tui.crate::tui::variant;
+  }
+}
+
+
+pub fn request_of_prompt<T0, T1>(state: T0, prompt: T1) {
+  {
+    session:  state.app.tui.session;
+    session_id:  crate::session::id state.app.tui.session;
+    prompt;
+    agent:  state.app.tui.agent;
+    model:  model_ref state;
+  }
+
+// --- turn lifecycle ---
+}
+
+
+pub fn begin_turn<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(now = Unix.gettimeofday ())*/, state: T1, _prompt: T2) {
+  {
+    state /*RT-TODO with*/
+    turn_session:  Some state.app.tui.session;
+    turn_agent:  state.app.tui.agent;
+    turn_model:  model_ref state;
+    phase:  Running;
+    turn:  Some (crate::turn::empty ());
+    frame:  0;
+    started_at:  Some now;
+    interrupt_armed_at:  None;
+    last_error:  None;
+  }
+}
+
+
+pub fn on_turn_event<T0, T1>(state: T0, event: T1) {
+  match state.turn /*RT-TODO with*/
+  None => state
+  Some turn =>
+      let _ = (crate::turn::reduce turn event);
+      state
+
+// The in-progress assistant message, folded from the events seen so
+// far. Rendered (without the completed footer) while running.
+}
+
+
+pub fn live_message<T0>(state: T0) {
+  match state.turn /*RT-TODO with*/
+  None => None
+  Some turn =>
+      Some
+        (crate::message::assistant /*RT-TODO label*/ agent: state.turn_agent /*RT-TODO label*/ model: state.turn_model
+           (crate::turn::content turn))
+
+// The live tail to paint beside [history]: [None] when the
+// fold's terminal step already settled into history as its
+// last assistant message.  The runner settles an intermediate
+// step into the session and only then starts the next step;
+// the boundary Step_start resets the fold, but a frame can
+// still land between the settle and the event, painting the
+// step twice (history copy + live tail -- the ghost duplicate
+// that lingered until the next step's first token).  Tool call
+// ids are the identity: a verbatim text repeat carrying a new
+// call still paints.
+}
+
+
+pub fn live_message_unsettled<T0, T1>(state: T0, history: T1) {
+  match state.turn /*RT-TODO with*/
+  Some turn if /*RT-TODO guard*/ turn.crate::turn::terminal != None =>
+      let content = crate::turn::content turn ;
+      let has_tool =
+        crate::list::exists
+          (match /*RT-TODO function*/ crate::message::tool _ -> true | _ -> false)
+          content
+      ;
+      if !has_tool { /*RT-TODO if-then*/ live_message state
+      } else { /*RT-TODO else*/
+        let /*RT-TODO rec*/ last_assistant = match /*RT-TODO function*/
+          Vec::new() => None
+          crate::message::assistant { content; _ } /*RT-TODO cons*/ :: _ => Some content
+          _ /*RT-TODO cons*/ :: rest => last_assistant rest
+        ;
+        let part_same a b =
+          match (a, b) /*RT-TODO with*/
+          crate::message::text x, crate::message::text y => x.text = y.text
+          crate::message::reasoning x, crate::message::reasoning y => x.text = y.text
+          crate::message::tool x, crate::message::tool y => x.id = y.id && x.name = y.name
+          _: > false
+        ;
+        (match last_assistant (crate::list::rev history) /*RT-TODO with*/
+         | Some settled
+           if /*RT-TODO guard*/ crate::list::length settled = crate::list::length content
+                && crate::list::for_all2 part_same settled content ->
+             None
+         _: > live_message state)
+  _: > live_message state
+}
+
+
+pub fn started_ms<T0>(state: T0) {
+  crate::option::map (|started| crate::int64::of_float (started * 1000.0)) state.started_at
+}
+
+
+pub fn duration_ms<T0, T1>(arg0: T0 /*RT-TODO pattern ?(now = Unix.gettimeofday ())*/, state: T1) {
+  match state.started_at /*RT-TODO with*/
+  None => None
+  Some started => Some (int_of_float ((now - started) * 1000.0))
+}
+
+
+pub fn settle<T0, T1>(state: T0, message: T1) {
+  let session =
+    crate::option::value state.turn_session /*RT-TODO label*/ default: state.app.tui.session
+  ;
+  let _ = (crate::session::add_message session message);
+  {
+    state /*RT-TODO with*/
+    phase:  Idle;
+    turn:  None;
+    interrupt_armed_at:  None;
+    permission:  None;
+  }
+
+// Stream ended cleanly: fold must have a terminal finish, exactly
+// as the runner requires; a finish error settles with that error.
+}
+
+
+pub fn finish_turn<T0>(state: T0) {
+  match state.turn /*RT-TODO with*/
+  None => (state, None)
+  Some turn => (
+      match crate::turn::complete turn /*RT-TODO with*/
+      Err message =>
+          let assistant =
+            crate::message::assistant
+              /*RT-TODO label*/ error: (crate::message::error_of_message message)
+              /*RT-TODO opt-label*/ time_created: (started_ms state)
+              /*RT-TODO opt-label*/ time_first_token: turn.crate::turn::time_first_token
+              /*RT-TODO opt-label*/ time_streamed: turn.crate::turn::time_streamed
+              /*RT-TODO label*/ time_completed: (crate::message::now_ms ())
+              /*RT-TODO label*/ agent: state.turn_agent /*RT-TODO label*/ model: state.turn_model
+              (crate::message::fail_unsettled_tools (crate::turn::content turn))
+          ;
+          ({ (settle state assistant) /*RT-TODO with*/ last_error = Some message },
+           Some message)
+      Ok result =>
+          let error =
+            if result.crate::turn::finish::reason = crate::turn::error { /*RT-TODO if-then*/
+              Some
+                (crate::message::error_of_message
+                   (crate::option::value result.crate::turn::finish::detail
+                      /*RT-TODO label*/ default: "The model returned an error."))
+            } else { /*RT-TODO else*/ None
+          ;
+          let assistant =
+            crate::message::assistant
+              /*RT-TODO label*/ finish: (crate::turn::finish_reason_to_string result.crate::turn::finish::reason)
+              /*RT-TODO opt-label*/ rawFinish: result.crate::turn::finish::raw
+              /*RT-TODO opt-label*/ cost: 
+                (crate::option::bind result.crate::turn::usage (|u| u.crate::turn::cost_usd))
+              /*RT-TODO label*/ tokens: result.crate::turn::tokens ?error
+              /*RT-TODO opt-label*/ time_created: (started_ms state)
+              /*RT-TODO opt-label*/ time_first_token: result.crate::turn::time_first_token
+              /*RT-TODO opt-label*/ time_streamed: result.crate::turn::time_streamed
+              /*RT-TODO label*/ time_completed: (crate::message::now_ms ())
+              /*RT-TODO label*/ agent: state.turn_agent /*RT-TODO label*/ model: state.turn_model
+              result.crate::turn::content
+          ;
+          let state = settle state assistant ;
+          (match error /*RT-TODO with*/
+           Some e => ({ state /*RT-TODO with*/ last_error = Some e.message }, Some e.message)
+           None => (state, None)))
+}
+
+
+pub fn fail_turn<T0, T1>(state: T0, message: T1) {
+  let error =
+    match take_structured_error message /*RT-TODO with*/
+    Some error => error
+    None => crate::message::error_of_message message
+  ;
+  match state.turn /*RT-TODO with*/
+  None => ({ state /*RT-TODO with*/ last_error = Some message }, Some message)
+  Some turn =>
+      let assistant = crate::message::assistant error
+          /*RT-TODO opt-label*/ time_created: (started_ms state)
+          /*RT-TODO opt-label*/ time_first_token: turn.crate::turn::time_first_token
+          /*RT-TODO opt-label*/ time_streamed: turn.crate::turn::time_streamed
+          /*RT-TODO label*/ time_completed: (crate::message::now_ms ())
+          /*RT-TODO label*/ agent: state.turn_agent /*RT-TODO label*/ model: state.turn_model
+          (crate::message::fail_unsettled_tools (crate::turn::content turn))
+      ;
+      ({ (settle state assistant) /*RT-TODO with*/ last_error = Some message },
+       Some message)
+
+// session.interrupt: partial content settles with the original
+// (I18n.tr "Step interrupted") error, which the assistant footer renders as
+// "· interrupted" (routes/session/index.tsx AssistantFooter).
+}
+
+
+pub fn interrupt_turn<T0>(state: T0) {
+  match state.turn /*RT-TODO with*/
+  None => state
+  Some turn =>
+      let assistant =
+        crate::message::assistant
+          /*RT-TODO label*/ error: 
+            {
+              crate::message::type_ = "aborted";
+              message:  "Step interrupted";
+              status:  None;
+              retryAfterMs:  None; response_body:  None;
+            }
+          /*RT-TODO opt-label*/ time_created: (started_ms state)
+          /*RT-TODO opt-label*/ time_first_token: turn.crate::turn::time_first_token
+          /*RT-TODO opt-label*/ time_streamed: turn.crate::turn::time_streamed
+          /*RT-TODO label*/ time_completed: (crate::message::now_ms ())
+          /*RT-TODO label*/ agent: state.turn_agent /*RT-TODO label*/ model: state.turn_model
+          (crate::message::fail_unsettled_tools (crate::turn::content turn))
+      ;
+      settle state assistant
+
+// --- permission footer ---
+}
+
+
+pub fn request_permission<T0>(state: T0, request: crate::permission::Request) {
+  let viewed = state.app.tui.crate::tui::session ;
+  {
+    state /*RT-TODO with*/
+    permission: 
+      Some
+        {
+          request;
+          footer:  crate::mini_service::permission_create request;
+          expanded:  false;
+          // permission.tsx session()?.parentID: empty is falsy,
+// so reject replies at once instead of asking why
+          child: 
+            (match viewed.crate::session::parentID /*RT-TODO with*/
+             Some parent => parent != ""
+             None => false);
+          show_view:  false;
+          origin:  None;
+          scroll:  0;
+        };
+  }
+
+// routes/session/permission.tsx + util/permission.ts:
+// permissionPresentation per action.
+}
+
+
+pub fn permission_presentation<T0, T1>(arg0: T0 /*RT-TODO pattern ?(base = "")*/, home: T1, request: crate::permission::Request) {
+  // util/permission.ts formatPath: relative to the session
+// directory, home-abbreviated outside it. Without a base
+// (unit surfaces) the raw path stands.
+  let fmt path =
+    if base = "" || path = "" { /*RT-TODO if-then*/ path
+    } else { /*RT-TODO else*/ crate::tui_util::format_path ?home base (Some path)
+  ;
+  let action =
+    match request.action /*RT-TODO with*/
+    "bash" => "shell"
+    "task" => "subagent"
+    "apply_patch" => "patch"
+    a: > a
+  ;
+  let input = crate::option::value request.tool_input /*RT-TODO label*/ default: crate::message::null ;
+  let field name =
+    match input /*RT-TODO with*/
+    crate::message::object fields => (
+        match crate::list::assoc_opt name fields /*RT-TODO with*/
+        Some (crate::message::string v) => v
+        _: > "")
+    _: > ""
+  ;
+  let meta name =
+    match crate::list::assoc_opt name request.metadata /*RT-TODO with*/
+    Some value => value
+    None => (
+        match request.metadata_json /*RT-TODO with*/
+        Some metadata => (
+            match crate::list::assoc_opt name metadata /*RT-TODO with*/
+            Some (crate::message::string value) => value
+            _: > "")
+        None => "")
+  ;
+  let first_resource =
+    match request.resources /*RT-TODO with*/ r /*RT-TODO cons*/ :: _ -> r | Vec::new() -> ""
+  ;
+  let path =
+    let p = field "path" ;
+    if p != "" { /*RT-TODO if-then*/ p
+    } else { /*RT-TODO else*/
+      let p = field "filePath" ;
+      if p != "" { /*RT-TODO if-then*/ p } else { /*RT-TODO else*/ field "filepath"
+  ;
+  match action /*RT-TODO with*/
+  "edit" =>
+      let file = if path != "" { /*RT-TODO if-then*/ path } else { /*RT-TODO else*/ first_resource ;
+      ("\u{2192}", "Edit "  /*RT-TODO concat*/ +  fmt file, Vec::new())
+  "read" | "list" =>
+      let value = if path != "" { /*RT-TODO if-then*/ path } else { /*RT-TODO else*/ first_resource ;
+      let title = if action = "read" { /*RT-TODO if-then*/ "Read" } else { /*RT-TODO else*/ "List" ;
+      ( "\u{2192}",
+        title  /*RT-TODO concat*/ +  " "  /*RT-TODO concat*/ +  fmt value,
+        if value = "" { /*RT-TODO if-then*/ Vec::new() } else { /*RT-TODO else*/ [ "Path: "  /*RT-TODO concat*/ +  fmt value ] )
+  "glob" | "grep" =>
+      let pattern =
+        let p = field "pattern" ;
+        if p != "" { /*RT-TODO if-then*/ p } else { /*RT-TODO else*/ first_resource
+      ;
+      let title = if action = "glob" { /*RT-TODO if-then*/ "Glob" } else { /*RT-TODO else*/ "Grep" ;
+      ( "\u{2731}",
+        title  /*RT-TODO concat*/ +  " \""  /*RT-TODO concat*/ +  pattern  /*RT-TODO concat*/ +  "\"",
+        if pattern = "" { /*RT-TODO if-then*/ Vec::new() } else { /*RT-TODO else*/ [ "Pattern: "  /*RT-TODO concat*/ +  pattern ] )
+  "shell" =>
+      let command = field "command" ;
+      ( "#",
+        "Shell command",
+        if command != "" { /*RT-TODO if-then*/ [ "$ "  /*RT-TODO concat*/ +  command ]
+        } else { /*RT-TODO else*/ crate::list::map (|r| "- "  /*RT-TODO concat*/ +  r) request.resources )
+  "subagent" =>
+      let agent =
+        let a = field "agent" ;
+        let a = if a != "" { /*RT-TODO if-then*/ a } else { /*RT-TODO else*/ field "subagent_type" ;
+        if a = "" { /*RT-TODO if-then*/ "general" } else { /*RT-TODO else*/ a
+      ;
+      let description = field "description" ;
+      let title =
+        crate::tui::titlecase agent  /*RT-TODO concat*/ +  " Subagent"
+      ;
+      ( "#",
+        title,
+        if description = "" { /*RT-TODO if-then*/ Vec::new() } else { /*RT-TODO else*/ [ "\u{25c9} "  /*RT-TODO concat*/ +  description ] )
+  "webfetch" =>
+      let url =
+        let u = field "url" ;
+        if u != "" { /*RT-TODO if-then*/ u } else { /*RT-TODO else*/ meta "url"
+      ;
+      ("%", "WebFetch "  /*RT-TODO concat*/ +  url, if url = "" { /*RT-TODO if-then*/ Vec::new() } else { /*RT-TODO else*/ [ "URL: "  /*RT-TODO concat*/ +  url ])
+  "websearch" =>
+      let query =
+        let q = field "query" ;
+        if q != "" { /*RT-TODO if-then*/ q } else { /*RT-TODO else*/ meta "query"
+      ;
+      let provider = meta "provider" ;
+      let title =
+        if provider = "" { /*RT-TODO if-then*/ "Web Search"
+        } else { /*RT-TODO else*/
+          "Web Search via "
+           /*RT-TODO concat*/ +  crate::tui_message::web_search_provider_name (Some provider)
+      ;
+      ( "\u{25c8}",
+        (if query = "" { /*RT-TODO if-then*/ title } else { /*RT-TODO else*/ title  /*RT-TODO concat*/ +  " \""  /*RT-TODO concat*/ +  query  /*RT-TODO concat*/ +  "\""),
+        if query = "" { /*RT-TODO if-then*/ Vec::new() } else { /*RT-TODO else*/ [ "Query: "  /*RT-TODO concat*/ +  query ] )
+  "lsp" =>
+      let operation =
+        let o = field "operation" ;
+        if o = "" { /*RT-TODO if-then*/ "request" } else { /*RT-TODO else*/ o
+      ;
+      // util/permission.ts finiteNumber + `${line}:${character}`:
+// JS number text, so 1e21, 1e-7 and -0 render as JS does
+      let number name =
+        match input /*RT-TODO with*/
+        crate::message::object fields => (
+            match crate::list::assoc_opt name fields /*RT-TODO with*/
+            Some (crate::message::int value) =>
+                Some (crate::json::js_number_text (float_of_int value))
+            | Some (crate::message::float value)
+              if /*RT-TODO guard*/ crate::float::is_finite value ->
+                Some (crate::json::js_number_text value)
+            _: > None)
+        _: > None
+      ;
+      let position =
+        match (number "line", number "character") /*RT-TODO with*/
+        Some line, Some character => Some (line  /*RT-TODO concat*/ +  ":"  /*RT-TODO concat*/ +  character)
+        _: > None
+      ;
+      ( "\u{2192}",
+        "LSP "  /*RT-TODO concat*/ +  operation
+         /*RT-TODO concat*/ +  (if path = "" { /*RT-TODO if-then*/ ""
+           } else { /*RT-TODO else*/
+             " "  /*RT-TODO concat*/ +  fmt path
+              /*RT-TODO concat*/ +  match position /*RT-TODO with*/
+               Some position => ":"  /*RT-TODO concat*/ +  position
+               None => ""),
+        // util/permission.ts: the Operation line gates on the
+// raw input.operation truthiness, not on its text -- a
+// non-string truthy value (123, true, {}) still shows
+// the line, reading the "request" fallback, while 0,
+// false, null and "" hide it
+        (let operation_truthy =
+           match input /*RT-TODO with*/
+           crate::message::object fields => (
+               match crate::list::assoc_opt "operation" fields /*RT-TODO with*/
+               Some (crate::message::string text) => text != ""
+               Some (crate::message::bool value) => value
+               Some (crate::message::int value) => value != 0
+               Some (crate::message::float value) =>
+                   value != 0.0 && !(crate::float::is_nan value)
+               Some (crate::message::array _ | crate::message::object _) => true
+               Some crate::message::null | None => false)
+           _: > false
+         ;
+         if operation_truthy { /*RT-TODO if-then*/ [ "Operation: "  /*RT-TODO concat*/ +  operation ] } else { /*RT-TODO else*/ Vec::new())
+        /*RT-TODO append*/ + (if path = "" { /*RT-TODO if-then*/ Vec::new() } else { /*RT-TODO else*/ [ "Path: "  /*RT-TODO concat*/ +  fmt path ])
+        /*RT-TODO append*/ + match position /*RT-TODO with*/
+          Some position => [ "Position: "  /*RT-TODO concat*/ +  position ]
+          None => Vec::new() )
+  "external_directory" =>
+      let raw =
+        let r = meta "parentDir" ;
+        let r = if r != "" { /*RT-TODO if-then*/ r } else { /*RT-TODO else*/ meta "filepath" ;
+        if r != "" { /*RT-TODO if-then*/ r } else { /*RT-TODO else*/ first_resource
+      ;
+      let directory =
+        match crate::string::index_opt raw '*' /*RT-TODO with*/
+        None => raw
+        Some i =>
+            let prefix = crate::string::sub raw 0 i ;
+            // util/permission.ts wildcardDirectory: a root
+// prefix ("/", "//", "C:\\") keeps its slash
+            let is_root =
+              let /*RT-TODO rec*/ all_slashes i =
+                i >= crate::string::length prefix
+                || ((prefix.[i] = '/' || prefix.[i] = '\\')
+                    && all_slashes (i + 1))
+              ;
+              (prefix != "" && all_slashes 0)
+              || (crate::string::length prefix = 3
+                  && ((prefix.[0] >= 'a' && prefix.[0] <= 'z')
+                      || (prefix.[0] >= 'A' && prefix.[0] <= 'Z'))
+                  && prefix.[1] = ':'
+                  && (prefix.[2] = '/' || prefix.[2] = '\\'))
+            ;
+            if is_root { /*RT-TODO if-then*/ prefix
+            } else { /*RT-TODO else*/
+              let /*RT-TODO rec*/ strip s =
+                let n = crate::string::length s ;
+                if n > 1 && (s.[n - 1] = '/' || s.[n - 1] = '\\') { /*RT-TODO if-then*/
+                  strip (crate::string::sub s 0 (n - 1))
+                } else { /*RT-TODO else*/ s
+              ;
+              strip prefix
+      ;
+      ( "\u{2190}",
+        "Access external directory "  /*RT-TODO concat*/ +  fmt directory,
+        crate::list::map (|r| "- "  /*RT-TODO concat*/ +  r) request.resources )
+  "artifact_publish" =>
+      ( "\u{2191}",
+        crate::printf::sprintf "Publish \"{}\" to {} ({})" (meta "title")
+          (meta "destination") (meta "visibility"),
+        Vec::new() )
+  "doom_loop" =>
+      ( "\u{27f3}",
+        "Continue after repeated failures",
+        [ "This keeps the session running despite repeated failures." ] )
+  _: >
+      ("\u{2699}", "Call tool "  /*RT-TODO concat*/ +  request.action, [ "Tool: "  /*RT-TODO concat*/ +  request.action ])
+
+// SessionQuestion options: always only when save patterns exist.
+}
+
+
+pub fn permission_options_of<T0>(arg0: T0 /*RT-TODO pattern ?(show_view = false)*/, request: crate::permission::Request) {
+  let base =
+    match request.save /*RT-TODO with*/
+    Some (_ /*RT-TODO cons*/ :: _) =>
+        [
+          crate::mini_service::once;
+          crate::mini_service::always_option;
+          crate::mini_service::reject_option;
+        ]
+    _: > [ crate::mini_service::once; crate::mini_service::reject_option ]
+  ;
+  // permission.rs choices(): a request from below the viewed
+// session ends with View, which jumps to the asker and leaves
+// the request pending
+  if show_view { /*RT-TODO if-then*/ base /*RT-TODO append*/ + [ crate::mini_service::view_option ] } else { /*RT-TODO else*/ base
+
+// permission.shared.ts permissionOptions: the always stage is a
+// final confirmation (Confirm/Cancel) before granting permanent
+// access; selecting Always + enter lands here, it does not reply.
+}
+
+
+pub fn permission_options_for<T0>(arg0: T0 /*RT-TODO pattern ?(show_view = false)*/, footer: crate::mini_service::PermissionState, request: crate::permission::Request) {
+  match footer.stage /*RT-TODO with*/
+  crate::mini_service::always => [ crate::mini_service::confirm; crate::mini_service::cancel ]
+  crate::mini_service::reject_stage => Vec::new()
+  crate::mini_service::permission => permission_options_of show_view request
+}
+
+
+pub fn permission_edit_diff(request: crate::permission::Request) {
+  // metadata.files[0].patch/diff (request.files), else patchText
+  let from_files =
+    match request.files /*RT-TODO with*/
+    Some (crate::message::array (first /*RT-TODO cons*/ :: _)) => (
+        let get name =
+          match first /*RT-TODO with*/
+          crate::message::object fields => (
+              match crate::list::assoc_opt name fields /*RT-TODO with*/
+              Some (crate::message::string v) if /*RT-TODO guard*/ v != "" => Some v
+              _: > None)
+          _: > None
+        ;
+        match get "patch" /*RT-TODO with*/ Some _ as v -> v | None -> get "diff")
+    _: > None
+  ;
+  match from_files /*RT-TODO with*/
+  Some _ as v => v
+  None => (
+      // util/permission.ts: metadata.diff is the next fallback
+// before the patchText patch body
+      let from_metadata =
+        match crate::list::assoc_opt "diff" request.metadata /*RT-TODO with*/
+        Some value if /*RT-TODO guard*/ value != "" => Some value
+        _: > (
+            match request.metadata_json /*RT-TODO with*/
+            Some metadata => (
+                match crate::list::assoc_opt "diff" metadata /*RT-TODO with*/
+                Some (crate::message::string value) if /*RT-TODO guard*/ value != "" =>
+                    Some value
+                _: > None)
+            None => None)
+      ;
+      match from_metadata /*RT-TODO with*/
+      Some _ as v => v
+      None => (
+      match request.tool_input /*RT-TODO with*/
+      Some (crate::message::object fields) => (
+          match crate::list::assoc_opt "patchText" fields /*RT-TODO with*/
+          Some (crate::message::string v) if /*RT-TODO guard*/ v != "" => Some v
+          _: > None)
+      _: > None))
+
+// permission.rs question_view hints: the fullscreen shortcut
+// (only when bound), ⇆ select (only with more than one choice),
+// enter confirm. The Always confirm stage is mini-only; its esc
+// cancel hint stays for that dead-in-main stage.
+}
+
+
+pub fn permission_hint_pairs<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(fullscreen_key = Some "ctrl+f")*/, expanded: T1, choices: T2, always_stage: T3) {
+  (match fullscreen_key /*RT-TODO with*/
+   Some key => [ (key, if expanded { /*RT-TODO if-then*/ "minimize" } else { /*RT-TODO else*/ "fullscreen") ]
+   None => Vec::new())
+  /*RT-TODO append*/ + (if choices > 1 { /*RT-TODO if-then*/ [ ("\u{21c6}", "select") ] } else { /*RT-TODO else*/ Vec::new())
+  /*RT-TODO append*/ + [ ("enter", "confirm") ]
+  /*RT-TODO append*/ + (if always_stage { /*RT-TODO if-then*/ [ ("esc", "cancel") ] } else { /*RT-TODO else*/ Vec::new())
+
+// permission.rs footer band stacking: narrow (< 80) or the choices
+// and hints no longer fit side by side in the box (its border and
+// padding taken off), so the hints drop to their own row instead
+// of clipping enter confirm. The reject band stacks when narrow.
+}
+
+
+pub fn permission_stacked<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(fullscreen_key = Some "ctrl+f")*/, width: T1, state: T2) {
+  match state.permission /*RT-TODO with*/
+  None => false
+  Some { request; footer; expanded; show_view; _ } =>
+      if footer.stage = crate::mini_service::reject_stage { /*RT-TODO if-then*/ width < 80
+      } else { /*RT-TODO else*/
+        let options = permission_options_for show_view footer request ;
+        let choices_w =
+          crate::list::fold_left
+            (|acc, option|
+              acc + crate::tui::text_width (crate::mini_service::permission_label option) + 2)
+            0 options
+          + max 0 (crate::list::length options - 1)
+        ;
+        let hints =
+          permission_hint_pairs fullscreen_key expanded
+            /*RT-TODO label*/ choices: (crate::list::length options)
+            /*RT-TODO label*/ always_stage: (footer.stage = crate::mini_service::always) ()
+        ;
+        let hints_w =
+          crate::list::fold_left
+            (|acc, key,, label|
+              acc + crate::tui::text_width key + 1 + crate::tui::text_width label)
+            0 hints
+          + 2 * max 0 (crate::list::length hints - 1)
+        ;
+        width < 80 || choices_w + hints_w + 1 > width - 6
+
+// SessionQuestion box (permission.rs): left ┃ border, raised bg,
+// header △ + origin + icon/title, body, actions bar on decreased
+// bg with fullscreen / ⇆ select / enter confirm hints.
+}
+

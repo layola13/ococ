@@ -1,0 +1,294 @@
+// Ported from lib/tui_slot.ml (ococ 0.1.249)
+// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
+// translation, samples inspected. RT-TODO marks unannotated param/return
+// types, labelled/optional-arg order, global-value accessors, local-rec
+// captures, cons/record-update shapes and exception->Result sites for the
+// compile/fix loop. RT-STUB helpers panic loud. Strings/comments preserved.
+// ---- copy-phase helpers (OCaml stdlib shapes; compile loop refines types) ----
+pub fn compare_generic<T: PartialOrd>(a: T, b: T) -> i64 { if a < b { -1 } else if a > b { 1 } else { 0 } }
+pub fn cons<T: Clone>(head: T, tail: Vec<T>) -> Vec<T> { let mut v = vec![head]; v.extend(tail); v }
+pub fn list_append<T: Clone>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
+pub fn list_assoc_opt<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
+pub fn list_concat_map<T, U, F: Fn(T) -> Vec<U>>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().flat_map(f).collect() }
+pub fn list_filter<T: Clone, F: Fn(T) -> bool>(f: F, xs: Vec<T>) -> Vec<T> { xs.into_iter().filter(|x| f(x.clone())).collect() }
+pub fn list_find_map<T, U, F: Fn(T) -> Option<U>>(f: F, xs: Vec<T>) -> Option<U> { xs.into_iter().find_map(f) }
+pub fn list_fold_left<A, T, F: Fn(A, T) -> A>(f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, f) }
+pub fn list_iter<T, F: Fn(T)>(f: F, xs: Vec<T>) { for x in xs { f(x); } }
+pub fn list_length<T>(xs: Vec<T>) -> i64 { xs.len() as i64 }
+pub fn list_map<T, U, F: Fn(T) -> U>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(f).collect() }
+pub fn list_mem<T: PartialEq>(x: T, xs: Vec<T>) -> bool { xs.contains(&x) }
+pub fn list_rev<T>(mut xs: Vec<T>) -> Vec<T> { xs.reverse(); xs }
+pub fn list_sort<T: Clone, F: Fn(T, T) -> i64>(f: F, mut xs: Vec<T>) -> Vec<T> { xs.sort_by(|a, b| f(a.clone(), b.clone()).cmp(&0)); xs }
+pub fn option_value<T>(opt: Option<T>, default: T) -> T { opt.unwrap_or(default) }
+pub fn ref_new<T>(v: T) -> T { v }
+pub fn string_cat(a: impl AsRef<str>, b: impl AsRef<str>) -> String { format!("{}{}", a.as_ref(), b.as_ref()) }
+pub fn string_concat(sep: impl AsRef<str>, parts: Vec<String>) -> String { parts.join(sep.as_ref()) }
+pub fn string_get(s: impl AsRef<str>, i: i64) -> u8 { s.as_ref().as_bytes().get(i as usize).copied().unwrap_or(0) }
+pub fn string_length(s: impl AsRef<str>) -> i64 { s.as_ref().len() as i64 }
+pub fn string_rindex_from_opt(s: impl AsRef<str>, start: i64, c: u8) -> Option<i64> { let b = s.as_ref().as_bytes(); let en = ((start + 1).max(0) as usize).min(b.len()); b.get(..en).and_then(|t| t.iter().rposition(|x| *x == c)).map(|i| i as i64) }
+pub fn string_rindex_opt(s: impl AsRef<str>, c: u8) -> Option<i64> { s.as_ref().as_bytes().iter().rposition(|b| *b == c).map(|i| i as i64) }
+pub fn string_split_on_char(c: u8, s: impl AsRef<str>) -> Vec<String> { s.as_ref().split(c as char).map(|p| p.to_string()).collect() }
+pub fn string_sub(s: impl AsRef<str>, start: i64, len: i64) -> String { let s = s.as_ref(); let a = start.max(0) as usize; let b = (start + len).max(0) as usize; s.get(a..b).unwrap_or("").to_string() /* RT-TODO: byte indices */ }
+
+// Plugin slot-tree resolution, 1:1 semantic port of
+// packages/tui/src/plugin/structure.ts (resolveSlots): mounted
+// slot paths + plugin claims in enable order in, per-path
+// placement buckets plus suppressed/degraded diagnostics out.
+// A claim is the extracted text of one JSX render (the host
+// process boundary cannot carry the element tree), but every
+// placement policy rule is the original's:
+// - replace: per target the last-enabled claim wins; an accepted
+// boundary swallows every replacement strictly inside it
+// (hierarchy beats timeline); a replacement whose target is
+// not mounted is suppressed and never degrades.
+// - additive claims inside a replaced boundary are suppressed
+// (prepend/append on the boundary itself are its contents;
+// before/after on it stay outside and survive).
+// - an additive claim whose target is not mounted degrades to
+// appending on the nearest surviving ancestor, or is
+// suppressed when no ancestor is mounted.
+// - invalid paths (empty, leading/trailing dot, "..") suppress.
+#[derive(Clone, Debug)]
+pub struct Claim { pub placement: String, pub path: String, pub text: String, }
+
+#[derive(Clone, Debug)]
+pub struct Slotted {
+    pub before: Vec<Claim>,
+    pub prepend: Vec<Claim>,
+    pub append: Vec<Claim>,
+    pub after: Vec<Claim>,
+    pub replace: Option<Claim>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Suppressed { pub claim: Claim, pub by: Option<Claim>, }
+
+#[derive(Clone, Debug)]
+pub struct Degraded { pub claim: Claim, pub to_path: String, }
+
+#[derive(Clone, Debug)]
+pub struct Resolved { pub slotted: Vec<(String, Slotted)>, pub suppressed: Vec<Suppressed>, pub degraded: Vec<Degraded>, }
+
+pub const empty_slotted: Slotted = Slotted {
+    before: Vec::new(), prepend: Vec::new(), append: Vec::new(), after: Vec::new(), replace: None
+};
+
+// structure.ts contains: a path contains every path it prefixes
+pub fn contains(ancestor: String, path: String) -> bool {
+    let mut prefix = string_cat(ancestor, ".");
+    ((string_length(path) > string_length(prefix)) && (string_sub(path, 0, (string_length(prefix))) == prefix))
+}
+
+pub fn valid_path(path: String) -> bool {
+    let mut n = string_length(path);
+    ((((n > 0) && (string_get(path, 0) != '.')) && (string_get(path, (n - 1)) != '.')) && {
+        fn has_double_dot(mut i: i64) {
+            (((i + 1) < n) && ((((string_get(path, i) == '.') && (string_get(path, (i + 1)) == '.')) || has_double_dot(((i + 1))))))
+        }
+        /* RT-TODO: local rec captures */;
+        (!(has_double_dot(0)))
+    })
+}
+
+pub fn depth(path: String) -> i64 { list_length((string_split_on_char('.', path))) }
+
+pub fn surviving_ancestor(path: String, paths: Vec<String>) -> Option<String> {
+    fn go(mut index: i64) {
+        if (index <= 0) { None }
+        else {
+            let mut ancestor = string_sub(path, 0, index);
+            if list_mem(ancestor, paths) { Some(ancestor) }
+            else { go((match string_rindex_from_opt(path, ((index - 1)), '.') { Some(i) => { i }, None => { 0 } })) }
+        }
+    }
+    /* RT-TODO: local rec captures */;
+    go((match string_rindex_opt(path, '.') { Some(i) => { i }, None => { 0 } }))
+}
+
+pub fn resolve(paths: Vec<String>, claims: Vec<Claim>) -> Resolved {
+    let mut suppressed = Vec::new();
+    let mut degraded = Vec::new();
+    let mut winners = Vec::new();
+    list_iter(((|mut claim: Claim| {
+        if (claim.placement == "replace") {
+            if (((!(valid_path(claim.path)))) || (!(list_mem(claim.path, paths)))) {
+                suppressed = cons(Suppressed { claim: claim, by: None },
+                (suppressed).clone() /* deref */)
+            }
+            else {
+                (match list_assoc_opt(claim.path, (winners).clone() /* deref */) {
+                    Some(prior) => {
+                        suppressed = cons(Suppressed { claim: prior, by: Some(claim) },
+                        (suppressed).clone() /* deref */)
+                    },
+                    None => { () }
+                });
+                winners = cons((claim.path, claim), list_filter(((|(path, _): String /* RT-TODO: param type */| {
+                    (path != claim.path)
+                })), (winners).clone() /* deref */))
+            };
+        }
+    })), claims);
+    {
+        let mut boundaries = Vec::new();
+        let mut containing = |mut path: String| {
+            list_find_map(((|(boundary, winner): String /* RT-TODO: param type */| {
+                if contains(boundary, path) { Some(winner) }
+                else { None }
+            })), (boundaries).clone() /* deref */)
+        };
+        list_iter(((|(path, winner): String /* RT-TODO: param type */| {
+            match containing(path) {
+                Some(outer) => {
+                    suppressed = cons(Suppressed { claim: winner, by: Some(outer) },
+                    (suppressed).clone() /* deref */)
+                },
+                None => { boundaries = list_append((boundaries).clone() /* deref */, vec![(path, winner)]) }
+            }
+        })), list_sort(((|(a, _): String /* RT-TODO: param type */, (b, _): String /* RT-TODO: param type */| {
+            compare_generic((depth(a)), (depth(b)))
+        })), (winners).clone() /* deref */));
+        {
+            let mut buckets = Vec::new();
+            let mut bucket = |mut path: String| {
+                match list_assoc_opt(path, (buckets).clone() /* deref */) {
+                    Some(existing) => { existing },
+                    None => {
+                        let mut fresh = empty_slotted;
+                        buckets = list_append((buckets).clone() /* deref */, vec![(path, fresh)]);
+                        fresh
+                    }
+                }
+            };
+            list_iter(((|mut claim: Claim| {
+                let mut kind = claim.placement;
+                if (kind != "replace") {
+                    if (!(valid_path(claim.path))) {
+                        suppressed = cons(Suppressed { claim: claim, by: None },
+                        (suppressed).clone() /* deref */)
+                    }
+                    else {
+                        let mut inside = if ((kind == "prepend") || (kind == "append")) {
+                            list_assoc_opt(claim.path, (boundaries).clone() /* deref */)
+                        }
+                        else { None };
+                        let mut outer = match inside { value @ Some(_) => { value }, None => { containing(claim.path) } };
+                        match outer {
+                            Some(winner) => {
+                                suppressed = cons(Suppressed { claim: claim, by: Some(winner) },
+                                (suppressed).clone() /* deref */)
+                            },
+                            None => {
+                                if list_mem(claim.path, paths) {
+                                    let mut cell = bucket(claim.path);
+                                    cell = (match kind {
+                                        "before" => {
+                                            Slotted {
+                                                before: list_append((cell.before).clone() /* deref */, vec![claim]), ..((cell).clone() /* deref */).clone()
+                                            }
+                                            /* RT-TODO: record update */
+                                        },
+                                        "prepend" => {
+                                            Slotted {
+                                                prepend: list_append((cell.prepend).clone() /* deref */, vec![claim]), ..((cell).clone() /* deref */).clone()
+                                            }
+                                            /* RT-TODO: record update */
+                                        },
+                                        "after" => {
+                                            Slotted {
+                                                after: list_append((cell.after).clone() /* deref */, vec![claim]), ..((cell).clone() /* deref */).clone()
+                                            }
+                                            /* RT-TODO: record update */
+                                        },
+                                        _ => {
+                                            Slotted {
+                                                append: list_append((cell.append).clone() /* deref */, vec![claim]), ..((cell).clone() /* deref */).clone()
+                                            }
+                                            /* RT-TODO: record update */
+                                        }
+                                    })
+                                }
+                                else {
+                                    match surviving_ancestor(claim.path, paths) {
+                                        None => {
+                                            suppressed = cons(Suppressed { claim: claim, by: None },
+                                            (suppressed).clone() /* deref */)
+                                        },
+                                        Some(ancestor) => {
+                                            degraded = cons(Degraded { claim: claim, to_path: ancestor },
+                                            (degraded).clone() /* deref */);
+                                            {
+                                                let mut cell = bucket(ancestor);
+                                                cell = Slotted {
+                                                    append: list_append((cell.append).clone() /* deref */, vec![claim]), ..((cell).clone() /* deref */).clone()
+                                                }
+                                                /* RT-TODO: record update */
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    };
+                }
+            })), claims);
+            {
+                let mut slotted = list_map(((|(path, cell): String /* RT-TODO: param type */| {
+                    (path, (cell).clone() /* deref */)
+                })), (buckets).clone() /* deref */);
+                let mut slotted = list_fold_left(((|mut acc: String /* RT-TODO: param type */, (path, winner): String /* RT-TODO: param type */| {
+                    let mut base = option_value((list_assoc_opt(path, acc)), empty_slotted);
+                    cons((path, Slotted { replace: Some(winner), ..(base).clone() }
+                    /* RT-TODO: record update */), list_filter(((|(p, _): String /* RT-TODO: param type */| { (p != path) })), acc))
+                })), slotted, (boundaries).clone() /* deref */);
+                Resolved {
+                    slotted: slotted, suppressed: list_rev((suppressed).clone() /* deref */), degraded: list_rev((degraded).clone() /* deref */)
+                }
+            }
+        }
+    }
+}
+
+// Pass 1: replacement boundaries
+// shallow boundaries first
+// Pass 2: additive claims in enable order
+pub fn slotted_for(resolved: Resolved, path: String) -> Slotted {
+    option_value((list_assoc_opt(path, resolved.slotted)), empty_slotted)
+}
+
+pub fn lines_of_claims(claims: Vec<Claim>) -> Vec<String> {
+    list_concat_map(((|mut claim: Claim| { string_split_on_char('\n', claim.text) })), claims)
+}
+
+// render.tsx Slot composition: before siblings, then replace
+// takeover or prepend + host children + append, then after
+// siblings.
+pub fn compose_lines(resolved: Resolved, path: String, children: Vec<String>) -> Vec<String> {
+    let mut slot = slotted_for(resolved, path);
+    list_append(lines_of_claims(slot.before), list_append((match slot.replace {
+        Some(winner) => { lines_of_claims(vec![winner]) },
+        None => { list_append(lines_of_claims(slot.prepend), list_append(children, lines_of_claims(slot.append))) }
+    }),
+    lines_of_claims(slot.after)))
+}
+
+pub fn compose_inline(resolved: Resolved, path: String, children: Vec<String>) -> String {
+    string_concat("  ", list_filter(((|mut line: String| { (line != "") })), compose_lines(resolved, path, children)))
+}
+
+// The mounted slot tree (SlotMap paths and where the host mounts
+// them): app and the prompt footer trio mount on both routes,
+// home.footer(.status) on home, session.composer.top /
+// session.panel / sidebar.* in a session (sidebar only while it
+// is rendered).
+pub fn mounted_paths(home: bool, sidebar: bool) -> Vec<String> {
+        list_append(vec!["app", "prompt.footer", "prompt.footer.status", "prompt.footer.file", "prompt.footer.indicator"],
+        list_append((if home {
+        vec!["home.footer", "home.footer.status"]
+    }
+    else { Vec::new() }),
+    list_append((if home { Vec::new() }
+    else { vec!["session.composer.top", "session.panel", "session.preview"] }),
+    if (((!home)) && sidebar) { vec!["sidebar.content", "sidebar.footer"] }
+    else { Vec::new() })))
+}

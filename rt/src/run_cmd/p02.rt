@@ -1,0 +1,310 @@
+// Ported from lib/run_cmd.ml (ococ 0.1.249)
+use crate::json::Json;
+use super::p01::*;
+use super::p03::*;
+
+pub fn prepare_files(mut directory: String, mut files: Vec<String>) {
+    fn go(mut acc: String /* RT-TODO: param type */) {
+        (|__arg: String /* RT-TODO: param type */| match __arg {
+            [] => { Ok((list_rev(acc))) },
+            /* RT-TODO: cons pattern */ [file, rest @ ..] => {
+                (match (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    prepare_file(directory, file)
+                })) { Ok(__v) => __v, Err(_) => { Error((string_cat("File not found: ", file))) }
+                }
+                /* RT-TODO: try/with arms: Exit -> Error((string_cat("File not found: ", file))) */) {
+                    Ok(part) => { go((cons(part, acc)), rest) },
+                    Error(message) => { Error(message) }
+                })
+            }
+        })
+    }
+    /* RT-TODO: local rec captures */;
+    go(Vec::new(), files)
+}
+
+// --- session target (session-target.ts + run.ts title/archived) ---
+#[derive(Clone, Debug)]
+pub struct Target {
+    pub session: crate::session::Session,
+    pub resume: bool,
+    pub forked_from: Option<String>,
+    pub agent: String,
+    pub model: Option<crate::message::ModelRef>,
+}
+
+// Fork (session-target.ts + Session.fork projector): a new root
+// session inheriting project/location/agent/model, title with the
+// fork suffix, and a copy of the settled history whose messages
+// get fresh ids. Sharing the source message objects/ids made
+// id-keyed lookups (prompt idempotency, message owner) resolve to
+// the wrong conversation, and dropping project/location ran the
+// fork with another project's context.
+pub fn fork_session(mut db: Option<String> /* RT-TODO: param type */, mut store: String /* RT-TODO: param type */, mut source: crate::session::Session) {
+        match crate::session_store::create(store, Some(source.agent), Some(source.model), Some((crate::session_deep::fork_title(source.title))),
+        source.projectID, source.location, Some(source.subpath), Some(source.metadata), Some(source.permissions),
+        ()) {
+        Ok(session) => {
+            let mut history = list_filter(crate::session_deep::is_settled, crate::session::history(source));
+            let mut event_id = crate::message::create_id();
+            let mut forked_ids = list_mapi(((|mut seq: String /* RT-TODO: param type */, mut message: String| {
+                (crate::message::id(message), format!("{}_{}", event_id, seq))
+            })), history);
+            list_iter2(((|mut message: String, (_, new_id): String /* RT-TODO: param type */| {
+                (match db {
+                    Some(db) => { crate::sqlite_store::note_fork_copy(db, new_id, source.id, (crate::message::id(message))) },
+                    None => { () }
+                });
+                {
+                    let _ = (crate::session::add_message(session, (crate::session_deep::copy_message(forked_ids, new_id, message))));
+                }
+            })), history, forked_ids);
+            (match list_rev(history) {
+                /* RT-TODO: cons pattern */ [last, _ @ ..] => {
+                    session.fork = Some(/* RT-TODO: record type */ RtRecord {
+                        sessionID: source.id, boundary_type: "through", boundary_messageID: crate::message::id(last)
+                    })
+                },
+                [] => { () }
+            });
+            crate::session::touch(session);
+            (match (db, list_rev(history)) {
+                (Some(db), /* RT-TODO: cons pattern */ [last, _ @ ..]) => {
+                    let mut copied_seq = match crate::sqlite_store::message_seq(db, source.id, (crate::message::id(last))) {
+                        Some(seq) => { seq },
+                        None => { (list_length(history) - 1) }
+                    };
+                    crate::session_deep::repl_fork(db, source.id, session.id, (Some(copied_seq)))
+                },
+                _ => { () }
+            });
+            session
+        },
+        Error(_) => { source }
+    }
+}
+
+pub fn resolve_target(mut store: String /* RT-TODO: param type */, mut options: Options, mut directory: String, mut explicit_model: String /* RT-TODO: param type */) {
+    let mut (selected, forked_from) = match options.session {
+        Some(session_id) => {
+            (match crate::session_store::get(store, session_id) {
+                Some(session) => {
+                    if options.fork { (Some((fork_session(store, session))), Some(session_id)) }
+                    else { (Some(session), None) }
+                },
+                None => { (None, None) }
+            })
+        },
+        None => {
+            if options.continue_ {
+                match crate::session_store::continue_candidate(store, directory) {
+                    Some(session) => {
+                        if options.fork { (Some((fork_session(store, session))), Some(session.id)) }
+                        else { (Some(session), None) }
+                    },
+                    None => { (None, None) }
+                }
+            }
+            else { (None, None) }
+        }
+    };
+    match (options.session, selected) {
+        (Some(_), None) if options.fork => { Error("Session not found") },
+        _ => {
+            let mut selected_model = match explicit_model {
+                Some(_) => { explicit_model },
+                None => { option_bind(selected, ((|mut s: String /* RT-TODO: param type */| { s.model }))) }
+            };
+            (match explicit_model {
+                Some(ref_) if ((ref_.variant != None) && (selected_model == None)) => {
+                    Error("Cannot select a variant before selecting a model")
+                },
+                _ => {
+                    let mut agent = match options.agent {
+                        Some(agent) => { Some(agent) },
+                        None => { option_bind(selected, ((|mut s: String /* RT-TODO: param type */| { s.agent }))) }
+                    };
+                    let mut (session, resume) = match selected {
+                        Some(session) => { (session, true) },
+                        None => {
+                                                        (match crate::session_store::create(store, Some(options.session),
+                                Some(agent), Some(selected_model), /* RT-TODO: record type */ RtRecord {
+                                directory: directory, workspaceID: None
+                            },
+                            ()) {
+                                Ok(session) => { (session, false) },
+                                Error(crate::session_store::SessionStore::Not_found(id)) => { (crate::session::create(id), false) }
+                            })
+                        }
+                    };
+                    (match options.agent { Some(agent) => { session.agent = Some(agent) }, None => { () } });
+                    (match explicit_model { Some(model) => { session.model = Some(model) }, None => { () } });
+                    Ok(Target {
+                                                session: session, resume: resume, forked_from: forked_from,
+                            agent: option_value(agent, crate::session::default_agent), model: selected_model
+                    })
+                }
+            })
+        }
+    }
+}
+
+// latestSession: newest root, non-archived session in
+// this directory. Continuing another project's newest
+// session fed its history to this project's prompt.
+// Empty rows are skipped (continue_candidate): legacy
+// startup drafts must not shadow the real session.
+// create only fails on a missing parent, which run
+// never passes; keep a fresh session regardless.
+// run.ts: title only for a fresh session; an empty --title falls
+// back to the first 50 chars of the message plus "..." when longer.
+// Archived applies to a fresh session or a fork, before the prompt.
+pub fn title_update(mut options: Options, mut resume: String /* RT-TODO: param type */, mut message: String) {
+    if resume { None }
+    else {
+        match options.title {
+            None => { None },
+            Some("") => {
+                let mut len = string_length(message);
+                Some((string_cat(string_sub(message, 0, (min_generic(50, len))), if (len > 50) { "..." }
+                else { "" })))
+            },
+            Some(title) => { Some(title) }
+        }
+    }
+}
+
+pub fn archived_update(mut options: Options, mut resume: String /* RT-TODO: param type */) {
+    (options.archived && ((((!resume)) || options.fork)))
+}
+
+// --- rendering (noninteractive.ts renderer + ui.ts) ---
+#[derive(Clone, Debug)]
+pub struct Sink {
+    pub stdout: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
+    pub stderr: std::sync::Arc<dyn Fn(String) -> () + Send + Sync>,
+    pub is_tty: bool,
+}
+
+pub const text_dim: &str = "\x1b[90m";
+
+pub const text_normal: &str = "\x1b[0m";
+
+pub const text_warning_bold: &str = "\x1b[93m\x1b[1m";
+
+pub const text_danger_bold: &str = "\x1b[91m\x1b[1m";
+
+pub fn json_of_message(__arg: String /* RT-TODO: param type */) {
+    match __arg {
+        crate::message::Message::Null => { Json::Null },
+        crate::message::Message::Bool(b) => { Json::Bool(b) },
+        crate::message::Message::Int(i) => { Json::Number((string_of_int(i))) },
+        crate::message::Message::Float(f) => {
+            Json::Number((if (float_is_integer(f) && (abs_f64(f) < 9.007199254740992e15)) { string_of_int((int_of_float(f))) }
+            else { let mut text = format!("{.15}", f); text }))
+        },
+        crate::message::Message::String(s) => { Json::String(s) },
+        crate::message::Message::Array(items) => { Json::Array((list_map(json_of_message, items))) },
+        crate::message::Message::Object(fields) => {
+            Json::Object((list_map(((|(k, v): String /* RT-TODO: param type */| { (k, json_of_message(v)) })), fields)))
+        }
+    }
+}
+
+pub fn json_line(mut fields: String /* RT-TODO: param type */) { string_cat(crate::json::to_string((Json::Object(fields))), "\n") }
+
+// The transport result is a bare message (run.ts reads the
+// SessionError off the idle marker); the cli transport parks the
+// structured error here so the json line and the recorded idle
+// marker keep type/status/retryAfterMs.
+// RT-TODO: global ref (OnceLock<Mutex<..>>)
+pub fn structured_error() -> &'static std::sync::Mutex<Option<crate::message::Error>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Option<crate::message::Error>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new(None))
+}
+
+pub fn set_structured_error(mut error: String /* RT-TODO: param type */) { *structured_error().lock().unwrap() = error }
+
+// SIGINT/SIGTERM (run.ts signal): the run cancels its session and
+// returns without an error line; exit code comes from the signal.
+// RT-TODO: global ref (OnceLock<Mutex<..>>)
+pub fn cancelled() -> &'static std::sync::Mutex<String /* RT-TODO: global ref type */> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<String /* RT-TODO: global ref type */>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new(false))
+}
+
+pub fn set_cancelled(mut value: String /* RT-TODO: param type */) { *cancelled().lock().unwrap() = value }
+
+pub fn is_cancelled() { cancelled().lock().unwrap().clone() }
+
+pub fn take_structured_error(mut message: String) {
+    let mut error = structured_error().lock().unwrap().clone();
+    *structured_error().lock().unwrap() = None;
+    match error { Some(error) if (error.message == message) => { Some(error) }, _ => { None } }
+}
+
+// reportRunError: json error line on stdout with sessionID (""
+// when unknown), otherwise the red UI error on stderr; exit
+// code 1. The json error is the full SessionError
+// (noninteractive.ts renderer.error), unknown/message only for
+// a bare failure.
+pub fn report_error(mut sink: Sink, mut format: Format, mut session_id: Option<String>, mut error: Option<String> /* RT-TODO: param type */, mut message: String) {
+    match format {
+        Json => {
+            sink.stdout((json_line(vec![("type", Json::String("error")), ("timestamp", Json::Number((int64_to_string((crate::message::now_ms()))))), ("sessionID", Json::String((option_value(session_id, "")))), ("error", Json::Object((match error {
+                Some(error) => {
+                                        list_append(vec![("type", Json::String(error.type_)), ("message",
+                        Json::String(error.message))], list_append((match error.status {
+                        Some(status) => { vec![("status", Json::Number((string_of_int(status))))] },
+                        None => { Vec::new() }
+                    }),
+                    (match error.retryAfterMs {
+                        Some(ms) => { vec![("retryAfterMs", Json::Number((string_of_int(ms))))] },
+                        None => { Vec::new() }
+                    })))
+                },
+                None => { vec![("type", Json::String("unknown")), ("message", Json::String(message))] }
+            })))])))
+        },
+        Default => {
+            let mut message = if starts_with("Error: ", message) { string_sub(message, 7, ((string_length(message) - 7))) }
+            else { message };
+            sink.stderr((string_cat(text_danger_bold, string_cat("Error: ", string_cat(text_normal, string_cat(message, "\n"))))))
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Request {
+    pub session_id: String,
+    pub message: String,
+    pub files: Vec<(String, String)>,
+    // (uri, name) attachments
+    pub agent: String,
+    pub model: Option<crate::message::ModelRef>,
+    pub auto: bool,
+    pub thinking: bool,
+    pub format: Format,
+}
+
+// The transport emits one turn's events through the callback and
+// returns Ok when the stream ends, Error message on failure.
+pub type Transport = std::sync::Arc<dyn Fn(Request) -> std::sync::Arc<dyn Fn(std::sync::Arc<dyn Fn(crate::turn::Event) -> () + Send + Sync>) -> Result<(),
+    String> + Send + Sync> + Send + Sync>;
+
+#[derive(Clone, Debug)]
+pub struct Outcome {
+    pub exit_code: i64,
+    pub session_id: Option<String>,
+    pub resume: bool,
+    pub forked_from: Option<String>,
+    pub title: Option<String>,
+    pub archived: bool,
+    pub worktree: Option<Worktree>,
+}
+
+pub fn failed_outcome(mut options: Options) {
+    Outcome {
+        exit_code: 1, session_id: None, resume: false, forked_from: None, title: None, archived: false, worktree: options.worktree
+    }
+}

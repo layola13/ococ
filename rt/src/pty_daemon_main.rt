@@ -1,0 +1,7 @@
+// Ported from bin/pty_daemon_main.ml (ococ 0.1.249)
+
+pub fn rt_main_entry() {
+  exit
+    (crate::ocaml_opencode_lib::pty::persistent::daemon_main
+       (crate::array::to_list crate::sys::argv |> crate::list::tl))
+}

@@ -1,0 +1,876 @@
+// Ported from lib/cli.ml (ococ 0.1.249), part 39.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn http_json(method_name: RtAny, url: RtAny, headers: RtAny, body: RtAny) -> RtAny {
+      match
+        crate::mcp_remote::http_request ~method_name ~url ~headers ~body
+          timeout_ms: 30_000 ()
+      with
+      | Error error -> Error (crate::mcp_remote::error_to_string error)
+      | Ok response -> Ok response
+}
+
+/* Discovery fetches go through oauth_headers: the server's
+   configured headers ride only to its own origin. */
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn fetch_json(server_url: RtAny, configured: RtAny, url: RtAny) -> RtAny {
+      match
+        http_json method_name: "GET" ~url
+          headers: 
+            (crate::mcp_remote::oauth_headers ~server_url ~configured ~url
+               [ ("Accept", "application/json") ])
+          body: ""
+      with
+      | Ok response when response.status >= 200 && response.status < 300 -> (
+          match crate::json::parse response.body with
+          | Ok json -> Some json
+          | Error _ -> None)
+      | _ -> None
+}
+
+/* authorize steps over real HTTP: RFC 9728 protected-resource
+   metadata, RFC 8414/OpenID authorization-server metadata, static /
+   CIMD / dynamic client registration, browser open, loopback
+   callback listener, token exchange. */
+// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, labelled arguments, match arms/application
+pub fn mcp_authorize(ctx: RtAny, plan: Mcp_wiringAuth_plan) -> RtAny {
+      match plan.server.config with
+      | Mcp.Remote { identity = Some identity_id; _ } -> (
+          let entries = crate::cli_wire::entries_configs ctx.config_entries ;
+          match
+            rt_list_assoc_opt identity_id (crate::identity_wire::configured entries)
+          with
+          | Some (Identity.Oidc identity) -> (
+              match
+                crate::identity::authorize (oauth_env ctx) id: identity_id ~identity
+              with
+              | Error message -> Error message
+              | Ok authorization ->
+                  print! "Sign in: %s\n%!" authorization.url;
+                  let poll () =
+                    match authorization.poll () with
+                    | Some (Oauth_exec.Settled (_, value)) -> Ok value
+                    | Some (Oauth_exec.Failed message) -> Error message
+                    | None ->
+                        rt_unix_sleepf 0.5;
+                        poll ()
+                  ;
+                  poll ())
+          | _ -> Error (crate::mcp_remote::auth_not_oauth_capable plan.server.name))
+      | _ -> (
+          match plan.server.config with
+      | Mcp.Local _ -> Error (crate::mcp_remote::auth_not_oauth_capable plan.server.name)
+      | Mcp.Remote remote ->
+          let oauth =
+            match remote.oauth with
+            | Mcp.Oauth_config config -> config
+            | Mcp.Oauth_default | Mcp.Oauth_disabled ->
+                {
+                  crate::mcp::client_id = None;
+                  client_secret = None;
+                  scope = None;
+                  callback_port = None;
+                  redirect_uri = None;
+                  auth_server_metadata_url = None;
+                }
+          ;
+          let port = rt_option_value oauth.callback_port default: 19876 ;
+          let redirect_uri =
+            rt_option_value oauth.redirect_uri
+              default: (format! "http://127.0.0.1:%d/callback" port)
+          ;
+          let state = crate::mcp_remote::new_state () ;
+          let verifier = crate::mcp_remote::new_code_verifier () ;
+          let configured_headers = rt_option_value remote.headers default: [] ;
+          let fetch_json =
+            fetch_json server_url: remote.url configured: configured_headers
+          ;
+          let oauth_headers ~url headers =
+            crate::mcp_remote::oauth_headers server_url: remote.url
+              configured: configured_headers ~url headers
+          ;
+          let listener = ref None ;
+          let steps : crate::mcp_remote::authorize_steps =
+            {
+              discover =
+                (fun () ->
+                  let resource_meta =
+                    match crate::mcp_remote::protected_resource_metadata_url remote.url with
+                    | None -> None
+                    | Some url ->
+                        fetch_json url
+                        |> rt_option_fold none: None
+                             some: crate::mcp_remote::decode_resource_metadata
+                  ;
+                  let issuer =
+                    match oauth.auth_server_metadata_url with
+                    | Some _ -> None
+                    | None -> (
+                        match resource_meta with
+                        | Some { authorization_servers = first :: _; _ } ->
+                            Some first
+                        | _ -> (
+                            match crate::mcp_remote::parse_url remote.url with
+                            | Some parts -> Some (crate::mcp_remote::origin_of parts)
+                            | None -> None))
+                  ;
+                  let metadata_urls =
+                    match oauth.auth_server_metadata_url with
+                    | Some url -> [ url ]
+                    | None -> (
+                        match issuer with
+                        | Some issuer ->
+                            crate::mcp_remote::authorization_server_metadata_urls issuer
+                        | None -> [])
+                  ;
+                  let metadata =
+                    rt_list_find_map
+                      (fun url ->
+                        fetch_json url
+                        |> rt_option_fold none: None
+                             some: crate::mcp_remote::decode_server_metadata)
+                      metadata_urls
+                  ;
+                  match (issuer, metadata) with
+                  | None, None ->
+                      Error
+                        (format!
+                           "Could not discover OAuth authorization server for %s"
+                           plan.server.name)
+                  | Some expected, Some metadata -> (
+                      /* RFC 8414 section 3.3, with Entra's
+                         {tenantid} template forgiven. */
+                      match
+                        crate::mcp_remote::validate_metadata_issuer ~expected metadata
+                      with
+                      | Error _ as error -> error
+                      | Ok () ->
+                          Ok
+                            {
+                              crate::mcp_remote::authorization_server = expected;
+                              metadata = Some metadata;
+                              resource =
+                                rt_option_bind resource_meta (fun meta ->
+                                    meta.resource);
+                            })
+                  | _ ->
+                      Ok
+                        {
+                          crate::mcp_remote::authorization_server =
+                            (match (issuer, metadata) with
+                            | Some issuer, _ -> issuer
+                            | None, Some { issuer = Some issuer; _ } -> issuer
+                            | None, _ -> remote.url);
+                          metadata;
+                          resource =
+                            rt_option_bind resource_meta (fun meta -> meta.resource);
+                        });
+              register =
+                (fun discovery ->
+                  match
+                    crate::mcp_remote::registration_kind oauth: remote.oauth
+                      metadata: discovery.metadata
+                  with
+                  | Poly::Static ->
+                      Ok
+                        {
+                          crate::mcp_remote::client_id = rt_option_get oauth.client_id;
+                          client_secret = oauth.client_secret;
+                          redirect_uris = Some [ redirect_uri ];
+                          raw = Json.Object [];
+                        }
+                  | Poly::Cimd ->
+                      Ok
+                        {
+                          crate::mcp_remote::client_id = crate::mcp_remote::client_metadata_url;
+                          client_secret = None;
+                          redirect_uris = None;
+                          raw = Json.Object [];
+                        }
+                  | Poly::Dynamic -> (
+                      let endpoint =
+                        match discovery.metadata with
+                        | Some { registration_endpoint = Some endpoint; _ } ->
+                            Some endpoint
+                        | _ -> None
+                      ;
+                      match endpoint with
+                      | None ->
+                          Error
+                            "OAuth server does not support dynamic client registration"
+                      | Some endpoint -> (
+                          let body =
+                            crate::json::to_string
+                              (crate::mcp_remote::client_metadata
+                                 redirect_uris: 
+                                   (crate::mcp_remote::loopback_redirects ~port
+                                      path: "/callback")
+                                 scope: oauth.scope
+                                 has_secret: (oauth.client_secret != None))
+                          ;
+                          match
+                            http_json method_name: "POST" url: endpoint
+                              headers: 
+                                (oauth_headers url: endpoint
+                                   [ ("Content-Type", "application/json");
+                                     ("Accept", "application/json") ])
+                              ~body
+                          with
+                          | Error _ as error -> error
+                          | Ok response -> (
+                              match crate::json::parse response.body with
+                              | Ok json -> (
+                                  match crate::mcp_remote::decode_client_information json with
+                                  | Some client -> Ok client
+                                  | None ->
+                                      Error
+                                        "OAuth client registration did not return a client_id")
+                              | Error _ ->
+                                  Error "OAuth client registration failed"))));
+              open_url =
+                (fun url ->
+                  /* Bind the loopback listener before opening the browser
+                     so the redirect cannot race past us. */
+                  (match crate::mcp_remote::parse_url redirect_uri with
+                  | Some parts
+                    when rt_string_starts_with prefix: "127.0.0.1" parts.authority
+                         || rt_string_starts_with prefix: "localhost" parts.authority ->
+                      let sock = rt_unix_socket Unix.PF_INET Unix.SOCK_STREAM 0 ;
+                      rt_unix_set_close_on_exec sock;
+                      rt_unix_setsockopt sock Unix.SO_REUSEADDR true;
+                      rt_unix_bind sock
+                        (Unix.ADDR_INET (rt_unix_inet_addr_loopback, port));
+                      rt_unix_listen sock 4;
+                      listener = Some sock
+                  | _ -> ());
+                  clack_log "◇" (crate::mcp_remote::authorize_instructions plan.server.name);
+                  print! "│  %s\n%!" url;
+                  ignore
+                    (match crate::platform::open::argv url with
+                     | None -> -1
+                     | Some argv -> (
+                         try
+                           crate::platform::process::create_process argv.(0) argv rt_unix_stdin
+                             rt_unix_stdout rt_unix_stderr
+                         with _ -> -1));
+                  Ok ());
+              wait_callback =
+                (fun () ->
+                  match *listener with
+                  | None ->
+                      Error
+                        "OAuth callback listener is not available for this redirect_uri"
+                  | Some sock -> (
+                      match crate::platform::process::select [ sock ] [] [] 300.0 with
+                      | [], _, _ -> Error "OAuth authorization timed out"
+                      | _ ->
+                          let client, _ = rt_unix_accept cloexec: true sock ;
+                          let buf = crate::bytes::create 8192 ;
+                          let count = rt_unix_read client buf 0 (crate::bytes::length buf) ;
+                          let request = crate::bytes::sub_string buf 0 count ;
+                          let target =
+                            match rt_string_split_on_char ' ' request with
+                            | _ :: target :: _ -> target
+                            | _ -> "/"
+                          ;
+                          let html =
+                            "<!doctype html><html><body><p>Authorization complete. You can close this window.</p></body></html>"
+                          ;
+                          let response =
+                            format!
+                              "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s"
+                              (rt_string_length html) html
+                          ;
+                          ignore
+                            (rt_unix_write client (crate::bytes::of_string response) 0
+                               (rt_string_length response));
+                          rt_unix_close client;
+                          Ok
+                            (crate::mcp_remote::parse_callback ~state
+                               host: (Some "127.0.0.1")
+                               ("http://127.0.0.1" + target))));
+              exchange =
+                (fun discovery client ~code ~redirect_uri ~verifier ->
+                  let endpoint =
+                    match discovery.metadata with
+                    | Some { token_endpoint = Some endpoint; _ } -> endpoint
+                    | _ -> discovery.authorization_server + "/token"
+                  ;
+                  let resource =
+                    match
+                      crate::mcp_remote::select_resource configured: remote.url
+                        published: discovery.resource
+                    with
+                    | Ok resource -> Some resource
+                    | Error _ -> None
+                  ;
+                  let body =
+                    crate::mcp_remote::token_request_body grant: "authorization_code"
+                      ~client redirect_uri: (Some redirect_uri) code: (Some code)
+                      verifier: (Some verifier) refresh_token: None
+                      scope: oauth.scope ~resource
+                  ;
+                  match
+                    http_json method_name: "POST" url: endpoint
+                      headers: 
+                        (oauth_headers url: endpoint
+                           [ ("Content-Type", "application/x-www-form-urlencoded");
+                             ("Accept", "application/json") ])
+                      ~body
+                  with
+                  | Error _ as error -> error
+                  | Ok response -> (
+                      match crate::json::parse response.body with
+                      | Ok json -> crate::mcp_remote::decode_tokens json
+                      | Error _ -> Error "OAuth token response was not JSON"));
+            }
+          ;
+          let result =
+            crate::mcp_remote::run_authorize name: plan.server.name server_url: remote.url
+              method_id: plan.method_id scope: oauth.scope ~redirect_uri ~state
+              ~verifier
+              now_ms: (int_of_float (rt_unix_gettimeofday () * 1000.))
+              steps
+          ;
+          (match *listener with
+          | Some sock -> ( try rt_unix_close sock with _ -> ())
+          | None -> ());
+          crate::result::map (fun (r : crate::mcp_remote::authorize_result) -> r.credential) result)
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn pick_mcp_server(choices: RtAny) -> RtAny {
+      rt_list_iteri
+        (fun index (choice : crate::mcp_remote::auth_choice) ->
+          print! "│  %d. %s%s%s\n%!" (index + 1) choice.label
+            (if choice.connected then " (connected)" else "")
+            (match choice.hint with Some hint -> " (" + hint + ")" | None -> ""))
+        choices;
+      print! "│  Select MCP server: %!";
+      match read_line () with
+      | exception End_of_file -> Error "Cancelled"
+      | line -> (
+          match int_of_string_opt (rt_string_trim line) with
+          | Some n when n >= 1 && n <= rt_list_length choices ->
+              Ok (rt_list_nth choices (n - 1)).label
+          | _ ->
+              let name = rt_string_trim line ;
+              if
+                rt_list_exists
+                  (fun (c : crate::mcp_remote::auth_choice) -> c.label = name)
+                  choices
+              then Ok name
+              else Error "Cancelled")
+}
+
+// RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
+pub fn mcp_auth_command(args: RtAny) -> RtAny {
+      if has_help args then {
+        print_string mcp_auth_help;
+        0
+      }
+      else if has_version args then print_version ()
+      else
+        match
+          parse_spec command: "opencode mcp auth" value_flags: [] bool_flags: []
+            args
+        with
+        | Error message -> error_exit mcp_auth_help message
+        | Ok parsed -> (
+            require_positionals help: mcp_auth_help max: 1 parsed;
+            let name =
+              match parsed.positionals with [] -> None | name :: _ -> Some name
+            ;
+            let interactive = interactive_terminal () ;
+            if name = None && not interactive then {
+              print! "│\n■  %s\n" crate::mcp_remote::auth_pass_name;
+              clack_outro "Failed";
+              1
+            }
+            else {
+              clack_intro crate::mcp_remote::auth_intro;
+              let ctx = load_context () ;
+              let before = crate::credential::all ctx.credentials ;
+              let registry = mcp_registry ctx ;
+              let finish code =
+                let synced = sync_credentials ctx before ;
+                close_context ctx;
+                match synced with
+                | Ok () -> code
+                | Error message ->
+                    prerr_endline
+                      ("failed to save credential changes: " + message);
+                    if code = 0 then 1 else code
+              ;
+              let fail message =
+                clack_log "■" message;
+                clack_outro "Failed";
+                finish 1
+              ;
+              let run_plan (plan : crate::mcp_wiring::auth_plan) =
+                (match plan.warning with
+                | Some warning -> clack_log "▲" warning
+                | None -> ());
+                let proceed =
+                  match plan.confirm with
+                  | None -> Ok true
+                  | Some question ->
+                      print! "│  %s (y/N) %!" question;
+                      (match read_line () with
+                      | exception End_of_file -> Ok false
+                      | line ->
+                          let answer = rt_string_lowercase_ascii (rt_string_trim line) ;
+                          Ok (answer = "y" || answer = "yes"))
+                ;
+                match proceed with
+                | Error message -> fail message
+                | Ok false ->
+                    clack_outro "Cancelled";
+                    finish 0
+                | Ok true -> (
+                    match
+                      crate::mcp_wiring::complete_auth registry plan
+                        authorize: (mcp_authorize ctx)
+                    with
+                    | Ok _ ->
+                        clack_outro "Done";
+                        finish 0
+                    | Error message -> fail message)
+              ;
+              match
+                crate::mcp_wiring::start_auth ~interactive registry name
+              with
+              | Error message -> fail message
+              | Ok (Mcp_wiring.Auth_no_servers message) ->
+                  clack_log "▲" crate::mcp_remote::auth_no_servers;
+                  clack_log "●"
+                    (rt_string_sub message
+                       (rt_string_length crate::mcp_remote::auth_no_servers + 1)
+                       (rt_string_length message
+                       - rt_string_length crate::mcp_remote::auth_no_servers - 1));
+                  clack_outro "Done";
+                  finish 0
+              | Ok (Mcp_wiring.Auth_plan plan) -> run_plan plan
+              | Ok (Mcp_wiring.Auth_pick choices) -> (
+                  match pick_mcp_server choices with
+                  | Error _ ->
+                      clack_outro "Cancelled";
+                      finish 0
+                  | Ok picked -> (
+                      match crate::mcp_wiring::plan_auth ~interactive registry picked with
+                      | Error message -> fail message
+                      | Ok plan -> run_plan plan))
+            })
+}
+
+// RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
+pub fn mcp_logout_command(args: RtAny) -> RtAny {
+      if has_help args then {
+        print_string mcp_logout_help;
+        0
+      }
+      else if has_version args then print_version ()
+      else
+        match
+          parse_spec command: "opencode mcp logout" value_flags: []
+            bool_flags: [] args
+        with
+        | Error message -> error_exit mcp_logout_help message
+        | Ok parsed -> (
+            require_positionals help: mcp_logout_help max: 1 parsed;
+            match parsed.positionals with
+            | [] -> error_exit mcp_logout_help "Missing required argument: name"
+            | name :: _ ->
+                let ctx = load_context () ;
+                let before = crate::credential::all ctx.credentials ;
+                let registry = mcp_registry ctx ;
+                let result = crate::mcp_wiring::logout registry name ;
+                let synced = sync_credentials ctx before ;
+                close_context ctx;
+                (match (result, synced) with
+                | Ok _, Error message ->
+                    prerr_endline
+                      ("failed to save credential changes: " + message);
+                    1
+                | Ok message, Ok () ->
+                    print_endline message;
+                    0
+                | Error message, _ ->
+                    raise
+                      (handler_fail message
+                         [ "at <anonymous> \
+                            (/$bunfs/root/chunk-c44mwh5r.js:2:1066)";
+                           "at cli.mcp.logout \
+                            (/$bunfs/root/chunk-q3t3fa98.js:7:24446)";
+                           "at cli.mcp.logout (definition) \
+                            (/$bunfs/root/chunk-c44mwh5r.js:2:1303)" ])))
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn mcp_command(args: RtAny) -> RtAny {
+      parent_dispatch help: mcp_help command: "opencode mcp"
+        subs: 
+          [
+            ("list", mcp_list_help, mcp_list_command);
+            ("add", mcp_add_help, mcp_add_command);
+            ("auth", mcp_auth_help, mcp_auth_command);
+            ("logout", mcp_logout_help, mcp_logout_command);
+          ]
+        args
+}
+
+/* --- plugin --- */
+
+/* cli/src/config/config.ts Config.get, plugins field only:
+   OPENCODE_CLI_CONFIG_CONTENT is parsed as a record and deep-merged
+   over cli.json (mergeRecords), so its plugins array replaces the
+   file's array wholesale (arrays are not records; an empty array
+   clears the file list, a missing key keeps it). Content that
+   fails the whole Info decode (any field, not just plugins) is
+   ignored entirely, keeping the file list. An invalid cli.json
+   fails the load and get() returns the service's last-good
+   value (config.ts `last`, starting as merge(content)): within
+   one process a file edited into invalidity keeps the plugins
+   from the last successful load instead of dropping to the env
+   content alone; a missing file loads as merge(content) and
+   replaces last-good. No {env:} substitution happens on this
+   path, unlike server config. */
+pub fn cli_config_plugins_last(arg0: RtAny /* pattern: string * Json.t list */, list: RtAny, ref: RtAny) -> RtAny {
+     ref []
+}
+
+// RT-TODO: compile-loop fix: cons/list pattern, exception handling, match arms/application
+pub fn cli_config_plugins(path: RtAny) -> RtAny {
+      /* The whole document goes through the Info decode first: a
+         schema-invalid field anywhere (not just plugins) fails the
+         load, and a schema-invalid env document is dropped whole,
+         its plugins included. */
+      let plugins_field fields =
+        match rt_list_assoc_opt "plugins" fields with
+        | Some (Json.Array entries) -> Some (Some entries)
+        | _ -> Some None
+      ;
+      let of_text text =
+        match crate::json::parse text with
+        | Ok json -> (
+            match crate::tui_effects::decode_cli_config json with
+            | Some (Json.Object fields) -> plugins_field fields
+            | _ -> None)
+        | Error _ -> None
+      ;
+      let file =
+        match (try Some (read_file path) with Sys_error _ -> None) with
+        | None -> if rt_sys_file_exists path then None else Some None
+        | Some text -> of_text text
+      ;
+      let content =
+        match rt_sys_getenv_opt "OPENCODE_CLI_CONFIG_CONTENT" with
+        | Some text when text != "" -> of_text text
+        | _ -> Some None
+      ;
+      let remember entries =
+        cli_config_plugins_last =
+          (path, entries)
+          :: rt_list_remove_assoc path *cli_config_plugins_last;
+        entries
+      ;
+      match file with
+      | None ->
+          /* Load failed: last-good, which starts as merge(content). */
+          (match rt_list_assoc_opt path *cli_config_plugins_last with
+           | Some entries -> entries
+           | None -> (
+               match content with Some (Some entries) -> entries | _ -> []))
+      | Some file_plugins ->
+          remember
+            (match content with
+             | Some (Some entries) -> entries
+             | Some None | None -> (
+                 match file_plugins with Some entries -> entries | None -> []))
+}
+
+// RT-TODO: compile-loop fix: function pattern match, match arms/application
+pub fn plugin_entry_target() -> RtAny {
+     function
+      | Json.String target -> Some target
+      | Json.Object fields -> (
+          match rt_list_assoc_opt "package" fields with
+          | Some (Json.String target) -> Some target
+          | _ -> None)
+      | _ -> None
+}
+
+/* npm-package-arg registry/git classification (util/npm.ts parse):
+   registry name[@spec] or a git specifier; local paths, file: and
+   bare URLs are not installable plugin targets. */
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn plugin_target_kind(spec: RtAny) -> RtAny {
+      let starts prefix = rt_string_starts_with ~prefix spec ;
+      if
+        starts "git+" || starts "git://" || starts "github:" || starts "gitlab:"
+        || starts "bitbucket:" || starts "gist:"
+        || (rt_string_contains spec '/' && rt_string_contains spec ':'
+            && (starts "http://" || starts "https://" || starts "ssh://")
+            && rt_string_ends_with suffix: ".git"
+                 (match rt_string_index_opt spec '#' with
+                 | Some i -> rt_string_sub spec 0 i
+                 | None -> spec))
+      then Poly::Git
+      else if
+        starts "." || starts "/" || starts "~" || starts "file:" || starts "link:"
+        || starts "http://" || starts "https://" || spec = ""
+        || rt_string_contains spec ' ' || rt_string_contains spec '\\'
+      then Poly::Invalid
+      else
+        /* name or @scope/name, optional @spec */
+        let name_part =
+          if starts "@" then
+            match rt_string_index_from_opt spec 1 '/' with
+            | None -> None
+            | Some slash -> (
+                match rt_string_index_from_opt spec (slash + 1) '@' with
+                | Some at -> Some (rt_string_sub spec 0 at)
+                | None -> Some spec)
+          else
+            match rt_string_index_opt spec '@' with
+            | Some at -> Some (rt_string_sub spec 0 at)
+            | None -> Some spec
+        ;
+        match name_part with
+        | Some name
+          when name != ""
+               && rt_string_for_all
+                    (fun c ->
+                      (c >= 'a' && c <= 'z')
+                      || (c >= '0' && c <= '9')
+                      || c = '-' || c = '.' || c = '_' || c = '~' || c = '@'
+                      || c = '/')
+                    name ->
+            Poly::Registry name
+        | _ -> Poly::Invalid
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn plugin_cache_key(spec: RtAny) -> RtAny {
+      match plugin_target_kind spec with
+      | Poly::Registry name ->
+          let spec_part =
+            if spec = name then "latest"
+            else rt_string_sub spec (rt_string_length name + 1)
+                   (rt_string_length spec - rt_string_length name - 1)
+          ;
+          name + "@" + spec_part
+      | _ -> spec
+}
+
+// RT-TODO: compile-loop fix: cons/list pattern, exception handling, match arms/application
+pub fn plugin_install_dir(paths: RtAny, spec: RtAny) -> RtAny {
+      let base =
+        rt_filename_concat (rt_filename_concat paths.crate::platform::paths::cache "npm")
+          (plugin_cache_key spec)
+      ;
+      let generations =
+        try
+          rt_sys_readdir base |> rt_array_to_list
+          |> rt_list_filter_map int_of_string_opt
+          |> rt_list_sort compare
+        with Sys_error _ -> []
+      ;
+      match rt_list_rev generations with
+      | latest :: _ -> rt_filename_concat base (string_of_int latest)
+      | [] -> rt_filename_concat base "1"
+}
+
+/* handlers/plugin/list.ts configured TUI rows: entries from the
+   merged cli config (file + OPENCODE_CLI_CONFIG_CONTENT); skipped
+   directives drop out, a local directory lists only with a TUI
+   entrypoint, and a package lists only when installed in the npm
+   cache with a TUI entrypoint (npm.resolve + Host.resolve). */
+// RT-TODO: compile-loop fix: closure, exception handling, labelled arguments, match arms/application
+pub fn tui_plugin_rows(paths: RtAny) -> RtAny {
+      let config_path = rt_filename_concat paths.crate::platform::paths::config "cli.json" ;
+      cli_config_plugins config_path
+      |> rt_list_filter_map plugin_entry_target
+      |> rt_list_filter (fun target -> not (crate::plugin::is_skipped_target target))
+      |> dedup_targets
+      |> rt_list_filter_map (fun target ->
+             let local =
+               if rt_string_starts_with prefix: "file://" target then
+                 Some (rt_string_sub target 7 (rt_string_length target - 7))
+               else if
+                 rt_string_starts_with prefix: "./" target
+                 || rt_string_starts_with prefix: "../" target
+               then Some (rt_filename_concat paths.crate::platform::paths::config target)
+               else if rt_string_starts_with prefix: "/" target then Some target
+               else None
+             ;
+             match local with
+             | Some directory ->
+                 let directory = crate::plugin::normalize_path directory ;
+                 if
+                   is_directory directory
+                   && (crate::plugin::resolve_entrypoints directory).crate::plugin::tui != None
+                 then
+                   Some
+                     { crate::plugin::target = directory; version = Some "local" }
+                 else None
+             | None -> (
+                 match plugin_target_kind target with
+                 | Poly::Invalid -> None
+                 | kind ->
+                     let name =
+                       match kind with Poly::Registry name -> name | _ -> target
+                     ;
+                     let directory =
+                       rt_filename_concat
+                         (rt_filename_concat (plugin_install_dir paths target)
+                            "node_modules")
+                         name
+                     ;
+                     if
+                       not (is_directory directory)
+                       || (crate::plugin::resolve_entrypoints ~name directory).crate::plugin::tui
+                          = None
+                     then None
+                     else
+                       let version =
+                         match
+                           (try
+                              Some
+                                (read_file
+                                   (rt_filename_concat directory "package.json"))
+                            with Sys_error _ -> None)
+                         with
+                         | Some text -> (
+                             match crate::json::parse text with
+                             | Ok json -> (
+                                 match crate::json::find "version" json with
+                                 | Some (Json.String version) -> Some version
+                                 | _ -> None)
+                             | Error _ -> None)
+                         | None -> None
+                       ;
+                       Some { crate::plugin::target; version }))
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn plugin_list_command(args: RtAny) -> RtAny {
+      if has_help args then {
+        print_string plugin_list_help;
+        0
+      }
+      else if has_version args then print_version ()
+      else
+        match
+          parse_spec command: "opencode plugin list" value_flags: []
+            bool_flags: [ "--builtin" ] args
+        with
+        | Error message -> error_exit plugin_list_help message
+        | Ok parsed ->
+            require_positionals help: plugin_list_help max: 0 parsed;
+            match explicit_server_endpoint parsed with
+            | Error message ->
+                raise
+                  (server_connection_error handler: "plugin.list"
+                     chunk: "chunk-a1hjtrtz.js" resolve_at: "2:1572"
+                     definition_at: "2:1515" message)
+            | Ok (Some endpoint) -> (
+                match remote_data endpoint method_: "GET" "/api/plugin" None with
+                | Error message -> prerr_endline message; 1
+                | Ok (Json.Array rows) ->
+                    let builtin = has_bool parsed "--builtin" ;
+                    let plugins =
+                      rt_list_map
+                        (fun row ->
+                          let source =
+                            match crate::json::find "source" row with
+                            | Some source -> (
+                                match remote_string source "type" with
+                                | Some "package" ->
+                                    Plugin.Package
+                                      {
+                                        target =
+                                          rt_option_value
+                                            (remote_string source "target")
+                                            default: "-";
+                                        version = remote_string source "version";
+                                        outdated = false;
+                                        updating = false;
+                                      }
+                                | Some "local" ->
+                                    Plugin.Local
+                                      (rt_option_value
+                                         (remote_string source "path")
+                                         default: "-")
+                                | Some "sdk" -> Plugin.Sdk
+                                | _ -> Plugin.Builtin)
+                            | None -> Plugin.Builtin
+                          ;
+                          {
+                            crate::plugin::id = remote_string row "id";
+                            source;
+                            features = crate::plugin::no_features;
+                            state = Plugin.Active;
+                          })
+                        rows
+                    ;
+                    print_endline (crate::plugin::list_output ~builtin plugins []);
+                    0
+                | Ok _ -> prerr_endline "Invalid response from server"; 1)
+            | Ok None ->
+            let ctx = load_context () ;
+            let plugins = plugins_of_ctx ctx ;
+            print_endline
+              (crate::plugin::list_output builtin: (has_bool parsed "--builtin") plugins
+                 (tui_plugin_rows (crate::platform::paths::current ())));
+            close_context ctx;
+            0
+}
+
+/* --- plugin add/check/update/remove (handlers/plugin/*.ts) --- */
+
+// RT-TODO: compile-loop fix: exception handling
+pub fn mkdir_p(path: RtAny) -> RtAny {
+      let go dir =
+        if dir = "" || dir = "." || rt_sys_file_exists dir then ()
+        else {
+          go (rt_filename_dirname dir);
+          try rt_unix_mkdir dir 0o755 with Unix.Unix_error (Unix.EEXIST, _, _) -> ()
+        }
+      ;
+      go path
+}
+
+pub fn write_file_atomic(path: RtAny, text: RtAny) -> RtAny {
+      mkdir_p (rt_filename_dirname path);
+      let temporary = path + ".tmp" ;
+      let channel = open_out_bin temporary ;
+      output_string channel text;
+      close_out channel;
+      rt_unix_rename temporary path
+}
+
+// RT-TODO: compile-loop fix: exception handling
+pub fn run_capture(argv: RtAny) -> RtAny {
+      let out_path = rt_filename_temp_file "opencode-plugin-" ".log" ;
+      let fd = rt_unix_openfile out_path [ Unix.O_CLOEXEC; Unix.O_WRONLY ] 0o600 ;
+      let status =
+        try
+          let devnull = crate::platform::process::open_devnull [ Unix.O_RDONLY ] ;
+          let pid =
+            crate::platform::process::create_process_env argv.(0) argv
+              (crate::platform::process::noninteractive_env (rt_unix_environment ()))
+              devnull fd fd
+          ;
+          rt_unix_close devnull;
+          snd (rt_unix_waitpid [] pid)
+        with Unix.Unix_error _ -> Unix.WEXITED 127
+      ;
+      rt_unix_close fd;
+      let output = try read_file out_path with Sys_error _ -> "" ;
+      (try rt_sys_remove out_path with Sys_error _ -> ());
+      (status, output)
+}

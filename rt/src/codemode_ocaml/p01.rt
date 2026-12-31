@@ -1,0 +1,765 @@
+// Ported from lib/codemode_ocaml.ml (ococ 0.1.249).
+// Code Mode OCaml executor (0.1.13, user direction 2026-12-17:
+// tool calls are written in OCaml, Bun/JS removed). The model
+// writes a program in a confined OCaml subset; this evaluator
+// runs it in-process, reverse-calling the host handler for tools
+// exactly like the legacy JS host did over NDJSON, so codemode
+// semantics (multi-tool orchestration, result backfill, limits,
+// tool-call records) are preserved without a JS runtime.
+//
+// Language (valid OCaml syntax, confined semantics):
+//   let a = tools.read {|{"path":"README.md"}|} in
+//   let b = tools.grep { pattern = "TODO"; path = "." } in
+//   return (a.content ^ b.output)
+// - tools.<path> input / tools.ns.["tool-name"] input: tool call;
+//   input is a JSON value ({|..|} literal, record {k = v; ..},
+//   list, string, number, bool, variable, field access).
+// - search "query": catalog search, same result as the JS host.
+// - fetch "url" / fetch { url = ..; method = ..; headers = ..;
+//   body = ..; redirect = .. }: fetch extension (always on);
+//   returns { status; statusText; ok; headers; url; redirected;
+//   body }.
+// - agent { prompt = ..; agent?; model?; label?; schema?;
+//   retries? }, agent_start { agent?; model?; label? } ->
+//   { id }, worker_ask { id; prompt; schema?; retries? },
+//   worker_jobs/worker_stop/worker_close { id }, llm { prompt;
+//   model?; system?; label?; schema?; retries? }: agents
+//   extension (codemode_agents), same host calls as agent()/
+//   agent.start()/llm() in the original.
+// - Bun.file_text/Bun.file_bytes/Bun.file_exists/Bun.file_stat/
+//   Bun.delete "path", Bun.write { path; data; append?;
+//   createPath? }, Bun.glob { pattern; cwd?; dot?; absolute?;
+//   onlyFiles? }: bun extension (full codemode).
+// - Path.join ["a"; "b"] / Path.resolve ["a"] / Path.relative
+//   ("a", "c") / Path.normalize/dirname/basename/extname/parse/
+//   format/isAbsolute/matchesGlob, Path.sep, Path.delimiter,
+//   Path.posix.* / Path.win32.*: path extension (full codemode);
+//   resolve/relative resolve from the session directory.
+// - repl mode: top-level let bindings persist across calls
+//   (redeclarable), seeded from [context.bindings].
+// - inputs.<name>, session_id: input blocks / calling session.
+// - let/if/fun, lists, tuples, ^ + - * / mod, comparisons,
+//   && || not, field x.f, index x.(i) / x.[i], List.map/filter/
+//   length/fold_left, String.concat/length, json_of_string,
+//   string_of_json, log "msg".
+// - all [fun () -> ..; fun () -> ..]: independent calls run on
+//   threads concurrently (Promise.all analogue), results in order.
+// No IO, no imports, no timers: external access only via tools.
+use crate::json::Json as RawJson;
+use crate::message::Json;
+
+#[derive(Clone, Debug)]
+pub enum Value {
+    Json(Json),
+    Closure(String, Box<Expr>, Env),
+    Builtin(String),
+    // fetch.ts StreamingResponse: head fields as JSON plus the host
+    // handle of the still-live body. [r.body] collects the rest
+    // (text()), [fetch_read r] takes one chunk, [fetch_cancel r]
+    // drops it.
+    Response(Json, String),
+}
+
+#[derive(Clone, Debug)]
+pub enum Expr {
+    Lit(Json),
+    Var(String),
+    Tool(String), // dotted path
+    Field(Box<Expr>, String),
+    Index(Box<Expr>, Box<Expr>),
+    List_lit(Vec<Expr>),
+    Tuple(Vec<Expr>),
+    Record(Vec<(String, Expr)>),
+    Let(String, Box<Expr>, Box<Expr>),
+    If(Box<Expr>, Box<Expr>, Box<Expr>),
+    Fun(String, Box<Expr>),
+    App(Box<Expr>, Box<Expr>),
+    Binop(String, Box<Expr>, Box<Expr>),
+    Unop(String, Box<Expr>),
+    Seq(Box<Expr>, Box<Expr>),
+    Builtin_expr(String),
+    // [name <- e] / [globalThis.name <- e]: write a session global
+    // (the original's bare assignment / globalThis property write).
+    Assign(String, Box<Expr>),
+}
+
+pub type Env = Vec<(String, Value)>;
+
+// exception Eval_error of string -> Result<_, String> throughout.
+pub fn error(message: String) -> String { message }
+
+pub fn message_of_json(json: &RawJson) -> Json {
+    match json {
+        RawJson::Null => Json::Null,
+        RawJson::Bool(b) => Json::Bool(*b),
+        RawJson::Number(raw) => match raw.parse::<i64>() {
+            Ok(i) => Json::Int(i),
+            Err(_) => Json::Float(raw.parse::<f64>().unwrap_or(0.0)),
+        },
+        RawJson::String(s) => Json::String(s.clone()),
+        RawJson::Array(items) =>
+            Json::Array(items.iter().map(message_of_json).collect()),
+        RawJson::Object(fields) => Json::Object(fields.iter()
+            .map(|(k, v)| (k.clone(), message_of_json(v))).collect()),
+    }
+}
+
+pub fn json_of_message(json: &Json) -> RawJson {
+    match json {
+        Json::Null => RawJson::Null,
+        Json::Bool(b) => RawJson::Bool(*b),
+        Json::Int(i) => RawJson::Number(i.to_string()),
+        // Printf.sprintf "%g"
+        Json::Float(f) => RawJson::Number(format_g(*f)),
+        Json::String(s) => RawJson::String(s.clone()),
+        Json::Array(items) =>
+            RawJson::Array(items.iter().map(json_of_message).collect()),
+        Json::Object(fields) => RawJson::Object(fields.iter()
+            .map(|(k, v)| (k.clone(), json_of_message(v))).collect()),
+    }
+}
+// RT-TODO: exact OCaml %g formatting (6 sig digits, exponent rules).
+pub fn format_g(f: f64) -> String {
+    if f == f.trunc() && f.abs() < 1e6 { format!("{}", f as i64) }
+    else { format!("{}", f) }
+}
+
+pub fn parse_json_message(s: &str) -> Result<Json, String> {
+    match crate::json::parse(s) {
+        Ok(json) => Ok(message_of_json(&json)),
+        Err(e) => Err(crate::json::error_to_string(&e)),
+    }
+}
+
+pub fn string_of_json_message(json: &Json) -> String {
+    crate::json::to_string(&json_of_message(json))
+}
+
+// ---------- lexer ----------
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Token {
+    TIdent(String),
+    TString(String),
+    TJson(String),
+    TInt(i64),
+    TFloat(f64),
+    TSymbol(String),
+    TEOF,
+}
+
+pub fn lex(src: &str) -> Result<Vec<Token>, String> {
+    let bytes = src.as_bytes();
+    let n = bytes.len();
+    let mut pos = 0usize;
+    let mut tokens: Vec<Token> = Vec::new();
+    let peek_at = |pos: usize, k: usize| -> u8 {
+        if pos + k < n { bytes[pos + k] } else { 0 }
+    };
+    let is_ident_start = |c: u8| c.is_ascii_alphabetic() || c == b'_';
+    let is_ident = |c: u8| is_ident_start(c) || c.is_ascii_digit() || c == b'\'';
+    while pos < n {
+        let c = bytes[pos];
+        if matches!(c, b' ' | b'\t' | b'\n' | b'\r') { pos += 1; }
+        else if c == b'(' && peek_at(pos, 1) == b'*' {
+            // nested OCaml comment
+            let mut depth = 1i64;
+            pos += 2;
+            while depth > 0 && pos < n {
+                if bytes[pos] == b'(' && peek_at(pos, 1) == b'*' {
+                    depth += 1; pos += 2;
+                } else if bytes[pos] == b'*' && peek_at(pos, 1) == b')' {
+                    depth -= 1; pos += 2;
+                } else { pos += 1; }
+            }
+        } else if c == b'{' && peek_at(pos, 1) == b'|' {
+            // {|json|} quoted string, optional tag {|tag|..|tag|}
+            let start = pos + 2;
+            let mut j = start;
+            while j < n && is_ident_start(bytes[j]) { j += 1; }
+            let tag = &src[start..j];
+            if (j < n && bytes[j] == b'|') || tag.is_empty() {
+                let body_start = if tag.is_empty() { start } else { j + 1 };
+                let closer = format!("|{}}}", tag);
+                let clen = closer.len();
+                let mut k = body_start;
+                let mut found = false;
+                while !found && k + clen <= n {
+                    if &src[k..k + clen] == closer.as_str() { found = true; }
+                    else { k += 1; }
+                }
+                if !found { return Err("unterminated {| |} literal".into()); }
+                tokens.push(Token::TJson(src[body_start..k].to_string()));
+                pos = k + clen;
+            } else {
+                tokens.push(Token::TSymbol("{".into()));
+                pos += 1;
+            }
+        } else if c == b'"' {
+            pos += 1;
+            let mut buf = String::new();
+            loop {
+                if pos >= n { return Err("unterminated string".into()); }
+                match bytes[pos] {
+                    b'"' => { pos += 1; break; }
+                    b'\\' => {
+                        pos += 1;
+                        match bytes[pos] {
+                            b'n' => buf.push('\n'),
+                            b't' => buf.push('\t'),
+                            b'r' => buf.push('\r'),
+                            b'\\' => buf.push('\\'),
+                            b'"' => buf.push('"'),
+                            other => buf.push(other as char),
+                        }
+                        pos += 1;
+                    }
+                    ch => { buf.push(ch as char); pos += 1; }
+                }
+            }
+            tokens.push(Token::TString(buf));
+        } else if c.is_ascii_digit() {
+            let start = pos;
+            while pos < n && (bytes[pos].is_ascii_digit() || bytes[pos] == b'_') {
+                pos += 1;
+            }
+            let mut is_float = false;
+            if pos < n && bytes[pos] == b'.'
+                && peek_at(pos, 1).is_ascii_digit() {
+                is_float = true;
+                pos += 1;
+                while pos < n && bytes[pos].is_ascii_digit() { pos += 1; }
+            }
+            let text: String = src[start..pos].split('_').collect();
+            if is_float {
+                tokens.push(Token::TFloat(text.parse::<f64>().unwrap_or(0.0)));
+            } else {
+                tokens.push(Token::TInt(text.parse::<i64>().unwrap_or(0)));
+            }
+        } else if is_ident_start(c) {
+            let start = pos;
+            while pos < n && is_ident(bytes[pos]) { pos += 1; }
+            tokens.push(Token::TIdent(src[start..pos].to_string()));
+        } else {
+            let two = &src[pos..std::cmp::min(pos + 2, n)];
+            if ["->", ";;", "<>", "<=", ">=", "&&", "||", ".(", ".[", ":=", "<-"]
+                .contains(&two) {
+                tokens.push(Token::TSymbol(two.to_string()));
+                pos += 2;
+            } else {
+                tokens.push(Token::TSymbol((c as char).to_string()));
+                pos += 1;
+            }
+        }
+    }
+    tokens.push(Token::TEOF);
+    Ok(tokens)
+}
+
+// ---------- parser (precedence climbing) ----------
+
+pub struct Parser { pub toks: Vec<Token>, pub i: usize }
+
+pub fn peek(p: &Parser) -> &Token { &p.toks[p.i] }
+pub fn next(p: &mut Parser) -> Token {
+    let t = p.toks[p.i].clone();
+    if p.i < p.toks.len() - 1 { p.i += 1; }
+    t
+}
+
+pub fn expect_sym(p: &mut Parser, s: &str) -> Result<(), String> {
+    match next(p) {
+        Token::TSymbol(s2) if s2 == s => Ok(()),
+        _ => Err(format!("expected {}", s)),
+    }
+}
+
+pub fn expect_ident(p: &mut Parser) -> Result<String, String> {
+    match next(p) {
+        Token::TIdent(s) => Ok(s),
+        _ => Err("expected identifier".into()),
+    }
+}
+
+// Type-annotation erasure (codemode.ts typescript:true analogue:
+// models write annotations out of habit, so simple type syntax is
+// erased instead of failing the run): [let x : int list = ..],
+// [fun (x : string) -> ..], [(e : int -> int)]. Only the simple
+// type grammar is skipped; anything else is a parse error as
+// before. [arrow] is off where a following [->] starts a body.
+pub fn skip_type(p: &mut Parser, arrow: bool) -> Result<(), String> {
+    skip_type_atom(p)?;
+    // postfix constructors: [int list], [(int, string) Hashtbl.t]
+    loop {
+        match peek(p) {
+            Token::TIdent(_) => {
+                next(p);
+                while *peek(p) == Token::TSymbol(".".into()) {
+                    next(p);
+                    expect_ident(p)?;
+                }
+            }
+            _ => break,
+        }
+    }
+    match peek(p).clone() {
+        Token::TSymbol(s) if s == "*" => { next(p); skip_type(p, arrow) }
+        Token::TSymbol(s) if s == "->" && arrow => { next(p); skip_type(p, arrow) }
+        _ => Ok(()),
+    }
+}
+
+pub fn skip_type_atom(p: &mut Parser) -> Result<(), String> {
+    match next(p) {
+        Token::TIdent(_) => {
+            while *peek(p) == Token::TSymbol(".".into()) {
+                next(p);
+                expect_ident(p)?;
+            }
+            Ok(())
+        }
+        Token::TSymbol(s) if s == "'" => { expect_ident(p)?; Ok(()) }
+        Token::TSymbol(s) if s == "(" => {
+            if *peek(p) != Token::TSymbol(")".into()) {
+                skip_type(p, true)?;
+                while *peek(p) == Token::TSymbol(",".into()) {
+                    next(p);
+                    skip_type(p, true)?;
+                }
+            }
+            expect_sym(p, ")")
+        }
+        Token::TSymbol(s) if s == "[" => {
+            // polymorphic variant / row type: skip balanced brackets
+            let mut depth = 1i64;
+            while depth > 0 {
+                match next(p) {
+                    Token::TSymbol(s) if s == "[" => depth += 1,
+                    Token::TSymbol(s) if s == "]" => depth -= 1,
+                    Token::TEOF =>
+                        return Err("unterminated type annotation".into()),
+                    _ => {}
+                }
+            }
+            Ok(())
+        }
+        _ => Err("expected a type annotation".into()),
+    }
+}
+
+pub fn skip_annotation(p: &mut Parser, arrow: bool) -> Result<(), String> {
+    if *peek(p) == Token::TSymbol(":".into()) {
+        next(p);
+        skip_type(p, arrow)?;
+    }
+    Ok(())
+}
+
+pub fn parse_program(p: &mut Parser) -> Result<Expr, String> {
+    // sequence of let ;; / expr ;; / final expr, optional return
+    match peek(p).clone() {
+        Token::TEOF => Ok(Expr::Lit(Json::Null)),
+        Token::TIdent(s) if s == "return" => { next(p); parse_expr(p) }
+        Token::TIdent(s) if s == "let" => {
+            next(p);
+            let name = expect_ident(p)?;
+            skip_annotation(p, true)?;
+            expect_sym(p, "=")?;
+            let bound = parse_expr(p)?;
+            match peek(p).clone() {
+                Token::TIdent(s) if s == "in" => {
+                    next(p);
+                    Ok(Expr::Let(name, Box::new(bound),
+                        Box::new(parse_program(p)?)))
+                }
+                Token::TSymbol(s) if s == ";;" => {
+                    next(p);
+                    Ok(Expr::Let(name, Box::new(bound),
+                        Box::new(parse_program(p)?)))
+                }
+                Token::TEOF => Ok(Expr::Let(name.clone(), Box::new(bound),
+                    Box::new(Expr::Var(name)))),
+                _ => Err("expected in or ;; after let binding".into()),
+            }
+        }
+        _ => {
+            let e = parse_expr(p)?;
+            match peek(p).clone() {
+                Token::TSymbol(s) if s == ";;" => {
+                    next(p);
+                    match peek(p) {
+                        Token::TEOF => Ok(e),
+                        _ => Ok(Expr::Seq(Box::new(e),
+                            Box::new(parse_program(p)?))),
+                    }
+                }
+                Token::TSymbol(s) if s == ";" => {
+                    next(p);
+                    Ok(Expr::Seq(Box::new(e), Box::new(parse_program(p)?)))
+                }
+                Token::TEOF => Ok(e),
+                Token::TIdent(s) if s == "return" =>
+                    Ok(Expr::Seq(Box::new(e), Box::new(parse_program(p)?))),
+                _ => Ok(e),
+            }
+        }
+    }
+}
+
+pub fn parse_expr(p: &mut Parser) -> Result<Expr, String> {
+    let left = parse_or(p)?;
+    match (peek(p).clone(), &left) {
+        (Token::TSymbol(s), Expr::Var(name)) if s == "<-" => {
+            let name = name.clone();
+            next(p);
+            Ok(Expr::Assign(name, Box::new(parse_expr(p)?)))
+        }
+        (Token::TSymbol(s), Expr::Field(e, field)) if s == "<-" => {
+            if let Expr::Var(v) = &**e {
+                if v == "globalThis" {
+                    let field = field.clone();
+                    next(p);
+                    return Ok(Expr::Assign(field, Box::new(parse_expr(p)?)));
+                }
+            }
+            Ok(left)
+        }
+        _ => Ok(left),
+    }
+}
+
+pub fn parse_or(p: &mut Parser) -> Result<Expr, String> {
+    let mut left = parse_and(p)?;
+    while *peek(p) == Token::TSymbol("||".into()) {
+        next(p);
+        left = Expr::Binop("||".into(), Box::new(left),
+            Box::new(parse_and(p)?));
+    }
+    Ok(left)
+}
+
+pub fn parse_and(p: &mut Parser) -> Result<Expr, String> {
+    let mut left = parse_cmp(p)?;
+    while *peek(p) == Token::TSymbol("&&".into()) {
+        next(p);
+        left = Expr::Binop("&&".into(), Box::new(left),
+            Box::new(parse_cmp(p)?));
+    }
+    Ok(left)
+}
+
+pub fn parse_cmp(p: &mut Parser) -> Result<Expr, String> {
+    let left = parse_concat(p)?;
+    match peek(p).clone() {
+        Token::TSymbol(op) if ["=", "<>", "<", ">", "<=", ">="]
+            .contains(&op.as_str()) => {
+            next(p);
+            Ok(Expr::Binop(op, Box::new(left), Box::new(parse_concat(p)?)))
+        }
+        _ => Ok(left),
+    }
+}
+
+pub fn parse_concat(p: &mut Parser) -> Result<Expr, String> {
+    let left = parse_add(p)?;
+    match peek(p).clone() {
+        Token::TSymbol(s) if s == "^" => {
+            next(p);
+            Ok(Expr::Binop("^".into(), Box::new(left),
+                Box::new(parse_concat(p)?)))
+        }
+        _ => Ok(left),
+    }
+}
+
+pub fn parse_add(p: &mut Parser) -> Result<Expr, String> {
+    let mut left = parse_mul(p)?;
+    loop {
+        match peek(p).clone() {
+            Token::TSymbol(op) if op == "+" || op == "-" => {
+                next(p);
+                left = Expr::Binop(op, Box::new(left),
+                    Box::new(parse_mul(p)?));
+            }
+            _ => return Ok(left),
+        }
+    }
+}
+
+pub fn parse_mul(p: &mut Parser) -> Result<Expr, String> {
+    let mut left = parse_app(p)?;
+    loop {
+        match peek(p).clone() {
+            Token::TSymbol(op) if op == "*" || op == "/" => {
+                next(p);
+                left = Expr::Binop(op, Box::new(left),
+                    Box::new(parse_app(p)?));
+            }
+            Token::TIdent(s) if s == "mod" => {
+                next(p);
+                left = Expr::Binop("mod".into(), Box::new(left),
+                    Box::new(parse_app(p)?));
+            }
+            _ => return Ok(left),
+        }
+    }
+}
+
+pub fn starts_atom(t: &Token) -> bool {
+    match t {
+        Token::TString(_) | Token::TJson(_) | Token::TInt(_)
+        | Token::TFloat(_) => true,
+        Token::TSymbol(s) => ["(", "[", "{"].contains(&s.as_str()),
+        Token::TIdent(s) =>
+            !["let", "if", "fun", "in", "then", "else", "mod"]
+                .contains(&s.as_str()),
+        _ => false,
+    }
+}
+
+pub fn parse_app(p: &mut Parser) -> Result<Expr, String> {
+    let mut f = parse_postfix(p)?;
+    while starts_atom(peek(p)) {
+        f = Expr::App(Box::new(f), Box::new(parse_postfix(p)?));
+    }
+    Ok(f)
+}
+
+pub fn parse_postfix(p: &mut Parser) -> Result<Expr, String> {
+    let mut e = parse_atom(p)?;
+    loop {
+        match peek(p).clone() {
+            Token::TSymbol(s) if s == "." => {
+                next(p);
+                match peek(p).clone() {
+                    Token::TSymbol(s) if s == "[" => {
+                        next(p);
+                        match next(p) {
+                            Token::TString(name) => {
+                                expect_sym(p, "]")?;
+                                // tools.ns.["tool-name"] path extension
+                                e = match e {
+                                    Expr::Tool(path) =>
+                                        Expr::Tool(format!("{}.{}", path, name)),
+                                    other => Expr::Field(Box::new(other), name),
+                                };
+                            }
+                            _ => return Err("expected string in .[ ]".into()),
+                        }
+                    }
+                    Token::TIdent(field) => {
+                        next(p);
+                        e = match e {
+                            Expr::Tool(path) =>
+                                Expr::Tool(format!("{}.{}", path, field)),
+                            Expr::Var(v) if v == "tools" || v == "Tools" =>
+                                Expr::Tool(field),
+                            Expr::Var(v) if ["List", "String", "Json"]
+                                .contains(&v.as_str()) =>
+                                Expr::Builtin_expr(format!("{}.{}", v, field)),
+                            Expr::Var(v) if v == "Bun" =>
+                                Expr::Builtin_expr(format!("bun_{}", field)),
+                            Expr::Var(v) if v == "Path" || v == "path" =>
+                                Expr::Builtin_expr(format!("path_{}", field)),
+                            Expr::Builtin_expr(flavor)
+                                if flavor == "path_posix"
+                                    || flavor == "path_win32" =>
+                                Expr::Builtin_expr(
+                                    format!("{}_{}", flavor, field)),
+                            Expr::Var(v) if v == "agent" && field == "start" =>
+                                Expr::Builtin_expr("agent_start".into()),
+                            other => Expr::Field(Box::new(other), field),
+                        };
+                    }
+                    _ => return Err("expected field after .".into()),
+                }
+            }
+            Token::TSymbol(s) if s == ".(" => {
+                next(p);
+                let idx = parse_expr(p)?;
+                expect_sym(p, ")")?;
+                e = Expr::Index(Box::new(e), Box::new(idx));
+            }
+            Token::TSymbol(s) if s == ".[" => {
+                next(p);
+                let idx = parse_expr(p)?;
+                expect_sym(p, "]")?;
+                e = match (e, idx) {
+                    (Expr::Tool(path), Expr::Lit(Json::String(name))) =>
+                        Expr::Tool(format!("{}.{}", path, name)),
+                    (Expr::Var(v), Expr::Lit(Json::String(name)))
+                        if v == "tools" || v == "Tools" => Expr::Tool(name),
+                    (e, idx) => Expr::Index(Box::new(e), Box::new(idx)),
+                };
+            }
+            _ => return Ok(e),
+        }
+    }
+}
+
+pub fn parse_atom(p: &mut Parser) -> Result<Expr, String> {
+    match next(p) {
+        Token::TString(s) => Ok(Expr::Lit(Json::String(s))),
+        Token::TJson(s) => match parse_json_message(&s) {
+            Ok(json) => Ok(Expr::Lit(json)),
+            Err(e) => Err(format!("invalid JSON literal: {}", e)),
+        },
+        Token::TInt(i) => Ok(Expr::Lit(Json::Int(i))),
+        Token::TFloat(f) => Ok(Expr::Lit(Json::Float(f))),
+        Token::TIdent(s) if s == "true" => Ok(Expr::Lit(Json::Bool(true))),
+        Token::TIdent(s) if s == "false" => Ok(Expr::Lit(Json::Bool(false))),
+        Token::TIdent(s) if s == "null" => Ok(Expr::Lit(Json::Null)),
+        Token::TIdent(s) if s == "let" => {
+            let name = expect_ident(p)?;
+            skip_annotation(p, true)?;
+            expect_sym(p, "=")?;
+            let bound = parse_expr(p)?;
+            match next(p) {
+                Token::TIdent(s) if s == "in" =>
+                    Ok(Expr::Let(name, Box::new(bound),
+                        Box::new(parse_expr(p)?))),
+                _ => Err("expected in".into()),
+            }
+        }
+        Token::TIdent(s) if s == "if" => {
+            let cond = parse_expr(p)?;
+            match next(p) {
+                Token::TIdent(s) if s == "then" => {}
+                _ => return Err("expected then".into()),
+            }
+            let then_e = parse_expr(p)?;
+            match peek(p).clone() {
+                Token::TIdent(s) if s == "else" => {
+                    next(p);
+                    Ok(Expr::If(Box::new(cond), Box::new(then_e),
+                        Box::new(parse_expr(p)?)))
+                }
+                _ => Ok(Expr::If(Box::new(cond), Box::new(then_e),
+                    Box::new(Expr::Lit(Json::Null)))),
+            }
+        }
+        Token::TIdent(s) if s == "fun" => {
+            let param = match peek(p).clone() {
+                Token::TSymbol(s) if s == "(" => {
+                    next(p);
+                    match peek(p).clone() {
+                        Token::TSymbol(s) if s == ")" => {
+                            next(p);
+                            "()".to_string()
+                        }
+                        _ => {
+                            let name = expect_ident(p)?;
+                            skip_annotation(p, true)?;
+                            expect_sym(p, ")")?;
+                            name
+                        }
+                    }
+                }
+                _ => {
+                    let name = expect_ident(p)?;
+                    skip_annotation(p, false)?;
+                    name
+                }
+            };
+            expect_sym(p, "->")?;
+            Ok(Expr::Fun(param, Box::new(parse_expr(p)?)))
+        }
+        Token::TIdent(s) if s == "not" =>
+            Ok(Expr::Unop("not".into(), Box::new(parse_postfix(p)?))),
+        Token::TIdent(name) => Ok(Expr::Var(name)),
+        Token::TSymbol(s) if s == "(" => {
+            match peek(p).clone() {
+                Token::TSymbol(s) if s == ")" => {
+                    next(p);
+                    Ok(Expr::Lit(Json::Null))
+                }
+                _ => {
+                    let first = parse_expr(p)?;
+                    match peek(p).clone() {
+                        Token::TSymbol(s) if s == "," => {
+                            let mut items = vec![first];
+                            while *peek(p) == Token::TSymbol(",".into()) {
+                                next(p);
+                                items.push(parse_expr(p)?);
+                            }
+                            expect_sym(p, ")")?;
+                            Ok(Expr::Tuple(items))
+                        }
+                        _ => {
+                            skip_annotation(p, true)?;
+                            expect_sym(p, ")")?;
+                            Ok(first)
+                        }
+                    }
+                }
+            }
+        }
+        Token::TSymbol(s) if s == "[" => {
+            let mut items = Vec::new();
+            loop {
+                match peek(p).clone() {
+                    Token::TSymbol(s) if s == "]" => {
+                        next(p);
+                        return Ok(Expr::List_lit(items));
+                    }
+                    _ => {
+                        items.push(parse_expr(p)?);
+                        if *peek(p) == Token::TSymbol(";".into()) { next(p); }
+                    }
+                }
+            }
+        }
+        Token::TSymbol(s) if s == "{" => {
+            let mut fields = Vec::new();
+            loop {
+                match peek(p).clone() {
+                    Token::TSymbol(s) if s == "}" => {
+                        next(p);
+                        return Ok(Expr::Record(fields));
+                    }
+                    _ => {
+                        let name = match next(p) {
+                            Token::TIdent(s) => s,
+                            Token::TString(s) => s,
+                            _ => return Err(
+                                "expected record field name".into()),
+                        };
+                        expect_sym(p, "=")?;
+                        let e = parse_expr(p)?;
+                        if *peek(p) == Token::TSymbol(";".into()) { next(p); }
+                        fields.push((name, e));
+                    }
+                }
+            }
+        }
+        Token::TSymbol(s) if s == "-" =>
+            Ok(Expr::Unop("-".into(), Box::new(parse_atom(p)?))),
+        _ => Err("unexpected token in codemode program".into()),
+    }
+}
+
+pub fn parse(src: &str) -> Result<Expr, String> {
+    let mut p = Parser { toks: lex(src)?, i: 0 };
+    parse_program(&mut p)
+}
+
+pub fn looks_like_ocaml(src: &str) -> bool {
+    let contains = |needle: &str| src.contains(needle);
+    // OCaml markers that JS codemode programs do not produce:
+    // quoted JSON literals, let..in bindings, session_id/inputs.
+    // field access, string concat. Bare [let] is JS too.
+    contains("{|")
+        || contains(" ;;")
+        || (contains("let ") && (contains(" in\n") || contains(" in ")))
+        || contains("session_id")
+        || contains("fetch {")
+        || contains("fetch \"")
+        || contains("agent {")
+        || contains("llm {")
+        || contains("agent_start")
+        || contains("Bun.file_") || contains("Bun.write {")
+        || contains("Bun.glob {") || contains("Bun.delete ")
+        || contains("inputs.")
+        || contains("Path.")
+        || contains(" ^ ")
+}

@@ -1,0 +1,816 @@
+// Ported from lib/tui_app.ml (ococ 0.1.249)
+// Source lines 2381-3225 of lib/tui_app.ml.
+use super::*;
+
+// frame/mod.rs configured_sidebar: config session.sidebar as
+// stored, None when unset or not a string
+pub fn configured_sidebar_value<T1>(settings_stored: T1) -> Option<String> {
+    match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["session".to_string(), "sidebar".to_string()])), crate::tui_dialogs::settings) {
+        Some(setting) => {
+            (match settings_stored(setting) {
+                Some(crate::tui_dialogs::SString(value)) => Some(value),
+                _ => None,
+            })
+        },
+        None => None,
+    }
+}
+
+// frame/mod.rs follow_sidebar_setting + sidebar.rs settings
+// subscribe: a change of the config itself (an external edit
+// landing through a data refresh, not only the settings
+// dialog) is the user's latest word -- the toggle's layout
+// override stops winning and the explicit open closes. The
+// second result says the caller must clear "sidebar" in
+// layout.json (only when an override was stored, as the
+// original's null check). An unchanged config, including the
+// first refresh after startup, touches nothing.
+pub fn follow_sidebar_setting<T1>(state: State, settings_stored: T1) -> State {
+    if (configured_sidebar_value(state.settings_stored) == configured_sidebar_value(settings_stored)) {
+        (state, false)
+    } else {
+        ({
+            let mut __r = state;
+            __r.layout_sidebar = None;
+            __r.sidebar = { let mut __r = state.sidebar; __r.open_ = false; __r };
+            __r
+        }, (state.layout_sidebar != None))
+    }
+}
+
+// config session.submit_scroll: "keep" leaves the reader where
+// they are on submit instead of jumping to the latest
+// (scroll.rs follow_submits; default "bottom")
+pub fn submit_scroll_keep(state: State) -> bool {
+    match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["session".to_string(), "submit_scroll".to_string()])), crate::tui_dialogs::settings) {
+        Some(setting) => {
+            (match (state.settings_stored)(setting) {
+                Some(crate::tui_dialogs::SString("keep")) => true,
+                _ => false,
+            })
+        },
+        None => false,
+    }
+}
+
+// config.animations ?? true (routes/session/sidebar.tsx)
+pub fn animations_stored<T1>(settings_stored: T1) -> Option<String> {
+    match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["animations".to_string()])), crate::tui_dialogs::settings) {
+        Some(setting) => {
+            (match settings_stored(setting) {
+                Some(crate::tui_dialogs::SBool(value)) => Some(value),
+                _ => None,
+            })
+        },
+        None => None,
+    }
+}
+
+// config.prompt.paste = "full": large pastes stay unfolded
+// (prompt/index.tsx pasteInputText). The setting was stored and
+// toggled but never reached the composer, so "full" folded
+// exactly like "compact".
+pub fn paste_full_stored<T1>(settings_stored: T1) -> bool {
+    match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["prompt".to_string(), "paste".to_string()])), crate::tui_dialogs::settings) {
+        Some(setting) => {
+            (match settings_stored(setting) {
+                Some(crate::tui_dialogs::SString("full")) => true,
+                _ => false,
+            })
+        },
+        None => false,
+    }
+}
+
+// Live-apply config.animations: Tui.state carries it for the
+// transcript/prompt spinners, the sidebar for its title shimmer
+// (dialog-config.tsx change / app.toggle.animations take effect
+// without restart in the original).
+pub fn apply_animations<T1>(state: State, animations: T1) -> State {
+    let mut app = state.live.app;
+    {
+        let mut __r = state;
+        __r.live = { let mut __r = state.live; __r.app = { let mut __r = app; __r.tui = { let mut __r = app.tui; __r.animations = animations; __r }; __r }; __r };
+        __r.sidebar = { let mut __r = state.sidebar; __r.animations = animations; __r };
+        __r
+    }
+}
+
+pub fn animations_enabled(state: State) -> bool {
+    ((tui(state)).animations && !((crate::gc_policy::minimal_ui())))
+}
+
+pub fn sidebar_is_child(state: State) -> bool {
+    match (tui(state)).session.parentID {
+        Some(parent) => (parent != "".to_string()),
+        None => false,
+    }
+}
+
+// frame/mod.rs sidebar_width: the preferred width clamped to
+// the room beside the rail.
+pub fn sidebar_panel_width_at(width: i64, tabs_width: i64, state: State) -> i64 {
+    crate::tui_sidebar::clamp_sidebar_width(((state.sidebar_custom_width).unwrap_or(crate::tui_sidebar::sidebar_width)), ((width - tabs_width)))
+}
+
+pub fn sidebar_wide_at(width: i64, tabs_width: i64, state: State) -> bool {
+    crate::tui_sidebar::sidebar_wide(((width - tabs_width)), (sidebar_panel_width_at(width, tabs_width, state)))
+}
+
+// A bool config setting as stored, [default] when unset or
+// not a bool (the settings dialog's stored read)
+pub fn setting_bool_of<T1, R>(state: State, path: String, default: T1) -> R {
+    match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == path)), crate::tui_dialogs::settings) {
+        Some(setting) => {
+            (match (state.settings_stored)(setting) {
+                Some(crate::tui_dialogs::SBool(value)) => value,
+                _ => default,
+            })
+        },
+        None => default,
+    }
+}
+
+// component/prompt/index.tsx fileContextEnabled:
+// config.prompt.editor ?? true
+pub fn editor_context_enabled(state: State) -> bool {
+    setting_bool_of(state, vec!["prompt".to_string(), "editor".to_string()], true)
+}
+
+// prompt/index.tsx editorContext(): the selection the composer
+// currently carries (config gate + dismissed key applied)
+pub fn editor_context_visible(state: State) -> bool {
+    crate::editor_context::visible_selection(state.editor_context, (editor_context_enabled(state)))
+}
+
+// prompt/index.tsx submitInner pendingEditorSelection
+pub fn editor_pending_selection<R>(state: State) -> R {
+    crate::editor_context::pending_selection(state.editor_context, (editor_context_enabled(state)))
+}
+
+// context/editor.ts preserveSelectionFromNewSession /
+// clearSelection transport side effects (the Zed poll key reset
+// and the reconnect preserve flag live in editor_transport.ml);
+// the wiring installs these once the transport starts.
+pub fn editor_preserve_hook() -> &'static std::sync::Mutex<Box<dyn Fn(()) -> ()>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(()) -> ()>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|| ()))))
+}
+
+pub fn editor_clear_hook() -> &'static std::sync::Mutex<Box<dyn Fn(()) -> ()>> {
+    static CELL: std::sync::OnceLock<std::sync::Mutex<Box<dyn Fn(()) -> ()>>> = std::sync::OnceLock::new();
+    CELL.get_or_init(|| std::sync::Mutex::new(Box::new((|| ()))))
+}
+
+pub fn set_editor_hooks<T1, T2>(preserve: T1, clear: T2) {
+    *editor_preserve_hook().lock().unwrap() = preserve;
+    *editor_clear_hook().lock().unwrap() = clear
+}
+
+// context/editor.ts setSelection, the transport's entry point
+pub fn set_editor_selection(state: State, selection: String) -> State {
+    { let mut __r = state; __r.editor_context = crate::editor_context::set_selection(state.editor_context, selection); __r }
+}
+
+// sidebar.rs wanted()/layout(): a floated sidebar overlays at
+// any width; a plugin panel (the diff viewer included) takes
+// its place and it shows nothing, while a terminal pane
+// stays under the overlay
+pub fn sidebar_floating_shown(state: State) -> bool {
+    (((((state.sidebar_floating && !(state.sidebar.locked)) && !((is_home(state)))) && (state.screens.plugin_panel == None)) && (match state.panel {
+  // a locked sidebar is docked, never a float: locking from the
+  // floated overlay used to leave sidebar_floating set, so the
+  // sidebar stayed an overlay over the full-width transcript
+  // and lines clipped at its edge instead of reflowing to the
+  // narrower content width (user 2026-12-31)
+        Some((PanelKind::Diff, _)) => false,
+        _ => true,
+    })) && !((crate::gc_policy::minimal_ui())))
+}
+
+pub fn sidebar_shown_at(width: i64, tabs_width: i64, state: State) -> bool {
+    match state.sidebar_resize_drag {
+  // sidebar.rs wanted(): a handle drag under way shows or
+  // hides the sidebar as it goes, over the toggle/config;
+  // a floated sidebar shows over the toggle/config too
+        Some((_, hidden_now, _)) => !(hidden_now),
+        None => (sidebar_floating_shown(state) || crate::tui_sidebar::sidebar_shown((sidebar_is_child(state)), (sidebar_config_hide(state)), (sidebar_wide_at(width, tabs_width, state)), state.sidebar)),
+    }
+}
+
+// app.tsx copyOnSelectEnabled: terminal.copy config, default
+// "select" (win32 "manual"); manual copies on right-click /
+// Ctrl+C, select copies on drag release (util/selection.ts).
+pub fn copy_on_select_enabled(state: State) -> bool {
+    match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["terminal".to_string(), "copy".to_string()])), crate::tui_dialogs::settings) {
+        Some(setting) => {
+            (match (state.settings_stored)(setting) {
+                Some(crate::tui_dialogs::SString("manual")) => false,
+                Some(crate::tui_dialogs::SString("select")) => true,
+    // config terminal.copy unset: win32 manual, else select
+                _ => !(crate::platform::is_windows),
+            })
+        },
+        None => true,
+    }
+}
+
+pub fn selection_bounds<T1, R>(__arg0: T1) -> R {
+    let ((ax, ay), (bx, by)) = __arg0;
+    if ((ay < by) || (((ay == by) && (ax <= bx)))) { ((ax, ay), (bx, by)) } else { ((bx, by), (ax, ay)) }
+}
+
+// Allocation-free cell scan of one rendered line: calls [f]
+// per codepoint with (byte_start, byte_len, cell, width) and
+// per ANSI CSI sequence with width -1. Widths follow
+// grapheme_width's cluster rules (ZWJ joins, regional
+// indicator pairs, VS16/keycap upgrade, zero-width marks
+// attach to the previous cell) without grapheme-splitting
+// every segment: splitting cost ~6ms per drag frame on a
+// 200x50 viewport of styled lines (user 2026-12-31 drag
+// selection over a long compaction summary).
+pub fn iter_line_cells<T1, R>(line: String, f: T1) -> R {
+    let mut n = (line).len() as i64;
+    let mut cell = 0;
+    let mut prev_cp = ((-1));
+    let mut prev_w = 0;
+    let mut ri_run = 0;
+    let mut join_next = false;
+    fn go<R>(i: i64) -> R {
+        if (i < n) {
+            if ((((line)[(i) as usize] == b'\x1b') && ((i + 1) < n)) && ((line)[((i + 1)) as usize] == b'[')) {
+                { let mut j = ((i + 2));
+                ((while(j.clone()) < n) && !(((((((line)[(j.clone()) as usize]) as i64 >= 0x40) && (((line)[(j.clone()) as usize]) as i64 <= 0x7e))))(do, incr, j, done)));
+                let mut stop = std::cmp::min(n, ((j.clone() + 1)));
+                f(i, ((stop - i)), cell.clone(), ((-1)));
+                go(stop) }
+            } else {
+                { let (cp, step) = crate::tui_util::decode(line, i);
+                let mut w = if (cp == 0x200D) {
+                    { join_next = true;
+                    0 }
+                } else {
+                    if (join_next.clone() && (crate::tui_util::cp_width(cp) > 0)) {
+                        { join_next = false;
+                        0 }
+                    } else {
+                        if ((cp >= 0x1F1E6) && (cp <= 0x1F1FF)) {
+                            { let mut w = if ((ri_run.clone())(mod, 2) == 0) { 2 } else { 0 };
+                            { ri_run += 1; };
+                            w }
+                        } else {
+                            { if (crate::tui_util::cp_width(cp) > 0) { ri_run = 0 };
+                            crate::tui_util::cp_width(cp) }
+                        }
+                    }
+                };
+    // a lone zero-width mark still occupies a cell, as
+    // max 1 (grapheme_width) did
+                let mut w = if (((w == 0) && (cell.clone() == 0)) && (prev_cp.clone() < 0)) { 1 } else { w };
+                f(i, step, cell.clone(), w);
+                cell = (cell.clone() + w);
+    // VS16 / keycap upgrade a width-1 base to a wide
+    // emoji cell (grapheme_width)
+                if (((((cp == 0xFE0F) && (prev_w.clone() == 1)) && crate::tui_util::is_extended_pictographic(prev_cp.clone()))) || (((cp == 0x20E3) && (prev_w.clone() == 1)))) { { cell += 1; } };
+                if (w > 0) {
+                    { prev_cp = cp;
+                    prev_w = w }
+                };
+                go(((i + step))) }
+            }
+        }
+    }
+    go(0)
+}
+
+// cell-range slice of a plain line, wide graphemes count 2
+pub fn line_cells<T1, T2, R>(line: String, lo: T1, hi: T2) -> R {
+    let mut buf = String::with_capacity((64) as usize);
+    let mut prev_sel = false;
+    iter_line_cells(line, { |start, len, cell, w| {
+        if (w >= 0) {
+            { let mut sel = if (w == 0) { prev_sel.clone() } else { (((cell + w) > lo) && (cell < hi)) };
+            if sel { (buf).push_str(&str_sub(&line, start, len)) };
+            if (w > 0) { prev_sel = sel } }
+        }
+    } });
+    (buf).clone()
+}
+
+pub fn rtrim<T1, R>(s: T1) -> R {
+    let mut n = ((s).len() as i64);
+    ((while(n.clone()) > 0) && ((s)[((n.clone() - 1)) as usize] == (b' ')(do, decr, n, done)));
+    str_sub(&s, 0, n.clone())
+}
+
+// Selection is clipped to the transcript/content column
+// [clip_lo, clip_hi): the sidebar (and tab strip) never
+// highlight and never enter the copied text.
+pub fn selection_text<T1, T2, T3>(clip_lo: Option<T1>, clip_hi: Option<T2>, lines: T3, selection: String) -> String {
+    let clip_lo = clip_lo.unwrap_or_else(|| 0);
+    let clip_hi = clip_hi.unwrap_or_else(|| max_int);
+    let ((x1, y1), (x2, y2)) = |__a0| selection_bounds(selection, __a0);
+    (|__a0| (__a0).join(&"\n".to_string()))((|__a0| list_map({ |__arg0| {
+        let (y, line) = __arg0;;
+        let mut lo = std::cmp::max(clip_lo, (if (y == y1) { x1 } else { clip_lo }));
+        let mut hi = std::cmp::min(clip_hi, (if (y == y2) { (x2 + 1) } else { clip_hi }));
+        rtrim((line_cells(line, lo, hi)))
+    } }, __a0))((|__a0| list_filter({ |__arg0| {
+        let (y, _) = __arg0;;
+        ((y >= y1) && (y <= y2))
+    } }, __a0))((|__a0| list_mapi((|y, line| (y, line)), __a0))(lines))))
+}
+
+// reverse-video the selected cells, ANSI-aware, one
+// allocation-free scan per line (iter_line_cells).
+pub fn highlight_selection_line<T1, T2, R>(line: String, lo: T1, hi: T2) -> R {
+    let mut buf = String::with_capacity(((((line).len() as i64 + 16))) as usize);
+    let mut on = false;
+    let mut prev_sel = false;
+    iter_line_cells(line, { |start, len, cell, w| {
+        if (w < 0) {
+            { (buf).push_str(&str_sub(&line, start, len));
+            if on.clone() { (buf).push_str(&"\u{1b}[7m".to_string()) } }
+        } else {
+            { let mut sel = if (w == 0) { prev_sel.clone() } else { (((cell + w) > lo) && (cell < hi)) };
+            if (sel && !(on.clone())) {
+                { (buf).push_str(&"\u{1b}[7m".to_string());
+                on = true }
+            };
+            if ((!(sel)) && on.clone()) {
+                { (buf).push_str(&"\u{1b}[27m".to_string());
+                on = false }
+            };
+            (buf).push_str(&str_sub(&line, start, len));
+            if (w > 0) { prev_sel = sel } }
+        }
+    } });
+    if on.clone() { (buf).push_str(&"\u{1b}[27m".to_string()) };
+    (buf).clone()
+}
+
+pub fn apply_selection_highlight<T1, T2, T3>(clip_lo: Option<T1>, clip_hi: Option<T2>, state: State, lines: T3) -> State {
+    let clip_lo = clip_lo.unwrap_or_else(|| 0);
+    let clip_hi = clip_hi.unwrap_or_else(|| max_int);
+    match state.text_selection {
+        None => lines,
+        Some(selection) => {
+            let ((x1, y1), (x2, y2)) = |__a0| selection_bounds(selection, __a0);
+            list_mapi((|y, line| {
+                if ((y < y1) || (y > y2)) {
+                    line
+                } else {
+                    highlight_selection_line(line, (std::cmp::max(clip_lo, (if (y == y1) { x1 } else { clip_lo }))), (std::cmp::min(clip_hi, (if (y == y2) { (x2 + 1) } else { clip_hi }))))
+                }
+            }), lines)
+        },
+    }
+}
+
+// --- multi-click word/line spans (opentui SelectionBehavior
+// "word" / "line"): span of the word or trimmed line under a
+// cell in plain rendered lines, clipped to the content
+// column. Clicking whitespace / past the text gives no word
+// span (original: empty word selection, triple click still
+// selects the line). ---
+pub fn cell_class<T1>(g: T1) -> String {
+    if ((g == " ".to_string()) || (g == "\t".to_string())) {
+        "Space"
+    } else {
+        if ((g).len() as i64 == 1) {
+            let mut c = (g)[(0) as usize];
+            if ((((((c >= b'a') && (c <= b'z'))) || (((c >= b'A') && (c <= b'Z')))) || (((c >= b'0') && (c <= b'9')))) || (c == b'_')) { "Word" } else { "Punct" }
+        } else {
+            "Word"
+        }
+    }
+}
+
+// (cell, width, grapheme) triples for a plain line
+pub fn line_cell_spans<R>(line: String) -> R {
+    let mut cell = 0;
+    list_map({ |g| {
+        let mut w = std::cmp::max(1, (crate::tui_util::grapheme_width(g)));
+        let mut at = cell.clone();
+        cell = (cell.clone() + w);
+        (at, w, g)
+    } }, (crate::tui_util::graphemes(line)))
+}
+
+pub fn word_span_at<T1, T2, T3>(clip_lo: T1, clip_hi: T2, lines: T3, x: i64, y: i64) -> Option<String> {
+    match list_nth_opt(lines, y) {
+        None => None,
+        Some(line) => {
+            { let mut spans = line_cell_spans(line);
+            match list_find_opt({ |__arg0| {
+                let (at, w, _) = __arg0;;
+                ((x >= at) && (x < (at + w)))
+            } }, spans) {
+                None => None,
+                Some((_, _, g)) if (cell_class(g) == "Space") => None,
+                Some((at, _, g)) => {
+                    let mut cls = cell_class(g);
+                    let same = |__arg0| {
+                        let (a, _, gg) = __arg0;
+                        (((a >= clip_lo) && (a < clip_hi)) && (cell_class(gg) == cls))
+                    };
+                    let mut before = (|__a0| list_rev(__a0))((|__a0| list_filter({ |__arg0| {
+                        let (a, _, _) = __arg0;;
+                        (a < at)
+                    } }, __a0))(spans));
+                    fn take_same<T1, T2, R>(acc: T1, __arg: T2) -> R {
+                        match __arg {
+                        [span @ (a, w, _), rest @ ..] if same(span) => take_same((list_cons((a, w), acc)), rest),
+                        _ => acc,
+                    }
+                    }
+                    let mut left = take_same(Vec::new(), before);
+                    let mut right = take_same(Vec::new(), { list_filter({ |__arg0| {
+                        let (a, _, _) = __arg0;;
+                        (a > at)
+                    } }, spans) });
+                    let mut lo = match left {
+                        [(a, _), ..] => a,
+                        [] => at,
+                    };
+                    let mut hi = match right {
+                        [(a, w), ..] => ((a + w) - 1),
+                        [] => {
+                            let mut w = match list_find_opt({ |__arg0| {
+                                let (a, _, _) = __arg0;;
+                                (a == at)
+                            } }, spans) {
+                                Some((_, w, _)) => w,
+                                None => 1,
+                            };
+                            ((at + w) - 1)
+                        },
+                    };
+                    if ((lo < clip_lo) || (lo >= clip_hi)) { None } else { Some(((std::cmp::max(clip_lo, lo), y), (std::cmp::min(((clip_hi - 1)), hi), y))) }
+                },
+            } }
+        },
+    }
+}
+
+pub fn line_span_at<T1, T2, T3>(clip_lo: T1, clip_hi: T2, lines: T3, y: i64) -> Option<String> {
+    match list_nth_opt(lines, y) {
+        None => None,
+        Some(line) => {
+            let mut spans = (|__a0| list_filter({ |__arg0| {
+                let (at, _, g) = __arg0;;
+                (((at >= clip_lo) && (at < clip_hi)) && (cell_class(g) != "Space"))
+            } }, __a0))(line_cell_spans(line));
+            (match (spans, list_rev(spans)) {
+                ([(lo, _, _), ..], [(at, w, _), ..]) => Some(((lo, y), (std::cmp::min(((clip_hi - 1)), (((at + w) - 1))), y))),
+                _ => None,
+            })
+        },
+    }
+}
+
+// extend a word/line anchor span to the span under (x, y)
+pub fn extend_span<T1, T2, T3, T4, T5, R>(clip_lo: T1, clip_hi: T2, lines: T3, behavior: T4, anchor: T5, x: i64, y: i64) -> R {
+    let mut target = match (behavior).as_str() {
+        "Word" => word_span_at(clip_lo, clip_hi, lines, x, y),
+        "Line" => line_span_at(clip_lo, clip_hi, lines, y),
+        "Cell" => None,
+    };
+    let ((ax1, ay1), (ax2, ay2)) = anchor;
+    let earlier = |__arg0, __arg1| {
+        let (x1, y1) = __arg0;
+        let (x2, y2) = __arg1;
+        if ((y1 < y2) || (((y1 == y2) && (x1 <= x2)))) { (x1, y1) } else { (x2, y2) }
+    };
+    let later = |__arg0, __arg1| {
+        let (x1, y1) = __arg0;
+        let (x2, y2) = __arg1;
+        if ((y1 > y2) || (((y1 == y2) && (x1 >= x2)))) { (x1, y1) } else { (x2, y2) }
+    };
+    match target {
+        None => (earlier((ax1, ay1), (x, y)), later((ax2, ay2), (x, y))),
+  // whitespace / past text: extend to the cell itself
+        Some(((tx1, ty1), (tx2, ty2))) => (earlier((ax1, ay1), (tx1, ty1)), later((ax2, ay2), (tx2, ty2))),
+    }
+}
+
+// config/index.tsx: tabs.layout defaults "horizontal";
+// app.tsx tabsVertical also requires the rail to fit beside
+// the preferred content width, else the strip falls back to
+// horizontal (the compact rail only appears when the stored
+// rail width itself is resized below the breakpoint).
+// tabsAvailable: enabled, at least one stored tab, not a
+// plugin route; the home page shows the strip with the
+// promoted new-session slot. A fullscreen panel hides tabs.
+pub fn tabs_layout_vertical(state: State) -> bool {
+    match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["tabs".to_string(), "layout".to_string()])), crate::tui_dialogs::settings) {
+        Some(setting) => {
+            (match (state.settings_stored)(setting) {
+                Some(crate::tui_dialogs::SString("vertical")) => true,
+                _ => false,
+            })
+        },
+        None => false,
+    }
+}
+
+pub fn tabs_numbers(state: State) -> bool {
+    match list_find_opt((|setting: crate::tui_dialogs::Setting| (setting.path == vec!["tabs".to_string(), "indicators".to_string()])), crate::tui_dialogs::settings) {
+        Some(setting) => {
+            (match (state.settings_stored)(setting) {
+                Some(crate::tui_dialogs::SString("numbers")) => true,
+                _ => false,
+            })
+        },
+        None => false,
+    }
+}
+
+pub fn tabs_available(state: State) -> bool {
+    (state.session_tabs_enabled && list_exists((|tab: crate::tui_sidebar::Tab| !(tab.draft)), state.tabs.tabs))
+}
+
+// frame/mod.rs rail_hidden: only the vertical rail hides, by
+// the stored tabsHidden or a handle drag under way past the
+// collapse threshold; the tabs stay on and open
+pub fn rail_hidden(state: State) -> bool {
+    (tabs_layout_vertical(state) && match state.tabs_resize_drag {
+        Some((_, hidden_now, _)) => hidden_now,
+        None => state.tabs_hidden,
+    })
+}
+
+// frame/mod.rs tabs_toggle_available: vertical layout, tabs
+// available (on, one open, not a plugin route -- the caller
+// adds the media-viewer gate for the key/palette)
+pub fn tabs_toggle_available(state: State) -> bool {
+    (tabs_layout_vertical(state) && tabs_available(state))
+}
+
+pub fn tabs_vertical_at(width: i64, state: State) -> bool {
+    (tabs_layout_vertical(state) && crate::tui_sidebar::tabs_fit_vertically((crate::tui_sidebar::clamp_tabs_width(state.tab_rail_width, width)), width))
+}
+
+pub fn tabs_vertical(state: State) -> bool {
+    tabs_vertical_at((width(state)), state)
+}
+
+// context/panel.tsx presentation(): requested, forced
+// fullscreen below SESSION_PANEL_SPLIT_MIN_WIDTH of frame
+// width (terminal minus the prospective vertical rail).
+pub fn panel_presentation_at(width: i64, state: State) -> Option<String> {
+    match state.screens.plugin_panel {
+        None => None,
+        Some((_, _, requested)) => {
+            let mut rail = if ((tabs_available(state) && tabs_vertical_at(width, state)) && !((rail_hidden(state)))) { crate::tui_sidebar::clamp_tabs_width(state.tab_rail_width, width) } else { 0 };
+            Some((if ((requested == "fullscreen".to_string()) || ((width - rail) < crate::tui_sidebar::panel_split_min_width)) { "fullscreen".to_string() } else { "panel".to_string() }))
+        },
+    }
+}
+
+// frame/mod.rs right pane: a plugin panel, the terminal, or
+// the docked diff viewer takes the right side at paneWidth
+// (default half the frame beside the rail, clamp_pane_width);
+// the session keeps the rest. A docked panel is forced
+// fullscreen below SESSION_PANEL_SPLIT_MIN_WIDTH beside the
+// rail (panel presentation), the terminal always splits.
+pub fn rail_width_at(width: i64, state: State) -> i64 {
+    if ((tabs_available(state) && tabs_vertical_at(width, state)) && !((rail_hidden(state)))) { crate::tui_sidebar::clamp_tabs_width(state.tab_rail_width, width) } else { 0 }
+}
+
+pub fn diff_panel_open(state: State) -> bool {
+    match state.panel {
+        Some((PanelKind::Diff, _)) => true,
+        _ => false,
+    }
+}
+
+pub fn diff_docked_at(width: i64, state: State) -> bool {
+    (((diff_panel_open(state) && state.diff_docked) && !((is_home(state)))) && ((width - rail_width_at(width, state)) >= crate::tui_sidebar::panel_split_min_width))
+}
+
+pub fn right_pane_at<R>(width: i64, state: State) -> R {
+    ((!((is_home(state)))) && ((((state.screens.plugin_panel != None) || state.terminal_active) || diff_docked_at(width, state))))
+}
+
+pub fn right_pane_width_at(width: i64, state: State) -> i64 {
+    let mut available = std::cmp::max(0, ((width - rail_width_at(width, state))));
+    crate::tui_sidebar::clamp_pane_width(((state.pane_width).unwrap_or((std::cmp::max(1, ((available / 2)))))), available)
+}
+
+pub fn layout_of(width: i64, state: State) -> Layout {
+    let mut width = std::cmp::max(1, width);
+    let mut home = is_home(state);
+    let mut vertical = tabs_vertical_at(width, state);
+    let mut available = tabs_available(state);
+    let mut fullscreen_panel = ((!(home)) && (panel_presentation_at(width, state) == Some("fullscreen".to_string())));
+    let mut tabs_width = if ((((!(available)) || !(vertical)) || fullscreen_panel) || rail_hidden(state)) { 0 } else { crate::tui_sidebar::clamp_tabs_width(state.tab_rail_width, width) };
+    let mut sidebar_width = match state.screens.plugin_panel {
+        Some(_) if !(home) => {
+            if fullscreen_panel {
+                std::cmp::max(0, ((width - tabs_width)))
+            } else {
+                let mut available_width = (width - tabs_width);
+    // session-frame rightPane panel replaces sidebar;
+    // fullscreen takes the whole frame, split uses the
+    // stored pane width (default half) clamped
+                crate::tui_sidebar::clamp_pane_width(((state.pane_width).unwrap_or((std::cmp::max(1, ((available_width / 2)))))), available_width)
+            }
+        },
+        _ if right_pane_at(width, state) => right_pane_width_at(width, state),
+        _ => if (((((!(home)) && (!((sidebar_floating_shown(state))))) && sidebar_wide_at(width, tabs_width, state)) && sidebar_shown_at(width, tabs_width, state)) && !((crate::gc_policy::minimal_ui()))) { sidebar_panel_width_at(width, tabs_width, state) } else { 0 },
+    };
+ // --mem 32 and below: minimal UI, no sidebar
+    let mut sidebar_overlay = (sidebar_floating_shown(state) || ((((((!((right_pane_at(width, state)))) && (!(home))) && (!((sidebar_wide_at(width, tabs_width, state))))) && sidebar_shown_at(width, tabs_width, state)) && !((crate::gc_policy::minimal_ui())))));
+    Layout {
+        tabs_width: tabs_width,
+        tabs_horizontal: ((available && !(vertical)) && !(fullscreen_panel)),
+        sidebar_width: sidebar_width,
+        sidebar_overlay: sidebar_overlay,
+        content_width: std::cmp::max(1, (((width - tabs_width) - sidebar_width))),
+    }
+}
+
+pub fn layout(state: State) -> Layout {
+    layout_of((width(state)), state)
+}
+
+// routes/session/index.tsx + component/prompt/index.tsx +
+// find-view.tsx: the narrow padding threshold reads the
+// terminal width (dimensions().width), not the content or
+// prompt width left after tabs/sidebar.
+pub fn narrow_pad(terminal_width: i64) -> i64 {
+    if (terminal_width < 44) { 1 } else { 2 }
+}
+
+// routes/home.tsx UpdateNotification: a box as wide as the
+// logo (never narrower than its text, capped by the content
+// column), centered under it; hover fills the box with
+// background.action.primary.hovered, the /update or /exit
+// lead reads text.action.primary.selected over muted text.
+// Returns (box left, box width, text, notification) in
+// content-column coordinates.
+pub fn update_notification_geometry(terminal_width: Option<i64>, terminal_height: Option<i64>, state: State, width: i64, height: i64) -> Option<String> {
+    if state.update_dismissed {
+        None
+    } else {
+        match crate::tui_screens::update_notification_of_state(state.screens.update_remote, state.screens.update_state) {
+            None => None,
+            Some(notification) => {
+                { match crate::tui_feature::update_notification_text(notification) {
+                    None => None,
+                    Some(text) => {
+                        let mut logo_w = crate::tui::logo_width(((terminal_width).unwrap_or(width)), ((terminal_height).unwrap_or(height)));
+                        let mut box_width = std::cmp::min(width, (std::cmp::max(logo_w, (crate::tui::text_width(text)))));
+                        let mut left = std::cmp::max(0, (((((width - box_width) + 1)) / 2)));
+                        Some((left, box_width, text, notification))
+                    },
+                } }
+            },
+        }
+    }
+}
+
+// Effective sidebar column (x, width) for mouse hit-testing:
+// docked after tabs+content, or the narrow overlay at the
+// right edge.
+pub fn sidebar_geometry<R>(width: i64, state: State, layout: String) -> R {
+    if layout.sidebar_overlay {
+        let mut overlay_width = std::cmp::min((crate::tui_sidebar::clamp_sidebar_width(((state.sidebar_custom_width).unwrap_or(crate::tui_sidebar::sidebar_width)), ((width - layout.tabs_width)))), (std::cmp::max(0, width)));
+        Some((std::cmp::max(0, ((width - overlay_width))), overlay_width))
+    } else {
+        if (layout.sidebar_width > 0) { Some(((layout.tabs_width + layout.content_width), layout.sidebar_width)) } else { None }
+    }
+}
+
+// The close hold geometry applies only at the width it was
+// taken at; tick releases it on expiry, resize or a membership
+// change the held layout no longer describes.
+pub fn tab_close_hold_at(width: i64, state: State) -> Option<String> {
+    match state.tab_close_hold {
+        Some((hold, _, held_width)) if (held_width == width) => Some(hold),
+        _ => None,
+    }
+}
+
+// Hover marquee (session-tabs.tsx createMarquee, one each on
+// the strip and the rail): entering an overflowing tab waits
+// MARQUEE_DELAY 600ms, then steps one cell every
+// MARQUEE_INTERVAL 80ms for exactly one cycle and rests at
+// the title start until another tab is entered; entering a
+// fitting tab or leaving resets. config.animations gates
+// only the leading fade's 0.25s tween -- the scroll itself
+// runs with animations off too (the animatable's
+// enabled: animations; cli-rs tabs/marquee.rs states the
+// same). Anything else is a static hover.
+pub fn tab_marquee_overflows(state: State) -> bool {
+    let mut layout = layout(state);
+    if layout.tabs_horizontal {
+        crate::tui_sidebar::hover_marquee_active((tab_close_hold_at((width(state)), state)), state.tab_window_start, (width(state)), state.tabs, state.tab_hovered)
+    } else {
+        if (layout.tabs_width > 0) {
+            crate::tui_sidebar::hover_marquee_active_vertical(layout.tabs_width, state.tabs, state.tab_hovered)
+        } else {
+            false
+        }
+    }
+}
+
+// The wiring loop must wake while the delay, the scroll or
+// the leading tween is pending -- and stop once the cycle
+// rests, instead of redrawing (and counting as activity)
+// for as long as the pointer happens to rest on the tab.
+pub fn tab_marquee_active(state: State) -> bool {
+    (((tab_marquee_overflows(state) && !(state.tab_marquee_done))) || (state.tab_marquee_leading_at != None))
+}
+
+pub fn tab_marquee_cycle(state: State) -> i64 {
+    match state.tab_hovered {
+        None => 0,
+        Some(session_id) => {
+            (match list_find_opt((|tab| (tab.session_id == session_id)), state.tabs.tabs) {
+                None => 0,
+                Some(tab) => crate::tui_sidebar::marquee_cycle_width((crate::tui_sidebar::tab_title(tab))),
+            })
+        },
+    }
+}
+
+// leading.animate({opacity: target}): a 0.25s smoothstep
+// tween from the current value, jumping straight there with
+// animations off (or when already there).
+pub fn tab_marquee_animate_leading<R>(now: f64, state: State, target: String) -> R {
+    if (!((animations_enabled(state))) || (state.tab_marquee_leading == target)) {
+        {
+            let mut __r = state;
+            __r.tab_marquee_leading = target;
+            __r.tab_marquee_leading_from = target;
+            __r.tab_marquee_leading_target = target;
+            __r.tab_marquee_leading_at = None;
+            __r
+        }
+    } else {
+        {
+            let mut __r = state;
+            __r.tab_marquee_leading_from = state.tab_marquee_leading;
+            __r.tab_marquee_leading_target = target;
+            __r.tab_marquee_leading_at = Some(now);
+            __r
+        }
+    }
+}
+
+// Sample the leading tween at [now]; identity once settled.
+pub fn tab_marquee_update_leading(now: f64, state: State) -> State {
+    match state.tab_marquee_leading_at {
+        None => state,
+        Some(started) => {
+            let mut progress = (1.0).min(((((now - started)) / 0.25)));
+            if (progress >= 1.0) {
+                {
+                    let mut __r = state;
+                    __r.tab_marquee_leading = state.tab_marquee_leading_target;
+                    __r.tab_marquee_leading_from = state.tab_marquee_leading_target;
+                    __r.tab_marquee_leading_at = None;
+                    __r
+                }
+            } else {
+                let mut eased = ((progress * progress) * ((3.0 - ((2.0 * progress)))));
+                let mut value = (state.tab_marquee_leading_from + ((((state.tab_marquee_leading_target - state.tab_marquee_leading_from)) * eased)));
+                if (value == state.tab_marquee_leading) { state } else { { let mut __r = state; __r.tab_marquee_leading = value; __r } }
+            }
+        },
+    }
+}
+
+// Pointer entered [hovered] (None = left the tabs): a new tab
+// restarts the delay from offset 0 with the leading fade
+// jumped to 0; re-entering the tab that already owns the
+// marquee -- scrolling, waiting or resting after its cycle --
+// is a no-op (enter's active() === sessionID return).
+pub fn tab_marquee_enter<R>(now: f64, state: State, hovered: bool) -> R {
+    if (hovered == state.tab_hovered) {
+        state
+    } else {
+        {
+            let mut __r = state;
+            __r.tab_hovered = hovered;
+            __r.tab_marquee_offset = 0;
+            __r.tab_marquee_at = now;
+            __r.tab_marquee_scrolling = false;
+            __r.tab_marquee_done = false;
+            __r.tab_marquee_leading = 0.0;
+            __r.tab_marquee_leading_from = 0.0;
+            __r.tab_marquee_leading_target = 0.0;
+            __r.tab_marquee_leading_at = None;
+            __r
+        }
+    }
+}
+
+// Store the sticky window start the current layout resolves
+// to, so the next selection only moves it across an edge.
+pub fn sync_tab_window(state: State) -> State {
+    let mut layout = crate::tui_sidebar::horizontal_layout_held((tab_close_hold_at((width(state)), state)), state.tab_window_start, (width(state)), state.tabs);
+    if (layout.hl_start == state.tab_window_start) { state } else { { let mut __r = state; __r.tab_window_start = layout.hl_start; __r } }
+}

@@ -1,0 +1,46 @@
+// Ported from lib/c_flags.ml (ococ 0.1.249)
+
+// C stub flags for lib/*_stubs.c, selected by os/arch/env
+// (see dune; argv: os_type architecture).
+//
+// -O2 is explicit: dune foreign_stubs (flags ...) replace the
+// profile c_flags, so without it the stubs compiled at -O0
+// even in release builds (third-party binary review, 0.1.191:
+// ~95 -O0-signature functions, and _FORTIFY_SOURCE inert).
+// -fstack-protector-strong + -D_FORTIFY_SOURCE=3 on glibc
+// Linux only: musl-static (OCC_STATIC, Android) and bionic
+// (OCC_TERMUX) headers do not take glibc fortify, and macOS
+// clang caps fortify at 2.  -fcf-protection=none on x86_64:
+// OCaml-generated code has no endbr64 and the binary carries
+// no IBT GNU_PROPERTY, so CET is never enabled; emitting
+// endbr64 in just the C stubs was a half-configured state
+// that also fooled CET audit counts.  Enabling IBT instead
+// would fault on indirect calls into OCaml code.
+
+pub fn enabled<T0>(name: T0) {
+  match crate::sys::getenv_opt name /*RT-TODO with*/
+  Some ("1" | "true" | "yes") => true
+  _: > false
+}
+
+pub fn rt_main_entry() {
+  let os_type = if crate::array::length crate::sys::argv > 1 { /*RT-TODO if-then*/ crate::sys::argv.(1) } else { /*RT-TODO else*/ crate::sys::os_type ;
+  let arch = if crate::array::length crate::sys::argv > 2 { /*RT-TODO if-then*/ crate::sys::argv.(2) } else { /*RT-TODO else*/ "" ;
+  let win32 = os_type = "Win32" ;
+  let glibc_linux =
+    (!win32) && (!(enabled "OCC_STATIC")) && !(enabled "OCC_TERMUX")
+  ;
+  let flags = [ "-D_GNU_SOURCE"; "-O2" ] ;
+  let flags = if win32 { /*RT-TODO if-then*/ flags } else { /*RT-TODO else*/ flags /*RT-TODO append*/ + [ "-fPIC" ] ;
+  let flags =
+    if glibc_linux { /*RT-TODO if-then*/
+      flags /*RT-TODO append*/ + [ "-fstack-protector-strong"; "-D_FORTIFY_SOURCE=3" ]
+    } else { /*RT-TODO else*/ flags
+  ;
+  let flags =
+    if (!win32) && (arch = "amd64" || arch = "x86_64") { /*RT-TODO if-then*/
+      flags /*RT-TODO append*/ + [ "-fcf-protection=none" ]
+    } else { /*RT-TODO else*/ flags
+  ;
+  crate::printf::printf "({})" (crate::string::concat " " flags)
+}

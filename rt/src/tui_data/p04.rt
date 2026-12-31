@@ -1,0 +1,836 @@
+// Ported from lib/tui_data.ml (ococ 0.1.249).
+use super::p01::*;
+use super::p02::*;
+use super::p03::*;
+use crate::json::Json;
+use std::collections::HashMap;
+use std::io::Read;
+
+// git.ts namedRef: a creation hint must identify a branch, not
+// HEAD, an object ID, or a revision expression.
+pub fn diff_named_ref(directory: &str, input: &str)
+        -> Option<(String, String)> {
+    let bad_char = input.bytes().any(|c| matches!(c,
+        b'~' | b'^' | b':' | b'@' | b'{' | b'}' | b' ' | b'\t'
+        | b'\n' | b'\r'));
+    let ends_head = input.len() >= 5 && &input[input.len() - 5..] == "/HEAD";
+    if input == "HEAD" || ends_head || bad_char { return None; }
+    let (code, ref_) = git_text_of(directory,
+        &["rev-parse", "--symbolic-full-name", "--verify",
+          "--end-of-options", input]);
+    if code != 0 || ref_.len() <= 11
+        || !(&ref_[..11] == "refs/heads/"
+            || (ref_.len() > 13 && &ref_[..13] == "refs/remotes/"))
+        || (ref_.len() >= 5 && &ref_[ref_.len() - 5..] == "/HEAD") {
+        return None;
+    }
+    match git_text_of(directory,
+            &["rev-parse", "--verify", "--end-of-options",
+              &format!("{}^{{commit}}", ref_)]) {
+        (0, _) => {
+            let name = if &ref_[..11] == "refs/heads/" {
+                ref_[11..].to_string()
+            } else {
+                let rest = &ref_[13..];
+                match rest.find('/') {
+                    Some(i) => rest[i + 1..].to_string(),
+                    None => rest.to_string(),
+                }
+            };
+            Some((name, ref_))
+        }
+        _ => None,
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum Diff_base_result {
+    Diff_base_none, // no HEAD: vcs.base() is null
+    Diff_base_error, // "Choose a review base"
+    Diff_base(String, String), // name, ref
+}
+
+// git.ts base()
+pub fn diff_base_of(directory: &str) -> Diff_base_result {
+    if !diff_has_head(directory) {
+        return Diff_base_result::Diff_base_none;
+    }
+    let current = match git_text_of(directory,
+            &["symbolic-ref", "--quiet", "--short", "HEAD"]) {
+        (0, name) if !name.is_empty() => Some(name),
+        _ => None,
+    };
+    let current = match current {
+        None => return Diff_base_result::Diff_base_error,
+        Some(current) => current,
+    };
+    let history: Vec<(String, String)> = git_lines_of(directory,
+        &["reflog", "show", "--max-count=256", "--format=%H%x00%gs",
+          &format!("refs/heads/{}", current)])
+        .iter().filter_map(|line| {
+            let i = line.find('\0')?;
+            let commit = &line[..i];
+            let message = &line[i + 1..];
+            let hex = !commit.is_empty() && commit.bytes()
+                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c));
+            if hex { Some((commit.to_string(), message.to_string())) }
+            else { None }
+        }).collect();
+    let renamed = history.iter().any(|(_, message)|
+        message.len() >= 16 && &message[..16] == "Branch: renamed ");
+    let creation = if renamed { None } else {
+        history.iter().find(|(_, message)|
+            message.len() >= 21
+                && &message[..21] == "branch: Created from ")
+    };
+    let from_reflog = match creation {
+        Some((commit, message)) => {
+            let origin = &message[21..];
+            if origin.is_empty() { None } else {
+                match diff_named_ref(directory, origin) {
+                    Some((name, ref_)) if name != current => {
+                        let ancestor = |ref_: &str| {
+                            let len = commit.len();
+                            (40..=64).contains(&len)
+                                && matches!(git_text_of(directory,
+                                    &["merge-base", "--is-ancestor",
+                                      commit, ref_]), (0, _))
+                        };
+                        if ancestor("HEAD") && ancestor(&ref_) {
+                            Some((name, ref_))
+                        } else { None }
+                    }
+                    _ => None,
+                }
+            }
+        }
+        None => None,
+    };
+    match from_reflog {
+        Some((name, ref_)) => Diff_base_result::Diff_base(name, ref_),
+        None => match diff_default_branch(directory) {
+            Some((name, ref_)) if current == name => {
+                match diff_named_ref(directory, &ref_) {
+                    Some((_, candidate_ref)) =>
+                        Diff_base_result::Diff_base(name, candidate_ref),
+                    None => Diff_base_result::Diff_base_error,
+                }
+            }
+            _ => Diff_base_result::Diff_base_error,
+        },
+    }
+}
+
+pub fn diff_merge_base(directory: &str, base_ref: &str) -> Option<String> {
+    match git_text_of(directory,
+            &["rev-parse", "--verify", "--end-of-options",
+              &format!("{}^{{commit}}", base_ref)]) {
+        (0, resolved) if !resolved.is_empty() => {
+            match git_text_of(directory,
+                    &["merge-base", &resolved, "HEAD"]) {
+                (0, merge_base) if !merge_base.is_empty() =>
+                    Some(merge_base),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+// DiffBaseDialog branch list (vcs.branch.list, plugin/vcs/git.ts
+// branches): local and remote names with the refs/heads|remotes
+// namespace stripped, symbolic refs (remote HEAD) excluded,
+// newest committerdate first, search is a trimmed case-insensitive
+// substring and the limit applies after filtering.
+pub fn diff_branches_search(directory: &str, search: &str, limit: i64)
+        -> Vec<String> {
+    let search = search.trim().to_ascii_lowercase();
+    let (code, stdout, _) = crate::worktree::git_run(directory,
+        &["for-each-ref", "--sort=refname", "--sort=-committerdate",
+          "--format=%(refname:lstrip=2)%00%(symref)",
+          "refs/heads", "refs/remotes"]);
+    if code != 0 { return vec![]; }
+    stdout.split('\n').filter_map(|line| {
+        let sep = line.find('\0')?;
+        let name = &line[..sep];
+        let symref = &line[sep + 1..];
+        if name.is_empty() || !symref.is_empty() { None }
+        else if !search.is_empty()
+            && !name.to_ascii_lowercase().contains(&search) { None }
+        else { Some(name.to_string()) }
+    }).enumerate()
+        .filter(|(i, _)| (*i as i64) < limit)
+        .map(|(_, name)| name).collect()
+}
+
+pub fn diff_branches_of(directory: &str) -> Vec<String> {
+    diff_branches_search(directory, "", 100)
+}
+
+// vcs.branch.list failure surface for DiffBaseDialog: a non-git
+// directory (or git failure) is an error, not an empty list
+pub fn diff_branches_search_result(directory: &str, search: &str,
+        limit: i64) -> Result<Vec<String>, String> {
+    let (code, _, stderr) = crate::worktree::git_run(directory,
+        &["rev-parse", "--git-dir"]);
+    if code != 0 {
+        Err(if stderr.trim().is_empty() {
+            "not a git repository".to_string()
+        } else { stderr.trim().to_string() })
+    } else {
+        Ok(diff_branches_search(directory, search, limit))
+    }
+}
+
+// Untracked files are diffed whole (--unified=1000000) and the
+// patch is kept in the sidebar/diff state, then re-made on every
+// refresh: an 8 MB untracked log cost ~2x its size resident plus
+// the same again in garbage per turn. Past this size only the
+// header is kept and additions are counted by streaming the file
+// (the original renders such a diff, but a 1 MB+ added file is
+// not readable in a terminal pane anyway). Low-memory mode: 256 KB.
+pub fn untracked_patch_cap() -> i64 {
+    crate::gc_policy::by_tier(1024 * 1024, 256 * 1024, 128 * 1024,
+        64 * 1024)
+}
+
+// Bounded untracked work. The original vcs.diff caps the total
+// patch payload at 10 MB and capped rows fall back to an empty
+// patch (vcs.ts + git.ts, mirrored in Server_gap.vcs_diff), and
+// it loads async behind a loading state. Our diff files are
+// built in-process, so an unbounded per-untracked
+// `git diff --no-index` spawn (plus streaming every >cap file
+// end to end for its line count) held build_data -- and every
+// panel queued behind it (/diff, /stats) and the startup
+// "Loading session" footer -- for minutes in a repo with
+// 13k untracked files / 15 GB of build output. One budget per
+// diff load: past any limit a row keeps its header (the
+// original's capped-row shape) and additions are counted by
+// streaming only while the byte/deadline budget lasts; binary
+// files count 0 from an 8 KB sniff, like git numstat. Normal
+// repos (a few hundred changes) never reach a limit.
+pub struct Untracked_budget {
+    pub deadline: f64,
+    pub spawns: i64,
+    pub patch_bytes: i64,
+    pub counted_bytes: i64,
+}
+
+pub fn untracked_budget() -> Untracked_budget {
+    Untracked_budget {
+        deadline: gettimeofday() + 1.0,
+        spawns: 0,
+        patch_bytes: 0,
+        counted_bytes: 0,
+    }
+}
+
+// Exact additions for a regular file without a git spawn, while
+// budget lasts. None = budget exhausted (caller shows 0, the
+// capped-row fallback); binary (NUL in the first 8000 bytes,
+// git's rule) is Some 0 without reading the rest.
+pub fn untracked_count_lines(budget: &mut Untracked_budget, path: &str,
+        size: i64) -> Option<i64> {
+    if budget.counted_bytes + size > 16 * 1024 * 1024
+        || gettimeofday() > budget.deadline {
+        return None;
+    }
+    let mut fd = std::fs::File::open(path).ok()?;
+    let mut chunk = vec![0u8; 65536];
+    let mut lines = 0i64;
+    let mut last = 0u8;
+    let mut first = true;
+    loop {
+        if gettimeofday() > budget.deadline { return None; }
+        match fd.read(&mut chunk) {
+            Err(_) => return None,
+            Ok(0) => {
+                return Some(if last != b'\n' && last != 0 {
+                    lines + 1
+                } else { lines });
+            }
+            Ok(n) => {
+                budget.counted_bytes += n as i64;
+                if first && chunk[..n.min(8000)].contains(&0) {
+                    return Some(0);
+                }
+                lines += chunk[..n].iter().filter(|c| **c == b'\n').count()
+                    as i64;
+                last = chunk[n - 1];
+                first = false;
+            }
+        }
+    }
+}
+
+pub fn untracked_row(budget: &mut Untracked_budget, directory: &str,
+        status: &str, file: &str)
+        -> Option<crate::tui_feature::Diff_file> {
+    let path = if !file.starts_with('/') {
+        concat(directory, file)
+    } else { file.to_string() };
+    let row = |patch: String, additions: i64| {
+        Some(crate::tui_feature::Diff_file {
+            file: file.to_string(), patch, additions,
+            deletions: 0, status: status.to_string() })
+    };
+    // past the deadline the row is capped regardless; skip the
+    // per-file lstat too (13k stats on a slow fs outlasted the
+    // budget on their own)
+    if gettimeofday() > budget.deadline {
+        return row(String::new(), 0);
+    }
+    let stat = std::fs::symlink_metadata(&path).ok();
+    let st = match stat {
+        None => {
+            // track_no_head deleted entry: no file to diff, row stays
+            if status == "deleted" { return row(String::new(), 0); }
+            return None;
+        }
+        Some(st) => st,
+    };
+    let size = st.len() as i64;
+    let regular = st.is_file();
+    if regular && size == 0 {
+        row(String::new(), 0)
+    } else if (!regular || size <= untracked_patch_cap())
+            && budget.spawns < 128
+            && budget.patch_bytes < 10_000_000
+            && gettimeofday() <= budget.deadline {
+        // vcs.diff untracked: git diff --no-index vs /dev/null,
+        // so mode/binary/no-newline match the original
+        budget.spawns += 1;
+        let (_, patch_text, _) = crate::worktree::git_run(directory,
+            &["-c", "core.quotepath=false", "diff", "--no-index",
+              "--patch", "--no-ext-diff", "--no-renames",
+              "--unified=1000000", "--", "/dev/null", file]);
+        budget.patch_bytes += patch_text.len() as i64;
+        if patch_text.is_empty() { None } else {
+            let parsed = crate::tui_feature::parse_patch(&patch_text);
+            let additions = if parsed.len() == 1 {
+                parsed[0].additions
+            } else { 0 };
+            row(patch_text, additions)
+        }
+    } else if regular {
+        row(String::new(),
+            untracked_count_lines(budget, &path, size).unwrap_or(0))
+    } else {
+        row(String::new(), 0)
+    }
+}
+
+pub fn diff_files_of_source(directory: &str, mode: &str,
+        base: Option<&str>)
+        -> (Vec<crate::tui_feature::Diff_file>, Option<String>) {
+    // diff resource error: outside a repository the vcs.diff /
+    // session.diff load fails, it is not an empty diff
+    let (git_code, _, _) = crate::worktree::git_run(directory,
+        &["rev-parse", "--git-dir"]);
+    if git_code != 0 {
+        return (vec![], Some("Base or diff unavailable".into()));
+    }
+    let patch = |args: &[&str]| {
+        // core/src/git.ts diffGroup: patch headers have no -z form,
+        // so core.quotepath=false keeps a non-ASCII path unquoted in
+        // the diff --git / --- / +++ headers instead of octal-escaped
+        let mut full = vec!["-c", "core.quotepath=false"];
+        full.extend(args.iter().cloned());
+        let (_, stdout, _) = crate::worktree::git_run(directory, &full);
+        crate::tui_feature::parse_patch(&stdout)
+    };
+    let mut budget = untracked_budget();
+    let mut untracked_patch = |budget: &mut Untracked_budget,
+            files: &[crate::tui_feature::Diff_file]| {
+        let started = gettimeofday();
+        let result = {
+            // untracked files as added patches (vcs.diff untracked)
+            let status_started = gettimeofday();
+            let (_, porcelain, _) = crate::worktree::git_run(directory,
+                &["--no-optional-locks", "status", "--porcelain=v1",
+                  "--untracked-files=all", "--no-renames", "-z",
+                  "--", "."]);
+            crate::tui_util::timing_log("diff.untracked.status",
+                status_started);
+            let rows_started = gettimeofday();
+            let known: HashMap<String, ()> = files.iter()
+                .map(|f| (f.file.clone(), ())).collect();
+            let rows: Vec<crate::tui_feature::Diff_file> =
+                porcelain.split('\0').filter_map(|item| {
+                    if item.len() >= 4 && &item[..2] == "??" {
+                        let file = &item[3..];
+                        if known.contains_key(file) { None }
+                        else {
+                            untracked_row(budget, directory, "added", file)
+                        }
+                    } else { None }
+                }).collect();
+            crate::tui_util::timing_log("diff.untracked.rows", rows_started);
+            rows
+        };
+        crate::tui_util::timing_log("diff.untracked", started);
+        result
+    };
+    // git.ts files(): rows sort by file (localeCompare, stable):
+    // ICU punctuation order puts "a_b" before "a-b", unlike byte
+    // order on the lowercased names. Keys decode once per row:
+    // locale_compare per comparison re-decoded both paths, which
+    // alone cost seconds on a 10k+ row list.
+    let sort_files = |files: Vec<crate::tui_feature::Diff_file>| {
+        let started = gettimeofday();
+        let mut keyed: Vec<(_, crate::tui_feature::Diff_file)> = files
+            .into_iter()
+            .map(|f| (crate::fuzzy::locale_key(&f.file), f)).collect();
+        keyed.sort_by(|a, b|
+            crate::fuzzy::compare_locale_key(&a.0, &b.0));
+        let sorted: Vec<_> = keyed.into_iter().map(|(_, f)| f).collect();
+        crate::tui_util::timing_log("diff.sort", started);
+        sorted
+    };
+    // git.ts track(undefined): no HEAD yet, every status entry
+    // diffs against /dev/null
+    let mut track_no_head = |budget: &mut Untracked_budget| {
+        let (_, porcelain, _) = crate::worktree::git_run(directory,
+            &["--no-optional-locks", "status", "--porcelain=v1",
+              "--untracked-files=all", "--no-renames", "-z", "--", "."]);
+        let rows: Vec<crate::tui_feature::Diff_file> =
+            porcelain.split('\0').filter_map(|item| {
+                if item.len() < 4 { return None; }
+                let code = &item[..2];
+                let file = &item[3..];
+                if file.is_empty() { return None; }
+                let status = if code == "??" { "added" }
+                    else if code.contains('U') { "modified" }
+                    else if code.contains('A') && !code.contains('D') {
+                        "added"
+                    } else if code.contains('D') && !code.contains('A') {
+                        "deleted"
+                    } else { "modified" };
+                untracked_row(budget, directory, status, file)
+            }).collect();
+        sort_files(rows)
+    };
+    // viewer loadBase + vcs.diff: a selected base is used as-is, a
+    // reported base comes from vcs.base(); either failing to
+    // merge-base is a load error, and no reported base at all is
+    // the choose-a-base error (except no HEAD, where base is
+    // null: branch tracks the working tree, committed is
+    // unavailable).
+    enum Resolved { Base(String, String), None_, Error_ }
+    let mut with_base = |budget: &mut Untracked_budget, committed: bool| {
+        let resolved = match base {
+            Some(ref_) => Resolved::Base(ref_.to_string(), ref_.to_string()),
+            None => match diff_base_of(directory) {
+                Diff_base_result::Diff_base_none => Resolved::None_,
+                Diff_base_result::Diff_base_error => Resolved::Error_,
+                Diff_base_result::Diff_base(name, ref_) =>
+                    Resolved::Base(name, ref_),
+            },
+        };
+        match resolved {
+            Resolved::Error_ =>
+                (vec![], Some(crate::tui_feature::diff_detail_error(None))),
+            Resolved::None_ => {
+                if committed {
+                    (vec![], Some("Base not reported".to_string()))
+                } else {
+                    (track_no_head(budget),
+                     Some("Base not reported".to_string()))
+                }
+            }
+            Resolved::Base(name, ref_) => {
+                match diff_merge_base(directory, &ref_) {
+                    None => (vec![], Some(
+                        crate::tui_feature::diff_detail_error(
+                            Some((&name, &ref_))))),
+                    Some(merge_base) => {
+                        if committed {
+                            (sort_files(patch(&["diff", "--no-color",
+                                "--no-ext-diff", "--no-renames", "-U12",
+                                &merge_base, "HEAD"])),
+                             Some(format!("vs {}", name)))
+                        } else {
+                            let files = patch(&["diff", "--no-color",
+                                "--no-ext-diff", "--no-renames", "-U12",
+                                &merge_base]);
+                            let untracked =
+                                untracked_patch(budget, &files);
+                            let mut all = files;
+                            all.extend(untracked);
+                            (sort_files(all), Some(format!("vs {}", name)))
+                        }
+                    }
+                }
+            }
+        }
+    };
+    match mode {
+        "working" => {
+            if diff_has_head(directory) {
+                let files = patch(&["diff", "--no-color",
+                    "--no-ext-diff", "--no-renames", "-U12", "HEAD"]);
+                let untracked = untracked_patch(&mut budget, &files);
+                let mut all = files;
+                all.extend(untracked);
+                (sort_files(all), Some("vs HEAD".into()))
+            } else {
+                (track_no_head(&mut budget), Some("vs HEAD".into()))
+            }
+        }
+        "committed" => with_base(&mut budget, true),
+        // diffs/load.rs: "turn" with a session fetches session.diff
+        // (turn_diff_files below); without one it falls through to
+        // the vcs diff, whose mode for Turn is Branch.
+        _ => with_base(&mut budget, false),
+    }
+}
+
+// diffs/load.rs Turn: session.diff for the latest turn with
+// context 12 (VCS_DIFF_CONTEXT_LINES); a failed load shows
+// "Diff unavailable" (viewer.rs source_detail).
+pub fn turn_diff_files(history: &[crate::message::Message], active: bool,
+        snapshot: Option<&crate::session_deep::Snapshot>)
+        -> (Vec<crate::tui_feature::Diff_file>, Option<String>) {
+    match crate::session_diff::turn(history, active, snapshot, 12) {
+        Ok(diffs) => (diffs.iter().map(|diff| {
+            crate::tui_feature::Diff_file {
+                file: diff.file.clone(),
+                patch: diff.patch.clone(),
+                additions: diff.additions,
+                deletions: diff.deletions,
+                status: crate::tool_edit::status_to_string(&diff.status),
+            }
+        }).collect(), None),
+        Err(_) => (vec![], Some("Diff unavailable".into())),
+    }
+}
+
+// stats page: experimental.session.stats from Jan 1 local,
+// tools none.
+pub fn stats_input_of_store(store: &crate::session_store::Store)
+        -> crate::tui_feature::Stats_input {
+    // RT-STUB: Unix.localtime / Unix.mktime (Jan 1 local epoch)
+    let from_ms = jan1_local_ms();
+    let to_ms = gettimeofday() * 1000.0;
+    crate::tui_feature::stats_of_sessions(
+        &|listed: &crate::session::Session| {
+            crate::session_store::load_uncached(store, &listed.id)
+        },
+        from_ms, to_ms,
+        &crate::session_store::list_all(store, 100000))
+}
+pub fn jan1_local_ms() -> f64 { panic!("RT-STUB: Unix.localtime/mktime") }
+
+// config/index.tsx leader.timeout / v1 leader_timeout:
+// Schema.Int > 0, default 2000; invalid values fall back
+pub fn leader_timeout_of_config(config: &Json) -> i64 {
+    let valid = |value: Option<&Json>| match value {
+        Some(Json::Number(n)) => match n.parse::<i64>() {
+            Ok(value) if value > 0 => Some(value),
+            _ => None,
+        },
+        _ => None,
+    };
+    match (valid(crate::tui_effects::get_path(config,
+                &["leader", "timeout"])),
+           valid(crate::tui_effects::get_path(config,
+                &["leader_timeout"]))) {
+        (Some(value), _) | (_, Some(value)) => value,
+        (None, None) => 2000,
+    }
+}
+
+// stats scans every session history twice (stats_lines +
+// stats_input) and only the /stats panel reads them, so they
+// are opt-in: the full build_data refresh no longer waits on
+// them, /stats computes them on its own lane (cli stats_data)
+// and refresh_data keeps the last landed values meanwhile.
+pub fn screens_of_env(plugin_lines: Vec<String>,
+        plugin_infos: Vec<crate::tui_feature::Plugin_info>,
+        terminal_lines: Vec<String>, light: bool, stats: bool,
+        diff: bool, env: &Env) -> crate::tui_screens::Data {
+    // OCaml defaults plugin_lines=[], plugin_infos=[],
+    // terminal_lines=[], light=false, stats=false, diff=false.
+    let config = crate::tui_effects::load_config(
+        &tui_config_path(&env.paths));
+    let sessions = open_sessions_of_store(&env.directory,
+        env.current_session_id.as_deref(),
+        &env.current_session_id.as_ref()
+            .map(|id| vec![id.clone()]).unwrap_or_default(),
+        &[], env.project_info.as_ref(), &env.store);
+    // light = first frame: diff/stats git+store scans land with
+    // the startup refresh, like the original reactive stores
+    let timed = |label: &str, f: &dyn Fn() -> Timed| -> Timed {
+        let started = gettimeofday();
+        let result = f();
+        crate::tui_util::timing_log(label, started);
+        result
+    };
+    // diff-viewer.tsx initialMode: config diffs.source seeds the
+    // first source (turn only with a session); the remembered
+    // switch lives in the running state and survives refresh
+    // (tui_wiring.refresh_data), so no memory pick here.
+    let diff_source = crate::tui_feature::diff_initial_source(
+        match crate::tui_effects::get_path(&config, &["diffs", "source"]) {
+            Some(Json::String(value)) => Some(value.as_str()),
+            _ => None,
+        },
+        env.current_session_id.is_some());
+    // diff files/lines/branches only feed the /diff panel, so
+    // they are opt-in like stats: the full build no longer pays
+    // the workspace git walk on every refresh, /diff computes
+    // them on its lane and refresh_data keeps the landed rows
+    let (diff_files, diff_source_detail) = if light || !diff {
+        (vec![], None)
+    } else if diff_source == "turn" {
+        match timed("screens.diff_files", &|| {
+            Timed::Diff(match &env.current_session_id {
+                Some(id) => match crate::session_store::get(&env.store, id) {
+                    Some(session) => turn_diff_files(
+                        &crate::session::history(&session),
+                        match &env.deep {
+                            Some(deep) =>
+                                crate::session_deep::is_active(deep, id),
+                            None => false,
+                        },
+                        env.deep.as_ref().and_then(
+                            crate::session_deep::snapshot_of).as_ref()),
+                    None => (vec![], Some("Diff unavailable".into())),
+                },
+                None => (vec![], Some("Diff unavailable".into())),
+            })
+        }) { Timed::Diff(v) => v, _ => unreachable!() }
+    } else {
+        match timed("screens.diff_files", &|| {
+            Timed::Diff(git_cached(
+                &format!("diff_files:{}:{}", diff_source, env.directory),
+                || diff_files_of_source(&env.directory, &diff_source, None)))
+        }) { Timed::Diff(v) => v, _ => unreachable!() }
+    };
+    let diff_lines = if light || !diff { vec![] } else {
+        match timed("screens.diff_lines", &|| {
+            Timed::Lines(git_cached(
+                &format!("diff_lines:{}", env.directory),
+                || diff_lines_of(&env.directory)))
+        }) { Timed::Lines(v) => v, _ => unreachable!() }
+    };
+    let stats_lines = if light || !stats { vec![] } else {
+        match timed("screens.stats_lines", &|| {
+            Timed::Lines(stats_lines_of(&env.store))
+        }) { Timed::Lines(v) => v, _ => unreachable!() }
+    };
+    let stats_input = if light || !stats { None } else {
+        match timed("screens.stats_input", &|| {
+            Timed::Stats(Some(stats_input_of_store(&env.store)))
+        }) { Timed::Stats(v) => v, _ => unreachable!() }
+    };
+    let diff_branches = if light || !diff { vec![] } else {
+        match timed("screens.diff_branches", &|| {
+            Timed::Lines(git_cached(
+                &format!("diff_branches:{}", env.directory),
+                || diff_branches_of(&env.directory)))
+        }) { Timed::Lines(v) => v, _ => unreachable!() }
+    };
+    let open_projects = open_projects_of(env.project_info.as_ref(),
+        &env.directory, &sessions);
+    let mut data = crate::tui_screens::default_data();
+    data.home = env.paths.home.clone();
+    data.open_sessions = sessions;
+    data.open_worktrees = if light { vec![] } else {
+        open_projects.iter().filter_map(|project| {
+            match &project.project_id {
+                Some(id) if project.vcs_git => {
+                    let directories = git_cached(
+                        &format!("worktrees:{}", project.canonical), || {
+                            let (code, stdout, _) =
+                                crate::worktree::git_run(
+                                    &project.canonical,
+                                    &["worktree", "list", "--porcelain"]);
+                            if code != 0 { vec![] } else {
+                                stdout.split('\n').filter_map(|line| {
+                                    if line.len() > 9
+                                        && &line[..9] == "worktree " {
+                                        Some(line[9..].trim().to_string())
+                                    } else { None }
+                                }).collect()
+                            }
+                        });
+                    Some((id.clone(), directories))
+                }
+                _ => None,
+            }
+        }).collect()
+    };
+    data.open_projects = open_projects;
+    data.workspace_current_directory = Some(env.directory.clone());
+    data.workspace_project_id = crate::project_id::resolve(&env.directory);
+    data.highlights_version = env.version.clone();
+    data.pair_load = pair_load_of(&env.server_urls,
+        &|| crate::server_gap::pair_issue(
+            &crate::server_gap::default_state()));
+    data.update_state = update_state_async(std::sync::Arc::new(
+        Update_check {
+            fetch: env.fetch_update.clone(),
+            current: env.version.clone(),
+            channel: env.channel.clone(),
+        }));
+    data.experiments_config = experiments_config_of(&config);
+    data.attention = crate::tui_attention::config_of_json(&config);
+    data.session_scrollbar = match crate::tui_effects::get_path(
+            &config, &["session", "scrollbar"]) {
+        Some(Json::Bool(value)) => *value,
+        _ => false,
+    };
+    data.mouse_enabled = match crate::tui_effects::get_path(
+            &config, &["mouse"]) {
+        Some(Json::Bool(value)) => *value,
+        _ => true,
+    };
+    data.session_thinking_show = matches!(
+        crate::tui_effects::get_path(&config, &["session", "thinking"]),
+        Some(Json::String(v)) if v == "show");
+    data.session_grouping_auto = !matches!(
+        crate::tui_effects::get_path(&config, &["session", "grouping"]),
+        Some(Json::String(v)) if v == "none");
+    data.session_verbosity = match crate::tui_effects::get_path(
+            &config, &["session", "verbosity"]) {
+        Some(Json::String(value))
+            if ["low", "medium", "high"].contains(&value.as_str()) =>
+            value.clone(),
+        _ => "low".to_string(),
+    };
+    data.session_markdown_source = matches!(
+        crate::tui_effects::get_path(&config, &["session", "markdown"]),
+        Some(Json::String(v)) if v == "source");
+    data.session_tps = match crate::tui_effects::get_path(
+            &config, &["session", "tps"]) {
+        Some(Json::Bool(value)) => *value,
+        _ => true,
+    };
+    // rows.ts turnTokens: Boolean(config.debug?.turn_tokens);
+    // TurnTokenUsage verbose only for the "verbose" literal
+    data.debug_turn_tokens = match crate::tui_effects::get_path(
+            &config, &["debug", "turn_tokens"]) {
+        Some(Json::String(v)) if v == "verbose" => "verbose".to_string(),
+        Some(Json::Bool(true)) => "on".to_string(),
+        _ => "off".to_string(),
+    };
+    data.session_new_location = match crate::tui_effects::get_path(
+            &config, &["session", "new_location"]) {
+        Some(Json::String(v)) if v == "inherit" => "inherit".to_string(),
+        _ => "launch".to_string(),
+    };
+    data.launch_directory = env.directory.clone();
+    // RT-TODO: flag callbacks capture config/channel (boxed Fn).
+    data.experiments_flag_enabled = {
+        let config = config.clone();
+        let channel = env.channel.clone();
+        Box::new(move |flag: &str| flag_enabled_of(
+            &|name| std::env::var(name).ok(), &config, &channel, flag))
+    };
+    data.experiments_flag_source_env = {
+        let channel = env.channel.clone();
+        Box::new(move |flag: &str| flag_source_env(
+            &|name| std::env::var(name).ok(), &channel, flag))
+    };
+    data.stash_entries = load_stash(&stash_path(&env.paths));
+    data.diff_lines = diff_lines;
+    data.plugin_lines = plugin_lines;
+    data.stats_lines = stats_lines;
+    data.terminal_lines = terminal_lines;
+    data.diff_files = diff_files;
+    data.diff_source = diff_source;
+    data.diff_source_detail = diff_source_detail;
+    data.diff_loading = light || !diff;
+    data.plugin_entries = {
+        let targets_of = |json: &Json| -> Vec<String> {
+            match crate::json::find("plugins", json) {
+                Some(Json::Array(entries)) => entries.iter()
+                    .filter_map(|entry| match entry {
+                        Json::String(target) => Some(target.clone()),
+                        Json::Object(fields) => match assoc("package", fields) {
+                            Some(Json::String(target)) =>
+                                Some(target.clone()),
+                            _ => None,
+                        },
+                        _ => None,
+                    }).collect(),
+                _ => vec![],
+            }
+        };
+        // [config] is the decoded cli.json + env content merge
+        // (load_config), so its plugins already carry the env
+        // replacement; a schema-invalid env document was dropped
+        // whole at decode, plugins included.
+        let targets = targets_of(&config);
+        let enabled = |id: &str|
+            crate::plugin::tui_enabled_of_targets(&targets, id);
+        let mut entries = crate::tui_feature::builtin_plugin_entries(
+            &crate::tui_feature::builtin_tui_plugins().iter()
+                .filter(|id| enabled(id)).cloned().collect::<Vec<_>>());
+        entries.extend(
+            crate::tui_feature::plugin_entries_of_infos(&plugin_infos)
+                .into_iter().map(|mut entry| {
+                    match &entry.id {
+                        Some(id) if entry.runtime
+                                == crate::tui_feature::Runtime::Tui
+                            && entry.status == "active"
+                            && !enabled(id) => {
+                            entry.status = "inactive".to_string();
+                            entry
+                        }
+                        _ => entry,
+                    }
+                }));
+        crate::tui_feature::sort_plugin_entries(entries)
+    };
+    data.stats_input = stats_input;
+    data.keybinds = crate::tui_keybind::resolve(
+        !crate::platform::is_windows(), &config);
+    data.leader_timeout_ms = leader_timeout_of_config(&config);
+    data.cursor_style = match crate::tui_effects::get_path(
+            &config, &["cursor", "style"]) {
+        Some(Json::String(style))
+            if ["block", "underline", "line", "default"]
+                .contains(&style.as_str()) => style.clone(),
+        _ => "block".to_string(),
+    };
+    data.cursor_blinking = match crate::tui_effects::get_path(
+            &config, &["cursor", "blinking"]) {
+        Some(Json::Bool(value)) => *value,
+        _ => true,
+    };
+    data.diff_branches = diff_branches;
+    data.diff_branch_search = {
+        let directory = env.directory.clone();
+        Box::new(move |search: &str| {
+            diff_branches_search_result(&directory, search, 100)
+        })
+    };
+    data
+}
+// Helper for the OCaml polymorphic [timed] in screens_of_env.
+pub enum Timed {
+    Diff((Vec<crate::tui_feature::Diff_file>, Option<String>)),
+    Lines(Vec<String>),
+    Stats(Option<crate::tui_feature::Stats_input>),
+}
+
+pub fn usage_lines_of_env(catalog: &[crate::models_catalog::Snapshot],
+        env: &Env) -> Vec<String> {
+    usage_lines_of(catalog, None, env.signed_in, &env.fetch_limits,
+        env.tokens, env.cost, env.model_name.as_deref())
+}
+
+pub fn usage_view_of_env(catalog: &[crate::models_catalog::Snapshot],
+        env: &Env) -> crate::tui_dialogs::Usage_view {
+    usage_view_of(catalog, None, env.signed_in, &env.fetch_limits,
+        env.tokens, env.cost, env.model_name.as_deref())
+}
+
+pub fn settings_stored_of_env(env: &Env)
+        -> crate::tui_effects::Stored_lookup {
+    let config = crate::tui_effects::load_config(
+        &tui_config_path(&env.paths));
+    crate::tui_effects::stored_lookup(&config)
+}

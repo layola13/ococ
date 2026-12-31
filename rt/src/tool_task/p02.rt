@@ -1,0 +1,226 @@
+// Ported from lib/tool_task.ml (ococ 0.1.249)
+// part 02 of tool_task
+
+pub mod todo {
+    pub fn name() {
+     "todowrite"
+    } // RT-TODO: value binding, call-site shape
+
+    pub fn id() {
+     "opencode.tool.todo"
+    } // RT-TODO: value binding, call-site shape
+
+    pub fn codemode() {
+     false
+
+    // tool/todowrite.txt, verbatim.
+    } // RT-TODO: value binding, call-site shape
+
+    pub fn description() {
+      r#"Create and update a todo list for the current session. The user sees it as your working plan.
+
+Use it proactively when a task has 3 or more distinct steps, or when the user gives several tasks or asks for a todo list. Skip it for a single simple task or a purely conversational request. When in doubt, use it.
+
+- Send the full list on every call; it replaces the previous one.
+- Mark items `in_progress` when you start them and `completed` as soon as they're actually done.
+- Only call it when the list changes.
+"#
+    } // RT-TODO: value binding, call-site shape
+
+    pub enum Status {
+        Pending,
+        In_progress,
+        Completed,
+        Cancelled,
+    }
+
+    pub fn status_to_string() {
+     match /*RT-TODO function*/
+      Pending => "pending"
+      In_progress => "in_progress"
+      Completed => "completed"
+      Cancelled => "cancelled"
+    } // RT-TODO: value binding, call-site shape
+
+    pub fn status_of_string() {
+     match /*RT-TODO function*/
+      "pending" => Some Pending
+      "in_progress" => Some In_progress
+      "completed" => Some Completed
+      "cancelled" => Some Cancelled
+      _: > None
+    } // RT-TODO: value binding, call-site shape
+
+    pub struct Info {
+        pub content: String,
+        pub status: status,
+    }
+
+    pub struct Input {
+        pub todos: Vec<info>,
+    }
+
+    pub struct Output {
+        pub todos: Vec<info>,
+    }
+
+    pub struct Result {
+        pub output: output,
+        pub content: String,
+        pub metadata: crate::json::Json,
+    }
+
+    pub fn available<T0>(enabled: T0) {
+     enabled
+    }
+
+    pub fn permission_request() {
+      { action:  name; resources:  [ "*" ]; save:  Some [ "*" ] }
+    } // RT-TODO: value binding, call-site shape
+
+    pub fn summarize(todos: Vec<info>) {
+      match todos /*RT-TODO with*/
+      Vec::new() => "Todos cleared"
+      _: >
+          let count status =
+            crate::list::length (crate::list::filter (|todo, :, info| todo.status = status) todos)
+          ;
+          let counts =
+            crate::printf::sprintf "{}/{} completed" (count Completed)
+              (crate::list::length todos)
+            /*RT-TODO cons*/ :: crate::list::filter_map
+                 (|status|
+                   let n = count status ;
+                   if n = 0 { /*RT-TODO if-then*/ None
+                   } else { /*RT-TODO else*/
+                     Some
+                       (crate::printf::sprintf "{} {}" n
+                          (crate::string::map
+                             (|c| if c = '_' { /*RT-TODO if-then*/ ' ' } else { /*RT-TODO else*/ c)
+                             (status_to_string status))))
+                 [ In_progress; Pending; Cancelled ]
+            |> crate::string::concat ", "
+          ;
+          let active =
+            crate::list::filter (|todo, :, info| todo.status = In_progress) todos
+            |> crate::list::map (|todo, :, info| crate::json::to_string (crate::json::string todo.content))
+          ;
+          "Todos updated: "  /*RT-TODO concat*/ +  counts
+           /*RT-TODO concat*/ + 
+          if active = Vec::new() { /*RT-TODO if-then*/ ""
+          } else { /*RT-TODO else*/ ". In progress: "  /*RT-TODO concat*/ +  crate::string::concat ", " active
+    }
+
+    pub fn info_to_json(todo: info) {
+      crate::json::object
+        [
+          ("content", crate::json::string todo.content);
+          ("status", crate::json::string (status_to_string todo.status));
+        ]
+    }
+
+    pub fn todos_to_json(todos: Vec<info>) {
+     crate::json::array (crate::list::map info_to_json todos)
+
+    // Session todo state: each call replaces the full list. The
+// original projects it from the tool output/metadata.
+    }
+
+    pub struct State {
+        pub current: Vec<info>,
+    }
+
+    pub fn create_state() {
+     { current:  Vec::new() }
+    }
+
+    pub fn execute<T0, T1, T2>(authorize: T0, state: T1, input: T2) {
+      if !(authorize permission_request) { /*RT-TODO if-then*/
+        Err "Unable to update todos"
+      } else { /*RT-TODO else*/ {
+        (match state /*RT-TODO with*/ Some state -> state.current = input.todos | None -> ());
+        let output = { todos:  input.todos } ;
+        Ok
+          {
+            output;
+            content:  summarize input.todos;
+            metadata:  crate::json::object [ ("todos", todos_to_json input.todos) ];
+          }
+      }
+
+    // Input schema decode with Effect issue paths/messages.
+    }
+
+    pub fn validate<T0>(json: T0) {
+      match json /*RT-TODO with*/
+      crate::json::object fields =>
+          let issues = Vec::new() ;
+          let validate_info index json =
+            let path = crate::printf::sprintf "todos[{}]" index ;
+            match json /*RT-TODO with*/
+            crate::json::object fields =>
+                let content =
+                  validate_string issues fields (path  /*RT-TODO concat*/ +  ".content") "content"
+                ;
+                let status =
+                  match crate::list::assoc_opt "status" fields /*RT-TODO with*/
+                  None =>
+                      issues: 
+                        issues /*RT-TODO append*/ + [ (path  /*RT-TODO concat*/ +  ".status", "Missing key") ];
+                      None
+                  Some (crate::json::string text) => (
+                      match status_of_string text /*RT-TODO with*/
+                      Some status => Some status
+                      None =>
+                          issues: 
+                            issues
+                            /*RT-TODO append*/ + [
+                                ( path  /*RT-TODO concat*/ +  ".status",
+                                  "Expected \"pending\" | \"in_progress\" | \
+                                 \"completed\" | \"cancelled\"" );
+                              ];
+                          None)
+                  Some _ =>
+                      issues: 
+                        issues
+                        /*RT-TODO append*/ + [
+                            ( path  /*RT-TODO concat*/ +  ".status",
+                              "Expected \"pending\" | \"in_progress\" | \
+                             \"completed\" | \"cancelled\"" );
+                          ];
+                      None
+                ;
+                (match (content, status) /*RT-TODO with*/
+                Some content, Some status => Some { content; status }
+                _: > None)
+            _: >
+                issues:  issues /*RT-TODO append*/ + [ (path, "Expected an object") ];
+                None
+          ;
+          let todos =
+            match crate::list::assoc_opt "todos" fields /*RT-TODO with*/
+            None =>
+                issues:  issues /*RT-TODO append*/ + [ ("todos", "Missing key") ];
+                None
+            Some (crate::json::array items) =>
+                Some
+                  (crate::list::filter_map
+                     (|index,, item| validate_info index item)
+                     (crate::list::mapi (|index, item| (index, item)) items))
+            Some _ =>
+                issues:  issues /*RT-TODO append*/ + [ ("todos", "Expected an array") ];
+                None
+          ;
+          (match (issues, todos) /*RT-TODO with*/
+          Vec::new(), Some todos => Ok { todos }
+          _: > Err issues)
+      _: > Err [ ("root", "Expected an object") ]
+    }
+
+    pub fn input_of_json<T0>(json: T0) {
+      match validate json /*RT-TODO with*/
+      Ok input => Ok input
+      Err ((path, message) /*RT-TODO cons*/ :: _) => Err (path  /*RT-TODO concat*/ +  ": "  /*RT-TODO concat*/ +  message)
+      Err Vec::new() => Err "invalid input"
+    }
+}

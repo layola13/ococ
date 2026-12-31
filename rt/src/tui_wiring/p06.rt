@@ -1,0 +1,707 @@
+// Ported from lib/tui_wiring.ml (ococ 0.1.249) — part 06 of 14,
+// source lines 3068-9688 (fragment of run; stitch with neighbouring parts in compile phase).
+// Copy phase: script-assisted OCaml -> Rattle transliteration;
+// RT-TODO marks untranslatable shapes for the compile/fix loop.
+use super::*;
+
+                                            mutex_unlock(draw_mutex)
+                                            })), ((| (): () | {
+                                            if ((window_title_sent).clone() /* deref */ != Some(escape)) {
+                                            { { window_title_sent = Some(escape); crate::tui_notty::write_stdout(escape)
+                                            }
+                                            };
+                                            }
+                                            })))
+                                        }
+                                        }; { let mut sync_window_title = | (): () | {
+                                        { let mut st = (state).clone() /* deref */;
+                                        { let mut enabled = match list_find_opt(((| mut setting: crate::tui_dialogs::Setting | {
+                                            (setting.path == vec!["terminal", "title"])
+                                            })), crate::tui_dialogs::settings) {
+                                        Some(setting) => { (match st.settings_stored(setting) {
+                                            Some(crate::tui_dialogs::TuiDialogs::SBool(value)) => {
+                                            value
+                                            }, _ => { true
+                                            }
+                                            })
+                                        }, None => { true
+                                        }
+                                        }; if enabled { write_window_title((crate::tui_screens::terminal_title_escape((crate::tui_screens::window_title((if crate::tui_app::is_home(st) {
+                                            Home
+                                            }  else { Session((crate::tui_app::tui(st)).session.title)
+                                            }))))));
+                                        }
+                                        }
+                                        }
+                                        }; { let mut clear_window_title = | (): () | {
+                                        /* util/renderer.ts destroyRenderer: the title clears on exit whatever terminal.title says */ write_window_title((crate::tui_screens::terminal_title_escape("")))
+                                        }; { let mut attention_prev =
+                                        /* feature-plugins/system/notifications.ts over the poll:
+                                           permission/question appearance and busy->idle transitions of
+                                           the visited sessions become the plugin's events; attention.ts
+                                           decides notification/sound by config+focus. The first snapshot
+                                           only seeds (existing pending input at startup emits no event in
+                                           the original). */
+                                        ref_new(Vec::new());
+                                        { let mut attention_seeded = false;
+                                        { let mut notifications_state = crate::tui_attention::notifications_empty;
+                                        { let mut attention_counter = 0;
+                                        { let mut attention_config = | (): () | {
+                                        { let mut config = ((state).clone() /* deref */).screens.attention;
+                                        { let mut stored = | mut path: String /* RT-TODO: param type */ | {
+                                        match list_find_opt(((| mut setting: crate::tui_dialogs::Setting | {
+                                            (setting.path == path)
+                                            })), crate::tui_dialogs::settings) {
+                                        Some(setting) => { ((state).clone() /* deref */).settings_stored(setting)
+                                        }, None => { None
+                                        }
+                                        }
+                                        }; { let mut config = match stored(vec!["attention", "notifications"]) {
+                                        Some(crate::tui_dialogs::TuiDialogs::SBool(value)) => {
+                                        crate::plugin_transform::Batch /* RT-TODO: record type inferred (ambiguous) */ {
+                                        notifications: value, .. (config).clone()
+                                        }
+                                        /* RT-TODO: record update */
+                                        }, _ => { config
+                                        }
+                                        }; { let mut config = match stored(vec!["attention", "sound"]) {
+                                        Some(crate::tui_dialogs::TuiDialogs::SBool(value)) => {
+                                        crate::tui_attention::Request /* RT-TODO: record type inferred (ambiguous) */ {
+                                        sound: value, .. (config).clone()
+                                        }
+                                        /* RT-TODO: record update */
+                                        }, _ => { config
+                                        }
+                                        }; match stored(vec!["attention", "volume"]) {
+                                        Some(crate::tui_dialogs::TuiDialogs::SNumber(value)) => {
+                                        crate::tui_attention::Config {
+                                        volume: value, .. (config).clone()
+                                        }
+                                        /* RT-TODO: record update */
+                                        }, _ => { config
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }; { let mut sync_attention = | mut statuses: Vec<crate::tui_program_status::SessionStatus> | {
+                                        { let mut config = attention_config(());
+                                        if (config.notifications || config.sound) {
+                                        { { let mut session_of = | mut id: String /* RT-TODO: param type */ | {
+                                        match hooks.on_session_metadata(id) {
+                                        Some(session) => { Some(crate::tui_attention::SessionInfo {
+                                            title: session.title, parent_id: session.parentID
+                                            })
+                                        }, None => { if (id == crate::session::id((crate::tui_app::tui((state).clone() /* deref */)).session)) {
+                                        { let mut session = (crate::tui_app::tui((state).clone() /* deref */)).session;
+                                        Some(crate::tui_attention::SessionInfo {
+                                            title: session.title, parent_id: session.parentID
+                                            })
+                                        }
+                                        }  else { None
+                                        }
+                                        }
+                                        }
+                                        }; { let mut has_running_child = | mut id: String /* RT-TODO: param type */ | {
+                                        list_exists(((| mut status: crate::tui_program_status::SessionStatus | {
+                                            ((status.busy && (status.status_id != id)) && match session_of(status.status_id) {
+                                            Some(info) => {
+                                            (info.parent_id == Some(id))
+                                            }, None => { false
+                                            }
+                                            })
+                                            })), statuses)
+                                        }; { let mut emit = | mut event: String /* RT-TODO: param type */ | {
+                                        { let mut (next, emission) = crate::tui_attention::notifications_step((notifications_state).clone() /* deref */,
+                                            session_of, has_running_child, event);
+                                        { notifications_state = next;
+                                        if /* opencode.notifications deactivated: the tracker still steps, nothing is emitted */ list_mem("opencode.notifications",
+                                            ((state).clone() /* deref */).plugin_disabled) {
+                                        ()
+                                        }  else { { { list_iter(((| mut request: String /* RT-TODO: param type */ | {
+                                            { let _ = (crate::tui_attention::notify(config, (match crate::tui_notty::terminal_focused_value(()) {
+                                            Some(true) => {
+                                            crate::tui_attention::TuiAttention::Focused
+                                            }, Some(false) => {
+                                            crate::tui_attention::TuiAttention::Blurred
+                                            }, None => { crate::tui_attention::TuiAttention::Unknown
+                                            }
+                                            }), ((| mut message: String /* RT-TODO: param type */, mut title: String /* RT-TODO: param type */ | {
+                                            { mutex_lock(draw_mutex); fun_protect(((| (): () | {
+                                            mutex_unlock(draw_mutex)
+                                            })), ((| (): () | {
+                                            crate::tui_attention::trigger_notification(message, title)
+                                            })))
+                                            }
+                                            })), ((| mut name: String /* RT-TODO: param type */, mut volume: String /* RT-TODO: param type */ | {
+                                            crate::tui_attention::play_sound(config, name, volume)
+                                            })), request));
+                                            }
+                                            })), emission.requests);
+                                        match emission.toast {
+                                        Some((title, message, _session_id)) => {
+                                        crate::tui_app::with_state_lock(((| (): () | {
+                                            state = crate::tui_app::show_toast((state).clone() /* deref */,
+                                            (crate::tui_screens::toast_make(title, crate::tui_screens::TuiScreens::Toast_error,
+                                            message)))
+                                            })))
+                                        }, None => { ()
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }; { list_iter(((| mut status: crate::tui_program_status::SessionStatus | {
+                                            { let mut id = status.status_id; {
+                                            let mut (prev_attention, prev_busy) = option_value((list_assoc_opt(id,
+                                            (attention_prev).clone() /* deref */)), (status.attention, status.busy)); if (attention_seeded).clone() /* deref */ {
+                                            { if (prev_busy && (!status.busy)) {
+                                            { { { emit((/* execution.started clears terminal/errored */ crate::tui_attention::TuiAttention::Execution_started(id))); match status.outcome {
+                                            Some("failed") => {
+                                            { let mut (error_type, message) = {
+                                            let mut session = if (id == crate::session::id((crate::tui_app::tui((state).clone() /* deref */)).session)) {
+                                            Some((crate::tui_app::tui((state).clone() /* deref */)).session)
+                                            }  else { hooks.on_session_metadata(id)
+                                            }; match session {
+                                            Some(session) => {
+                                            (match list_rev((crate::session::history(session))) {
+                                            /* RT-TODO: cons pattern */ [crate::message::Message::Assistant {
+                                            error: Some(error), _
+                                            }, _ @ ..] => {
+                                            (error.type_, error.message)
+                                            }, _ => { ("", "Session failed")
+                                            }
+                                            })
+                                            }, None => { ("", "Session failed")
+                                            }
+                                            }
+                                            }; emit((crate::tui_attention::TuiAttention::Execution_failed(/* RT-TODO: record type */ RtRecord {
+                                            session_id: id, error_type: error_type, message: message
+                                            })))
+                                            }
+                                            }, Some("interrupted") => {
+                                            emit((crate::tui_attention::TuiAttention::Execution_interrupted(id)))
+                                            }, _ => { emit((crate::tui_attention::TuiAttention::Execution_succeeded(id)))
+                                            }
+                                            }
+                                            }
+                                            }; (match (prev_attention, status.attention) {
+                                            (Some(crate::tui_program_status::TuiProgramStatus::Permission),
+                                            Some(crate::tui_program_status::TuiProgramStatus::Permission)) | (Some(crate::tui_program_status::TuiProgramStatus::Question),
+                                            Some(crate::tui_program_status::TuiProgramStatus::Question)) =>
+                                            { ()
+                                            }, (_, Some(crate::tui_program_status::TuiProgramStatus::Permission)) =>
+                                            { { incr_ref(attention_counter); emit((crate::tui_attention::TuiAttention::Permission_asked(crate::codemode_exec::JobInfo /* RT-TODO: record type inferred (ambiguous) */ {
+                                            id: string_cat(id, string_cat(":permission:", string_of_int((attention_counter).clone() /* deref */))),
+                                            session_id: id
+                                            })))
+                                            }
+                                            }, (_, Some(crate::tui_program_status::TuiProgramStatus::Question)) =>
+                                            { { incr_ref(attention_counter); emit((crate::tui_attention::TuiAttention::Form_created(crate::mcp::FormRequest /* RT-TODO: record type inferred (ambiguous) */ {
+                                            id: string_cat(id, string_cat(":form:", string_of_int((attention_counter).clone() /* deref */))),
+                                            session_id: id, title: option_value(status.status_title, "")
+                                            })))
+                                            }
+                                            }, (Some(crate::tui_program_status::TuiProgramStatus::Permission),
+                                            _) => { notifications_state = crate::tui_attention::NotificationsState /* RT-TODO: record type inferred (ambiguous) */ {
+                                            permissions: list_filter(((| mut item: String /* RT-TODO: param type */ | {
+                                            (!(((string_length(item)> string_length(id)) && (string_sub(item,
+                                            0, (string_length(id))) == id))))
+                                            })), (notifications_state.permissions).clone() /* deref */), .. ((notifications_state).clone() /* deref */).clone()
+                                            }
+                                            /* RT-TODO: record update */
+                                            }, (Some(crate::tui_program_status::TuiProgramStatus::Question),
+                                            _) => { notifications_state = crate::tui_attention::NotificationsState /* RT-TODO: record type inferred (ambiguous) */ {
+                                            forms: list_filter(((| mut item: String /* RT-TODO: param type */ | {
+                                            (!(((string_length(item)> string_length(id)) && (string_sub(item,
+                                            0, (string_length(id))) == id))))
+                                            })), (notifications_state.forms).clone() /* deref */), .. ((notifications_state).clone() /* deref */).clone()
+                                            }
+                                            /* RT-TODO: record update */
+                                            }, (None, None) => {
+                                            ()
+                                            }
+                                            })
+                                            };
+                                            }
+                                            };
+                                            }
+                                            }
+                                            }
+                                            })), statuses);
+                                        attention_seeded = true;
+                                        attention_prev = list_map(((| mut status: crate::tui_program_status::SessionStatus | {
+                                            (status.status_id, (status.attention, status.busy))
+                                            })), statuses)
+                                        }
+                                        }
+                                        }
+                                        }
+                                        };
+                                        }
+                                        }
+                                        }; { let mut startup_landings =
+                                        /* component/startup-loading.tsx + migration-overlay.tsx +
+                                           update-notification history, on the idle/drive cadence */
+                                        ref_new(0); { let mut startup_started_at = unix_gettimeofday();
+                                        { let mut service_restart_since_ms =
+                                        /* service.restart in flight since (ms): app.tsx connection status
+                                           reconnecting + client.restart = managed overlay */
+                                        ref_new(None); { let mut migration_failures = 0;
+                                        { let mut migration_next_poll = 0.0;
+                                        { let mut migration_done = false;
+                                        { let mut update_versions = None;
+                                        { let mut epilogue_updated_version = /* epilogue.updatedVersion: set by a local install */ ref_new(None);
+                                        { let mut update_notifications_path = | (): () | {
+                                        filename_concat((crate::platform::paths::current(())).state, "latest/tui/update-notifications.json")
+                                        }; { let mut load_update_versions = | (): () | {
+                                        match (update_versions).clone() /* deref */ {
+                                        Some(versions) => {
+                                        versions
+                                        }, None => { { let mut versions = match read_json_file((update_notifications_path(()))) {
+                                        Some(json) => { crate::tui_screens::update_versions_of_json(json)
+                                        }, None => { Vec::new()
+                                        }
+                                        }; { update_versions = Some(versions);
+                                        versions
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }; { let mut persist_update_dismiss = | (): () | {
+                                        { let mut st = (state).clone() /* deref */;
+                                        { let mut notice = crate::tui_screens::update_notification_of_state(st.screens.update_remote,
+                                            st.screens.update_state);
+                                        match notice { None => {
+                                        ()
+                                        }, Some(notice) => {
+                                        { let mut state ' = crate::tui_screens::update_dismiss(crate::tui_screens::UpdateNotificationState {
+                                            notification: Some(crate::tui_screens::UpdateNotice {
+                                            notice_kind: notice.kind, notice_version: notice.version, notice_source: (if notice.remote {
+                                            Server
+                                            }  else { Client
+                                            }), notice_remote: notice.remote
+                                            }), versions: load_update_versions(()), epilogue_version: None
+                                            }); { update_versions = Some(state '.versions);
+                                        write_json_file((update_notifications_path(())), (crate::tui_screens::update_versions_to_json(state '.versions)))
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }; { let mut sync_status_overlays = | (): () | {
+                                        { let mut now = unix_gettimeofday();
+                                        { let mut now_ms = (now *1000.0);
+                                        { let mut st = (state).clone() /* deref */;
+                                        { let mut fast_boot =
+                                        /* startup-loading: ready once plugins landed (first startup
+                                           snapshot). The session itself is resolved before the TUI
+                                           enters, so waiting for the second (full) snapshot tied "Loading
+                                           session…" to the whole build_data scan -- git diff over many
+                                           untracked files held it for 40s+ in a large repo while the
+                                           session was already usable. A 15s cap covers a hung plugin
+                                           load: the chip must never outlive startup. OPENCODE_FAST_BOOT
+                                           skips it entirely. */
+                                        (sys_getenv_opt("OPENCODE_FAST_BOOT") != None);
+                                        { let mut ready = (((startup_landings).clone() /* deref */ >= 1) || ((now - startup_started_at) >= 15.0));
+                                        { let mut label = crate::tui_screens::startup_loading_label((((startup_landings).clone() /* deref */ >= 1)));
+                                        { let mut loading = if fast_boot {
+                                        crate::tui_screens::startup_loading_empty
+                                        }  else { crate::tui_screens::startup_loading_step(st.startup_loading,
+                                            ready, now_ms)
+                                        }; { let mut migration_progress = /* migration-overlay: first poll after one interval */ ref_new(st.migration_progress);
+                                        if (!(migration_done).clone() /* deref */) {
+                                        { { if ((migration_next_poll).clone() /* deref */ == 0.0) {
+                                        migration_next_poll = (now + ((float_of_int(crate::tui_screens::migration_interval_ms) / 1000.0)))
+                                        }  else { if (now >= (migration_next_poll).clone() /* deref */) {
+                                        { { migration_next_poll = (now + ((float_of_int(crate::tui_screens::migration_interval_ms) / 1000.0)));
+                                        match crate::tui_screens::migration_poll_step((migration_failures((hooks.on_migration_status(())))).clone() /* deref */) {
+                                        crate::tui_screens::TuiScreens::Migration_show(progress) => {
+                                        { migration_failures = 0;
+                                        migration_progress = progress
+                                        }
+                                        }, crate::tui_screens::TuiScreens::Migration_done => {
+                                        { migration_done = true;
+                                        migration_progress = None
+                                        }
+                                        }, crate::tui_screens::TuiScreens::Migration_retry(failures) => {
+                                        migration_failures = failures
+                                        }, crate::tui_screens::TuiScreens::Migration_failed(message) => {
+                                        { migration_done = true;
+                                        migration_progress = None;
+                                        crate::tui_app::with_state_lock(((| (): () | {
+                                            state = crate::tui_app::show_toast((state).clone() /* deref */,
+                                            (crate::tui_screens::toast_make(crate::tui_screens::migration_error_title,
+                                            crate::tui_screens::migration_error_duration_ms, crate::tui_screens::TuiScreens::Toast_error,
+                                            message)))
+                                            })))
+                                        }
+                                        }
+                                        }
+                                        }
+                                        };
+                                        }
+                                        }
+                                        }; { let mut update_dismissed = /* update-notification: a version dismissed in an earlier run never shows again */ if st.update_dismissed {
+                                        true
+                                        }  else { match crate::tui_screens::update_notification_of_state(st.screens.update_remote,
+                                            st.screens.update_state) {
+                                        None => { false
+                                        }, Some(notice) => {
+                                        { let mut versions = load_update_versions(());
+                                        { let mut source = if notice.remote {
+                                        "server"
+                                        }  else { "client"
+                                        }; (list_mem((string_cat(source, string_cat(":", notice.version))),
+                                            versions) || ((((!notice.remote)) && list_mem(notice.version,
+                                            versions))))
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }; { let mut reconnecting = match (service_restart_since_ms).clone() /* deref */ {
+                                        Some(since_ms) if crate::tui_screens::reconnecting_visible(crate::tui_screens::TuiScreens::Reconnecting_status,
+                                            since_ms, now_ms) => {
+                                        Some(true)
+                                        }, _ => { None
+                                        }
+                                        }; if ((((((loading != st.startup_loading) || (ready != st.startup_ready)) || (label != st.startup_label)) || ((migration_progress).clone() /* deref */ != st.migration_progress)) || (update_dismissed != st.update_dismissed)) || (reconnecting != st.reconnecting)) {
+                                        crate::tui_app::with_state_lock(((| (): () | {
+                                            state = crate::tui_app::AutomationAction {
+                                            startup_loading: loading, startup_ready: ready, startup_label: label,
+                                            migration_progress: (migration_progress).clone() /* deref */,
+                                            update_dismissed: update_dismissed, reconnecting: reconnecting,
+                                            .. ((state).clone() /* deref */).clone()
+                                            }
+                                            /* RT-TODO: record update */
+                                            })));
+                                        }
+                                        }
+                                        }
+                                        };
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }; { let mut sync_program_status = | mut force: Option<String> /* RT-TODO: param type */,
+                                        (): () | { let mut force = force.unwrap_or(false);
+                                        { mutex_lock(program_mutex);
+                                        fun_protect(((| (): () | {
+                                            mutex_unlock(program_mutex)
+                                            })), ((| (): () | {
+                                            { let mut now = unix_gettimeofday(); if (force || ((now -(program_last_sync).clone() /* deref */) >= 0.2)) {
+                                            { { program_last_sync = now; if (!(program_queried).clone() /* deref */) {
+                                            { { { program_queried = true; mutex_lock(draw_mutex); fun_protect(((| (): () | {
+                                            mutex_unlock(draw_mutex)
+                                            })), ((| (): () | {
+                                            crate::tui_notty::write_stdout(crate::tui_program_status::query)
+                                            })))
+                                            }
+                                            }; { let mut st = (state).clone() /* deref */; {
+                                            let mut current = (crate::tui_app::tui(st)).session; {
+                                            let mut current_id = crate::session::id(current); {
+                                            let mut viewed = if crate::tui_app::is_home(st) {
+                                            None
+                                            }  else { Some(current_id)
+                                            }; { let mut tab_ids = list_map(((| mut tab: crate::tui_sidebar::Tab | {
+                                            tab.session_id
+                                            })), list_filter(((| mut tab: crate::tui_sidebar::Tab | {
+                                            (!tab.draft)
+                                            })), st.tabs.tabs)); {
+                                            program_visited = crate::tui_program_status::local_sessions(st.session_tabs_enabled,
+                                            tab_ids, viewed, (program_visited).clone() /* deref */); {
+                                            let mut terminal_results = (list_assoc_opt("terminal-results",
+                                            st.screens.experiments_config) == Some(true)); {
+                                            let mut tabs_status = (crate::tui_app::tabs_with_status(st, st.tabs)).tabs; {
+                                            let mut statuses = list_map(((| mut id: String /* RT-TODO: param type */ | {
+                                            { let mut tab = list_find_opt(((| mut tab: crate::tui_sidebar::Tab | {
+                                            (tab.session_id == id)
+                                            })), tabs_status); {
+                                            let mut attention = match tab {
+                                            Some(tab) => { (match tab.attention {
+                                            Some(crate::tui_sidebar::TuiSidebar::Attention_permission) =>
+                                            { Some(crate::tui_program_status::TuiProgramStatus::Permission)
+                                            }, Some(crate::tui_sidebar::TuiSidebar::Attention_question) =>
+                                            { Some(crate::tui_program_status::TuiProgramStatus::Question)
+                                            }, None => { None
+                                            }
+                                            })
+                                            }, None => { if ((st.permission_owner == Some(id)) && (st.live.permission != None)) {
+                                            Some(crate::tui_program_status::TuiProgramStatus::Permission)
+                                            }  else { if ((st.form_owner == Some(id)) && (st.form_prompt != None)) {
+                                            Some(crate::tui_program_status::TuiProgramStatus::Question)
+                                            }  else { None
+                                            }
+                                            }
+                                            }
+                                            }; { let mut busy = (((((match tab {
+                                            Some(tab) => { tab.busy
+                                            }, None => { false
+                                            }
+                                            }) || (((id == current_id) && crate::tui_app::is_running(st)))) || crate::tui_app::drive_running(id)) || crate::session_claim::foreign_active(id)) || list_exists(((| mut entry: crate::tui_app::PendingPrompt | {
+                                            (entry.pending_session_id == id)
+                                            })), st.queued)); {
+                                            let mut tab_title = option_bind(tab, ((| mut tab: String /* RT-TODO: param type */ | {
+                                            tab.title
+                                            }))); { let mut metadata = /* metadata only when a result/title needs it: the common working/blocked path stays off the store */ if (id == current_id) {
+                                            Some(current)
+                                            }  else { if (terminal_results || (tab_title == None)) {
+                                            hooks.on_session_metadata(id)
+                                            }  else { None
+                                            }
+                                            }; { let mut title = match option_bind(metadata, ((| mut session: crate::session::Session | {
+                                            session.title
+                                            }))) { title @ Some(_) => {
+                                            title
+                                            }, None => { (match tab_title {
+                                            title @ Some(_) => {
+                                            title
+                                            }, None => { option_map(((| mut session: crate::session::Session | {
+                                            format!("{} session - {}", (if (match session.parentID {
+                                            Some(p) => { (p != "")
+                                            }, None => { false
+                                            }
+                                            }) { "Child"
+                                            }  else { "New"
+                                            }), (crate::tui_data::flock_iso_of_ms((int64_to_float(session.time_created)))))
+                                            })), metadata)
+                                            }
+                                            })
+                                            }
+                                            }; { let mut (unread, outcome) = match list_assoc_opt(id, st.tab_attention) {
+                                            Some(attention) if (id != current_id) => {
+                                            (crate::session_view::unread(attention), attention.outcome)
+                                            }, _ => { (match metadata {
+                                            Some(session) => {
+                                            ((match session.time_idle {
+                                            Some(idle) => {
+                                            ((session.time_viewed == None) || (option_value(session.time_viewed,
+                                            0) <idle))
+                                            }, None => { false
+                                            }
+                                            }), session.outcome)
+                                            }, None => { (false, None)
+                                            }
+                                            })
+                                            }
+                                            }; { let mut has_jobs = (list_exists(((| mut job: crate::background_jobs::Job | {
+                                            (job.status == crate::background_jobs::BackgroundJobs::Running)
+                                            })), crate::background_jobs::list(id)) || (crate::codemode_exec::running_jobs(id) != Vec::new())); crate::tui_program_status::SessionStatus {
+                                            status_id: id, status_title: title, attention: attention, busy: busy,
+                                            unread: unread, outcome: outcome, has_jobs: has_jobs
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            })), (program_visited).clone() /* deref */); {
+                                            (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            sync_attention(statuses)
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            ()
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: _ -> () */); {
+                                            let mut pending = crate::tui_program_status::pending_of(terminal_results,
+                                            (crate::tui_notty::terminal_focused_value(())), viewed, statuses); {
+                                            let mut records = Vec::new(); {
+                                            program_sent = crate::tui_program_status::sync((program_sent(pending,
+                                            ((| mut record: String /* RT-TODO: param type */ | {
+                                            { records = cons(record, (records).clone() /* deref */); true
+                                            }
+                                            })))).clone() /* deref */); write_program((list_rev((records).clone() /* deref */)))
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            };
+                                            }
+                                            }
+                                            };
+                                            }
+                                            }
+                                            })))
+                                        }
+                                        }; { let mut tab_attention_last =
+                                        /* reactive other-tab unread: poll the open tabs' session rows on
+                                           the idle/drive cadence (throttled; the original is event-fed,
+                                           this bounds the badge lag to one tick) */
+                                        ref_new(0.0); { let mut sync_tab_attention = | (): () | {
+                                        { let mut now = unix_gettimeofday();
+                                        if ((now -(tab_attention_last).clone() /* deref */) >= 0.5) {
+                                        { { tab_attention_last = now;
+                                        { let mut st = (state).clone() /* deref */;
+                                        { let mut ids = list_map(((| mut tab: crate::tui_sidebar::Tab | {
+                                            tab.session_id
+                                            })), list_filter(((| mut tab: crate::tui_sidebar::Tab | {
+                                            (!tab.draft)
+                                            })), st.tabs.tabs));
+                                        if (ids != Vec::new()) {
+                                        { { let mut updates = hooks.on_tab_attention(ids);
+                                        if (updates != Vec::new()) {
+                                        crate::tui_app::with_state_lock(((| (): () | {
+                                            state = crate::tui_app::apply_tab_attention((state).clone() /* deref */,
+                                            updates)
+                                            })));
+                                        }
+                                        }
+                                        };
+                                        }
+                                        }
+                                        }
+                                        }
+                                        };
+                                        }
+                                        }
+                                        }; { let mut view_ack =
+                                        /* session.view acknowledgement (session-tabs.tsx): the viewed
+                                           watermark is server-global, so ack even with tabs disabled.
+                                           Rides the same idle/drive cadence as program status; the state
+                                           machine records the watermark before posting and retries
+                                           failures with backoff. */
+                                        ref_new(crate::session_view::ack_empty);
+                                        { let mut sync_session_view = | (): () | {
+                                        { let mut st = (state).clone() /* deref */;
+                                        if (!(crate::tui_app::is_home(st))) {
+                                        { { let mut current = (crate::tui_app::tui(st)).session;
+                                        { fn root(mut depth: String /* RT-TODO: param type */, mut session: crate::session::Session) {
+                                        /* ack the root: background subagent completions wake the parent, whose idle transition carries the signal */ match session.parentID {
+                                        Some(parent) if (depth<16) => {
+                                        (match hooks.on_session_metadata(parent) {
+                                            Some(parent_session) => {
+                                            root(((depth + 1)), parent_session)
+                                            }, None => { session
+                                            }
+                                            })
+                                        }, _ => { session
+                                        }
+                                        }
+                                        }
+                                        /* RT-TODO: local rec captures */;
+                                        { let mut session = root(0, current);
+                                        { let mut now = unix_gettimeofday();
+                                        { let mut (next, post) = crate::session_view::ack_due((view_ack).clone() /* deref */,
+                                            now, ((crate::tui_notty::terminal_focused_value(()) == Some(true))),
+                                            (crate::session::id(session)), session.time_idle, session.time_viewed);
+                                        { view_ack = next; match post {
+                                        None => { ()
+                                        }, Some(idle) => { (match hooks.on_session_view(session, idle) {
+                                            Ok(()) => { view_ack = crate::session_view::ack_succeeded((view_ack).clone() /* deref */)
+                                            }, Error(_) => {
+                                            view_ack = crate::session_view::ack_failed((view_ack).clone() /* deref */,
+                                            now, (crate::session::id(session)), idle)
+                                            }
+                                            })
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        };
+                                        }
+                                        }
+                                        }; { let mut clear_program_status = | (): () | {
+                                        if (program_queried).clone() /* deref */ {
+                                        { { let mut records = Vec::new();
+                                        { program_sent = crate::tui_program_status::clear_root((program_sent(((| mut record: String /* RT-TODO: param type */ | {
+                                            { records = cons(record, (records).clone() /* deref */); true
+                                            }
+                                            })))).clone() /* deref */);
+                                        write_program((list_rev((records).clone() /* deref */)))
+                                        }
+                                        }
+                                        };
+                                        }
+                                        }; { let mut cleaned = false;
+                                        { let mut crash_restart = None;
+                                        { let mut cleanup = | (): () | {
+                                        if (!(cleaned).clone() /* deref */) {
+                                        { { cleaned = true;
+                                        (/* clear the OSC 7501 root before releasing the terminal */ match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            clear_program_status(())
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            ()
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: _ -> () */);
+                                        (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            clear_window_title(())
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            ()
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: _ -> () */);
+                                        crate::logging::set_sink(None);
+                                        crate::form_present::presenter = None;
+                                        crate::tui_notty::release_input_reader((reader).clone() /* deref */);
+                                        crate::pty::shutdown(pty_registry);
+                                        crate::tui_notty::release_term((term).clone() /* deref */)
+                                        }
+                                        };
+                                        }
+                                        }; { let mut crash_screen = | mut exn: String /* RT-TODO: param type */,
+                                        mut backtrace: String /* RT-TODO: param type */ | {
+                                        /* External editor suspend/resume: release only the terminal +
+                                           input reader, never the pty registry; resume recreates both and
+                                           forces a full repaint, so input (CR submit, kitty keys,
+                                           SIGWINCH) works after the editor exits. The old path suspended
+                                           through [cleanup], permanently killing the reader/pty and
+                                           refreshing a released term. */
+                                        /* component/error-component.tsx: a render/loop crash keeps the
+                                           terminal and shows the crash screen (copy report / restart /
+                                           quit) instead of dying with a bare stack. */
+                                        { let mut message = match exn {
+                                        Failure(message) => {
+                                        message
+                                        }, Invalid_argument(message) => {
+                                        message
+                                        }, _ => { printexc_to_string(exn)
+                                        }
+                                        }; { let mut version = {
+                                        let mut version = ((state).clone() /* deref */).screens.highlights_version;
+                                        if (version == "") {
+                                        "2.6.6"
+                                        }  else { version
+                                        }
+                                        }; { let mut issue_url = crate::tui_screens::crash_issue_url(message,
+                                            (crate::tui_screens::crash_stack(backtrace)), version, (crate::tui_screens::describe_os((match crate::platform::os {
+                                            crate::platform::Platform::Darwin => {
+                                            "darwin"
+                                            }, crate::platform::Platform::Windows => {
+                                            "win32"
+                                            }, crate::platform::Platform::Linux => {
+                                            "linux"
+                                            }, crate::platform::Platform::Cygwin => {
+                                            "cygwin"
+                                            }, crate::platform::Platform::Other_unix => {
+                                            "unix"
+                                            }
+                                            }), (crate::platform::uname_field(2)), crate::platform::arch,
+                                            (sys_getenv_opt("PROCESSOR_IDENTIFIER")))), (crate::tui_screens::describe_terminal(sys_getenv_opt)));
+                                        { let mut selected = 0;
+                                        { let mut copy_state = crate::tui_screens::TuiScreens::Crash_idle;

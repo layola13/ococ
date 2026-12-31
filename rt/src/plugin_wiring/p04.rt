@@ -1,0 +1,207 @@
+// Ported from lib/plugin_wiring.ml (ococ 0.1.249), part 04.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, function pattern match, list append, match arms/application
+pub fn activate(registry: RtAny, definitions: a Vec<generation_def>) -> ((), String) result {
+      let ids = rt_list_map (fun def -> def.def_id) definitions ;
+      match
+        rt_list_find_opt
+          (fun id -> rt_list_length (rt_list_filter (fun other -> other = id) ids) > 1)
+          ids
+      with
+      | Some id -> Error ("Duplicate plugin ID: " + id)
+      | None ->
+          let current = registry.slots ;
+          let prefix_length index = function
+            | [] -> index
+            | def :: rest -> (
+                match rt_list_nth_opt current index with
+                | Some slot
+                  when slot.slot_def.def_id = def.def_id
+                       && slot.slot_def.def_revision = def.def_revision ->
+                    prefix_length (index + 1) rest
+                | _ -> index)
+          ;
+          let prefix = prefix_length 0 definitions ;
+          if prefix = rt_list_length definitions
+             && rt_list_length current = rt_list_length definitions
+          then {
+            registry.slots <-
+              rt_list_map2
+                (fun slot def -> { slot with slot_def = def })
+                current definitions;
+            Ok ()
+          }
+          else {
+            let prefix_slots =
+              rt_list_filteri (fun index _ -> index < prefix) current
+              |> rt_list_mapi (fun index slot ->
+                     { slot with slot_def = rt_list_nth definitions index })
+            ;
+            let previous =
+              rt_list_filteri (fun index _ -> index >= prefix) current
+            ;
+            /* Close the suffix in reverse order; a failing finalizer
+               must not abort the swap. */
+            rt_list_iter
+              (fun slot ->
+                match slot.slot_value with
+                | Some value when not slot.slot_failed_revision ->
+                    (try slot.slot_def.def_close value with _ -> ())
+                | _ -> ())
+              (rt_list_rev previous);
+            let suffix_defs =
+              rt_list_filteri (fun index _ -> index >= prefix) definitions
+            ;
+            let suffix_slots =
+              rt_list_map
+                (fun def ->
+                  let slot =
+                    rt_list_find_opt
+                      (fun slot -> slot.slot_def.def_id = def.def_id)
+                      previous
+                  ;
+                  match slot with
+                  | Some slot
+                    when slot.slot_failed_revision
+                         && slot.slot_def.def_revision = def.def_revision ->
+                      { slot with slot_def = def }
+                  | _ -> (
+                      match def.def_load () with
+                      | Ok value ->
+                          {
+                            slot_def = def;
+                            slot_value = Some value;
+                            slot_error = None;
+                            slot_failed_revision = false;
+                          }
+                      | Error error -> (
+                          /* Restore the previous activation if it was
+                             healthy; the requested revision stays failed. */
+                          match slot with
+                          | Some
+                              {
+                                slot_value = Some _;
+                                slot_def = old;
+                                slot_failed_revision = false;
+                                _;
+                              } -> (
+                              match old.def_load () with
+                              | Ok value ->
+                                  {
+                                    slot_def = def;
+                                    slot_value = Some value;
+                                    slot_error = Some error;
+                                    slot_failed_revision = false;
+                                  }
+                              | Error _ ->
+                                  {
+                                    slot_def = def;
+                                    slot_value = None;
+                                    slot_error = Some error;
+                                    slot_failed_revision = true;
+                                  })
+                          | _ ->
+                              {
+                                slot_def = def;
+                                slot_value = None;
+                                slot_error = Some error;
+                                slot_failed_revision = true;
+                              })))
+                suffix_defs
+            ;
+            registry.slots <- prefix_slots @ suffix_slots;
+            Ok ()
+          }
+}
+
+pub fn registry_slots(registry: RtAny) -> RtAny {
+     registry.slots
+}
+
+/* Reload the wiring against a new plan: unchanged target+revision
+   plugins keep running, removed/changed ones dispose in reverse
+   order, new/changed ones load in plan order, and a failed reload
+   keeps the previously running plugin with a failed info. */
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn reload(timeout_ms: RtAny, arg1: RtAny /* pattern: location = Json.Object [] */, previous: t, plan: plan) -> t {
+      let revision_of = revision_of_item ;
+      let wanted =
+        rt_list_map (fun (item : plan_item) -> (item.target, revision_of item)) plan.items
+      ;
+      let keep plugin =
+        rt_list_exists
+          (fun (target, revision) ->
+            target = plugin.plugin_target && revision = plugin.plugin_revision
+            && plugin.loaded != None)
+          wanted
+      ;
+      previous.plugins
+      |> rt_list_filter (fun plugin -> not (keep plugin))
+      |> rt_list_rev
+      |> rt_list_iter (fun plugin ->
+             plugin.dispose_transforms ();
+             match ((plugin : loaded_plugin).host, plugin.loaded) with
+             | Some host, Some loaded ->
+                 ignore
+                   (crate::plugin_js::dispose ?timeout_ms host plugin_id: loaded.id);
+                 shutdown_host host
+             | _ -> ());
+      let plugins =
+        rt_list_map
+          (fun (item : plan_item) ->
+            let revision = revision_of item ;
+            let existing =
+              rt_list_find_opt
+                (fun plugin ->
+                  plugin.plugin_target = item.target && plugin.plugin_revision = revision
+                  && plugin.loaded != None)
+                previous.plugins
+            ;
+            match existing with
+            | Some plugin -> plugin
+            | None -> (
+                let old =
+                  rt_list_find_opt
+                    (fun plugin ->
+                      plugin.plugin_target = item.target && plugin.loaded != None)
+                    previous.plugins
+                ;
+                let fresh =
+                  load ?timeout_ms ~location registry: previous.registry
+                    { items = [ item ]; diagnostics = [] }
+                ;
+                match fresh.plugins with
+                | [ plugin ] when plugin.loaded != None -> plugin
+                | [ plugin ] -> (
+                    match old with
+                    | Some old ->
+                        {
+                          old with
+                          info =
+                            {
+                              old.info with
+                              state =
+                                (match plugin.info.state with
+                                 | Plugin.Failed _ as state -> state
+                                 | Plugin.Active -> old.info.state);
+                            };
+                        }
+                    | None -> plugin)
+                | _ -> assert false))
+          plan.items
+      ;
+      { plugins; diagnostics = plan.diagnostics;
+        registry = previous.registry; retained = previous.retained }
+}
+
+/* Process serving [rpc_id]: the plugin that registered it. */
+// RT-TODO: compile-loop fix: closure, labelled arguments
+pub fn host_for_rpc(wiring: RtAny, rpc_id: RtAny) -> RtAny {
+      rt_list_find_map
+        (fun (plugin, (loaded : crate::plugin_js::loaded)) ->
+          if rt_list_mem rpc_id loaded.rpcs then (plugin : loaded_plugin).host else None)
+        (active wiring)
+}

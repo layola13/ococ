@@ -1,0 +1,80 @@
+// Ported from lib/pty_info.ml (ococ 0.1.249)
+// Pty.Info schema decode (schema/src/pty.ts, read as plain text):
+// id is a PtyID (starts with "pty"), status is running|exited, pid
+// and exitCode are NonNegativeInt -- pid 0 is accepted because
+// Windows ConPTY assigns the pid asynchronously.
+
+use crate::json::Json;
+
+// RT-TODO: OCaml return record is Pty's info record; name follows the
+// contract (type t in module Pty -> crate::pty::Pty) pending that shard.
+pub fn decode(value: &Json) -> Result<crate::pty::Pty, String> {
+    let field = |key: &str| crate::json::find(key, value.clone());
+    let string_field = |key: &str| -> Option<String> {
+        match field(key) {
+            Some(Json::String(s)) => Some(s),
+            _ => None,
+        }
+    };
+    let non_negative_int = |v: Option<Json>| -> Option<i64> {
+        match v {
+            Some(json) => match crate::json::as_int(json) {
+                Some(n) if n >= 0 => Some(n),
+                _ => None,
+            },
+            None => None,
+        }
+    };
+    match (
+        string_field("id"),
+        string_field("title"),
+        string_field("command"),
+        field("args"),
+        string_field("cwd"),
+        string_field("status"),
+        non_negative_int(field("pid")),
+    ) {
+        (
+            Some(id),
+            Some(title),
+            Some(command),
+            Some(Json::Array(args)),
+            Some(cwd),
+            Some(status),
+            Some(pid),
+        ) if id.len() >= 3
+            && &id[..3] == "pty"
+            && (status == "running" || status == "exited") =>
+        {
+            // List.fold_right: any non-string arg fails the whole decode.
+            let mut args_out: Option<Vec<String>> = Some(Vec::new());
+            for arg in args.iter().rev() {
+                args_out = match (arg, args_out) {
+                    (Json::String(s), Some(mut rest)) => {
+                        rest.insert(0, s.clone());
+                        Some(rest)
+                    }
+                    _ => None,
+                };
+            }
+            let exit_code: Option<Option<i64>> = match field("exitCode") {
+                None => Some(None),
+                some => non_negative_int(some).map(Some),
+            };
+            match (args_out, exit_code) {
+                (Some(args), Some(exit_code)) => Ok(crate::pty::Pty {
+                    id,
+                    title,
+                    command,
+                    args,
+                    cwd,
+                    status,
+                    pid,
+                    exit_code,
+                }),
+                _ => Err("Pty.Info: invalid args or exitCode".to_string()),
+            }
+        }
+        _ => Err("Pty.Info: invalid info".to_string()),
+    }
+}

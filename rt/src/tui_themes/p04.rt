@@ -1,0 +1,33 @@
+// Ported from lib/tui_themes.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+// --- config selection (context/theme.tsx) ---
+#[derive(Clone, Debug, PartialEq)]
+pub struct Config {
+    pub name: Option<String>,
+    pub mode: Option<String>,
+}
+
+// mode lock dark/light wins; else renderer/terminal mode; else dark
+pub fn select_mode(config: _, terminal: _) {
+    match config.mode {
+        Some("dark") => crate::tui_theme::Dark,
+        Some("light") => crate::tui_theme::Light,
+        _ => terminal.unwrap_or(crate::tui_theme::Dark),
+    }
+}
+
+pub fn select_name(config: _) {
+    match config.name {
+        Some(name) if (name != "") => name,
+        _ => "opencode",
+    }
+}
+
+pub fn resolve_configured(registry: _, config: _, terminal: _, new_designs: _) {
+    let new_designs = new_designs.unwrap_or(true);
+    (resolve)(new_designs, registry, (select_name)(config), (select_mode)(config, terminal))
+}
+
+// RT-STUB: Unix.lstat
+pub fn stub_unix_lstat(_a0: _) -> _ { panic!("RT-STUB: Unix.lstat") }

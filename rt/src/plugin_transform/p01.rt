@@ -1,0 +1,844 @@
+// Ported from lib/plugin_transform.ml (ococ 0.1.249)
+/* Plugin context transform editors (agent/command/skill/provider/model)
+   and the session/credential client API surface, transcribed from
+   the original (read as plain text):
+   - plugin/src/effect/{agent,command,provider,model,session}.ts
+     editor and domain shapes; credential is only [activate]
+     (plugin/src/effect/plugin.ts).
+   - core/src/{agent,command,provider,model}.ts editor semantics
+     over core/src/state.ts: transforms are synchronous, replayable
+     edits; reads rebuild by applying every registered transform in
+     registration order over the initial state; disposing a
+     registration removes it and rebuilds; reload invalidates and
+     rebuilds from the (possibly changed) initial state.
+   - core/src/plugin/host.ts client wiring: agent/provider get
+     fail with "Agent not found: <id>" / "Provider not found: <id>",
+     session.command maps [name] to the command name, session
+     update applies title/metadata/permissions/archived in order.
+
+   State values are JSON (the wire shape plugin code sees); editor
+   update callbacks mutate a copy and the id fields are forced back,
+   as in the original editors. */
+
+pub type Json = crate::json::t;
+
+pub fn field(name: _) {
+    function
+  crate::json::Object fields => list::assoc_opt name fields
+  _ => None
+
+}
+pub fn string_field(name: _, value: _) {
+  match field name value with Some (crate::json::String s) -> Some s | _ -> None
+
+}
+pub fn set_field(name: _, replacement: _) {
+    function
+  crate::json::Object fields => 
+      crate::json::Object
+        ((name, replacement)
+        /*RT-TODO: cons ::*/ , list::filter (fun (key, _) -> key != name) fields)
+  other => other
+
+}
+pub fn clone(value: _) {
+  match crate::json::parse (crate::json::to_string value) with Ok copy -> copy | Error _ -> value
+
+/* ---------- agent editor ---------- */
+
+}
+pub struct AgentState {
+     agents : (String * json) list; default : Option<String> }
+    
+}
+pub fn empty_agents() {
+    { agents = []; default = None }
+
+}
+pub struct AgentEditor {
+    pub agent_list: () -> json list,
+    pub agent_get: String -> json option,
+    pub agent_default: Option<String> -> (),
+    pub agent_update: String -> (json -> json) -> (),
+    pub agent_remove: String -> (),
+}
+
+pub fn agent_editor(state: _) {
+  let mut current = ref state;
+  ( {
+      agent_list = (|| list::map snd *current.agents);
+      agent_get = (|id| list::assoc_opt id *current.agents);
+      agent_default =
+        (|id| current = { *current { // RT-TODO: with default = id });
+      agent_update =
+        (fun id update ->
+          /* core/agent.ts: update creates Info.default(id) when
+             absent, then forces current.id = id. */
+          let mut existing = 
+            match list::assoc_opt id *current.agents {
+            Some agent => agent
+            None => crate::json::Object [ ("id", crate::json::String id) ]
+          let mut updated = 
+            set_field "id" (crate::json::String id) (update (clone existing))
+          let mut agents = 
+            if list::mem_assoc id *current.agents {
+              list::map
+                (fun (key, agent) ->
+                  if key = id { (key, updated) } else { (key, agent))
+                *current.agents
+            } else { *current.agents /*RT-TODO: list append @*/ + [ (id, updated) ]
+          current = { *current { // RT-TODO: with agents });
+      agent_remove =
+        (|id|
+          current =
+            {
+              *current { // RT-TODO: with
+              agents =
+                list::filter (fun (key, _) -> key != id) *current.agents;
+            });
+    },
+    || *current )
+
+/* Selected default: configured default if selectable, else build,
+   else first selectable (core/agent.ts selectedDefault/list). */
+}
+pub fn selectable(agent: _) {
+  string_field "mode" agent != Some "subagent"
+  && field "hidden" agent != Some (crate::json::Bool true)
+
+}
+pub fn agent_selected_default(state: _) {
+  let pick = |id| {  };
+    match list::assoc_opt id state.agents {
+    Some agent if selectable agent => Some agent
+    _ => None
+  match option::bind state.default pick {
+  Some _ as found => found
+  None => (
+      match pick "build" {
+      Some _ as found => found
+      None => 
+          list::find_map
+            (fun (_, agent) -> if selectable agent { Some agent } else { None)
+            state.agents)
+
+}
+pub fn agent_list_sorted(state: _) {
+  let mut agents = list::map snd state.agents;
+  match agent_selected_default state {
+  None => agents
+  Some selected => 
+      let mut selected_id = string_field "id" selected;
+      selected
+      /*RT-TODO: cons ::*/ , list::filter
+           (|agent| string_field "id" agent != selected_id)
+           agents
+
+/* ---------- command editor ---------- */
+
+}
+pub type CommandState = (String * json) list;
+
+pub struct CommandEditor {
+     command_add : json -> () }
+    
+}
+pub fn command_editor(state: _) {
+  let mut current = ref state;
+  ( {
+      command_add =
+        (|definition|
+          match string_field "name" definition {
+          Some name => 
+              let mut info = 
+                crate::json::Object
+                  (("name", crate::json::String name)
+                  /*RT-TODO: cons ::*/ ,
+                  (match field "description" definition {
+                   Some description => [ ("description", description) ]
+                   None => []))
+              current =
+                (if list::mem_assoc name *current {
+                   list::map
+                     (fun (key, command) ->
+                       if key = name { (key, info) } else { (key, command))
+                     *current
+                 } else { *current /*RT-TODO: list append @*/ + [ (name, info) ])
+          None => ());
+    },
+    || *current )
+
+}
+pub fn command_not_found(name: _) {
+    "Command not found: " + name
+
+/* ---------- skill editor ---------- */
+
+/* core/skill.ts Editor over the entries map: list/get/add/update/
+   remove. add replaces by id keeping the first position (Map.set);
+   update is a no-op for an absent id and forces info.id back;
+   remove deletes. A skill added without inline content is listed
+   with content "" until loaded (the wire shape carries content
+   inline, so a missing content field normalizes to ""). */
+}
+pub type SkillState = (String * json) list;
+
+pub struct SkillEditor {
+    pub skill_list: () -> json list,
+    pub skill_get: String -> json option,
+    pub skill_add: json -> (),
+    pub skill_update: String -> (json -> json) -> (),
+    pub skill_remove: String -> (),
+}
+
+pub fn skill_editor(state: _) {
+  let mut current = ref state;
+  ( {
+      skill_list = (|| list::map snd *current);
+      skill_get = (|id| list::assoc_opt id *current);
+      skill_add =
+        (|skill|
+          match string_field "id" skill {
+          None => ()
+          Some id => 
+              let mut skill = 
+                match field "content" skill {
+                Some (crate::json::String _) => skill
+                _ => set_field "content" (crate::json::String "") skill
+              current =
+                (if list::mem_assoc id *current {
+                   list::map
+                     (fun (key, entry) ->
+                       if key = id { (key, skill) } else { (key, entry))
+                     *current
+                 } else { *current /*RT-TODO: list append @*/ + [ (id, skill) ]));
+      skill_update =
+        (fun id update ->
+          match list::assoc_opt id *current {
+          None => ()
+          Some existing => 
+              let mut updated = 
+                set_field "id" (crate::json::String id) (update (clone existing))
+              current =
+                list::map
+                  (fun (key, entry) ->
+                    if key = id { (key, updated) } else { (key, entry))
+                  *current);
+      skill_remove =
+        (|id|
+          current = list::filter (fun (key, _) -> key != id) *current);
+    },
+    || *current )
+
+/* ---------- provider editor ---------- */
+
+}
+pub struct ProviderRecord {
+    pub provider: json,
+    pub models: (String * json) list,
+    pub source_connection: json option,
+}
+
+pub type ProviderState = (String * provider_record) list;
+
+pub struct ProviderEditor {
+    pub provider_list: () -> provider_record list,
+    pub provider_get: String -> provider_record option,
+    pub provider_add: provider_record -> (),
+    pub provider_update: String -> (json -> json) -> (),
+    pub provider_remove: String -> (),
+    pub provider_models_set: String -> json list -> (),
+    pub provider_models_update: String -> String -> (json -> json) -> (),
+    pub provider_models_remove: String -> String -> (),
+}
+
+pub fn empty_provider(id: _) {
+    crate::json::Object [ ("id", crate::json::String id) ]
+
+}
+pub fn index_models(models: _) {
+  list::filter_map
+    (|model|
+      match string_field "id" model {
+      Some id => Some (id, clone model)
+      None => None)
+    models
+
+}
+pub fn provider_editor(state: _) {
+  let mut current = ref state;
+  let entry = |id| {  };
+    match list::assoc_opt id *current {
+    Some record => record
+    None => 
+        let mut record = 
+          { provider = empty_provider id; models = []; source_connection = None }
+        current = *current /*RT-TODO: list append @*/ + [ (id, record) ];
+        record
+  let replace = |id, record| {  };
+    current =
+      list::map
+        (fun (key, existing) -> if key = id { (key, record) } else { (key, existing))
+        *current
+  ( {
+      provider_list = (|| list::map snd *current);
+      provider_get = (|id| list::assoc_opt id *current);
+      provider_add =
+        (|record|
+          match string_field "id" record.provider {
+          Some id => 
+              let mut record = 
+                { record { // RT-TODO: with provider = clone record.provider }
+              if list::mem_assoc id *current { replace id record
+              } else { current = *current /*RT-TODO: list append @*/ + [ (id, record) ]
+          None => ());
+      provider_update =
+        (fun id update ->
+          let mut record = entry id;
+          let mut provider = 
+            set_field "id" (crate::json::String id) (update (clone record.provider))
+          replace id { record { // RT-TODO: with provider });
+      provider_remove =
+        (|id|
+          current = list::filter (fun (key, _) -> key != id) *current);
+      provider_models_set =
+        (fun id models ->
+          let mut record = entry id;
+          replace id { record { // RT-TODO: with models = index_models models });
+      provider_models_update =
+        (fun provider_id model_id update ->
+          let mut record = entry provider_id;
+          let mut existing = 
+            match list::assoc_opt model_id record.models {
+            Some model => clone model
+            None => 
+                crate::json::Object
+                  [
+                    ("id", crate::json::String model_id);
+                    ("providerID", crate::json::String provider_id);
+                  ]
+          let mut model = 
+            set_field "id" (crate::json::String model_id) (update existing)
+          let mut models = 
+            if list::mem_assoc model_id record.models {
+              list::map
+                (fun (key, existing) ->
+                  if key = model_id { (key, model) } else { (key, existing))
+                record.models
+            } else { record.models /*RT-TODO: list append @*/ + [ (model_id, model) ]
+          replace provider_id { record { // RT-TODO: with models });
+      provider_models_remove =
+        (fun provider_id model_id ->
+          match list::assoc_opt provider_id *current {
+          None => ()
+          Some record => 
+              replace provider_id
+                {
+                  record { // RT-TODO: with
+                  models =
+                    list::filter (fun (key, _) -> key != model_id) record.models;
+                });
+    },
+    || *current )
+
+/* ---------- model editor ---------- */
+
+}
+pub struct ModelState {
+    pub models: (String * (String * json) list) list,
+    pub default_model: (String * String) option,
+    pub providers: provider_state,
+}
+
+pub struct ModelEditor {
+    pub model_list: Option<String> -> json list,
+    pub model_get: String -> String -> json option,
+    pub model_update: String -> String -> (json -> json) -> (),
+    pub model_remove: String -> String -> (),
+    pub model_default_get: () -> (String * String) option,
+    pub model_default_set: String -> String -> (),
+    pub model_provider_list: () -> provider_record list,
+    pub model_provider_get: String -> provider_record option,
+}
+
+pub fn model_editor(state: _) {
+  let mut current = ref state;
+  let replace_models = |provider_id, models| {  };
+    current =
+      {
+        *current { // RT-TODO: with
+        models =
+          list::map
+            (fun (key, existing) ->
+              if key = provider_id { (key, models) } else { (key, existing))
+            *current.models;
+      }
+  ( {
+      model_list =
+        (|provider_id|
+          let mut ids = 
+            match provider_id {
+            Some id => [ id ]
+            None => list::map fst *current.models
+          list::concat_map
+            (|id|
+              match list::assoc_opt id *current.models {
+              Some models => list::map (fun (_, model) -> clone model) models
+              None => [])
+            ids);
+      model_get =
+        (fun provider_id model_id ->
+          match list::assoc_opt provider_id *current.models {
+          Some models => 
+              option::map clone (list::assoc_opt model_id models)
+          None => None);
+      model_update =
+        (fun provider_id model_id update ->
+          /* core/model.ts: edits cannot create/enable a provider. */
+          match list::assoc_opt provider_id *current.models {
+          None => ()
+          Some models => 
+              let mut existing = 
+                match list::assoc_opt model_id models {
+                Some model => clone model
+                None => 
+                    crate::json::Object
+                      [
+                        ("id", crate::json::String model_id);
+                        ("providerID", crate::json::String provider_id);
+                      ]
+              let mut model = 
+                existing /*RT-TODO: pipe |>*/ update
+                /*RT-TODO: pipe |>*/ set_field "id" (crate::json::String model_id)
+                /*RT-TODO: pipe |>*/ set_field "providerID" (crate::json::String provider_id)
+              let mut models = 
+                if list::mem_assoc model_id models {
+                  list::map
+                    (fun (key, existing) ->
+                      if key = model_id { (key, model) } else { (key, existing))
+                    models
+                } else { models /*RT-TODO: list append @*/ + [ (model_id, model) ]
+              replace_models provider_id models);
+      model_remove =
+        (fun provider_id model_id ->
+          match list::assoc_opt provider_id *current.models {
+          None => ()
+          Some models => 
+              replace_models provider_id
+                (list::filter (fun (key, _) -> key != model_id) models));
+      model_default_get = (|| *current.default_model);
+      model_default_set =
+        (fun provider_id model_id ->
+          current =
+            { *current { // RT-TODO: with default_model = Some (provider_id, model_id) });
+      model_provider_list = (|| list::map snd *current.providers);
+      model_provider_get =
+        (|id| list::assoc_opt id *current.providers);
+    },
+    || *current )
+
+/* ---------- replayable transform registry (core/state.ts) ---------- */
+
+}
+// RT-TODO: type decl: type 'editor registry = {
+  initial : () -> 'editor;
+  mutable callbacks : (i64 * ('editor -> ())) list;
+  mutable next_id : i64;
+}
+
+pub fn registry(initial: _) {
+    { initial; callbacks = []; next_id = 1 }
+
+/* Registering applies immediately in registration order; the
+   returned dispose removes only this registration. Rebuilds replay
+   the surviving callbacks over a fresh initial editor. */
+}
+pub fn register(registry: _, callback: _) {
+  let mut id = registry.next_id;
+  registry.next_id <- id + 1;
+  registry.callbacks <- registry.callbacks /*RT-TODO: list append @*/ + [ (id, callback) ];
+  ||
+    registry.callbacks <-
+      list::filter (fun (key, _) -> key != id) registry.callbacks
+
+}
+pub fn rebuild(registry: _) {
+  let mut editor = registry.initial ();
+  list::iter (fun (_, callback) -> callback editor) registry.callbacks;
+  editor
+
+}
+pub fn reload(registry: _) {
+    rebuild registry
+
+/* ---------- session / credential client API ---------- */
+
+/* plugin/src/effect/session.ts SessionDomain picks, plus the
+   experimental wait/instructions picks. */
+}
+pub fn session_methods() {
+  [
+    "list";
+    "create";
+    "get";
+    "remove";
+    "switchAgent";
+    "switchModel";
+    "prompt";
+    "generate";
+    "command";
+    "compact";
+    "synthetic";
+    "interrupt";
+    "update";
+    "move";
+    "context";
+    "wait";
+  ]
+
+}
+pub fn session_form_methods() {
+    [ "list"; "create"; "get"; "reply"; "cancel" ]
+
+}
+pub fn session_instruction_methods() {
+    [ "list"; "put"; "remove" ]
+
+/* plugin/src/effect/plugin.ts: credential is activate only. */
+}
+pub fn credential_methods() {
+    [ "activate" ]
+
+}
+pub struct Client {
+    pub session: String -> json -> (json, String) result,
+    pub credential_activate: json -> (json, String) result,
+    pub agent_list: json -> (json, String) result,
+    pub agent_get: String -> (json, String) result,
+    pub provider_list: () -> (json, String) result,
+    pub provider_get: String -> (json, String) result,
+    pub model_list: json -> (json, String) result,
+    pub model_default: () -> (json, String) result,
+    pub command_list: () -> (json, String) result,
+    pub reload: String -> (json, String) result,
+}
+
+pub fn not_found(kind: _, id: _) {
+    Error (kind + " not found: " + id)
+
+/* Reverse-RPC dispatch for the client domains. Unknown methods
+   reject with the same wording the host uses for unavailable
+   reverse RPC; session.command renames [name] to [command]
+   (core/plugin/host.ts). */
+}
+pub fn reverse_handler(client: _, method_name: _, params: _) {
+  let session_call = |name| {  };
+    if list::mem name session_methods {
+      let mut params = 
+        if name = "command" {
+          match field "name" params {
+          Some command => set_field "command" command params
+          None => params
+        } else { params
+      client.session name params
+    } else { Error ("Reverse RPC is not available: session." + name)
+  match String::split_on_char b'.' method_name {
+  [ "session"; name ] => session_call name
+  [ "session"; "form"; name ] => 
+      if list::mem name session_form_methods {
+        client.session ("form." + name) params
+      } else { Error ("Reverse RPC is not available: " + method_name)
+  [ "session"; "instructions"; "entry"; name ] => 
+      if list::mem name session_instruction_methods {
+        client.session ("instructions.entry." + name) params
+      } else { Error ("Reverse RPC is not available: " + method_name)
+  [ "credential"; "activate" ] => client.credential_activate params
+  [ "agent"; "list" ] => client.agent_list params
+  [ "agent"; "get" ] => (
+      match string_field "agentID" params {
+      Some id => client.agent_get id
+      None => Error "Agent not found: ")
+  [ "provider"; "list" ] => client.provider_list ()
+  [ "provider"; "get" ] => (
+      match string_field "providerID" params {
+      Some id => client.provider_get id
+      None => Error "Provider not found: ")
+  [ "model"; "list" ] => client.model_list params
+  [ "model"; "default" ] => client.model_default ()
+  [ "command"; "list" ] => client.command_list ()
+  [ domain; "reload" ]
+    when list::mem domain [ "agent"; "command"; "provider"; "model" ] ->
+      client.reload domain
+  _ => Error ("Reverse RPC is not available: " + method_name)
+
+/* ---------- State: group / batch / notify (core/src/state.ts) ---------- */
+
+/* Synchronous transcription of core/state.ts. Effects become plain
+   thunks; Scope finalizers become the returned dispose function.
+   Semantics kept 1:1:
+   - reads rebuild lazily when dirty, replaying transforms in
+     registration order over a fresh initial state; a grouped
+     transform that throws disables its whole group (all its
+     registrations detach, report fires with a refresh thunk) and
+     the read restarts from a fresh candidate; an ungrouped throw
+     propagates.
+   - every registration/disposal/reload invalidates (revision+1)
+     and notifies once applied; a batch coalesces notifications
+     into one per State at batch end (reads inside stay fresh,
+     nothing rolls back, nested batches join the outer one);
+     a shutdown batch closes changed States permanently and they
+     never notify again.
+   - registering into a failed group is a no-op registration. */
+}
+pub mod state {
+  type failure = { state : String; cause : exn }
+
+  type group = {
+    mutable failed : bool;
+    mutable registrations : grouped_registration list;
+    report : failure -> (() -> ()) -> ();
+  }
+
+  and grouped_registration = {
+    remove : () -> bool;
+    notify : () -> ();
+    /* The owning State, for per-domain notification dedupe: each
+       registration has its own notify closure. */
+    owner : obj::t;
+  }
+
+  let group = |report| { { failed = false; registrations = []; report } };
+
+  let group_failed = |group| { group.failed };
+
+  let disable = |group, failure| {  };
+    if *group.failed { {
+      group.failed <- true;
+      let mut notifications = ref [];
+      list::iter
+        (|registration|
+          let mut _ = (registration.remove ());
+          if
+            not
+              (list::exists
+                 (fun (owner, _) -> owner == registration.owner)
+                 *notifications)
+          {
+            notifications =
+              (registration.owner, registration.notify) /*RT-TODO: cons ::*/ , *notifications)
+        group.registrations;
+      group.report failure (||
+          list::iter (fun (_, notify) -> notify ()) (list::rev *notifications))
+}
+
+  type batch = {
+    mutable active : bool;
+    shutdown : bool;
+    mutable notifications : (() -> ()) list;
+  }
+
+  let mut current_batch = ref None
+  let mut current_group = ref None
+
+  let with_group = |group, run| {  };
+    let mut previous = *current_group;
+    current_group = Some group;
+    fun_mod::protect /*~*/finally: (|| current_group = previous) run
+
+  let run_batch = |shutdown, run| {  };
+    match *current_batch {
+    Some batch if batch.active && *shutdown => run ()
+    _ => 
+        let mut batch = { active = true; shutdown; notifications = [] };
+        let mut previous = *current_batch;
+        current_batch = Some batch;
+        let mut exit = 
+          fun_mod::protect
+            /*~*/finally: (|| current_batch = previous)
+            (||
+              match run () {
+              value => Ok value
+              exception cause => Error cause)
+        batch.active <- false;
+        let mut first_error = ref None;
+        list::iter
+          (|notify|
+            match notify () {
+            () => ()
+            exception cause => 
+                if *first_error = None { first_error = Some cause)
+          (list::rev batch.notifications);
+        (match (exit, *first_error) {
+        Error cause, _ => raise cause
+        Ok _, Some cause => raise cause
+        Ok value, None => value)
+
+  let batch = |run| { run_batch false run };
+  let shutdown = |run| { run_batch true run };
+
+  /* State.changes: notify only when the serialized projection
+     differs from the last notified value; first always runs. */
+  let changes = |project, notify| {  };
+    let mut published = ref None;
+    |state|
+      let mut next = crate::json::to_string (project state);
+      if *published != Some next { {
+        published = Some next;
+        notify state
+      }
+
+  type ('state, 'editor) t = {
+    name : String;
+    initial : () -> 'state;
+    editor : 'state -> 'editor;
+    notify_state : ('state -> ()) option;
+    /* None until the first [get] rebuild: [initial] may parse a
+       whole-catalog seed, and a registry whose domains are never
+       read (every plugin needs_state=false, empty transforms)
+       must not pay for it at load. */
+    mutable value : 'state option;
+    mutable transforms : transform list;
+    mutable dirty : bool;
+    mutable closed : bool;
+    mutable version : i64;
+    mutable notify_thunk : (() -> ()) option;
+  }
+
+  and transform = {
+    run : obj::t -> ();
+    transform_group : group option;
+  }
+
+  let create = |(name| { "anonymous") initial editor ?notify () = };
+    {
+      name;
+      initial;
+      editor;
+      notify_state = notify;
+      value = None;
+      transforms = [];
+      dirty = true;
+      closed = false;
+      version = 0;
+      notify_thunk = None;
+    }
+
+  let invalidate = |state| {  };
+    state.dirty <- true;
+    state.version <- state.version + 1
+
+  let revision = |state| { state.version };
+
+  let get = |state| {  };
+    match state.value {
+    Some value if state.closed || *state.dirty => value
+    None if state.closed => 
+        /* closed before the first read: the pre-lazy value was
+           the bare initial state, transforms never applied */
+        let mut value = state.initial ();
+        state.value <- Some value;
+        value
+    _ => {
+      let mut started = state.version;
+      let mut next = state.initial ();
+      let mut editor = state.editor next;
+      let mut apply = match __arg { // RT-TODO: function
+        [] => ()
+        | transform /*RT-TODO: cons ::*/ , rest ->
+            (match transform.run (obj::repr editor) {
+            () => ()
+            exception cause => (
+                match transform.transform_group {
+                None => raise cause
+                Some group => 
+                    disable group { state = state.name; cause }));
+            if state.version = started { apply rest
+      apply state.transforms;
+      if state.version != started { get state
+      } else { {
+        state.value <- Some next;
+        state.dirty <- false;
+        next
+      }
+    }
+
+  /* One stable notify thunk per State, so a batch holds it once. */
+  let notify_thunk = |state| {  };
+    match state.notify_thunk {
+    Some thunk => thunk
+    None => 
+        let mut thunk = 
+          match state.notify_state {
+          None => fun () -> ()
+          Some notify => fun () -> if *state.closed { notify (get state)
+        state.notify_thunk <- Some thunk;
+        thunk
+
+  let changed = |state| {  };
+    if *state.closed { {
+      invalidate state;
+      match *current_batch {
+      Some batch if batch.active => 
+          if batch.shutdown { state.closed <- true
+          } else { {
+            let mut notify = notify_thunk state;
+            if !(list::exists (|n| n == notify) batch.notifications)
+            { batch.notifications <- notify /*RT-TODO: cons ::*/ , batch.notifications
+          }
+      _ => notify_thunk state ()
+    }
+
+  let transform = |state, update| {  };
+    let mut group = *current_group;
+    match group {
+    Some group if group.failed => fun () -> ()
+    _ => 
+        let mut entry = 
+          {
+            run = (|editor| update (obj::obj editor));
+            transform_group = group;
+          }
+        let mut registration_ref = ref None;
+        let mut registration = 
+          {
+            remove =
+              (||
+                if list::exists (|t| t == entry) state.transforms { {
+                  state.transforms <-
+                    list::filter (|t| t != entry) state.transforms;
+                  (match group {
+                  Some group => 
+                      group.registrations <-
+                        list::filter
+                          (|r| Some r != *registration_ref)
+                          group.registrations
+                  None => ());
+                  invalidate state;
+                  true
+                }
+                } else { false);
+            notify = (|| changed state);
+            owner = obj::repr state;
+          }
+        registration_ref = Some registration;
+        state.transforms <- state.transforms /*RT-TODO: list append @*/ + [ entry ];
+        (match group {
+        Some group => group.registrations <- registration /*RT-TODO: cons ::*/ , group.registrations
+        None => ());
+        changed state;
+        || if registration.remove () { changed state
+
+  let reload = |state| { changed state };
+}
+
+/* ---------- domain registries over State ---------- */
+
+/* The transform domains as live registries seeded from the real
+   catalogs (agent/command/skill/provider/model *.ts): initial
+   state is the seed, plugin transforms replay over it, notify
+   publishes the domain *.updated event through State.changes
+   where the original does (agent/command/skill), provider/model
+   notify directly. */
+/* Per-domain seed builders, evaluated only if that domain is
+   read. [skill] defaults to the empty object: the host seed
+   carries no skills, only plugin transforms add them. */

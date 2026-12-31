@@ -1,0 +1,874 @@
+// Ported from lib/provider_transport.ml (ococ 0.1.249)
+// Spawn/pooled engines and SSE/provider conveniences, continued
+// from p03 at a declaration boundary.
+
+use super::p01::*;
+use super::p02::*;
+use super::p03::*;
+use std::io::{Read, Write};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+// Spawn engine: one sqrequest or curl process per request.
+//
+// RT-TODO: curl's config (with the secret header) goes through an
+// inherited /dev/fd/N pipe exactly as the OCaml; the raw pipe and
+// FD_CLOEXEC clearing below need the compile phase to confirm
+// Rattle's std Command inherits non-CLOEXEC fds. The body writer
+// and stdout reader are threads here where the OCaml interleaves
+// them in one select loop; observable bytes are the same.
+#[cfg(unix)]
+mod fd_pipe {
+    use std::os::unix::io::RawFd;
+    extern "C" {
+        fn pipe(fds: *mut RawFd) -> i32;
+        fn fcntl(fd: RawFd, cmd: i32, arg: i32) -> i32;
+        fn close(fd: RawFd) -> i32;
+    }
+    pub fn make_pipe() -> Option<(RawFd, RawFd)> {
+        let mut fds = [0 as RawFd; 2];
+        if unsafe { pipe(fds.as_mut_ptr()) } == 0 {
+            Some((fds[0], fds[1]))
+        } else {
+            None
+        }
+    }
+    pub fn set_close_on_exec(fd: RawFd) {
+        // F_SETFD = 2, FD_CLOEXEC = 1
+        unsafe {
+            fcntl(fd, 2, 1);
+        }
+    }
+    pub fn clear_close_on_exec(fd: RawFd) {
+        unsafe {
+            fcntl(fd, 2, 0);
+        }
+    }
+    pub fn close_fd(fd: RawFd) {
+        unsafe {
+            close(fd);
+        }
+    }
+}
+
+pub fn send_stream_spawn(
+    on_info: Option<&dyn Fn(ResponseInfo)>,
+    engine: &crate::sqrequest::Engine,
+    request: &Request,
+    headers: &[(String, String)],
+    on_chunk: &mut dyn FnMut(&str) -> Result<(), StreamException>,
+) -> Result<Result<ResponseInfo, Error>, StreamException> {
+    let mut request = request.clone();
+    if let crate::sqrequest::Engine::Sqrequest(_) = engine {
+        request.body = format!("{}{}", fetch_meta(&request, headers), request.body);
+    }
+    // Config pipe for curl (unused by sqrequest, still created and
+    // closed in the same order as the OCaml).
+    #[cfg(unix)]
+    let (config_r, config_w) = fd_pipe::make_pipe().unwrap_or((-1, -1));
+    #[cfg(unix)]
+    if config_w >= 0 {
+        fd_pipe::set_close_on_exec(config_w);
+    }
+    let err_path = {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        format!(
+            "{}/opencode-transport-{}-{}.err",
+            std::env::temp_dir().display(),
+            std::process::id(),
+            nanos
+        )
+    };
+    let err_file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&err_path)
+        .ok();
+    #[cfg(unix)]
+    if let Some(file) = err_file.as_ref() {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(
+            &err_path,
+            std::fs::Permissions::from_mode(0o600),
+        );
+        let _ = file;
+    }
+    let (program, args): (String, Vec<String>) = match engine {
+        crate::sqrequest::Engine::Sqrequest(path) => {
+            (path.clone(), vec![path.clone(), "--curl-compat".to_string()])
+        }
+        crate::sqrequest::Engine::Curl => {
+            let mut args = vec![
+                request.curl_path.clone(),
+                "-q".to_string(),
+                "-sS".to_string(),
+                "-N".to_string(),
+                "--no-buffer".to_string(),
+                "-i".to_string(),
+            ];
+            // No --http1.1: fetch negotiates HTTP/2 over TLS.
+            // fetch follows redirects; 301/302/303 convert to
+            // GET and drop the body (no --post30x). A
+            // withoutRedirects hop omits --location so the 3xx
+            // surfaces to the caller.
+            if request.follow_redirects {
+                args.push("--location".to_string());
+                args.push("--max-redirs".to_string());
+                args.push("20".to_string());
+            }
+            #[cfg(unix)]
+            let config_arg = format!("/dev/fd/{}", config_r);
+            #[cfg(not(unix))]
+            let config_arg = "/dev/fd/0".to_string();
+            args.extend([
+                "-K".to_string(),
+                config_arg,
+                "-X".to_string(),
+                request.method.clone(),
+                "--data-binary".to_string(),
+                "@-".to_string(),
+                request.url.clone(),
+            ]);
+            (request.curl_path.clone(), args)
+        }
+    };
+    #[cfg(unix)]
+    if config_r >= 0 {
+        // Inherited by curl as /dev/fd/N; parent ends are closed
+        // after spawn so curl sees config EOF.
+        fd_pipe::clear_close_on_exec(config_r);
+    }
+    let spawned = Command::new(&program)
+        .args(&args[1..])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(match err_file {
+            Some(file) => Stdio::from(file),
+            None => Stdio::null(),
+        })
+        .spawn();
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(e) => {
+            #[cfg(unix)]
+            {
+                if config_r >= 0 {
+                    fd_pipe::close_fd(config_r);
+                }
+                if config_w >= 0 {
+                    fd_pipe::close_fd(config_w);
+                }
+            }
+            let _ = std::fs::remove_file(&err_path);
+            return Err(StreamException::UnixError {
+                program: program.clone(),
+                message: e.to_string(),
+            });
+        }
+    };
+    #[cfg(unix)]
+    if config_r >= 0 {
+        fd_pipe::close_fd(config_r);
+    }
+    // Config first: curl reads it before sending.
+    #[cfg(unix)]
+    if config_w >= 0 {
+        use std::os::unix::io::FromRawFd;
+        let mut config_out =
+            unsafe { std::fs::File::from_raw_fd(config_w) };
+        let _ = config_out.write_all(curl_config(headers).as_bytes());
+        drop(config_out);
+    }
+    let child = Arc::new(Mutex::new(Some(child)));
+    let stdout = child
+        .lock()
+        .unwrap()
+        .as_mut()
+        .and_then(|c| c.stdout.take());
+    let stdin = child
+        .lock()
+        .unwrap()
+        .as_mut()
+        .and_then(|c| c.stdin.take());
+    // Body writer thread (the OCaml writes when select says the
+    // pipe is writable; a full pipe blocks this thread only).
+    if let Some(mut stdin) = stdin {
+        let body = request.body.clone();
+        std::thread::spawn(move || {
+            if !body.is_empty() {
+                let _ = stdin.write_all(body.as_bytes());
+            }
+            drop(stdin);
+        });
+    }
+    let (sender, receiver) = std::sync::mpsc::channel::<Option<String>>();
+    if let Some(mut stdout) = stdout {
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 16384];
+            loop {
+                match stdout.read(&mut buf) {
+                    Ok(0) | Err(_) => {
+                        let _ = sender.send(None);
+                        break;
+                    }
+                    Ok(n) => {
+                        if sender
+                            .send(Some(
+                                String::from_utf8_lossy(&buf[..n]).into_owned(),
+                            ))
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+    } else {
+        let _ = sender.send(None);
+    }
+    let mut poll = |wait: f64| -> Poll {
+        match receiver.recv_timeout(std::time::Duration::from_secs_f64(
+            wait.max(0.0),
+        )) {
+            Ok(Some(chunk)) => Poll::Data(chunk),
+            Ok(None) => Poll::Eof,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => Poll::Again,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Poll::Eof,
+        }
+    };
+    let abort_child = child.clone();
+    let abort = move || {
+        if let Some(child) = abort_child.lock().unwrap().as_mut() {
+            let _ = child.kill();
+        }
+    };
+    let finished = Arc::new(Mutex::new(false));
+    let finish_child = child.clone();
+    let finish_err_path = err_path.clone();
+    let mut finish = move || -> (WaitStatus, String) {
+        if *finished.lock().unwrap() {
+            return (WaitStatus::Exited(0), String::new());
+        }
+        *finished.lock().unwrap() = true;
+        let status = match finish_child.lock().unwrap().take() {
+            Some(mut child) => match child.wait() {
+                Ok(status) => status_of(status),
+                Err(_) => WaitStatus::Exited(-1),
+            },
+            None => WaitStatus::Exited(0),
+        };
+        let stderr_text =
+            std::fs::read(&finish_err_path)
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                .unwrap_or_default();
+        let _ = std::fs::remove_file(&finish_err_path);
+        (status, stderr_text)
+    };
+    run_source(on_info, &request, on_chunk, &mut poll, &abort, &mut finish)
+}
+
+fn status_of(status: std::process::ExitStatus) -> WaitStatus {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(code) = status.code() {
+            return WaitStatus::Exited(code as i64);
+        }
+        if let Some(signal) = status.signal() {
+            return WaitStatus::Signaled(signal as i64);
+        }
+        if let Some(signal) = status.stopped_signal() {
+            return WaitStatus::Stopped(signal as i64);
+        }
+    }
+    WaitStatus::Exited(status.code().unwrap_or(-1) as i64)
+}
+
+// Pooled engine: dispatch on the resident sqrequest host.
+// [`Retry_spawn] means the request never reached a head frame
+// because the host died or could not take it, so the caller
+// replays it through a one-off spawn; a fetch-level error or a
+// death after the head is a real result and is not replayed.
+pub enum PooledOutcome {
+    Done(Result<ResponseInfo, Error>),
+    RetrySpawn,
+}
+
+pub fn send_stream_pooled(
+    on_info: Option<&dyn Fn(ResponseInfo)>,
+    path: &str,
+    request: &Request,
+    headers: &[(String, String)],
+    on_chunk: &mut dyn FnMut(&str) -> Result<(), StreamException>,
+) -> Result<PooledOutcome, StreamException> {
+    let host = match pool_acquire(path) {
+        None => return Ok(PooledOutcome::RetrySpawn),
+        Some(host) => host,
+    };
+    let entry = match pool_submit(&host, request, headers) {
+        None => return Ok(PooledOutcome::RetrySpawn),
+        Some(entry) => entry,
+    };
+    let poll_host = host.clone();
+    let poll_entry = entry.clone();
+    let mut poll = move |wait: f64| -> Poll {
+        match pool_pop_wait(&poll_host, &poll_entry, wait) {
+            Some(PoolItem::PoolChunk(text)) => Poll::Data(text),
+            Some(PoolItem::PoolEnd) => Poll::Eof,
+            Some(PoolItem::PoolFailed(message, code)) => {
+                Poll::Failed(message, code)
+            }
+            None => Poll::Again,
+        }
+    };
+    let abort_host = host.clone();
+    let abort_entry = entry.clone();
+    let abort = move || pool_cancel(&abort_host, &abort_entry);
+    let finish_host = host.clone();
+    let finish_entry = entry.clone();
+    let mut finish = move || -> (WaitStatus, String) {
+        pool_finish_entry(&finish_host, &finish_entry);
+        (WaitStatus::Exited(0), String::new())
+    };
+    let result = run_source(on_info, request, on_chunk, &mut poll, &abort, &mut finish)?;
+    if *entry.host_died.lock().unwrap()
+        && !*entry.head_seen.lock().unwrap()
+        && !*entry.fetch_error.lock().unwrap()
+    {
+        Ok(PooledOutcome::RetrySpawn)
+    } else {
+        Ok(PooledOutcome::Done(result))
+    }
+}
+
+pub fn prepare_request(
+    request: &Request,
+) -> Result<(Request, Vec<(String, String)>), Error> {
+    // compressBodyAsync + buildJsonPost: only JSON bodies compress;
+    // failure or a missing compressor falls back to plain JSON.
+    let mut request = request.clone();
+    if request.content_type == "application/json" {
+        if let Some((encoding, body)) =
+            crate::ai_core::request_encoding::compress(
+                &request.body,
+                request.encoding,
+            )
+        {
+            request.headers = set_header(
+                &request.headers,
+                "content-encoding",
+                crate::ai_core::request_encoding::to_string(encoding),
+            );
+            request.body = body;
+        }
+    }
+    validate_timeouts(&request.timeouts)?;
+    let headers = request_headers(&request)?;
+    Ok((request, headers))
+}
+
+pub fn send_stream_once(
+    on_info: Option<&dyn Fn(ResponseInfo)>,
+    request: &Request,
+    on_chunk: &mut dyn FnMut(&str) -> Result<(), StreamException>,
+) -> Result<Result<ResponseInfo, Error>, StreamException> {
+    crate::debug_log::ensure();
+    if simulation_enabled() {
+        // backend/index.ts route table: the driver-answered OpenAI
+        // endpoint first, the empty models catalog, everything else
+        // denied. Without OPENCODE_DRIVE there is no provider route.
+        let origin_path = match request.url.find('?') {
+            Some(i) => &request.url[..i],
+            None => &request.url,
+        };
+        if request.method == "POST"
+            && origin_path == crate::simulated_provider::openai_url()
+            && std::env::var_os("OPENCODE_DRIVE").is_some()
+        {
+            let started = crate::simulated_provider::ensure_started();
+            match crate::simulated_provider::stream_openai(
+                &started,
+                &request.url,
+                &request.body,
+                on_chunk,
+            ) {
+                Ok(()) => Ok(Ok(ResponseInfo {
+                    status: 200,
+                    headers: vec![(
+                        "content-type".to_string(),
+                        "text/event-stream".to_string(),
+                    )],
+                })),
+                Err(message) => Ok(Err(Error {
+                    retryable: true,
+                    operation: Some("request".to_string()),
+                    ..make_error(&message, "network")
+                })),
+            }
+        } else {
+            Ok(Err(Error {
+                retryable: true,
+                delivery: Some("rejected".to_string()),
+                operation: Some("request".to_string()),
+                ..make_error(
+                    &format!(
+                        "Simulation denied unregistered network destination: {} {}",
+                        request.method, request.url
+                    ),
+                    "network",
+                )
+            }))
+        }
+    } else {
+        let (request, headers) = match prepare_request(request) {
+            Err(e) => return Ok(Err(e)),
+            Ok(pair) => pair,
+        };
+        // Engine selection (Sqrequest.resolve): auto prefers
+        // sqrequest (resident host, one-shot fallback, sharing
+        // run_source), else curl;
+        // a custom curl_path pins curl and
+        // OPENCODE_TRANSPORT=sqrequest forbids the curl
+        // fallback.
+        let engine = crate::sqrequest::resolve(&request.curl_path);
+        // Free model + auto + no sqrequest found: do not fall
+        // back to curl (gateway answers free usage limit);
+        // fail loudly with the fix instead. Explicit curl
+        // (OPENCODE_TRANSPORT=curl or custom curl_path) is
+        // the user's choice and still goes through.
+        if engine == crate::sqrequest::Engine::Curl
+            && is_free_request(&request)
+            && request.curl_path == "curl"
+            && crate::sqrequest::mode() == crate::sqrequest::Mode::Auto
+            && crate::sqrequest::find().is_none()
+        {
+            debug_log_request(&request, &engine);
+            let result = Err(Error {
+                retryable: false,
+                delivery: Some("rejected".to_string()),
+                operation: Some("request".to_string()),
+                ..make_error(&crate::sqrequest::missing_message(), "network")
+            });
+            crate::debug_log::log(
+                "fallback: free model, sqrequest missing, refusing curl fallback",
+            );
+            debug_log_result(&result);
+            return Ok(result);
+        }
+        debug_log_request(&request, &engine);
+        match &engine {
+            crate::sqrequest::Engine::Curl => {
+                if is_free_request(&request) {
+                    crate::debug_log::log(
+                        "fallback: free model over curl (explicit curl or custom curl_path)",
+                    );
+                }
+                warn_free_fallback(&request);
+            }
+            crate::sqrequest::Engine::Sqrequest(_) => {}
+        }
+        let result = match &engine {
+            crate::sqrequest::Engine::Sqrequest(path) if pool_enabled() => {
+                match send_stream_pooled(
+                    on_info, path, &request, &headers, on_chunk,
+                )? {
+                    PooledOutcome::Done(result) => result,
+                    PooledOutcome::RetrySpawn => {
+                        crate::debug_log::log(
+                            "fallback: resident sqrequest host died pre-head, retrying one-shot spawn",
+                        );
+                        send_stream_spawn(
+                            on_info, &engine, &request, &headers, on_chunk,
+                        )?
+                    }
+                }
+            }
+            _ => send_stream_spawn(on_info, &engine, &request, &headers, on_chunk)?,
+        };
+        debug_log_result(&result);
+        Ok(result)
+    }
+}
+
+// A sqrequest failure is final: no fallback retry on another
+// engine. A spawn failure (e.g. OPENCODE_TRANSPORT=sqrequest
+// with the binary missing) surfaces as a network error rather
+// than an exception.
+pub fn send_stream(
+    on_info: Option<&dyn Fn(ResponseInfo)>,
+    request: &Request,
+    on_chunk: &mut dyn FnMut(&str) -> Result<(), StreamException>,
+) -> Result<Result<ResponseInfo, Error>, StreamException> {
+    match send_stream_once(on_info, request, on_chunk) {
+        Err(StreamException::UnixError { program, message }) => {
+            match crate::sqrequest::last_engine() {
+                Some(crate::sqrequest::Engine::Sqrequest(_)) => {}
+                _ => {
+                    return Err(StreamException::UnixError { program, message });
+                }
+            }
+            Ok(Err(Error {
+                retryable: true,
+                operation: Some("request".to_string()),
+                ..make_error(&format!("{}: {}", program, message), "network")
+            }))
+        }
+        other => other,
+    }
+}
+
+// Terminal stop (route/client.ts Stream.takeUntil): once the
+// framing parser emits a payload satisfying [terminal] (or the
+// default sniffing in Stream when no predicate is given), the
+// rest of the chunk is ignored by the parser and raising
+// [Stop_stream] unwinds through run_source, whose exception path
+// aborts the transfer -- pool cancel frame for the resident
+// sqrequest host, kill for a spawned curl/sqrequest -- and reaps
+// it before re-raising. The upstream is not pulled further, so a
+// provider that keeps the connection open after its terminal
+// frame cannot stall the turn until a timeout.
+
+// SSE over [send_stream]: chunks feed Stream framing incrementally,
+// payloads are delivered as each event completes. EOF discards a
+// trailing incomplete event (Stream.finish), matching the
+// original decoder, which is fed but never flushed.
+pub fn send_sse(
+    include_done: Option<bool>,
+    events: Option<Vec<String>>,
+    terminal: Option<Arc<dyn Fn(&str) -> bool + Send + Sync>>,
+    on_info: Option<&dyn Fn(ResponseInfo)>,
+    request: &Request,
+    on_payload: &mut dyn FnMut(&str) -> Result<(), StreamException>,
+) -> Result<Result<ResponseInfo, Error>, StreamException> {
+    let parser = Arc::new(Mutex::new(crate::stream::create(
+        include_done.unwrap_or(false),
+        events,
+        terminal,
+    )));
+    let info: Arc<Mutex<Option<ResponseInfo>>> = Arc::new(Mutex::new(None));
+    let info_slot = info.clone();
+    let on_info_wrapped = move |received: ResponseInfo| {
+        *info_slot.lock().unwrap() = Some(received.clone());
+        if let Some(callback) = on_info {
+            callback(received);
+        }
+    };
+    let feed_parser = parser.clone();
+    let mut on_chunk = |chunk: &str| -> Result<(), StreamException> {
+        let payloads = {
+            let mut parser = feed_parser.lock().unwrap();
+            crate::stream::feed(&mut parser, chunk)
+                .map_err(StreamException::FramingError)?
+        };
+        for payload in &payloads {
+            on_payload(payload)?;
+        }
+        if crate::stream::stopped(&feed_parser.lock().unwrap()) {
+            return Err(StreamException::StopStream);
+        }
+        Ok(())
+    };
+    match send_stream(Some(&on_info_wrapped), request, &mut on_chunk) {
+        Err(StreamException::StopStream) => {
+            // The terminal frame was delivered; the abort it triggered
+            // is success, not a transport failure. [info] is always set
+            // before the first payload on the real engines; the
+            // simulation engine never calls on_info and answers 200
+            // text/event-stream, which is the fallback here.
+            Ok(Ok(info.lock().unwrap().clone().unwrap_or(ResponseInfo {
+                status: 200,
+                headers: vec![(
+                    "content-type".to_string(),
+                    "text/event-stream".to_string(),
+                )],
+            })))
+        }
+        Err(StreamException::FramingError(message)) => {
+            // framing.ts decoder failure: InvalidOutput on route "sse".
+            Ok(Err(Error {
+                retryable: false,
+                http: info.lock().unwrap().as_ref().map(|info| {
+                    crate::provider_error::HttpContext {
+                        url: request.url.clone(),
+                        status: info.status,
+                        headers: info.headers.clone(),
+                    }
+                }),
+                ..make_error(&message, "invalid-output")
+            }))
+        }
+        Err(exn) => Err(exn),
+        Ok(Err(e)) => Ok(Err(e)),
+        Ok(Ok(info)) => {
+            let _ = crate::stream::finish(&mut parser.lock().unwrap());
+            Ok(Ok(info))
+        }
+    }
+}
+
+pub fn collect_sse(
+    include_done: Option<bool>,
+    events: Option<Vec<String>>,
+    terminal: Option<Arc<dyn Fn(&str) -> bool + Send + Sync>>,
+    request: &Request,
+) -> Result<Result<(ResponseInfo, Vec<String>), Error>, StreamException> {
+    let payloads: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink = payloads.clone();
+    let mut on_payload = move |payload: &str| -> Result<(), StreamException> {
+        sink.lock().unwrap().insert(0, payload.to_string());
+        Ok(())
+    };
+    match send_sse(include_done, events, terminal, None, request, &mut on_payload)? {
+        Err(e) => Ok(Err(e)),
+        Ok(info) => {
+            let mut payloads = payloads.lock().unwrap().clone();
+            payloads.reverse();
+            Ok(Ok((info, payloads)))
+        }
+    }
+}
+
+// Provider conveniences: payloads step the protocol parsers as
+// they arrive; a parser error aborts the stream.
+
+pub fn of_provider_error(
+    http: Option<(String, i64, Vec<(String, String)>)>,
+    e: &crate::provider_openai::Error,
+) -> Error {
+    let e = match (&e.http, http) {
+        (None, Some((url, status, headers))) => {
+            crate::provider_openai::with_http(e, &url, status, &headers)
+        }
+        _ => e.clone(),
+    };
+    let headers = match &e.http {
+        Some(http) => http.headers.clone(),
+        None => Vec::new(),
+    };
+    Error {
+        status: e.status,
+        code: e.code.clone(),
+        retry_after_ms: e.retry_after_ms,
+        retryable: retryable_of(
+            &e.problem,
+            e.status,
+            &headers,
+            &e.message,
+            e.code.as_deref(),
+        ),
+        headers,
+        body: e.body.clone(),
+        http: e.http.clone(),
+        cause: e.cause.clone(),
+        ..make_error(&e.message, &e.problem)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn stream_openai<E>(
+    metadata_key: Option<String>,
+    require_finish_reason: Option<bool>,
+    include_raw: Option<bool>,
+    custom_tools: Option<Vec<String>>,
+    reasoning_field: Option<String>,
+    request: &Request,
+    on_event: &mut dyn FnMut(E),
+) -> Result<Result<ResponseInfo, Error>, StreamException>
+where
+    E: Clone,
+{
+    let parser = Arc::new(Mutex::new(crate::provider_openai::create_parser(
+        metadata_key,
+        require_finish_reason,
+        include_raw,
+        custom_tools,
+        reasoning_field,
+    )));
+    let step_parser = parser.clone();
+    let mut step = |payload: &str| -> Result<(), StreamException> {
+        let result = {
+            let mut parser = step_parser.lock().unwrap();
+            crate::provider_openai::step(&mut parser, payload)
+        };
+        match result {
+            Ok(events) => {
+                for event in events {
+                    on_event(event);
+                }
+                Ok(())
+            }
+            Err(e) => Err(StreamException::ProviderError(Box::new(
+                if e.body.is_none() {
+                    crate::provider_openai::Error {
+                        body: Some(payload.to_string()),
+                        ..e
+                    }
+                } else {
+                    e
+                },
+            ))),
+        }
+    };
+    let info: Arc<Mutex<Option<ResponseInfo>>> = Arc::new(Mutex::new(None));
+    let info_slot = info.clone();
+    let on_info = move |received: ResponseInfo| {
+        *info_slot.lock().unwrap() = Some(received);
+    };
+    let http = |info: &Arc<Mutex<Option<ResponseInfo>>>| {
+        info.lock()
+            .unwrap()
+            .as_ref()
+            .map(|info| (request.url.clone(), info.status, info.headers.clone()))
+    };
+    // openai-chat.ts terminal: the [DONE] sentinel.
+    match send_sse(
+        Some(true),
+        None,
+        Some(Arc::new(|payload: &str| {
+            crate::stream::done_terminal(payload)
+        })),
+        Some(&on_info),
+        request,
+        &mut step,
+    ) {
+        Err(StreamException::ProviderError(e)) => {
+            Ok(Err(of_provider_error(http(&info), &e)))
+        }
+        Err(exn) => Err(exn),
+        Ok(Err(e)) => Ok(Err(e)),
+        Ok(Ok(info_value)) => {
+            if parser.lock().unwrap().finished {
+                Ok(Ok(info_value))
+            } else {
+                let result = {
+                    let mut parser = parser.lock().unwrap();
+                    crate::provider_openai::finish_events(&mut parser)
+                };
+                match result {
+                    Ok(events) => {
+                        for event in events {
+                            on_event(event);
+                        }
+                        Ok(Ok(info_value))
+                    }
+                    Err(e) => Ok(Err(of_provider_error(http(&info), &e))),
+                }
+            }
+        }
+    }
+}
+
+pub fn stream_anthropic<E>(
+    metadata_key: Option<String>,
+    include_raw: Option<bool>,
+    request: &Request,
+    on_event: &mut dyn FnMut(E),
+) -> Result<Result<ResponseInfo, Error>, StreamException>
+where
+    E: Clone,
+{
+    let parser = Arc::new(Mutex::new(crate::provider_anthropic::create_parser(
+        metadata_key,
+        include_raw,
+    )));
+    let step_parser = parser.clone();
+    let mut step = |payload: &str| -> Result<(), StreamException> {
+        let result = {
+            let mut parser = step_parser.lock().unwrap();
+            crate::provider_anthropic::step(&mut parser, payload)
+        };
+        match result {
+            Ok(events) => {
+                for event in events {
+                    on_event(event);
+                }
+                Ok(())
+            }
+            Err(e) => Err(StreamException::ProviderError(Box::new(
+                if e.body.is_none() {
+                    crate::provider_openai::Error {
+                        body: Some(payload.to_string()),
+                        ..e
+                    }
+                } else {
+                    e
+                },
+            ))),
+        }
+    };
+    let info: Arc<Mutex<Option<ResponseInfo>>> = Arc::new(Mutex::new(None));
+    let info_slot = info.clone();
+    let on_info = move |received: ResponseInfo| {
+        *info_slot.lock().unwrap() = Some(received);
+    };
+    // includeRaw sees frames outside the named event set too.
+    // anthropic-messages defines no terminal predicate in the
+    // original; consume until EOF (an error frame fails in step).
+    // route/client.ts requireTerminalEvent still applies: EOF
+    // before message_stop is an incomplete-stream failure, not a
+    // silent success the step then settles without retry.
+    let events = if include_raw.unwrap_or(false) {
+        None
+    } else {
+        Some(crate::provider_anthropic::sse_events())
+    };
+    match send_sse(
+        None,
+        events,
+        Some(Arc::new(|payload: &str| {
+            crate::stream::never_terminal(payload)
+        })),
+        Some(&on_info),
+        request,
+        &mut step,
+    ) {
+        Err(StreamException::ProviderError(e)) => Ok(Err(of_provider_error(
+            info.lock().unwrap().as_ref().map(|info| {
+                (request.url.clone(), info.status, info.headers.clone())
+            }),
+            &e,
+        ))),
+        Err(exn) => Err(exn),
+        Ok(Err(e)) => Ok(Err(e)),
+        Ok(Ok(info_value)) => {
+            if parser.lock().unwrap().finished {
+                Ok(Ok(info_value))
+            } else {
+                Ok(Err(Error {
+                    retryable: true,
+                    http: Some(crate::provider_error::HttpContext {
+                        url: request.url.clone(),
+                        status: info_value.status,
+                        headers: info_value.headers.clone(),
+                    }),
+                    ..make_error(
+                        "The provider response ended unexpectedly.",
+                        "incomplete-stream",
+                    )
+                }))
+            }
+        }
+    }
+}
+
+// Whole-body collect for media / realtime negotiation: status,
+// headers and body bytes (audio, SDP, JSON).
+pub fn send_collect(
+    request: &Request,
+) -> Result<Result<(ResponseInfo, String), Error>, StreamException> {
+    let buf: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
+    let sink = buf.clone();
+    let mut on_chunk = move |chunk: &str| -> Result<(), StreamException> {
+        sink.lock().unwrap().push_str(chunk);
+        Ok(())
+    };
+    match send_stream(None, request, &mut on_chunk)? {
+        Ok(info) => Ok(Ok((info, buf.lock().unwrap().clone()))),
+        Err(e) => Ok(Err(e)),
+    }
+}

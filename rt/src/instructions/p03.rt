@@ -1,0 +1,698 @@
+// Ported from lib/instructions.ml (ococ 0.1.249) — part 3:
+// quoted scan, merge keys, gray-matter JS literal subset.
+use super::p01::*;
+use super::p02::*;
+
+// Scan a quoted scalar at the start of [value]: returns the
+// unquoted text and the rest of the line. An unclosed quote is a
+// js-yaml parse error, as is trailing junk after the closing
+// quote; a trailing comment is fine, with or without a space
+// before the # (par193 dual-serve).
+pub fn yaml_quoted_scan(value: &str) -> Option<(String, String)> {
+    let length = value.len();
+    let bytes = value.as_bytes();
+    if length == 0 || (bytes[0] != b'"' && bytes[0] != b'\'') {
+        return None;
+    }
+    let quote = bytes[0];
+    let mut index = 1;
+    let close = loop {
+        if index >= length {
+            return None;
+        } else if quote == b'"' && bytes[index] == b'\\' {
+            index += 2;
+        } else if bytes[index] == quote {
+            if quote == b'\''
+                && index + 1 < length
+                && bytes[index + 1] == b'\''
+            {
+                index += 2;
+            } else {
+                break index;
+            }
+        } else {
+            index += 1;
+        }
+    };
+    match yaml_unquote(&value[..close + 1]) {
+        None => None,
+        Some(text) => Some((text, value[close + 1..].to_string())),
+    }
+}
+
+// Merge-key (<<) expansion and duplicate-key rejection, js-yaml
+// semantics: merged entries fill only keys not set explicitly, later
+// merge sources lose to earlier ones, and a duplicated explicit key
+// is a parse error. Returns [None] on duplicates.
+pub fn yaml_finish_map(entries: Vec<(String, YamlValue)>) -> Option<YamlValue> {
+    let explicit: Vec<(String, YamlValue)> = entries
+        .iter()
+        .filter(|(key, _)| key != "<<")
+        .cloned()
+        .collect();
+    let mut seen: Vec<String> = Vec::new();
+    for (key, _) in &explicit {
+        if seen.contains(key) {
+            return None;
+        }
+        seen.push(key.clone());
+    }
+    let mut merged: Vec<(String, YamlValue)> = Vec::new();
+    for (key, value) in &entries {
+        if key != "<<" {
+            continue;
+        }
+        match value {
+            YamlValue::YMap(fields) => merged.extend(fields.iter().cloned()),
+            YamlValue::YList(items) => {
+                for item in items {
+                    if let YamlValue::YMap(fields) = item {
+                        merged.extend(fields.iter().cloned());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut filled: Vec<(String, YamlValue)> = Vec::new();
+    for entry in merged {
+        if explicit.iter().any(|(key, _)| *key == entry.0) {
+            continue;
+        }
+        if filled.iter().any(|(key, _)| *key == entry.0) {
+            continue;
+        }
+        filled.push(entry);
+    }
+    let mut out = explicit;
+    out.extend(filled);
+    Some(YamlValue::YMap(out))
+}
+
+// Flow collection parser over one (possibly multi-line joined) value.
+// Returns the value and the unconsumed rest, or [None] when the
+// collection is unclosed or mismatched. (parse_flow, part 4.)
+
+// --- gray-matter js engine (par171 dual-serve) ---
+// The original evaluates the frontmatter as JavaScript. We cover
+// the literal subset: template literals (with ${} over string /
+// number / arithmetic expressions), undefined (the field drops),
+// comments, simple getters, and function / arrow / regex / new /
+// Symbol / class values, which are non-strings (YOther). Anything
+// more dynamic stays unparseable.
+pub fn js_unescape(inner: &str) -> Option<String> {
+    let length = inner.len();
+    let bytes = inner.as_bytes();
+    let mut buffer: Vec<u8> = Vec::with_capacity(length);
+    let hex = |count: usize, index: usize| -> Option<u32> {
+        if index + count > length {
+            return None;
+        }
+        let mut acc: u32 = 0;
+        for offset in 0..count {
+            let c = bytes[index + offset];
+            let digit = match c {
+                b'0'..=b'9' => (c - 48) as i64,
+                b'a'..=b'f' => (c - 87) as i64,
+                b'A'..=b'F' => (c - 55) as i64,
+                _ => -1,
+            };
+            if digit < 0 {
+                return None;
+            }
+            acc = acc * 16 + digit as u32;
+        }
+        Some(acc)
+    };
+    let mut index = 0;
+    while index < length {
+        if bytes[index] != b'\\' {
+            buffer.push(bytes[index]);
+            index += 1;
+            continue;
+        }
+        if index + 1 >= length {
+            return None;
+        }
+        match bytes[index + 1] {
+            b'n' => buffer.push(b'\n'),
+            b't' => buffer.push(b'\t'),
+            b'r' => buffer.push(b'\r'),
+            b'b' => buffer.push(8),
+            b'f' => buffer.push(12),
+            b'v' => buffer.push(11),
+            b'0' => buffer.push(0),
+            b'\n' => {}
+            b'x' => match hex(2, index + 2) {
+                Some(code) => {
+                    push_utf8(&mut buffer, code);
+                    index += 4;
+                    continue;
+                }
+                None => return None,
+            },
+            b'u' => {
+                if index + 2 < length && bytes[index + 2] == b'{' {
+                    let mut close = None;
+                    let mut i = index + 3;
+                    while i < length {
+                        if bytes[i] == b'}' {
+                            close = Some(i);
+                            break;
+                        }
+                        i += 1;
+                    }
+                    match close {
+                        Some(close) => {
+                            let text = format!("0x{}", &inner[index + 3..close]);
+                            match parse_hex_int(&text) {
+                                Some(code) if code <= 0x10ffff => {
+                                    push_utf8(&mut buffer, code);
+                                    index = close + 1;
+                                    continue;
+                                }
+                                _ => return None,
+                            }
+                        }
+                        None => return None,
+                    }
+                } else {
+                    match hex(4, index + 2) {
+                        Some(code) => {
+                            push_utf8(&mut buffer, code);
+                            index += 6;
+                            continue;
+                        }
+                        None => return None,
+                    }
+                }
+            }
+            c => buffer.push(c),
+        }
+        index += 2;
+    }
+    Some(String::from_utf8_lossy(&buffer).into_owned())
+}
+
+pub fn push_utf8(buffer: &mut Vec<u8>, code: u32) {
+    // Same byte encoding as yaml_unquote's add_utf8.
+    if code < 0x80 {
+        buffer.push(code as u8);
+    } else if code < 0x800 {
+        buffer.push((0xc0 | (code >> 6)) as u8);
+        buffer.push((0x80 | (code & 0x3f)) as u8);
+    } else if code < 0x10000 {
+        buffer.push((0xe0 | (code >> 12)) as u8);
+        buffer.push((0x80 | ((code >> 6) & 0x3f)) as u8);
+        buffer.push((0x80 | (code & 0x3f)) as u8);
+    } else {
+        buffer.push((0xf0 | (code >> 18)) as u8);
+        buffer.push((0x80 | ((code >> 12) & 0x3f)) as u8);
+        buffer.push((0x80 | ((code >> 6) & 0x3f)) as u8);
+        buffer.push((0x80 | (code & 0x3f)) as u8);
+    }
+}
+
+fn parse_hex_int(text: &str) -> Option<u32> {
+    // OCaml int_of_string_opt "0x...": underscores allowed between
+    // digits; empty digit run is None.
+    let digits = text.strip_prefix("0x")?;
+    if digits.is_empty() {
+        return None;
+    }
+    u32::from_str_radix(&digits.replace('_', ""), 16).ok()
+}
+
+pub fn js_template_expr(expr: &str) -> Option<String> {
+    let expr = trim(expr);
+    if expr == "undefined" {
+        return Some("undefined".to_string());
+    }
+    if expr == "null" {
+        return Some("null".to_string());
+    }
+    if expr == "true" || expr == "false" {
+        return Some(expr.to_string());
+    }
+    let bytes = expr.as_bytes();
+    if expr.len() >= 2
+        && (bytes[0] == b'\'' || bytes[0] == b'"')
+        && bytes[expr.len() - 1] == bytes[0]
+    {
+        return js_unescape(&expr[1..expr.len() - 1]);
+    }
+    // Arithmetic over numbers: + - * / % and parentheses.
+    struct Parser<'a> {
+        expr: &'a [u8],
+        pos: usize,
+    }
+    impl<'a> Parser<'a> {
+        fn skip(&mut self) {
+            while self.pos < self.expr.len() && self.expr[self.pos] == b' ' {
+                self.pos += 1;
+            }
+        }
+        fn parse_expr(&mut self) -> Option<f64> {
+            let mut acc = self.parse_term()?;
+            loop {
+                self.skip();
+                if self.pos < self.expr.len()
+                    && (self.expr[self.pos] == b'+' || self.expr[self.pos] == b'-')
+                {
+                    let op = self.expr[self.pos];
+                    self.pos += 1;
+                    let next = self.parse_term()?;
+                    acc = if op == b'+' { acc + next } else { acc - next };
+                } else {
+                    return Some(acc);
+                }
+            }
+        }
+        fn parse_term(&mut self) -> Option<f64> {
+            let mut acc = self.parse_factor()?;
+            loop {
+                self.skip();
+                if self.pos < self.expr.len()
+                    && matches!(self.expr[self.pos], b'*' | b'/' | b'%')
+                {
+                    let op = self.expr[self.pos];
+                    self.pos += 1;
+                    let next = self.parse_factor()?;
+                    acc = match op {
+                        b'*' => acc * next,
+                        b'/' => acc / next,
+                        _ => acc % next, // OCaml mod_float
+                    };
+                } else {
+                    return Some(acc);
+                }
+            }
+        }
+        fn parse_factor(&mut self) -> Option<f64> {
+            self.skip();
+            if self.pos >= self.expr.len() {
+                return None;
+            }
+            if self.expr[self.pos] == b'(' {
+                self.pos += 1;
+                let value = self.parse_expr()?;
+                self.skip();
+                if self.pos < self.expr.len() && self.expr[self.pos] == b')' {
+                    self.pos += 1;
+                    Some(value)
+                } else {
+                    None
+                }
+            } else if self.expr[self.pos] == b'-' {
+                self.pos += 1;
+                self.parse_factor().map(|value| -value)
+            } else {
+                let start = self.pos;
+                while self.pos < self.expr.len()
+                    && (yaml_is_digit(self.expr[self.pos])
+                        || self.expr[self.pos] == b'.')
+                {
+                    self.pos += 1;
+                }
+                if start == self.pos {
+                    None
+                } else {
+                    std::str::from_utf8(&self.expr[start..self.pos])
+                        .ok()?
+                        .parse::<f64>()
+                        .ok()
+                }
+            }
+        }
+    }
+    let mut parser = Parser { expr: bytes, pos: 0 };
+    match parser.parse_expr() {
+        Some(value) => {
+            parser.skip();
+            if parser.pos != expr.len() {
+                None
+            } else if value.fract() == 0.0 && value.abs() < 1e15 {
+                Some(format!("{}", value as i64))
+            } else {
+                // RT-TODO: OCaml Printf "%g" spelling.
+                Some(format!("{}", value))
+            }
+        }
+        None => None,
+    }
+}
+
+pub fn js_template(inner: &str) -> Option<String> {
+    let length = inner.len();
+    let bytes = inner.as_bytes();
+    let mut buffer: Vec<u8> = Vec::with_capacity(length);
+    let mut index = 0;
+    while index < length {
+        if bytes[index] == b'$' && index + 1 < length && bytes[index + 1] == b'{' {
+            let mut close = None;
+            let mut depth = 0i64;
+            let mut i = index + 2;
+            while i < length {
+                if bytes[i] == b'{' {
+                    depth += 1;
+                } else if bytes[i] == b'}' {
+                    if depth == 0 {
+                        close = Some(i);
+                        break;
+                    }
+                    depth -= 1;
+                }
+                i += 1;
+            }
+            match close {
+                None => return None,
+                Some(close) => match js_template_expr(&inner[index + 2..close]) {
+                    None => return None,
+                    Some(text) => {
+                        buffer.extend_from_slice(text.as_bytes());
+                        index = close + 1;
+                    }
+                },
+            }
+        } else if bytes[index] == b'\\' && index + 1 < length {
+            match js_unescape(&inner[index..index + 2]) {
+                Some(text) => {
+                    buffer.extend_from_slice(text.as_bytes());
+                    index += 2;
+                }
+                None => return None,
+            }
+        } else {
+            buffer.push(bytes[index]);
+            index += 1;
+        }
+    }
+    Some(String::from_utf8_lossy(&buffer).into_owned())
+}
+
+// Replace non-literal JS values (functions, arrows with bodies,
+// classes, new/Symbol calls, regex literals) with null and simple
+// getters with their returned literal, and strip comments, all
+// outside strings. Name/description then see a non-string exactly
+// as the evaluated original does (par171).
+pub fn js_preprocess(text: &str) -> String {
+    let length = text.len();
+    let bytes = text.as_bytes();
+    let mut buffer: Vec<u8> = Vec::with_capacity(length);
+    let ident_char = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c == b'$';
+    let word_at = |index: usize, word: &str| -> bool {
+        index + word.len() <= length
+            && &text[index..index + word.len()] == word
+            && (index == 0 || !ident_char(bytes[index - 1]))
+            && (index + word.len() >= length
+                || !ident_char(bytes[index + word.len()]))
+    };
+    let skip_space = |mut i: usize| -> usize {
+        while i < length && matches!(bytes[i], b' ' | b'\t' | b'\n' | b'\r') {
+            i += 1;
+        }
+        i
+    };
+    let ident_end = |mut i: usize| -> usize {
+        while i < length && ident_char(bytes[i]) {
+            i += 1;
+        }
+        i
+    };
+    // Index just past the balanced closer for the opener at [index],
+    // skipping strings and comments; [length] when unclosed.
+    fn balanced(text: &str, index: usize) -> usize {
+        let bytes = text.as_bytes();
+        let length = text.len();
+        let opener = bytes[index];
+        let closer = match opener {
+            b'(' => b')',
+            b'{' => b'}',
+            b'[' => b']',
+            _ => opener,
+        };
+        let mut i = index;
+        let mut depth = 0i64;
+        while i < length {
+            match bytes[i] {
+                quote @ (b'\'' | b'"' | b'`') => {
+                    let mut j = i + 1;
+                    loop {
+                        if j >= length {
+                            j = length;
+                            break;
+                        } else if bytes[j] == b'\\' {
+                            j += 2;
+                        } else if bytes[j] == quote {
+                            j += 1;
+                            break;
+                        } else {
+                            j += 1;
+                        }
+                    }
+                    i = j;
+                }
+                b'/' if i + 1 < length && bytes[i + 1] == b'/' => {
+                    while i < length && bytes[i] != b'\n' {
+                        i += 1;
+                    }
+                }
+                b'/' if i + 1 < length && bytes[i + 1] == b'*' => {
+                    let mut j = i;
+                    loop {
+                        if j + 1 >= length {
+                            j = length;
+                            break;
+                        } else if bytes[j] == b'*' && bytes[j + 1] == b'/' {
+                            j += 2;
+                            break;
+                        } else {
+                            j += 1;
+                        }
+                    }
+                    i = j;
+                }
+                c if c == opener => {
+                    depth += 1;
+                    i += 1;
+                }
+                c if c == closer => {
+                    if depth == 1 {
+                        return i + 1;
+                    }
+                    depth -= 1;
+                    i += 1;
+                }
+                _ => i += 1,
+            }
+        }
+        length
+    }
+    let mut index = 0;
+    while index < length {
+        let c = bytes[index];
+        if c == b'\'' || c == b'"' || c == b'`' {
+            let mut stop = index + 1;
+            loop {
+                if stop >= length {
+                    stop = length;
+                    break;
+                } else if bytes[stop] == b'\\' {
+                    stop += 2;
+                } else if bytes[stop] == c {
+                    stop += 1;
+                    break;
+                } else {
+                    stop += 1;
+                }
+            }
+            buffer.extend_from_slice(&bytes[index..stop.min(length)]);
+            index = stop;
+        } else if c == b'/' && index + 1 < length && bytes[index + 1] == b'/' {
+            let mut stop = index;
+            while stop < length && bytes[stop] != b'\n' {
+                stop += 1;
+            }
+            buffer.push(b' ');
+            index = stop;
+        } else if c == b'/' && index + 1 < length && bytes[index + 1] == b'*' {
+            let mut stop = index;
+            loop {
+                if stop + 1 >= length {
+                    stop = length;
+                    break;
+                } else if bytes[stop] == b'*' && bytes[stop + 1] == b'/' {
+                    stop += 2;
+                    break;
+                } else {
+                    stop += 1;
+                }
+            }
+            buffer.push(b' ');
+            index = stop;
+        } else if word_at(index, "get") {
+            let name_start = skip_space(index + 3);
+            let name_end = ident_end(name_start);
+            let paren = skip_space(name_end);
+            let mut handled = false;
+            if name_end > name_start && paren < length && bytes[paren] == b'(' {
+                let after_paren = balanced(text, paren);
+                let brace = skip_space(after_paren);
+                if brace < length && bytes[brace] == b'{' {
+                    let after_brace = balanced(text, brace);
+                    if after_brace >= brace + 2 {
+                        let body = trim(&text[brace + 1..after_brace - 1]);
+                        if body.len() > 6
+                            && &body[..6] == "return"
+                            && !ident_char(body.as_bytes()[6])
+                        {
+                            let expr = trim(&body[6..]);
+                            let expr = if expr.ends_with(';') {
+                                trim(&expr[..expr.len() - 1])
+                            } else {
+                                expr
+                            };
+                            buffer.extend_from_slice(&bytes[name_start..name_end]);
+                            buffer.extend_from_slice(b": ");
+                            buffer.extend_from_slice(expr.as_bytes());
+                            index = after_brace;
+                            handled = true;
+                        }
+                    }
+                }
+            }
+            if !handled {
+                buffer.push(c);
+                index += 1;
+            }
+        } else if word_at(index, "function") {
+            let after_name = ident_end(skip_space(index + 8));
+            let paren = skip_space(after_name);
+            let mut handled = false;
+            if paren < length && bytes[paren] == b'(' {
+                let brace = skip_space(balanced(text, paren));
+                if brace < length && bytes[brace] == b'{' {
+                    buffer.extend_from_slice(b"null");
+                    index = balanced(text, brace);
+                    handled = true;
+                }
+            }
+            if !handled {
+                buffer.push(c);
+                index += 1;
+            }
+        } else if word_at(index, "class") {
+            let mut brace = index + 5;
+            let mut found = false;
+            while brace < length {
+                if bytes[brace] == b'{' {
+                    found = true;
+                    break;
+                } else if bytes[brace] == b',' || bytes[brace] == b'}' {
+                    break;
+                }
+                brace += 1;
+            }
+            if found && brace < length {
+                buffer.extend_from_slice(b"null");
+                index = balanced(text, brace);
+            } else {
+                buffer.push(c);
+                index += 1;
+            }
+        } else if word_at(index, "new") || word_at(index, "Symbol") {
+            let start = if word_at(index, "new") { index + 3 } else { index + 6 };
+            let mut after = ident_end(skip_space(start));
+            loop {
+                let dot = skip_space(after);
+                if dot < length && bytes[dot] == b'.' {
+                    after = ident_end(skip_space(dot + 1));
+                } else {
+                    break;
+                }
+            }
+            let paren = skip_space(after);
+            buffer.extend_from_slice(b"null");
+            if paren < length && bytes[paren] == b'(' {
+                index = balanced(text, paren);
+            } else {
+                index = after;
+            }
+        } else if c == b'(' {
+            let after = balanced(text, index);
+            let arrow = skip_space(after);
+            if arrow + 1 < length && bytes[arrow] == b'=' && bytes[arrow + 1] == b'>' {
+                let body = skip_space(arrow + 2);
+                buffer.extend_from_slice(b"null");
+                if body < length && bytes[body] == b'{' {
+                    index = balanced(text, body);
+                } else {
+                    let mut i = body;
+                    loop {
+                        if i >= length {
+                            break;
+                        } else if matches!(bytes[i], b',' | b'}' | b']') {
+                            break;
+                        } else if matches!(bytes[i], b'(' | b'{' | b'[') {
+                            i = balanced(text, i);
+                        } else {
+                            i += 1;
+                        }
+                    }
+                    index = i;
+                }
+            } else {
+                buffer.push(c);
+                index += 1;
+            }
+        } else if c == b'/' {
+            // A regex literal where a value is expected.
+            let previous = buffer
+                .iter()
+                .rev()
+                .find(|b| !matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
+                .copied();
+            match previous {
+                Some(b':' | b',' | b'[' | b'{' | b'(' | b'=' | b'!' | b'&' | b'|'
+                | b'?' | b';')
+                | None => {
+                    let mut i = index + 1;
+                    let mut in_class = false;
+                    let stop = loop {
+                        if i >= length {
+                            break length;
+                        } else if bytes[i] == b'\\' {
+                            i += 2;
+                        } else if bytes[i] == b'[' {
+                            in_class = true;
+                            i += 1;
+                        } else if bytes[i] == b']' {
+                            in_class = false;
+                            i += 1;
+                        } else if bytes[i] == b'/' && !in_class {
+                            let mut j = i + 1;
+                            while j < length && ident_char(bytes[j]) {
+                                j += 1;
+                            }
+                            break j;
+                        } else if bytes[i] == b'\n' {
+                            break i;
+                        } else {
+                            i += 1;
+                        }
+                    };
+                    buffer.extend_from_slice(b"null");
+                    index = stop;
+                }
+                _ => {
+                    buffer.push(c);
+                    index += 1;
+                }
+            }
+        } else {
+            buffer.push(c);
+            index += 1;
+        }
+    }
+    String::from_utf8_lossy(&buffer).into_owned()
+}

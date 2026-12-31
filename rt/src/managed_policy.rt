@@ -1,0 +1,183 @@
+// Ported from lib/managed_policy.ml (ococ 0.1.249)
+// Managed policy statements from config entries, mirroring
+// packages/core/src/managed-policy.ts statements()/decision() and
+// config/plugin/policy.ts: provider.use / integration.use /
+// websearch.use / mcp.use / skill.use deny removes the entry;
+// tool.use / experimental.tool.auto / experimental.permission.save
+// are evaluated in Permission.decide. Statements keep config entry
+// order (earliest-loaded first) and the earliest match wins.
+
+use crate::config_load::Entry as ConfigEntry;
+use crate::credential::Value as CredentialValue;
+use crate::json::Json;
+use crate::permission::ManagedStatement;
+
+fn json_string_field(policy: &Json, name: &str) -> Option<String> {
+    crate::json::find(name, policy.clone()).and_then(crate::json::as_string)
+}
+
+pub fn statements_of_json(
+    message: Option<String>,
+    policies: &[Json],
+) -> Vec<ManagedStatement> {
+    let message = message.unwrap_or_else(|| "Blocked by configuration policy".to_string());
+    policies
+        .iter()
+        .filter_map(|policy| {
+            match (
+                json_string_field(policy, "action"),
+                json_string_field(policy, "resource"),
+                json_string_field(policy, "effect"),
+            ) {
+                (Some(action), Some(resource), Some(effect))
+                    if effect == "allow" || effect == "deny" =>
+                {
+                    Some(ManagedStatement {
+                        m_action: action,
+                        m_resource: resource,
+                        m_effect: effect,
+                        m_message: json_string_field(policy, "message")
+                            .unwrap_or_else(|| message.clone()),
+                    })
+                }
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+// Same normalization as Server_seed.policies, without depending on
+// it (server_seed depends on mcp_wiring, which filters by policy).
+pub fn statements_of_entries(entries: &[ConfigEntry]) -> Vec<ManagedStatement> {
+    let mut out = Vec::new();
+    for entry in entries {
+        let mut statements = match entry {
+            ConfigEntry::Directory(_) => Vec::new(),
+            ConfigEntry::Integration {
+                organization, info, ..
+            } => {
+                // OCaml: organization None becomes Some "" here, so the
+                // message is the organization wording, never the plain
+                // configuration wording.
+                let org = match organization {
+                    Some(_) => organization.clone(),
+                    None => Some(String::new()),
+                };
+                let mut v = statements_of_json(
+                    Some(crate::permission::policy_blocked_message(org)),
+                    info.policies.as_deref().unwrap_or(&[]),
+                );
+                v.reverse();
+                v
+            }
+            ConfigEntry::Wellknown { info, .. } => {
+                let mut v =
+                    statements_of_json(None, info.policies.as_deref().unwrap_or(&[]));
+                v.reverse();
+                v
+            }
+            ConfigEntry::Document { info, .. } => {
+                // Earliest-loaded document wins; within a document the
+                // last statement wins (managed-policy.ts findLast over
+                // reversed entries), so reverse each document here and
+                // take the first match.
+                let mut v =
+                    statements_of_json(None, info.policies.as_deref().unwrap_or(&[]));
+                v.reverse();
+                v
+            }
+        };
+        out.append(&mut statements);
+    }
+    out
+}
+
+pub fn decision(statements: &[ManagedStatement], action: &str, resource: &str) -> String {
+    crate::permission::managed_decision(statements, action, resource)
+}
+
+pub fn denied(statements: &[ManagedStatement], action: &str, resource: &str) -> bool {
+    decision(statements, action, resource) == "deny"
+}
+
+// integration.use resource: <integration>#<account> when a
+// connection with a known account backs it, else the bare ID.
+pub fn integration_resource(integration_id: &str, account: Option<String>) -> String {
+    match account {
+        Some(account) => format!("{}#{}", integration_id, account),
+        None => integration_id.to_string(),
+    }
+}
+
+pub fn account_of_value(value: &CredentialValue) -> Option<String> {
+    let metadata = match value {
+        CredentialValue::Key { metadata, .. } => metadata,
+        CredentialValue::OAuth { metadata, .. } => metadata,
+        CredentialValue::External { metadata, .. } => metadata,
+    };
+    match metadata {
+        None => None,
+        Some(fields) => {
+            let field = |name: &str| -> Option<String> {
+                match fields.iter().find(|(k, _)| k == name) {
+                    Some((_, Json::String(value))) if !value.is_empty() => {
+                        Some(value.clone())
+                    }
+                    _ => None,
+                }
+            };
+            match field("orgID") {
+                Some(found) => Some(found),
+                None => field("accountID"),
+            }
+        }
+    }
+}
+
+pub fn integration_denied(
+    statements: &[ManagedStatement],
+    credentials: &crate::credential::Store,
+    integration_id: &str,
+) -> bool {
+    let account = match crate::credential::active_entry(credentials, integration_id) {
+        Some(entry) => account_of_value(&entry.value),
+        None => None,
+    };
+    denied(
+        statements,
+        "integration.use",
+        &integration_resource(integration_id, account),
+    )
+}
+
+// plugin/module.ts matches(): a deny also matches the spec as
+// written; an allow with a wildcard never matches a scheme target
+// (git/URL) unless the resource is a bare *. Earliest match wins.
+pub fn plugin_denied(
+    statements: &[ManagedStatement],
+    target: &str,
+    spec: &str,
+) -> bool {
+    let matches = |statement: &ManagedStatement| -> bool {
+        if statement.m_effect == "deny" {
+            crate::permission::wildcard_match(target, &statement.m_resource)
+                || crate::permission::wildcard_match(spec, &statement.m_resource)
+        } else if statement.m_resource != "*"
+            && (statement.m_resource.contains('*')
+                || statement.m_resource.contains('?'))
+            && !std::path::Path::new(target).is_absolute()
+            && target.contains(':')
+        {
+            false
+        } else {
+            crate::permission::wildcard_match(target, &statement.m_resource)
+        }
+    };
+    match statements
+        .iter()
+        .find(|statement| statement.m_action == "plugin.use" && matches(statement))
+    {
+        Some(statement) => statement.m_effect == "deny",
+        None => false,
+    }
+}

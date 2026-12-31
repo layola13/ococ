@@ -1,0 +1,969 @@
+// Ported from lib/tui_app.ml (ococ 0.1.249)
+// Part p38 of tui_app: source lines 30166-30772.
+// RT-TODO: fragment of a larger declaration (step_term_event or a
+// rendering fn); stitch with neighbouring parts in compile phase.
+// Labelled args positional with /*label=*/ markers; record type
+// names guessed from the update base; variant tuple payloads
+// flattened; OCaml == is physical equality, printed as ==; Vec
+// patterns use slice shape; string patterns match String (as_str
+// in compile phase); top-level signatures approximate.
+                        match
+                        find_row(
+                        crate::i18n::tr(
+                        "Connect provider".to_string(),
+                        ),
+                        )
+                        {
+                        Some(row) if y == row && x >= sidebar_x + 6 && x < sidebar_x + sidebar_w - 4 => {
+                        Some(Connect)
+                        }
+                        _ => None,
+                        }
+                        }
+                        }
+                        }
+                        };
+                        match onboarding_click {
+                        Some(Dismiss) => {
+                        (
+                        State {
+                        sidebar: Sidebar {
+                        onboarding: false,
+                        ..state.sidebar.clone()
+                        },
+                        ..state.clone()
+                        },
+                        Onboarding_dismiss,
+                        )
+                        }
+                        Some(Connect) => {
+                        dispatch_command(
+                        state,
+                        "provider.connect".to_string(),
+                        )
+                        }
+                        None => {
+/* home UpdateNotification onMouseUp: remote
+          dismisses, installed exits, available opens
+          the update dialog */
+                        let home = crate::session::history(
+                        tui(state).session,
+                        )
+                        == Vec::new()
+                        && !(is_running(state));
+                        let update_click = if {
+                        !(home) || state.update_dismissed
+                        } {
+                        None
+                        } else {
+                        match
+                        crate::tui_screens::update_notification_of_state(
+                        /*remote=*/ state.screens.update_remote,
+                        state.screens.update_state,
+                        )
+                        {
+                        Some(notification) => {
+                        match
+                        crate::tui_feature::update_notification_text(
+                        notification,
+                        )
+                        {
+                        None => None,
+                        Some(text) => {
+                        let lines = render_lines(
+                        /*color=*/ false,
+                        /*width=*/ w,
+                        /*height=*/ h,
+                        state,
+                        );
+                        // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
+                        let find = |i| {
+                        |__arg| match __arg {
+                        [] => None,
+                        [line, rest @ ..] => {
+                        if {
+                        let lt = (text).len() as i64;
+                        // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
+                        let contains = |j| {
+                        j
+                        + lt
+                        <= (line).len() as i64
+                        && (line)[((j) as usize)..(((j) + (lt)) as usize)].to_string() /* RT-TODO: OCaml byte slice */
+                        == text
+                        || contains(
+                        j
+                        + 1,
+                        )
+                        };
+                        contains(
+                        0,
+                        )
+                        } {
+                        Some(
+                        i,
+                        )
+                        } else {
+                        find(
+                        i
+                        + 1,
+                        rest,
+                        )
+                        }
+                        }
+                        }
+                        };
+/* the click box is the logo-width
+                      notification box, not the whole row */
+                        let layout = layout_of(
+                        /*width=*/ w,
+                        state,
+                        );
+                        let strip = if {
+                        layout.tabs_horizontal
+                        } {
+                        1
+                        } else {
+                        0
+                        };
+                        let body_h = std::cmp::max(1, (h - strip - (app_slot_lines(state)).len() as i64));
+                        let in_box = match
+                        update_notification_geometry(
+                        /*terminal_width=*/ w,
+                        /*terminal_height=*/ h,
+                        state,
+                        /*width=*/ layout.content_width,
+                        /*height=*/ body_h,
+                        )
+                        {
+                        Some((left, box_width, _, _)) => {
+                        x
+                        >= layout.tabs_width
+                        + left
+                        && x
+                        < layout.tabs_width
+                        + left
+                        + box_width
+                        }
+                        None => false,
+                        };
+                        match
+                        find(0, lines)
+                        {
+                        Some(row) if row == y && in_box => {
+                        Some(
+                        notification,
+                        )
+                        }
+                        _ => None,
+                        }
+                        }
+                        }
+                        }
+                        None => None,
+                        }
+                        };
+/* feature-plugins/home/footer.tsx: the MCP and
+          failed-plugins segments dispatch mcp.list /
+          plugins.list onMouseUp; hidden under height 14
+          or width 44, /mcps from 64, /plugins from 80,
+          gap 2, paddingLeft 2 */
+                        let home_footer_click = let layout = layout_of(/*width=*/ w, state);
+                        let strip = if layout.tabs_horizontal { 1 } else { 0 };
+                        let body_h = std::cmp::max(1, (h - strip - (app_slot_lines(state)).len() as i64));
+                        if {
+                        !(is_home(state))
+                        || h < 14
+                        || w < 44
+/* paddingBottom row under the footer from
+              height 16 */
+                        || y
+                        != strip + body_h
+                        - 1
+                        - if h >= 16 {
+                        1
+                        } else {
+                        0
+                        }
+/* a deactivated opencode.home.footer mounts
+              no segments, so its row clicks nothing */
+                        || builtin_disabled(
+                        state,
+                        "opencode.home.footer".to_string(),
+                        )
+                        } {
+                        None
+                        } else {
+                        let mcp_label = if {
+                        state.mcp_servers == Vec::new()
+                        } {
+                        "".to_string()
+                        } else {
+                        let failed = ((state.mcp_servers).iter().filter(|__x| ((|server| server.status == "failed".to_string()))((*__x).clone())).cloned().collect::<Vec<_>>()).len() as i64;
+                        let connected = ((state.mcp_servers).iter().filter(|__x| ((|server| server.status == "connected".to_string()))((*__x).clone())).cloned().collect::<Vec<_>>()).len() as i64;
+                        format!("{}{}",
+                        "⊙ ".to_string(),
+                        format!("{}{}",
+                        if failed > 0 {
+                        format!("{} MCP failed", failed)
+                        } else {
+                        format!("{} MCP", connected)
+                        },
+                        if w >= 64 {
+                        " /mcps".to_string()
+                        } else {
+                        "".to_string()
+                        },
+                        ),
+                        )
+                        };
+                        let plugins_label = if state.plugin_failed == 0 {
+                        "".to_string()
+                        } else {
+                        format!("{}{}",
+                        format!("⊙ {} plugin{} failed", state.plugin_failed, (if state.plugin_failed == 1 { "".to_string() } else { "s".to_string() })),
+                        if w >= 80 {
+                        " /plugins".to_string()
+                        } else {
+                        "".to_string()
+                        },
+                        )
+                        };
+                        let x0 = layout.tabs_width + 2;
+                        let mcp_w = crate::tui::text_width(mcp_label);
+                        if {
+                        mcp_label != "".to_string()
+                        && x >= x0
+                        && x < x0 + mcp_w
+                        } {
+                        Some("mcp.list".to_string())
+                        } else {
+                        let px = x0
+                        + if {
+                        mcp_label
+                        == "".to_string()
+                        } {
+                        0
+                        } else {
+                        mcp_w + 2
+                        };
+                        if {
+                        plugins_label
+                        != "".to_string()
+                        && x >= px
+                        && x
+                        < px
+                        + crate::tui::text_width(
+                        plugins_label,
+                        )
+                        } {
+                        Some(
+                        "plugins.list".to_string(),
+                        )
+                        } else {
+                        None
+                        }
+                        }
+                        };
+                        let copy_click = if {
+                        update_click != None
+                        || home_footer_click != None
+                        } {
+                        None
+                        } else {
+                        copy_icon_hit(
+                        state,
+                        /*x=*/ x,
+                        /*y=*/ y,
+                        )
+                        };
+                        let reply_close_click = update_click == None
+                        && copy_click == None
+                        && reply_card_close_hit(
+                        state,
+                        /*x=*/ x,
+                        /*y=*/ y,
+                        );
+/* group summary onMouseUp toggle (group-view.tsx
+          disclosure): click an activity / exploration /
+          instructions / Thought summary row to flip it */
+                        let thought_click = if {
+                        update_click != None
+                        || copy_click != None
+                        || match state.text_selection {
+                        Some((start, stop)) => {
+                        start != stop
+                        }
+                        None => false,
+                        }
+                        } {
+                        None
+                        } else {
+                        let layout = layout_of(/*width=*/ w, state);
+                        let strip = if layout.tabs_horizontal {
+                        1
+                        } else {
+                        0
+                        };
+/* sticky header copy on the first transcript
+              line: the whole line closes its group */
+                        match stuck_header_of(state) {
+                        Some(span) if y == strip && x >= layout.tabs_width && x < layout.tabs_width + layout.content_width => {
+                        Some((span.span_key, true))
+                        }
+                        _ => {
+                        let (_, _, _, offset) = transcript_metrics(state);
+                        let history_row = offset + (y - strip) - 1;
+                        ((group_summary_rows_of(state)).iter().find(|__x| ((|(_, row)| row == history_row))((*__x).clone())).cloned()).map(|__x| ((|(key, _)| (key, false)))(__x))
+                        }
+                        }
+                        };
+                        match (home_footer_click, copy_click) {
+                        (Some(command), _) => {
+                        dispatch_command(state, command)
+                        }
+                        (None, Some((message, Reply))) => {
+                        let text = message_reply_text(message);
+                        if text == "".to_string() {
+                        (
+                        show_toast(
+                        state,
+                        crate::tui_screens::toast_make(
+                        /*variant=*/ crate::tui_screens::Toast_error,
+                        "No text content found in last assistant message".to_string(),
+                        ),
+                        ),
+                        Continue,
+                        )
+                        } else {
+                        (
+                        ReplyToMessage {
+                        text_selection: None,
+                        ..reply_to_message(state, message).clone()
+                        },
+                        Continue,
+                        )
+                        }
+                        }
+                        (None, Some((message, Copy))) => {
+                        let text = message_reply_text(message);
+                        if text == "".to_string() {
+                        (
+                        show_toast(
+                        state,
+                        crate::tui_screens::toast_make(
+                        /*variant=*/ crate::tui_screens::Toast_error,
+                        "No text content found in last assistant message".to_string(),
+                        ),
+                        ),
+                        Continue,
+                        )
+                        } else {
+                        (
+                        State {
+                        copy_icon_copied: Some(
+                        (
+                        crate::message::id(
+                        message,
+                        ),
+                        now + 2.0,
+                        ),
+                        ),
+                        text_selection: None,
+                        ..state.clone()
+                        },
+                        Copy_selection(text),
+                        )
+                        }
+                        }
+                        (None, None) if reply_close_click => {
+                        (
+                        State {
+                        reply_target: None,
+                        ..state.clone()
+                        },
+                        Continue,
+                        )
+                        }
+                        (None, None) if location_hit(state, /*x=*/ x, /*y=*/ y) => {
+                        dispatch_command(
+                        state,
+                        "workspace.directory".to_string(),
+                        )
+                        }
+                        (None, None) => {
+                        match thought_click {
+                        Some((key, stuck)) => {
+/* header click: setGroupExpanded with the
+              header as anchor; a compaction toggle also
+              clears Find's held-open. The sticky copy
+              closes through unstick (view to the header
+              first) */
+                        if {
+                        (key).len() as i64
+                        > 15
+                        && (key)[((0) as usize)..(((0) + (15)) as usize)].to_string() /* RT-TODO: OCaml byte slice */
+                        == "execute-dialog:".to_string()
+                        } {
+/* Execute row click opens DialogExecute */
+                        (
+                        open_execute_part(
+                        state,
+                        (key)[((15) as usize)..(((15) + (((key).len() as i64 - 15))) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
+                        ),
+                        Continue,
+                        )
+                        } else if {
+                        (key).len() as i64 > 9
+                        && (key)[((0) as usize)..(((0) + (9)) as usize)].to_string() /* RT-TODO: OCaml byte slice */
+                        == "subagent:".to_string()
+                        } {
+/* Subagent row click navigates to the
+                child session */
+                        (
+                        state,
+                        Activate_session(
+                        (key)[((9) as usize)..(((9) + (((key).len() as i64 - 9))) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
+                        ),
+                        )
+                        } else if {
+                        (key).len() as i64 > 7
+                        && (key)[((0) as usize)..(((0) + (7)) as usize)].to_string() /* RT-TODO: OCaml byte slice */
+                        == "notice:".to_string()
+                        } {
+/* SessionNoticeMessageV2 completion row
+                click navigates to the child session;
+                its key names the notice message, so the
+                childID resolves from its metadata (a
+                resync may have dropped the message:
+                then the click does nothing) */
+                        let message_id = (key)[((7) as usize)..(((7) + (((key).len() as i64 - 7))) as usize)].to_string() /* RT-TODO: OCaml byte slice */;
+                        match
+                        message_by_id(
+                        state,
+                        message_id,
+                        )
+                        {
+                        Some(crate::message::Synthetic { base, .. }) => {
+                        let metadata = (base.metadata).unwrap_or(Vec::new());
+                        match
+                        (metadata).iter().find(|(__k, _)| *__k == ("childID".to_string())).map(|(_, __v)| __v.clone())
+                        {
+                        Some(crate::message::String(child)) if child != "".to_string() => {
+                        (
+                        state,
+                        Activate_session(
+                        child,
+                        ),
+                        )
+                        }
+                        _ => {
+                        (
+                        state,
+                        Continue,
+                        )
+                        }
+                        }
+                        }
+                        _ => {
+                        (
+                        state,
+                        Continue,
+                        )
+                        }
+                        }
+                        } else {
+                        let state = if stuck {
+                        collapse_stuck(
+                        state,
+                        )
+                        } else if {
+                        (key).len() as i64
+                        > 11
+                        && (key)[((0) as usize)..(((0) + (11)) as usize)].to_string() /* RT-TODO: OCaml byte slice */
+                        == "compaction:".to_string()
+                        } {
+                        toggle_compaction(
+                        state,
+                        (key)[((11) as usize)..(((11) + (((key).len() as i64 - 11))) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
+                        )
+                        } else {
+                        toggle_group(
+                        state,
+                        key,
+                        )
+                        };
+                        (state, Continue)
+                        }
+                        }
+                        None if revert_click => {
+                        dispatch_command(
+                        state,
+                        "session.redo".to_string(),
+                        )
+                        }
+                        None => {
+                        match user_click {
+                        Some(message_id) => {
+                        (
+                        open_dialog(
+                        State {
+                        message_target: Some(
+                        message_id,
+                        ),
+                        ..state.clone()
+                        },
+                        Message_actions,
+                        ),
+                        Continue,
+                        )
+                        }
+                        None => {
+                        match
+                        update_click
+                        {
+                        Some(notification) => {
+                        if {
+                        notification.remote
+                        } {
+                        (
+                        State {
+                        update_dismissed: true,
+                        ..state.clone()
+                        },
+                        Update_action(
+                        crate::tui_screens::Update_skip,
+                        ),
+                        )
+                        } else if {
+                        notification.kind
+                        == Installed
+                        } {
+                        (
+                        state,
+                        Exit,
+                        )
+                        } else {
+                        dispatch_command(
+                        state,
+                        "opencode.update".to_string(),
+                        )
+                        }
+                        }
+                        None => {
+/* clickedLink: plain left click on a URL opens it
+          (app.tsx onMouseUp, before copy-on-select) */
+                        match {
+/* ui/link.tsx plainClick: press and release on
+            the same cell, no ctrl/alt/shift (modified
+            clicks belong to the terminal), and no live
+            selection text */
+                        if {
+                        state.text_selection
+                        != None
+                        || (mods).iter().any(|__x| ((|m| m == Ctrl || m == Meta || m == Shift))(__x.clone()))
+                        || press_cell
+                        != Some(
+                        (
+                        x,
+                        y,
+                        ),
+                        )
+                        } {
+                        None
+                        } else {
+                        crate::tui_notty::link_at_lines(
+                        render_lines(
+                        /*color=*/ false,
+                        /*width=*/ w,
+                        /*height=*/ h,
+                        state,
+                        ),
+                        /*x=*/ x,
+                        /*y=*/ y,
+                        )
+                        }
+                        } {
+                        Some(url) => {
+                        (
+                        state,
+                        Open_url(
+                        url,
+                        ),
+                        )
+                        }
+                        None => {
+                        match
+                        crate::tui_pixel::toast_box(
+                        /*theme=*/ theme,
+                        /*width=*/ w,
+                        state.toast_queue,
+                        )
+                        {
+                        Some((tx, ty, tw, th)) if x >= tx && x < tx + tw && y >= ty && y < ty + th => {
+/* ui/toast.tsx activate(): dismiss first,
+                  then run the action (usage alerts dispatch
+                  model.list / usage.show) */
+                        let command = (state.toast_queue.current).and_then(|__x| ((|toast| toast.action_command))(__x));
+                        let (queue, action, session) = crate::tui_screens::toast_activate(
+                        /*now_ms=*/ now
+                        * 1000.0,
+                        state.toast_queue,
+                        );
+                        let state = State {
+                        toast_queue: queue,
+                        toast_hovered: false,
+                        ..state.clone()
+                        };
+                        match
+                        (
+                        session,
+                        command,
+                        action,
+                        )
+                        {
+                        (Some(session_id), _, _) => {
+                        (
+                        state,
+                        Toast_open_session(
+                        session_id,
+                        ),
+                        )
+                        }
+                        (None, Some(command), _) => {
+                        dispatch_command(
+                        state,
+                        command,
+                        )
+                        }
+                        (None, None, Some(label)) => {
+                        (
+                        state,
+                        Toast_action(
+                        label,
+                        ),
+                        )
+                        }
+                        (None, None, None) => {
+                        (
+                        state,
+                        Continue,
+                        )
+                        }
+                        }
+                        }
+                        _ => {
+                        (
+                        state,
+                        Continue,
+                        )
+                        }
+                        }
+                        }
+                        }
+                        }
+                        }
+                        }
+                        }
+                        }
+                        }
+                        }
+                        }
+                        }
+                        }
+                        }
+                        }
+                        }
+                        }
+                        }
+                        _ => {
+/* toast hover pauses, click activates (ui/toast.tsx) */
+                        match
+                        crate::tui_pixel::toast_box(
+                        /*theme=*/ theme,
+                        /*width=*/ w,
+                        state.toast_queue,
+                        )
+                        {
+                        Some((tx, ty, tw, th)) if x >= tx && x < tx + tw && y >= ty && y < ty + th => {
+                        let state = State {
+                        toast_hovered: true,
+                        toast_queue: crate::tui_screens::toast_pause(
+                        /*now_ms=*/ (now * 1000.0),
+                        state.toast_queue,
+                        ),
+                        ..state.clone()
+                        };
+                        match kind {
+                        Release => {
+                        let command = (state.toast_queue.current).and_then(|__x| ((|toast| toast.action_command))(__x));
+                        let (queue, action, session) = crate::tui_screens::toast_activate(
+                        /*now_ms=*/ (now * 1000.0),
+                        state.toast_queue,
+                        );
+                        let state = State {
+                        toast_queue: queue,
+                        toast_hovered: false,
+                        ..state.clone()
+                        };
+                        match (session, command, action) {
+                        (Some(session_id), _, _) => {
+                        (state, Toast_open_session(session_id))
+                        }
+                        (None, Some(command), _) => {
+                        dispatch_command(state, command)
+                        }
+                        (None, None, Some(label)) => {
+                        (state, Toast_action(label))
+                        }
+                        (None, None, None) => (state, Continue),
+                        }
+                        }
+                        _ => (state, Continue),
+                        }
+                        }
+                        _ => {
+                        (
+                        State {
+                        toast_hovered: false,
+                        toast_queue: crate::tui_screens::toast_resume(
+                        /*now_ms=*/ (now * 1000.0),
+                        state.toast_queue,
+                        ),
+                        ..state.clone()
+                        },
+                        Continue,
+                        )
+                        }
+                        }
+                        }
+                        }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+Paste(Start) => {
+    let app = state.live.app;
+    (
+        State {
+            live: Live { app: App { pasting: true, ..app.clone() }, ..state.live.clone() },
+            paste_buffer: Vec::new(),
+            ..state.clone()
+        },
+        Continue,
+    )
+}
+Paste(End) => {
+    let app = state.live.app;
+    let state = State {
+        live: Live { app: App { pasting: false, ..app.clone() }, ..state.live.clone() },
+        ..state.clone()
+    };
+    let text = ((state.paste_buffer).iter().rev().cloned().collect::<Vec<_>>()).join(&("".to_string()));
+    let state = State { paste_buffer: Vec::new(), ..state.clone() };
+    if {
+        text == "".to_string()
+            && !(awaiting_visible_permission(state))
+            && visible_form(state) == None
+            && state.connect_view == None
+            && state.panel == None
+            && state.dialog == None
+            && !(state.find_open)
+            && !((state.terminal_active && state.terminal_focused))
+            && location_unavailable(state) == None
+    } {
+/* prompt/index.tsx onPaste: an empty bracketed paste is
+   Windows Terminal surfacing an image-only clipboard;
+   dispatch prompt.paste to read the clipboard */
+        (state, Paste_clipboard)
+    } else if text == "".to_string() {
+        (state, Continue)
+    } else if awaiting_visible_permission(state) {
+/* prompt is replaced by the footer: paste lands in
+   the reject message, never the hidden composer */
+        (
+            State { live: crate::tui_live::permission_paste(state.live, text), ..state.clone() },
+            Continue,
+        )
+    } else if visible_form(state) != None {
+/* the form presenter accumulates its own paste */
+        (state, Continue)
+    } else {
+        match (state.connect_view, state.panel, state.dialog) {
+            (Some(view), _, _) => step_connect_view(state, view, crate::tui_dialog::Char(text)),
+            (None, Some((Rename | Secret | Btw_prompt | Worktree_name | Open_new_worktree, _)), _) => {
+                let cursor = std::cmp::max(0, std::cmp::min(state.rename_cursor, (state.rename_text).len() as i64));
+                let text = (text).bytes().map(|__c| ((|c| if c == b'\n' || c == b'\r' { b' ' } else { c }))(__c)).collect::<Vec<u8>>().into_iter().map(|__c| __c as char).collect::<String>();
+                (
+                    State {
+                        rename_text: format!("{}{}",
+                        (state.rename_text)[((0) as usize)..(((0) + (cursor)) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
+                        format!("{}{}",
+                        text,
+                        (state.rename_text)[((cursor) as usize)..(((cursor) + (((state.rename_text).len() as i64 - cursor))) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
+                        ),
+                        ),
+                        rename_cursor: cursor + (text).len() as i64,
+                        ..state.clone()
+                    },
+                    Continue,
+                )
+            }
+            (None, Some(_), _) => (state, Continue),
+            (None, None, Some((kind, dialog))) => {
+                let (dialog, _) = crate::tui_dialog::step(dialog, crate::tui_dialog::Char(text));
+                let state = State {
+                    dialog: Some((kind, dialog)),
+                    panel: None,
+                    footer_hover: None,
+                    ..state.clone()
+                };
+/* dialog-open.tsx onFilter: pasting widens recents
+        to the whole session pool, like typing */
+                let state = if kind == Open { rebuild_open_dialog(state) } else { state };
+                (state, Continue)
+            }
+            (None, None, None) if state.find_open => {
+                let text = (text).bytes().map(|__c| ((|c| if c == b'\n' || c == b'\r' { b' ' } else { c }))(__c)).collect::<Vec<u8>>().into_iter().map(|__c| __c as char).collect::<String>();
+                let cursor = std::cmp::max(0, std::cmp::min(state.find_cursor, (state.find_query).len() as i64));
+                (
+                    search_find(
+                        state,
+                        format!("{}{}",
+                        (state.find_query)[((0) as usize)..(((0) + (cursor)) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
+                        format!("{}{}",
+                        text,
+                        (state.find_query)[((cursor) as usize)..(((cursor) + (((state.find_query).len() as i64 - cursor))) as usize)].to_string() /* RT-TODO: OCaml byte slice */,
+                        ),
+                        ),
+                        (cursor + (text).len() as i64),
+                    ),
+                    Continue,
+                )
+            }
+            (None, None, None) if state.terminal_active && state.terminal_focused && state.connect_view == None => {
+                match state.terminal_screen {
+                    Some(screen) => {
+                        crate::tui_feature::vt_scroll_to_bottom(screen);
+                        let payload = if crate::tui_feature::vt_bracketed_paste(screen) {
+                        format!("{}{}",
+                        "\u{1b}[200~".to_string(),
+                        format!("{}{}", text, "\u{1b}[201~".to_string()),
+                        )
+                        } else {
+                        text
+                        };
+                        (state, Terminal_input(payload))
+                    }
+                    None => (state, Continue),
+                }
+            }
+            (None, None, None) => step_input(state, crate::tui_input::Paste(text)),
+        }
+    }
+}
+event @ Key(_) => {
+    if {
+        (state.tab_menu != None || state.reply_menu != None)
+            && match event {
+                Key(Escape, _) => true,
+                Key(ASCII(b'c'), mods) => crate::tui_notty::has_mod(mods, Ctrl),
+                _ => false,
+            }
+    } {
+        (State { tab_menu: None, reply_menu: None, ..state.clone() }, Continue)
+    } else if {
+        location_unavailable(state) != None
+            && state.dialog == None
+            && state.panel == None
+            && state.connect_view == None
+            && visible_form(state) == None
+            && !(awaiting_visible_permission(state))
+            && tab_command_of_event(state, event) == None
+    } {
+/* location-missing.tsx replaces the prompt: Enter /
+   Choose directory is the only action, typing never
+   reaches the composer */
+        if crate::tui_notty::is_return(event) {
+            (
+                open_dialog(
+                    State {
+                        workspace_recovery: true,
+                        screens: Screens {
+                        workspace_project_id: tui(state).session.projectID,
+                        workspace_current_directory: location_unavailable(state),
+                        ..state.screens.clone()
+                        },
+                        ..state.clone()
+                    },
+                    Workspaces,
+                ),
+                Continue,
+            )
+        } else {
+            (state, Continue)
+        }
+    } else if state.text_selection != None && !(state.live.app.pasting) {
+/* util/selection.ts handleSelectionKey (intercept before
+   app bindings): Ctrl+C copies in manual mode or for an
+   editor selection, and is forwarded (exit/interrupt)
+   in select mode or when the selection is empty; Escape
+   clears and is consumed only with selection text; any
+   other key clears a non-editor selection and runs. */
+        let text = selection_copy_text(state, (state.text_selection).unwrap());
+        let editing = crate::tui_input::selected_text(state.input) != "".to_string();
+        let cleared = State { text_selection: None, sel_autoscroll: None, ..state.clone() };
+        match event {
+            Key(ASCII(b'c'), mods) if {
+                crate::tui_notty::has_mod(mods, Ctrl)
+                    && text != "".to_string()
+                    && (editing || !(copy_on_select_enabled(state)))
+            } => {
+                (
+                    show_toast(
+                        state,
+                        crate::tui_screens::toast_make(
+                        /*variant=*/ crate::tui_screens::Toast_info,
+                        crate::i18n::tr("Copied to clipboard".to_string()),
+                        ),
+                    ),
+                    Copy_selection(text),
+                )
+            }
+            Key(Escape, _) if text != "".to_string() => (cleared, Continue),
+            _ if editing => {
+/* the composer selection owns the key; a Ctrl+C above
+       already copied, other keys edit/extend it */
+                match event {
+                    Key(ASCII(b'c'), mods) if crate::tui_notty::has_mod(mods, Ctrl) => {
+                        step_term_event(/*now=*/ now, cleared, event)
+                    }
+                    _ => step_term_event(/*now=*/ now, state, event),
+                }
+            }
+            _ => step_term_event(/*now=*/ now, cleared, event),
+        }
+    } else if {
+/* editor selection with no mouse selection: Ctrl+C copies
+   it in both copy modes (selection.ts editing), pasted
+   chips fully inside the selection expanded at their
+   tracked offsets (prompt/index.tsx getClipboardText) */
+        (match event { Key(ASCII(b'c'), mods) => crate::tui_notty::has_mod(mods, Ctrl), _ => false })
+            && state.dialog == None
+            && state.panel == None
+            && state.connect_view == None
+            && !(state.terminal_active)
+            && crate::tui_input::selected_text(state.input) != "".to_string()
+    } {
+        (
+            show_toast(
+                state,
+                crate::tui_screens::toast_make(
+                    /*variant=*/ crate::tui_screens::Toast_info,
+                    crate::i18n::tr("Copied to clipboard".to_string()),
+                ),
+            ),
+            Copy_selection(crate::tui_input::selected_text_expanded(state.input)),
+        )

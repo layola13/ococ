@@ -1,0 +1,845 @@
+// Ported from lib/tui_app.ml (ococ 0.1.249)
+// Source lines 25242-26138: declarations through append_paste_chunk,
+// then step_term_event match arms part 1 of 2 (step_term_event_a;
+// arms from source line 26139 are step_term_event_b in p33, and the
+// final mouse arm continues past 27000 into p34).
+// RT-TODO: stitch step_term_event_a + step_term_event_b + the p34
+// fragment into step_term_event in the compile phase; recursive
+// calls below still name step_term_event.
+
+// RT-TODO summary for this part (in-site markers also present):
+// RT-TODO: list-pattern-slice x8 at source lines 25388,25617,25708,25724,25738,25746,25824,25897
+// RT-TODO: optional-default x2 at source lines 25935,25935
+// RT-TODO: poly-variant-home x11 at source lines 0,0,0,0,0,0,0,0,0,0,0
+// RT-TODO: recursive-closure x7 at source lines 25617,25708,25738,25746,25824,25827,25897
+// RT-TODO: unknown-record-type x2 at source lines 25590,25774
+
+pub fn diff_mouse_hit(state: super::State, kind: super::RtUnknown, x: i64, y: i64) -> Option<super::RtUnknown> {
+    if !super::diff_panel_open(state) || state.dialog != None {
+        None
+    } else {
+        let w = super::width(state);
+        let h = super::height(state);
+        let docked = super::diff_docked_at(w, state);
+        let layout = super::layout_of(w, state);
+        let pane_x = if docked { layout.tabs_width + layout.content_width } else { 0 };
+        let pane_w = super::diff_view_width(state);
+        let strip = if docked && layout.tabs_horizontal { 1 } else { 0 };
+        let header_rows = if docked { 2 } else { 1 };
+        let compact = super::diff_is_compact(pane_w, state);
+        let footer_rows = if !compact { 0 } else { if docked { 2 } else { 1 } };
+        let view_height = (1).max(h - strip - header_rows - footer_rows);
+        let body_y = strip + header_rows;
+        let files = state.screens.diff_files;
+        let show_tree = !compact && crate::tui_feature::show_file_tree(state.diff_tree, (files.len() as i64));
+        let tree_w = if show_tree { crate::tui_feature::diff_file_tree_width(pane_w) } else { 0 };
+        let tree_rows = if !show_tree {
+            vec![]
+        } else {
+            crate::tui_feature::flatten_file_tree(state.diff_expanded, crate::tui_feature::build_file_tree(files))
+        };
+        // tree pane rows sit below its top edge, header and margin
+        //       rows (diff_panel_lines geometry)
+        let tree_help_bound = crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string()) != vec![];
+        let tree_visible = crate::tui_feature::diff_tree_visible_rows(h - strip, tree_help_bound);
+        let tree_scroll = (0).max((state.diff_tree_scroll).min((0).max((tree_rows.len() as i64) - tree_visible)));
+        let (body, file_anchors, _) = super::diff_body(pane_w, state);
+        let max_scroll = (0).max((body.len() as i64) - view_height);
+        let scroll = (0).max((state.diff_scroll).min(max_scroll));
+        let plain_click = kind == super::Poly::Release
+            && (match state.mouse_press { Some((px, py)) => (x - px).abs() <= 2 && (y - py).abs() <= 1, None => false });
+        let in_pane = x >= pane_x && x < pane_x + pane_w;
+        let count_width = {
+        let reviewed =
+            (files.clone()
+        .into_iter().filter(|f: crate::tui_feature::DiffFile| state.diff_reviewed.contains(&f.file))
+            .collect::<Vec<_>>().len() as i64);
+        (format!("{}/{}", reviewed, (files.len() as i64)).len() as i64)
+    };
+        match state.diff_menu {
+            Some((_, menu_x, menu_y)) =>
+                match kind {
+                    super::Poly::Press(super::Poly::Scroll(_)) => Some(super::DiffMouseHit::Diff_noop),
+                    _ => {
+                        let menu_w = (19).min(w);
+                        let left = (0).max((menu_x).min((0).max(w - menu_w)));
+                        let top = (0).max((menu_y).min((0).max(h - 1)));
+                        if x >= left && x < left + menu_w && y == top {
+                            Some(super::DiffMouseHit::Diff_menu_row)
+                        } else {
+                            Some(super::DiffMouseHit::Diff_menu_outside)
+                        }
+                    }
+                },
+            None =>
+                match kind {
+                    super::Poly::Press(super::Poly::Scroll(_)) if in_pane =>
+                        if state.diff_help {
+                            Some(super::DiffMouseHit::Diff_help_wheel)
+                        } else if y < body_y || y >= body_y + view_height {
+                            Some(super::DiffMouseHit::Diff_noop)
+                        } else if x < pane_x + tree_w {
+                            if y >= strip + 3 && y < strip + 3 + tree_visible {
+                                Some(super::DiffMouseHit::Diff_tree_wheel)
+                            } else {
+                                Some(super::DiffMouseHit::Diff_noop)
+                            }
+                        } else {
+                            Some(super::DiffMouseHit::Diff_wheel)
+                        },
+                    super::Poly::Press(crate::notty::Direction::Right) if in_pane && y >= body_y && y < body_y + view_height && !state.diff_help => {
+                        let row = y - body_y;
+                        if x < pane_x + tree_w {
+                            let row = y - strip - 3;
+                            if row < 0 || row >= tree_visible {
+                                None
+                            } else {
+                                match tree_rows.get(tree_scroll + row as usize).cloned() {
+                                    Some(tree_row) =>
+                                        match tree_row.row_file_index {
+                                            Some(index) => Some(super::DiffMouseHit::Diff_heading(index)),
+                                            None => None,
+                                        },
+                                    None => None,
+                                }
+                            }
+                        } else {
+                            let line = scroll + row;
+                            file_anchors.clone()
+                .into_iter().find_map(|(index, anchor)| if anchor == line { Some(super::DiffMouseHit::Diff_heading(index)) } else { None })
+                        }
+                    }
+                    super::Poly::Release if plain_click && in_pane =>
+                        if state.diff_help {
+                            Some(super::DiffMouseHit::Diff_help_close)
+                        } else if y == strip + (if show_tree { 1 } else { header_rows - 1 }) {
+                            if show_tree {
+                                if x < pane_x + tree_w - count_width - 3 {
+                                    Some(super::DiffMouseHit::Diff_header_source)
+                                } else {
+                                    None
+                                }
+                            } else if !compact
+                                && crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string()) != vec![]
+                                && x >= pane_x + pane_w - 1 {
+                                Some(super::DiffMouseHit::Diff_header_help)
+                            } else if x < pane_x + pane_w - count_width - (if compact { 2 } else { 4 }) {
+                                Some(super::DiffMouseHit::Diff_header_source)
+                            } else {
+                                None
+                            }
+                        } else if compact && y == h - 1 {
+                            let help_width = // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string()).as_slice() {
+                                [key, _ @ ..] => Some((key.len() as i64) + 9),
+                                [] => None,
+                            };
+                            match help_width {
+                                Some(help_width) if x >= pane_x + pane_w - help_width => Some(super::DiffMouseHit::Diff_header_help),
+                                _ => Some(super::DiffMouseHit::Diff_footer_left),
+                            }
+                        } else if y < body_y || y >= body_y + view_height {
+                            None
+                        } else {
+                            let row = y - body_y;
+                            if x < pane_x + tree_w {
+                                if tree_help_bound && y == h - 3 {
+                                    Some(super::DiffMouseHit::Diff_header_help)
+                                } else {
+                                    let row = y - strip - 3;
+                                    if row < 0 || row >= tree_visible {
+                                        None
+                                    } else {
+                                        match tree_rows.get(tree_scroll + row as usize).cloned() {
+                                            Some(tree_row) =>
+                                                match tree_row.row_file_index {
+                                                    Some(index) => Some(super::DiffMouseHit::Diff_tree_file(index)),
+                                                    None => Some(super::DiffMouseHit::Diff_tree_dir(tree_row.row_id)),
+                                                },
+                                            None => None,
+                                        }
+                                    }
+                                }
+                            } else {
+                                let line = scroll + row;
+                                let image_h = crate::tui_feature::diff_image_height(h);
+                                file_anchors.clone()
+                    .into_iter().find_map(|(index, anchor)| match files.get(index as usize).cloned() {
+                                        Some(file) if crate::tui_feature::diff_previewed(state.screens.diff_source, file)
+                                            && !state.diff_reviewed.contains(&file.file)
+                                            && (match state.diff_previews.iter()
+                        .find(|(__k, _)| *__k == file.file)
+                            .map(|(_, __v)| __v.clone()) {
+                                            Some(crate::tui_feature::Diff_preview_ready(_)) => true,
+                                            _ => false,
+                                        })
+                                            && line >= anchor + 3
+                                            && line <= anchor + 3 + image_h + 1 => Some(super::DiffMouseHit::Diff_image(index)),
+                                        _ => None,
+                                    })
+                            }
+                        },
+                    _ => None,
+                },
+        }
+    }
+}
+
+// Prompt textarea / autocomplete mouse geometry
+//   (component/prompt/index.tsx textarea + autocomplete.tsx
+//   absolute popup above the prompt box). The origin formulas
+//   mirror cursor_of_state's prompt branch so click mapping and
+//   the painted cursor cannot drift apart.
+pub struct PromptMouseGeom {
+    pub pm_text_x: i64,
+    pub pm_text_y: i64,
+    pub pm_box_x: i64,
+    pub pm_box_y: i64,
+    pub pm_width: i64,
+    pub pm_visual: super::PromptVisual,
+}
+
+pub fn prompt_mouse_geometry(state: super::State) -> Option<super::RtUnknown> {
+    if state.dialog != None || state.panel != None || state.connect_view != None || state.find_open
+        || super::visible_form(state) != None
+        || super::awaiting_visible_permission(state)
+        || super::location_unavailable(state) != None
+        || super::composer_visible(state) {
+        None
+    } else {
+        let layout = super::layout(state);
+        let content = layout.content_width;
+        let strip = if layout.tabs_horizontal { 1 } else { 0 };
+        let app_rows = (super::app_slot_lines(state).len() as i64);
+        let body_height = (1).max(super::height(state) - strip - app_rows);
+        let home = super::is_home(state);
+        let session_pad = if home { 0 } else { super::narrow_pad(super::width(state)) };
+        let inner_width = if home { content } else { (1).max(content - 2 * session_pad) };
+        let prompt_width = if home {
+            (75).min((1).max(inner_width - 2 * (if super::width(state) < 44 { 1 } else { 2 })))
+        } else {
+            inner_width
+        };
+        let prompt_left = (inner_width - prompt_width + 1) / 2;
+        let padding = super::narrow_pad(super::width(state));
+        let visual = super::prompt_visual(super::width(state), prompt_width, super::height(state), state);
+        let shown = visual.pv_shown;
+        let visible_index = visual.pv_cursor_row - visual.pv_start;
+        let composer = super::composer_rows(inner_width, state);
+        let footer_rows = (super::slot_compose(
+            state,
+            "prompt.footer".to_string(),
+            if super::builtin_disabled(state, "opencode.prompt.footer".to_string()) { vec![] } else { vec!["".to_string()] },
+        ).len() as i64);
+        let app_shift = if home { 0 } else { -app_rows };
+        let strip_rows = if state.find_open && !home {
+            0
+        } else {
+            super::draft_strip_rows(state, (0).max(prompt_width - 1 - 2 * padding), super::height(state))
+        };
+        let (row, excess) = if home {
+            let logo = if super::height(state) < 12 {
+                0
+            } else if super::width(state) < 22 { 3 } else { if super::width(state) < 44 { 7 } else { 4 } };
+            let update_rows = if state.update_dismissed {
+                0
+            } else {
+                match crate::tui_screens::update_notification_of_state(
+                    state.screens.update_remote,
+                    state.screens.update_state,
+                ) {
+                    Some(notification) => if crate::tui_feature::update_notification_text(notification) != None { 1 } else { 0 },
+                    None => 0,
+                }
+            };
+            let slot_lines = if super::builtin_disabled(state, "opencode.home.footer".to_string()) {
+                (super::slot_compose(state, "home.footer".to_string(), vec![]).len() as i64)
+            } else {
+                (0).max((super::slot_compose(state, "home.footer".to_string(), vec!["".to_string()]).len() as i64) - 1)
+            };
+            let block =
+                logo + 2 + update_rows + composer + shown + 4 + strip_rows + footer_rows + (if state.reply_target != None { 2 } else { 0 });
+            let home_footer_rows = if super::builtin_disabled(state, "opencode.home.footer".to_string()) {
+                0
+            } else if super::height(state) >= 16 && super::width(state) >= 44 {
+                3
+            } else if super::height(state) >= 14 && super::width(state) >= 44 { 1 } else { 0 };
+            let avail = (0).max(body_height - home_footer_rows - slot_lines);
+            let slack = (0).max(avail - block);
+            let top = (slack).min(if slack <= 3 { slack } else { (slack - 2) / 2 + 3 });
+            let total = top + block + slack - top + slot_lines + home_footer_rows;
+            (
+                strip + top + logo + 2 + update_rows + composer + (if state.reply_target != None { 2 } else { 0 }) + strip_rows + 1 + visible_index,
+                (0).max(total - body_height),
+            )
+        } else {
+            let composer_top = (super::slot_compose(state, "session.composer.top".to_string(), vec![]).len() as i64);
+            let bottom = composer_top + composer + shown + 4 + strip_rows + footer_rows + 1;
+            (super::height(state) - 5 - footer_rows - (shown - 1 - visible_index), (0).max(bottom - body_height))
+        };
+        let cursor_row = row + app_shift - excess;
+        let text_y = cursor_row - visible_index;
+        let text_x = layout.tabs_width + session_pad + prompt_left + 1 + padding;
+        Some(
+            super::RtUnknown /* RT-TODO: record type */ {
+            pm_text_x: text_x,
+            pm_text_y: text_y,
+            pm_box_x: text_x - 1 - padding,
+            pm_box_y: text_y - 1 - strip_rows - (if state.reply_target != None { 2 } else { 0 }),
+            pm_width: prompt_width,
+            pm_visual: visual,
+        },
+        )
+    }
+}
+
+// Cell -> editor offset inside the textarea visual rows.
+pub fn prompt_offset_at(geom: super::RtUnknown, state: super::State, x: i64, y: i64) -> super::RtUnknown {
+    let inner = super::input_width_of(super::width(state), geom.pm_width);
+    let text = state.input.text;
+    let ranges = crate::tui_util::wrap_rows(inner, text);
+    let ranges = if ranges == vec![] { vec![(0, 0)] } else { ranges };
+    let row = ((ranges.len() as i64) - 1).min((0).max(geom.pm_visual.pv_start + y - geom.pm_text_y));
+    let (row_lo, row_hi) = ranges[row as usize].clone();
+    let col = (0).max((inner).min(x - geom.pm_text_x));
+    // RT-TODO: recursive local fn walk as closure; recursion needs a fn item or fixpoint in compile phase
+    let walk = |pos, cell| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+            [] => row_hi,
+            [g, rest @ ..] => {
+                let w = (1).max(crate::tui_util::grapheme_width(g));
+                if col <= cell + w / 2 { pos } else { walk(pos + (g.len() as i64), cell + w, rest) }
+            }
+        };
+    walk(row_lo, 0, crate::tui_util::graphemes(text[row_lo as usize..(row_lo + row_hi - row_lo) as usize].to_string()))
+}
+
+// Autocomplete popup row under a cell: option index, mirroring
+//   autocomplete_lines' window (offset + reveal).
+// prompt/attach.rs Previews tiles: halfblock pictures over the
+//   rows prompt_lines reserved; a tile whose picture cannot be
+//   decoded stays blank in the text layer (legacy "No preview"
+//   is the dialog footer text, not painted here)
+pub fn draft_strip_geometry(state: super::State) -> Option<super::RtUnknown> {
+    match super::prompt_mouse_geometry(state) {
+        None => None,
+        Some(geom) => {
+            let padding = super::narrow_pad(super::width(state));
+            let inner = (0).max(geom.pm_width - 1 - 2 * padding);
+            match super::draft_strip(state, inner, super::height(state)) {
+                None => None,
+                Some(strip) =>
+                    Some(
+                        (
+                        geom.pm_box_x + 1 + padding,
+                        geom.pm_box_y + (if state.reply_target != None { 2 } else { 0 }),
+                        strip,
+                    ),
+                    ),
+            }
+        }
+    }
+}
+
+pub fn draft_strip_hit(state: super::State, x: i64, y: i64) -> Option<super::RtUnknown> {
+    match super::draft_strip_geometry(state) {
+        None => None,
+        Some((x0, y0, strip)) =>
+            if y < y0 || y >= y0 + strip.strip_height {
+                None
+            } else {
+                strip.strip_tiles.clone()
+        .into_iter().find_map(|tile| if x >= x0 + tile.strip_x && x < x0 + tile.strip_x + tile.strip_width {
+                        Some(tile.strip_index)
+                    } else {
+                        None
+                    })
+            },
+    }
+}
+
+pub fn autocomplete_mouse_row(state: super::State, x: i64, y: i64) -> Option<i64> {
+    match (state.input.autocomplete, super::prompt_mouse_geometry(state)) {
+        (Some(ac), Some(geom)) if ac.options != vec![] => {
+            let total = (ac.options.len() as i64);
+            let strip = if super::layout(state).tabs_horizontal { 1 } else { 0 };
+            let max_rows = (0).max(geom.pm_box_y - strip);
+            let size = (1).max((10).min((max_rows).min(total)));
+            let start = super::autocomplete_window_start(state, ac, total, size);
+            if x >= geom.pm_box_x && x < geom.pm_box_x + geom.pm_width && y >= geom.pm_box_y - size && y < geom.pm_box_y {
+                Some(start + y - (geom.pm_box_y - size))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+// Editor multi-click spans (opentui textarea word/line
+//   selection behaviors) as byte-offset ranges in the draft.
+pub fn editor_span_at(text: String, offset: i64, behavior: super::RtUnknown) -> Option<super::RtUnknown> {
+    let n = (text.len() as i64);
+    let offset = (0).max((n).min(offset));
+    match behavior {
+        super::Poly::Line => {
+            let lo = match text.as_bytes()[..=offset - 1 as usize].iter().rposition(|__rt_b| *__rt_b == b'\n')
+        .map(|__rt_i| __rt_i as i64) {
+                Some(i) => i + 1,
+                None => 0,
+            };
+            let hi = match text.as_bytes()[offset as usize..].iter().position(|__rt_b| *__rt_b == b'\n')
+            .map(|__rt_i| __rt_i as i64 + offset) {
+                Some(i) => i,
+                None => n,
+            };
+            if lo == hi { None } else { Some((lo, hi)) }
+        }
+        super::Poly::Word => {
+            // grapheme at the offset (the one starting there, else
+            //         the one ending there)
+            let spans = {
+            // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
+            let go = |pos, acc| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                    [] => acc.clone()
+                .into_iter().rev().collect::<Vec<_>>(),
+                    [g, rest @ ..] => go(pos + (g.len() as i64), super::rt_cons((pos, g), acc), rest),
+                };
+            go(0, vec![], crate::tui_util::graphemes(text))
+        };
+            let at = match spans.clone()
+                    .into_iter().find(|(pos, g)| offset >= pos && offset < pos + (g.len() as i64)) {
+                found @ Some(_) => found,
+                None =>
+                    // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match spans.clone()
+                        .into_iter().rev().collect::<Vec<_>>().as_slice() {
+                        [(pos, g), _ @ ..] if offset == pos + (g.len() as i64) => Some((pos, g)),
+                        _ => None,
+                    },
+            };
+            match at {
+                None => None,
+                Some((_, g)) if super::cell_class(g) == super::Poly::Space => None,
+                Some((pos, g)) => {
+                    let cls = super::cell_class(g);
+                    let before =
+                        spans.clone()
+                            .into_iter().filter(|(p, _)| p < pos)
+                                .collect::<Vec<_>>()
+                                    .into_iter().rev()
+                                        .collect::<Vec<_>>();
+                    let lo = {
+                    // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
+                    let go = |acc| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                            [(p, gg), rest @ ..] if super::cell_class(gg) == cls => go(p, rest),
+                            _ => acc,
+                        };
+                    go(pos, before)
+                };
+                    let hi = {
+                    // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
+                    let go = |acc| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                            [(p, gg), rest @ ..] if super::cell_class(gg) == cls => go(p + (gg.len() as i64), rest),
+                            _ => acc,
+                        };
+                    go(pos + (g.len() as i64), spans.clone()
+                                            .into_iter()
+                                                .filter(|(p, _)| p > pos)
+                                                    .collect::<Vec<_>>())
+                };
+                    Some((lo, hi))
+                }
+            }
+        }
+        super::Poly::Cell => None,
+    }
+}
+
+// autocomplete.tsx moveTo: select the row, a different row
+//   disarms the destructive confirm.
+pub fn autocomplete_move_to(state: super::State, index: i64) -> super::State {
+    match state.input.autocomplete {
+        None => state,
+        Some(ac) =>
+            if index < 0 || index >= (ac.options.len() as i64) {
+                state
+            } else {
+                let confirming = if index != ac.selected { None } else { ac.confirming };
+                super::State {
+                    input: crate::tui_input::State {
+                        autocomplete: Some(
+                            super::RtUnknown /* RT-TODO: record type */ { selected: index, confirming: confirming, ..ac },
+                        ),
+                        ..state.input
+                    },
+                    ..state
+                }
+            },
+    }
+}
+
+// prompt/index.tsx footer location + sidebar footer location:
+//   hover lifts to text.base, mouseUp opens Working directory
+pub fn location_hit(state: super::State, x: i64, y: i64) -> bool {
+    let w = super::width(state);
+    let h = super::height(state);
+    let layout = super::layout_of(w, state);
+    let sidebar_hit = match super::sidebar_geometry(w, state, layout) {
+        None => false,
+        Some((sidebar_x, sidebar_w)) => {
+            let strip = if layout.tabs_horizontal { 1 } else { 0 };
+            crate::tui_sidebar::sidebar_hit(
+                h,
+                sidebar_w,
+                (1).max(h - strip),
+                crate::tui_sidebar::Sidebar { visible: true, disabled_sections: state.plugin_disabled, ..state.sidebar },
+                x - sidebar_x,
+                y - strip,
+            ) == crate::tui_sidebar::Hit_location
+        }
+    };
+    if sidebar_hit {
+        true
+    } else if !super::is_home(state)
+        && (super::is_running(state) || super::composer_visible(state) || super::visible_form(state) != None
+        || super::awaiting_visible_permission(state)
+        || super::location_unavailable(state) != None
+        || state.find_open) {
+        false
+    } else {
+        let directory = if super::is_home(state) {
+            state.pending_directory.clone().unwrap_or(super::tui(state).directory)
+        } else {
+            super::tui(state).directory
+        };
+        let label = crate::tui::footer_location_label(directory);
+        if label == "" {
+            false
+        } else {
+            let lines = super::render_lines(false, w, h, state);
+            // RT-TODO: recursive local fn find as closure; recursion needs a fn item or fixpoint in compile phase
+            let find = |index, best| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                    [] => best,
+                    [line, rest @ ..] => {
+                        // RT-TODO: recursive local fn contains as closure; recursion needs a fn item or fixpoint in compile phase
+                        let contains = |j| if j + (label.len() as i64) > (line.len() as i64) {
+                                None
+                            } else if line[j as usize..(j + (label.len() as i64)) as usize].to_string() == label {
+                                Some(j)
+                            } else {
+                                contains(j + 1)
+                            };
+                        let best = match contains(0) {
+                            Some(at) => {
+                                let start = crate::tui::text_width(line[0 as usize..(0 + at) as usize].to_string());
+                                if x >= start && x < start + crate::tui::text_width(label) { Some(index) } else { best }
+                            }
+                            None => best,
+                        };
+                        find(index + 1, best, rest)
+                    }
+                };
+            find(0, None, lines) == Some(y)
+        }
+    }
+}
+
+// Composer picker mouse targets (composer/index.tsx tab labels
+//   and esc onMouseUp; each tab row onMouseMove, and onMouseUp
+//   for subagents/shell/terminals): the box sits at the bottom
+//   of the content column above the trailing pad row, header
+//   one row under its top padding, entry rows under that.
+pub enum ComposerMouseHit {
+    Composer_tab_hit(crate::tui_sidebar::ComposerTabId),
+    Composer_esc_hit,
+    Composer_row_hit(i64),
+    Composer_entries_hit,
+}
+
+pub fn composer_mouse_hit(state: super::State, x: i64, y: i64) -> Option<super::RtUnknown> {
+    if !super::composer_visible(state) || state.dialog != None || state.panel != None || state.connect_view != None
+        || super::is_home(state) {
+        None
+    } else {
+        let w = super::width(state);
+        let h = super::height(state);
+        let layout = super::layout_of(w, state);
+        let strip = if layout.tabs_horizontal { 1 } else { 0 };
+        let body_h = (1).max(h - strip - (super::app_slot_lines(state).len() as i64));
+        let pad = super::narrow_pad(w);
+        let inner_width = (1).max(layout.content_width - 2 * pad);
+        let x0 = layout.tabs_width + pad;
+        // cheap bounds first: the box is at most 11 rows (padding,
+        //       header, 5 entry rows, footer) above the trailing pad
+        if x < x0 || x >= x0 + inner_width || y < strip + body_h - 12 || y >= strip + body_h - 1 {
+            None
+        } else {
+            let composer = super::composer_prepared(state);
+            let rows = (crate::tui_sidebar::render_composer(inner_width, composer).len() as i64);
+            let top = strip + body_h - 1 - rows;
+            if y < top || y >= top + rows {
+                None
+            } else if y == top + 1 {
+                if inner_width >= 9 && x >= x0 + inner_width - 5 && x < x0 + inner_width - 2 {
+                    Some((composer, super::ComposerMouseHit::Composer_esc_hit))
+                } else if (composer.registered.len() as i64) <= 1 {
+                    None
+                } else {
+                    let labels_room = (0).max(inner_width - 9);
+                    // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
+                    let go = |start, room| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                            [] => None,
+                            [tab, rest @ ..] => {
+                                let label = crate::tui_sidebar::composer_tab_label(composer.jobs_mixed, tab);
+                                let shown = (crate::tui::text_width(label)).min((0).max(room));
+                                if x >= start && x < start + shown {
+                                    Some((composer, super::ComposerMouseHit::Composer_tab_hit(tab)))
+                                } else {
+                                    go(
+                                        start + crate::tui::text_width(label) + 2,
+                                        room - crate::tui::text_width(label) - 2,
+                                        rest,
+                                    )
+                                }
+                            }
+                        };
+                    go(x0 + 3, labels_room, composer.registered)
+                }
+            } else {
+                let entries = crate::tui_sidebar::composer_entries(composer);
+                let visible = (5).min((1).max((entries.len() as i64)));
+                let row = y - (top + 3);
+                if row < 0 || row >= visible {
+                    None
+                } else if entries == vec![] {
+                    Some((composer, super::ComposerMouseHit::Composer_entries_hit))
+                } else {
+                    Some((composer, super::ComposerMouseHit::Composer_row_hit(composer.scroll + row)))
+                }
+            }
+        }
+    }
+}
+
+// Bulk bracketed-paste chunk from the wiring drain: one cons
+//   for a whole run of literal paste text instead of one
+//   step_term_event per character (user 2026-12-29 paste
+//   freeze).  Only valid between Paste Start/End.
+pub fn append_paste_chunk(state: super::State, text: String) -> super::State {
+    if text == "" || !state.live.app.pasting {
+        state
+    } else {
+        super::State { paste_buffer: super::rt_cons(text, state.paste_buffer), ..state }
+    }
+}
+
+// step_term_event arms part 1 of 2 (source 25935-26138);
+// None = no arm matched, fall through to step_term_event_b (p33).
+// RT-TODO: optional-arg defaults not expressible; caller passes explicitly:
+//   ?now = super::rt_now_secs()
+//   ?hover = false
+pub fn step_term_event_a(now: f64, hover: bool, state: super::State, event: crate::tui_notty::TermEvent) -> Option<(super::State, super::Action)> {
+    match event {
+        super::Poly::Resize((width, height)) =>
+            Some(
+                {
+            let state = super::clear_message_navigation(state);
+            let (width, height) = crate::tui_util::clamp_terminal_size(width, height);
+            let app = state.live.app;
+            let state = super::State {
+                live: crate::tui_live::State {
+                    app: crate::tui_live::App { width: (1).max(width), height: (1).max(height), ..app },
+                    ..state.live
+                },
+                tab_close_hold: match state.tab_close_hold {
+                    Some((_, _, held_width)) if held_width == (1).max(width) => state.tab_close_hold,
+                    _ => None,
+                },
+                ..state
+            };
+            let state = super::State {
+                input: crate::tui_input::State {
+                    width: super::input_width_of(state.live.app.width, super::prompt_box_width(state)),
+                    ..state.input
+                },
+                ..state
+            };
+            let state = if state.terminal_active {
+                let (cols, rows) = super::terminal_pane_size(state);
+                super::resize_terminal(state, cols + 2, rows)
+            } else {
+                state
+            };
+            let state = match state.dialog {
+                Some((super::DialogKind::Automations, _)) => super::reopen_dialog(state, super::DialogKind::Automations),
+                Some((super::DialogKind::Open, dialog)) =>
+                    super::rebuild_open_dialog(
+                        true,
+                        Some(crate::tui_dialog::selected_option(dialog)
+        .map(|item: crate::tui_dialog::Item| item.value)),
+                        state,
+                    ),
+                _ =>
+                    match state.panel {
+                        Some((super::PanelKind::Automation_detail, _)) => super::open_panel(state, super::PanelKind::Automation_detail),
+                        _ => state,
+                    },
+            };
+            (state, super::Action::Continue)
+        },
+            ),
+        crate::notty::Event::Key((crate::notty::Key::Function(6), [])) if state.split != None => Some(super::split_focus_other(state)),
+        crate::notty::Event::Key((crate::notty::Key::Function(8), [])) if state.split != None =>
+            Some(
+                super::apply_layout_request(
+                state,
+                crate::json::Json::Object(
+                vec![
+                (
+                    "split".to_string(),
+                    crate::json::Json::String(
+                        match state.split {
+                        Some(pane) if pane.maximized => "restore".to_string(),
+                        _ => "maximize".to_string(),
+                    },
+                    ),
+                ),
+            ],
+            ),
+            ),
+            ),
+        crate::notty::Event::Key((crate::notty::Key::Arrow(crate::notty::Direction::Right), [crate::notty::Mod::Meta])) if state.split != None =>
+            Some(
+                super::apply_layout_request(
+                state,
+                crate::json::Json::Object(vec![("split".to_string(), crate::json::Json::String("resize-grow".to_string()))]),
+            ),
+            ),
+        crate::notty::Event::Key((crate::notty::Key::Arrow(crate::notty::Direction::Left), [crate::notty::Mod::Meta])) if state.split != None =>
+            Some(
+                super::apply_layout_request(
+                state,
+                crate::json::Json::Object(
+                vec![("split".to_string(), crate::json::Json::String("resize-shrink".to_string()))],
+            ),
+            ),
+            ),
+        crate::notty::Event::Key((crate::notty::Key::Arrow(crate::notty::Direction::Down), [crate::notty::Mod::Meta])) if state.split != None =>
+            Some(
+                super::apply_layout_request(
+                state,
+                crate::json::Json::Object(vec![("split".to_string(), crate::json::Json::String("resize-grow".to_string()))]),
+            ),
+            ),
+        crate::notty::Event::Key((crate::notty::Key::Arrow(crate::notty::Direction::Up), [crate::notty::Mod::Meta])) if state.split != None =>
+            Some(
+                super::apply_layout_request(
+                state,
+                crate::json::Json::Object(
+                vec![("split".to_string(), crate::json::Json::String("resize-shrink".to_string()))],
+            ),
+            ),
+            ),
+        crate::notty::Event::Key((crate::notty::Key::Page(crate::notty::Direction::Up), [crate::notty::Mod::Meta])) if state.split != None =>
+            Some(
+                super::apply_layout_request(
+                state,
+                crate::json::Json::Object(vec![("split".to_string(), crate::json::Json::String("scroll-up".to_string()))]),
+            ),
+            ),
+        crate::notty::Event::Key((crate::notty::Key::Page(crate::notty::Direction::Down), [crate::notty::Mod::Meta])) if state.split != None =>
+            Some(
+                super::apply_layout_request(
+                state,
+                crate::json::Json::Object(vec![("split".to_string(), crate::json::Json::String("scroll-down".to_string()))]),
+            ),
+            ),
+        crate::notty::Key::End => Some((state, super::Action::Exit)),
+        super::Poly::ColorScheme(mode) => Some((super::apply_terminal_color_scheme(state, mode), super::Action::Continue)),
+        super::Poly::Hover((x, y)) =>
+            Some(
+                {
+            let sanitized = super::State {
+                mouse_press: None,
+                tab_dragging: None,
+                tab_preview: None,
+                tab_did_drag: false,
+                pane_resizing: None,
+                sidebar_resize_drag: None,
+                scrollbar_drag: None,
+                sidebar_drag: None,
+                perm_drag: None,
+                sel_autoscroll: None,
+                text_selecting: false,
+                text_selection: if state.text_selecting { None } else { state.text_selection },
+                ..state
+            };
+            let (next, action) = super::step_term_event(
+                now,
+                true,
+                sanitized,
+                crate::notty::Event::Mouse((super::Poly::Drag, (x, y), vec![])),
+            );
+            let unchanged = action == super::Action::Continue && next.tab_hovered == state.tab_hovered
+                && next.tab_close_hold == state.tab_close_hold
+                && next.tab_hover_y == state.tab_hover_y
+                && next.tab_add_hovered == state.tab_add_hovered
+                && next.tab_search_hovered == state.tab_search_hovered
+                && next.footer_hover == state.footer_hover
+                && next.toast_hovered == state.toast_hovered
+                && next.toast_queue == state.toast_queue
+                && next.update_hovered == state.update_hovered
+                && next.location_hovered == state.location_hovered
+                && next.sidebar.directory_hovered == state.sidebar.directory_hovered
+                && next.latest_hovered == state.latest_hovered
+                && next.stuck_hovered == state.stuck_hovered
+                && next.transcript_hovered == state.transcript_hovered
+                && next.queued_hovered == state.queued_hovered
+                && next.composer.selected == state.composer.selected
+                && next.composer.scroll == state.composer.scroll
+                && next.composer.active_tab == state.composer.active_tab
+                && next.composer.open_ == state.composer.open_
+                && next.go_selected == state.go_selected
+                && next.workspace_changes_active == state.workspace_changes_active
+                && next.dialog == state.dialog
+                && next.panel == state.panel
+                && next.connect_view == state.connect_view
+                && next.live.permission == state.live.permission
+                && next.live.phase == state.live.phase
+                && next.text_selection == state.text_selection
+                && next.tab_menu == state.tab_menu
+                && super::diff_menu_hovered(super::width(state), super::height(state), next) == super::diff_menu_hovered(super::width(state), super::height(state), state)
+                && next.autocomplete_offset == state.autocomplete_offset
+                && (match (next.input.autocomplete, state.input.autocomplete) {
+                (None, None) => true,
+                (Some(a), Some(b)) => a.selected == b.selected,
+                _ => false,
+            })
+                && sanitized.mouse_press == state.mouse_press
+                && sanitized.tab_dragging == state.tab_dragging
+                && sanitized.scrollbar_drag == state.scrollbar_drag
+                && sanitized.text_selecting == state.text_selecting
+                && sanitized.sel_autoscroll == state.sel_autoscroll;
+            if unchanged { (state, super::Action::Continue) } else { (next, action) }
+        },
+            ),
+        crate::notty::Event::Mouse((kind, (x, y), _)) if !hover && (kind == super::Poly::Drag || kind == super::Poly::Release) && state.mouse_press == None
+            && state.tab_dragging == None
+            && state.scrollbar_drag == None
+            && state.sidebar_drag == None
+            && state.perm_drag == None
+            && !state.text_selecting => Some(super::step_term_event(now, state, super::Poly::Hover((x, y)))),
+        // Motion/release with no press behind it: the release was
+        //         lost outside the window or the terminal reports plain
+        //         movement as button-held. It is hover, never a selection
+        //         copy or a dialog/toast activation — moving the mouse
+        //         over the transcript must not flash the clipboard toast.
+        _ => None,
+    }
+}

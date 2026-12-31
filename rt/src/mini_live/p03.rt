@@ -1,0 +1,845 @@
+// Ported from lib/mini_live.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+pub fn footer_lines(width: _, height: _, state: _) /* RT-TODO: labelled/optional params */ {
+let statusline_with status =
+    crate::mini::statusline_lines ~spinner_glyph:(spinner_glyph state) ~width
+      { state.mini with crate::mini::notice = status; status: "" };
+  match footer_view state { /* RT-TODO: match arms/close */
+  Permission_blocker =>       permission_lines ~width state
+      + statusline_with (blocker_status Permission_blocker)
+  Form_blocker =>       let lines =
+        match state.form_view { /* RT-TODO: match arms/close */
+        Some view =>             form_view_lines ~scroll:state.form_scroll ~width ~height
+              ~mono:state.mini.crate::mini::options.mono view
+        None => form_lines ~width state;
+      lines + statusline_with (blocker_status Form_blocker)
+  Prompt_blocker => (
+      match state.panel { /* RT-TODO: match arms/close */
+      Some panel => panel_footer_lines ~width ~height state panel
+      None when state.inspector != None =>           inspector_lines ~width ~height state
+      None => (
+          match state.completion { /* RT-TODO: match arms/close */
+          Some completion =>               /* menu replaces the statusline (footer.view.tsx) */
+              crate::mini::prompt_lines ~width ~height state.mini
+              + completion_footer_lines ~width ~height state completion
+          None =>               /* footer.view.tsx contextHintCandidates: pending
+                 prompts are the queued work group (ctrl+x q
+                 "N pending") admitted by the statusline policy,
+                 not a notice takeover hiding agent/model/menu */
+              crate::mini::footer_lines ~queued:(list_length state.pending)
+                ~subagents:
+                  (crate::mini_service::subagent_running_count
+                     (subagent_tab_list state))
+                ~spinner_glyph:(spinner_glyph state)
+                ?context:
+                  (option_bind state.usage.crate::mini::tracker_last
+                     crate::mini::usage_context_pair)
+                ?cost:
+                  (option_bind state.usage.crate::mini::tracker_last
+                     crate::mini::usage_cost_text)
+                ~width ~height state.mini))
+
+/* (row, col) of the insertion point within footer_lines, when
+   the footer has a text input (prompt, panel search, textual/
+   custom form). */
+}
+pub fn footer_cursor(width: _, height: _, state: _) /* RT-TODO: labelled/optional params */ {
+match footer_view state { /* RT-TODO: match arms/close */
+  Prompt_blocker when state.panel = None && state.inspector != None =>       None
+  Prompt_blocker => (
+      match state.panel { /* RT-TODO: match arms/close */
+      Some panel =>           let compact, _frame, _limit =
+            crate::mini_service::panel_layout ~height
+              ~limit:(panel_limit panel.panel_kind) ();
+          let pad =
+            if width < crate::mini_service::footer_compact_width
+               || state.mini.crate::mini::options.mono
+            then 1
+            } else { 2;
+          Some
+            ( (if compact { 1 } else { 3),
+              pad + crate::mini::text_width panel.panel_query )
+      None => Some (crate::mini::prompt_cursor ~width ~height state.mini))
+  Permission_blocker => None
+  Form_blocker => (
+      match state.form_view { /* RT-TODO: match arms/close */
+      Some view => (
+          match crate::form_present::current_field view { /* RT-TODO: match arms/close */
+          Some field
+            when crate::form_present::textual field || view.editing =>               let lines =
+                form_view_lines ~scroll:state.form_scroll ~width ~height
+                  ~mono:state.mini.crate::mini::options.mono view;
+              /* the textarea line carries the left padding */
+              let /* RT-TODO: local rec fn */ find index = match _arg { /* RT-TODO: function arms/close */
+                Vec::new() => None
+                line  /* RT-TODO: cons */ +  rest =>                     let /* RT-TODO: local rec fn */ search i =
+                      i + 4 <= string_length line
+                      && (string_sub line i 4 = "┃ " || search (i + 1));
+                    let /* RT-TODO: local rec fn */ at i =
+                      if string_sub line i 4 = "┃ " { i } else { at (i + 1);
+                    if search 0 {
+                      Some
+                        ( index,
+                          crate::mini::text_width (string_sub line 0 (at 0)) + 2
+                          + crate::mini::text_width view.text )
+                    } else { find (index + 1) rest;
+              find 0 lines
+          _ => None)
+      None => None)
+}
+pub fn scrollback_lines(width: _, state: _) /* RT-TODO: labelled/optional params */ {
+crate::mini::scrollback_lines ~width state.mini
+  + list_concat_map
+      (crate::mini::entry_lines ~width ~mono:state.mini.crate::mini::options.mono)
+      (live_entries state)
+}
+pub fn render_lines(width: _, height: _, state: _) /* RT-TODO: labelled/optional params */ {
+let width = max 1 width and height = max 1 height;
+  let footer = footer_lines ~width ~height state;
+  let body_height = max 0 (height - list_length footer);
+  let body = crate::mini::take_last body_height (scrollback_lines ~width state);
+  let blanks =
+    list_init (body_height - list_length body) (|_| crate::mini::pad width "");
+  blanks + body + footer
+}
+pub fn render(width: _, height: _, state: _) /* RT-TODO: labelled/optional params */ {
+string_concat "\r\n" (render_lines ~width ~height state)
+}
+pub fn tick(state: _) {
+if is_running state {
+    refresh_subagents { state with frame = state.frame + 1 }
+  } else { state
+
+/* --- key step --- */
+}
+pub fn step_permission(state: _, key: _) {
+match state.permission { /* RT-TODO: match arms/close */
+  None => (state, Continue)
+  Some (request, footer) =>       let with_footer footer =
+        { state with permission = Some (request, footer) };
+      let reply reply =
+        ( record_permission_decision
+            { state with permission = None }
+            request reply.crate::mini_service::decision reply.crate::mini_service::message,
+          Permission_reply reply );
+      (match key { /* RT-TODO: match arms/close */
+       crate::mini::Ctrl_c => (
+           match crate::mini_service::permission_reject footer { /* RT-TODO: match arms/close */
+           Some r => reply r
+           None => (state, Continue))
+       crate::mini::Escape =>            (with_footer (crate::mini_service::permission_escape footer), Continue)
+       crate::mini::Left =>            (with_footer (crate::mini_service::permission_shift footer (-1)), Continue)
+       crate::mini::Right =>            (with_footer (crate::mini_service::permission_shift footer 1), Continue)
+       crate::mini::Enter => (
+           match footer.stage { /* RT-TODO: match arms/close */
+           crate::mini_service::Reject_stage => (
+               match crate::mini_service::permission_reject footer { /* RT-TODO: match arms/close */
+               Some r => reply r
+               None => (state, Continue))
+           _ => (
+               let footer, decided =
+                 crate::mini_service::permission_run footer footer.selected;
+               match decided { /* RT-TODO: match arms/close */
+               Some r => reply r
+               None => (with_footer footer, Continue)))
+       crate::mini::Char digit
+         when footer.stage != crate::mini_service::Reject_stage
+              && string_length digit = 1
+              && digit.[0] >= '1' && digit.[0] <= '9' => (
+           let options = crate::mini_service::permission_options_of_state footer;
+           match list_nth_opt options (char_code digit.[0] - char_code '1') { /* RT-TODO: match arms/close */
+           None => (state, Continue)
+           Some option => (
+               let footer, decided =
+                 crate::mini_service::permission_run footer option;
+               match decided { /* RT-TODO: match arms/close */
+               Some r => reply r
+               None => (with_footer footer, Continue)))
+       crate::mini::Backspace when footer.stage = crate::mini_service::Reject_stage =>            let message = footer.message;
+           let chars = crate::mini::codepoints message;
+           let kept =
+             list_filteri (|i _| i < list_length chars - 1) chars;
+           ( with_footer { footer with message = string_concat "" kept },
+             Continue )
+       crate::mini::Char text when footer.stage = crate::mini_service::Reject_stage =>            (with_footer { footer with message = footer.message + text }, Continue)
+       _ => (state, Continue))
+}
+pub fn step_form(state: _, key: _) {
+match state.form { /* RT-TODO: match arms/close */
+  None => (state, Continue)
+  Some (form, footer) =>       let with_footer footer = { state with form = Some (form, footer) };
+      let maybe_reply state =
+        match state.form { /* RT-TODO: match arms/close */
+        Some (form, footer)
+          when crate::mini_service::form_confirm form footer
+               || crate::mini_service::form_single form => (
+            match crate::mini_service::form_reply form footer { /* RT-TODO: match arms/close */
+            Some reply => ({ state with form = None }, Form_reply reply)
+            None => (state, Continue))
+        _ => (state, Continue);
+      (match key { /* RT-TODO: match arms/close */
+       crate::mini::Escape => ({ state with form = None }, Form_cancelled)
+       crate::mini::Up => (with_footer (crate::mini_service::form_move footer form (-1)), Continue)
+       crate::mini::Down => (with_footer (crate::mini_service::form_move footer form 1), Continue)
+       crate::mini::Enter =>            let footer =
+             if footer.editing && state.mini.crate::mini::input != "" {
+               crate::mini_service::form_commit_input footer form state.mini.crate::mini::input
+             } else { crate::mini_service::form_pick footer form;
+           let state =
+             {
+               (with_footer footer) with
+               mini = { state.mini with crate::mini::input = ""; cursor: 0 };
+             };
+           maybe_reply state
+       crate::mini::Char text when footer.editing =>            ( {
+               state with
+               mini =
+                 {
+                   state.mini with
+                   crate::mini::input = state.mini.crate::mini::input + text;
+                   cursor = state.mini.crate::mini::cursor + 1;
+                 };
+             },
+             Continue )
+       crate::mini::Backspace when footer.editing =>            let chars = crate::mini::codepoints state.mini.crate::mini::input;
+           let kept =
+             list_filteri (|i _| i < list_length chars - 1) chars;
+           ( {
+               state with
+               mini =
+                 {
+                   state.mini with
+                   crate::mini::input = string_concat "" kept;
+                   cursor = max 0 (state.mini.crate::mini::cursor - 1);
+                 };
+             },
+             Continue )
+       _ => (state, Continue))
+}
+pub fn step_form_view_inner(state: _, key: _) {
+match state.form_view { /* RT-TODO: match arms/close */
+  None => (state, Continue)
+  Some view => (
+      /* mini footers/mod.rs form_key: escape dismisses/cancels
+         first, even while editing a custom answer (the session
+         form only leaves the edit); an unsupported form takes
+         no other key */
+      if key = crate::mini::Escape {
+        ({ state with form_view = None; form_scroll: 0 }, Form_outcome crate::form_present::Cancelled)
+      } } else { if mini_form_unsupported view != None { (state, Continue)
+      } else {
+        let current = crate::form_present::current_field view;
+        let is_textual =
+          match current { /* RT-TODO: match arms/close */
+          Some field => crate::form_present::textual field
+          None => false;
+        /* mini footers/form.rs commit: a multiselect custom
+           commit validates the resulting selections
+           (required/min/max items) and a failure stays in the
+           edit with the error; the session form's commit_input
+           deliberately does not validate a multiselect, so
+           mini checks the candidate before delegating. The
+           live-typed answer already carries the untrimmed
+           custom text, so replacing it with the trimmed text
+           is the candidate; an empty result is validated as
+           [] even on an optional field (set_answer would drop
+           it and hide a min_items failure). */
+        let multi_commit_problem =
+          if key = crate::mini::Enter && view.editing {
+            match current { /* RT-TODO: match arms/close */
+            Some field when field.type_ = "multiselect" =>                 let candidate =
+                  crate::form_present::set_multiselect_custom view field
+                    (crate::form_present::rust_trim view.text);
+                let candidate =
+                  match crate::form_present::answer_of candidate field.key { /* RT-TODO: match arms/close */
+                  Some _ => candidate
+                  None =>                       {
+                        candidate with
+                        crate::form_present::answers =
+                          (field.key, crate::json::Array Vec::new())
+                           /* RT-TODO: cons */ +  candidate.crate::form_present::answers;
+                      };
+                crate::form_present::validate_field candidate field
+            _ => None
+          } else { None;
+        /* mini footer.form.tsx submit + form.shared.ts
+           formValidate (cli-rs invalid()): submitting from the
+           review tab prefixes the field label to the error and
+           reads "Acknowledge <label>" for an external field,
+           where the session form's submit reports the bare
+           error / its external-acknowledgement wording, so
+           validate here before delegating the Enter */
+        let review_problem =
+          if key = crate::mini::Enter && (not view.editing) && current = None {
+            list_find_map
+              (|(field : crate::form_present::field)|                 if field.type_ = "external" {
+                  if
+                    crate::form_present::answer_of view field.key
+                    = Some (crate::json::Bool true)
+                  then None
+                  } else {
+                    Some
+                      ("Acknowledge "
+                      + crate::form_present::field_label field)
+                } else {
+                  option_map
+                    (|problem|                       crate::form_present::field_label field + ": " + problem)
+                    (crate::form_present::validate_field view field))
+              view.view_fields
+          } else { None;
+        if
+          /* mini footer.form.tsx keyboard: while editing (a
+             textual field, whose state.editing form.shared.ts
+             sets from formTextual, or the custom-answer edit)
+             the handler returns after escape/pgup/pgdn and the
+             textarea submits on Enter only, so Tab/Shift-Tab
+             neither commit nor move fields (cli-rs footers/
+             mod.rs form_key: editing handles "return" alone).
+             Delegating them reached the session form's
+             submitInput, which commits and moves. */
+          (key = crate::mini::Tab || key = crate::mini::Shift_tab)
+          && (view.editing || is_textual)
+        then (state, Continue)
+        } } else { if review_problem != None {
+          ( {
+              state with
+              form_view =
+                Some
+                  {
+                    view with
+                    error = option_value review_problem ~default:"";
+                  };
+            },
+            Continue )
+        } } else { if multi_commit_problem != None {
+          ( {
+              state with
+              form_view =
+                Some
+                  {
+                    view with
+                    error = option_value multi_commit_problem ~default:"";
+                  };
+            },
+            Continue )
+        } } else { if
+          /* mini commit (footers/mod.rs form_key): a committed
+             multiselect custom answer advances to the next field
+             (a lone multiselect stays for review), and an empty
+             optional result is stored as [] (see pick). The
+             session commit stays on the field and drops []. */
+          key = crate::mini::Enter && view.editing
+          && match current { /* RT-TODO: match arms/close */
+             Some field => field.type_ = "multiselect"
+             None => false
+        then
+          let field = option_get current;
+          let state, action = step_form_view_step state view key;
+          (match state.form_view { /* RT-TODO: match arms/close */
+           Some committed
+             when (not committed.editing) && committed.error = "" =>                let committed =
+                 match crate::form_present::answer_of committed field.key { /* RT-TODO: match arms/close */
+                 Some _ => committed
+                 None =>                      {
+                       committed with
+                       answers =
+                         (field.key, crate::json::Array Vec::new())  /* RT-TODO: cons */ +  committed.answers;
+                     };
+               let committed =
+                 if mini_form_single committed { committed
+                 } else { crate::form_present::focus_tab committed (committed.tab + 1);
+               ({ state with form_view = Some committed }, action)
+           _ => (state, action))
+        } } else { if
+          /* mini external has no copy key: enter opens, then
+             acknowledges (the session form's c copies the URL) */
+          key = crate::mini::Char "c"
+          && match current { /* RT-TODO: match arms/close */
+             Some field => field.type_ = "external"
+             None => false
+        then (state, Continue)
+        } } else { if
+          /* mini tab/right/l validates the current field before
+             moving forward; shift-tab/left/h never does */
+          (key = crate::mini::Tab || key = crate::mini::Right || key = crate::mini::Char "l")
+          && (not view.editing) && not is_textual
+          && current != None
+        then
+          let problem =
+            match current { /* RT-TODO: match arms/close */
+            Some field when field.type_ = "external" =>                 if
+                  crate::form_present::answer_of view field.key
+                  = Some (crate::json::Bool true)
+                then None
+                } else {
+                  Some
+                    ("Acknowledge " + crate::form_present::field_label field)
+            Some field => crate::form_present::validate_field view field
+            None => None;
+          match problem { /* RT-TODO: match arms/close */
+          Some problem =>               ( { state with form_view = Some { view with error = problem } },
+                Continue )
+          None =>               /* mini tab wraps over fields+review even for a
+                 single field; Form_present.single pins tab 0 */
+              if mini_form_single view && crate::form_present::single view {
+                ( {
+                    state with
+                    form_view = Some { view with tab = 1; error: "" };
+                  },
+                  Continue )
+              } else { step_form_view_step state view key
+        } } else { if
+          (key = crate::mini::Shift_tab || key = crate::mini::Left || key = crate::mini::Char "h")
+          && (not view.editing) && not is_textual
+          && mini_form_single view && crate::form_present::single view
+        then
+          ( {
+              state with
+              form_view =
+                Some
+                  { view with tab = (if view.tab = 0 { 1 } else { 0);
+                    error = "" };
+            },
+            Continue )
+        } } else { if (not view.editing) && not is_textual {
+          /* mini footers/{form,mod}.rs form_key/pick/step over a
+             choice field (or the review): rows are the configured
+             options only -- the session form's extra multiselect
+             rows neither show nor take selection -- moving and
+             picking clear the error, the custom row always opens
+             the edit (a picked custom value is not toggled off),
+             a pick answers without validating (validation runs
+             on tab-forward/submit, label-prefixed), and space /
+             typing / paste pick nothing. Up/down/j/k on the
+             review step over no rows instead of scrolling it;
+             pgup/pgdn scroll the body. */
+          let stay view = ({ state with form_view = Some view }, Continue);
+          let pick (field : crate::form_present::field) selected =
+            let rows = crate::form_present::rows field;
+            if
+              selected = list_length rows
+              && crate::form_present::has_custom field
+            then
+              stay
+                {
+                  view with
+                  selected;
+                  editing = true;
+                  text = crate::form_present::custom_input view field;
+                  error = "";
+                }
+            } else {
+              match list_nth_opt rows selected { /* RT-TODO: match arms/close */
+              None => stay { view with selected; error: "" }
+              Some (value, _, _) =>                   if field.type_ = "multiselect" {
+                    /* mini pick/commit store the selections as
+                       an array even when empty on an optional
+                       field (formAnswer then carries []); the
+                       session form's set_answer drops it to
+                       undefined, so restore the empty array. */
+                    let toggled =
+                      crate::form_present::toggle_multi
+                        { view with selected }
+                        field value;
+                    stay
+                      (match crate::form_present::answer_of toggled field.key { /* RT-TODO: match arms/close */
+                       Some _ => toggled
+                       None =>                            {
+                             toggled with
+                             answers =
+                               (field.key, crate::json::Array Vec::new())
+                                /* RT-TODO: cons */ +  toggled.answers;
+                           })
+                  } else {
+                    let candidate =
+                      crate::form_present::set_answer
+                        { view with selected }
+                        field.key value;
+                    if mini_form_single view {
+                      match crate::form_present::validate candidate { /* RT-TODO: match arms/close */
+                      Some problem =>                           stay
+                            {
+                              candidate with
+                              error =
+                                crate::form_present::field_label field + ": "
+                                + problem;
+                            }
+                      None =>                           ( { state with form_view = None; form_scroll: 0 },
+                            Form_outcome
+                              (crate::form_present::Answered
+                                 (crate::form_present::reply_answers candidate)) )
+                    } else {
+                      stay
+                        (crate::form_present::focus_tab candidate (view.tab + 1));
+          (match (key, current) { /* RT-TODO: match arms/close */
+           (crate::mini::Up | crate::mini::Down | crate::mini::Char ("j" | "k")), None =>                (state, Continue)
+           (crate::mini::Up | crate::mini::Down | crate::mini::Char ("j" | "k")), Some field
+             when field.type_ != "external" =>                let total =
+                 list_length (crate::form_present::rows field)
+                 + if crate::form_present::has_custom field { 1 } else { 0;
+               if total = 0 { (state, Continue)
+               } else {
+                 let delta =
+                   match key { /* RT-TODO: match arms/close */ crate::mini::Up | crate::mini::Char "k" => -1 | _ => 1;
+                 stay
+                   {
+                     view with
+                     selected =
+                       ((view.selected + delta) % total + total)
+                       % total;
+                     error = "";
+                   }
+           crate::mini::Enter, Some field when field.type_ != "external" =>                pick field view.selected
+           crate::mini::Char digit, Some field
+             when field.type_ != "external"
+                  && string_length digit = 1
+                  && digit.[0] >= '1' && digit.[0] <= '9' =>                let index = char_code digit.[0] - char_code '1';
+               let total =
+                 list_length (crate::form_present::rows field)
+                 + if crate::form_present::has_custom field { 1 } else { 0;
+               if index < total { pick field index
+               } else { (state, Continue)
+           (crate::mini::Char text, Some field)
+             when field.type_ != "external"
+                  && text != "l" && text != "h" =>                (state, Continue)
+           crate::mini::Char text, None when text != "l" && text != "h" =>                (state, Continue)
+           crate::mini::Paste _, _ => (state, Continue)
+           _ => step_form_view_step state view key)
+        } else { step_form_view_step state view key)
+}
+pub fn step_form_view_step(state: _, view: _, key: _) {
+/* mini h/l are tab navigation even on the custom row
+         (footers/mod.rs form_key); the session form's typing
+         interceptor would eat them as custom input, so a
+         non-editing, non-textual h/l delegates as an arrow.
+         While editing or on a textual field they are text. */
+      let key =
+        if view.editing { key
+        } else {
+          match crate::form_present::current_field view { /* RT-TODO: match arms/close */
+          Some field when crate::form_present::textual field => key
+          _ => (
+              match key { /* RT-TODO: match arms/close */
+              crate::mini::Char "h" => crate::mini::Left
+              crate::mini::Char "l" => crate::mini::Right
+              k => k);
+      let view_key =
+        match key { /* RT-TODO: match arms/close */
+        crate::mini::Tab => Some crate::form_present::Tab_key
+        crate::mini::Shift_tab => Some crate::form_present::Shift_tab_key
+        crate::mini::Up => Some crate::form_present::Up_key
+        crate::mini::Down => Some crate::form_present::Down_key
+        crate::mini::Enter => Some crate::form_present::Enter_key
+        crate::mini::Escape => Some crate::form_present::Escape_key
+        crate::mini::Ctrl_c => Some crate::form_present::Ctrl_c_key
+        crate::mini::Ctrl_d => Some crate::form_present::Ctrl_d_key
+        crate::mini::Left => Some crate::form_present::Left_key
+        crate::mini::Right => Some crate::form_present::Right_key
+        crate::mini::Backspace => Some crate::form_present::Backspace_key
+        crate::mini::Char " " => Some crate::form_present::Space_key
+        crate::mini::Char text => Some (crate::form_present::Char_key text)
+        crate::mini::Paste text => Some (crate::form_present::Char_key text)
+        _ => None;
+      (match view_key { /* RT-TODO: match arms/close */
+       None => (state, Continue)
+       Some view_key => (
+           let view, outcome = crate::form_present::step_view view view_key;
+           let view =
+             match view.effect { /* RT-TODO: match arms/close */
+             None => view
+             Some (`Open_external url) =>                  let key =
+                   match crate::form_present::external_field view { /* RT-TODO: match arms/close */
+                   Some field => field.key
+                   None => "";
+                 if crate::tui_effects::open_url url {
+                   crate::form_present::external_opened view key
+                 } else {
+                   /* mini external(): ready is marked even when
+                      opening fails, so the next enter
+                      acknowledges instead of retrying the open */
+                   {
+                     (crate::form_present::external_opened view key) with
+                     error =
+                       "Could not open the URL. Open it manually, then \
+                        press enter.";
+                   }
+             Some (`Copy_external url) =>                  let key =
+                   match crate::form_present::external_field view { /* RT-TODO: match arms/close */
+                   Some field => field.key
+                   None => "";
+                 if crate::tui_effects::copy_to_clipboard url {
+                   crate::form_present::external_copied view key
+                 } else { { view with effect = None };
+           /* mini single: a lone textual/external field submits
+              on the enter that commits/acknowledges it, with no
+              review tab in between (Form_present only singles
+              boolean/string-with-options, so it advanced to
+              review instead) */
+           let outcome =
+             match outcome { /* RT-TODO: match arms/close */
+             Some _ => outcome
+             None
+               when key = crate::mini::Enter && mini_form_single view
+                    && view.tab >= 1 && view.error = "" => (
+                 match crate::form_present::validate view { /* RT-TODO: match arms/close */
+                 Some _ => None
+                 None =>                      Some
+                       (crate::form_present::Answered
+                          (crate::form_present::reply_answers view)))
+             None => None;
+           match outcome { /* RT-TODO: match arms/close */
+           Some outcome =>                ({ state with form_view = None; form_scroll: 0 }, Form_outcome outcome)
+           None => ({ state with form_view = Some view }, Continue)))
+
+/* footer.form.tsx keyboard: escape first, then pgup/pgdn page
+   the content scrollbox by its viewport (even while editing
+   or unsupported), then the rest; a digit whose row is
+   offscreen only selects and reveals it (choose), and any
+   field/selection change reveals the selected row
+   (revealChoice). */
+}
+pub fn step_form_view(width: _, height: _, state: _, key: _) /* RT-TODO: labelled/optional params */ {
+match state.form_view { /* RT-TODO: match arms/close */
+  None => step_form_view_inner state key
+  Some view =>       let mono = state.mini.crate::mini::options.mono;
+      let paint view = form_view_paint ~width ~height ~mono view;
+      let clamp_scroll viewport content_len scroll =
+        max 0 (min scroll (max 0 (content_len - viewport)));
+      let reveal state view =
+        if view.crate::form_present::editing { state
+        } else {
+          let _, viewport, content_len, range = paint view;
+          match range { /* RT-TODO: match arms/close */
+          None => state
+          Some (start, row_height) =>               let scroll =
+                if start < state.form_scroll { start
+                } else { state.form_scroll;
+              let shown = min row_height viewport;
+              let scroll =
+                if viewport > 0 && start + shown > scroll + viewport { start + shown - viewport
+                } else { scroll;
+              {
+                state with
+                form_scroll = clamp_scroll viewport content_len scroll;
+              };
+      if key = crate::mini::Page_up || key = crate::mini::Page_down {
+        let _, viewport, content_len, _ = paint view;
+        let delta = if key = crate::mini::Page_up { -viewport } else { viewport;
+        ( {
+            state with
+            form_scroll =
+              clamp_scroll viewport content_len
+                (state.form_scroll + delta);
+          },
+          Continue )
+      } else {
+        let digit_index =
+          match key { /* RT-TODO: match arms/close */
+          crate::mini::Char digit
+            when string_length digit = 1 && digit.[0] >= '1'
+                 && digit.[0] <= '9' =>               Some (char_code digit.[0] - char_code '1')
+          _ => None;
+        let offscreen_digit =
+          match (digit_index, crate::form_present::current_field view) { /* RT-TODO: match arms/close */
+          Some index, Some field
+            when (not view.editing)
+                 && mini_form_unsupported view = None
+                 && field.type_ != "external"
+                 && not (crate::form_present::textual field) =>               let total =
+                list_length (crate::form_present::rows field)
+                + if crate::form_present::has_custom field { 1 } else { 0;
+              if index >= total { None
+              } else {
+                let _, viewport, _, range =
+                  paint { view with crate::form_present::selected = index };
+                (match range { /* RT-TODO: match arms/close */
+                 Some (start, _)
+                   when start < state.form_scroll
+                        || start >= state.form_scroll + viewport =>                      Some index
+                 _ => None)
+          _ => None;
+        (match offscreen_digit { /* RT-TODO: match arms/close */
+         Some index =>              let view =
+               { view with crate::form_present::selected = index; error: "" };
+             (reveal { state with form_view = Some view } view, Continue)
+         None =>              let state, action = step_form_view_inner state key;
+             (match state.form_view { /* RT-TODO: match arms/close */
+              Some next
+                when next.crate::form_present::tab != view.tab
+                     || next.selected != view.selected =>                   (reveal state next, action)
+              _ => (state, action)))
+
+/* [async]: the turn runs on another thread, so Interrupt only
+   signals (the engine interrupts the session and the turn thread
+   settles); the synchronous loop settles in place. */
+/* --- prompt completion + command palette panels --- */
+}
+pub fn byte_cursor(mini: _) {
+crate::mini::codepoints mini.input
+  > list_filteri (|i _| i < mini.cursor)
+  > list_fold_left (|acc char| acc + string_length char) 0
+}
+pub fn codepoint_cursor(text: _, byte: _) {
+list_length (crate::mini::codepoints (string_sub text 0 byte))
+
+/* footer.prompt.tsx refresh(): slash trigger wins; a live slash
+   menu follows its trigger or hides; a live mention menu hides
+   when the cursor leaves the span or whitespace enters it;
+   otherwise a mention trigger opens the menu. Selection resets
+   when mode/at/query changes (query effect), else reconciles. */
+}
+pub fn refresh_completion(state: _) {
+if not completion_enabled { { state with completion = None }
+  } else {
+  let mini = state.mini;
+  let cursor = byte_cursor mini;
+  let catalog = catalog_hook mini;
+  let open_menu mode at query options =
+    let menu =
+      match state.completion { /* RT-TODO: match arms/close */
+      Some current
+        when current.completion_mode = mode && current.at = at
+             && current.query = query =>           crate::mini_service::menu_reconcile current.menu (list_length options)
+      _ => crate::mini_service::menu_create ();
+    {
+      state with
+      completion =
+        Some { completion_mode: mode; at; query; options; menu };
+    };
+  let slash = crate::mini_service::slash_query mini.input cursor;
+  match (state.completion, slash) { /* RT-TODO: match arms/close */
+  Some { completion_mode: `Slash; _ }, None =>       { state with completion = None }
+  _, Some (at, query) =>       open_menu `Slash at query
+        (crate::mini_service::slash_candidates ~query catalog.commands)
+  Some { completion_mode: `Mention; at; _ }, None =>       let span =
+        if cursor > at {
+          string_sub mini.input at (cursor - at)
+        } else { "";
+      if cursor <= at || crate::tui_input::has_whitespace span { { state with completion = None }
+      } else {
+        let query = string_sub span 1 (string_length span - 1);
+        open_menu `Mention at query
+          (crate::mini_service::mention_options ~width:1000 ~query ~agents:catalog.agents
+             ~files:
+               (catalog.find_files
+                  (crate::tui_util::strip_file_line_range query))
+             ~references:catalog.references)
+  None, None => (
+      match crate::mini_service::mention_query mini.input cursor { /* RT-TODO: match arms/close */
+      None => state
+      Some (at, query) =>           open_menu `Mention at query
+            (crate::mini_service::mention_options ~width:1000 ~query ~agents:catalog.agents
+               ~files:
+                 (catalog.find_files
+                    (crate::tui_util::strip_file_line_range query))
+               ~references:catalog.references))
+
+/* cancelAutocomplete: deletes the trigger span, hides the menu */
+}
+pub fn cancel_completion(state: _) {
+match state.completion { /* RT-TODO: match arms/close */
+  None => state
+  Some completion =>       let mini = state.mini;
+      let cursor = byte_cursor mini;
+      let input =
+        string_sub mini.input 0 completion.at
+        + string_sub mini.input cursor (string_length mini.input - cursor);
+      {
+        state with
+        completion = None;
+        mini =
+          {
+            mini with
+            crate::mini::input;
+            cursor = codepoint_cursor input completion.at;
+          };
+      }
+}
+pub fn completion_move(state: _, dir: _) {
+match state.completion { /* RT-TODO: match arms/close */
+  None => state
+  Some completion =>       {
+        state with
+        completion =
+          Some
+            {
+              completion with
+              menu =
+                crate::mini_service::menu_move completion.menu
+                  (list_length completion.options) dir;
+            };
+      }
+
+/* select() for a mention: replace @query with @value plus a
+   trailing space unless one follows; the part rides in
+   [mentions] (file/reference/agent), replacing a prior file
+   part with the same url. */
+}
+pub fn select_mention(state: _, completion: _, candidate: _) {
+let mini = state.mini;
+  let cursor = byte_cursor mini;
+  let after =
+    string_sub mini.input cursor (string_length mini.input - cursor);
+  let append =
+    "@" + candidate.value
+    + if string_length after > 0 && after.[0] = ' ' { "" } else { " ";
+  let input =
+    string_sub mini.input 0 completion.at + append + after;
+  let start = codepoint_cursor input completion.at;
+  let text = "@" + candidate.value;
+  let mention : crate::tui_input::mention =
+    {
+      kind =
+        (match candidate.kind { /* RT-TODO: match arms/close */
+         crate::mini_service::Mention_agent => crate::tui_input::Agent
+         crate::mini_service::Mention_file => crate::tui_input::File
+         crate::mini_service::Mention_reference => crate::tui_input::Reference);
+      name = candidate.value;
+      start;
+      stop = start + list_length (crate::mini::codepoints text);
+      text;
+      path = candidate.path;
+    };
+  let mentions =
+    list_filter
+      (|(existing : crate::tui_input::mention)|         not
+          (existing.kind = mention.kind && existing.name = mention.name
+          && existing.path = mention.path))
+      state.mentions
+    + [ mention ];
+  {
+    state with
+    completion = None;
+    mentions;
+    mini =
+      {
+        mini with
+        crate::mini::input;
+        cursor = start + list_length (crate::mini::codepoints append);
+      };
+  }
+
+/* expand(): tab on a directory mention completes the path and
+   reopens the menu on it */
+}
+pub fn expand_mention(state: _, completion: _, candidate: _) {
+let mini = state.mini;
+  let cursor = byte_cursor mini;
+  let input =
+    string_sub mini.input 0 completion.at
+    + "@" + candidate.value
+    + string_sub mini.input cursor (string_length mini.input - cursor);
+  let state =
+    {
+      state with
+      mini =
+        {
+          mini with
+          crate::mini::input;
+          cursor =
+            codepoint_cursor input
+              (completion.at + 1 + string_length candidate.value);
+        };
+    };
+  refresh_completion state
+}

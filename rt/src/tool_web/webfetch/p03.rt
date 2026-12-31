@@ -1,0 +1,897 @@
+// Ported from lib/tool_web.ml (ococ 0.1.249)
+use crate::json::Json;
+use super::super::p01::*;
+use super::p02::*;
+use super::p04::*;
+
+pub fn convert_html_to_markdown(mut html: String) {
+    let mut chunks = (array_make(1024, MdChunk { text: "", raw: false }));
+    let mut chunk_count = 0;
+    let mut push_chunk = |mut text: String| {
+        if ((chunk_count).clone() /* deref */ >= array_length((chunks).clone() /* deref */)) {
+            let mut grown = array_make(((array_length((chunks).clone() /* deref */) * 2)), MdChunk { text: "", raw: false });
+            array_blit((chunks).clone() /* deref */, 0, grown, 0, (chunk_count).clone() /* deref */);
+            chunks = grown;
+        };
+        (chunks[((chunk_count).clone() /* deref */) as usize].clone()).clone() /* deref */ = MdChunk { text: text, raw: false };
+        incr_ref(chunk_count)
+    };
+    let mut stack = Vec::new();
+    let mut pending_space = false;
+    let mut pending_indent = "";
+    let mut last = "";
+    let mut quote_depth = 0;
+    let mut needs_quote_prefix = false;
+    let mut block_count = 0;
+    let mut depth = 0;
+    let mut stopped = false;
+    let mut output_bytes = 0;
+    let mut active_code = None;
+    let mut active_link = None;
+    let mut link_open = false;
+    let mut active_marker = None;
+    let mut active_list = None;
+    let mut active_item = None;
+    let mut active_table = None;
+    let mut active_cell = false;
+    let mut table_depth = 0;
+    let mut fallback_suppressed_depth = 0;
+    let mut fallback_omitted_depth = 0;
+    let mut active_details = None;
+    let mut append = |mut content: Option<String>, mut value: String /* RT-TODO: param type */| {
+        let mut content = content.unwrap_or(false);
+        let mut limit = if content { content_bytes }
+        else { max_response_bytes };
+        if ((value != "") && ((output_bytes_stub).clone() /* deref */ < limit)) {
+            let mut bytes = string_length(value);
+            let mut remaining = (limit - (output_bytes_stub).clone() /* deref */);
+            let mut next = if (bytes <= remaining) { value }
+            else { slice_bytes(value, remaining) };
+            if (next != "") {
+                push_chunk(next);
+                output_bytes_stub = ((output_bytes_stub).clone() /* deref */ + string_length(next));
+                last = string_sub(next, ((string_length(next) - 1)), 1);
+            };
+        }
+    };
+    let mut append_raw = |mut value: String /* RT-TODO: param type */| {
+        let mut before = (chunk_count).clone() /* deref */;
+        append(value);
+        if ((chunk_count).clone() /* deref */ > before) { (chunks[(((chunk_count).clone() /* deref */ - 1)) as usize].clone().raw).clone() /* deref */ = true; }
+    };
+    let mut take = |mut start: i64| {
+        let mut parts = Vec::new();
+        {
+            for i in ((start)..=(((chunk_count).clone() /* deref */ - 1))).rev() {
+                parts = cons((chunks[(i) as usize].clone().text).clone() /* deref */, (parts).clone() /* deref */);
+            }
+        };
+        {
+            let mut value = string_concat("", (parts).clone() /* deref */);
+            chunk_count = start;
+            output_bytes_stub = ((output_bytes_stub).clone() /* deref */ - string_length(value));
+            value
+        }
+    };
+    let mut quote_prefix = || { string_concat("", (list_init((min_generic(8, (quote_depth).clone() /* deref */)), ((|_: String /* RT-TODO: param type */| { "> " }))))) };
+    let mut prefix_quote = || {
+        if (((needs_quote_prefix).clone() /* deref */ && ((quote_depth).clone() /* deref */ > 0)) && (!(active_cell).clone() /* deref */)) {
+            append((quote_prefix()));
+            needs_quote_prefix = false;
+        }
+    };
+    fn flush_space() {
+        if (pending_space).clone() /* deref */ {
+            let mut handled = match (active_marker).clone() /* deref */ {
+                Some(marker) if (((((chunk_count).clone() /* deref */ == (marker.index + 1)) && ((last).clone() /* deref */ != " ")) && ((last).clone() /* deref */ != "\n")) && (marker.index >= 0)) => {
+                    let mut chunk = (chunks[(marker.index) as usize].clone()).clone() /* deref */;
+                    if (!chunk.raw) { chunk.text = string_cat(" ", chunk.text); };
+                    incr_ref(output_bytes_stub);
+                    marker.leading_space = true;
+                    true
+                },
+                _ => { false }
+            };
+            if ((((!handled) && ((last).clone() /* deref */ != "")) && ((last).clone() /* deref */ != "\n")) && ((last).clone() /* deref */ != " ")) { append(" "); };
+            pending_space = false;
+        }
+    }
+    /* RT-TODO: local rec captures */;
+    fn inline(mut open_: Option<String> /* RT-TODO: param type */, mut content: Option<String>, mut value: String /* RT-TODO: param type */) {
+        if open_ { flush_space(); };
+        prefix_quote();
+        if ((pending_indent).clone() /* deref */ != "") { append((pending_indent).clone() /* deref */); pending_indent = ""; };
+        (match (active_link).clone() /* deref */ { Some(_) if (!(link_open).clone() /* deref */) => { append("["); link_open = true }, _ => { () } });
+        append(content, value)
+    }
+    /* RT-TODO: local rec captures */;
+    fn destination(mut value: String /* RT-TODO: param type */) { replace_ws_runs((escape_with(value, vec!['\\', '(', ')'])), "%20") }
+    /* RT-TODO: local rec captures */;
+    let mut title_text = (|__arg: String /* RT-TODO: param type */| match __arg {
+        None => { "" },
+        Some(value) => {
+            let mut normalized = trim_js((replace_ws_runs(value, " ")));
+            if ((normalized == "") && (value == "")) { "" }
+            else { string_cat(" \"", string_cat(escape_with(normalized, vec!['\\', '"']), "\"")) }
+        }
+    });
+    fn close_link(mut link: String /* RT-TODO: param type */) { append((string_cat("](", string_cat(destination(link.href), string_cat(title_text(link.title), ")"))))) }
+    /* RT-TODO: local rec captures */;
+    fn block() {
+        (match (active_link).clone() /* deref */ { Some(link) if (link_open).clone() /* deref */ => { close_link(link); link_open = false }, _ => { () } });
+        pending_space = false;
+        append("\n\n");
+        incr_ref(block_count);
+        needs_quote_prefix = ((quote_depth).clone() /* deref */ > 0);
+        pending_indent = (match (active_item).clone() /* deref */ { Some(item) => { item.indent }, None => { "" } })
+    }
+    /* RT-TODO: local rec captures */;
+    fn suspend_link(mut frame: String /* RT-TODO: param type */) {
+        match (active_link).clone() /* deref */ { None => { () }, Some(link) => { frame.suspended_link = Some(link); block(); active_link = None; link_open = false } }
+    }
+    /* RT-TODO: local rec captures */;
+    fn text(mut value: String /* RT-TODO: param type */) {
+        match (active_code).clone() /* deref */ {
+            Some(code) => { buffer_add_string(code.text, value) },
+            None => {
+                let mut len = string_length(value);
+                fn go(mut i: i64) {
+                    if (i < len) {
+                        let mut c = string_get(value, i);
+                        if (((((c == '\t') || (c == '\n')) || (c == '\x0c')) || (c == '\r')) || (c == ' ')) { pending_space = true; go(((i + 1))) }
+                        else {
+                            fn part_end(mut j: i64) {
+                                if ((j < len) && (!(list_mem(string_get(value, j), vec!['\t', '\n', '\x0c', '\r', ' '])))) { part_end(((j + 1))) }
+                                else { j }
+                            }
+                            /* RT-TODO: local rec captures */;
+                            let mut j = part_end(i);
+                            let mut part = string_sub(value, i, ((j - i)));
+                            let mut escaped = escape_with(part, vec!['\\', '`', '*', '_', '[', ']', '<', '>', '|', '~']);
+                                                        let mut escaped = if ((string_length(part) > 0) && list_mem(string_get(part,
+                                0), vec!['#', '+', '-'])) { string_cat("\\", escaped) }
+                            else { escaped };
+                            let mut escaped = {
+                                fn digits(mut k: i64) {
+                                                                        if (((k < string_length(part)) && (string_get(part, k) >= '0')) && (string_get(part,
+                                        k) <= '9')) { digits(((k + 1))) }
+                                    else { k }
+                                }
+                                /* RT-TODO: local rec captures */;
+                                let mut k = digits(0);
+                                if (((k > 0) && (k < string_length(part))) && (string_get(part, k) == '.')) {
+                                                                        string_cat(string_sub(escaped,
+                                        0, k), string_cat("\\.", string_sub(escaped, ((k + 1)), (((string_length(escaped) - k) - 1)))))
+                                }
+                                else { escaped }
+                            };
+                            inline(true, true, escaped);
+                            go(j)
+                        };
+                    }
+                }
+                /* RT-TODO: local rec captures */;
+                go(0)
+            }
+        }
+    }
+    /* RT-TODO: local rec captures */;
+    fn finish_code(mut code: MdCode) {
+        let mut code_text = buffer_contents(code.text);
+        if (code.inline && (code_text == "")) { () }
+        else {
+            let mut backticks = 0;
+            let mut tildes = 0;
+            let mut current_backticks = 0;
+            let mut current_tildes = 0;
+            string_iter(((|mut c: String /* RT-TODO: param type */| {
+                current_backticks = if (c == '`') { ((current_backticks).clone() /* deref */ + 1) }
+                else { 0 };
+                current_tildes = if (c == '~') { ((current_tildes).clone() /* deref */ + 1) }
+                else { 0 };
+                backticks = max_generic((backticks).clone() /* deref */, (current_backticks).clone() /* deref */);
+                tildes = max_generic((tildes).clone() /* deref */, (current_tildes).clone() /* deref */)
+            })), code_text);
+            if code.inline {
+                let mut fence = string_make((max_generic(1, (((backticks).clone() /* deref */ + 1)))), '`');
+                flush_space();
+                prefix_quote();
+                {
+                    let mut available = max_generic(0, (((content_bytes - (output_bytes_stub).clone() /* deref */) - ((string_length(fence) * 2)))));
+                    fn fit(mut payload: String) {
+                        if (payload != "") {
+                            let mut all_spaces = {
+                                fn go(mut i: i64) { ((i >= string_length(payload)) || (((string_get(payload, i) == ' ') && go(((i + 1)))))) }
+                                /* RT-TODO: local rec captures */;
+                                go(0)
+                            };
+                            let mut padding = if (((!all_spaces)) && (((((string_get(payload, 0) == ' ') || (string_get(payload, 0) == '`')) || (string_get(payload, (string_length(payload) - 1)) == ' ')) || (string_get(payload, (string_length(payload) - 1)) == '`')))) {
+                                " "
+                            }
+                            else { "" };
+                            let mut bytes = string_length(payload);
+                            if ((bytes + ((string_length(padding) * 2))) <= available) {
+                                append_raw((string_cat(fence, string_cat(padding, string_cat(payload, string_cat(padding, fence))))))
+                            }
+                            else { fit((slice_bytes(payload, ((bytes - 1))))) };
+                        }
+                    }
+                    /* RT-TODO: local rec captures */;
+                    fit((slice_bytes(code_text, available)))
+                }
+            }
+            else {
+                if (active_cell).clone() /* deref */ { text(code_text) }
+                else {
+                    let mut marker = if ((backticks).clone() /* deref */ <= (tildes).clone() /* deref */) { '`' }
+                    else { '~' };
+                    let mut run = if (marker == '`') { (backticks).clone() /* deref */ }
+                    else { (tildes).clone() /* deref */ };
+                    let mut fence = string_make((max_generic(3, ((run + 1)))), marker);
+                    block();
+                    {
+                        let mut prefix = string_cat(fence, string_cat(option_value(code.language, ""), "\n"));
+                        let mut quote = if ((quote_depth).clone() /* deref */ > 0) { quote_prefix() }
+                        else { "" };
+                        fn fit(mut payload: String) {
+                            let mut candidate = string_cat(prefix, string_cat(payload, string_cat((if ends_with(payload, "\n") { "" }
+                            else { "\n" }),
+                            fence)));
+                            let mut value = if (quote == "") { candidate }
+                                                        else { string_concat("\n", list_map(((|mut line: String| { string_cat(quote, line) })),
+                                string_split_on_char('\n', candidate))) };
+                            let mut value_bytes = string_length(value);
+                            if (((output_bytes_stub).clone() /* deref */ + value_bytes) <= content_bytes) { append_raw(value); block() }
+                            else {
+                                if (payload != "") {
+                                                                        let mut excess = (value_bytes - max_generic(0,
+                                        ((content_bytes - (output_bytes_stub).clone() /* deref */))));
+                                    fit((slice_bytes(payload, (max_generic(0, ((string_length(payload) - excess)))))));
+                                }
+                            }
+                        }
+                        /* RT-TODO: local rec captures */;
+                        fit(code_text)
+                    }
+                }
+            }
+        }
+    }
+    /* RT-TODO: local rec captures */;
+    let mut inline_marker = (|__arg: String /* RT-TODO: param type */| match __arg {
+        "strong" | "b" => { Some("**") },
+        "em" | "i" => { Some("*") },
+        "s" | "strike" | "del" => { Some("~~") },
+        _ => { None }
+    });
+    let mut language_of_class = |mut value: String /* RT-TODO: param type */| {
+        let mut capture_at = |mut i: i64| {
+            fn go(mut j: i64) { if ((j < string_length(value)) && (!(list_mem(string_get(value, j), vec![' ', '\t', '\n', '\x0c', '\r'])))) { go(((j + 1))) } else { j } }
+            /* RT-TODO: local rec captures */;
+            let mut j = go(i);
+            if (j == i) { None }
+            else { Some((string_sub(value, i, ((j - i))))) }
+        };
+        fn search(mut i: i64) {
+            if (i >= string_length(value)) { None }
+            else {
+                                if starts_with((string_sub(value, i, (min_generic(9, ((string_length(value) - i)))))),
+                    "language-") { capture_at(((i + 9))) }
+                else {
+                                        if starts_with((string_sub(value, i, (min_generic(5, ((string_length(value) - i)))))),
+                        "lang-") { capture_at(((i + 5))) }
+                    else { search(((i + 1))) }
+                }
+            }
+        }
+        /* RT-TODO: local rec captures */;
+        search(0)
+    };
+    let mut find_frame = |mut predicate: String /* RT-TODO: param type */| { list_find_opt(predicate, (stack).clone() /* deref */) };
+    let mut on_open = |mut name: String, mut attrs: String /* RT-TODO: param type */| {
+        incr_ref(depth);
+        if ((depth).clone() /* deref */ > 10_000) {
+            (match (stack).clone() /* deref */ {
+                /* RT-TODO: cons pattern */ [top, _ @ ..] if top.suppressed => {
+                    let mut total = list_length((stack).clone() /* deref */);
+                    fn visible(mut index: i64) {
+                        (|__arg: String /* RT-TODO: param type */| match __arg {
+                            [] => { (-1) },
+                            /* RT-TODO: cons pattern */ [frame, _ @ ..] if (!frame.suppressed) => { ((total - 1) - index) },
+                            /* RT-TODO: cons pattern */ [_, rest @ ..] => { visible(((index + 1)), rest) }
+                        })
+                    }
+                    /* RT-TODO: local rec captures */;
+                    fallback_suppressed_depth = (visible(0, (stack).clone() /* deref */) + 2)
+                },
+                _ => { () }
+            });
+            active_code = None;
+            stopped = true;
+        };
+        if (stopped).clone() /* deref */ { if list_mem(name, markdown_omitted) { incr_ref(fallback_omitted_depth) } else { pending_space = true } }
+        else {
+            let mut parent_suppressed = match (stack).clone() /* deref */ { /* RT-TODO: cons pattern */ [top, _ @ ..] => { top.suppressed }, [] => { false } };
+            let mut frame = new_frame(((parent_suppressed || list_mem(name, markdown_omitted))));
+            let mut hidden = (((attr("hidden", attrs) != None) || (match attr("aria-hidden", attrs) {
+                Some(value) => { (string_lowercase_ascii(value) == "true") },
+                None => { false }
+            })) || (name == "head"));
+            let mut details = (active_details).clone() /* deref */;
+            if (hidden || (match details {
+                Some(details) => { ((((!details.open_)) && ((!details.summary))) && (name != "summary")) },
+                None => { false }
+            })) { frame.suppressed = true;
+            };
+            stack = cons(frame, (stack).clone() /* deref */);
+            if (!frame.suppressed) {
+                match (active_code).clone() /* deref */ {
+                    Some(code) if (!code.inline) => {
+                        if (name == "br") { buffer_add_char(code.text, '\n'); };
+                        if (name == "code") {
+                            (match attr("class", attrs) {
+                                                                Some(class_) => { (match language_of_class(class_) { Some(language) => { code.language = Some(language) },
+                                    None => { () } }) },
+                                None => { () }
+                            });
+                        }
+                    },
+                    _ => {
+                        (match name {
+                            "details" => {
+                                                                let mut details = MdDetails { open_: (attr("open",
+                                    attrs) != None), summary: false, previous: (active_details).clone() /* deref */ };
+                                frame.details = Some(details);
+                                active_details = Some(details);
+                                block()
+                            },
+                            "summary" => { (match details { Some(details) => { details.summary = true }, None => { () } }); block() },
+                            "pre" => {
+                                suspend_link(frame);
+                                                                { let mut code = MdCode { inline: false,
+                                    text: buffer_create(64), language: None }; frame.code = Some(code); active_code = Some(code) }
+                            },
+                            "code" => {
+                                (match (active_code).clone() /* deref */ {
+                                    Some(code) if code.inline => { () },
+                                    _ => {
+                                        let mut code = MdCode { inline: true, text: buffer_create(64), language: None };
+                                        frame.code = Some(code);
+                                        active_code = Some(code)
+                                    }
+                                })
+                            },
+                            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                                block();
+                                inline((string_cat(string_make(((char_code(string_get(name, 1)) - char_code('0'))), '#'), " ")))
+                            },
+                            _ if list_mem(name, markdown_blocks) => { suspend_link(frame); if (!(((name == "p") && ((last).clone() /* deref */ == " ")))) { block(); } },
+                            "br" => { pending_space = false; inline("  \n"); needs_quote_prefix = ((quote_depth).clone() /* deref */ > 0) },
+                            "hr" => { block(); inline("---"); block() },
+                            _ if (inline_marker(name) != None) => {
+                                let mut marker = option_get((inline_marker(name)));
+                                inline(true, marker);
+                                {
+                                    let mut frame_marker = MdMarker {
+                                        index: ((chunk_count).clone() /* deref */ - 1), block: (block_count).clone() /* deref */, leading_space: false, previous: (active_marker).clone() /* deref */
+                                    };
+                                    frame.marker = Some(frame_marker);
+                                    active_marker = Some(frame_marker)
+                                }
+                            },
+                            "a" => {
+                                (match ((active_link).clone() /* deref */, (active_code).clone() /* deref */) {
+                                    (Some(link), Some(code)) if code.inline => {
+                                        ( {
+                                            let mut parent = find_frame(((|mut candidate: String| {
+                                                ((match candidate.link {
+                                                    Some(candidate_link) => { (candidate_link == link) },
+                                                    None => { false }
+                                                }) && match candidate.link_code { Some(candidate_code) => { (candidate_code == code) },
+                                                    None => { false }
+                                                })
+                                            })));
+                                            match parent {
+                                                Some(parent) => {
+                                                    finish_code(code);
+                                                    if (link_open).clone() /* deref */ { close_link(link); };
+                                                    active_code = parent.resumed_code;
+                                                    parent.link = None;
+                                                    parent.link_code = None;
+                                                    active_link = None;
+                                                    link_open = false
+                                                },
+                                                None => { () }
+                                            }
+                                        })
+                                    },
+                                    _ => { () }
+                                });
+                                (match (active_code).clone() /* deref */ {
+                                    Some(code) if code.inline => {
+                                        frame.resumed_code = Some(code);
+                                        if (buffer_length(code.text) > 0) { finish_code(code); };
+                                        buffer_clear(code.text);
+                                        active_code = None;
+                                        {
+                                                                                        let mut link = MdLink { href: option_value((attr("href", attrs)),
+                                                ""), title: attr("title", attrs) };
+                                            frame.link = Some(link);
+                                            active_link = Some(link);
+                                            link_open = true;
+                                            inline(true, "[");
+                                            {
+                                                let mut link_code = MdCode { inline: true, text: buffer_create(64), language: None };
+                                                frame.link_code = Some(link_code);
+                                                active_code = Some(link_code)
+                                            }
+                                        }
+                                    },
+                                    _ => {
+                                        (match (active_link).clone() /* deref */ {
+                                            Some(link) => {
+                                                if (link_open).clone() /* deref */ { close_link(link); };
+                                                (match find_frame(((|mut candidate: String| {
+                                                                                                        match candidate.link { Some(candidate_link) => { (candidate_link == link) },
+                                                        None => { false } }
+                                                }))) { Some(parent) => { parent.link = None },
+                                                    None => { () }
+                                                });
+                                                active_link = None;
+                                                link_open = false
+                                            },
+                                            None => { () }
+                                        });
+                                        {
+                                                                                        let mut link = MdLink { href: option_value((attr("href", attrs)),
+                                                ""), title: attr("title", attrs) };
+                                            frame.link = Some(link);
+                                            active_link = Some(link);
+                                            link_open = true;
+                                            inline(true, "[")
+                                        }
+                                    }
+                                })
+                            },
+                            "img" => {
+                                let mut alt = escape_with((option_value((attr("alt", attrs)), "")), vec!['\\', ']']);
+                                                                let mut close = string_cat("](", string_cat(destination((option_value((attr("src", attrs)), ""))),
+                                    string_cat(title_text((attr("title", attrs))), ")")));
+                                let mut available = ((content_bytes - (output_bytes_stub).clone() /* deref */) - string_length((string_cat("![", close))));
+                                inline(true, (string_cat("![", string_cat(slice_bytes(alt, (max_generic(0, available))), close))))
+                            },
+                            "blockquote" => { suspend_link(frame); block(); incr_ref(quote_depth); needs_quote_prefix = true },
+                            "ul" | "ol" => {
+                                suspend_link(frame);
+                                {
+                                                                        let mut start = match attr("start",
+                                        attrs) { Some(value) => { option_value((parse_int_js(value)), 1) },
+                                        None => { 1 } };
+                                                                        let mut list = MdList { ordered: (name == "ol"),
+                                        next: start, previous: (active_list).clone() /* deref */ };
+                                    frame.list = Some(list);
+                                    active_list = Some(list);
+                                    block()
+                                }
+                            },
+                            "li" => {
+                                block();
+                                (match (attr("value", attrs), (active_list).clone() /* deref */) {
+                                    (Some(value), Some(list)) if list.ordered => {
+                                        (match parse_int_js(value) { Some(parsed) => { list.next = parsed }, None => { () } })
+                                    },
+                                    _ => { () }
+                                });
+                                {
+                                    let mut marker = match (active_list).clone() /* deref */ {
+                                                                                Some(list) if list.ordered => { let mut marker = string_cat(string_of_int(list.next),
+                                            "."); list.next = (list.next + 1); marker },
+                                        _ => { "-" }
+                                    };
+                                    let mut parent_indent = match (active_item).clone() /* deref */ {
+                                        Some(item) => { string_sub(item.indent, 0, (min_generic(24, (string_length(item.indent))))) },
+                                        None => { "" }
+                                    };
+                                    let mut prefix = string_cat(parent_indent, string_cat(marker, " "));
+                                                                        let mut item = MdItem { indent: string_make((string_length(prefix)),
+                                        ' '), previous: (active_item).clone() /* deref */ };
+                                    frame.item = Some(item);
+                                    active_item = Some(item);
+                                    pending_indent = "";
+                                    inline(prefix)
+                                }
+                            },
+                            "table" => {
+                                suspend_link(frame);
+                                incr_ref(table_depth);
+                                if ((table_depth).clone() /* deref */ == 1) {
+                                    block();
+                                    {
+                                        let mut table = MdTable {
+                                            start: (chunk_count).clone() /* deref */, rows: ref_new(Vec::new()), row: None, caption: None, fallback: false, previous: (active_table).clone() /* deref */
+                                        };
+                                        frame.table = Some(table);
+                                        active_table = Some(table)
+                                    }
+                                }
+                                else { pending_space = true }
+                            },
+                            "tr" => {
+                                if ((table_depth).clone() /* deref */ != 1) { pending_space = true }
+                                else { (match (active_table).clone() /* deref */ { Some(table) => { table.row = Some((ref_new(Vec::new()))) }, None => { () } }) }
+                            },
+                            "th" | "td" => {
+                                if ((table_depth).clone() /* deref */ != 1) { pending_space = true }
+                                else {
+                                    if ((attr("colspan", attrs) != None) || (attr("rowspan", attrs) != None)) {
+                                        (match (active_table).clone() /* deref */ { Some(table) => { table.fallback = true }, None => { () } });
+                                    };
+                                    frame.cell_start = Some((chunk_count).clone() /* deref */);
+                                    active_cell = true
+                                }
+                            },
+                            "caption" => { frame.caption_start = Some((chunk_count).clone() /* deref */) },
+                            "dt" => { block(); inline("**") },
+                            "dd" => { inline("\n: ") },
+                            _ => { () }
+                        })
+                    }
+                };
+            }
+        }
+    };
+    let mut on_text = |mut value: String /* RT-TODO: param type */| {
+        if (stopped).clone() /* deref */ {
+            if (((fallback_suppressed_depth).clone() /* deref */ == 0) && ((fallback_omitted_depth).clone() /* deref */ == 0)) { text(value); }
+        }
+        else { match (stack).clone() /* deref */ { /* RT-TODO: cons pattern */ [top, _ @ ..] if top.suppressed => { () }, _ => { text(value) } } }
+    };
+    let mut normalize_cell = |mut value: String /* RT-TODO: param type */| {
+        let mut value = trim_js((replace_ws_runs(value, " ")));
+        let mut buf = buffer_create(((string_length(value) + 4)));
+        string_iteri(((|mut i: i64, mut c: String /* RT-TODO: param type */| {
+            if ((c == '|') && (((i == 0) || (string_get(value, (i - 1)) != '\\')))) { buffer_add_char(buf, '\\'); };
+            buffer_add_char(buf, c)
+        })), value);
+        buffer_contents(buf)
+    };
+    let mut on_close = |mut name: String| {
+        decr_ref(depth);
+        if (stopped).clone() /* deref */ {
+            if (((fallback_omitted_depth).clone() /* deref */ > 0) && list_mem(name, markdown_omitted)) { decr_ref(fallback_omitted_depth); };
+            if (((fallback_suppressed_depth).clone() /* deref */ > 0) && ((depth).clone() /* deref */ < (fallback_suppressed_depth).clone() /* deref */)) {
+                fallback_suppressed_depth = 0;
+            }
+        }
+        else {
+            match (stack).clone() /* deref */ {
+                [] => { () },
+                /* RT-TODO: cons pattern */ [frame, rest @ ..] => {
+                    stack = rest;
+                    if (!frame.suppressed) {
+                        match frame.link_code {
+                            Some(link_code) => {
+                                ( {
+                                    let mut link_matches = match (frame.link, (active_link).clone() /* deref */) {
+                                        (Some(link), Some(active)) => { (link == active) },
+                                        _ => { false }
+                                    };
+                                    if (((!link_matches)) || (!(link_open).clone() /* deref */)) {
+                                                                                (match frame.resumed_code { Some(resumed) => { buffer_add_buffer(resumed.text, link_code.text) },
+                                            None => { () } });
+                                        active_code = frame.resumed_code;
+                                        if link_matches { active_link = None; };
+                                        link_open = false
+                                    }
+                                    else {
+                                        active_code = None;
+                                        finish_code(link_code);
+                                        (match frame.link { Some(link) if (link_open).clone() /* deref */ => { close_link(link) }, _ => { () } });
+                                        active_link = None;
+                                        link_open = false;
+                                        active_code = frame.resumed_code
+                                    }
+                                })
+                            },
+                            None => {
+                                (match ((active_code).clone() /* deref */, frame.code) {
+                                    (Some(code), None) if (!code.inline) => { () },
+                                    (_, Some(code)) => {
+                                        active_code = None;
+                                        finish_code(code);
+                                        (match frame.suspended_link { Some(link) => { active_link = Some(link) }, None => { () } })
+                                    },
+                                    _ => {
+                                        (match name {
+                                            "summary" => {
+                                                (match (active_details).clone() /* deref */ { Some(details) => { details.summary = false }, None => { () } });
+                                                block()
+                                            },
+                                                                                        "details" => { active_details = (match frame.details { Some(details) => { details.previous },
+                                                None => { None } }); block() },
+                                            "dt" => { inline("**") },
+                                            "dd" => { block() },
+                                            _ if (inline_marker(name) != None) => {
+                                                let mut marker = option_get((inline_marker(name)));
+                                                let mut trailing_space = (pending_space).clone() /* deref */;
+                                                pending_space = false;
+                                                                                                (match frame.marker { Some(frame_marker) => { active_marker = frame_marker.previous },
+                                                    None => { () } });
+                                                {
+                                                    let mut removed = match frame.marker {
+                                                        Some(frame_marker) if ((frame_marker.block != (block_count).clone() /* deref */) || ((chunk_count).clone() /* deref */ == (frame_marker.index + 1))) => {
+                                                            if ((frame_marker.index >= 0) && (frame_marker.index < (chunk_count).clone() /* deref */)) {
+                                                                (chunks[(frame_marker.index) as usize].clone().text).clone() /* deref */ = "";
+                                                            };
+                                                            pending_space = (trailing_space || frame_marker.leading_space);
+                                                            true
+                                                        },
+                                                        _ => { false }
+                                                    };
+                                                    if (!removed) {
+                                                        inline(marker);
+                                                        pending_space = (trailing_space || match frame.marker {
+                                                            Some(frame_marker) => { frame_marker.leading_space },
+                                                            None => { false }
+                                                        });
+                                                    }
+                                                }
+                                            },
+                                            "a" => {
+                                                (match frame.link {
+                                                    Some(link) if (match (active_link).clone() /* deref */ {
+                                                        Some(active) => { (active == link) },
+                                                        None => { true }
+                                                    }) => { active_link = Some(link);
+                                                        if ((link_open).clone() /* deref */ || ((((last).clone() /* deref */ != "") && ((last).clone() /* deref */ != "\n")))) {
+                                                            close_link(link);
+                                                        };
+                                                        link_open = false;
+                                                        active_link = None
+                                                    },
+                                                    _ => { () }
+                                                })
+                                            },
+                                            "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                                                block();
+                                                (match frame.suspended_link { Some(link) => { active_link = Some(link) }, None => { () } })
+                                            },
+                                            _ if list_mem(name, markdown_blocks) => {
+                                                block();
+                                                (match frame.suspended_link { Some(link) => { active_link = Some(link) }, None => { () } })
+                                            },
+                                            "blockquote" => {
+                                                decr_ref(quote_depth);
+                                                block();
+                                                (match frame.suspended_link { Some(link) => { active_link = Some(link) }, None => { () } })
+                                            },
+                                                                                        "li" => { active_item = (match frame.item { Some(item) => { item.previous },
+                                                None => { None } }); block() },
+                                            "ul" | "ol" => {
+                                                active_list = (match frame.list { Some(list) => { list.previous }, None => { None } });
+                                                block();
+                                                (match frame.suspended_link { Some(link) => { active_link = Some(link) }, None => { () } })
+                                            },
+                                            "th" | "td" if ((table_depth).clone() /* deref */ == 1) => {
+                                                active_cell = false;
+                                                (match frame.cell_start {
+                                                    Some(start) => {
+                                                        let mut value = normalize_cell((take(start)));
+                                                        (match (active_table).clone() /* deref */ {
+                                                            Some(table) => {
+                                                                (match table.row {
+                                                                    Some(row) => { row = list_append((row).clone() /* deref */, vec![value]) },
+                                                                    None => { () }
+                                                                })
+                                                            },
+                                                            None => { () }
+                                                        })
+                                                    },
+                                                    None => { () }
+                                                })
+                                            },
+                                            "tr" => {
+                                                if ((table_depth).clone() /* deref */ == 1) {
+                                                    (match (active_table).clone() /* deref */ {
+                                                        Some(table) => {
+                                                            ( {
+                                                                (match table.row {
+                                                                    Some(row) => {
+                                                                        table.rows = list_append(((table.rows)).clone() /* deref */, vec![(row).clone() /* deref */])
+                                                                    },
+                                                                    None => { () }
+                                                                });
+                                                                table.row = None
+                                                            })
+                                                        },
+                                                        None => { () }
+                                                    });
+                                                    pending_space = true;
+                                                }
+                                            },
+                                            "caption" => {
+                                                (match (frame.caption_start, (active_table).clone() /* deref */) {
+                                                                                                        (Some(start),
+                                                        Some(table)) => { table.caption = Some((trim_js((replace_ws_runs((take(start)), " "))))) },
+                                                    _ => { () }
+                                                })
+                                            },
+                                            "table" => {
+                                                decr_ref(table_depth);
+                                                if ((table_depth).clone() /* deref */ == 0) {
+                                                    let mut table = frame.table;
+                                                    active_table = (match table { Some(table) => { table.previous }, None => { None } });
+                                                    (match table {
+                                                        Some(table) => {
+                                                            let mut loose = trim_js((replace_ws_runs((take(table.start)), " ")));
+                                                            let mut rows = ((table.rows)).clone() /* deref */;
+                                                            let mut width = match rows {
+                                                                /* RT-TODO: cons pattern */ [first, _ @ ..] => { list_length(first) },
+                                                                [] => { 0 }
+                                                            };
+                                                                                                                        let mut rectangular = ((width > 0) && list_for_all(((|mut row: i64| { (list_length(row) == width) })),
+                                                                rows));
+                                                            if (loose != "") { append(loose); block(); };
+                                                                                                                        (match table.caption { Some(caption) if (caption != "") => { append(caption); block() },
+                                                                _ => { () } });
+                                                            if (((!table.fallback)) && rectangular) {
+                                                                let mut prefix = string_cat((if ((quote_depth).clone() /* deref */ > 0) { quote_prefix() }
+                                                                else { "" }),
+                                                                (pending_indent).clone() /* deref */);
+                                                                pending_indent = "";
+                                                                {
+                                                                                                                                        let mut separator = string_concat("",
+                                                                        (list_init(width, ((|_: String /* RT-TODO: param type */| {
+                                                                        " --- |"
+                                                                    })))));
+                                                                    (match rows {
+                                                                        /* RT-TODO: cons pattern */ [first, rest @ ..] => {
+                                                                                                                                                        append((string_cat(prefix,
+                                                                                string_cat("| ", string_cat(string_concat(" | ", first), string_cat(" |\n", string_cat(prefix, string_cat("|", separator))))))));
+                                                                            list_iter(((|mut row: i64| {
+                                                                                                                                                                append((string_cat("\n",
+                                                                                    string_cat(prefix, string_cat("| ", string_cat(string_concat(" | ", row), " |"))))))
+                                                                            })), rest)
+                                                                        },
+                                                                        [] => { () }
+                                                                    })
+                                                                }
+                                                            }
+                                                            else {
+                                                                list_iteri(((|mut index: i64, mut row: i64| {
+                                                                    if (index > 0) { block(); };
+                                                                    append((string_concat(" | ", row)))
+                                                                })), rows)
+                                                            }
+                                                        },
+                                                        None => { () }
+                                                    });
+                                                    block();
+                                                                                                        (match frame.suspended_link { Some(link) => { active_link = Some(link) },
+                                                        None => { () } })
+                                                }
+                                                else { pending_space = true }
+                                            },
+                                            _ => { () }
+                                        })
+                                    }
+                                })
+                            }
+                        };
+                    }
+                }
+            }
+        }
+    };
+    list_iter(((|__arg: String /* RT-TODO: param type */| match __arg {
+        Open_tag((name, attrs, _)) => { on_open(name, attrs) },
+        Close_tag(name) => { on_close(name) },
+        Html_text(value) => { on_text(value) }
+    })), (html_events(html)));
+    {
+        let mut normalize_prose = |mut pending: String /* RT-TODO: param type */| {
+            let mut buf = buffer_create((string_length(pending)));
+            let mut len = string_length(pending);
+            fn go(mut i: i64) {
+                if (i < len) {
+                    let mut c = string_get(pending, i);
+                    if ((c == ' ') || (c == '\t')) {
+                        fn run_end(mut j: i64) {
+                            if ((j < len) && (((string_get(pending, j) == ' ') || (string_get(pending, j) == '\t')))) { run_end(((j + 1))) }
+                            else { j }
+                        }
+                        /* RT-TODO: local rec captures */;
+                        let mut j = run_end(i);
+                        if ((j < len) && (string_get(pending, j) == '\n')) {
+                                                        if ((((j - i) >= 2) && (string_get(pending, i) == ' ')) && (string_get(pending,
+                                (i + 1)) == ' ')) { buffer_add_string(buf, "  \n") }
+                            else { buffer_add_char(buf, '\n') };
+                            go(((j + 1)))
+                        }
+                        else { buffer_add_substring(buf, pending, i, ((j - i))); go(j) }
+                    }
+                    else {
+                        fn run_end(mut j: i64) {
+                            if (((j < len) && (string_get(pending, j) != ' ')) && (string_get(pending, j) != '\t')) { run_end(((j + 1))) }
+                            else { j }
+                        }
+                        /* RT-TODO: local rec captures */;
+                        let mut j = run_end(i);
+                        buffer_add_substring(buf, pending, i, ((j - i)));
+                        go(j)
+                    };
+                }
+            }
+            /* RT-TODO: local rec captures */;
+            go(0);
+            {
+                let mut collapsed = {
+                    let mut text = buffer_contents(buf);
+                    let mut buf = buffer_create((string_length(text)));
+                    fn go(mut i: i64) {
+                        if (i < string_length(text)) {
+                            if (string_get(text, i) == '\n') {
+                                fn run_end(mut j: i64) { if ((j < string_length(text)) && (string_get(text, j) == '\n')) { run_end(((j + 1))) } else { j } }
+                                /* RT-TODO: local rec captures */;
+                                let mut j = run_end(i);
+                                buffer_add_string(buf, (if ((j - i) >= 3) { "\n\n" }
+                                else { string_sub(text, i, ((j - i))) }));
+                                go(j)
+                            }
+                            else {
+                                fn run_end(mut j: i64) { if ((j < string_length(text)) && (string_get(text, j) != '\n')) { run_end(((j + 1))) } else { j } }
+                                /* RT-TODO: local rec captures */;
+                                let mut j = run_end(i);
+                                buffer_add_substring(buf, text, i, ((j - i)));
+                                go(j)
+                            };
+                        }
+                    }
+                    /* RT-TODO: local rec captures */;
+                    go(0);
+                    buffer_contents(buf)
+                };
+                let mut quote_len = |mut line: String| {
+                    fn go(mut i: i64) {
+                                                if ((((i + 1) < string_length(line)) && (string_get(line, i) == '>')) && (string_get(line,
+                            (i + 1)) == ' ')) { go(((i + 2))) }
+                        else { i }
+                    }
+                    /* RT-TODO: local rec captures */;
+                    go(0)
+                };
+                let mut lines = array_of_list((string_split_on_char('\n', collapsed)));
+                string_concat("\n", array_to_list(array_mapi(((|mut index: i64, mut line: String| {
+                    if (line != "") { line }
+                    else {
+                        let mut before = if (index > 0) { quote_len(lines[((index - 1)) as usize].clone()) }
+                        else { 0 };
+                        let mut after = if ((index + 1) < array_length(lines)) { quote_len(lines[((index + 1)) as usize].clone()) }
+                        else { 0 };
+                        if (((before == 0) || (after == 0)) || (before == after)) { line }
+                        else {
+                            let mut depth = (min_generic(before, after) / 2);
+                            string_concat(" ", (list_init(depth, ((|_: String /* RT-TODO: param type */| { ">" })))))
+                        }
+                    }
+                })), lines)))
+            }
+        };
+        let mut normalized = buffer_create(1024);
+        let mut pending = buffer_create(1024);
+        let mut flush_pending = || {
+            if (buffer_length(pending) > 0) { buffer_add_string(normalized, (normalize_prose((buffer_contents(pending))))); buffer_clear(pending); }
+        };
+        {
+            for i in (0)..=(((chunk_count).clone() /* deref */ - 1)) {
+                {
+                    let mut chunk = (chunks[(i) as usize].clone()).clone() /* deref */;
+                    if chunk.raw { flush_pending(); buffer_add_string(normalized, chunk.text) }
+                    else { buffer_add_string(pending, chunk.text) }
+                };
+            }
+        };
+        flush_pending();
+        slice_bytes((trim_js((buffer_contents(normalized)))), max_response_bytes)
+    }
+}

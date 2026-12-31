@@ -1,0 +1,599 @@
+// Ported from lib/acp.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+pub fn list_sessions(server: _, params: _) {
+let cwd_filter = string_field "cwd" params;
+  let cwd_ok =
+    match cwd_filter { /* RT-TODO: match arms/close */
+    Some cwd => (
+        match parse_cwd cwd { /* RT-TODO: match arms/close */ Err e => Err e | Ok _ => Ok ())
+    None => Ok ();
+  match cwd_ok { /* RT-TODO: match arms/close */
+  Err e => Err e
+  Ok () =>       let sessions =
+        crate::session_store::list server.store ~order:crate::session_store::Desc
+          ~limit:100 ()
+        > list_filter (|session|                match cwd_filter { /* RT-TODO: match arms/close */
+               None => true
+               Some cwd => session.crate::session::location.directory = cwd)
+        > list_map (|session|                let attached =
+                 with_state server (|()|                      hashtbl_find_opt server.attached session.crate::session::id);
+               let cwd =
+                 match attached { /* RT-TODO: match arms/close */
+                 Some a => a.cwd
+                 None => session.crate::session::location.directory;
+               let additional =
+                 match attached { /* RT-TODO: match arms/close */
+                 Some a => a.additional_directories
+                 None => Vec::new();
+               obj
+                 ([
+                    ("sessionId", str session.crate::session::id);
+                    ("cwd", str cwd);
+                  ]
+                 > opt_field "additionalDirectories"
+                      (if additional = Vec::new() { None
+                       } else { Some (arr (list_map str additional)))
+                 > |fields|                  fields
+                 + [
+                     ( "title",
+                       str
+                         (match session.crate::session::title { /* RT-TODO: match arms/close */
+                          Some title when title != "" => title
+                          _ =>                               /* session-title-fallback.ts */
+                              (if session.crate::session::parentID != None {
+                                 "Child session - "
+                               } else { "New session - ")
+                              + iso_of_ms session.crate::session::time_created) );
+                     ("updatedAt", str (iso_of_ms session.crate::session::time_updated));
+                   ]
+                 > opt_field "_meta"
+                      (match session.crate::session::parentID { /* RT-TODO: match arms/close */
+                       None => None
+                       Some parent_id =>                            Some
+                             (obj
+                                [
+                                  ( child_meta_key,
+                                    obj
+                                      ([
+                                         ("id", str session.crate::session::id);
+                                         ("parentID", str parent_id);
+                                       ]
+                                      > opt_field "title"
+                                           (option_map str
+                                              session.crate::session::title)) );
+                                ]))));
+      Ok (obj [ ("sessions", arr sessions) ])
+}
+pub fn delete_session(server: _, params: _) {
+let session_id = option_value (string_field "sessionId" params) ~default:"";
+  let _ = (crate::session_store::remove server.store session_id);
+  with_state server (|()| hashtbl_remove server.attached session_id);
+  Ok (obj Vec::new())
+}
+pub fn close_session(server: _, params: _) {
+let session_id = option_value (string_field "sessionId" params) ~default:"";
+  (match with_state server (|()| hashtbl_find_opt server.attached session_id) { /* RT-TODO: match arms/close */
+  Some attached =>       attached.cancelled = true;
+      (match server.cancel_handler { /* RT-TODO: match arms/close */
+       Some handler => handler session_id
+       None => ());
+      /* service.ts discardUnprompted: closing a never-prompted empty
+         session removes it instead of keeping it. */
+      if (not attached.prompted) && crate::session::count attached.session = 0 {
+        let _ = (crate::session_store::remove server.store session_id)
+  None => ());
+  with_state server (|()| hashtbl_remove server.attached session_id);
+  Ok (obj Vec::new())
+}
+pub fn set_mode(server: _, params: _) {
+let session_id = option_value (string_field "sessionId" params) ~default:"";
+  match require_attached server session_id { /* RT-TODO: match arms/close */
+  Err e => Err e
+  Ok attached => (
+      match string_field "modeId" params { /* RT-TODO: match arms/close */
+      None => Err (invalid_request ~field:"modeId" "modeId is required")
+      Some mode => (
+          /* service.ts setSessionMode: select against the
+             attached location's catalog, reloading once on an
+             invalid mode (withReload). */
+          let attempt catalog =
+            if
+              catalog.modes != Vec::new()
+              && not
+                   (list_exists
+                      (|(item : catalog_mode)| item.mode_id = mode)
+                      catalog.modes)
+            then Err (invalid_mode mode)
+            } else { {
+              attached.session.crate::session::agent = Some mode;
+              server.persist attached.session;
+              Ok (obj Vec::new())
+            };
+          match get_catalog server attached.cwd { /* RT-TODO: match arms/close */
+          Err e => Err e
+          Ok catalog => (
+              match attempt catalog { /* RT-TODO: match arms/close */
+              Ok _ as ok => ok
+              Err _ => (
+                  match reload_catalog server attached.cwd { /* RT-TODO: match arms/close */
+                  Err e => Err e
+                  Ok catalog => attempt catalog))))
+}
+pub fn set_config_option(server: _, params: _) {
+let session_id = option_value (string_field "sessionId" params) ~default:"";
+  match require_attached server session_id { /* RT-TODO: match arms/close */
+  Err e => Err e
+  Ok attached => (
+      let config_id =
+        option_value (string_field "configId" params) ~default:"";
+      match field "value" params { /* RT-TODO: match arms/close */
+      Some (crate::json::String value) => (
+          /* config-option.ts resolveChange against the attached
+             location's catalog; service.ts withReload retries
+             once after a catalog reload on invalid model, mode
+             or effort (not on an unknown config option). */
+          let session = attached.session;
+          let attempt catalog =
+            if
+              server.catalog_for = None && catalog.models = Vec::new()
+              && catalog.modes = Vec::new()
+            then Ok ()
+            } else {
+              match config_id { /* RT-TODO: match arms/close */
+            "model" => (
+                /* config-option.ts parseModelSelection: exact
+                   provider/model, else provider/model/variant by
+                   last separator when that variant exists */
+                let find provider_id model_id =
+                  list_find_opt
+                    (|(item : catalog_model)|                       item.provider_id = provider_id
+                      && item.model_id = model_id)
+                    catalog.models;
+                let split_first value =
+                  match string_index_opt value '/' { /* RT-TODO: match arms/close */
+                  Some index =>                       ( string_sub value 0 index,
+                        string_sub value (index + 1)
+                          (string_length value - index - 1) )
+                  None => (value, "");
+                let provider_id, model_id = split_first value;
+                let exact = find provider_id model_id;
+                let base, variant =
+                  match exact { /* RT-TODO: match arms/close */
+                  Some item => (Some item, None)
+                  None => (
+                      match string_rindex_opt value '/' { /* RT-TODO: match arms/close */
+                      Some index =>                           let base_value = string_sub value 0 index;
+                          let variant =
+                            string_sub value (index + 1)
+                              (string_length value - index - 1);
+                          let bp, bm = split_first base_value;
+                          (match find bp bm { /* RT-TODO: match arms/close */
+                           Some item when list_mem variant item.variants =>                                (Some item, Some variant)
+                           _ => (None, None))
+                      None => (None, None));
+                match base { /* RT-TODO: match arms/close */
+                None =>                     Err (true, invalid_model ~provider_id ~model_id:value)
+                Some item =>                     let variant =
+                      match variant { /* RT-TODO: match arms/close */
+                      Some _ => variant
+                      None => (
+                          match session.crate::session::model { /* RT-TODO: match arms/close */
+                          Some model
+                            when model.crate::message::providerID = item.provider_id
+                                 && model.crate::message::id = item.model_id
+                                 && (model.crate::message::variant = Some "default"
+                                     || (match model.crate::message::variant { /* RT-TODO: match arms/close */
+                                         Some v =>                                              list_mem v item.variants
+                                         None => false)) =>                               model.crate::message::variant
+                          _ => None);
+                    session.crate::session::model =
+                      Some
+                        {
+                          crate::message::id = item.model_id;
+                          providerID = item.provider_id;
+                          variant;
+                        };
+                    Ok ())
+            "effort" => (
+                let current =
+                  match session.crate::session::model { /* RT-TODO: match arms/close */
+                  Some model =>                       Some (model.crate::message::providerID, model.crate::message::id)
+                  None => catalog.default_model;
+                let item =
+                  option_bind current (|(provider, model)|                       list_find_opt
+                        (|(entry : catalog_model)|                           entry.provider_id = provider
+                          && entry.model_id = model)
+                        catalog.models);
+                match (current, item) { /* RT-TODO: match arms/close */
+                Some (provider, model), Some entry
+                  when value = "default"
+                       || list_mem value entry.variants =>                     session.crate::session::model =
+                      Some
+                        {
+                          crate::message::id = model;
+                          providerID = provider;
+                          variant = Some value;
+                        };
+                    Ok ()
+                _ => Err (true, invalid_effort value))
+            "mode" =>                 if
+                  list_exists
+                    (|(item : catalog_mode)| item.mode_id = value)
+                    catalog.modes
+                then {
+                  session.crate::session::agent = Some value;
+                  Ok ()
+                }
+                } else { Err (true, invalid_mode value)
+            _ => Err (false, unknown_config_option config_id);
+          let reply catalog =
+            server.persist attached.session;
+            Ok
+              (obj
+                 [
+                   ( "configOptions",
+                     arr (config_options_of server attached catalog) );
+                 ]);
+          match get_catalog server attached.cwd { /* RT-TODO: match arms/close */
+          Err e => Err e
+          Ok catalog => (
+              match attempt catalog { /* RT-TODO: match arms/close */
+              Ok () => reply catalog
+              Err (false, e) => Err e
+              Err (true, _) => (
+                  match reload_catalog server attached.cwd { /* RT-TODO: match arms/close */
+                  Err e => Err e
+                  Ok catalog => (
+                      match attempt catalog { /* RT-TODO: match arms/close */
+                      Ok () => reply catalog
+                      Err (_, e) => Err e))))
+      _ => Err (unknown_config_option config_id))
+}
+pub fn prompt(server: _, emit: _, params: _) /* RT-TODO: labelled/optional params */ {
+let session_id = option_value (string_field "sessionId" params) ~default:"";
+  match require_attached server session_id { /* RT-TODO: match arms/close */
+  Err e => Err e
+  Ok attached => (
+      let blocks = option_value (array_field "prompt" params) ~default:Vec::new();
+      /* turn.ts prompt: synchronous FiberMap claim, a second
+         concurrent prompt for the session fails; then the
+         location catalog loads before the prompt is prepared,
+         so a NotReady catalog fails the prompt. The host turn
+         admits the prepared prompt (files/synthetic/slash/skill)
+         itself; adding bare text here discarded everything but
+         the visible text. */
+      let claimed =
+        with_state server (|()|             if hashtbl_mem server.active_prompts session_id { false
+            } else { {
+              hashtbl_replace server.active_prompts session_id ();
+              true
+            });
+      if not claimed {
+        Err
+          (service_failure ~service:"session"
+             ("Session already has an active ACP prompt: " + session_id))
+      } else { {
+        attached.prompted = true;
+        attached.cancelled = false;
+        let result =
+          fun::protect
+            ~finally:(|()|               with_state server (|()|                   hashtbl_remove server.active_prompts session_id))
+            (|()|               match get_catalog server attached.cwd { /* RT-TODO: match arms/close */
+              Err e => Err e
+              Ok _ => (
+                  match prepare_prompt blocks { /* RT-TODO: match arms/close */
+                  Err e => Err e
+                  Ok prepared =>                       server.turn ~session_id ~prompt:prepared ~emit));
+        server.persist attached.session;
+        match result { /* RT-TODO: match arms/close */
+        Ok response when attached.cancelled =>             /* settle: interrupted terminal, whatever the turn
+               folded before the interrupt landed. */
+            Ok
+              (obj
+                 (list_map
+                    (|(name, value)|                       if name = "stopReason" { (name, str "cancelled")
+                      } else { (name, value))
+                    (match response { /* RT-TODO: match arms/close */
+                     crate::json::Object fields => fields
+                     _ => Vec::new())))
+        result => result
+      })
+}
+pub fn cancel(server: _, params: _) {
+let session_id = option_value (string_field "sessionId" params) ~default:"";
+  (match with_state server (|()| hashtbl_find_opt server.attached session_id) { /* RT-TODO: match arms/close */
+  Some attached => attached.cancelled = true
+  None => ());
+  (match server.cancel_handler { /* RT-TODO: match arms/close */
+   Some handler => handler session_id
+   None => ());
+  ()
+}
+pub fn steer(server: _, params: _) {
+/* agent.ts parseSteering: sessionId string + prompt array */
+  match (string_field "sessionId" params, array_field "prompt" params) { /* RT-TODO: match arms/close */
+  None, _ | _, None =>       Err
+        (invalid_params
+           ~data:(obj [ ("details", str "sessionId and prompt are required") ])
+           "Invalid steering request")
+  Some session_id, Some blocks => (
+      match prepare_prompt blocks { /* RT-TODO: match arms/close */
+      Err e => Err e
+      Ok prepared => (
+          match server.steer_handler { /* RT-TODO: match arms/close */
+          Some handler when handler session_id prepared =>               Ok (obj [ ("outcome", str "injected") ])
+          _ =>               Ok
+                (obj
+                   [
+                     ("outcome", str "promptRequired");
+                     ("reason", str "noRunningTurn");
+                   ])))
+
+/* --- JSON-RPC framing --- */
+}
+pub fn result_response(id: _, result: _) {
+obj [ ("jsonrpc", str "2.0"); ("id", id); ("result", result) ]
+}
+pub fn error_response(id: _, error: _) {
+obj [ ("jsonrpc", str "2.0"); ("id", id); ("error", error_json error) ]
+}
+pub fn method_not_found(method_: _) {
+{
+    code = -32601;
+    message = "\"Method not found\": " + method_;
+    data = obj [ ("method", str method_) ];
+  }
+
+/* Handle one decoded message. Returns response lines to write, in
+   order: session/update notifications emitted during a prompt come
+   before the prompt response, as in the original connection. */
+}
+pub fn handle(server: _, message: _) {
+let id = field "id" message;
+  let method_ = string_field "method" message;
+  let params = option_value (field "params" message) ~default:(obj Vec::new());
+  let mut notifications = Vec::new();
+  let mut after = Vec::new();
+  /* Live connection (serve_stdio installed the writer): updates
+     stream to the wire as they happen, so a permission request
+     never overtakes the tool_call update that precedes it and
+     the client sees tokens during the turn, not after it.
+     Without a writer (unit handle_line) they buffer in order. */
+  let sink notification =
+    match server.background_write { /* RT-TODO: match arms/close */
+    Some write => write notification
+    None => notifications = notification  /* RT-TODO: cons */ +  notifications;
+  let emit update =
+    let session_id =
+      option_value (string_field "sessionId" params) ~default:"";
+    sink (update_notification ~session_id update);
+  let thread_id = thread_id (thread_self ());
+  with_state server (|()|       hashtbl_replace server.dispatches thread_id (sink, after));
+  let dispatch () =
+    match method_ { /* RT-TODO: match arms/close */
+    Some "initialize" =>         server.capabilities =
+          parse_capabilities (field "clientCapabilities" params);
+        Ok (initialize_result ~version:server.version params)
+    Some "authenticate" => authenticate params
+    Some "session/new" => new_session server params
+    Some "session/load" => load_session server ~emit params
+    Some "session/list" => list_sessions server params
+    Some "session/delete" => delete_session server params
+    Some "session/resume" => resume_session server params
+    Some "session/close" => close_session server params
+    Some "session/fork" => fork_session server params
+    Some "session/set_config_option" => set_config_option server params
+    Some "session/set_mode" => set_mode server params
+    Some "session/prompt" => prompt server ~emit params
+    Some "_session/steering" => steer server params
+    Some other => Err (method_not_found other)
+    None =>         Err
+          {
+            code = -32600;
+            message = "Invalid Request";
+            data = obj Vec::new();
+          };
+  fun::protect
+    ~finally:(|()|       with_state server (|()| hashtbl_remove server.dispatches thread_id))
+    (|()|       match (id, method_) { /* RT-TODO: match arms/close */
+      None, Some "session/cancel" =>           cancel server params;
+          Vec::new()
+      None, _ => Vec::new() /* other notifications are ignored */
+      Some id, _ =>           let response =
+            match dispatch () { /* RT-TODO: match arms/close */
+            Ok result => result_response id result
+            Err error => error_response id error;
+          let legacy_after = server.after_response;
+          server.after_response = Vec::new();
+          list_rev notifications + [ response ] + after + legacy_after)
+}
+pub fn handle_line(server: _, line: _) {
+let trimmed = string_trim line;
+  if trimmed = "" { Vec::new()
+  } else {
+    match crate::json::parse trimmed { /* RT-TODO: match arms/close */
+    Err _ =>         [
+          error_response crate::json::Null
+            { code: -32700; message: "Parse error"; data: crate::json::Null };
+        ]
+    Ok message => handle server message
+
+/* ndJsonStream stdio loop: one JSON value per line each way.
+   Raw fd IO: channel input_line blocks holding the channel lock,
+   which would deadlock the elicitation reader against the main
+   loop. Server->client requests (elicitation/create) write a
+   request with a fresh id and read until its response;
+   interleaved client messages queue for the main loop. */
+}
+pub fn serve_stdio(server: _, input: _, stdin: _, output: _, stdout: _) /* RT-TODO: labelled/optional params */ {
+let in_fd = unix_descr_of_in_channel input;
+  let out_fd = unix_descr_of_out_channel output;
+  let buffer = buffer_create 8192;
+  let read_line () =
+    let /* RT-TODO: local rec fn */ find_newline () =
+      let contents = buffer_contents buffer;
+      match string_index_opt contents '\n' { /* RT-TODO: match arms/close */
+      Some index =>           let line = string_sub contents 0 index;
+          buffer_clear buffer;
+          buffer_add_string buffer
+            (string_sub contents (index + 1)
+               (string_length contents - index - 1));
+          Some line
+      None =>           let chunk = bytes_create 8192;
+          let count = unix_read in_fd chunk 0 8192;
+          if count = 0 {
+            if buffer_length buffer = 0 { None
+            } else {
+              let line = buffer_contents buffer;
+              buffer_clear buffer;
+              Some line
+          } else { {
+            buffer_add_subbytes buffer chunk 0 count;
+            find_newline ()
+          };
+    find_newline ();
+  let write_mutex = mutex_create ();
+  let write message =
+    let text = crate::json::to_string message + "\n";
+    mutex_lock write_mutex;
+    let /* RT-TODO: local rec fn */ go offset =
+      if offset < string_length text {
+        let written =
+          unix_write out_fd (bytes_of_string text) offset
+            (string_length text - offset);
+        go (offset + written);
+    go 0;
+    mutex_unlock write_mutex;
+  /* Connection multiplex (connection.ts): one reader thread owns
+     stdin. Responses route to the waiting server->client request
+     (a background child's ask included); everything else queues
+     for the dispatch loop, so background threads never race the
+     main loop for input lines. */
+  let inbox_mutex = mutex_create ();
+  let inbox_ready = condition_create ();
+  /* Parse errors queue in input order too: writing them from the
+     reader thread let a later malformed line overtake responses
+     to earlier requests still being dispatched. */
+  let inbox : (crate::json::Json, unit) result queue_t = queue_create ();
+  let waiters : (int, (crate::json::Json, rpc_error) result option ref) hashtbl_t =
+    hashtbl_create 8;
+  let mut closed = false;
+  let reader () =
+    let /* RT-TODO: local rec fn */ go () =
+      match read_line () { /* RT-TODO: match arms/close */
+      None =>           mutex_lock inbox_mutex;
+          closed = true;
+          condition_broadcast inbox_ready;
+          mutex_unlock inbox_mutex
+      Some line => (
+          (match crate::json::parse (string_trim line) { /* RT-TODO: match arms/close */
+           Ok message => (
+               mutex_lock inbox_mutex;
+               let routed =
+                 match (field "id" message, string_field "method" message) { /* RT-TODO: match arms/close */
+                 Some (crate::json::Number text), None => (
+                     match int_of_string_opt text { /* RT-TODO: match arms/close */
+                     Some id => (
+                         match hashtbl_find_opt waiters id { /* RT-TODO: match arms/close */
+                         Some slot =>                              slot =
+                               Some
+                                 (match field "result" message { /* RT-TODO: match arms/close */
+                                  Some result => Ok result
+                                  None => (
+                                      match field "error" message { /* RT-TODO: match arms/close */
+                                      Some error =>                                           Err
+                                            {
+                                              code =
+                                                option_value
+                                                  (option_bind
+                                                     (field "code" error)
+                                                     crate::json::as_int)
+                                                  ~default:(-32603);
+                                              message =
+                                                option_value
+                                                  (string_field "message"
+                                                     error)
+                                                  ~default:
+                                                    "elicitation failed";
+                                              data =
+                                                option_value
+                                                  (field "data" error)
+                                                  ~default:(obj Vec::new());
+                                            }
+                                      None =>                                           Err
+                                            (internal_error
+                                               "elicitation failed")));
+                             true
+                         None => false)
+                     None => false)
+                 _ => false;
+               if not routed { queue_add (Ok message) inbox;
+               condition_broadcast inbox_ready;
+               mutex_unlock inbox_mutex)
+           Err _ =>                if string_trim line != "" { {
+                 mutex_lock inbox_mutex;
+                 queue_add (Err ()) inbox;
+                 condition_broadcast inbox_ready;
+                 mutex_unlock inbox_mutex
+               });
+          go ());
+    go ();
+  let request method_ params =
+    mutex_lock inbox_mutex;
+    let id = server.next_request_id;
+    server.next_request_id = id + 1;
+    let mut slot = None;
+    hashtbl_replace waiters id slot;
+    mutex_unlock inbox_mutex;
+    write
+      (obj
+         [
+           ("jsonrpc", str "2.0");
+           ("id", int id);
+           ("method", str method_);
+           ("params", params);
+         ]);
+    mutex_lock inbox_mutex;
+    while slot = None && not closed {
+      condition_wait inbox_ready inbox_mutex
+    };
+    hashtbl_remove waiters id;
+    let result = slot;
+    mutex_unlock inbox_mutex;
+    match result { /* RT-TODO: match arms/close */
+    Some result => result
+    None => Err (internal_error "ACP client closed the connection");
+  server.request_client = Some request;
+  server.background_write = Some write;
+  let _ = (thread_create reader ());
+  /* Concurrent dispatch (agent.ts handlers run as independent
+     fibers): a prompt turn no longer blocks session/cancel,
+     _session/steering, or prompts on other sessions behind it.
+     Writes stay serialized in [write]; per-dispatch emit/after
+     state is thread-keyed in [handle]. */
+  let mut workers = Vec::new();
+  let /* RT-TODO: local rec fn */ loop () =
+    mutex_lock inbox_mutex;
+    while queue_is_empty inbox && not closed {
+      condition_wait inbox_ready inbox_mutex
+    };
+    let message =
+      if queue_is_empty inbox { None } else { Some (queue_take inbox);
+    mutex_unlock inbox_mutex;
+    match message { /* RT-TODO: match arms/close */
+    None => ()
+    Some (Err ()) =>         write
+          (error_response crate::json::Null
+             { code: -32700; message: "Parse error"; data: crate::json::Null });
+        loop ()
+    Some (Ok message) =>         let worker =
+          thread_create
+            (|()|               /* RT-TODO: try/exception => Result match */ { list_iter write (handle server message) { /* RT-TODO: match arms/close */ _ => ())
+            ();
+        workers = worker  /* RT-TODO: cons */ +  workers;
+        loop ();
+  loop ();
+  list_iter thread_join workers;
+  server.background_write = None;
+  server.request_client = None
+}

@@ -1,0 +1,256 @@
+// Ported from lib/codemode_fetch.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+/* codemode/fetch.ts (CodeModeFetch): the fetch extension's pure
+   decisions. The request execution itself (permission ask, redirect
+   following, streaming response) lives with the Code Mode host; the
+   per-call idempotency predicate and the display shape are here.  */
+pub const timeout_ms: i64 = 30_000;
+
+pub const max_redirects: i64 = 20;
+
+pub fn redirect_statuses() {
+    vec![301, 302, 303, 307, 308]
+}
+
+pub fn is_record(__arg: _) {
+    match __arg {
+        crate::json::Json::Object(_) => true,
+        _ => false,
+    }
+}
+
+/* Only a GET or HEAD in flight is aborted and sent again when the run
+   resumes; anything else is not retried, so a run with one in flight
+   cannot be suspended. fetch only accepts a string method, and a
+   request with anything else may be a write it would reject: never
+   treat one as a read, or the suspend would abort it and a resume
+   would send it again. [args] is the host call's argument list:
+   [input] or [input; init].  */
+pub fn idempotent(args: _) {
+    {
+        let init = match args {
+            [_, init, _ @ ..] => Some(init),
+            _ => None,
+        };
+        match init {
+            Some(init @ crate::json::Json::Object(_)) => match crate::json::find("method", init) {
+                None => true,
+                Some(crate::json::Json::String(method_)) => {
+                    let method_ = method_.to_ascii_uppercase();
+                    ((method_ == "GET") || (method_ == "HEAD"))
+                },
+                Some(_) => false,
+            },
+            _ => true,
+        }
+    }
+}
+
+/* What to show for a fetch call: its method and URL. The original
+   stringifies a non-string method (String(init.method)); Json values
+   render the way JS String() would for the shapes a script can pass.  */
+pub fn display(args: _) {
+    {
+        let (input, init) = match args {
+            [input, init, _ @ ..] => (input, Some(init)),
+            [input] => (input, None),
+            [] => (crate::json::Json::Null, None),
+        };
+        {
+            let js_string = |__arg| match __arg {
+                crate::json::Json::String(s) => s,
+                crate::json::Json::Number(raw) => raw,
+                crate::json::Json::Bool(b) => if b {
+                    "true"
+                } else {
+                    "false"
+                },
+                crate::json::Json::Null => "null",
+                crate::json::Json::Array(items) => items.iter().cloned().map(|__arg| match __arg {
+                    crate::json::Json::String(s) => s,
+                    crate::json::Json::Number(raw) => raw,
+                    crate::json::Json::Bool(b) => if b {
+                        "true"
+                    } else {
+                        "false"
+                    },
+                    crate::json::Json::Null => "",
+                    crate::json::Json::Array(_) | crate::json::Json::Object(_) => "[object Object]",
+                }).collect::<Vec<_>>().join(&","),
+                crate::json::Json::Object(_) => "[object Object]",
+            };
+            {
+                let method_ = match init {
+                    Some(init @ crate::json::Json::Object(_)) => match crate::json::find("method", init) {
+                        Some(value) => (js_string)(value).to_ascii_uppercase(),
+                        None => "GET",
+                    },
+                    _ => "GET",
+                };
+                (method_, (js_string)(input))
+            }
+        }
+    }
+}
+
+// ---- fetch.ts request decisions ----
+pub fn strip_fragment(url: _) {
+    match url.find(b'#' as char).map(|i| i as i64) {
+        Some(i) => url[(0) as usize..((0) + (i)) as usize].to_string(),
+        None => url,
+    }
+}
+
+pub fn scheme_of(url: _) {
+    match url.find(b':' as char).map(|i| i as i64) {
+        Some(i) if (i > 0) => Some(format!("{}{}", url[(0) as usize..((0) + (i)) as usize].to_string().to_ascii_lowercase(), ":")),
+        _ => None,
+    }
+}
+
+pub fn has_credentials(url: _) {
+    match url.find(b':' as char).map(|i| i as i64) {
+        None => false,
+        Some(i) => {
+            let rest = url[((i + 1)) as usize..(((i + 1)) + ((((url.len() as i64) - i) - 1))) as usize].to_string();
+            if (((rest.len() as i64) >= 2) && (rest[(0) as usize..((0) + (2)) as usize].to_string() == "//")) {
+                {
+                    let authority = rest[(2) as usize..((2) + (((rest.len() as i64) - 2))) as usize].to_string();
+                    {
+                        let authority = match authority.find(b'/' as char).map(|i| i as i64) {
+                            Some(j) => authority[(0) as usize..((0) + (j)) as usize].to_string(),
+                            None => authority,
+                        };
+                        authority.contains(b'@' as char)
+                    }
+                }
+            } else {
+                false
+            }
+        },
+    }
+}
+
+/* Initial URL validation (fetch.ts): file: and credential URLs are
+   refused before permission; opencode: is handled by the api path.  */
+pub fn validate_initial(url: _) {
+    {
+        let url = (strip_fragment)(url);
+        match (scheme_of)(url) {
+            Some("file:") => Err("fetch cannot be used for filesystem access."),
+            _ if (has_credentials)(url) => Err("fetch cannot be used with credentials in the URL."),
+            _ => Ok(url),
+        }
+    }
+}
+
+pub fn validate_redirect(from: _, next: _) {
+    match (scheme_of)(next) {
+        Some("http:" | "https:") => if (has_credentials)(next) {
+            Err("fetch cannot follow a redirect with credentials in the URL.")
+        } else {
+            Ok((strip_fragment)(next))
+        },
+        Some(protocol) => Err(format!("fetch cannot follow a redirect to {} URLs.", protocol)),
+        None => Err("fetch cannot follow a redirect to  URLs."),
+    }
+}
+
+pub fn is_redirect_status(status: _) {
+    redirect_statuses.contains(&status)
+}
+
+/* redirected(): 303 (except HEAD) and 301/302 after POST become GET
+   without body/content headers; cross-origin drops credentials.  */
+pub fn redirected_method(status: _, method_: _) {
+    {
+        let method_ = method_.to_ascii_uppercase();
+        if ((status == 303) && (method_ != "HEAD")) {
+            ("GET", true)
+        } else {
+            if (((status == 301) || (status == 302)) && (method_ == "POST")) {
+                ("GET", true)
+            } else {
+                (method_, false)
+            }
+        }
+    }
+}
+
+pub fn origin_of(url: _) {
+    match url.find(b':' as char).map(|i| i as i64) {
+        None => url,
+        Some(i) => {
+            let rest = url[((i + 1)) as usize..(((i + 1)) + ((((url.len() as i64) - i) - 1))) as usize].to_string();
+            if (((rest.len() as i64) >= 2) && (rest[(0) as usize..((0) + (2)) as usize].to_string() == "//")) {
+                {
+                    let authority = rest[(2) as usize..((2) + (((rest.len() as i64) - 2))) as usize].to_string();
+                    {
+                        let authority = match authority.find(b'/' as char).map(|i| i as i64) {
+                            Some(j) => authority[(0) as usize..((0) + (j)) as usize].to_string(),
+                            None => authority,
+                        };
+                        {
+                            let authority = match authority.rfind(b'@' as char).map(|i| i as i64) {
+                                Some(j) => authority[((j + 1)) as usize..(((j + 1)) + ((((authority.len() as i64) - j) - 1))) as usize].to_string(),
+                                None => authority,
+                            };
+                            format!("{}{}", url[(0) as usize..((0) + (i)) as usize].to_string().to_ascii_lowercase(), format!("{}{}", "://", authority))
+                        }
+                    }
+                }
+            } else {
+                url
+            }
+        },
+    }
+}
+
+/* fetch.ts fetchOpencode headers: user headers normalized the way
+   Headers does (lowercase names, later wins), then
+   x-opencode-directory is injected (encodeURIComponent of the
+   session directory) unless already present or the path already
+   carries location[directory]=.  */
+pub fn encode_uri_component(value: _) {
+    {
+        let mut buf = String::with_capacity(((value.len() as i64)) as usize);
+        {
+            { for c in value.bytes() { (|c| match c {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => { buf.push(c as char); },
+                c => crate::printf::bprintf(buf, "%%%02X", (c as i64)),
+            })(c); } };
+            buf.clone()
+        }
+    }
+}
+
+pub fn contains_sub(text: _, needle: _) {
+    {
+        let n = (needle.len() as i64);
+        let len = (text.len() as i64);
+        {
+            fn go(i: _) {
+                (((i + n) <= len) && ((text[(i) as usize..((i) + (n)) as usize].to_string() == needle) || (go)((i + 1))))
+            }
+            ((n == 0) || (go)(0))
+        }
+    }
+}
+
+pub fn opencode_headers(directory: _, path: _, headers: _) {
+    {
+        let normalized = { let mut v = headers.iter().cloned().fold(Vec::new(), |acc, x| (|acc, __p1| {
+            let (name, value) = __p1;
+            {
+                let name = name.to_ascii_lowercase();
+                { let mut v = vec![(name, value)]; v.extend(acc.iter().cloned().filter(|(k, _)| *k != name).collect::<Vec<_>>()); v }
+            }
+        })(acc, x)).clone(); v.reverse(); v };
+        if (normalized.iter().any(|(k, _)| *k == "x-opencode-directory") || (contains_sub)(path, "location[directory]=")) {
+            normalized
+        } else {
+            { let mut v = normalized.clone(); v.extend(vec![("x-opencode-directory", (encode_uri_component)(directory))]); v }
+        }
+    }
+}

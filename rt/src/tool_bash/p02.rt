@@ -1,0 +1,434 @@
+// Ported from lib/tool_bash.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+pub fn execute(authorize: _, cwd: _, session_id: _, extra_env: _, shell: _, has_shell_deny: _, false: _, persistent: _, subagent_join: _, automation: _, codemode: _, codemode_timeout: _, wait: _, max_lines: _, max_bytes: _, on_interrupted: _, _: _, on_started: _, cancelled: _, input: _) /* RT-TODO: labelled/optional params */ {
+if subagent_join && automation && persistent {
+    Err persistent_automation_error
+  } else { {
+  let _ = wait;
+  let persistent = subagent_join && persistent;
+  let workdir = resolve ~cwd (option_value input.workdir ~default:cwd);
+  let /* RT-TODO: local rec fn */ authorize_all = match _arg { /* RT-TODO: function arms/close */
+    Vec::new() => Ok ()
+    request  /* RT-TODO: cons */ +  rest => (
+        match authorize request { /* RT-TODO: match arms/close */
+        Ok () => authorize_all rest
+        Err _ as error => error);
+  match match permission_requests_result ~has_shell_deny ~cwd input { /* RT-TODO: match arms/close */
+    Err _ as error => error
+    Ok requests => authorize_all requests
+  with
+  Err _ as error => error
+  Ok () =>       if cancelled () {
+        Err "Command interrupted by the user before it started."
+      } } else { if not (sys_file_exists workdir) {
+        Err (printf_sprintf "Working directory does not exist: %s" workdir)
+      } } else { if not (sys_is_directory workdir) {
+        Err (printf_sprintf "Working directory is not a directory: %s" workdir)
+      } else {
+        /* Code Mode input has no background parameter; persistent
+           implies background on both surfaces. */
+        let background =
+          persistent
+          || ((not codemode)
+              && option_value input.background ~default:false);
+        /* A background or Code Mode timeout stops the command; a
+           direct foreground timeout moves it to the background.
+           Persistent shells have no timeout. */
+        let stops = background || codemode || automation;
+        let timeout_ms =
+          if persistent { 0
+          } } else { if codemode && codemode_timeout {
+            min
+              (match input.timeout { /* RT-TODO: match arms/close */
+               Some t when t > 0 => t
+               _ => codemode_timeout_ms)
+              codemode_max_timeout_ms
+          } } else { if stops { option_value input.timeout ~default:0
+          } else {
+            min
+              (match input.timeout { /* RT-TODO: match arms/close */
+               Some t when t > 0 => t
+               _ => default_timeout_ms)
+              max_timeout_ms;
+        let shell = option_value shell ~default:(select_shell ());
+        let output_path =
+          filename_temp_file "sh_" ".out";
+        let started = unix_gettimeofday ();
+        let env = shell_environment ?session_id ~extra_env ();
+        let fd =
+          unix_openfile output_path [ unix_O_CLOEXEC; unix_O_WRONLY; unix_O_TRUNC ] 0o600;
+        let devnull = unix_openfile crate::platform::Process.devnull_path [ unix_O_CLOEXEC; unix_O_RDONLY ] 0;
+        /* Platform.Process.spawn (Windows has no fork): Unix
+           keeps fork+setsid+chdir+execve in the child, so the
+           parent cwd is never touched and the shell leads its
+           own process group for tree kill; Windows is
+           CreateProcess (no setsid, cwd via the spawn lock).
+           Exec/chdir failure used to ride a close-on-exec error
+           pipe back to a Unix_error raise here; Spawn has no
+           such channel, so on Unix a parent-side pre-flight
+           (shell exists, is not a directory, is executable)
+           raises the same Unix_error (error, "execve", "")
+           shape for the common ENOENT/EACCES cases before
+           spawning, and any residual child failure (bad
+           interpreter, ENOEXEC, workdir raced away) exits 127
+           in the child and surfaces as a shell exit code
+           instead of a raise. On Windows CreateProcess raises
+           in the parent and is re-raised in that same shape.
+           The old 10s bounded wait for a wedged error-pipe
+           report is gone with the pipe: spawn itself is
+           synchronous and cannot wedge that way. */
+        let argv = shell_args shell input.command;
+        let pid =
+          (if not crate::platform::is_windows {
+             match unix_access shell [ unix_X_OK ] { /* RT-TODO: match arms/close */
+             () =>                  if (/* RT-TODO: try/exception => Result match */ { sys_is_directory shell { /* RT-TODO: match arms/close */ Sys_error _ => false) { {
+                   unix_close fd;
+                   unix_close devnull;
+                   return Err(/* RT-TODO: raise */ (unix_Unix_error (unix_EACCES, "execve", ""))
+                 }
+             exception unix_Unix_error (error, _, _) =>                  unix_close fd;
+                 unix_close devnull;
+                 return Err(/* RT-TODO: raise */ (unix_Unix_error (error, "execve", "")));
+          match
+            crate::platform::Process.spawn ~env ~setsid:true ~cwd:workdir
+              ~search_path:false ~prog:shell ~argv ~stdin:devnull
+              ~stdout:fd ~stderr:fd ()
+          with
+          pid => pid
+          exception unix_Unix_error (error, _, _) =>               unix_close fd;
+              unix_close devnull;
+              return Err(/* RT-TODO: raise */ (unix_Unix_error (error, "execve", ""));
+        unix_close fd;
+        unix_close devnull;
+        let shell_id = shell_id_of_pid pid;
+        let bg_deadline =
+          if background && timeout_ms > 0 {
+            Some (started + (float_of_int timeout_ms / 1000.))
+          } else { None;
+        let mut bg_timed_out = false;
+        /* setsid group kill on Unix, taskkill /T tree kill on
+           Windows (Platform.Process.kill_tree); the negative group pid
+           never reaches Win32. */
+        let kill_group signal = crate::platform::Process.kill_tree pid (crate::platform::Process.Number signal);
+        /* shell.ts startJob: every non-automation shell registers
+           its job at spawn under its shell ID, with the shell
+           recovery record. Persistent/background shells are
+           backgrounded from start (durable row before the call
+           returns); a non-persistent foreground shell is a
+           foreground job until timeout/ctrl+b backgrounds it.
+           The poll reaps the child only once backgrounded, so it
+           never steals the foreground wait's exit status. */
+        let shell_job : crate::background_jobs::job option ref = ref None;
+        let register_shell_job ~backgrounded =
+          match session_id { /* RT-TODO: match arms/close */
+          Some session_id => (
+              match crate::background_jobs::find session_id shell_id { /* RT-TODO: match arms/close */
+              Some job =>                   shell_job = Some job;
+                  if backgrounded {
+                    let _ = (crate::background_jobs::background job)
+              None =>                   let mut notice_metadata = Vec::new();
+                  let job =
+                    crate::background_jobs::register ~session_id ~notice_metadata
+                      ~kind:crate::background_jobs::Shell ~id:shell_id ~persistent
+                      ~backgrounded
+                      ?notification_id:
+                        (if backgrounded {
+                           crate::job_recovery::shell_notification_id shell_id
+                         } else { None)
+                      ~recovery:
+                        (crate::job_recovery::shell_recovery_json
+                           {
+                             crate::job_recovery::shell_session_id = session_id;
+                             shell_id;
+                             command = input.command;
+                             persistent;
+                           })
+                      ~command:input.command ~path:output_path
+                    ~cancel:(|()|                       /* setsid group kill; original grace is 3s
+                         before SIGKILL, asynchronously so cancel
+                         itself does not block the caller. */
+                      kill_group sys_sigterm;
+                      let _ =
+                        (thread_create
+                           (|()|                              unix_sleepf 3.0;
+                             kill_group sys_sigkill)
+                           ()))
+                    ~poll:(|()|                       match shell_job { /* RT-TODO: match arms/close */
+                      Some job when not job.crate::background_jobs::backgrounded =>                           None
+                      _ => {
+                      (match bg_deadline { /* RT-TODO: match arms/close */
+                       Some deadline
+                         when (not bg_timed_out)
+                              && unix_gettimeofday () >= deadline =>                            bg_timed_out = true;
+                           kill_group sys_sigterm;
+                           let _ =
+                             (thread_create
+                                (|()|                                   unix_sleepf 3.0;
+                                  kill_group sys_sigkill)
+                                ())
+                       _ => ());
+                      let finish exit_code signal =
+                        let text, truncated =
+                          truncate_file ?max_lines ?max_bytes
+                            ~full_output_path:output_path output_path;
+                        let out : output =
+                          {
+                            status = Completed;
+                            exit_code;
+                            signal;
+                            truncated;
+                            full_output_path = Some output_path;
+                            shell_id = Some shell_id;
+                            pid = Some pid;
+                            wall_time_seconds =
+                              unix_gettimeofday () - started;
+                            output = text;
+                            timeout = bg_timed_out;
+                          };
+                        notice_metadata =
+                          crate::shell_result::metadata
+                            {
+                              crate::shell_result::output = text;
+                              truncated;
+                              exit = exit_code;
+                              signal;
+                              timeout = bg_timed_out;
+                              killed = None;
+                            }
+                          + crate::shell_result::background_metadata
+                              {
+                                crate::shell_result::output = text;
+                                truncated;
+                                exit = exit_code;
+                                signal;
+                                timeout = bg_timed_out;
+                                killed = None;
+                              };
+                        Some
+                          ( crate::background_jobs::Completed,
+                            string_concat "\n\n"
+                              (to_model_content out timeout_ms) );
+                      match unix_waitpid [ unix_WNOHANG ] pid { /* RT-TODO: match arms/close */
+                      0, _ => None
+                      _, unix_WEXITED code => finish (Some code) None
+                      _, unix_WSIGNALED signal =>                           finish None (Some (signal_name signal))
+                      _, unix_WSTOPPED _ => None
+                      exception unix_Unix_error (unix_ECHILD, _, _) =>                           let text, truncated =
+                            truncate_file ?max_lines ?max_bytes
+                              ~full_output_path:output_path output_path;
+                          notice_metadata =
+                            [ ("truncated", crate::json::Bool truncated) ];
+                          Some (crate::background_jobs::Completed, text)
+                      })
+                    ();
+                  shell_job = Some job;
+                  crate::background_jobs::watch job)
+          None => ();
+        if not automation { register_shell_job ~backgrounded:background;
+        /* shell.ts: context.progress({shellID}) at spawn, so the
+           running part carries the ID ShellDisplay polls
+           shell.output with; without it the transcript cannot
+           show live output until the call settles. */
+        (/* RT-TODO: try/exception => Result match */ { on_started shell_id { /* RT-TODO: match arms/close */ _ => ());
+        let background_result timed_out =
+          /* Moving to the background flips the job registered at
+             spawn (assigning its notification id + durable row);
+             automation shells, which never registered, register
+             here as before. */
+          register_shell_job ~backgrounded:true;
+          let wall = unix_gettimeofday () - started;
+          let text =
+            string_concat "\n"
+              ([
+                 printf_sprintf "Command moved to the background (shell ID: %s)."
+                   shell_id;
+                 printf_sprintf "PID: %d" pid;
+                 printf_sprintf "Output is streaming to: %s" output_path;
+               ]
+              +               if timed_out {
+                [
+                  "";
+                  printf_sprintf
+                    "The command did not finish within its timeout of %s seconds and was moved to the background. Do not start another copy while it is running."
+                    (let seconds = float_of_int timeout_ms / 1000.;
+                     if float_is_integer seconds {
+                       string_of_int (int_of_float seconds)
+                     } else { printf_sprintf "%g" seconds);
+                ]
+              } else { Vec::new());
+          Ok
+            {
+              status = Running;
+              exit_code = None;
+              signal = None;
+              truncated = false;
+              full_output_path = Some output_path;
+              shell_id = Some shell_id;
+              pid = Some pid;
+              wall_time_seconds = wall;
+              output = text;
+              timeout = false;
+            };
+        if background { background_result false
+        } else {
+          let bg_flag =
+            match session_id { /* RT-TODO: match arms/close */
+            Some session_id =>                 Some
+                  (crate::background_jobs::register_blocking ~session_id
+                     ~id:shell_id ~type_:"shell" ~title:input.command)
+            None => None;
+          let deadline = started + (float_of_int timeout_ms / 1000.);
+          let /* RT-TODO: local rec fn */ wait () =
+            match unix_waitpid [ unix_WNOHANG ] pid { /* RT-TODO: match arms/close */
+            0, _ =>                 if cancelled () { {
+                  kill_group sys_sigterm;
+                  let stop_deadline = unix_gettimeofday () + 0.5;
+                  let /* RT-TODO: local rec fn */ reap () =
+                    match unix_waitpid [ unix_WNOHANG ] pid { /* RT-TODO: match arms/close */
+                    0, _ =>                         if unix_gettimeofday () >= stop_deadline { {
+                          kill_group sys_sigkill;
+                          let _ = (unix_waitpid Vec::new() pid)
+                        }
+                        } else { {
+                          unix_sleepf 0.02;
+                          reap ()
+                        }
+                    _ => ()
+                    exception unix_Unix_error (unix_ECHILD, _, _) => ();
+                  reap ();
+                  `Interrupted
+                }
+                } } else { if match bg_flag { /* RT-TODO: match arms/close */ Some flag => flag | None => false { `Backgrounded
+                } } else { if timeout_ms > 0 && unix_gettimeofday () >= deadline { `Timeout
+                } else { {
+                  unix_sleepf 0.02;
+                  wait ()
+                }
+            _, unix_WEXITED code => `Exited (Some code, None)
+            _, unix_WSIGNALED signal =>                 `Exited (None, Some (signal_name signal))
+            _, unix_WSTOPPED _ =>                 unix_sleepf 0.02;
+                wait ()
+            exception unix_Unix_error (unix_ECHILD, _, _) =>                 /* Already reaped elsewhere (concurrent poll /
+                   SIGCHLD): settle instead of raising into the
+                   turn, which left it stuck in Thinking. */
+                `Exited (None, None);
+          let wait_result = wait ();
+          crate::background_jobs::unregister_blocking shell_id;
+          /* Foreground outcomes settle + consume the job (the
+             result is read inline, no notice/row); backgrounded
+             outcomes keep it for the notice. */
+          (match (shell_job, wait_result) { /* RT-TODO: match arms/close */
+           Some job, `Exited _ =>                crate::background_jobs::settle job crate::background_jobs::Completed "";
+               crate::background_jobs::consume job
+           Some job, `Interrupted =>                crate::background_jobs::settle job crate::background_jobs::Cancelled "";
+               crate::background_jobs::consume job
+           Some job, `Timeout when stops =>                crate::background_jobs::settle job crate::background_jobs::Completed "";
+               crate::background_jobs::consume job
+           _ => ());
+          match wait_result { /* RT-TODO: match arms/close */
+          `Backgrounded => background_result false
+          `Interrupted =>               let text, truncated =
+                truncate_file ?max_lines ?max_bytes
+                  ~full_output_path:output_path output_path;
+              let stopped =
+                crate::shell_result::interrupted
+                   {
+                     crate::shell_result::info =
+                       {
+                         id = shell_id;
+                         status = "killed";
+                         command = input.command;
+                         cwd = workdir;
+                         shell;
+                         file = output_path;
+                         exit = None;
+                         signal = Some "SIGTERM";
+                       };
+                     capture =
+                       Some
+                         {
+                           output = text;
+                           truncated;
+                           killed = Some "interrupted";
+                         };
+                   };
+              on_interrupted
+                [
+                  ("interrupted", crate::message::Bool true);
+                  ("truncated", crate::message::Bool truncated);
+                  ("shellID", crate::message::String shell_id);
+                  ("notice", crate::message::String stopped.notice);
+                ];
+              Err stopped.message
+          `Timeout =>               if not stops { background_result true
+              } else { {
+                /* A stopping timeout kills the command (SIGTERM,
+                   SIGKILL after the grace) and settles with the
+                   output so far. */
+                kill_group sys_sigterm;
+                let stop_deadline = unix_gettimeofday () + 3.0;
+                let /* RT-TODO: local rec fn */ reap () =
+                  match unix_waitpid [ unix_WNOHANG ] pid { /* RT-TODO: match arms/close */
+                  0, _ =>                       if unix_gettimeofday () >= stop_deadline { {
+                        kill_group sys_sigkill;
+                        match unix_waitpid Vec::new() pid { /* RT-TODO: match arms/close */
+                        _, unix_WEXITED code => (Some code, None)
+                        _, unix_WSIGNALED signal =>                             (None, Some (signal_name signal))
+                        _ => (None, Some "SIGKILL")
+                      }
+                      } else { {
+                        unix_sleepf 0.02;
+                        reap ()
+                      }
+                  _, unix_WEXITED code => (Some code, None)
+                  _, unix_WSIGNALED signal =>                       (None, Some (signal_name signal))
+                  _, unix_WSTOPPED _ => reap ()
+                  exception unix_Unix_error (unix_ECHILD, _, _) =>                       (None, Some "SIGTERM");
+                let exit_code, signal = reap ();
+                let text, truncated =
+                  truncate_file ?max_lines ?max_bytes
+                    ~full_output_path:output_path output_path;
+                if codemode || automation {
+                  Err
+                    (timed_out_message ~command:input.command
+                       ~timeout:timeout_ms ~output:text
+                       ~full_output_path:
+                         (if truncated { Some output_path } else { None)
+                       ~capped:(codemode && codemode_timeout))
+                } else {
+                  Ok
+                    {
+                      status = Completed;
+                      exit_code;
+                      signal;
+                      truncated;
+                      full_output_path =
+                        (if truncated { Some output_path } else { None);
+                      shell_id = None;
+                      pid = None;
+                      wall_time_seconds = unix_gettimeofday () - started;
+                      output = text;
+                      timeout = true;
+                    }
+              }
+          `Exited (exit_code, signal) =>               let wall = unix_gettimeofday () - started;
+              let text, truncated =
+                truncate_file ?max_lines ?max_bytes
+                  ~full_output_path:output_path output_path;
+              if not truncated { sys_remove output_path;
+              Ok
+                {
+                  status = Completed;
+                  exit_code;
+                  signal;
+                  truncated;
+                  full_output_path =
+                    (if truncated { Some output_path } else { None);
+                  shell_id = None;
+                  pid = None;
+                  wall_time_seconds = wall;
+                  output = text;
+                  timeout = false;
+                }
+  }
+}

@@ -1,0 +1,925 @@
+// Ported from lib/runner_provider.ml (ococ 0.1.249)
+// part 03 of runner_provider
+
+pub fn tool_output_schemas() {
+  let str = crate::message::object [ ("type", crate::message::string "string") ] ;
+  let bool = crate::message::object [ ("type", crate::message::string "boolean") ] ;
+  let num = crate::message::object [ ("type", crate::message::string "number") ] ;
+  let int = crate::message::object [ ("type", crate::message::string "integer") ] ;
+  // PositiveInt
+  let positive_int =
+    crate::message::object
+      [
+        ("type", crate::message::string "integer");
+        ("exclusiveMinimum", crate::message::int 0);
+      ]
+  ;
+  let next description =
+    crate::message::object
+      [
+        ("type", crate::message::string "integer");
+        ("exclusiveMinimum", crate::message::int 0);
+        ("description", crate::message::string description);
+      ]
+  ;
+  let nullable t =
+    crate::message::object
+      [ ("anyOf", crate::message::array [ t; crate::message::object [ ("type", crate::message::string "null") ] ]) ]
+  ;
+  let arr items =
+    crate::message::object
+      [ ("type", crate::message::string "array"); ("items", items) ]
+  ;
+  let obj fields required = schema fields required ;
+  [
+    ( "read",
+      crate::message::object
+        [
+          ( "anyOf",
+            crate::message::array
+              [
+                obj
+                  [
+                    ("type", crate::message::object [ ("const", crate::message::string "text") ]);
+                    ("offset", positive_int);
+                    ( "next",
+                      next
+                        "The line to continue reading from. Absent when the \
+                         content reaches the end of the file." );
+                    ("content", str);
+                  ]
+                  [ "type"; "offset"; "content" ];
+                obj
+                  [
+                    ( "type",
+                      crate::message::object [ ("const", crate::message::string "directory") ] );
+                    ( "next",
+                      next
+                        "The entry to continue reading from. Absent when the \
+                         listing reaches the last entry." );
+                    ("entries", arr str);
+                  ]
+                  [ "type"; "entries" ];
+                obj
+                  [
+                    ("type", crate::message::object [ ("const", crate::message::string "media") ]);
+                    ("uri", str);
+                    ("mime", str);
+                    ("name", str);
+                  ]
+                  [ "type"; "uri"; "mime"; "name" ];
+              ] );
+        ] );
+    ( "glob",
+      arr
+        (obj
+           [
+             ("path", str);
+             ( "type",
+               crate::message::object
+                 [
+                   ( "anyOf",
+                     crate::message::array
+                       [
+                         crate::message::object
+                           [ ("const", crate::message::string "file") ];
+                         crate::message::object
+                           [ ("const", crate::message::string "directory") ];
+                       ] );
+                 ] );
+           ]
+           [ "path"; "type" ]) );
+    ( "grep",
+      arr
+        (obj
+           [
+             ("entry", obj [ ("path", str); ("type", str) ] [ "path"; "type" ]);
+             ("line", int);
+             ("offset", int);
+             ("text", str);
+             ( "submatches",
+               arr (obj [ ("text", str); ("start", int); ("end", int) ] [ "text"; "start"; "end" ]) );
+           ]
+           [ "entry"; "line"; "offset"; "text"; "submatches" ]) );
+    ("edit", str);
+    ("write", str);
+    ( "patch",
+      crate::message::object
+        [
+          ("type", crate::message::string "object");
+          ("additionalProperties", crate::message::bool false);
+        ] );
+    ( "shell",
+      obj
+        [
+          ("output", str);
+          ("exitCode", nullable int);
+          ("truncated", bool);
+          ("wallTimeSeconds", num);
+          ("shellID", str);
+          ("signal", str);
+          ("killed", str);
+          ("fullOutputPath", str);
+          ("pid", int);
+        ]
+        [ "output"; "exitCode"; "truncated"; "wallTimeSeconds" ] );
+    // Output items: only url is required; title/content/published
+// are optional (websearch.ts Output).
+    ("websearch", arr (obj [ ("url", str); ("title", str); ("content", str); ("published", num) ] [ "url" ]));
+    ("webfetch", obj [ ("contentType", str); ("output", str) ] [ "contentType"; "output" ]);
+    ("question", obj [ ("answers", arr (arr str)) ] [ "answers" ]);
+    ( "subagent",
+      obj
+        [
+          ("sessionID", str);
+          ( "status",
+            crate::message::object [ ("const", crate::message::string "running") ] );
+          ("output", str);
+        ]
+        [ "sessionID"; "status"; "output" ] );
+    ( "todowrite",
+      obj
+        [
+          ( "todos",
+            arr (obj [ ("content", str); ("status", str) ] [ "content"; "status" ]) );
+        ]
+        [ "todos" ] );
+    ("skill", obj [ ("directory", str); ("content", str) ] [ "directory"; "content" ]);
+    ("wait", str);
+    ("cancel", str);
+    ( "request_secret",
+      obj
+        [
+          ("name", str);
+          ( "status",
+            crate::message::object
+              [
+                ("type", crate::message::string "string");
+                ( "enum",
+                  crate::message::array
+                    [
+                      crate::message::string "already_set";
+                      crate::message::string "set";
+                    ] );
+              ] );
+          ( "scope",
+            crate::message::object
+              [
+                ("type", crate::message::string "string");
+                ( "enum",
+                  crate::message::array
+                    [ crate::message::string "global"; crate::message::string "project" ] );
+              ] );
+        ]
+        [ "name"; "status"; "scope" ] );
+    ( "cd",
+      obj [ ("cwd", nullable str); ("environment", nullable str) ]
+        [ "cwd"; "environment" ] );
+    ( "classify",
+      crate::message::object
+        [
+          ("type", crate::message::string "object");
+          ( "additionalProperties",
+            crate::message::object
+              [
+                ( "anyOf",
+                  crate::message::array
+                    [
+                      obj
+                        [
+                          ( "type",
+                            crate::message::object
+                              [ ("const", crate::message::string "predicate") ] );
+                          ("probability", num);
+                        ]
+                        [ "type"; "probability" ];
+                      obj
+                        [
+                          ( "type",
+                            crate::message::object
+                              [ ("const", crate::message::string "choice") ] );
+                          ( "choice",
+                            crate::message::object
+                              [
+                                ( "anyOf",
+                                  crate::message::array [ str; bool; num ] );
+                              ] );
+                          ( "probabilities",
+                            arr
+                              (obj
+                                 [
+                                   ( "value",
+                                     crate::message::object
+                                       [
+                                         ( "anyOf",
+                                           crate::message::array [ str; bool; num ] );
+                                       ] );
+                                   ("probability", num);
+                                 ]
+                                 [ "value"; "probability" ]) );
+                          ("confidence", num);
+                        ]
+                        [ "type"; "choice"; "probabilities"; "confidence" ];
+                      obj
+                        [
+                          ( "type",
+                            crate::message::object
+                              [ ("const", crate::message::string "score") ] );
+                          ("score", num);
+                          ( "probabilities",
+                            arr
+                              (obj
+                                 [
+                                   ("value", int);
+                                   ("label", str);
+                                   ("probability", num);
+                                 ]
+                                 [ "value"; "label"; "probability" ]) );
+                          ("confidence", num);
+                        ]
+                        [ "type"; "score"; "probabilities"; "confidence" ];
+                      obj
+                        [
+                          ( "type",
+                            crate::message::object
+                              [ ("const", crate::message::string "error") ] );
+                          ("reason", str);
+                          ("message", str);
+                        ]
+                        [ "type"; "reason" ];
+                    ] );
+              ] );
+        ] );
+    ("generate_image", str);
+    ("generate_video", str);
+    ( "opencode_session_rename",
+      obj [ ("sessionID", str); ("title", str) ] [ "sessionID"; "title" ] );
+    ( "opencode_session_move",
+      obj [ ("sessionID", str); ("directory", str) ]
+        [ "sessionID"; "directory" ] );
+    ("opencode_worktree_create", obj [ ("directory", str) ] [ "directory" ]);
+    ( "opencode_worktree_list",
+      obj
+        [
+          ( "worktrees",
+            arr (obj [ ("directory", str); ("strategy", str) ] [ "directory" ]) );
+        ]
+        [ "worktrees" ] );
+    ( "opencode_worktree_remove",
+      obj [ ("directory", str); ("removed", bool) ] [ "directory"; "removed" ] );
+    ( "opencode_models",
+      obj
+        [
+          ( "providers",
+            arr
+              (obj
+                 [
+                   ("id", str);
+                   ("name", str);
+                   ( "models",
+                     arr
+                       (obj
+                          [
+                            ("id", str);
+                            ("name", str);
+                            ("released", str);
+                            ("variants", arr str);
+                            ( "cost",
+                              obj
+                                [
+                                  ("input", num);
+                                  ("output", num);
+                                  ("cacheRead", num);
+                                  ("cacheWrite", num);
+                                ]
+                                Vec::new() );
+                            ( "status",
+                              crate::message::object
+                                [
+                                  ("type", crate::message::string "string");
+                                  ( "enum",
+                                    crate::message::array
+                                      [
+                                        crate::message::string "active";
+                                        crate::message::string "alpha";
+                                        crate::message::string "beta";
+                                        crate::message::string "deprecated";
+                                      ] );
+                                ] );
+                          ]
+                          [ "id"; "name" ]) );
+                 ]
+                 [ "id"; "name"; "models" ]) );
+          ("total", int);
+          ("next", nullable int);
+        ]
+        [ "providers"; "total"; "next" ] );
+    ( "opencode_session_create",
+      obj [ ("sessionID", str); ("directory", str) ]
+        [ "sessionID"; "directory" ] );
+    ("opencode_session_prompt", obj [ ("delivered", bool) ] [ "delivered" ]);
+    ( "opencode_session_search",
+      obj
+        [
+          ("next", int);
+          ( "results",
+            arr
+              (obj
+                 [
+                   ("sessionID", str);
+                   ("title", str);
+                   ("directory", str);
+                   ("updated", str);
+                   ("messageID", str);
+                   ("type", str);
+                   ("snippet", str);
+                 ]
+                 [ "sessionID"; "title"; "directory"; "updated" ]) );
+          ( "sessions",
+            arr
+              (obj
+                 [
+                   ("sessionID", str);
+                   ("title", str);
+                   ("directory", str);
+                   ("updated", str);
+                   ("parentID", str);
+                   ("agent", str);
+                 ]
+                 [ "sessionID"; "title"; "directory"; "updated" ]) );
+        ]
+        Vec::new() );
+    ( "opencode_session_read",
+      obj
+        [
+          ( "session",
+            obj
+              [
+                ("sessionID", str);
+                ("title", str);
+                ("directory", str);
+                ("updated", str);
+                ("parentID", str);
+                ("agent", str);
+              ]
+              [ "sessionID"; "title"; "directory"; "updated" ] );
+          ("older", str);
+          ("newer", str);
+          ( "messages",
+            arr
+              (obj
+                 [
+                   ("messageID", str);
+                   ("type", str);
+                   ("time", str);
+                   ("text", str);
+                   ( "calls",
+                     arr
+                       (obj
+                          [
+                            ("tool", str);
+                            ("status", str);
+                            ("input", crate::message::object Vec::new());
+                            ("output", crate::message::object Vec::new());
+                            ("error", str);
+                          ]
+                          [ "tool"; "status" ]) );
+                 ]
+                 [ "messageID"; "type"; "time" ]) );
+        ]
+        [ "session"; "messages" ] );
+    ("opencode_session_interrupt", str);
+    ( "opencode_artifact_create",
+      obj
+        [
+          ("id", str);
+          ("provider", str);
+          ("sessionID", str);
+          ("title", str);
+          ("entry", str);
+          ("url", str);
+          ( "visibility",
+            crate::message::object
+              [
+                ("type", crate::message::string "string");
+                ( "enum",
+                  crate::message::array
+                    [
+                      crate::message::string "local";
+                      crate::message::string "private";
+                      crate::message::string "public";
+                    ] );
+              ] );
+          ( "time",
+            obj [ ("created", num); ("updated", num) ] [ "created"; "updated" ] );
+        ]
+        [ "id"; "provider"; "title"; "entry"; "url"; "time" ] );
+    ( "opencode_artifact_update",
+      obj
+        [
+          ("id", str);
+          ("provider", str);
+          ("sessionID", str);
+          ("title", str);
+          ("entry", str);
+          ("url", str);
+          ( "visibility",
+            crate::message::object
+              [
+                ("type", crate::message::string "string");
+                ( "enum",
+                  crate::message::array
+                    [
+                      crate::message::string "local";
+                      crate::message::string "private";
+                      crate::message::string "public";
+                    ] );
+              ] );
+          ( "time",
+            obj [ ("created", num); ("updated", num) ] [ "created"; "updated" ] );
+        ]
+        [ "id"; "provider"; "title"; "entry"; "url"; "time" ] );
+    ( "opencode_artifact_read",
+      obj
+        [
+          ( "info",
+            obj
+              [
+                ("id", str);
+                ("provider", str);
+                ("sessionID", str);
+                ("title", str);
+                ("entry", str);
+                ("url", str);
+                ("visibility", str);
+                ( "time",
+                  obj [ ("created", num); ("updated", num) ]
+                    [ "created"; "updated" ] );
+              ]
+              [ "id"; "provider"; "title"; "entry"; "url"; "time" ] );
+          ( "files",
+            crate::message::object
+              [
+                ("type", crate::message::string "object");
+                ("additionalProperties", str);
+              ] );
+          ( "omitted",
+            crate::message::object
+              [
+                ("type", crate::message::string "object");
+                ("additionalProperties", num);
+              ] );
+          ( "source",
+            crate::message::object
+              [
+                ("type", crate::message::string "string");
+                ( "enum",
+                  crate::message::array
+                    [ crate::message::string "live"; crate::message::string "snapshot" ] );
+              ] );
+        ]
+        [ "info"; "files"; "omitted"; "source" ] );
+    ( "opencode_artifact_delete",
+      obj [ ("id", str); ("deleted", bool) ] [ "id"; "deleted" ] );
+    ( "opencode_list_mcp_resources",
+      obj
+        [
+          ( "resources",
+            arr
+              (obj
+                 [
+                   ("server", str);
+                   ("name", str);
+                   ("uri", str);
+                   ("description", str);
+                   ("mimeType", str);
+                 ]
+                 [ "server"; "name"; "uri" ]) );
+          ( "templates",
+            arr
+              (obj
+                 [
+                   ("server", str);
+                   ("name", str);
+                   ("uriTemplate", str);
+                   ("description", str);
+                   ("mimeType", str);
+                 ]
+                 [ "server"; "name"; "uriTemplate" ]) );
+        ]
+        [ "resources"; "templates" ] );
+    ( "opencode_read_mcp_resource",
+      obj
+        [
+          ("server", str);
+          ("uri", str);
+          ( "contents",
+            arr
+              (crate::message::object
+                 [
+                   ( "anyOf",
+                     crate::message::array
+                       [
+                         obj
+                           [
+                             ("type", const_schema "text");
+                             ("uri", str);
+                             ("text", str);
+                             ("mimeType", str);
+                           ]
+                           [ "type"; "uri"; "text" ];
+                         obj
+                           [
+                             ("type", const_schema "blob");
+                             ("uri", str);
+                             ("blob", str);
+                             ("mimeType", str);
+                           ]
+                           [ "type"; "uri"; "blob" ];
+                       ] );
+                 ]) );
+        ]
+        [ "server"; "uri"; "contents" ] );
+    ( "opencode_list_mcp_events",
+      obj
+        [
+          ( "events",
+            arr
+              (obj
+                 [
+                   ("server", str);
+                   ("event", str);
+                   ("description", str);
+                   ("args", crate::message::object Vec::new());
+                   ("data", crate::message::object Vec::new());
+                 ]
+                 [ "server"; "event" ]) );
+        ]
+        [ "events" ] );
+    ( "machine_list",
+      obj
+        [
+          ( "machines",
+            arr
+              (obj
+                 [
+                   ("id", str);
+                   ( "status",
+                     crate::message::object
+                       [
+                         ("type", crate::message::string "string");
+                         ( "enum",
+                           crate::message::array
+                             [
+                               crate::message::string "unpaired";
+                               crate::message::string "offline";
+                               crate::message::string "online";
+                               crate::message::string "incompatible";
+                             ] );
+                       ] );
+                 ]
+                 [ "id"; "status" ]) );
+        ]
+        [ "machines" ] );
+    ("machine_copy", obj [ ("from", str); ("to", str) ] [ "from"; "to" ]);
+    ("machine_move", obj [ ("from", str); ("to", str) ] [ "from"; "to" ]);
+    ("machine_forward", obj [ ("id", str) ] [ "id" ]);
+    ("machine_unforward", obj [ ("removed", bool) ] [ "removed" ]);
+    ( "automation_create",
+      obj
+        [
+          ("id", str);
+          ("name", str);
+          ("trigger", automation_trigger_schema "");
+          ("tz", str);
+          ("action", automation_action_schema "");
+          ("status", str);
+          ("nextDueAt", str);
+          ("expires", str);
+          ("timeout", str);
+          ("runCount", int);
+          ("lastRunAt", str);
+          ("lastOutcome", str);
+          ("lastOutput", str);
+          ("state", crate::message::object Vec::new());
+        ]
+        [ "id"; "name"; "trigger"; "tz"; "action"; "status"; "runCount" ] );
+    ( "automation_update",
+      obj
+        [
+          ("id", str);
+          ("name", str);
+          ("trigger", automation_trigger_schema "");
+          ("tz", str);
+          ("action", automation_action_schema "");
+          ("status", str);
+          ("nextDueAt", str);
+          ("expires", str);
+          ("timeout", str);
+          ("runCount", int);
+          ("lastRunAt", str);
+          ("lastOutcome", str);
+          ("lastOutput", str);
+          ("state", crate::message::object Vec::new());
+        ]
+        [ "id"; "name"; "trigger"; "tz"; "action"; "status"; "runCount" ] );
+    ( "automation_pause",
+      obj
+        [
+          ("id", str);
+          ("name", str);
+          ("trigger", automation_trigger_schema "");
+          ("tz", str);
+          ("action", automation_action_schema "");
+          ("status", str);
+          ("nextDueAt", str);
+          ("expires", str);
+          ("timeout", str);
+          ("runCount", int);
+          ("lastRunAt", str);
+          ("lastOutcome", str);
+          ("lastOutput", str);
+          ("state", crate::message::object Vec::new());
+        ]
+        [ "id"; "name"; "trigger"; "tz"; "action"; "status"; "runCount" ] );
+    ( "automation_resume",
+      obj
+        [
+          ("id", str);
+          ("name", str);
+          ("trigger", automation_trigger_schema "");
+          ("tz", str);
+          ("action", automation_action_schema "");
+          ("status", str);
+          ("nextDueAt", str);
+          ("expires", str);
+          ("timeout", str);
+          ("runCount", int);
+          ("lastRunAt", str);
+          ("lastOutcome", str);
+          ("lastOutput", str);
+          ("state", crate::message::object Vec::new());
+        ]
+        [ "id"; "name"; "trigger"; "tz"; "action"; "status"; "runCount" ] );
+    ( "automation_list",
+      obj
+        [
+          ("now", str);
+          ( "automations",
+            arr
+              (obj
+                 [
+                   ("id", str);
+                   ("name", str);
+                   ("trigger", automation_trigger_schema "");
+                   ("tz", str);
+                   ("action", automation_action_schema "");
+                   ("status", str);
+                   ("nextDueAt", str);
+                   ("expires", str);
+                   ("timeout", str);
+                   ("runCount", int);
+                   ("lastRunAt", str);
+                   ("lastOutcome", str);
+                   ("lastOutput", str);
+                   ("state", crate::message::object Vec::new());
+                 ]
+                 [
+                   "id";
+                   "name";
+                   "trigger";
+                   "tz";
+                   "action";
+                   "status";
+                   "runCount";
+                 ]) );
+        ]
+        [ "now"; "automations" ] );
+    ( "automation_delete",
+      obj [ ("id", str); ("removed", bool) ] [ "id"; "removed" ] );
+    // plugin/provider/opencode-watches.ts outputs: Watch,
+// {id, removed}, {watches}, EventTypeList
+    ( "console_watch_watch",
+      obj
+        [
+          ("id", str);
+          ("sessionID", str);
+          ("routingKey", str);
+          ("mode", str);
+          ("expiresAt", str);
+          ("serverSlug", str);
+          ("eventType", str);
+          ( "arguments",
+            crate::message::object
+              [
+                ("type", crate::message::string "object");
+                ("additionalProperties", crate::message::object Vec::new());
+              ] );
+        ]
+        [ "id"; "sessionID"; "routingKey"; "mode"; "expiresAt" ] );
+    ( "console_watch_unwatch",
+      obj [ ("id", str); ("removed", bool) ] [ "id"; "removed" ] );
+    ( "console_watch_watches",
+      obj
+        [
+          ( "watches",
+            arr
+              (obj
+                 [
+                   ("id", str);
+                   ("sessionID", str);
+                   ("routingKey", str);
+                   ("mode", str);
+                   ("expiresAt", str);
+                   ("serverSlug", str);
+                   ("eventType", str);
+                   ( "arguments",
+                     crate::message::object
+                       [
+                         ("type", crate::message::string "object");
+                         ("additionalProperties", crate::message::object Vec::new());
+                       ] );
+                 ]
+                 [ "id"; "sessionID"; "routingKey"; "mode"; "expiresAt" ]) );
+        ]
+        [ "watches" ] );
+    ( "console_watch_events",
+      obj
+        [
+          ( "types",
+            arr
+              (obj
+                 [
+                   ("server", str);
+                   ("name", str);
+                   ("description", str);
+                   ( "inputSchema",
+                     crate::message::object
+                       [
+                         ("type", crate::message::string "object");
+                         ("additionalProperties", crate::message::object Vec::new());
+                       ] );
+                 ]
+                 [ "server"; "name"; "inputSchema" ]) );
+        ]
+        [ "types" ] );
+  ]
+  /*RT-TODO append*/ + crate::list::map
+      (|operation, :, crate::browser_rpc::operation|
+        ( "browser_"
+           /*RT-TODO concat*/ +  crate::string::map (|c| if c = '.' { /*RT-TODO if-then*/ '_' } else { /*RT-TODO else*/ c) operation.name,
+          operation.output_schema ))
+      crate::browser_rpc::operations
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn direct_tool<T0, T1, T2, T3, T5, T6>(description: T0, arg1: T1 /*RT-TODO pattern ?(wait = false)*/, arg2: T2 /*RT-TODO pattern ?(subagent_join = false)*/, shell_name: T3, definition: crate::tool_loop::Definition, arg5: T5 /*RT-TODO pattern :*/, arg6: T6 /*RT-TODO pattern Provider_openai.tool*/) {
+  let wire =
+    crate::list::find_opt (|name,, _,, _| name = definition.name) crate::tool_wire::overrides
+  ;
+  {
+    crate::provider_openai::name = definition.name;
+    description: 
+      (match (description, wire) /*RT-TODO with*/
+      Some description, _ => description
+      None, _ if /*RT-TODO guard*/ definition.name = "shell" =>
+          // Named for the selected compatible shell and OS;
+// persistent adds the cleanup sentence.
+          crate::tool_bash::description
+            /*RT-TODO label*/ shell: 
+              (crate::option::value shell_name
+                 /*RT-TODO label*/ default: (crate::platform::shell::name (crate::tool_bash::select_shell ())))
+            /*RT-TODO label*/ persistent: subagent_join ()
+      None, Some (_, description, _) => description
+      None, None => crate::tool_loop::effective_description definition);
+    input_schema: 
+      (if definition.name = "shell" { /*RT-TODO if-then*/
+         shell_input_schema wait /*RT-TODO label*/ persistent: subagent_join ()
+       } else { /*RT-TODO else*/
+         match wire /*RT-TODO with*/
+         Some (_, _, schema) => schema
+         None =>
+             crate::option::value
+               (crate::list::assoc_opt definition.name tool_schemas)
+               /*RT-TODO label*/ default: (schema Vec::new() Vec::new()));
+    async_:  definition.async_;
+    native:  definition.native;
+    freeform:  definition.freeform;
+  }
+
+// Code Mode execute definition (codemode/tool.ts create): appended
+// after the direct tools in Tool.snapshot definitions.
+}
+
+let execute_tool ?(mode = crate::codemode::plain_mode) ?(wait = false)
+    ?(gates = crate::tool_namespace::all_gates) ?artifact_description
+    ?(image = false) ?(video = false) ?(machines = false)
+    ?(decision = false) ?(hidden = Vec::new()) ?(denied_actions = Vec::new())
+    ?(extra_entries = Vec::new()) ?(subagent_join = false)
+    ?(codemode_shell_timeout = false) ?shell_name ?(local = true)
+    ?(local_id = true) () : crate::provider_openai::tool =
+  let entries =
+    crate::codemode_exec::registry_entries mode /*RT-TODO label*/ input_schemas: tool_schemas
+      /*RT-TODO label*/ output_schemas: tool_output_schemas gates ?artifact_description
+      image video machines decision hidden denied_actions
+      extra_entries subagent_join codemode_shell_timeout ?shell_name
+      local local_id ()
+  ;
+  let definition = crate::codemode_exec::definition mode wait entries () ;
+  if mode = crate::codemode::plain_mode && !wait { /*RT-TODO if-then*/
+    match
+      crate::list::find_opt (|name,, _,, _| name = "execute") crate::tool_wire::overrides
+    /*RT-TODO with*/
+    Some (_, description, input_schema) =>
+        {
+          crate::provider_openai::name = "execute";
+          description;
+          input_schema;
+          async_:  None;
+          native:  None;
+          freeform:  None;
+        }
+    None =>
+        {
+          crate::provider_openai::name = definition.name;
+          description:  definition.description;
+          input_schema:  crate::codemode_exec::input_schema mode ();
+          async_:  None;
+          native:  None;
+          freeform:  None;
+        }
+  } else { /*RT-TODO else*/
+    {
+      crate::provider_openai::name = definition.name;
+      description:  definition.description;
+      input_schema:  crate::codemode_exec::input_schema mode ();
+      async_:  None;
+      native:  None;
+      freeform:  None;
+    }
+
+// structured_output (tool/plugin/codemode-agents.ts): codemode:false
+// direct tool, shown only to an agent() child with a schema, whose
+// own schema replaces the registered {type:object} input through
+// the context hook.
+
+
+pub fn structured_output_description() {
+  "Return your final result to the script that started you. Call it once when your work is done; your turn ends immediately once the result is accepted."
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn structured_output_tool<T0, T1, T2>(schema: T0, arg1: T1 /*RT-TODO pattern :*/, arg2: T2 /*RT-TODO pattern Provider_openai.tool*/) {
+  {
+    crate::provider_openai::name = "structured_output";
+    description:  structured_output_description;
+    input_schema:  schema;
+    async_:  None;
+    native:  None;
+    freeform:  None;
+  }
+
+// Tool.snapshot definitions (tool.ts snapshot + tool/model-policy.ts
+// + session/context.ts): hidden tools and policy-denied actions are
+// dropped; codemode tools go to the execute catalog when execute is
+// reachable, direct otherwise; direct tools sorted by name, then
+// execute. todowrite registers only under the todo flag; websearch
+// is hidden without a search integration and full codemode hides
+// glob/grep/webfetch; the model policy hides patch or edit/write.
+// subagent is hidden when delegation is unavailable ([delegate]
+// false: policy-denied or depth reached). structured_output joins
+// the direct tools only when [structured_schema] is present.
+// Simulated codemode entries from the latest model_tools call:
+// the system-prompt catalog renders from the same inventory, so
+// a Drive-registered tool is discoverable inside execute.
+}
+
+
+pub fn simulated_catalog_entries<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern Codemode_exec.tool_entry*/, list: T2, ref: T3) {
+ Vec::new()
+
+// Plugin codemode entries from the latest model_tools call, same
+// catalog-render contract as the simulated entries. Empty when no
+// plugin tool is registered, so the catalog (and prompt shape)
+// is unchanged.
+}
+
+
+pub fn plugin_catalog_entries<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern Codemode_exec.tool_entry*/, list: T2, ref: T3) {
+ Vec::new()
+
+// Hidden / whole-tool-denied names from the latest model_tools
+// call, for the same catalog render: tool.ts snapshot drops them
+// from the Code Mode inventory, not just the direct table.
+}
+
+
+pub fn catalog_hidden<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern :*/, string: T1, list: T2, ref: T3) {
+ Vec::new()
+}
+
+
+pub fn catalog_local<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (bool * bool)*/, ref: T2) {
+ (true, true)
+}
+

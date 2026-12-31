@@ -1,0 +1,724 @@
+// Ported from lib/jsonc_edit.ml (ococ 0.1.249).
+// JSONC in-place edits, mirroring jsonc-parser modify/applyEdits
+// with formattingOptions {tabSize:2, insertSpaces:true} as used by
+// config update (core/src/config.ts), plugin add/remove and mcp
+// add. Replacing an existing value only replaces its span.
+// Inserting or deleting a property also formats a range around the
+// edit (from the line where the previous/last property value ends
+// to the parent object's end), which is what jsonc-parser's modify
+// edits do: same-line containers expand, existing line breaks and
+// blank lines survive, indents normalize to a multiple of the tab
+// size, comments survive.
+//
+// OCaml strings are byte strings and every index below is a byte
+// index, kept as i64 like the OCaml int. [sub] is String.sub.
+// RT-TODO: non-UTF-8 bytes inside strings/comments are carried
+// through String::from_utf8_lossy in [sub]; the OCaml original
+// preserves arbitrary bytes. Fix phase: switch text to Vec<u8>.
+
+use crate::json::Json;
+
+pub fn sub(text: &str, start: i64, len: i64) -> String {
+    let bytes = text.as_bytes();
+    let s = start as usize;
+    let e = (start + len) as usize;
+    String::from_utf8_lossy(&bytes[s..e]).into_owned()}
+
+pub fn byte_at(text: &str, i: i64) -> u8 {
+    text.as_bytes()[i as usize]}
+
+pub fn len_of(text: &str) -> i64 {
+    text.len() as i64}
+
+pub fn is_ws(c: u8) -> bool {
+    matches!(c, b' ' | b'\t' | b'\n' | b'\r')}
+
+pub fn skip_ws_comments(text: &str, mut i: i64) -> i64 {
+    let n = len_of(text);
+    loop {
+        if i >= n {
+            return i;} else if is_ws(byte_at(text, i)) {
+            i += 1;} else if i + 1 < n && byte_at(text, i) == b'/' && byte_at(text, i + 1) == b'/' {
+            let mut j = i;
+            while !(j >= n || byte_at(text, j) == b'\n') {
+                j += 1;}
+            i = j;} else if i + 1 < n && byte_at(text, i) == b'/' && byte_at(text, i + 1) == b'*' {
+            let mut j = i + 2;
+            let stop = loop {
+                if j + 1 >= n {
+                    break n;} else if byte_at(text, j) == b'*' && byte_at(text, j + 1) == b'/' {
+                    break j + 2;} else {
+                    j += 1;}};
+            i = stop;} else {
+            return i;}}}
+
+pub fn scan_string(text: &str, i: i64) -> Option<(String, i64)> {
+    let n = len_of(text);
+    if i >= n || byte_at(text, i) != b'"' {
+        return None;}
+    let mut buf: Vec<u8> = Vec::with_capacity(16);
+    let mut j = i + 1;
+    loop {
+        if j >= n {
+            return None;}
+        match byte_at(text, j) {
+            b'"' => {
+                return Some((String::from_utf8_lossy(&buf).into_owned(), j + 1,))}
+            b'\\' if j + 1 < n => {
+                buf.push(byte_at(text, j + 1));
+                j += 2;}
+            c => {
+                buf.push(c);
+                j += 1;}}}}
+
+pub fn scan_value(text: &str, i: i64) -> i64 {
+    let n = len_of(text);
+    let i = skip_ws_comments(text, i);
+    if i >= n {
+        return n;}
+    match byte_at(text, i) {
+        b'"' => match scan_string(text, i) {
+            Some((_, j)) => j, None => n,}, b'{' | b'[' => {
+            let close = if byte_at(text, i) == b'{' { b'}' } else { b']' };
+            let mut j = i + 1;
+            let mut depth: i64 = 1;
+            loop {
+                if j >= n {
+                    return n;}
+                j = skip_ws_comments(text, j);
+                if j >= n {
+                    return n;}
+                match byte_at(text, j) {
+                    b'"' => match scan_string(text, j) {
+                        Some((_, k)) => j = k, None => return n,}, b'{' | b'[' => {
+                        j += 1;
+                        depth += 1;}
+                    c if c == close => {
+                        if depth == 1 {
+                            return j + 1;}
+                        j += 1;
+                        depth -= 1;}
+                    b'}' | b']' => {
+                        j += 1;
+                        depth -= 1;}
+                    _ => j += 1,}}}
+        _ => {
+            let mut j = i;
+            loop {
+                if j >= n {
+                    return n;}
+                match byte_at(text, j) {
+                    b',' | b'}' | b']' => return j, c if is_ws(c) => return j, _ => j += 1,}}}}}
+
+pub fn line_start(text: &str, index: i64) -> i64 {
+    let mut i = index;
+    loop {
+        if i <= 0 {
+            return 0;} else if byte_at(text, i - 1) == b'\n' {
+            return i;} else {
+            i -= 1;}}}
+
+// Normalized indent width of the line containing [index] when only
+// whitespace precedes it on that line; tabs count as the tab size
+// and the total rounds down to a multiple of it.
+pub fn line_indent(text: &str, index: i64) -> Option<i64> {
+    let start = line_start(text, index);
+    let mut i = start;
+    let mut width: i64 = 0;
+    loop {
+        if i >= index {
+            return Some(width - (width % 2));}
+        match byte_at(text, i) {
+            b' ' => {
+                i += 1;
+                width += 1;}
+            b'\t' => {
+                i += 1;
+                width += 2;}
+            b'\r' => i += 1, _ => return None,}}}
+
+pub fn spaces(n: i64) -> String {
+    " ".repeat(std::cmp::max(0, n) as usize)}
+
+#[derive(Clone)]
+pub struct Prop { pub key: String, pub key_start: i64, pub value_start: i64, pub value_end: i64,}
+
+#[derive(Clone)]
+// object_end: index of '}', or length when missing
+pub struct ObjectInfo { pub object_start: i64, pub object_end: i64,
+    pub props: Vec<Prop>, pub trailing_comma: Option<i64>,}
+
+// Parse the object whose '{' is at or after [start]. Tolerant of a
+// missing closing brace (object_end = length). [None] when the
+// scanner cannot walk it.
+pub fn parse_object(text: &str, start: i64) -> Option<ObjectInfo> {
+    let n = len_of(text);
+    let i = skip_ws_comments(text, start);
+    if i >= n || byte_at(text, i) != b'{' {
+        return None;}
+    let mut props: Vec<Prop> = Vec::new();
+    let mut trailing: Option<i64> = None;
+    let mut j = i + 1;
+    loop {
+        j = skip_ws_comments(text, j);
+        if j >= n {
+            return Some(ObjectInfo { object_start: i, object_end: n, props, trailing_comma: trailing,});
+        } else if byte_at(text, j) == b'}' {
+            return Some(ObjectInfo { object_start: i, object_end: j, props, trailing_comma: trailing,});}
+        let (name, after_name) = scan_string(text, j)?;
+        let colon = skip_ws_comments(text, after_name);
+        if colon >= n || byte_at(text, colon) != b':' {
+            return None;}
+        let value_start = skip_ws_comments(text, colon + 1);
+        if value_start >= n
+            || byte_at(text, value_start) == b'}'
+            || byte_at(text, value_start) == b',' { return None;}
+        let value_end = scan_value(text, value_start);
+        let prop = Prop { key: name, key_start: j, value_start, value_end,};
+        let after = skip_ws_comments(text, value_end);
+        props.push(prop);
+        if after < n && byte_at(text, after) == b',' {
+            let next = skip_ws_comments(text, after + 1);
+            if next < n && byte_at(text, next) == b'}' {
+                trailing = Some(after);
+                j = next;} else {
+                trailing = None;
+                j = after + 1;}} else {
+            trailing = None;
+            j = after;}}}
+
+pub fn find_prop(info: &ObjectInfo, key: &str) -> Option<Prop> {
+    // List.fold_left keeping the last match.
+    let mut acc: Option<Prop> = None;
+    for prop in &info.props { if prop.key == key {
+            acc = Some(prop.clone());}}
+    acc}
+
+pub fn replace_span(text: &str, start: i64, stop: i64, replacement: &str,) -> String {
+    let mut out = sub(text, 0, start);
+    out.push_str(replacement);
+    out.push_str(&sub(text, stop, len_of(text) - stop));
+    out}
+
+// Format [value] with tabSize 2; the value sits at indent [base]
+// (its closing bracket aligns there, children one level in).
+pub fn format_value(base: i64, value: &Json) -> String {
+    match value {
+        Json::Array(items) if items.is_empty() => "[]".to_string(), Json::Array(items) => {
+            let parts: Vec<String> = items.iter().map(|item| { spaces(base + 2) + &format_value(base + 2, item)
+                }).collect();
+            "[\n".to_string()
+                + &parts.join(",\n")
+                + "\n"
+                + &spaces(base)
+                + "]"}
+        Json::Object(fields) if fields.is_empty() => "{}".to_string(), Json::Object(fields) => {
+            let parts: Vec<String> = fields.iter().map(|(key, value)| { spaces(base + 2)
+                        + &crate::json::to_string(&Json::String(key.clone()))
+                        + ": "
+                        + &format_value(base + 2, value)
+                }).collect();
+            "{\n".to_string()
+                + &parts.join(",\n")
+                + "\n"
+                + &spaces(base)
+                + "}"}
+        value => crate::json::to_string(value),}}
+
+// ---- range formatting (jsonc-parser format) ----
+
+#[derive(Clone)]
+pub struct Token { pub raw: String, pub start: i64, pub newlines_before: i64,
+    pub indent_before: Option<i64>, } // normalized, when first on its line
+
+pub fn tokenize(text: &str, s: i64, e: i64) -> Vec<Token> {
+    let mut acc: Vec<Token> = Vec::new();
+    let mut i = s;
+    let mut newlines: i64 = 0;
+    // indent of the partial line at [s]
+    let mut indent_width: i64 = match line_indent(text, s) {
+        Some(w) => w, None => 0,};
+    let mut first_on_line = line_start(text, s) == s;
+    while i < e { match byte_at(text, i) {
+            b'\n' => {
+                i += 1;
+                newlines += 1;
+                indent_width = 0;
+                first_on_line = true;}
+            b' ' => {
+                i += 1;
+                indent_width += 1;}
+            b'\t' => {
+                i += 1;
+                indent_width += 2;}
+            b'\r' => {
+                i += 1;}
+            _ => {
+                let stop = if byte_at(text, i) == b'"' {
+                    match scan_string(text, i) {
+                        Some((_, j)) => std::cmp::min(j, e), None => e,}} else if i + 1 < e
+                    && byte_at(text, i) == b'/'
+                    && byte_at(text, i + 1) == b'/' { let mut j = i;
+                    while !(j >= e || byte_at(text, j) == b'\n') {
+                        j += 1;}
+                    j} else if i + 1 < e
+                    && byte_at(text, i) == b'/'
+                    && byte_at(text, i + 1) == b'*' { let mut j = i + 2;
+                    loop {
+                        if j + 1 >= e {
+                            break e;} else if byte_at(text, j) == b'*'
+                            && byte_at(text, j + 1) == b'/' { break j + 2;} else {
+                            j += 1;}}} else if b"{}[]:,".contains(&byte_at(text, i)) {
+                    i + 1} else {
+                    let mut j = i;
+                    loop {
+                        if j >= e {
+                            break j;}
+                        match byte_at(text, j) {
+                            c if is_ws(c) => break j, b'{' | b'}' | b'[' | b']' | b':' | b',' => {
+                                break j}
+                            b'/' if j + 1 < e
+                                && (byte_at(text, j + 1) == b'/'
+                                    || byte_at(text, j + 1) == b'*') => {
+                                break j}
+                            _ => j += 1,}}};
+                acc.push(Token { raw: sub(text, i, stop - i), start: i, newlines_before: newlines,
+                    indent_before: if first_on_line {
+                        Some(indent_width - (indent_width % 2))} else {
+                        None
+                    },});
+                i = stop;
+                newlines = 0;
+                indent_width = 0;
+                first_on_line = false;}}}
+    acc}
+
+pub fn is_comment(raw: &str) -> bool {
+    let b = raw.as_bytes();
+    raw.len() >= 2 && b[0] == b'/' && (b[1] == b'/' || b[1] == b'*')}
+
+pub fn is_open(raw: &str) -> bool {
+    raw == "{" || raw == "["}
+
+pub fn is_close(raw: &str) -> bool {
+    raw == "}" || raw == "]"}
+
+#[derive(Clone)]
+// open_indent: effective indent of the opening line
+pub struct Frame { pub open_indent: i64,
+    pub child_indent: Option<i64>,}
+
+// Stack of containers opened before [s], with their opening-line
+// indents, so closing tokens inside the range align.
+pub fn initial_stack(text: &str, s: i64) -> Vec<Frame> {
+    let toks = tokenize(text, 0, s);
+    let mut stack: Vec<Frame> = Vec::new();
+    let mut current_indent: i64 = 0;
+    for tok in &toks { if let Some(w) = tok.indent_before {
+            current_indent = w;}
+        if is_open(&tok.raw) {
+            stack.insert(0, Frame { open_indent: current_indent, child_indent: None,},);
+        } else if is_close(&tok.raw) {
+            if !stack.is_empty() {
+                stack.remove(0);}}}
+    stack}
+
+// Format text[s..e). [inserted] is the span of a newly inserted
+// property (key start, span end): its key indent follows the
+// sibling child indent the formatter establishes, and the rest of
+// the inserted span shifts by the same delta.
+pub fn format_range_end(text: &str, s: i64, e: i64, inserted: Option<(i64, i64)>,) -> (String, i64) {
+    if s >= e {
+        return (text.to_string(), e);}
+    let toks = tokenize(text, s, e);
+    let mut buf = String::with_capacity((e - s + 64) as usize);
+    buf.push_str(&sub(text, 0, s));
+    let mut stack: Vec<Frame> = initial_stack(text, s);
+    let mut current_indent: i64 = 0;
+    let mut inserted_delta: i64 = 0;
+    let mut prev: Option<Token> = None;
+    for tok in &toks { let in_inserted = match inserted {
+            Some((a, b)) => tok.start >= a && tok.start < b, None => false,};
+        let is_inserted_key = match inserted {
+            Some((a, _)) => tok.start == a, None => false,};
+        match &prev {
+            None => {
+                // first token in range: range starts at a line start
+                let width = tok.indent_before.unwrap_or(0);
+                buf.push_str(&spaces(width));
+                current_indent = width;}
+            Some(prev_tok) => {
+                if tok.newlines_before >= 1 {
+                    let empty_close = is_open(&prev_tok.raw) && is_close(&tok.raw);
+                    let count = if empty_close { 1 } else { tok.newlines_before };
+                    for _ in 0..count { buf.push('\n');}
+                    let width = if is_close(&tok.raw) {
+                        match stack.first() {
+                            Some(frame) => frame.open_indent, None => 0,}} else if is_inserted_key {
+                        match stack.first() {
+                            Some(Frame { child_indent: Some(w),..
+                            }) => {
+                                let w = *w;
+                                inserted_delta = w - tok.indent_before.unwrap_or(w);
+                                w}
+                            _ => tok.indent_before.unwrap_or(0),}} else {
+                        match tok.indent_before {
+                            Some(w) => {
+                                if in_inserted {
+                                    w + inserted_delta} else {
+                                    w}}
+                            None => 0,}};
+                    buf.push_str(&spaces(width));
+                    current_indent = width;} else if is_close(&tok.raw) && is_open(&prev_tok.raw) {
+                    // nothing
+                } else if is_close(&tok.raw) {
+                    buf.push('\n');
+                    let width = match stack.first() {
+                        Some(frame) => frame.open_indent, None => 0,};
+                    buf.push_str(&spaces(width));
+                    current_indent = width;} else if is_open(&prev_tok.raw) {
+                    if is_comment(&tok.raw) {
+                        buf.push(' ');} else {
+                        buf.push('\n');
+                        let width = match stack.first() {
+                            Some(frame) => frame.open_indent + 2, None => 2,};
+                        buf.push_str(&spaces(width));
+                        current_indent = width;}} else if prev_tok.raw == "," {
+                    if is_comment(&tok.raw) {
+                        buf.push(' ');} else {
+                        buf.push('\n');
+                        let width = match stack.first() {
+                            Some(Frame { child_indent: Some(w),..
+                            }) => *w, Some(frame) => frame.open_indent + 2, None => 0,};
+                        buf.push_str(&spaces(width));
+                        current_indent = width;}} else if prev_tok.raw == ":" {
+                    buf.push(' ');} else if tok.raw == ":" || tok.raw == "," {
+                    // nothing
+                } else if is_comment(&tok.raw) {
+                    buf.push(' ');} else if is_comment(&prev_tok.raw) {
+                    // block comment followed by a token on the same line
+                    buf.push('\n');
+                    let width = match stack.first() {
+                        Some(Frame { child_indent: Some(w),..
+                        }) => *w, Some(frame) => frame.open_indent + 2, None => 0,};
+                    buf.push_str(&spaces(width));
+                    current_indent = width;} else {
+                    buf.push(' ');}}}
+        // record child indent: a token starting a line inside a
+        // container (not a closing token) sets the sibling indent
+        if !is_close(&tok.raw) {
+            if let Some(frame) = stack.first_mut() {
+                if tok.indent_before.is_some()
+                    || tok.newlines_before >= 1
+                    || match &prev {
+                        Some(p) => is_open(&p.raw) || p.raw == ",", None => false,} { if !is_comment(&tok.raw) {
+                        frame.child_indent = Some(current_indent);}}}}
+        buf.push_str(&tok.raw);
+        if is_open(&tok.raw) {
+            stack.insert(0, Frame { open_indent: current_indent, child_indent: None,},);
+        } else if is_close(&tok.raw) {
+            if !stack.is_empty() {
+                stack.remove(0);}}
+        prev = Some(tok.clone());}
+    if let Some(last) = toks.last() {
+        let stop = last.start + last.raw.len() as i64;
+        let mut i = stop;
+        while i < e { if byte_at(text, i) == b'\n' {
+                buf.push('\n');}
+            i += 1;}}
+    let range_end = buf.len() as i64;
+    buf.push_str(&sub(text, e, len_of(text) - e));
+    (buf, range_end)}
+
+pub fn format_range(text: &str, s: i64, e: i64, inserted: Option<(i64, i64)>,) -> String {
+    format_range_end(text, s, e, inserted).0}
+
+// Ancestor closing brackets sitting on the same line as the
+// formatted range's end each move to their own line, as the
+// original's format edits do.
+pub fn expand_closings(text: &str, pos: i64) -> String {
+    let mut text = text.to_string();
+    let mut pos = pos;
+    loop {
+        let n = len_of(&text);
+        let i = skip_ws_comments(&text, pos);
+        if i < n
+            && (byte_at(&text, i) == b'}' || byte_at(&text, i) == b']')
+            && line_start(&text, i)
+                == line_start(&text, std::cmp::max(0, pos - 1)) {
+            let indent = match initial_stack(&text, i).first() {
+                Some(frame) => frame.open_indent, None => 0,};
+            text = replace_span(&text, pos, i, &("\n".to_string() + &spaces(indent)),);
+            pos = pos + 1 + indent + 1;} else {
+            return text;}}}
+
+// ---- modify ----
+
+pub fn nest(path: &[String], value: &Json) -> Json {
+    // List.fold_right (fun key acc -> Json.Object [(key, acc)])
+    let mut acc = value.clone();
+    for key in path.iter().rev() {
+        acc = Json::Object(vec![(key.clone(), acc)]);}
+    acc}
+
+// Insert [key: value] into the object [info]; returns the new text
+// with the format range applied.
+pub fn insert_property(text: &str, info: &ObjectInfo, key: &str, value: &Json,) -> String {
+    let parent_indent = line_indent(text, info.object_start).unwrap_or(0);
+    let last: Option<Prop> = info.props.last().cloned();
+    let indent = match &last {
+        Some(prop) => match line_indent(text, prop.key_start) {
+            Some(w) => w, None => {
+                if info.object_end < len_of(text)
+                    && line_start(text, info.object_end)
+                        > line_start(text, info.object_start) {
+                    line_indent(text, info.object_end).unwrap_or(parent_indent)} else {
+                    parent_indent + 2}}
+        }, None => parent_indent + 2,};
+    let property = crate::json::to_string(&Json::String(key.to_string()))
+        + ": "
+        + &format_value(indent, value);
+    let (point, inserted_text, key_offset): (i64, String, i64) = match (&last, info.trailing_comma) {
+            (Some(_), Some(comma)) => {
+                let text_ins = "\n".to_string() + &spaces(indent) + &property + ",";
+                let key_offset = text_ins.len() as i64
+                    - property.len() as i64
+                    - 1;
+                (comma + 1, text_ins, key_offset)}
+            (Some(prop), None) => {
+                let text_ins = ",\n".to_string() + &spaces(indent) + &property;
+                let key_offset = text_ins.len() as i64 - property.len() as i64;
+                (prop.value_end, text_ins, key_offset)}
+            (None, _) => {
+                let point = info.object_start + 1;
+                let _next = skip_ws_comments(text, point);
+                // a comment right after '{' stays after the new property
+                let mut after_ws = point;
+                while after_ws < len_of(text)
+                    && is_ws(byte_at(text, after_ws)) {
+                    after_ws += 1;}
+                if after_ws + 1 < len_of(text)
+                    && byte_at(text, after_ws) == b'/'
+                    && (byte_at(text, after_ws + 1) == b'*'
+                        || byte_at(text, after_ws + 1) == b'/') {
+                    let text_ins = "\n".to_string()
+                        + &spaces(indent)
+                        + &property
+                        + " ";
+                    let key_offset = text_ins.len() as i64
+                        - property.len() as i64
+                        - 1;
+                    (point, text_ins, key_offset)} else {
+                    let text_ins = "\n".to_string()
+                        + &spaces(indent)
+                        + &property
+                        + "\n"
+                        + &spaces(parent_indent);
+                    let key_offset = text_ins.len() as i64
+                        - property.len() as i64
+                        - spaces(parent_indent).len() as i64
+                        - 1;
+                    (point, text_ins, key_offset)}}};
+    let updated = { let only_ws = { let mut i = point;
+            let mut ok = true;
+            while i < info.object_end { if !is_ws(byte_at(text, i)) {
+                    ok = false;
+                    break;}
+                i += 1;}
+            ok};
+        if last.is_none()
+            && info.object_end < len_of(text)
+            && only_ws { replace_span(text, point, info.object_end, &inserted_text)} else {
+            replace_span(text, point, point, &inserted_text)}};
+    let range_start = match &last {
+        Some(prop) => line_start(text, std::cmp::max(prop.value_start, prop.value_end - 1),),
+        None => line_start(text, info.object_start),};
+    let range_end = len_of(&updated);
+    let inserted_span = (point + key_offset, point + inserted_text.len() as i64);
+    format_range(&updated, range_start, range_end, Some(inserted_span))}
+
+pub fn modify_in(text: &str, start: i64, path: &[String], value: &Json,) -> Option<String> {
+    let (key, rest) = path.split_first()?;
+    let info = parse_object(text, start)?;
+    match find_prop(&info, key) {
+        Some(prop) if rest.is_empty() => {
+            let base = line_indent(text, prop.key_start).unwrap_or(2);
+            Some(replace_span(text, prop.value_start, prop.value_end, &format_value(base, value),))}
+        Some(prop) => {
+            if byte_at(text, prop.value_start) == b'{' {
+                modify_in(text, prop.value_start, rest, value)} else {
+                None}}
+        None => Some(insert_property(text, &info, key, &nest(rest, value),)),}}
+
+// Leading trivia: BOM, whitespace and comments. Returns the first
+// significant index and any comment raws in order.
+pub fn leading_trivia(text: &str) -> (i64, Vec<String>) {
+    let n = len_of(text);
+    let mut i: i64 = if n >= 3
+            && byte_at(text, 0) == 0xef
+            && byte_at(text, 1) == 0xbb
+            && byte_at(text, 2) == 0xbf { 3} else {
+            0};
+    let mut comments: Vec<String> = Vec::new();
+    loop {
+        if i >= n {
+            return (i, comments);} else if is_ws(byte_at(text, i)) {
+            i += 1;} else if i + 1 < n
+            && byte_at(text, i) == b'/'
+            && byte_at(text, i + 1) == b'/' { let mut j = i;
+            while !(j >= n || byte_at(text, j) == b'\n') {
+                j += 1;}
+            comments.push(sub(text, i, j - i));
+            i = j;} else if i + 1 < n
+            && byte_at(text, i) == b'/'
+            && byte_at(text, i + 1) == b'*' { let mut j = i + 2;
+            let stop = loop {
+                if j + 1 >= n {
+                    break n;} else if byte_at(text, j) == b'*'
+                    && byte_at(text, j + 1) == b'/' { break j + 2;} else {
+                    j += 1;}};
+            comments.push(sub(text, i, stop - i));
+            i = stop;} else {
+            return (i, comments);}}}
+
+pub fn strip_bom(text: &str) -> String {
+    if len_of(text) >= 3
+        && byte_at(text, 0) == 0xef
+        && byte_at(text, 1) == 0xbb
+        && byte_at(text, 2) == 0xbf { sub(text, 3, len_of(text) - 3)} else {
+        text.to_string()}}
+
+pub fn modify(text: &str, path: &[String], value: &Json) -> Option<String> {
+    let text = strip_bom(text);
+    let (first, comments) = leading_trivia(&text);
+    if first >= len_of(&text) {
+        // empty / comment-only document: jsonc-parser creates the
+        // object, trailing comments move after it
+        let property = match path.split_first() {
+            Some((key, rest)) => {
+                crate::json::to_string(&Json::String(key.clone()))
+                    + ": "
+                    + &format_value(2, &nest(rest, value))}
+            None => String::new(),};
+        let doc = "{\n  ".to_string() + &property + "\n}";
+        Some(if comments.is_empty() {
+            doc + "\n"} else {
+            doc + " " + &comments.join(" ") + "\n"
+        })} else if byte_at(&text, first) != b'{' {
+        None} else {
+        match modify_in(&text, first, path, value) {
+            Some(result) => Some(result), None => {
+                // malformed object the scanner cannot walk ({bad): the
+                // original inserts right after the opening brace
+                if parse_object(&text, first).is_none() {
+                    let property = match path.split_first() {
+                        Some((key, rest)) => {
+                            crate::json::to_string(&Json::String(key.clone(),)) + ": "
+                                + &format_value(2, &nest(rest, value))}
+                        None => String::new(),};
+                    Some(replace_span(&text, first + 1, first + 1, &("\n  ".to_string() + &property),))} else {
+                    None}}}}}
+
+// ---- remove ----
+
+// Comment lines immediately preceding [key_start] (alone on their
+// lines) are removed with the property.
+pub fn preceding_comment_start(text: &str, key_start: i64) -> i64 {
+    let mut start = line_start(text, key_start);
+    loop {
+        let ls = line_start(text, start);
+        if ls == 0 {
+            return start;}
+        let prev_end = ls - 1;
+        let prev_ls = line_start(text, prev_end);
+        let line = sub(text, prev_ls, prev_end - prev_ls);
+        let trimmed = { let mut a: i64 = 0;
+            while a < len_of(&line)
+                && (byte_at(&line, a) == b' '
+                    || byte_at(&line, a) == b'\t') {
+                a += 1;}
+            sub(&line, a, len_of(&line) - a)};
+        if trimmed.len() >= 2
+            && trimmed.as_bytes()[0] == b'/'
+            && (trimmed.as_bytes()[1] == b'/'
+                || trimmed.as_bytes()[1] == b'*') {
+            start = prev_ls;} else {
+            return start;}}}
+
+pub fn remove_in(text: &str, start: i64, path: &[String],) -> Option<String> {
+    let (key, rest) = path.split_first()?;
+    let info = parse_object(text, start)?;
+    let prop = match find_prop(&info, key) {
+        None => return Some(text.to_string()), Some(prop) => prop,};
+    if !rest.is_empty() {
+        if byte_at(text, prop.value_start) == b'{' {
+            return remove_in(text, prop.value_start, rest);} else {
+            return None;}}
+    // split props at the found prop (matched by key_start)
+    let mut before: Vec<Prop> = Vec::new();
+    let mut after: Vec<Prop> = Vec::new();
+    let mut seen = false;
+    for p in &info.props { if !seen && p.key_start == prop.key_start {
+            seen = true;} else if !seen {
+            before.push(p.clone());} else {
+            after.push(p.clone());}}
+    let prev: Option<Prop> = before.last().cloned();
+    let next: Option<Prop> = after.first().cloned();
+    let n = len_of(text);
+    let (delete_start, delete_end): (i64, i64) = match (&prev, &next) {
+        (Some(prev_prop), None) => {
+            // last: from the preceding comma (including any
+            // comment between it and the key) to the value
+            (prev_prop.value_end, prop.value_end)}
+        _ => {
+            let start = match line_indent(text, prop.key_start) {
+                Some(_) => preceding_comment_start(text, prop.key_start), None => prop.key_start,};
+            let after_value = skip_ws_comments(text, prop.value_end);
+            let stop = if after_value < n
+                && byte_at(text, after_value) == b',' { let comma_end = after_value + 1;
+                // swallow the rest of the line when the
+                // property sat alone on it
+                if line_indent(text, prop.key_start).is_some() {
+                    let mut i = comma_end;
+                    loop {
+                        if i >= n {
+                            break i;} else if byte_at(text, i) == b'\n' {
+                            break i + 1;} else if byte_at(text, i) == b' '
+                            || byte_at(text, i) == b'\t'
+                            || byte_at(text, i) == b'\r' { i += 1;} else {
+                            break comma_end;}}} else {
+                    comma_end}} else {
+                prop.value_end};
+            (start, stop)}};
+    let updated = replace_span(text, delete_start, delete_end, "");
+    let delta = delete_end - delete_start;
+    let eol = |s: &str, mut i: i64| -> i64 { while !(i >= len_of(s) || byte_at(s, i) == b'\n') {
+            i += 1;}
+        i};
+    let (range_start, range_end): (i64, i64) = match &prev {
+        Some(prev_prop) => (line_start(text, std::cmp::max(prev_prop.value_start, prev_prop.value_end - 1),),
+            if next.is_some() {
+                eol(&updated, prev_prop.value_end)} else if info.object_end >= n {
+                len_of(&updated)} else {
+                info.object_end + 1 - delta
+            },), None => match &next {
+            Some(next_prop) => (line_start(text, prop.key_start), eol(&updated, next_prop.value_end - delta),),
+            None => (line_start(text, info.object_start), if info.object_end >= n {
+                    len_of(&updated)} else {
+                    info.object_end + 1 - delta
+                },),},};
+    let (formatted, formatted_end) = format_range_end(&updated, range_start, range_end, None);
+    Some(expand_closings(&formatted, formatted_end))}
+
+pub fn remove(text: &str, path: &[String]) -> Option<String> {
+    let text = strip_bom(text);
+    let (first, _comments) = leading_trivia(&text);
+    if first >= len_of(&text) {
+        None} else if byte_at(&text, first) != b'{' {
+        None} else {
+        match remove_in(&text, first, path) {
+            Some(result) => Some(result), None => {
+                // malformed object: deleting leaves it unchanged
+                if parse_object(&text, first).is_none() {
+                    Some(text)} else {
+                    None}}}}}

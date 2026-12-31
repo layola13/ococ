@@ -1,0 +1,292 @@
+// Ported from lib/session_runner.ml (ococ 0.1.249), part 4:
+// drain (promotion -> step loop) and prompt.
+
+use super::*;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+
+// OCaml drain runner ~session_id ?(reach_queue = true) ().
+// RT-TODO: crate::session_store::get shape assumed to yield an
+// owned mutable Session whose mutations the store observes
+// (OCaml shares the record); align in compile phase.
+pub fn drain(
+    runner: &SessionRunner,
+    session_id: &str,
+    reach_queue: Option<bool>,
+) -> Result<Outcome, String> {
+    let reach_queue = reach_queue.unwrap_or(true);
+    let mut session = match crate::session_store::get(&runner.store, session_id) {
+        None => return Err(session_not_found(session_id)),
+        Some(session) => session,
+    };
+    if is_active(runner, session_id) {
+        return Ok(Outcome::Busy);
+    }
+    let promoted = promotable(runner, session_id, reach_queue);
+    if promoted.is_empty() {
+        return Ok(Outcome::NoWork);
+    }
+    let flag = Arc::new(AtomicBool::new(false));
+    runner
+        .active
+        .lock()
+        .unwrap()
+        .insert(session_id.to_string(), flag);
+    // Every exit below goes through finish, which removes the
+    // active ownership before returning the outcome.
+    let outcome = drain_active(runner, session_id, &mut session, promoted);
+    runner.active.lock().unwrap().remove(session_id);
+    Ok(outcome)
+}
+
+fn drain_active(
+    runner: &SessionRunner,
+    session_id: &str,
+    session: &mut crate::session::Session,
+    promoted: Vec<InboxItem>,
+) -> Outcome {
+    // Promote admitted prompts into history. OCaml removes the
+    // promoted items by physical identity (List.memq); ids are
+    // unique per admission, so removal by id is equivalent.
+    {
+        let promoted_ids: Vec<&str> =
+            promoted.iter().map(|item| item.id.as_str()).collect();
+        runner
+            .inbox
+            .lock()
+            .unwrap()
+            .retain(|item| !promoted_ids.contains(&item.id.as_str()));
+    }
+    for item in &promoted {
+        let message = crate::message::Message::User {
+            base: crate::message::Base {
+                id: item.id.clone(),
+                metadata: None,
+                time_created: item.time_created,
+                extra: Vec::new(),
+            },
+            text: item.text.clone(),
+            files: None,
+            agents: None,
+            skills: None,
+        };
+        let _ = crate::session::add_message(session, message);
+        (runner.on_event)(&Event::PromptPromoted(item.clone()));
+    }
+    maybe_generate_title(runner, session, &promoted[0].text);
+    let agent = match agent_of(runner, session) {
+        Err(message) => {
+            let error = crate::message::Error {
+                type_: "agent-not-found".to_string(),
+                message,
+                status: None,
+                retryAfterMs: None,
+                response_body: None,
+            };
+            append_idle(runner, session, "failed", Some(error.clone()));
+            return Outcome::Failed(error);
+        }
+        Ok(agent) => agent,
+    };
+    let model = model_of(session);
+    let paths = crate::platform::paths::current();
+    let system = crate::agent::system_parts(
+        &crate::system_prompt::make(&crate::tool_loop::names()),
+        &agent,
+        &crate::system_prompt::builtin_instructions(
+            &runner.cwd,
+            &crate::system_prompt::project_directory(&runner.cwd),
+            crate::system_prompt::is_git_directory(&runner.cwd),
+            &paths.tmp,
+        ),
+    );
+    // OCaml saved = ref [] shared across steps of this run.
+    let saved: Arc<Mutex<Vec<(String, String)>>> =
+        Arc::new(Mutex::new(Vec::new()));
+    let mut step: i64 = 1;
+    loop {
+        let last_step = match agent.steps {
+            Some(max) => step >= max,
+            None => false,
+        };
+        (runner.on_event)(&Event::StepStarted {
+            session_id: session_id.to_string(),
+            step,
+            attempt: 1,
+        });
+        let request = Request {
+            session_id: session_id.to_string(),
+            agent: agent.clone(),
+            model: model.clone(),
+            step,
+            attempt: 1,
+            last_step,
+            system: system.clone(),
+            history: crate::session::history(session),
+        };
+        match call_provider(runner, session_id, &request) {
+            CallProviderResult::Interrupted => {
+                append_idle(runner, session, "interrupted", None);
+                return Outcome::Interrupted;
+            }
+            CallProviderResult::Failed(error) => {
+                append_idle(runner, session, "failed", Some(error.clone()));
+                return Outcome::Failed(error);
+            }
+            CallProviderResult::Events(events) => {
+                let turn = match crate::turn::complete(crate::turn::fold(&events)) {
+                    Err(message) => {
+                        let error = crate::message::Error {
+                            type_: "stream".to_string(),
+                            message,
+                            status: None,
+                            retryAfterMs: None,
+                            response_body: None,
+                        };
+                        append_idle(runner, session, "failed", Some(error.clone()));
+                        return Outcome::Failed(error);
+                    }
+                    Ok(turn) => turn,
+                };
+                let structured =
+                    crate::codemode_agents_wire::expected_output(session);
+                let hooks = match &runner.tool_hooks {
+                    Some(build) => build(session_id, &agent),
+                    None => no_tool_hooks(),
+                };
+                // The step's assistant message id is allocated
+                // before tools settle so tool authorization context
+                // (permission source, video recovery target) names
+                // the message the calls land in.
+                let message_id = crate::message::create_id();
+                // RT-TODO: crate::tool_loop::make_context options
+                // shape assumed (one options record, fields named
+                // as the OCaml labels, unset optionals defaulted);
+                // align in compile phase.
+                let context = crate::tool_loop::make_context(
+                    crate::tool_loop::MakeContext {
+                        cwd: runner.cwd.clone(),
+                        permission_scope: crate::project_id::resolve(&runner.cwd),
+                        session_id: session_id.to_string(),
+                        message_id: Some(message_id.clone()),
+                        policy: crate::permission::from_rules(vec![
+                            agent.permissions.clone(),
+                        ]),
+                        saved: Arc::clone(&saved),
+                        ask: &*runner.ask,
+                        last_step,
+                        formatter: runner.formatter.clone(),
+                        tool_output: runner.tool_output.clone(),
+                        shell_select: runner.shell_select.clone(),
+                        question_ask: hooks.question_ask,
+                        subagent_handler: hooks.subagent_handler,
+                        websearch_handler: hooks.websearch_handler,
+                        skill_resolve: hooks.skill_resolve,
+                        instruction_discover: hooks.instruction_discover,
+                        wait_handler: hooks.wait_handler,
+                        cancel_handler: hooks.cancel_handler,
+                        env_secret_handler: hooks.env_secret_handler,
+                        shell_env: hooks.shell_env,
+                        redactor: hooks.redactor,
+                        namespace_handler: hooks.namespace_handler,
+                        media_handler: hooks.media_handler,
+                        cd_handler: hooks.cd_handler,
+                        classify_handler: hooks.classify_handler,
+                        todo_enabled: hooks.todo_enabled,
+                        full_codemode: hooks.full_codemode,
+                        ends_turn_tool: structured
+                            .as_ref()
+                            .map(|_| "structured_output".to_string()),
+                        structured_output: structured.as_ref().map(|_| {
+                            crate::codemode_agents_wire::structured_output_handler(
+                                session.clone(),
+                            )
+                        }),
+                        ..Default::default()
+                    },
+                );
+                let result = crate::tool_loop::settle_turn(&context, &turn);
+                // RT-TODO: crate::message::assistant argument shape
+                // assumed (id, agent, model, error, time_first_token,
+                // time_streamed, time_completed, finish, tokens,
+                // content); align in compile phase.
+                let message = crate::message::assistant(
+                    Some(message_id),
+                    &agent.id,
+                    &model,
+                    if result.declined || interrupted(runner, session_id) {
+                        Some(crate::message::Error {
+                            type_: "aborted".to_string(),
+                            message: "Step interrupted".to_string(),
+                            status: None,
+                            retryAfterMs: None,
+                            response_body: None,
+                        })
+                    } else {
+                        None
+                    },
+                    turn.time_first_token,
+                    turn.time_streamed,
+                    Some(crate::message::now_ms()),
+                    Some(crate::turn::finish_reason_to_string(turn.finish.reason)),
+                    Some(turn.tokens.clone()),
+                    settled_content(&turn, &result.settled),
+                );
+                let _ = crate::session::add_message(session, message.clone());
+                (runner.on_event)(&Event::AssistantMessage {
+                    session_id: session_id.to_string(),
+                    message,
+                });
+                if interrupted(runner, session_id) {
+                    append_idle(runner, session, "interrupted", None);
+                    return Outcome::Interrupted;
+                } else if result.declined {
+                    append_idle(runner, session, "interrupted", None);
+                    return Outcome::Declined;
+                } else if result.needs_continuation {
+                    step += 1;
+                    continue;
+                } else if turn.finish.reason == crate::turn::FinishReason::Stop
+                    && !has_visible_output(&turn.content)
+                {
+                    // Empty stop: the assistant message is already
+                    // in history, so a streak of three is the third
+                    // empty response.
+                    if empty_stop_streak(&crate::session::history(session)) >= 3 {
+                        append_idle(
+                            runner,
+                            session,
+                            "failed",
+                            Some(empty_response_error()),
+                        );
+                        return Outcome::Failed(empty_response_error());
+                    } else {
+                        let _ = crate::session::add_message(
+                            session,
+                            crate::message::synthetic(EMPTY_STOP_TEXT),
+                        );
+                        // step_loop step: same step again.
+                        continue;
+                    }
+                } else {
+                    append_idle(runner, session, "succeeded", None);
+                    return Outcome::Succeeded;
+                }
+            }
+        }
+    }
+}
+
+// Admit then drain: the common prompt path.
+pub fn prompt(
+    runner: &SessionRunner,
+    session_id: &str,
+    id: Option<&str>,
+    delivery: Option<Delivery>,
+    text: &str,
+) -> Result<Outcome, String> {
+    match admit(runner, session_id, id, delivery, text) {
+        Err(error) => Err(error),
+        Ok(_) => drain(runner, session_id, None),
+    }
+}

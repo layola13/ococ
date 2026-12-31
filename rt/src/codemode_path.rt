@@ -1,0 +1,734 @@
+// Ported from lib/codemode_path.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+/* codemode/path.ts: the `path` extension global. The original
+   spreads Node's path module (13 functions + sep/delimiter) with
+   posix/win32 sub-flavours, overriding resolve/relative to resolve
+   from the session's working directory (sub-flavours from their
+   own root). This is the pure-function port for the OCaml surface:
+   Path.join ["a"; "b"], Path.relative ("a", "c"), Path.parse "x",
+   Path.sep, Path.posix.join [...], Path.win32.join [...].  */
+#[derive(Clone, Debug, PartialEq)]
+pub enum Flavor {
+    Posix,
+    Win32,
+}
+
+pub fn sep(__arg: _) {
+    match __arg {
+        Posix => "/",
+        Win32 => "\\",
+    }
+}
+
+pub fn delimiter(__arg: _) {
+    match __arg {
+        Posix => ":",
+        Win32 => ";",
+    }
+}
+
+pub fn is_sep(flavor: _, c: _) {
+    match flavor {
+        Posix => (c == b'/'),
+        Win32 => ((c == b'/') || (c == b'\\')),
+    }
+}
+
+pub fn is_drive_letter(c: _) {
+    (((c >= b'a') && (c <= b'z')) || ((c >= b'A') && (c <= b'Z')))
+}
+
+/* Split off the root: returns (root, rest). Posix root is "/" or
+   "". Win32 roots: "C:\\" (drive absolute), "C:" (drive relative),
+   "\\\\server\\share\\" (UNC), "\\" (current-drive absolute), "".  */
+pub fn split_root(flavor: _, path: _) {
+    match flavor {
+        Posix => if ((path != "") && (path[(0) as usize] == b'/')) {
+            ("/", path[(1) as usize..((1) + (((path.len() as i64) - 1))) as usize].to_string())
+        } else {
+            ("", path)
+        },
+        Win32 => {
+            let len = (path.len() as i64);
+            if (((len >= 2) && (is_drive_letter)(path[(0) as usize])) && (path[(1) as usize] == b':')) {
+                if ((len >= 3) && (is_sep)(flavor, path[(2) as usize])) {
+                    (format!("{}{}", path[(0) as usize..((0) + (2)) as usize].to_string(), "\\"), path[(3) as usize..((3) + ((len - 3))) as usize].to_string())
+                } else {
+                    (path[(0) as usize..((0) + (2)) as usize].to_string(), path[(2) as usize..((2) + ((len - 2))) as usize].to_string())
+                }
+            } else {
+                if (((len >= 2) && (is_sep)(flavor, path[(0) as usize])) && (is_sep)(flavor, path[(1) as usize])) {
+                    {
+                        // UNC: \\server\share\rest
+                        let rest = path[(2) as usize..((2) + ((len - 2))) as usize].to_string();
+                        match rest.find(b'\\' as char).map(|i| i as i64) {
+                            None => match rest.find(b'/' as char).map(|i| i as i64) {
+                                None => (format!("{}{}", "\\\\", format!("{}{}", rest, "\\")), ""),
+                                Some(i) => {
+                                    let server = rest[(0) as usize..((0) + (i)) as usize].to_string();
+                                    {
+                                        let after = rest[((i + 1)) as usize..(((i + 1)) + ((((rest.len() as i64) - i) - 1))) as usize].to_string();
+                                        match after.find(b'\\' as char).map(|i| i as i64) {
+                                            Some(j) => (format!("{}{}", "\\\\", format!("{}{}", server, format!("{}{}", "\\", format!("{}{}", after[(0) as usize..((0) + (j)) as usize].to_string(), "\\")))), after[((j + 1)) as usize..(((j + 1)) + ((((after.len() as i64) - j) - 1))) as usize].to_string()),
+                                            None => (format!("{}{}", "\\\\", format!("{}{}", server, format!("{}{}", "\\", format!("{}{}", after, "\\")))), ""),
+                                        }
+                                    }
+                                },
+                            },
+                            Some(i) => {
+                                let server = rest[(0) as usize..((0) + (i)) as usize].to_string();
+                                {
+                                    let after = rest[((i + 1)) as usize..(((i + 1)) + ((((rest.len() as i64) - i) - 1))) as usize].to_string();
+                                    {
+                                        let j = match (after.find(b'\\' as char).map(|i| i as i64), after.find(b'/' as char).map(|i| i as i64)) {
+                                            (Some(a), Some(b)) => Some(std::cmp::min(a, b)),
+                                            (Some(a), None) => Some(a),
+                                            (None, Some(b)) => Some(b),
+                                            (None, None) => None,
+                                        };
+                                        match j {
+                                            Some(j) => (format!("{}{}", "\\\\", format!("{}{}", server, format!("{}{}", "\\", format!("{}{}", after[(0) as usize..((0) + (j)) as usize].to_string(), "\\")))), after[((j + 1)) as usize..(((j + 1)) + ((((after.len() as i64) - j) - 1))) as usize].to_string()),
+                                            None => (format!("{}{}", "\\\\", format!("{}{}", server, format!("{}{}", "\\", format!("{}{}", after, "\\")))), ""),
+                                        }
+                                    }
+                                }
+                            },
+                        }
+                    }
+                } else {
+                    if ((len >= 1) && (is_sep)(flavor, path[(0) as usize])) {
+                        ("\\", path[(1) as usize..((1) + ((len - 1))) as usize].to_string())
+                    } else {
+                        ("", path)
+                    }
+                }
+            }
+        },
+    }
+}
+
+pub fn segments(flavor: _, rest: _) {
+    {
+        let mut parts = Box::new(Vec::new());
+        {
+            let mut current = String::with_capacity((16) as usize);
+            {
+                { for c in rest.bytes() { (|c| if (is_sep)(flavor, c) {
+                    {
+                        if ((current.len() as i64) > 0) {
+                            { *parts = { let mut v = vec![current.clone()]; v.extend((*parts)); v }; };
+                        };
+                        { current.clear(); }
+                    }
+                } else {
+                    { current.push(c as char); }
+                })(c); } };
+                {
+                    if ((current.len() as i64) > 0) {
+                        { *parts = { let mut v = vec![current.clone()]; v.extend((*parts)); v }; };
+                    };
+                    { let mut v = (*parts).clone(); v.reverse(); v }
+                }
+            }
+        }
+    }
+}
+
+pub fn root_is_absolute(flavor: _, root: _) {
+    match flavor {
+        Posix => (root == "/"),
+        Win32 => (((root == "\\") || (((root.len() as i64) >= 3) && (root[(1) as usize] == b':'))) || ((((root.len() as i64) >= 2) && (root[(0) as usize] == b'\\')) && (root[(1) as usize] == b'\\'))),
+    }
+}
+
+pub fn is_absolute(flavor: _, path: _) {
+    {
+        let (root, _) = (split_root)(flavor, path);
+        (root_is_absolute)(flavor, root)
+    }
+}
+
+/* Node normalize: resolve . and .. segment-wise; .. past an
+   absolute root is dropped, past a relative start is kept.
+   Trailing separator is preserved (except it never doubles).  */
+pub fn normalize(flavor: _, path: _) {
+    if (path == "") {
+        "."
+    } else {
+        {
+            let (root, rest) = (split_root)(flavor, path);
+            {
+                let absolute = (root_is_absolute)(flavor, root);
+                {
+                    let trailing = (((path.len() as i64) > 0) && (is_sep)(flavor, path[(((path.len() as i64) - 1)) as usize]));
+                    {
+                        let stack = (segments)(flavor, rest).iter().cloned().fold(Vec::new(), |acc, x| (|stack, segment| match segment {
+                            "." => stack,
+                            ".." => match stack {
+                                ["..", _ @ ..] => { let mut v = vec![".."]; v.extend(stack); v },
+                                [_, rest @ ..] => rest,
+                                [] => if absolute {
+                                    Vec::new()
+                                } else {
+                                    vec![".."]
+                                },
+                            },
+                            segment => { let mut v = vec![segment]; v.extend(stack); v },
+                        })(acc, x));
+                        {
+                            let body = { let mut v = stack.clone(); v.reverse(); v }.join(&(sep)(flavor));
+                            {
+                                let joined = if (root == "") {
+                                    body
+                                } else {
+                                    if (body == "") {
+                                        root
+                                    } else {
+                                        if (root[(((root.len() as i64) - 1)) as usize] == b':') {
+                                            format!("{}{}", root, body)
+                                        } else {
+                                            format!("{}{}", root, body)
+                                        }
+                                    }
+                                };
+                                {
+                                    let joined = if (joined == "") {
+                                        "."
+                                    } else {
+                                        joined
+                                    };
+                                    if ((trailing && (joined != ".")) && (!(is_sep)(flavor, joined[(((joined.len() as i64) - 1)) as usize]))) {
+                                        format!("{}{}", joined, (sep)(flavor))
+                                    } else {
+                                        if (trailing && (path == "./")) {
+                                            "./"
+                                        } else {
+                                            joined
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn join(flavor: _, parts: _) {
+    match parts.iter().cloned().filter(|x| (|part| (part != ""))(x.clone())).collect::<Vec<_>>() {
+        [] => ".",
+        parts => (normalize)(flavor, parts.join(&(sep)(flavor))),
+    }
+}
+
+/* Node resolve with [base] as the working directory (path.ts
+   workingContext / sub-flavour root). Later absolute segments
+   reset; a win32 drive-relative segment resolves against the
+   base when the drive matches.  */
+pub fn resolve(flavor: _, base: _, parts: _) {
+    {
+        fn go(acc: _, __arg: _) {
+            match __arg {
+                [] => acc,
+                [part, rest @ ..] => if (part == "") {
+                    (go)(acc, rest)
+                } else {
+                    {
+                        let (root, _) = (split_root)(flavor, part);
+                        if (root_is_absolute)(flavor, root) {
+                            {
+                                // win32 "\a" keeps the base drive
+                                let part = if ((((flavor == Win32) && (root == "\\")) && ((acc.len() as i64) >= 2)) && (acc[(1) as usize] == b':')) {
+                                    format!("{}{}", acc[(0) as usize..((0) + (2)) as usize].to_string(), part)
+                                } else {
+                                    part
+                                };
+                                (go)(part, rest)
+                            }
+                        } else {
+                            if (((flavor == Win32) && ((root.len() as i64) == 2)) && (root[(1) as usize] == b':')) {
+                                if ((((acc.len() as i64) >= 2) && ((acc[(0) as usize]).to_ascii_lowercase() == (root[(0) as usize]).to_ascii_lowercase())) && (acc[(1) as usize] == b':')) {
+                                    (go)(format!("{}{}", if (is_sep)(flavor, acc[(((acc.len() as i64) - 1)) as usize]) {
+                                        acc
+                                    } else {
+                                        format!("{}{}", acc, (sep)(flavor))
+                                    }, part[(2) as usize..((2) + (((part.len() as i64) - 2))) as usize].to_string()), rest)
+                                } else {
+                                    (go)(format!("{}{}", root, format!("{}{}", "\\", part[(2) as usize..((2) + (((part.len() as i64) - 2))) as usize].to_string())), rest)
+                                }
+                            } else {
+                                (go)(if ((acc == "") || (is_sep)(flavor, acc[(((acc.len() as i64) - 1)) as usize])) {
+                                    format!("{}{}", acc, part)
+                                } else {
+                                    format!("{}{}", acc, format!("{}{}", (sep)(flavor), part))
+                                }, rest)
+                            }
+                        }
+                    }
+                },
+            }
+        }
+        {
+            /* drive-relative: same drive resolves under acc,
+               another drive resolves from that drive's root  */
+            let resolved = (normalize)(flavor, (go)(base, parts));
+            {
+                // resolve strips the trailing separator (except the root)
+                let len = (resolved.len() as i64);
+                if (((len > 1) && (is_sep)(flavor, resolved[((len - 1)) as usize])) && (!((len == 3) && (resolved[(1) as usize] == b':')))) {
+                    resolved[(0) as usize..((0) + ((len - 1))) as usize].to_string()
+                } else {
+                    resolved
+                }
+            }
+        }
+    }
+}
+
+pub fn relative(flavor: _, base: _, from: _, to_: _) {
+    {
+        let from = (resolve)(flavor, base, vec![from]);
+        {
+            let to_ = (resolve)(flavor, base, vec![to_]);
+            if (from == to_) {
+                ""
+            } else {
+                {
+                    let (from_root, from_rest) = (split_root)(flavor, from);
+                    {
+                        let (to_root, to_rest) = (split_root)(flavor, to_);
+                        if ((flavor == Win32) && (from_root.to_ascii_lowercase() != to_root.to_ascii_lowercase())) {
+                            to_
+                        } else {
+                            {
+                                let from_parts = (segments)(flavor, from_rest);
+                                {
+                                    let to_parts = (segments)(flavor, to_rest);
+                                    {
+                                        fn common(a: _, b: _) {
+                                            match (a, b) {
+                                                ([x, xs @ ..], [y, ys @ ..]) if if (flavor == Win32) {
+                                                    (x.to_ascii_lowercase() == y.to_ascii_lowercase())
+                                                } else {
+                                                    (x == y)
+                                                } => (1 + (common)(xs, ys)),
+                                                _ => 0,
+                                            }
+                                        }
+                                        {
+                                            let shared = (common)(from_parts, to_parts);
+                                            {
+                                                let ups = (0..(((from_parts.len() as i64) - shared))).map(|i| (|_| "..")(i)).collect::<Vec<_>>();
+                                                {
+                                                    let downs = to_parts.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i >= shared))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>();
+                                                    { let mut v = ups.clone(); v.extend(downs); v }.join(&(sep)(flavor))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn basename(flavor: _, path: _, suffix: _) {
+    {
+        let (_, rest) = (split_root)(flavor, path);
+        {
+            let parts = (segments)(flavor, rest);
+            {
+                let base = match { let mut v = parts.clone(); v.reverse(); v } {
+                    [last, _ @ ..] => last,
+                    [] => "",
+                };
+                match suffix {
+                    Some(suffix) if ((((suffix != "") && (suffix != base)) && ((base.len() as i64) > (suffix.len() as i64))) && (base[(((base.len() as i64) - (suffix.len() as i64))) as usize..((((base.len() as i64) - (suffix.len() as i64))) + ((suffix.len() as i64))) as usize].to_string() == suffix)) => base[(0) as usize..((0) + (((base.len() as i64) - (suffix.len() as i64)))) as usize].to_string(),
+                    _ => base,
+                }
+            }
+        }
+    }
+}
+
+pub fn dirname(flavor: _, path: _) {
+    {
+        let (root, rest) = (split_root)(flavor, path);
+        {
+            let parts = (segments)(flavor, rest);
+            match { let mut v = parts.clone(); v.reverse(); v } {
+                [] => if (root == "") {
+                    "."
+                } else {
+                    root
+                },
+                [_, parent_rev @ ..] => {
+                    let parent = { let mut v = parent_rev.clone(); v.reverse(); v }.join(&(sep)(flavor));
+                    if (root == "") {
+                        if (parent == "") {
+                            "."
+                        } else {
+                            parent
+                        }
+                    } else {
+                        if (parent == "") {
+                            root
+                        } else {
+                            if (root[(((root.len() as i64) - 1)) as usize] == b':') {
+                                format!("{}{}", root, parent)
+                            } else {
+                                format!("{}{}", root, parent)
+                            }
+                        }
+                    }
+                },
+            }
+        }
+    }
+}
+
+pub fn extname(flavor: _, path: _) {
+    {
+        let base = (basename)(flavor, path);
+        match base.rfind(b'.' as char).map(|i| i as i64) {
+            None | Some(0) => "",
+            Some(i) => base[(i) as usize..((i) + (((base.len() as i64) - i))) as usize].to_string(),
+        }
+    }
+}
+
+pub fn parse(flavor: _, path: _) {
+    {
+        let (root, _) = (split_root)(flavor, path);
+        {
+            let base = (basename)(flavor, path);
+            {
+                let ext = (extname)(flavor, path);
+                {
+                    let name = if (ext == "") {
+                        base
+                    } else {
+                        base[(0) as usize..((0) + (((base.len() as i64) - (ext.len() as i64)))) as usize].to_string()
+                    };
+                    {
+                        let dir = if ((base == "") && (root != "")) {
+                            root
+                        } else {
+                            (dirname)(flavor, path)
+                        };
+                        {
+                            let dir = if (((dir == ".") && (root == "")) && (!path.contains((sep)(flavor)[(0) as usize] as char))) {
+                                ""
+                            } else {
+                                dir
+                            };
+                            crate::message::Message::Object(vec![("root", crate::message::Message::String(root)), ("dir", crate::message::Message::String(dir)), ("base", crate::message::Message::String(base)), ("ext", crate::message::Message::String(ext)), ("name", crate::message::Message::String(name))])
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn format(flavor: _, fields: _) {
+    {
+        fn get(name: _) {
+            match fields.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()) {
+                Some(crate::message::Message::String(s)) => s,
+                _ => "",
+            }
+        }
+        {
+            let dir = (get)("dir");
+            let root = (get)("root");
+            {
+                let base = {
+                    let base = (get)("base");
+                    if (base != "") {
+                        base
+                    } else {
+                        format!("{}{}", (get)("name"), (get)("ext"))
+                    }
+                };
+                if (dir == "") {
+                    format!("{}{}", root, base)
+                } else {
+                    if (base == "") {
+                        dir
+                    } else {
+                        if (is_sep)(flavor, dir[(((dir.len() as i64) - 1)) as usize]) {
+                            format!("{}{}", dir, base)
+                        } else {
+                            format!("{}{}", dir, format!("{}{}", (sep)(flavor), base))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn to_namespaced(flavor: _, path: _) {
+    match flavor {
+        Posix => path,
+        Win32 => {
+            let resolved = (resolve)(flavor, "\\", vec![path]);
+            if (((resolved.len() as i64) >= 2) && (resolved[(1) as usize] == b':')) {
+                format!("{}{}", "\\\\?\\", resolved)
+            } else {
+                if ((((resolved.len() as i64) >= 2) && (resolved[(0) as usize] == b'\\')) && (resolved[(1) as usize] == b'\\')) {
+                    format!("{}{}", "\\\\?\\UNC\\", resolved[(2) as usize..((2) + (((resolved.len() as i64) - 2))) as usize].to_string())
+                } else {
+                    resolved
+                }
+            }
+        },
+    }
+}
+
+/* Node matchesGlob subset: ** crosses separators, * and ? do
+   not, {a,b} alternates, [..] character classes.  */
+pub fn matches_glob(flavor: _, path: _, pattern: _) {
+    {
+        let sep_c = (sep)(flavor)[(0) as usize];
+        {
+            let path = if (flavor == Win32) {
+                path.chars().map(|c| (|c| if (c == b'/') {
+                    b'\\'
+                } else {
+                    c
+                })(c as u8) as char).collect::<String>()
+            } else {
+                path
+            };
+            {
+                let pattern = if (flavor == Win32) {
+                    pattern.chars().map(|c| (|c| if (c == b'/') {
+                        b'\\'
+                    } else {
+                        c
+                    })(c as u8) as char).collect::<String>()
+                } else {
+                    pattern
+                };
+                {
+                    let plen = (pattern.len() as i64);
+                    let slen = (path.len() as i64);
+                    {
+                        let mut memo = std::collections::HashMap::new();
+                        {
+                            fn go(pi: _, si: _) {
+                                match memo.get(&(pi, si)).cloned() {
+                                    Some(result) => result,
+                                    None => {
+                                        let result = (compute)(pi, si);
+                                        {
+                                            { memo.insert((pi, si), result); };
+                                            result
+                                        }
+                                    },
+                                }
+                            }
+                            fn compute(pi: _, si: _) {
+                                if (pi >= plen) {
+                                    (si >= slen)
+                                } else {
+                                    match pattern[(pi) as usize] {
+                                        b'*' => if (((pi + 1) < plen) && (pattern[((pi + 1)) as usize] == b'*')) {
+                                            {
+                                                /* ** : any run, including separators; "**/" also
+               matches zero directories  */
+                                                let rest = (pi + 2);
+                                                {
+                                                    let rest = if ((rest < plen) && (pattern[(rest) as usize] == sep_c)) {
+                                                        (rest + 1)
+                                                    } else {
+                                                        rest
+                                                    };
+                                                    {
+                                                        fn try_from(k: _) {
+                                                            ((k <= slen) && ((go)(rest, k) || (try_from)((k + 1))))
+                                                        }
+                                                        ((go)((pi + 2), si) || (try_from)(si))
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            {
+                                                fn try_from(k: _) {
+                                                    ((go)((pi + 1), k) || (((k < slen) && (path[(k) as usize] != sep_c)) && (try_from)((k + 1))))
+                                                }
+                                                (try_from)(si)
+                                            }
+                                        },
+                                        b'?' => (((si < slen) && (path[(si) as usize] != sep_c)) && (go)((pi + 1), (si + 1))),
+                                        b'{' => match pattern[(pi) as usize..].find(b'}' as char).map(|i| i as i64 + pi) {
+                                            None => (((si < slen) && (path[(si) as usize] == b'{')) && (go)((pi + 1), (si + 1))),
+                                            Some(close) => {
+                                                let inner = pattern[((pi + 1)) as usize..(((pi + 1)) + (((close - pi) - 1))) as usize].to_string();
+                                                inner.split(b',' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().any(|alt| {
+                                                    let alt_pattern = format!("{}{}", alt, pattern[((close + 1)) as usize..(((close + 1)) + (((plen - close) - 1))) as usize].to_string());
+                                                    (matches_glob)(flavor, path[(si) as usize..((si) + ((slen - si))) as usize].to_string(), alt_pattern)
+                                                })
+                                            },
+                                        },
+                                        // re-run with the alternative spliced in
+                                        b'[' => {
+                                            let mut close = Box::new(None);
+                                            {
+                                                let mut i = Box::new((pi + 1));
+                                                {
+                                                    if (((*i) < plen) && ((pattern[((*i)) as usize] == b'!') || (pattern[((*i)) as usize] == b'^'))) {
+                                                        { *i += 1; };
+                                                    };
+                                                    {
+                                                        if (((*i) < plen) && (pattern[((*i)) as usize] == b']')) {
+                                                            { *i += 1; };
+                                                        };
+                                                        {
+                                                            while (((*i) < plen) && ((*close) == None)) {
+                                                                if (pattern[((*i)) as usize] == b']') {
+                                                                    { *close = Some((*i)); }
+                                                                } else {
+                                                                    { *i += 1; }
+                                                                };
+                                                            };
+                                                            match (*close) {
+                                                                None => (((si < slen) && (path[(si) as usize] == b'[')) && (go)((pi + 1), (si + 1))),
+                                                                Some(close) => if ((si >= slen) || (path[(si) as usize] == sep_c)) {
+                                                                    false
+                                                                } else {
+                                                                    {
+                                                                        let negate = ((pattern[((pi + 1)) as usize] == b'!') || (pattern[((pi + 1)) as usize] == b'^'));
+                                                                        {
+                                                                            let start = if negate {
+                                                                                (pi + 2)
+                                                                            } else {
+                                                                                (pi + 1)
+                                                                            };
+                                                                            {
+                                                                                fn in_class(i: _) {
+                                                                                    if (i >= close) {
+                                                                                        false
+                                                                                    } else {
+                                                                                        if (((i + 2) < close) && (pattern[((i + 1)) as usize] == b'-')) {
+                                                                                            (((path[(si) as usize] >= pattern[(i) as usize]) && (path[(si) as usize] <= pattern[((i + 2)) as usize])) || (in_class)((i + 3)))
+                                                                                        } else {
+                                                                                            ((path[(si) as usize] == pattern[(i) as usize]) || (in_class)((i + 1)))
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                                (((in_class)(start) != negate) && (go)((close + 1), (si + 1)))
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                },
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        b'\\' if ((flavor == Posix) && ((pi + 1) < plen)) => (((si < slen) && (path[(si) as usize] == pattern[((pi + 1)) as usize])) && (go)((pi + 2), (si + 1))),
+                                        c => (((si < slen) && (path[(si) as usize] == c)) && (go)((pi + 1), (si + 1))),
+                                    }
+                                }
+                            }
+                            (go)(0, 0)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn type_error(name: _, expected: _, got: _) {
+    Err(format!("The \"{}\" argument must be of type {}, got {}", name, expected, got))
+}
+
+pub fn json_type(__arg: _) {
+    match __arg {
+        crate::message::Message::String(_) => "string",
+        crate::message::Message::Int(_) | crate::message::Message::Float(_) => "number",
+        crate::message::Message::Bool(_) => "boolean",
+        crate::message::Message::Null => "null",
+        crate::message::Message::Array(_) => "array",
+        crate::message::Message::Object(_) => "object",
+    }
+}
+
+pub fn as_string(name: _, __arg: _) {
+    match __arg {
+        crate::message::Message::String(s) => Ok(s),
+        other => (type_error)(name, "string", (json_type)(other)),
+    }
+}
+
+pub fn as_parts(name: _, __arg: _) {
+    match __arg {
+        crate::message::Message::Array(items) => {
+            fn go(index: _, __arg: _) {
+                match __arg {
+                    [] => Ok(Vec::new()),
+                    [item, rest @ ..] => match (as_string)(format!("{}[{}]", name, index), item) {
+                        Ok(s) => match (go)((index + 1), rest) {
+                            Ok(parts) => Ok({ let mut v = vec![s]; v.extend(parts); v }),
+                            Err(e) => Err(e),
+                        },
+                        Err(e) => Err(e),
+                    },
+                }
+            }
+            (go)(0, items)
+        },
+        crate::message::Message::String(s) => Ok(vec![s]),
+        other => (type_error)(name, "array of strings", (json_type)(other)),
+    }
+}
+
+/* Dispatch one Path.<fn> call. [base] is the directory
+   resolve/relative resolve from (session working directory for
+   the top flavour, the flavour root for posix/win32).  */
+pub fn call(flavor: _, base: _, fn_: _, arg: _) {
+    {
+        let let_star = |r, f| r.and_then(f);
+        match fn_ {
+            "sep" => Ok(crate::message::Message::String((sep)(flavor))),
+            "delimiter" => Ok(crate::message::Message::String((delimiter)(flavor))),
+            "join" => ((as_parts)("paths", arg)).and_then(|parts| Ok(crate::message::Message::String((join)(flavor, parts)))),
+            "resolve" => ((as_parts)("paths", arg)).and_then(|parts| Ok(crate::message::Message::String((resolve)(flavor, base, parts)))),
+            "normalize" => ((as_string)("path", arg)).and_then(|path| Ok(crate::message::Message::String((normalize)(flavor, path)))),
+            "isAbsolute" => ((as_string)("path", arg)).and_then(|path| Ok(crate::message::Message::Bool((is_absolute)(flavor, path)))),
+            "dirname" => ((as_string)("path", arg)).and_then(|path| Ok(crate::message::Message::String((dirname)(flavor, path)))),
+            "extname" => ((as_string)("path", arg)).and_then(|path| Ok(crate::message::Message::String((extname)(flavor, path)))),
+            "basename" => match arg {
+                crate::message::Message::Array([path, suffix]) => ((as_string)("path", path)).and_then(|path| ((as_string)("suffix", suffix)).and_then(|suffix| Ok(crate::message::Message::String((basename)(flavor, suffix, path))))),
+                _ => ((as_string)("path", arg)).and_then(|path| Ok(crate::message::Message::String((basename)(flavor, path)))),
+            },
+            "relative" => match arg {
+                crate::message::Message::Array([from, to_]) => ((as_string)("from", from)).and_then(|from| ((as_string)("to", to_)).and_then(|to_| Ok(crate::message::Message::String((relative)(flavor, base, from, to_))))),
+                _ => (type_error)("relative", "tuple (from, to)", (json_type)(arg)),
+            },
+            "parse" => ((as_string)("path", arg)).and_then(|path| Ok((parse)(flavor, path))),
+            "format" => match arg {
+                crate::message::Message::Object(fields) => Ok(crate::message::Message::String((format)(flavor, fields))),
+                other => (type_error)("pathObject", "object", (json_type)(other)),
+            },
+            "toNamespacedPath" | "_makeLong" => ((as_string)("path", arg)).and_then(|path| Ok(crate::message::Message::String((to_namespaced)(flavor, path)))),
+            "matchesGlob" => match arg {
+                crate::message::Message::Array([path, pattern]) => ((as_string)("path", path)).and_then(|path| ((as_string)("pattern", pattern)).and_then(|pattern| Ok(crate::message::Message::Bool((matches_glob)(flavor, path, pattern))))),
+                _ => (type_error)("matchesGlob", "tuple (path, pattern)", (json_type)(arg)),
+            },
+            other => Err(format!("{}{}", "unbound value Path.", other)),
+        }
+    }
+}

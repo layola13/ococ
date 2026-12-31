@@ -1,0 +1,839 @@
+// Ported from lib/tui_pixel.ml (ococ 0.1.249).
+// RT-TODO (copy phase, compile phase fixes): inferred parameter types
+// (`_` placeholders), missing return types, record struct names marked
+// at site, recursive local fn captures, slice patterns for OCaml list
+// cons, RefCell for OCaml ref, try/with exception mapping at site,
+// labelled/optional args of external modules (own-module calls are
+// reconstructed to positional with None/Some), String/Vec ownership.
+// Part p04 of tui_pixel (split at top-level declaration boundaries).
+use super::*;
+
+// DialogShellOutput: xlarge centered, bold title + muted status
+// in the header (gap 1 under 60 cols, else 2), body gap 1:
+// command muted maxHeight 3, omitted note, scrollbox of fixed
+// height max(3, floor(h*0.6)-6) with base output, error in
+// feedback error. Primary follow/end, copy command/c, copy
+// output/o (success-colored ✓ copied, no key, once copied).
+
+pub fn shell_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64,
+mut offset: Option<i64>, mut copied: bool, mut view: i64) {
+    let new_designs = new_designs.unwrap_or_else(|| true);
+    let offset = offset.unwrap_or_else(|| 0);
+    {
+        let mut bg = theme.dialog_background_base;
+        {
+            let mut bw = box_width(width, crate::tui_dialog::Xlarge);
+            {
+                let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
+                {
+                    let mut command = {
+                        let mut wrapped = paragraph(Some(theme.text_muted), bg, None, inner, view.shell_command);
+                        exact(bg, inner, (std::cmp::min(3, (notty_image::height(wrapped)))), wrapped)
+                    };
+                    {
+                        let mut output_text = match view.shell_output {
+                            None => { crate::tui_screens::shell_loading },
+                            Some(raw) => {
+                                {
+                                    let mut text = crate::tui_screens::shell_text(raw);
+                                    if (text == "".to_string()) {
+                                        crate::tui_screens::shell_no_output
+                                    }
+                                    else {
+                                        text
+                                    }}},};
+                        {
+                            let mut output = notty_image::vcat((|__x| __x.into_iter().map(((|__p_s| paragraph(Some(theme.text_base), bg, None, inner, __p_s)))).collect::<Vec<_>>(),
+                            (|__x| __x.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>(), output_text)));
+                            {
+                                let mut scroll = scroll_image(bg, inner, (crate::tui_screens::shell_height(height)), offset, output);
+                                {
+                                    let mut blocks = concat_vec(vec![command], concat_vec((if view.shell_omitted {
+                                        vec![row(bg, inner, (text(Some(theme.text_muted), bg, None, inner, crate::tui_screens::shell_omitted)))]
+                                    }
+                                    else {
+                                        vec![]
+                                    }),
+                                    concat_vec(vec![scroll], (match view.shell_error {
+                                        Some(message) => { vec![paragraph(Some(theme.base), bg, None, inner, message)] },
+                                        None => {
+                                            vec![]
+                                        },}))));
+                                    {
+                                        let mut body = gap_rows(bg, inner, blocks);
+                                        {
+                                            let copy_action = |kind| {
+                                                let mut (title, key) = crate::tui_screens::shell_copy_action(copied, kind);
+                                                footer_action(Some((if (copied == Some(kind)) {
+                                                    Some(theme.base)
+                                                }
+                                                else {
+                                                    None
+                                                })),
+                                                title, key)
+                                            };
+                                            {
+                                                let mut footer = footer_band_actions_image(theme, bw, None, None, Some(vec![footer_action(None, "follow".to_string(), "end".to_string()), copy_action(crate::tui_screens::Shell_copy_command),
+                                                copy_action(crate::tui_screens::Shell_copy_output)]), None, None);
+                                                dialog_image(base, new_designs, None, None, None, Some((crate::tui_screens::shell_status_label(view.shell_status), theme.text_muted)), Some((if (width < 60) {
+                                                    1
+                                                }
+                                                else {
+                                                    2
+                                                })),
+                                                Some(true), None, None, None, Some(/* legacyFooter: secondary scroll/follow/back, no copy actions (copy keys are new-designs only) */ (vec![("scroll".to_string(), "↑/↓".to_string()), ("follow".to_string(), "end".to_string()), ("back".to_string(), "esc".to_string())], vec![])),
+                                                None, None, theme, width, height, crate::tui_dialog::Xlarge, true, crate::tui_screens::shell_title, body, footer, None)
+                                            }}}}}}}}}}}}
+
+// DialogErrorDetails: medium, bold truncated title (gap 2),
+// source FilePath muted under the header, scrollbox maxHeight
+// 20 of base error text, diagnostic reference muted below,
+// primary investigate/i + copy details/c (✓ copied success).
+// DialogErrorDetails keeps the host dialog size: medium from
+// DialogMcp, large from plugins.tsx
+
+pub fn error_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut size: Option<i64>, mut theme: crate::tui_theme::Tui_theme, mut width: i64,
+mut height: i64, mut offset: Option<i64>, mut copied: bool, mut details: _) {
+    let new_designs = new_designs.unwrap_or_else(|| true);
+    let size = size.unwrap_or_else(|| crate::tui_dialog::Medium);
+    let offset = offset.unwrap_or_else(|| 0);
+    {
+        let mut bg = theme.dialog_background_base;
+        {
+            let mut bw = box_width(width, size);
+            {
+                let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
+                {
+                    let mut error_body = notty_image::vcat((|__x| __x.into_iter().map(((|__p_s| paragraph(Some(theme.text_base), bg, None, inner, __p_s)))).collect::<Vec<_>>(),
+                    (|__x| __x.split(b'\n' as char).map(|__s| __s.to_string()).collect::<Vec<_>>(), details.error)));
+                    {
+                        let mut scroll = scroll_image(bg, inner, (std::cmp::min(crate::tui_screens::error_max_height, (notty_image::height(error_body)))), offset, error_body);
+                        {
+                            let mut body = notty_image::vcat((concat_vec(vec![scroll], (match details.diagnostic_ref {
+                                Some(ref_) => {
+                                    vec![row(bg, inner, (text(Some(theme.text_muted), bg, None, inner, (format!("{}{}", "Reference: ".to_string(), ref_)))))]
+                                },
+                                None => {
+                                    vec![]
+                                },}))));
+                            {
+                                let mut description = details.source.map((|source| crate::tui_screens::truncate_file_path(inner, source)));
+                                {
+                                    let mut footer = footer_band_actions_image(theme, bw, None, None, Some(vec![footer_action(None, "investigate".to_string(), "i".to_string()), footer_action(Some((if copied {
+                                        Some(theme.base)
+                                    }
+                                    else {
+                                        None
+                                    })),
+                                    (if copied {
+                                        "✓ copied".to_string()
+                                    }
+                                    else {
+                                        "copy details".to_string()
+                                    }),
+                                    (if copied {
+                                        "".to_string()
+                                    }
+                                    else {
+                                        "c".to_string()
+                                    }))]),
+                                    None, None);
+                                    dialog_image(base, new_designs, None, description, Some(true), None, Some(2), Some(true), None, None, None, Some((vec![("investigate".to_string(), "i".to_string()), (if copied {
+                                        ("✓ copied".to_string(), "".to_string())
+                                    }
+                                    else {
+                                        ("copy details".to_string(), "c".to_string())
+                                    })],
+                                    vec![("scroll".to_string(), "↑/↓".to_string())])), None, None, theme, width, height, size, false, details.error_title, body, footer, None)
+                                }}}}}}}}}
+
+// DialogGoUpsell (component/dialog-go-upsell.tsx): free-limit
+// upsell over the rings art (the art itself is a canvas
+// renderable; the cell model keeps the text panel). Bold title,
+// muted body lines, link, action buttons padding 2 — narrow
+// (<52) stacks them in a column, otherwise don't-show-again
+// left and dismiss/subscribe right with gap 1. The selected
+// action is bold on the focused background; subscribe is base,
+// the rest muted. Same footer in both designs (no band).
+// component/go-upsell-art.ts: animated ring field + logo pulse
+// behind the Go upsell dialog (dialog-go-upsell.tsx). PERIOD
+// 4600ms, 3 rings, still frame at PERIOD/2 when animations are
+// off or the dialog is compact.
+
+pub const go_logo_lines: &[&str] = &["     ", "█▀▀▀ █▀▀█", "█_^█ █__█", "▀▀▀▀ ▀▀▀▀"];
+
+pub fn go_mix(mut a: crate::tui_theme::Color, mut b: crate::tui_theme::Color, mut t: _) {
+    {
+        let mut t = std::cmp::max(0., (std::cmp::min(1., t)));
+        {
+            let ch = |x, y| int_of_float(((((float_of_int(x) + ((((float_of_int(y) - float_of_int(x))) * t))))).round()));
+            crate::tui_theme::rgb((ch(a.r, b.r)), (ch(a.g, b.g)), (ch(a.b, b.b)))
+        }}}
+
+pub fn go_ease(mut phase: i64) {
+    {
+        let mut s = sin(((std::f64::consts::PI * phase)));
+        {
+            let mut s2 = (s * s);
+            (s2 * ((3. - ((2. * s2)))))
+        }}}
+
+pub fn go_art_pulse(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut time: i64, mut x: i64, mut y: i64) {
+    {
+        let mut background = theme.background_base;
+        {
+            let mut primary = theme.focused;
+            {
+                let mut center_x = (float_of_int(width) / 2.);
+                {
+                    let mut center_y = (float_of_int(height) / 2.);
+                    {
+                        let mut reach = (((std::cmp::max(center_x, ((float_of_int(width) - center_x))))).hypot(((std::cmp::max(center_y, ((float_of_int(height) - center_y))) * 2.))) + 9.5);
+                        {
+                            let mut dist = ((((float_of_int(x) + 0.5) - center_x))).hypot((((((float_of_int(y) + 0.5) - center_y)) * 2.)));
+                            {
+                                let mut ratio = (dist / ((reach * 0.85)));
+                                {
+                                    let mut falloff = std::cmp::max(0., ((1. - ((ratio * ratio)))));
+                                    {
+                                        let mut breath = (((0.5 + ((0.5 * sin(((time * 0.0008))))))) * 0.05);
+                                        {
+                                            let mut level = std::cell::RefCell::new(0.);
+                                            {
+                                                for ring in 0..=(2) {
+                                                    {
+                                                        let mut phase = {
+                                                            let mut raw = (((((time / 4600.)) + ((float_of_int(ring) / 3.))) - 0.29) + 1.);
+                                                            (raw - floor(raw))
+                                                        };
+                                                        {
+                                                            let mut head = (phase * reach);
+                                                            {
+                                                                let mut delta = (dist - head);
+                                                                {
+                                                                    let mut crest = if (abs_float(delta) < 3.8) {
+                                                                        (((0.5 + ((0.5 * cos((((std::f64::consts::PI * delta) / 3.8))))))) * 0.55)
+                                                                    }
+                                                                    else {
+                                                                        0.
+                                                                    };
+                                                                    {
+                                                                        let mut tail = if ((delta < 0.) && (delta > (-9.5))) {
+                                                                            ((((1. + ((delta / 9.5))))).powf(2.3) * 0.16)
+                                                                        }
+                                                                        else {
+                                                                            0.
+                                                                        };
+                                                                        {
+                                                                            *level.borrow_mut() = ((*level.borrow()) + ((((crest + tail)) * go_ease(phase))));
+                                                                        }}}}}};};
+                                                go_mix(background, primary, ((std::cmp::min(1., ((((((*level.borrow()) / 3.) + breath)) * falloff))) * 0.7)))
+                                            }}}}}}}}}}}}
+
+pub fn go_logo_tint(mut theme: crate::tui_theme::Tui_theme, mut time: i64, mut lx: i64, mut ly: i64, mut half: i64) {
+    {
+        let mut background = theme.background_base;
+        {
+            let mut primary = theme.focused;
+            {
+                let mut logo_base = crate::tui_theme::tint(background, theme.text_base, 0.62);
+                {
+                    let mut dist = ((((float_of_int(lx) + 0.5) - 4.5))).hypot((((((float_of_int(ly) * 2.)) + float_of_int(half)) - 4.)));
+                    {
+                        let mut reach = ((9.).hypot(8.) + 3.);
+                        {
+                            let mut peak = std::cell::RefCell::new(0.04);
+                            let mut glow = std::cell::RefCell::new(0.);
+                            {
+                                vec![0., 0.5].into_iter().for_each((|offset| {
+                                    let mut raw = (((time / 4600.)) + offset);
+                                    {
+                                        let mut phase = (raw - floor(raw));
+                                        {
+                                            let mut delta = (dist - ((phase * reach)));
+                                            {
+                                                let mut eased = go_ease(phase);
+                                                {
+                                                    {
+                                                        *peak.borrow_mut() = ((*peak.borrow()) + (((exp(((-((abs_float(((delta / 1.2))))).powf(1.8)))) * 0.65) * eased)));
+                                                    };
+                                                    {
+                                                        let mut soft = (exp(((-((abs_float(((delta / 7.))))).powf(1.6)))) * 0.16);
+                                                        {
+                                                            let mut tail = if ((delta < 0.) && (delta > (-7.))) {
+                                                                ((((1. + ((delta / 7.))))).powf(2.6) * 0.22)
+                                                            }
+                                                            else {
+                                                                0.
+                                                            };
+                                                            {
+                                                                *glow.borrow_mut() = ((*glow.borrow()) + ((((soft + tail)) * eased)));
+                                                            }}}}}}}}));
+                                {
+                                    let mut peak = std::cmp::min(1., (*peak.borrow()));
+                                    let mut glow = std::cmp::min(1., (*glow.borrow()));
+                                    (go_mix((go_mix(logo_base, primary, glow)), (crate::tui_theme::rgb(255, 255, 255)), peak), peak, logo_base)
+                                }}}}}}}}}
+
+pub fn go_art_cell(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut time: i64, mut logo_x: i64, mut logo_y: i64, mut x: i64,
+mut y: i64) {
+    {
+        let mut pulse = go_art_pulse(theme, width, height, time, x, y);
+        {
+            let mut lx = (x - logo_x);
+            let mut ly = (y - logo_y);
+            {
+                let mut glyph = if ((((ly >= 0) && (ly < 4)) && (lx >= 0)) && (lx < 9)) {
+                    {
+                        let mut glyphs = crate::tui_util::graphemes((go_logo_lines[(ly) as usize].clone()));
+                        if (lx < (glyphs.len() as i64)) {
+                            glyphs[(lx) as usize].clone()
+                        }
+                        else {
+                            " ".to_string()
+                        }}}
+                else {
+                    " ".to_string()
+                };
+                {
+                    let cell = |fg, bg, text| {
+                        let mut text = sanitize_line(text);
+                        notty_image::string((attr(fg, bg, None)), (if (text == "".to_string()) {
+                            " ".to_string()
+                        }
+                        else {
+                            text
+                        }))};
+                    {
+                        let shadow = |peak, logo_base| go_mix((go_mix(theme.background_base, logo_base, 0.25)), (crate::tui_theme::rgb(255, 255, 255)), ((peak * 0.18)));
+                        match glyph {
+                            " " => { cell(pulse, pulse, " ".to_string()) },
+                            "█" => {
+                                {
+                                    let mut (top, _, _) = go_logo_tint(theme, time, lx, ly, 0);
+                                    {
+                                        let mut (bottom, _, _) = go_logo_tint(theme, time, lx, ly, 1);
+                                        cell(top, bottom, "▀".to_string())
+                                    }}},
+                            "_" => {
+                                {
+                                    let mut (_, peak, logo_base) = go_logo_tint(theme, time, lx, ly, 0);
+                                    cell((shadow(peak, logo_base)), pulse, "▀".to_string())
+                                }},
+                            "^" => {
+                                {
+                                    let mut (top, peak, logo_base) = go_logo_tint(theme, time, lx, ly, 0);
+                                    cell(top, (shadow(peak, logo_base)), "▀".to_string())
+                                }},
+                            "~" => {
+                                {
+                                    let mut (bottom, peak, logo_base) = go_logo_tint(theme, time, lx, ly, 1);
+                                    cell((shadow(peak, logo_base)), bottom, "▄".to_string())
+                                }},
+                            other => {
+                                {
+                                    let mut (top, _, _) = go_logo_tint(theme, time, lx, ly, 0);
+                                    {
+                                        let mut (bottom, _, _) = go_logo_tint(theme, time, lx, ly, 1);
+                                        cell((go_mix(top, bottom, 0.5)), pulse, other)
+                                    }}},}}}}}}}
+
+pub fn go_art_row(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut time: i64, mut logo_x: i64, mut logo_y: i64, mut text: Option<String>,
+mut fg: Option<crate::tui_theme::Color>, mut y: i64) {
+    {
+        let mut text = sanitize_line((text.unwrap_or("".to_string())));
+        {
+            let mut text_w = crate::tui::text_width(text);
+            {
+                let mut text_x = std::cmp::max(0, ((((width - text_w)) / 2)));
+                {
+                    let mut fg = fg.unwrap_or(theme.text_base);
+                    {
+                        let mut glyphs = crate::tui_util::graphemes(text);
+                        notty_image::hcat(((0..(width)).map((|x| if (((text != "".to_string()) && (x >= text_x)) && (x < (text_x + text_w))) {
+                            {
+                                let mut pulse = go_art_pulse(theme, width, height, time, x, y);
+                                {
+                                    let mut bg = go_mix(pulse, theme.background_base, ((186. / 255.)));
+                                    notty_image::string((attr(fg, bg, None)), (glyphs[(((x - text_x))) as usize].clone()))
+                                }}}
+                        else {
+                            go_art_cell(theme, width, height, time, logo_x, logo_y, x, y)
+                        }))
+                        .collect::<Vec<_>>()))
+                    }}}}}}
+
+pub fn go_upsell_image(mut base: Option<notty_image::Image>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut selected: Option<String>,
+mut reset: Option<_>, mut elapsed_ms: Option<_>, mut animate: Option<_>) {
+    let selected = selected.unwrap_or_else(|| "subscribe".to_string());
+    let elapsed_ms = elapsed_ms.unwrap_or_else(|| 2300.);
+    let animate = animate.unwrap_or_else(|| true);
+    {
+        let mut bg = theme.dialog_background_base;
+        {
+            let mut bw = box_width(width, crate::tui_dialog::Medium);
+            {
+                let mut narrow = (/* dialog-go-upsell.tsx: narrow < 52, short < 22, compact when short or under 26 rows narrow / 22 rows wide; compact drops the art for a scrolling text + link body and stops the animation; short centers and drops the gaps/bottom pad */ width < 52);
+                {
+                    let mut short = (height < 22);
+                    {
+                        let mut compact = (short || (height < if narrow {
+                            26
+                        }
+                        else {
+                            22
+                        }));
+                        {
+                            let mut inset = if narrow {
+                                2
+                            }
+                            else {
+                                inset
+                            };
+                            {
+                                let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
+                                {
+                                    let button = |action| legacy_button(theme, 2, ((selected == action)), None, Some((if (action == "subscribe".to_string()) {
+                                        theme.text_base
+                                    }
+                                    else {
+                                        theme.text_muted
+                                    })),
+                                    Some(((selected == action))), action);
+                                    {
+                                        let mut buttons = if narrow {
+                                            notty_image::vcat((|__x| __x.into_iter().map((|action| row(bg, inner, (button(action))))).collect::<Vec<_>>(), crate::tui_screens::go_upsell_actions))
+                                        }
+                                        else {
+                                            {
+                                                let mut right = notty_image::hcat(vec![button("dismiss".to_string()), fill(1, 1, bg), button("subscribe".to_string())]);
+                                                {
+                                                    let mut left = button("don't show again".to_string());
+                                                    row(bg, inner, (notty_image::hcat(vec![left, fill((std::cmp::max(0, (((inner - notty_image::width(left)) - notty_image::width(right))))), 1, bg), right])))
+                                                }}};
+                                        {
+                                            let mut texts = notty_image::vcat(((crate::tui_screens::go_upsell_body_with_reset(reset)).into_iter().map(((|__p_s| paragraph(Some(theme.text_muted), bg, None, inner, __p_s)))).collect::<Vec<_>>()));
+                                            {
+                                                let mut body = if compact {
+                                                    {
+                                                        let mut top_inset = if /* scrollbox maxHeight bodyMaxHeight(): the link follows the texts, rows past the cap scroll out of view */ short {
+                                                            1
+                                                        }
+                                                        else {
+                                                            ((height / 4) + 1)
+                                                        };
+                                                        {
+                                                            let mut footer_rows = if narrow {
+                                                                3
+                                                            }
+                                                            else {
+                                                                1
+                                                            };
+                                                            {
+                                                                let mut gaps = if short {
+                                                                    1
+                                                                }
+                                                                else {
+                                                                    4
+                                                                };
+                                                                {
+                                                                    let mut max_height = std::cmp::max(2, ((((height - top_inset) - footer_rows) - gaps)));
+                                                                    {
+                                                                        let mut content = notty_image::vcat(vec![texts, row(bg, inner, (text(Some(theme.focused), bg, None, (crate::tui::text_width(crate::tui_screens::go_url)), crate::tui_screens::go_url)))]);
+                                                                        exact(bg, inner, (std::cmp::min(max_height, (notty_image::height(content)))), content)
+                                                                    }}}}}}
+                                                else {
+                                                    /* body, 7-row anchor (art rings + centered link at its bottom), gap rows, actions follow in the shell */ notty_image::vcat(vec![texts, ( {
+                                                        let mut time = if animate {
+                                                            mod_float(elapsed_ms, 4600.)
+                                                        }
+                                                        else {
+                                                            2300.
+                                                        };
+                                                        {
+                                                            let mut logo_x = std::cmp::max(0, ((((inner - 9)) / 2)));
+                                                            {
+                                                                let row = |text, fg, y| go_art_row(theme, inner, 9, time, logo_x, 1, text, fg, y);
+                                                                notty_image::vcat(vec![(|__p_img| row(None, 0, __p_img)), (|__p_img| row(None, 1, __p_img)), (|__p_img| row(None, 2, __p_img)), (|__p_img| row(None, 3, __p_img)), (|__p_img| row(None, 4, __p_img)), (|__p_img| row(None, 5, __p_img)), (|__p_img| row(None, 6, __p_img)), (|__p_img| row(None, 7, __p_img)), (|__p_img| row(None, 8, __p_img))])
+                                                            }}})])};
+                                                {
+                                                    let mut gap = if short {
+                                                        vec![]
+                                                    }
+                                                    else {
+                                                        vec![fill(bw, 1, bg)]
+                                                    };
+                                                    {
+                                                        let inset_row = |img| notty_image::hcat(vec![fill(inset, (notty_image::height(img)), bg), exact(bg, inner, (notty_image::height(img)), img), fill(inset,
+                                                        (notty_image::height(img)), bg)]);
+                                                        {
+                                                            let mut box_ = /* custom shell: inset 2 when narrow, no footer band */ notty_image::vcat((concat_vec(vec![fill(bw, 1, bg), inset_row((header_image(Some(true), None, None, None, None, None, None, None, theme, inner, crate::tui_screens::go_upsell_title)))], concat_vec(gap, concat_vec(vec![inset_row(body)], concat_vec((if compact {
+                                                                gap
+                                                            }
+                                                            else {
+                                                                vec![]
+                                                            }),
+                                                            concat_vec(vec![inset_row(buttons)], if short {
+                                                                vec![]
+                                                            }
+                                                            else {
+                                                                vec![fill(bw, 1, bg)]
+                                                            })))))));
+                                                            {
+                                                                let mut x = std::cmp::max(0, ((((width - bw)) / 2)));
+                                                                {
+                                                                    let mut y = if short {
+                                                                        std::cmp::max(0, ((((height - notty_image::height(box_))) / 2)))
+                                                                    }
+                                                                    else {
+                                                                        int_of_float(((((float_of_int(height) / 4.0))).ceil()))
+                                                                    };
+                                                                    {
+                                                                        let mut base = match base {
+                                                                            Some(base) => {
+                                                                                exact(None, width, height, base)
+                                                                            },
+                                                                            None => {
+                                                                                blank(width, height)
+                                                                            },};
+                                                                        overlay(x, y, box_, base)
+                                                                    }}}}}}}}}}}}}}}}}}
+
+// DialogGoUpsellConnect: link + instructions + waiting line;
+// new-designs primary copy code/link c + open link enter,
+// legacy secondary open o / copy c (no actions before the
+// attempt exists).
+
+pub fn go_upsell_connect_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64,
+mut height: i64, mut attempt: Option<i64>, mut title: Option<String>) {
+    let new_designs = new_designs.unwrap_or_else(|| true);
+    let title = title.unwrap_or_else(|| "Connect an integration".to_string());
+    {
+        let mut bg = theme.dialog_background_base;
+        {
+            let mut bw = box_width(width, crate::tui_dialog::Medium);
+            {
+                let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
+                {
+                    let mut body = match attempt {
+                        None => { paragraph(Some(theme.text_muted), bg, None, inner, "Starting authorization…".to_string()) },
+                        Some(attempt) => {
+                            gap_rows(bg, inner, (concat_vec(vec![hard_paragraph(Some(theme.link), bg, inner, attempt.go_url)], concat_vec((match attempt.go_instructions {
+                                Some(instructions) if (instructions != "".to_string()) => {
+                                    vec![paragraph(Some(theme.text_muted), bg, None, inner, instructions)]
+                                },
+                                _ => {
+                                    vec![]
+                                },}),
+                            vec![paragraph(Some(theme.text_muted), bg, None, inner, "Waiting for authorization…".to_string())]))))
+                        },};
+                    {
+                        let mut copy_title = match attempt {
+                            Some {
+                                go_instructions: Some(instructions), ..
+                            }
+                            if crate::tui_screens::go_upsell_has_code(instructions) => { "copy code".to_string() },
+                            _ => {
+                                "copy link".to_string()
+                            },};
+                        {
+                            let mut footer = footer_band_image(theme, bw, None, None, Some((match attempt {
+                                None => { vec![] },
+                                Some(_) => {
+                                    vec![(copy_title, "c".to_string()), ("open link".to_string(), "enter".to_string())]
+                                },})),
+                            None, None);
+                            dialog_image(base, new_designs, None, None, None, None, None, None, None, None, None, Some(((match attempt {
+                                None => { vec![] },
+                                Some(_) => {
+                                    vec![("open".to_string(), "o".to_string()), ("copy".to_string(), "c".to_string())]
+                                },}),
+                            vec![])), None, None, theme, width, height, crate::tui_dialog::Medium, false, title, body, footer, None)
+                        }}}}}}}
+
+// DialogWorkspaceFileChanges: muted message, DialogBleed
+// raised.high scrollbox (height min(files,8)) of status letter
+// + file path left, +additions/-deletions right; new-designs
+// primary cancel esc / confirm enter (confirm overridable),
+// legacy right-aligned no/yes buttons padding 2, active
+// focused (opens on yes).
+
+pub fn workspace_file_changes_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64,
+mut height: i64, mut title: Option<String>, mut message: Option<String>, mut confirm: Option<_>, mut active: Option<bool>, mut offset: Option<i64>, mut files: _) {
+    let new_designs = new_designs.unwrap_or_else(|| true);
+    let confirm = confirm.unwrap_or_else(|| ("confirm".to_string(), "enter".to_string()));
+    let active = active.unwrap_or_else(|| "yes".to_string());
+    let offset = offset.unwrap_or_else(|| 0);
+    {
+        let mut bg = theme.dialog_background_base;
+        {
+            let mut band = theme.background_raised_high;
+            {
+                let mut bw = box_width(width, crate::tui_dialog::Medium);
+                {
+                    let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
+                    {
+                        let count_width = |file| {
+                            let mut additions = if (file.change_additions != 0) {
+                                format!("{}{}", "+".to_string(), string_of_int(file.change_additions))
+                            }
+                            else {
+                                "".to_string()
+                            };
+                            {
+                                let mut deletions = if (file.change_deletions != 0) {
+                                    format!("{}{}", " -".to_string(), string_of_int(file.change_deletions))
+                                }
+                                else {
+                                    "".to_string()
+                                };
+                                (((format!("{}{}", additions, deletions)).len() as i64) + 2)
+                            }};
+                        {
+                            let mut max_count = files.into_iter().fold(7, (|acc, file| std::cmp::max(acc, (count_width(file)))));
+                            {
+                                let mut name_width = std::cmp::max(2, ((((bw - ((2 * inset))) - 2) - max_count)));
+                                {
+                                    let file_row = |file| {
+                                        let mut counts = notty_image::hcat(vec![text(Some(theme.text_muted), Some(band), None, 1, " ".to_string()), (if (file.change_additions != 0) {
+                                            {
+                                                let mut label = format!("{}{}", "+".to_string(), string_of_int(file.change_additions));
+                                                text(Some(theme.text_added), Some(band), None, (crate::tui::text_width(label)), label)
+                                            }}
+                                        else {
+                                            blank(0, 1)
+                                        }),
+                                        (if (file.change_deletions != 0) {
+                                            {
+                                                let mut label = format!("{}{}", " -".to_string(), string_of_int(file.change_deletions));
+                                                text(Some(theme.text_removed), Some(band), None, (crate::tui::text_width(label)), label)
+                                            }}
+                                        else {
+                                            blank(0, 1)
+                                        })]);
+                                        {
+                                            let mut left = notty_image::hcat(vec![text(Some(theme.text_muted), Some(band), None, 2, (crate::tui_screens::workspace_change_status_label(file.change_status))),
+                                            text(Some(theme.text_muted), Some(band), None, name_width, (crate::tui_screens::truncate_file_path(name_width, file.change_file)))]);
+                                            row(Some(band), bw, (notty_image::hcat(vec![fill(inset, 1, band), exact(Some(band), ((2 + name_width)), 1, left), fill((std::cmp::max(0, (((((bw - ((2 * inset))) - 2) - name_width) - notty_image::width(counts))))), 1, band), counts, fill(inset, 1, band)])))
+                                        }};
+                                    {
+                                        let mut list = match files {
+                                            [] => { blank(bw, 0) },
+                                            _ => {
+                                                notty_image::vcat((files.into_iter().map(file_row).collect::<Vec<_>>()))
+                                            },};
+                                        {
+                                            let mut body = gap_rows(bg, bw, vec![exact(bg, bw, (notty_image::height((paragraph(Some(theme.text_muted), bg, None, inner, (message.unwrap_or(crate::tui_screens::workspace_file_changes_message)))))),
+                                            (notty_image::hcat(vec![fill(inset, 1, bg), paragraph(Some(theme.text_muted), bg, None, inner, (message.unwrap_or(crate::tui_screens::workspace_file_changes_message))), fill(inset, 1, bg)]))),
+                                            scroll_image(band, bw, (std::cmp::min(((files.len() as i64)), 8)), offset, list)]);
+                                            {
+                                                let mut footer = footer_band_image(theme, bw, None, None, Some(vec![("cancel".to_string(), "esc".to_string()), confirm]), None, None);
+                                                {
+                                                    let mut legacy_footer_image = legacy_buttons_row(theme, inner, 0, vec![legacy_button(theme, 2, ((active == "no".to_string())), None, None, None, "no".to_string()),
+                                                    legacy_button(theme, 2, ((active == "yes".to_string())), None, None, None, "yes".to_string())]);
+                                                    dialog_image(base, new_designs, None, None, None, None, None, None, None, Some(true), None, None, Some(legacy_footer_image), None, theme, width, height,
+                                                    crate::tui_dialog::Medium, false, (title.unwrap_or(crate::tui_screens::workspace_file_changes_title)), body, footer, None)
+                                                }}}}}}}}}}}}}
+
+// /btw Answer: large centered, bold /btw + muted question in
+// the header (gap 2), DialogBleed raised.high scrollbox
+// maxHeight max(8, floor(h*0.6)) with inset padding 1 top/
+// bottom; new-designs primary copy response c (✓ copied
+// success, no key), legacy secondary copy c / scroll j/k ↑/↓
+// (copied keeps the success color, drops the key). The answer
+// is the original's concealed markdown
+// (<markdown conceal ref={useSessionLinks()} fg=markdown.text
+// bg=background.raised.high>): rendered through
+// Tui_message.markdown_lines with the session-link label
+// resolver, so a known ses_ mention paints @displayLabel and
+// clicks navigate (btw_link_at below).
+
+pub fn btw_inner_width(mut width: i64) {
+    std::cmp::max(0, ((box_width(width, crate::tui_dialog::Large) - ((2 * inset)))))
+}
+
+// Rendered answer rows at the dialog's inner width. An empty
+// answer is an empty markdown document: no rows, only the
+// padded top/bottom fills remain.
+
+pub fn btw_answer_lines(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut session_label: Option<_>, mut answer: _) {
+    if (answer == "".to_string()) {
+        vec![]
+    }
+    else {
+        crate::tui_message::markdown_lines(theme, crate::tui_message::Rendered, session_label, (std::cmp::max(1, (btw_inner_width(width)))), answer)
+    }}
+
+// Scroll total of the padded scrollbox content: rendered rows
+// plus the paddingTop/paddingBottom fill rows, matching the
+// body scroll_image windows (its offset clamps to
+// total - view), so End/wheel reach the last row.
+
+pub fn btw_scroll_total(mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut session_label: Option<_>, mut answer: _) {
+    (((btw_answer_lines(theme, width, session_label, answer)).len() as i64) + 2)
+}
+
+// Geometry shared by btw_image and btw_link_at: the large
+// centered box dialog_image builds (pad, header, pad, bleed
+// body, footer tail; fit is off so it never goes tight), the
+// scrollbox view over the padded answer, and the offset
+// clamped exactly as scroll_image clamps it.
+
+#[derive(Clone)]
+pub struct BtwLayout {
+    pub btw_box_x: i64,
+    pub btw_body_y: i64,
+    pub btw_inner: i64,
+    pub btw_content_rows: i64,
+    pub btw_view_rows: i64,
+    pub btw_clamped_offset: i64,
+}
+
+pub fn btw_layout(mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut offset: i64, mut question: _,
+mut answer: _, mut session_label: Option<_>) {
+    let new_designs = new_designs.unwrap_or_else(|| true);
+    {
+        let mut bw = box_width(width, crate::tui_dialog::Large);
+        {
+            let mut inner = btw_inner_width(width);
+            {
+                let mut content_rows = ((btw_answer_lines(theme, width, session_label, answer)).len() as i64);
+                {
+                    let mut padded_rows = (content_rows + 2);
+                    {
+                        let mut view_rows = std::cmp::min((crate::tui_screens::btw_max_height(height)), padded_rows);
+                        {
+                            let mut header_rows = notty_image::height((header_image(new_designs, None, None, None, Some((crate::fuzzy::collapse_js_whitespace(question), theme.text_muted)), Some(2), Some(true), None, theme, inner, crate::tui_screens::btw_title)));
+                            {
+                                let mut tail_rows = if /* dialog_image tail: new-designs footer_gap 1 + the 3-row footer band; legacy pad + footer (two secondary actions stack under width 60) + pad */ new_designs {
+                                    (1 + 3)
+                                }
+                                else {
+                                    ((1 + (if (width < 60) {
+                                        2
+                                    }
+                                    else {
+                                        1
+                                    }))
+                                    + 1)
+                                };
+                                {
+                                    let mut box_height = ((((1 + header_rows) + 1) + view_rows) + tail_rows);
+                                    BtwLayout {
+                                        btw_box_x: std::cmp::max(0, ((((width - bw)) / 2))), btw_body_y: (((std::cmp::max(0, ((((height - box_height)) / 2))) + 1) + header_rows) + 1), btw_inner: inner,
+                                        btw_content_rows: content_rows, btw_view_rows: view_rows, btw_clamped_offset: std::cmp::max(0, (std::cmp::min(offset, (std::cmp::max(0, ((padded_rows - view_rows)))))))
+                                    }}}}}}}}}}
+
+// session-link.ts targetAt inside the Answer dialog: map the
+// screen cell through the dialog/scrollbox geometry to a
+// rendered answer row/col and resolve the marked re-render.
+// Cells on the padding fills, the inset, or outside the
+// scrollbox view resolve nothing.
+
+pub fn btw_link_at(mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64, mut offset: Option<i64>, mut session_label: Option<_>,
+mut question: _, mut answer: _, mut x: i64, mut y: i64) {
+    let new_designs = new_designs.unwrap_or_else(|| true);
+    let offset = offset.unwrap_or_else(|| 0);
+    {
+        let mut layout = btw_layout(new_designs, theme, width, height, offset, question, answer, session_label);
+        {
+            let mut col = ((x - layout.btw_box_x) - inset);
+            {
+                let mut view_row = (y - layout.btw_body_y);
+                if ((((col < 0) || (col >= layout.btw_inner)) || (view_row < 0)) || (view_row >= layout.btw_view_rows)) {
+                    None
+                }
+                else {
+                    {
+                        let mut row = ((/* padded row 0 is the top fill; answer rows follow */ view_row + layout.btw_clamped_offset) - 1);
+                        if ((row < 0) || (row >= layout.btw_content_rows)) {
+                            None
+                        }
+                        else {
+                            crate::tui_message::markdown_session_link_at(theme, session_label, layout.btw_inner, row, col, answer)
+                        }}}}}}}
+
+pub fn btw_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64,
+mut offset: Option<i64>, mut session_label: Option<_>, mut copied: bool, mut question: _, mut answer: _) {
+    let new_designs = new_designs.unwrap_or_else(|| true);
+    let offset = offset.unwrap_or_else(|| 0);
+    {
+        let mut band = theme.background_raised_high;
+        {
+            let mut bw = box_width(width, crate::tui_dialog::Large);
+            {
+                let mut inner = btw_inner_width(width);
+                {
+                    let mut content = notty_image::vcat((|__x| __x.into_iter().map((|line| row(Some(band), inner, (crate::tui_notty::image_of_line((crate::tui_notty::notty_color(band)), line))))).collect::<Vec<_>>(),
+                    btw_answer_lines(theme, width, session_label, answer)));
+                    {
+                        let mut padded = notty_image::vcat(vec![fill(bw, 1, band), notty_image::hcat(vec![fill(inset, (notty_image::height(content)), band), exact(Some(band), inner, (notty_image::height(content)), content),
+                        fill(inset, (notty_image::height(content)), band)]), fill(bw, 1, band)]);
+                        {
+                            let mut body = scroll_image(band, bw, (std::cmp::min((crate::tui_screens::btw_max_height(height)), (notty_image::height(padded)))), offset, padded);
+                            {
+                                let copy_action = |title| if copied {
+                                    footer_action(Some(theme.base), "✓ copied".to_string(), "".to_string())
+                                }
+                                else {
+                                    footer_action(None, title, "c".to_string())
+                                };
+                                {
+                                    let mut footer = footer_band_actions_image(theme, bw, None, None, Some(vec![copy_action("copy response".to_string())]), None, None);
+                                    {
+                                        let mut legacy_footer_image = legacy_footer_actions_image(theme, inner, Some(width), Some(vec![copy_action("copy".to_string()), footer_action(None, "scroll".to_string(), "j/k ↑/↓".to_string())]),
+                                        None);
+                                        {
+                                            let mut question = /* btw.tsx Answer header: question.replace(/\s+/g, " ") */ crate::fuzzy::collapse_js_whitespace(question);
+                                            dialog_image(base, new_designs, None, None, None, Some((question, theme.text_muted)), Some(2), Some(true), None, Some(true), None, None, Some(legacy_footer_image),
+                                            None, theme, width, height, crate::tui_dialog::Large, true, crate::tui_screens::btw_title, body, footer, None)
+                                        }}}}}}}}}}}
+
+// GoalDialog: objective base, ◎ status colored (paused
+// warning, complete success, active muted), reason muted,
+// scrollbox maxHeight per goal.tsx; actions pause p / resume
+// r / clear x as new-designs primary band or legacy primary
+// DialogFooter.
+
+pub fn goal_image(mut base: Option<notty_image::Image>, mut new_designs: Option<bool>, mut theme: crate::tui_theme::Tui_theme, mut width: i64, mut height: i64,
+mut offset: Option<i64>, mut goal: crate::tui_screens::GoalView) {
+    let new_designs = new_designs.unwrap_or_else(|| true);
+    let offset = offset.unwrap_or_else(|| 0);
+    {
+        let mut bg = theme.dialog_background_base;
+        {
+            let mut bw = box_width(width, crate::tui_dialog::Medium);
+            {
+                let mut inner = std::cmp::max(0, ((bw - ((2 * inset)))));
+                {
+                    let mut status_color = match goal.goal_status {
+                        crate::tui_screens::Goal_paused => { theme.base },
+                        Goal_complete => { theme.base },
+                        Goal_active => {
+                            theme.text_muted
+                        },};
+                    {
+                        let mut content = gap_rows(bg, inner, vec![paragraph(Some(theme.text_base), bg, None, inner, goal.goal_objective), notty_image::vcat((cons(row(bg, inner, (text(Some(status_color), bg, None, inner, (format!("{}{}", "◎ ".to_string(), crate::tui_screens::goal_status_label(goal.goal_status)))))), (match goal.goal_reason {
+                            Some(reason) => { vec![paragraph(Some(theme.text_muted), bg, None, inner, reason)] },
+                            None => {
+                                vec![]
+                            },}))))]);
+                        {
+                            let mut body = scroll_image(bg, inner, (std::cmp::min((crate::tui_screens::goal_max_height(height)), (notty_image::height(content)))), offset, content);
+                            {
+                                let mut actions = crate::tui_screens::goal_actions(goal.goal_status);
+                                {
+                                    let mut footer = footer_band_image(theme, bw, None, None, Some(actions), None, None);
+                                    dialog_image(base, new_designs, None, None, None, None, None, None, None, None, None, Some((vec![], actions)), None, None, theme, width, height, crate::tui_dialog::Medium,
+                                    false, crate::tui_screens::goal_title, body, footer, None)
+                                }}}}}}}}}
+
+// DialogExecute: xlarge centered, bold execute + status
+// (error feedback when failed) header gap 2, DialogBleed
+// raised.high scrollbox height min(max(3, floor(h*0.7)-6),
+// content+5) with Code/Output sections (bold muted headings,
+// guttered line numbers), footerGap 0; new-designs primary
+// copy code c / copy output o, legacy secondary scroll ↑/↓ +
+// copy actions + back esc. Syntax highlighting is the
+// markdown/syntax token layer; the cell model keeps base text
+// with the gutter.

@@ -1,0 +1,667 @@
+// Ported from lib/provider_alibaba.ml (ococ 0.1.249), part 1 of 3:
+// placement, auth, hosted tools, native-option validation, Chat
+// message types and lowering.
+//
+// Alibaba Model Studio protocol family, aligned with opencode
+// packages/ai/src/protocols/alibaba-chat.ts (adapter "alibaba-chat",
+// OpenAI Chat dialect), alibaba-messages.ts ("alibaba-messages",
+// Anthropic Messages dialect) and alibaba-responses.ts
+// ("alibaba-responses", Open Responses dialect), plus
+// packages/ai/src/providers/alibaba.ts (regions, workspace hosts,
+// base URL placement, DASHSCOPE_API_KEY / ALIBABA_API_KEY auth,
+// hosted web_search / web_extractor / code_interpreter tools).
+// Unit cases ported from packages/ai/test/provider/alibaba.test.ts.
+
+use crate::ai_core::cache_policy;
+use crate::ai_core::content_part::ContentPart;
+use crate::message::Json;
+use crate::provider_anthropic;
+use crate::provider_openai;
+use crate::provider_responses;
+
+pub const provider_id: &str = "alibaba";
+pub const chat_adapter: &str = "alibaba-chat";
+pub const messages_adapter: &str = "alibaba-messages";
+pub const responses_adapter: &str = "alibaba-responses";
+pub const responses_name: &str = "Alibaba Responses";
+pub const chat_api_name: &str = "chat-completions";
+pub const messages_api_name: &str = "messages";
+pub const responses_api_name: &str = "responses";
+pub fn chat_path() -> &'static str {
+    provider_openai::path
+}
+pub fn messages_path() -> &'static str {
+    provider_anthropic::path
+}
+pub fn responses_path() -> &'static str {
+    provider_responses::path
+}
+pub const env_keys: [&str; 2] = ["DASHSCOPE_API_KEY", "ALIBABA_API_KEY"];
+
+// AlibabaChat.compatibility / capabilities
+pub const max_tokens_field: &str = "max_completion_tokens";
+pub const reasoning_field: &str = "reasoning_content";
+pub const zai_tool_stream: bool = false;
+pub const tools_strict: bool = false;
+
+// Qwen models cache explicitly on system + messages breakpoints
+// (cache-policy QWEN); other models take the plain capabilities.
+pub fn cache_targets(model_id: &str) -> Option<Vec<String>> {
+    let id = model_id.to_ascii_lowercase();
+    if id.len() >= 4 && &id.as_bytes()[0..4] == b"qwen" {
+        Some(vec!["system".to_string(), "messages".to_string()])
+    } else {
+        None
+    }
+}
+
+pub type Error = provider_openai::Error;
+
+pub fn configuration_error(message: String) -> Error {
+    Error {
+        message,
+        problem: "configuration".to_string(),
+        status: None,
+        code: None,
+        retry_after_ms: None,
+        body: None,
+        http: None,
+        cause: None,
+    }
+}
+
+pub fn invalid_request(message: String) -> Error {
+    Error {
+        message,
+        problem: "invalid-request".to_string(),
+        status: None,
+        code: None,
+        retry_after_ms: None,
+        body: None,
+        http: None,
+        cause: None,
+    }
+}
+
+// --- placement (providers/alibaba.ts) ---
+
+#[derive(Clone, Debug)]
+pub struct Placement {
+    pub chat_base_url: String,
+    pub messages_base_url: String,
+    pub responses_base_url: String,
+    pub image_base_url: String,
+}
+
+pub const region_hosts: [(&str, &str); 4] = [
+    ("ap-southeast-1", "dashscope-intl.aliyuncs.com"),
+    ("cn-beijing", "dashscope.aliyuncs.com"),
+    ("cn-hongkong", "cn-hongkong.dashscope.aliyuncs.com"),
+    ("us-east-1", "dashscope-us.aliyuncs.com"),
+];
+
+// baseURL replaces every API's complete base URL and skips the
+// region checks; a workspaceID selects the dedicated workspace host
+// for any region; shared hosts exist only for the mapped regions.
+pub fn resolve_placement(
+    region: Option<&str>,
+    workspace_id: Option<&str>,
+    base_url: Option<&str>,
+) -> Result<Placement, Error> {
+    if let Some(base) = base_url {
+        return Ok(Placement {
+            chat_base_url: base.to_string(),
+            messages_base_url: base.to_string(),
+            responses_base_url: base.to_string(),
+            image_base_url: base.to_string(),
+        });
+    }
+    let region = match region {
+        None => {
+            return Err(configuration_error(
+                "Alibaba requires region or baseURL".to_string(),
+            ));
+        }
+        Some(region) => region,
+    };
+    let host = match workspace_id {
+        Some(workspace) => {
+            Some(format!("{}.{}.maas.aliyuncs.com", workspace, region))
+        }
+        None => region_hosts
+            .iter()
+            .find(|(name, _)| *name == region)
+            .map(|(_, host)| host.to_string()),
+    };
+    match host {
+        None => Err(configuration_error(format!(
+            "Alibaba region {} requires workspaceID or baseURL",
+            region
+        ))),
+        Some(host) => {
+            let at = |path: &str| format!("https://{}{}", host, path);
+            Ok(Placement {
+                chat_base_url: at("/compatible-mode/v1"),
+                messages_base_url: at("/apps/anthropic/v1"),
+                responses_base_url: at("/compatible-mode/v1"),
+                image_base_url: at("/api/v1"),
+            })
+        }
+    }
+}
+
+pub fn base_url_of(placement: &Placement, api: &str) -> String {
+    match api {
+        "messages" => placement.messages_base_url.clone(),
+        "responses" => placement.responses_base_url.clone(),
+        _ => placement.chat_base_url.clone(),
+    }
+}
+
+// Provider.apiKey([DASHSCOPE_API_KEY, ALIBABA_API_KEY]): explicit
+// key wins, then env in order; a custom auth header replaces both.
+pub fn auth_headers(
+    api_key: Option<&str>,
+    custom_header: Option<(&str, &str)>,
+    getenv: &dyn Fn(&str) -> Option<String>,
+) -> Vec<(String, String)> {
+    if let Some((name, value)) = custom_header {
+        return vec![(name.to_string(), value.to_string())];
+    }
+    let key = match api_key {
+        Some(key) => Some(key.to_string()),
+        None => env_keys.iter().find_map(|name| match getenv(name) {
+            Some(value) if !value.is_empty() => Some(value),
+            _ => None,
+        }),
+    };
+    match key {
+        Some(key) => vec![("authorization".to_string(), format!("Bearer {}", key))],
+        None => Vec::new(),
+    }
+}
+
+pub fn messages_headers(
+    api_key: Option<&str>,
+    custom_header: Option<(&str, &str)>,
+    getenv: &dyn Fn(&str) -> Option<String>,
+) -> Vec<(String, String)> {
+    let mut out = auth_headers(api_key, custom_header, getenv);
+    out.push(("anthropic-version".to_string(), "2023-06-01".to_string()));
+    out
+}
+
+// --- hosted tools (providers/alibaba.ts) ---
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum HostedTool {
+    Web_search,
+    Web_extractor,
+    Code_interpreter,
+}
+
+pub fn hosted_tool_type(tool: HostedTool) -> &'static str {
+    match tool {
+        HostedTool::Web_search => "web_search",
+        HostedTool::Web_extractor => "web_extractor",
+        HostedTool::Code_interpreter => "code_interpreter",
+    }
+}
+
+pub fn hosted_tool_description(tool: HostedTool) -> &'static str {
+    match tool {
+        HostedTool::Web_search => {
+            "Search the web with Alibaba's hosted search tool."
+        }
+        HostedTool::Web_extractor => {
+            "Extract web page content with Alibaba's hosted tool."
+        }
+        HostedTool::Code_interpreter => {
+            "Execute code with Alibaba's hosted interpreter."
+        }
+    }
+}
+
+// ToolDefinition shape: name = type, empty object input schema,
+// native { alibaba: { type } }.
+pub fn hosted_tool_definition(tool: HostedTool) -> Json {
+    provider_openai::obj(vec![
+        (
+            "name".to_string(),
+            provider_openai::str(hosted_tool_type(tool)),
+        ),
+        (
+            "description".to_string(),
+            provider_openai::str(hosted_tool_description(tool)),
+        ),
+        (
+            "inputSchema".to_string(),
+            provider_openai::obj(vec![
+                ("type".to_string(), provider_openai::str("object")),
+                ("properties".to_string(), provider_openai::obj(vec![])),
+            ]),
+        ),
+        (
+            "native".to_string(),
+            provider_openai::obj(vec![(
+                "alibaba".to_string(),
+                provider_openai::obj(vec![(
+                    "type".to_string(),
+                    provider_openai::str(hosted_tool_type(tool)),
+                )]),
+            )]),
+        ),
+    ])
+}
+
+// --- native options validation (Schema.Struct decode) ---
+
+pub fn obj(fields: Vec<(String, Json)>) -> Json {
+    provider_openai::obj(fields)
+}
+
+pub fn str(s: &str) -> Json {
+    provider_openai::str(s)
+}
+
+pub fn field(name: &str, json: &Json) -> Option<Json> {
+    provider_openai::field(name, json)
+}
+
+pub fn opt_bool(native: &Json, name: &str) -> Result<Option<bool>, Error> {
+    match field(name, native) {
+        None => Ok(None),
+        Some(Json::Bool(value)) => Ok(Some(value)),
+        Some(_) => Err(invalid_request(format!("Invalid option: {}", name))),
+    }
+}
+
+pub fn opt_int(native: &Json, name: &str) -> Result<Option<i64>, Error> {
+    match field(name, native) {
+        None => Ok(None),
+        Some(Json::Int(value)) => Ok(Some(value)),
+        Some(_) => Err(invalid_request(format!("Invalid option: {}", name))),
+    }
+}
+
+pub fn opt_float(native: &Json, name: &str) -> Result<Option<f64>, Error> {
+    match field(name, native) {
+        None => Ok(None),
+        Some(Json::Int(value)) => Ok(Some(value as f64)),
+        Some(Json::Float(value)) => Ok(Some(value)),
+        Some(_) => Err(invalid_request(format!("Invalid option: {}", name))),
+    }
+}
+
+pub fn opt_string(native: &Json, name: &str) -> Result<Option<String>, Error> {
+    match field(name, native) {
+        None => Ok(None),
+        Some(Json::String(value)) => Ok(Some(value)),
+        Some(_) => Err(invalid_request(format!("Invalid option: {}", name))),
+    }
+}
+
+pub fn opt_object(native: &Json, name: &str) -> Result<Option<Json>, Error> {
+    match field(name, native) {
+        None => Ok(None),
+        Some(value @ Json::Object(_)) => Ok(Some(value)),
+        Some(_) => Err(invalid_request(format!("Invalid option: {}", name))),
+    }
+}
+
+// ProviderShared.fitThinkingBudget: budget at or below half the
+// output limit passes through, otherwise half (minimum 1).
+pub fn fit_thinking_budget(budget: i64, max_tokens: Option<i64>) -> i64 {
+    match max_tokens {
+        None => budget,
+        Some(max_tokens) => {
+            if budget as f64 <= max_tokens as f64 / 2.0 {
+                budget
+            } else {
+                std::cmp::max(1, max_tokens / 2)
+            }
+        }
+    }
+}
+
+pub fn set_field(
+    name: &str,
+    value: Option<Json>,
+    fields: Vec<(String, Json)>,
+) -> Vec<(String, Json)> {
+    match value {
+        None => fields,
+        Some(value) => {
+            let mut out = vec![(name.to_string(), value)];
+            out.extend(
+                fields.into_iter().filter(|(key, _)| key != name),
+            );
+            out
+        }
+    }
+}
+
+pub fn body_fields(json: &Json) -> Vec<(String, Json)> {
+    match json {
+        Json::Object(fields) => fields.clone(),
+        _ => Vec::new(),
+    }
+}
+
+// --- Chat (alibaba-chat.ts) ---
+
+#[derive(Clone, Debug)]
+pub enum ChatMessage {
+    Chat_system(String),
+    Chat_system_update(String),
+    Chat_user(String),
+    Chat_user_audio { media_type: String, data: String },
+    // Canonical parts: Alibaba Chat extends OpenAI Chat lowering
+    // (audioData data-url), media included.
+    Chat_user_content(Vec<ContentPart>),
+    Chat_assistant {
+        text: String,
+        reasoning: Option<String>,
+        tool_calls: Vec<provider_openai::ToolCall>,
+    },
+    Chat_assistant_content(Vec<ContentPart>),
+    Chat_assistant_compaction {
+        provider: String,
+        id: Option<String>,
+        encrypted: Option<String>,
+        text: Option<String>,
+    },
+    Chat_tool_result { id: String, content: String },
+    Chat_tool_result_content {
+        id: String,
+        content: Vec<ContentPart>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct ChatRequest {
+    pub model: String,
+    pub messages: Vec<ChatMessage>,
+    pub tools: Vec<provider_openai::Tool>,
+    pub tool_choice: Option<provider_openai::ToolChoice>,
+    pub disable_parallel_tool_use: Option<bool>,
+    pub max_tokens: Option<i64>,
+    pub temperature: Option<f64>,
+    pub top_p: Option<f64>,
+    pub top_k: Option<i64>,
+    pub native: Json,
+    pub cache: Option<cache_policy::Policy>,
+    pub cache_explicit: Option<cache_policy::Explicit>,
+    pub cache_manual: cache_policy::Manual,
+    pub freeform_formats: Vec<String>,
+}
+
+pub fn default_chat_request(model: &str, messages: Vec<ChatMessage>) -> ChatRequest {
+    ChatRequest {
+        model: model.to_string(),
+        messages,
+        tools: Vec::new(),
+        tool_choice: None,
+        disable_parallel_tool_use: None,
+        max_tokens: None,
+        temperature: None,
+        top_p: None,
+        top_k: None,
+        native: Json::Object(Vec::new()),
+        cache: None,
+        cache_explicit: None,
+        cache_manual: cache_policy::empty_manual(),
+        freeform_formats: Vec::new(),
+    }
+}
+
+pub fn audio_format(media_type: &str) -> String {
+    let parts: Vec<&str> = media_type.split('/').collect();
+    if parts.len() == 2 {
+        parts[1].to_string()
+    } else {
+        media_type.to_string()
+    }
+}
+
+// RT-TODO: provider_openai::lower_message optional args (?custom
+// ?groq): assumed positional (custom, groq, message) in OCaml
+// declaration order at every call site in this module.
+pub fn lower_chat_message(
+    custom: &[(String, crate::ai_freeform::Custom)],
+    message: &ChatMessage,
+) -> Json {
+    use provider_openai::Message as M;
+    match message {
+        ChatMessage::Chat_system(text) => {
+            provider_openai::lower_message(custom, false, &M::System(text.clone()))
+        }
+        ChatMessage::Chat_system_update(text) => provider_openai::lower_message(
+            custom,
+            false,
+            &M::System_update(text.clone()),
+        ),
+        ChatMessage::Chat_user(text) => {
+            provider_openai::lower_message(custom, false, &M::User(text.clone()))
+        }
+        ChatMessage::Chat_user_audio { media_type, data } => {
+            // audioData: "data-url"
+            obj(vec![
+                ("role".to_string(), str("user")),
+                (
+                    "content".to_string(),
+                    Json::Array(vec![obj(vec![
+                        ("type".to_string(), str("input_audio")),
+                        (
+                            "input_audio".to_string(),
+                            obj(vec![
+                                (
+                                    "data".to_string(),
+                                    str(&format!(
+                                        "data:{};base64,{}",
+                                        media_type, data
+                                    )),
+                                ),
+                                (
+                                    "format".to_string(),
+                                    str(&audio_format(media_type)),
+                                ),
+                            ]),
+                        ),
+                    ])]),
+                ),
+            ])
+        }
+        ChatMessage::Chat_user_content(parts) => provider_openai::lower_message(
+            custom,
+            false,
+            &M::User_content(parts.clone()),
+        ),
+        ChatMessage::Chat_assistant {
+            text,
+            reasoning,
+            tool_calls,
+        } => provider_openai::lower_message(
+            custom,
+            false,
+            &M::Assistant {
+                text: text.clone(),
+                reasoning: reasoning.clone(),
+                reasoning_parts: Vec::new(),
+                tool_calls: tool_calls.clone(),
+            },
+        ),
+        ChatMessage::Chat_assistant_content(parts) => {
+            provider_openai::lower_message(
+                custom,
+                false,
+                &M::Assistant_content(parts.clone()),
+            )
+        }
+        ChatMessage::Chat_assistant_compaction {
+            provider,
+            id,
+            encrypted,
+            text,
+        } => provider_openai::lower_message(
+            custom,
+            false,
+            &M::Assistant_compaction {
+                provider: provider.clone(),
+                id: id.clone(),
+                encrypted: encrypted.clone(),
+                text: text.clone(),
+            },
+        ),
+        ChatMessage::Chat_tool_result { id, content } => {
+            provider_openai::lower_message(
+                custom,
+                false,
+                &M::Tool_result {
+                    id: id.clone(),
+                    content: content.clone(),
+                },
+            )
+        }
+        ChatMessage::Chat_tool_result_content { id, content } => {
+            provider_openai::lower_message(
+                custom,
+                false,
+                &M::Tool_result_content {
+                    id: id.clone(),
+                    content: content.clone(),
+                },
+            )
+        }
+    }
+}
+
+pub fn lower_chat_message_cached(
+    custom: &[(String, crate::ai_freeform::Custom)],
+    marker: Option<&Json>,
+    message: &ChatMessage,
+) -> Json {
+    use provider_openai::Message as M;
+    // RT-TODO: provider_openai::lower_message_cached optional args
+    // (?custom ?groq) and marker shape: assumed (custom, groq,
+    // marker, message).
+    match message {
+        ChatMessage::Chat_system(text) => provider_openai::lower_message_cached(
+            custom,
+            false,
+            marker,
+            &M::System(text.clone()),
+        ),
+        ChatMessage::Chat_system_update(text) => {
+            provider_openai::lower_message_cached(
+                custom,
+                false,
+                marker,
+                &M::System_update(text.clone()),
+            )
+        }
+        ChatMessage::Chat_user(text) => provider_openai::lower_message_cached(
+            custom,
+            false,
+            marker,
+            &M::User(text.clone()),
+        ),
+        ChatMessage::Chat_user_audio { .. } => {
+            lower_chat_message(custom, message)
+        }
+        ChatMessage::Chat_user_content(parts) => {
+            provider_openai::lower_message_cached(
+                custom,
+                false,
+                marker,
+                &M::User_content(parts.clone()),
+            )
+        }
+        ChatMessage::Chat_assistant {
+            text,
+            reasoning,
+            tool_calls,
+        } => provider_openai::lower_message_cached(
+            custom,
+            false,
+            marker,
+            &M::Assistant {
+                text: text.clone(),
+                reasoning: reasoning.clone(),
+                reasoning_parts: Vec::new(),
+                tool_calls: tool_calls.clone(),
+            },
+        ),
+        ChatMessage::Chat_assistant_content(parts) => {
+            provider_openai::lower_message_cached(
+                custom,
+                false,
+                marker,
+                &M::Assistant_content(parts.clone()),
+            )
+        }
+        ChatMessage::Chat_assistant_compaction {
+            provider,
+            id,
+            encrypted,
+            text,
+        } => provider_openai::lower_message_cached(
+            custom,
+            false,
+            marker,
+            &M::Assistant_compaction {
+                provider: provider.clone(),
+                id: id.clone(),
+                encrypted: encrypted.clone(),
+                text: text.clone(),
+            },
+        ),
+        ChatMessage::Chat_tool_result { id, content } => {
+            provider_openai::lower_message_cached(
+                custom,
+                false,
+                marker,
+                &M::Tool_result {
+                    id: id.clone(),
+                    content: content.clone(),
+                },
+            )
+        }
+        ChatMessage::Chat_tool_result_content { id, content } => {
+            provider_openai::lower_message_cached(
+                custom,
+                false,
+                marker,
+                &M::Tool_result_content {
+                    id: id.clone(),
+                    content: content.clone(),
+                },
+            )
+        }
+    }
+}
+
+// Tool media hoists into a following user message, as OpenAI Chat.
+pub fn lower_chat_messages_cached(
+    custom: &[(String, crate::ai_freeform::Custom)],
+    marker: Option<&Json>,
+    message: &ChatMessage,
+) -> Vec<Json> {
+    match message {
+        ChatMessage::Chat_tool_result_content { id, content } => {
+            // RT-TODO: provider_openai::lower_messages_cached
+            // optional args (?custom ?groq): assumed (custom,
+            // groq, marker, message).
+            provider_openai::lower_messages_cached(
+                custom,
+                false,
+                marker,
+                &provider_openai::Message::Tool_result_content {
+                    id: id.clone(),
+                    content: content.clone(),
+                },
+            )
+        }
+        message => vec![lower_chat_message_cached(custom, marker, message)],
+    }
+}

@@ -1,0 +1,160 @@
+// Ported from lib/provider_google_inter.ml (ococ 0.1.249) (part p03)
+// Copy phase: no compile/run/proof. OCaml-inferred types are
+// marked RtTodo; compile phase replaces them with real types.
+// Labelled/optional OCaml args are positionalised in OCaml order;
+// cross-module call sites may need None padding for omitted optionals.
+// RT-TODO categories in this module (counts): cons-pattern x23, ctor-owning-type x83, hashtbl-order x2, nested-fn-capture x15, param-type x92, record-type-ambiguous x12, return-type x64, try-exception-identity x3, value-as-fn x1
+use super::p01::*;
+use super::p02::*;
+
+pub fn xai_step_inner(parser: super::RtTodo, payload: super::RtTodo) -> super::RtTodo {
+    match crate::stream::json::parse_opt(payload) {
+        // Untyped WebSocket error envelope.
+        Some(json) if (string_field("type", json) == None) && (field("error", json) != None) => {
+            let detail = ((field("error", json))).unwrap_or((obj(Vec::new())));
+            let message = ((string_field("message", detail))).unwrap_or("xAI Responses stream error");
+            Error((make_error("Provider", message, Some("unknown"), None, Some((string_field("type", detail))), None, None, Some(payload), None, None)))
+        }
+        Some(json) if string_field("type", json) == Some("response.output_item.done") => {
+            {
+                {
+                let item = ((field("item", json))).unwrap_or((obj(Vec::new())));
+                match ((xai_hosted_tool(item), string_field("id", item))) {
+                    (Some((name, input)), Some(id)) => {
+                        let native = Some(vec![((xai_metadata_key, obj(vec![(("itemId", str(id)))])))]);
+                        Ok(vec![crate::turn::Tool_call {
+                            id,
+                            name,
+                            namespace: None,
+                            input,
+                            providerExecuted: Some(true),
+                            native,
+                        }, crate::turn::Tool_result {
+                            id,
+                            name,
+                            namespace: None,
+                            result: item,
+                            providerExecuted: Some(true),
+                            native,
+                            metadata: None,
+                        }])
+                    }
+                    _ => {
+                        {
+                            match crate::provider_responses::step(parser.inner, payload) {
+                            Ok(events) => Ok(events),
+                            Error(e) => {
+                                Error((make_error("Provider", e.message, Some(e.problem), Some(e.status), Some(e.code), Some(e.retry_after_ms), None, None, None, None)))
+                            }
+                        }
+                        }
+                    }
+                }
+            }
+            }
+        }
+        _ => {
+            {
+                {
+                // Grok routes deltas by output_index; the item_id may be wrong,
+                // so rewrite it from the output_item.added slot mapping.
+                let payload = match crate::stream::json::parse_opt(payload) {
+                    Some(json) => {
+                        {
+                            {
+                            {
+                                match ((string_field("type", json), int_field("output_index", json), field("item", json))) {
+                                (Some("response.output_item.added"), Some(index), Some(item)) => {
+                                    {
+                                        match string_field("id", item) {
+                                        Some(id) => { (parser.output_items).insert(index, id); },
+                                        None => (),
+                                    }
+                                    }
+                                }
+                                _ => (),
+                            }
+                            };
+                            match ((int_field("output_index", json), string_field("item_id", json), json)) {
+                                (Some(index), Some(_), crate::message::Object(fields)) => {
+                                    {
+                                        match (parser.output_items).get(&index).cloned() {
+                                        Some(id) => json_to_string((obj((super::p01::rt_map((|(k, v)| if k == "item_id" { ((k, str(id))) } else { ((k, v)) }), fields))))),
+                                        None => payload,
+                                    }
+                                    }
+                                }
+                                _ => payload,
+                            }
+                        }
+                        }
+                    }
+                    None => payload,
+                };
+                match crate::provider_responses::step(parser.inner, payload) {
+                    Ok(events) => Ok(events),
+                    Error(e) => {
+                        Error((make_error("Provider", e.message, Some(e.problem), Some(e.status), Some(e.code), Some(e.retry_after_ms), None, None, None, None)))
+                    }
+                }
+            }
+            }
+        }
+    }
+}
+
+pub fn xai_step(
+    parser: super::RtTodo, payload: super::RtTodo
+) -> super::RtTodo { crate::turn::with_raw(parser.include_raw, payload, (xai_step_inner(parser, payload))) }
+
+pub fn xai_parse_sse(include_raw: Option<super::RtTodo>, body: super::RtTodo) -> super::RtTodo {
+    match super::p01::rt_try(|| {
+        {
+            {
+            let parser = create_xai_parser(include_raw);
+            let payloads = crate::stream::parse_all(body);
+            fn go(acc: super::RtTodo) -> super::RtTodo {
+                |__rt_arg| match __rt_arg {
+                    [] => Ok(((acc).into_iter().rev().collect::<Vec<_>>())),
+                    [payload, rest @ ..] => {
+                        {
+                            match xai_step(parser, payload) {
+                            Ok(events) => go((super::p01::rt_rev_append(events, acc)), rest),
+                            Error(e) => Error(e),
+                        }
+                        }
+                    }
+                }
+            }
+            go(Vec::new(), payloads)
+        }
+        }
+    }) {
+        Ok(__rt_value) => __rt_value,
+        Err(_) => { /* RT-TODO: OCaml exception pattern crate::stream::Framing_error(message) */
+            Error((make_error("InvalidOutput", message, Some("invalid-output"), None, None, None, None, None, None, None)))
+        }
+    }
+}
+
+// Continuation: only stored responses chain, and instructions are
+// dropped next to previous_response_id. None = send in full.
+pub fn xai_continuation_body(
+    body: super::RtTodo, previous_response_id: super::RtTodo, new_input: super::RtTodo
+) -> super::RtTodo {
+    match body {
+        crate::message::Object(fields) => {
+            if super::p01::rt_assoc_opt("store", fields) == Some((crate::message::Bool(false))) {
+                None
+            } else {
+                let fields = super::p01::rt_filter(
+                    (|(k, _)| (((k != "instructions") && (k != "input")) && (k != "previous_response_id")) && (k != "stream")),
+                    fields
+                );
+                Some((obj((super::p01::rt_append(fields, vec![(("previous_response_id", str(previous_response_id))), (("input", crate::message::Array(new_input)))])))))
+            }
+        }
+        _ => None,
+    }
+}
+

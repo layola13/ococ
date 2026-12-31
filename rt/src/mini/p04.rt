@@ -1,0 +1,846 @@
+// Ported from lib/mini.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+pub fn statusline_groups(width: _, state: _, queued: _, subagents: _, context: _, cost: _, spinner_glyph: _) {
+    let queued = queued.unwrap_or(0);
+    let subagents = subagents.unwrap_or(0);
+    {
+        let mono = state.options.mono;
+        {
+            let busy = (state.phase == Running);
+            {
+                let takeover = ((state.exit_armed || (busy && state.interrupt_armed)) || (crate::tui_util::trim_js(state.notice) != ""));
+                {
+                    let details = (state.options.footer_show && (!takeover));
+                    {
+                        let prompt = (state.mode == Normal);
+                        {
+                            let work = if (details && prompt) {
+                                { let mut v = if (queued > 0) {
+                                    vec![(Group_queued, StatuslineAction { action_key: "ctrl+x q", action_label: format!("{}{}", (queued).to_string(), " pending"), action_expanded: None })]
+                                } else {
+                                    Vec::new()
+                                }.clone(); v.extend(if (subagents > 0) {
+                                    vec![(Group_subagents, StatuslineAction { action_key: if mono {
+                                        "down"
+                                    } else {
+                                        "\\u{2193}"
+                                    }, action_label: format!("{}{}", (subagents).to_string(), " sub"), action_expanded: Some(format!("{}{}", (subagents).to_string(), format!("{}{}", " subagent", if (subagents == 1) {
+                                        ""
+                                    } else {
+                                        "s"
+                                    }))) })]
+                                } else {
+                                    Vec::new()
+                                }); v }
+                            } else {
+                                Vec::new()
+                            };
+                            {
+                                let model = if ((details && prompt) && (crate::tui_util::trim_js(state.model) != "")) {
+                                    Some((display_label)(state.model), state.variant)
+                                } else {
+                                    None
+                                };
+                                (footer_statusline_policy)(width, mono, ((status_text)(width, state), if (details && busy) {
+                                    Some("esc interrupt")
+                                } else {
+                                    None
+                                }), if ((state.mode == Shell) && (!takeover)) {
+                                    Some(StatuslineAction { action_key: "esc", action_label: "normal", action_expanded: None })
+                                } else {
+                                    None
+                                }, work, model, if (details && prompt) {
+                                    Some((display_label)(state.agent))
+                                } else {
+                                    None
+                                }, if details {
+                                    context
+                                } else {
+                                    None
+                                }, if details {
+                                    cost
+                                } else {
+                                    None
+                                }, match model {
+                                    /* shell.rs: usage is filtered by details alone, so the
+       context group survives shell mode unlike model/agent  */
+                                    Some(_) if (state.provider != "") => Some((display_label)(state.provider)),
+                                    _ => None,
+                                }, if (prompt && (!takeover)) {
+                                    Some(StatuslineAction { action_key: "ctrl+p", action_label: "menu", action_expanded: None })
+                                } else {
+                                    None
+                                }, if busy {
+                                    Some(spinner_glyph.unwrap_or(if mono {
+                                        "*"
+                                    } else {
+                                        "\\u{25aa}"
+                                    }))
+                                } else {
+                                    None
+                                }, ())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* The statusline rows: the busy spinner box (one cell plus the
+   row gap, agent-colored; the animated work-spinner glyph the
+   caller ages from the turn start) beside the sections word-
+   wrapped at statusWidth, so required groups grow the footer
+   instead of being dropped or truncated.  */
+pub fn statusline_lines(width: _, state: _, queued: _, subagents: _, context: _, cost: _, spinner_glyph: _) {
+    {
+        let mono = state.options.mono;
+        {
+            let busy = (state.phase == Running);
+            {
+                let groups = (statusline_groups)(queued, subagents, context, cost, spinner_glyph, width, state);
+                {
+                    let (spinner, sections) = groups.iter().cloned().partition(|x| (|g| (g.group_id == Group_spinner))(x.clone()));
+                    {
+                        let separator = if mono {
+                            " - "
+                        } else {
+                            " \\u{b7} "
+                        };
+                        {
+                            let tone_color = |__arg| match __arg {
+                                Tone_text => mini_theme.text_base,
+                                Tone_muted => mini_theme.text_muted,
+                                Tone_agent => (agent_color)(state),
+                                Tone_status => (status_color)(state),
+                            };
+                            {
+                                // plain text with a color per byte, for word wrapping
+                                let mut plain = String::with_capacity((64) as usize);
+                                {
+                                    let mut colors = Box::new(Vec::new());
+                                    {
+                                        fn add(text: _, color: _) {
+                                            {
+                                                { plain.push_str(&text); };
+                                                { *colors = { let mut v = (*colors).clone(); v.extend((0..((text.len() as i64))).map(|i| (|_| color)(i)).collect::<Vec<_>>()); v }; }
+                                            }
+                                        }
+                                        {
+                                            { for (i, x) in sections.iter().cloned().enumerate() { (|index, group| {
+                                                if (index > 0) {
+                                                    (add)(separator, mini_theme.text_muted);
+                                                };
+                                                { for x in group.group_parts.iter().cloned() { (|__p0| {
+                                                    let (text, tone) = __p0;
+                                                    (add)(text, (tone_color)(tone))
+                                                })(x); } }
+                                            })(i as i64, x); } };
+                                            {
+                                                let plain = plain.clone();
+                                                {
+                                                    let colors = (*colors).clone();
+                                                    {
+                                                        let status_width = std::cmp::max(1, (width - if busy {
+                                                            2
+                                                        } else {
+                                                            0
+                                                        }));
+                                                        {
+                                                            let rows = if (plain == "") {
+                                                                vec![(0, 0)]
+                                                            } else {
+                                                                crate::tui_util::wrap_rows(status_width, plain)
+                                                            };
+                                                            rows.iter().cloned().enumerate().map(|(i, x)| (|row, __p1| {
+                                                                let (start, stop) = __p1;
+                                                                {
+                                                                    let stop = {
+                                                                        fn trim(stop: _) {
+                                                                            if ((stop > start) && (plain[((stop - 1)) as usize] == b' ')) {
+                                                                                (trim)((stop - 1))
+                                                                            } else {
+                                                                                stop
+                                                                            }
+                                                                        }
+                                                                        (trim)(stop)
+                                                                    };
+                                                                    {
+                                                                        let mut body = String::with_capacity((64) as usize);
+                                                                        {
+                                                                            fn emit(i: _) {
+                                                                                if (i < stop) {
+                                                                                    {
+                                                                                        let color = colors[(i) as usize];
+                                                                                        {
+                                                                                            let mut j = Box::new(i);
+                                                                                            {
+                                                                                                while (((*j) < stop) && (colors[((*j)) as usize] == color)) {
+                                                                                                    { *j += 1; };
+                                                                                                };
+                                                                                                {
+                                                                                                    { body.push_str(&(styled)(state, color, plain[(i) as usize..((i) + (((*j) - i))) as usize].to_string())); };
+                                                                                                    (emit)((*j))
+                                                                                                }
+                                                                                            }
+                                                                                        }
+                                                                                    };
+                                                                                }
+                                                                            }
+                                                                            {
+                                                                                (emit)(start);
+                                                                                {
+                                                                                    let prefix = if busy {
+                                                                                        if (row == 0) {
+                                                                                            format!("{}{}", (styled)(state, (agent_color)(state), match spinner {
+                                                                                                /* RT-TODO: cons pattern head/tail */ [group, ..] /* tail: _ */ => group.group_parts.iter().cloned().map(fst).collect::<Vec<_>>().join(&""),
+                                                                                                [] => if mono {
+                                                                                                    "*"
+                                                                                                } else {
+                                                                                                    "\\u{25aa}"
+                                                                                                },
+                                                                                            }), " ")
+                                                                                        } else {
+                                                                                            "  "
+                                                                                        }
+                                                                                    } else {
+                                                                                        ""
+                                                                                    };
+                                                                                    (pad)(width, format!("{}{}", prefix, body.clone()))
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            })(i as i64, x)).collect::<Vec<_>>()
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn statusline(width: _, state: _, queued: _, subagents: _, context: _, cost: _, spinner_glyph: _) {
+    (statusline_lines)(queued, subagents, context, cost, spinner_glyph, width, state).join(&"\n")
+}
+
+pub fn footer_lines(width: _, height: _, state: _, queued: _, subagents: _, context: _, cost: _, spinner_glyph: _) {
+    { let mut v = (prompt_lines)(width, height, state).clone(); v.extend((statusline_lines)(queued, subagents, context, cost, spinner_glyph, width, state)); v }
+}
+
+/* (row, col) of the input insertion point within footer_lines,
+   so paint can park the terminal cursor there instead of at the
+   end of the statusline.  */
+pub fn prompt_cursor(width: _, height: _, state: _) {
+    {
+        let padding = (prompt_padding)(height);
+        {
+            let inner = std::cmp::max(1, (width - 2));
+            if (state.input == "") {
+                (padding, 2)
+            } else {
+                {
+                    let byte_cursor = crate::tui_util::codepoints(state.input).iter().cloned().map(snd).collect::<Vec<_>>().iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i < state.cursor))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>().iter().cloned().fold(0, |acc, x| (|acc, c| (acc + (c.len() as i64)))(acc, x));
+                    {
+                        let (row, col) = crate::tui_util::wrap_cursor(inner, state.input, byte_cursor);
+                        {
+                            let rows = (crate::tui_util::wrap_rows(inner, state.input).len() as i64);
+                            {
+                                let shown = std::cmp::min(textarea_max_rows, rows);
+                                {
+                                    let row = std::cmp::max(0, std::cmp::min((shown - 1), (row - (rows - shown))));
+                                    ((padding + row), (2 + col))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn render_lines(width: _, height: _, state: _) {
+    {
+        let width = std::cmp::max(1, width);
+        let height = std::cmp::max(1, height);
+        {
+            let footer = (footer_lines)(width, height, state);
+            {
+                let body_height = std::cmp::max(0, (height - (footer.len() as i64)));
+                {
+                    let body = (take_last)(body_height, (scrollback_lines)(width, state));
+                    {
+                        let blanks = (0..((body_height - (body.len() as i64)))).map(|i| (|_| (pad)(width, ""))(i)).collect::<Vec<_>>();
+                        { let mut v = blanks.clone(); v.extend({ let mut v = body.clone(); v.extend(footer); v }); v }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn render(width: _, height: _, state: _) {
+    (render_lines)(width, height, state).join(&"\r\n")
+}
+
+/* Resize replay: with replay on, scrollback is repainted from the
+   newest replay-limit entries; with --no-replay it is left as-is.  */
+pub fn replay_on_resize(state: _) {
+    if (!state.options.replay) {
+        state
+    } else {
+        {
+            let limit = state.options.replay_limit.unwrap_or(default_replay_limit);
+            { entries: (take_last)(limit, state.entries), ..state.clone() }
+        }
+    }
+}
+
+// --- key handling (pure step) ---
+#[derive(Clone, Debug, PartialEq)]
+pub enum Key {
+    Char(String),
+    Paste(String),
+    Enter,
+    Newline,
+    Backspace,
+    Delete,
+    Ctrl_a,
+    Ctrl_c,
+    Ctrl_d,
+    Ctrl_e,
+    Ctrl_k,
+    Ctrl_l,
+    Ctrl_p,
+    Ctrl_t,
+    Ctrl_u,
+    Ctrl_w,
+    Ctrl_x,
+    Ctrl_f,
+    Ctrl_n,
+    Ctrl_space,
+    Function_key(i64),
+    Wheel_up,
+    Wheel_down,
+    Focus_in,
+    Focus_out,
+    Mouse(i64, i64, i64, bool),
+    Shift_up,
+    Shift_down,
+    Shift_left,
+    Shift_right,
+    Escape,
+    Alt_escape,
+    Up,
+    Down,
+    Left,
+    Right,
+    Word_left,
+    Word_right,
+    Home,
+    End,
+    Page_up,
+    Page_down,
+    Tab,
+    Shift_tab,
+    Eof,
+    Other,
+}
+
+// leader: leader+return queues the prompt
+// mode 1004 CSI I
+// mode 1004 CSI O
+/* SGR mouse: button, x, y (1-based), pressed (M) vs release (m);
+     drag motion carries button+32. Wheel stays Wheel_up/down.  */
+// ESC ESC in one read; see step
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    Continue,
+    Exit,
+    Submit(String),
+    Shell_submit(String),
+    New_session,
+    Compact,
+    Memory(String),
+    Fps(String),
+    Settings,
+    Editor,
+    Interrupt,
+    Clear_screen,
+    Command_palette,
+    Agent_cycle,
+    Variant_cycle,
+    Status(String),
+}
+
+/* Strict decode via Tui_util: invalid bytes become U+FFFD
+   instead of a lone lead byte reaching the renderer.  */
+pub fn codepoints(s: _) {
+    crate::tui_util::codepoints(s).iter().cloned().map(snd).collect::<Vec<_>>()
+}
+
+pub fn insert_at_cursor(state: _, text: _) {
+    {
+        let chars = (codepoints)(state.input);
+        {
+            let before = chars.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i < state.cursor))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>();
+            {
+                let after = chars.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i >= state.cursor))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>();
+                { input: format!("{}{}", before.join(&""), format!("{}{}", text, after.join(&""))), cursor: (state.cursor + ((codepoints)(text).len() as i64)), exit_armed: false, interrupt_armed: false, ..state.clone() }
+            }
+        }
+    }
+}
+
+/* prompt.shared.ts pushPromptHistory / history.rs push: a
+   prompt with no content (blank text and no file part) leaves
+   the ring untouched, index and draft included; an adjacent
+   repeat under promptSame (mode + text + parts + command)
+   only resets the browse position. [key] is that mode+parts
+   key; the default is a plain normal prompt. A ring built by
+   hand without keys reads as plain normal prompts.  */
+pub fn push_history(state: _, text: _, has_file: _, key: _, parts: _) {
+    let has_file = has_file.unwrap_or(false);
+    let key = key.unwrap_or((history_key)(false, None, None, None));
+    let parts = parts.unwrap_or(empty_history_parts);
+    if (((trim_rust)(text) == "") && (!has_file)) {
+        state
+    } else {
+        {
+            let keys = if ((state.history_keys.len() as i64) == (state.history.len() as i64)) {
+                state.history_keys
+            } else {
+                state.history.iter().cloned().map(|_| (history_key)(false, None, None, None)).collect::<Vec<_>>()
+            };
+            {
+                let parts_list = if ((state.history_parts_list.len() as i64) == (state.history.len() as i64)) {
+                    state.history_parts_list
+                } else {
+                    state.history.iter().cloned().map(|_| empty_history_parts).collect::<Vec<_>>()
+                };
+                match ({ let mut v = state.history.clone(); v.reverse(); v }, { let mut v = keys.clone(); v.reverse(); v }) {
+                    (/* RT-TODO: cons pattern head/tail */ [last, ..] /* tail: _ */, /* RT-TODO: cons pattern head/tail */ [last_key, ..] /* tail: _ */) if ((last == text) && (last_key == key)) => { history_index: None, history_draft: "", history_draft_parts: empty_history_parts, ..state.clone() },
+                    _ => { history: (take_last)(history_limit, { let mut v = state.history.clone(); v.extend(vec![text]); v }), history_keys: (take_last)(history_limit, { let mut v = keys.clone(); v.extend(vec![key]); v }), history_parts_list: (take_last)(history_limit, { let mut v = parts_list.clone(); v.extend(vec![parts]); v }), history_index: None, history_draft: "", history_draft_parts: empty_history_parts, ..state.clone() },
+                }
+            }
+        }
+    }
+}
+
+// --- prompt attachments (footer.prompt.tsx paste/pasteAttachment) ---
+/* promptAttachmentLabel: an identical image (same uri+name) reuses
+   its existing label; otherwise [Image/PDF/Video N] past the
+   highest existing number.  */
+pub fn attachment_label(state: _, uri: _, name: _) {
+    crate::prompt_attach::label_for(name, state.attachments, uri)
+}
+
+pub fn attach_file(state: _, uri: _, name: _, path: _) {
+    match (attachment_label)(state, uri, name) {
+        None => state,
+        Some(label) => {
+            let start = state.cursor;
+            {
+                let state = (insert_at_cursor)(state, format!("{}{}", label, " "));
+                { attachments: { let mut v = state.attachments.clone(); v.extend(vec![/* RT-TODO: record literal type */ { uri, name, description: None, path, server: None, label, start, stop: (start + (label.len() as i64)) }]); v }, ..state.clone() }
+            }
+        },
+    }
+}
+
+/* syncParts: a chip survives only while its label text is still in
+   the input; surviving mention offsets are the label's current
+   position (codepoint offsets, as the textarea extmarks report).  */
+pub fn sync_attachments(input: _, attachments: _) {
+    {
+        fn codepoint_offset(byte: _) {
+            ((codepoints)(input[(0) as usize..((0) + (byte)) as usize].to_string()).len() as i64)
+        }
+        {
+            fn find_from(from: _, label: _) {
+                {
+                    let n = (input.len() as i64);
+                    let m = (label.len() as i64);
+                    {
+                        fn go(i: _) {
+                            if ((i + m) > n) {
+                                None
+                            } else {
+                                if (input[(i) as usize..((i) + (m)) as usize].to_string() == label) {
+                                    Some(i)
+                                } else {
+                                    (go)((i + 1))
+                                }
+                            }
+                        }
+                        (go)(from)
+                    }
+                }
+            }
+            {
+                let (_, kept) = attachments.iter().cloned().fold((0, Vec::new()), |acc, x| (|__p0, chip| {
+                    let (from, acc) = __p0;
+                    match (find_from)(from, chip.label) {
+                        None => (from, acc),
+                        Some(byte) => {
+                            let start = (codepoint_offset)(byte);
+                            ((byte + (chip.label.len() as i64)), { let mut v = acc.clone(); v.extend(vec![{ start, stop: (start + (chip.label.len() as i64)), ..chip.clone() }]); v })
+                        },
+                    }
+                })(acc, x));
+                kept
+            }
+        }
+    }
+}
+
+/* footer.prompt.tsx paste(): shell pastes stay text; otherwise a
+   pasted local image/PDF path becomes a chip, SVG folds in as its
+   text content, anything else inserts as text. Mini never enables
+   the video branch (resolvePastedAttachments default).  */
+pub fn paste_text(state: _, text: _) {
+    {
+        /* footer.prompt.tsx paste(): stripAnsiSequences + newline
+     normalization run before resolvePastedAttachments and
+     before the plain insert  */
+        let text = crate::tui_input::normalize_newlines(crate::tui_input::strip_ansi(text));
+        if (text == "") {
+            state
+        } else {
+            if (state.mode == Shell) {
+                (insert_at_cursor)(state, text)
+            } else {
+                match crate::prompt_attach::resolve_pasted(text) {
+                    None => (insert_at_cursor)(state, text),
+                    Some(attachments) => attachments.iter().cloned().fold(state, |acc, x| (|state, attachment| match attachment {
+                        crate::prompt_attach::Svg_text(/* RT-TODO: record pattern type */ { content, _ }) => (insert_at_cursor)(state, content),
+                        crate::prompt_attach::File_data(/* RT-TODO: record pattern type */ { uri, filename, path }) => (attach_file)(state, uri, Some(filename), Some(path)),
+                    })(acc, x)),
+                }
+            }
+        }
+    }
+}
+
+/* Empty bracketed paste reads the clipboard (onPaste with no
+   bytes): an image becomes a "clipboard" chip, unavailable in
+   shell mode with the original status wording.  */
+pub fn paste_clipboard(state: _) {
+    match crate::prompt_attach::read_clipboard(()) {
+        Some(crate::prompt_attach::Image(mime, data)) => if (state.mode == Shell) {
+            { notice: "image attachments are unavailable in shell mode", ..state.clone() }
+        } else {
+            (attach_file)(state, format!("{}{}", "data:", format!("{}{}", mime, format!("{}{}", ";base64,", data))), Some("clipboard"), None)
+        },
+        Some(crate::prompt_attach::Text(text)) => (paste_text)(state, text),
+        None => state,
+    }
+}
+
+pub fn submit(state: _, message_id: _, admitted_at: _, mentions: _) {
+    let mentions = mentions.unwrap_or(Vec::new());
+    {
+        let text = state.input;
+        {
+            /* a recalled draft carries its mentions in the state; the
+     live layer passes its own list explicitly when it has one  */
+            let mentions = if (mentions == Vec::new()) {
+                state.draft_mentions
+            } else {
+                mentions
+            };
+            {
+                /* the draft's promptSame key (mode + synced parts), for the
+     history push on every submit path  */
+                let draft_mentions = mentions.iter().cloned().filter(|x| (|mention| {
+                    let n = (text.len() as i64);
+                    let m = (mention.text.len() as i64);
+                    {
+                        fn go(i: _) {
+                            (((i + m) <= n) && ((text[(i) as usize..((i) + (m)) as usize].to_string() == mention.text) || (go)((i + 1))))
+                        }
+                        ((m == 0) || (go)(0))
+                    }
+                })(x.clone())).collect::<Vec<_>>();
+                {
+                    fn draft_key(shell: _) {
+                        {
+                            let mention_files = crate::prompt_attach::mention_files_json(draft_mentions);
+                            {
+                                let files = match (crate::prompt_attach::files_json((sync_attachments)(text, state.attachments)), mention_files) {
+                                    (None, []) => None,
+                                    (Some(files), []) => Some(files),
+                                    (None, mention_files) => Some(mention_files),
+                                    (Some(files), mention_files) => Some({ let mut v = files.clone(); v.extend(mention_files); v }),
+                                };
+                                (history_key)(shell, files, Some(crate::prompt_attach::agents_json(draft_mentions)), Some(crate::prompt_attach::skills_json(draft_mentions)))
+                            }
+                        }
+                    }
+                    {
+                        let draft_has_file = (((sync_attachments)(text, state.attachments) != Vec::new()) || (crate::prompt_attach::mention_files_json(draft_mentions) != Vec::new()));
+                        {
+                            // the pushed entry's restorable parts (restore on recall)
+                            fn draft_parts(shell: _) {
+                                HistoryParts { shell, attachments: (sync_attachments)(text, state.attachments), mentions: draft_mentions }
+                            }
+                            if ((trim_rust)(text) == "") {
+                                {
+                                    let message = if (state.phase == Running) {
+                                        "waiting for current response"
+                                    } else {
+                                        "empty prompt ignored"
+                                    };
+                                    ({ notice: message, ..state.clone() }, Status(message))
+                                }
+                            } else {
+                                if ((state.mode != Shell) && (is_exit_command)(text)) {
+                                    (state, Exit)
+                                } else {
+                                    if ((state.mode != Shell) && (is_settings_command)(text)) {
+                                        ({ input: "", cursor: 0, attachments: Vec::new(), draft_mentions: Vec::new(), ..state.clone() }, Settings)
+                                    } else {
+                                        if ((state.mode != Shell) && (is_editor_command)(text)) {
+                                            ({ input: "", cursor: 0, attachments: Vec::new(), draft_mentions: Vec::new(), ..state.clone() }, Editor)
+                                        } else {
+                                            if ((state.mode != Shell) && (is_new_command)(text)) {
+                                                {
+                                                    /* /new creates a fresh session (new id, empty history); the
+       old session keeps its history in the store. Clearing the
+       same object reused the id and destroyed the old transcript,
+       so later turns/persistence conflated the two conversations.
+       Project/location and the agent/model selection carry over.  */
+                                                    let old = state.session;
+                                                    {
+                                                        let fresh = crate::session::create_new(old.projectID, old.location, old.agent, old.model, ());
+                                                        ({ session: fresh, input: "", cursor: 0, first: true, entries: { let mut v = state.entries.clone(); v.extend(vec![Entry { kind: System, text: format!("{}{}", "new session ", crate::session::id(fresh)), detail: "" }]); v }, history: Vec::new(), history_keys: Vec::new(), history_parts_list: Vec::new(), history_index: None, history_draft: "", history_draft_parts: empty_history_parts, draft_mentions: Vec::new(), notice: "", attachments: Vec::new(), ..state.clone() }, New_session)
+                                                    }
+                                                }
+                                            } else {
+                                                if ((state.mode != Shell) && (is_compact_command)(text)) {
+                                                    ((push_history)(draft_has_file, (draft_key)(false), (draft_parts)(false), { input: "", cursor: 0, attachments: Vec::new(), draft_mentions: Vec::new(), ..state.clone() }, text), Compact)
+                                                } else {
+                                                    if ((state.mode != Shell) && (((memory_command_args)(text) != None) || ((fps_command_args)(text) != None))) {
+                                                        ((push_history)(draft_has_file, (draft_key)(false), (draft_parts)(false), { input: "", cursor: 0, attachments: Vec::new(), draft_mentions: Vec::new(), ..state.clone() }, text), match (fps_command_args)(text) {
+                                                            /* runtime.ts onNewSession: scrollback is append-only and
+           keeps the old conversation; a system row marks the
+           switch. Only the prompt history ring resets.  */
+                                                            Some(args) => Fps(args),
+                                                            None => Memory((memory_command_args)(text).unwrap_or("")),
+                                                        })
+                                                    } else {
+                                                        if ((state.mode != Shell) && (is_goal_command)(text)) {
+                                                            {
+                                                                /* server command: no user message; transport executes the
+       goal command, kickoff synthetic drives the turn  */
+                                                                let state = (push_history)(draft_has_file, (draft_key)(false), (draft_parts)(false), { input: "", cursor: 0, first: false, notice: "", attachments: Vec::new(), draft_mentions: Vec::new(), ..state.clone() }, text);
+                                                                (state, Submit(text))
+                                                            }
+                                                        } else {
+                                                            if (state.mode == Shell) {
+                                                                {
+                                                                    /* Shell turns are not user prompts: no add_user (the command
+       must never reach the model as a prompt); scrollback shows
+       "$ cmd" (tool.ts shell start body), output stays in the
+       Shell message (shell_output defaults to hide).  */
+                                                                    let state = (push_history)(draft_has_file, (draft_key)(true), (draft_parts)(true), { input: "", cursor: 0, first: false, notice: "", mode: Normal, attachments: Vec::new(), draft_mentions: Vec::new(), entries: { let mut v = state.entries.clone(); v.extend(vec![Entry { kind: System, text: format!("{}{}", "$ ", text), detail: "" }]); v }, ..state.clone() }, text);
+                                                                    (state, Shell_submit(text))
+                                                                }
+                                                            } else {
+                                                                {
+                                                                    let files = (sync_attachments)(text, state.attachments);
+                                                                    {
+                                                                        /* @mention parts (footer.prompt.tsx select): file/reference
+       mentions ride as file parts beside pasted chips, agent
+       mentions as agent parts; a mention whose text was edited
+       away drops out, like syncParts.  */
+                                                                        let mentions = mentions.iter().cloned().filter(|x| (|mention| {
+                                                                            let n = (text.len() as i64);
+                                                                            let m = (mention.text.len() as i64);
+                                                                            {
+                                                                                fn go(i: _) {
+                                                                                    (((i + m) <= n) && ((text[(i) as usize..((i) + (m)) as usize].to_string() == mention.text) || (go)((i + 1))))
+                                                                                }
+                                                                                ((m == 0) || (go)(0))
+                                                                            }
+                                                                        })(x.clone())).collect::<Vec<_>>();
+                                                                        {
+                                                                            let mention_files = crate::prompt_attach::mention_files_json(mentions);
+                                                                            {
+                                                                                let files_json = match (crate::prompt_attach::files_json(files), mention_files) {
+                                                                                    (None, []) => None,
+                                                                                    (Some(files), []) => Some(files),
+                                                                                    (None, mention_files) => Some(mention_files),
+                                                                                    (Some(files), mention_files) => Some({ let mut v = files.clone(); v.extend(mention_files); v }),
+                                                                                };
+                                                                                {
+                                                                                    let agents_json = crate::prompt_attach::agents_json(mentions);
+                                                                                    {
+                                                                                        { let _ = crate::session::add_message(state.session, crate::message::user(message_id, admitted_at, files_json, if (agents_json == Vec::new()) {
+                                                                                            None
+                                                                                        } else {
+                                                                                            Some(agents_json)
+                                                                                        }, text)); };
+                                                                                        {
+                                                                                            let state = (push_history)(draft_has_file, (draft_key)(false), (draft_parts)(false), { input: "", cursor: 0, first: false, notice: "", attachments: Vec::new(), draft_mentions: Vec::new(), entries: { let mut v = state.entries.clone(); v.extend({ let mut v = vec![Entry { kind: User, text, detail: "" }].clone(); v.extend((user_image_entries)(crate::prompt_attach::files_json(files))); v }); v }, ..state.clone() }, text);
+                                                                                            (state, Submit(text))
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn request_exit(state: _) {
+    if (state.input != "") {
+        ({ input: "", cursor: 0, exit_armed: false, attachments: Vec::new(), draft_mentions: Vec::new(), ..state.clone() }, Continue)
+    } else {
+        if state.exit_armed {
+            (state, Exit)
+        } else {
+            ({ exit_armed: true, interrupt_armed: false, ..state.clone() }, Continue)
+        }
+    }
+}
+
+/* prompt.clear: ctrl+c clears a live draft first; otherwise the
+     two-press exit pattern (5s window in the terminal loop).  */
+pub fn delete_word_before(state: _) {
+    {
+        let chars = (codepoints)(state.input);
+        {
+            let before = chars.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i < state.cursor))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>();
+            {
+                let after = chars.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i >= state.cursor))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>();
+                {
+                    fn drop_spaces(__arg: _) {
+                        match __arg {
+                            /* RT-TODO: cons pattern head/tail */ [" ", ..] /* tail: rest */ => (drop_spaces)(rest),
+                            other => other,
+                        }
+                    }
+                    {
+                        fn drop_word(__arg: _) {
+                            match __arg {
+                                [] => Vec::new(),
+                                /* RT-TODO: cons pattern head/tail */ [" ", ..] /* tail: other @ _ */ => other,
+                                /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: rest */ => (drop_word)(rest),
+                            }
+                        }
+                        {
+                            let kept = { let mut v = (drop_word)((drop_spaces)({ let mut v = before.clone(); v.reverse(); v })).clone(); v.reverse(); v };
+                            { input: { let mut v = kept.clone(); v.extend(after); v }.join(&""), cursor: (kept.len() as i64), ..state.clone() }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* mini prompt/mod.rs history(): when the history step does not
+   apply, Up/Down move by line first (EditorAction::MoveUp /
+   MoveDown, keeping the display column), and only on the first
+   / last line jump to the start / end. The composer state here
+   carries no width, so lines are the logical (newline) lines.  */
+pub fn move_line(state: _, up: _) {
+    {
+        let chars = (codepoints)(state.input);
+        {
+            let cursor = std::cmp::max(0, std::cmp::min((chars.len() as i64), state.cursor));
+            {
+                let lines = {
+                    fn go(start: _, current: _, index: _, __arg: _) {
+                        match __arg {
+                            [] => vec![(start, { let mut v = current.clone(); v.reverse(); v })],
+                            /* RT-TODO: cons pattern head/tail */ ["\n", ..] /* tail: rest */ => { let mut v = vec![(start, { let mut v = current.clone(); v.reverse(); v })]; v.extend((go)((index + 1), Vec::new(), (index + 1), rest)); v },
+                            /* RT-TODO: cons pattern head/tail */ [char, ..] /* tail: rest */ => (go)(start, { let mut v = vec![char]; v.extend(current); v }, (index + 1), rest),
+                        }
+                    }
+                    (go)(0, Vec::new(), 0, chars)
+                };
+                {
+                    let (line_index, line_start, line) = {
+                        fn find(index: _, __arg: _) {
+                            match __arg {
+                                [] => (0, 0, Vec::new()),
+                                /* RT-TODO: cons pattern head/tail */ [(start, line), ..] /* tail: rest */ => if (cursor <= (start + (line.len() as i64))) {
+                                    (index, start, line)
+                                } else {
+                                    (find)((index + 1), rest)
+                                },
+                            }
+                        }
+                        (find)(0, lines)
+                    };
+                    {
+                        let column = line.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i < (cursor - line_start)))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>().iter().cloned().fold(0, |acc, x| (|width, char| (width + (text_width)(char)))(acc, x));
+                        {
+                            let target = if up {
+                                if (line_index == 0) {
+                                    None
+                                } else {
+                                    lines.get(((line_index - 1)) as usize).cloned()
+                                }
+                            } else {
+                                lines.get(((line_index + 1)) as usize).cloned()
+                            };
+                            match target {
+                                None => { cursor: if up {
+                                    0
+                                } else {
+                                    (chars.len() as i64)
+                                }, ..state.clone() },
+                                Some(start, line) => {
+                                    fn place(width: _, offset: _, __arg: _) {
+                                        match __arg {
+                                            [] => offset,
+                                            /* RT-TODO: cons pattern head/tail */ [char, ..] /* tail: rest */ => {
+                                                let next = (width + (text_width)(char));
+                                                if (next > column) {
+                                                    offset
+                                                } else {
+                                                    (place)(next, (offset + 1), rest)
+                                                }
+                                            },
+                                        }
+                                    }
+                                    { cursor: (start + (place)(0, 0, line)), ..state.clone() }
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

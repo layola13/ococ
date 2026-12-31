@@ -1,0 +1,523 @@
+// Ported from lib/tool_schema_projection.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+/* Port of packages/ai/src/protocols/utils/tool-schema.ts and
+   gemini-json-schema.ts, plus the empty-input / Standard Schema
+   helpers from packages/ai/src/tool.ts (read as text only).
+
+   Every tool schema gets an object root; then an explicit sanitizer
+   wins, [none] opts out, otherwise the protocol default applies,
+   then the model name selects the family rules (gemini / kimi).  */
+pub fn schema_maps() {
+    vec!["properties", "patternProperties", "$defs", "definitions", "dependentSchemas", "dependencies"]
+}
+
+pub fn values() {
+    vec!["const", "default", "enum", "examples", "dependentRequired"]
+}
+
+pub fn is_record(__arg: _) {
+    match __arg {
+        crate::json::Json::Object(_) => true,
+        _ => false,
+    }
+}
+
+pub fn fields(__arg: _) {
+    match __arg {
+        crate::json::Json::Object(f) => f,
+        _ => Vec::new(),
+    }
+}
+
+pub fn map_values(record: _, f: _) {
+    crate::json::Json::Object((fields)(record).iter().cloned().map(|__p0| {
+        let (k, v) = __p0;
+        (k, (f)(v, k))
+    }).collect::<Vec<_>>())
+}
+
+// --- Gemini (gemini-json-schema.ts) ---
+pub fn gemini_node(schema: _) {
+    match schema {
+        crate::json::Json::Array(items) => crate::json::Json::Array(items.iter().cloned().map(gemini_node).collect::<Vec<_>>()),
+        crate::json::Json::Object(_) => {
+            let properties = match crate::json::find("properties", schema) {
+                Some(p @ crate::json::Json::Object(_)) => Some(p),
+                _ => None,
+            };
+            {
+                fn step(__p0: _) {
+                    let (key, value) = __p0;
+                    if values.contains(&key) {
+                        vec![(key, value)]
+                    } else {
+                        if (schema_maps.contains(&key) && (is_record)(value)) {
+                            vec![(key, (map_values)(value, |v, _| (gemini_node)(v)))]
+                        } else {
+                            if ((key == "required") && (properties != None)) {
+                                match value {
+                                    crate::json::Json::Array(names) => {
+                                        let props = properties.unwrap_or_else(|| panic!("Invalid_argument Option.get"));
+                                        vec![(key, crate::json::Json::Array(names.iter().cloned().filter(|x| (|__arg| match __arg {
+                                            crate::json::Json::String(name) => (crate::json::find(name, props) != None),
+                                            _ => false,
+                                        })(x.clone())).collect::<Vec<_>>()))]
+                                    },
+                                    _ => vec![(key, (gemini_node)(value))],
+                                }
+                            } else {
+                                if (key == "exclusiveMinimum") {
+                                    match value {
+                                        crate::json::Json::Bool(true) => match crate::json::find("minimum", schema) {
+                                            Some(m @ crate::json::Json::Number(_)) => vec![(key, m)],
+                                            _ => Vec::new(),
+                                        },
+                                        crate::json::Json::Bool(false) => Vec::new(),
+                                        _ => vec![(key, (gemini_node)(value))],
+                                    }
+                                } else {
+                                    if (key == "exclusiveMaximum") {
+                                        match value {
+                                            crate::json::Json::Bool(true) => match crate::json::find("maximum", schema) {
+                                                Some(m @ crate::json::Json::Number(_)) => vec![(key, m)],
+                                                _ => Vec::new(),
+                                            },
+                                            crate::json::Json::Bool(false) => Vec::new(),
+                                            _ => vec![(key, (gemini_node)(value))],
+                                        }
+                                    } else {
+                                        if ((key == "minimum") && (crate::json::find("exclusiveMinimum", schema) == Some(crate::json::Json::Bool(true)))) {
+                                            Vec::new()
+                                        } else {
+                                            if ((key == "maximum") && (crate::json::find("exclusiveMaximum", schema) == Some(crate::json::Json::Bool(true)))) {
+                                                Vec::new()
+                                            } else {
+                                                if (key == "items") {
+                                                    match value {
+                                                        crate::json::Json::Array(items) => vec![("prefixItems", crate::json::Json::Array(items.iter().cloned().map(gemini_node).collect::<Vec<_>>()))],
+                                                        _ => vec![(key, (gemini_node)(value))],
+                                                    }
+                                                } else {
+                                                    if (key == "additionalItems") {
+                                                        match crate::json::find("items", schema) {
+                                                            Some(crate::json::Json::Array(_)) => vec![("items", (gemini_node)(value))],
+                                                            _ => vec![(key, (gemini_node)(value))],
+                                                        }
+                                                    } else {
+                                                        vec![(key, (gemini_node)(value))]
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                crate::json::Json::Object((fields)(schema).iter().cloned().flat_map(step).collect::<Vec<_>>())
+            }
+        },
+        other => other,
+    }
+}
+
+/* Recursive $ref only through an optional property or potentially
+   empty array items; other self-references become unconstrained.  */
+pub fn cut_loops(schema: _, target: _, safe: _) {
+    match schema {
+        crate::json::Json::Array(items) => crate::json::Json::Array(items.iter().cloned().map(|i| (cut_loops)(i, target, safe)).collect::<Vec<_>>()),
+        crate::json::Json::Object(_) => if ((crate::json::find("$ref", schema) == Some(crate::json::Json::String(target))) && (!safe)) {
+            crate::json::Json::Object(Vec::new())
+        } else {
+            {
+                let required = match crate::json::find("required", schema) {
+                    Some(crate::json::Json::Array(names)) => names.iter().cloned().filter_map(crate::json::as_string).collect::<Vec<_>>(),
+                    _ => Vec::new(),
+                };
+                (map_values)(schema, |value, key| if values.contains(&key) {
+                    value
+                } else {
+                    if (key == "items") {
+                        {
+                            let min_items = match crate::json::find("minItems", schema) {
+                                Some(v) => crate::json::as_float(v).unwrap_or(0.0),
+                                None => 0.0,
+                            };
+                            (cut_loops)(value, target, (safe || (!(min_items > 0.0))))
+                        }
+                    } else {
+                        if ((key == "properties") && (is_record)(value)) {
+                            (map_values)(value, |child, name| (cut_loops)(child, target, (safe || (!required.contains(&name)))))
+                        } else {
+                            if (schema_maps.contains(&key) && (is_record)(value)) {
+                                (map_values)(value, |child, _| (cut_loops)(child, target, safe))
+                            } else {
+                                (cut_loops)(value, target, safe)
+                            }
+                        }
+                    }
+                })
+            }
+        },
+        other => other,
+    }
+}
+
+pub fn gemini(schema: _) {
+    match (gemini_node)(schema) {
+        normalized @ crate::json::Json::Object(_) => {
+            let defs_cut = (map_values)(normalized, |value, key| if (((key == "$defs") || (key == "definitions")) && (is_record)(value)) {
+                (map_values)(value, |def, name| (cut_loops)(def, format!("#/{}/{}", key, name), false))
+            } else {
+                value
+            });
+            match (cut_loops)(defs_cut, "#", false) {
+                r @ crate::json::Json::Object(_) => r,
+                _ => crate::json::Json::Object(Vec::new()),
+            }
+        },
+        _ => crate::json::Json::Object(Vec::new()),
+    }
+}
+
+// --- Moonshot (tool-schema.ts) ---
+pub fn tuple_items(items: _) {
+    {
+        let projected = items.iter().cloned().map(moonshot_node).collect::<Vec<_>>();
+        match projected {
+            [] => crate::json::Json::Object(Vec::new()),
+            [one] => one,
+            _ => crate::json::Json::Object(vec![("anyOf", crate::json::Json::Array(projected))]),
+        }
+    }
+}
+pub fn enum_type(values: _) {
+    {
+        let type_of = |__arg| match __arg {
+            crate::json::Json::Null => "null",
+            crate::json::Json::Array(_) => "array",
+            crate::json::Json::Object(_) => "object",
+            crate::json::Json::Bool(_) => "boolean",
+            crate::json::Json::Number(_) => "number",
+            crate::json::Json::String(_) => "string",
+        };
+        {
+            let types = values.iter().cloned().fold(Vec::new(), |acc, x| (|acc, v| {
+                let t = (type_of)(v);
+                if acc.contains(&t) {
+                    acc
+                } else {
+                    { let mut v = acc.clone(); v.extend(vec![t]); v }
+                }
+            })(acc, x));
+            match types {
+                [one] => Some(crate::json::Json::String(one)),
+                [_, _] if types.contains(&"null") => Some(crate::json::Json::Array({ let mut v = types.iter().cloned().filter(|x| (|t| (t != "null"))(x.clone())).collect::<Vec<_>>().clone(); v.extend(vec!["null"]); v }.iter().cloned().map(|t| crate::json::Json::String(t)).collect::<Vec<_>>())),
+                _ => None,
+            }
+        }
+    }
+}
+pub fn moonshot_node(schema: _) {
+    match schema {
+        crate::json::Json::Array(items) => crate::json::Json::Array(items.iter().cloned().map(moonshot_node).collect::<Vec<_>>()),
+        crate::json::Json::Object(_) => match crate::json::find("$ref", schema) {
+            Some(crate::json::Json::String(ref_)) => crate::json::Json::Object(vec![("$ref", crate::json::Json::String(ref_))]),
+            _ => {
+                let derived_type = match (crate::json::find("type", schema), crate::json::find("enum", schema)) {
+                    (None, Some(crate::json::Json::Array(values))) => (enum_type)(values),
+                    _ => None,
+                };
+                {
+                    fn step(__p0: _) {
+                        let (key, value) = __p0;
+                        if values.contains(&key) {
+                            vec![(key, value)]
+                        } else {
+                            if (schema_maps.contains(&key) && (is_record)(value)) {
+                                vec![(key, (map_values)(value, |v, _| (moonshot_node)(v)))]
+                            } else {
+                                if (key == "items") {
+                                    match crate::json::find("prefixItems", schema) {
+                                        Some(crate::json::Json::Array(_)) => Vec::new(),
+                                        _ => match value {
+                                            crate::json::Json::Array(items) => vec![(key, (tuple_items)(items))],
+                                            _ => vec![(key, (moonshot_node)(value))],
+                                        },
+                                    }
+                                } else {
+                                    if (key == "prefixItems") {
+                                        match value {
+                                            crate::json::Json::Array(prefix) => {
+                                                let rest = match crate::json::find("items", schema) {
+                                                    Some(item @ crate::json::Json::Object(_)) => vec![item],
+                                                    Some(crate::json::Json::Array(items)) => items,
+                                                    _ => Vec::new(),
+                                                };
+                                                vec![("items", (tuple_items)({ let mut v = prefix.clone(); v.extend(rest); v }))]
+                                            },
+                                            _ => if (crate::json::find("items", schema) != None) {
+                                                Vec::new()
+                                            } else {
+                                                vec![("items", crate::json::Json::Object(Vec::new()))]
+                                            },
+                                        }
+                                    } else {
+                                        if (key == "unevaluatedItems") {
+                                            Vec::new()
+                                        } else {
+                                            vec![(key, (moonshot_node)(value))]
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    {
+                        let head = match derived_type {
+                            Some(t) => vec![("type", t)],
+                            None => Vec::new(),
+                        };
+                        crate::json::Json::Object({ let mut v = head.clone(); v.extend((fields)(schema).iter().cloned().flat_map(step).collect::<Vec<_>>()); v })
+                    }
+                }
+            },
+        },
+        other => other,
+    }
+}
+
+pub fn moonshot(schema: _) {
+    match (moonshot_node)(schema) {
+        projected @ crate::json::Json::Object(_) => projected,
+        _ => crate::json::Json::Object(Vec::new()),
+    }
+}
+
+// --- object root + selection ---
+pub fn object_root(schema: _) {
+    {
+        let fs = (fields)(schema);
+        {
+            let type_ = crate::json::find("type", schema);
+            {
+                let not_ = crate::json::find("not", schema);
+                {
+                    let is_null_not = match not_ {
+                        Some(crate::json::Json::Object(nf)) => ((nf.iter().find(|(k, _)| *k == "type").map(|(_, v)| v.clone()) == Some(crate::json::Json::String("null"))) && ((nf.len() as i64) == 1)),
+                        _ => false,
+                    };
+                    if (((type_ == None) || (type_ == Some(crate::json::Json::String("object")))) && is_null_not) {
+                        crate::json::Json::Object({ let mut v = vec![("type", crate::json::Json::String("object"))]; v.extend(fs.iter().cloned().filter(|x| (|__p0| {
+                            let (k, _) = __p0;
+                            ((k != "not") && (k != "type"))
+                        })(x.clone())).collect::<Vec<_>>()); v })
+                    } else {
+                        if (type_ != None) {
+                            schema
+                        } else {
+                            {
+                                let any_of_object_branch = match crate::json::find("anyOf", schema) {
+                                    Some(crate::json::Json::Array(branches)) => branches.iter().cloned().any(|__arg| match __arg {
+                                        crate::json::Json::Object(bf) => ((bf.iter().find(|(k, _)| *k == "type").map(|(_, v)| v.clone()) == Some(crate::json::Json::String("object"))) && ((bf.len() as i64) == 1)),
+                                        _ => false,
+                                    }),
+                                    _ => false,
+                                };
+                                if any_of_object_branch {
+                                    crate::json::Json::Object({ let mut v = vec![("type", crate::json::Json::String("object"))]; v.extend(fs.iter().cloned().filter(|x| (|__p0| {
+                                        let (k, _) = __p0;
+                                        (k != "anyOf")
+                                    })(x.clone())).collect::<Vec<_>>()); v })
+                                } else {
+                                    crate::json::Json::Object({ let mut v = vec![("type", crate::json::Json::String("object"))]; v.extend(fs); v })
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Sanitizer {
+    Gemini,
+    Moonshot,
+    No_sanitizer,
+}
+
+pub fn sanitizer_of_name(__arg: _) {
+    match __arg {
+        "gemini" => Some(Gemini),
+        "moonshot" => Some(Moonshot),
+        "none" => Some(No_sanitizer),
+        _ => None,
+    }
+}
+
+pub fn contains_ci(haystack: _, needle: _) {
+    {
+        let h = haystack.to_ascii_lowercase();
+        {
+            let n = needle.to_ascii_lowercase();
+            {
+                let lh = (h.len() as i64);
+                let ln = (n.len() as i64);
+                {
+                    fn go(i: _) {
+                        if ((i + ln) > lh) {
+                            false
+                        } else {
+                            if (h[(i) as usize..((i) + (ln)) as usize].to_string() == n) {
+                                true
+                            } else {
+                                (go)((i + 1))
+                            }
+                        }
+                    }
+                    ((ln == 0) || (go)(0))
+                }
+            }
+        }
+    }
+}
+
+/* Explicit sanitizer wins; [none] opts out; otherwise the protocol
+   default, then the model name (gemini / kimi). [protocol_sanitizer]
+   is [None] for a custom Api.make API, which converts schemas itself
+   and therefore selects [none] -- callers pass [Some "none"] then;
+   [None] here means the protocol declares no default.  */
+pub fn model_compatibility(model_id: _, schema: _, sanitizer: _, protocol_sanitizer: _) {
+    {
+        let root = (object_root)(schema);
+        {
+            let selected = match sanitizer {
+                s @ Some(_) => s,
+                None => match protocol_sanitizer {
+                    s @ Some(_) => s,
+                    None => if (contains_ci)(model_id, "gemini") {
+                        Some("gemini")
+                    } else {
+                        if (contains_ci)(model_id, "kimi") {
+                            Some("moonshot")
+                        } else {
+                            None
+                        }
+                    },
+                },
+            };
+            match selected.and_then(sanitizer_of_name) {
+                Some(Gemini) => (gemini)(root),
+                Some(Moonshot) => (moonshot)(root),
+                Some(No_sanitizer) | None => root,
+            }
+        }
+    }
+}
+
+// Applied once to every request tool, including namespace entries.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Entry {
+    Tool { name: String, input_schema: crate::json::Json },
+    Namespace { name: String, tools: Vec<Entry> },
+}
+
+pub fn tools(model_id: _, entries: _, sanitizer: _, protocol_sanitizer: _) {
+    entries.iter().cloned().map(|__arg| match __arg {
+        Tool(t) => Tool({ input_schema: (model_compatibility)(sanitizer, protocol_sanitizer, model_id, t.input_schema), ..t.clone() }),
+        Namespace(ns) => Namespace({ tools: (tools)(sanitizer, protocol_sanitizer, model_id, ns.tools), ..ns.clone() }),
+    }).collect::<Vec<_>>()
+}
+
+// --- tool.ts: empty input struct + Standard Schema ---
+pub fn annotation_keywords() {
+    vec!["title", "description", "default", "examples", "readOnly", "writeOnly"]
+}
+
+/* Effect emits { not: { type: "null" } } only for an encoded struct
+   with no properties; annotations are kept, any other keyword (such
+   as a check's minProperties) leaves the schema as emitted.  */
+pub fn empty_input_json_schema(schema: _) {
+    {
+        let fs = (fields)(schema);
+        {
+            let rest = fs.iter().cloned().filter(|x| (|__p0| {
+                let (k, _) = __p0;
+                (k != "not")
+            })(x.clone())).collect::<Vec<_>>();
+            {
+                let is_null_not = match fs.iter().find(|(k, _)| *k == "not").map(|(_, v)| v.clone()) {
+                    Some(crate::json::Json::Object(nf)) => ((nf.iter().find(|(k, _)| *k == "type").map(|(_, v)| v.clone()) == Some(crate::json::Json::String("null"))) && ((nf.len() as i64) == 1)),
+                    _ => false,
+                };
+                if (!is_null_not) {
+                    None
+                } else {
+                    if (!rest.iter().cloned().all(|__p0| {
+                        let (k, _) = __p0;
+                        annotation_keywords.contains(&k)
+                    })) {
+                        None
+                    } else {
+                        Some(crate::json::Json::Object({ let mut v = rest.clone(); v.extend(vec![("type", crate::json::Json::String("object")), ("properties", crate::json::Json::Object(Vec::new())), ("additionalProperties", crate::json::Json::Bool(false))]); v }))
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Issue {
+    pub message: String,
+    pub path: Vec<String>,
+}
+
+// SchemaError rendering: message, then at ["a", "b"] when pathed.
+pub fn issue_to_string(issue: _) {
+    match issue.path {
+        [] => issue.message,
+        path => format!("{}\n  at [{}]", issue.message, path.iter().cloned().map(format!("%S")).collect::<Vec<_>>().join(&", ")),
+    }
+}
+
+pub fn issues_to_string(issues: _) {
+    issues.iter().cloned().map(issue_to_string).collect::<Vec<_>>().join(&"\n")
+}
+
+/* validate(): issues fail like an Effect Schema decode; a throwing /
+   rejecting validator fails with its message.  */
+pub fn validate_standard(validate: _, value: _) {
+    match (validate)(value) {
+        Ok(v) => Ok(v),
+        Error(issues) => Error((issues_to_string)(issues)),
+    }
+}
+
+pub fn invalid_tool_input(message: _) {
+    format!("{}{}", "Invalid tool input: ", message)
+}
+
+pub fn output_schema_mismatch(name: _, message: _) {
+    format!("Tool {} returned a value that doesn't match its output schema: {}", name, message)
+}
+
+pub fn standard_json_schema_error(name: _, vendor: _, direction: _) {
+    format!("Tool `{}`'s {} {} schema can't produce JSON Schema. Use a schema that implements Standard JSON Schema (https://standardschema.dev/json-schema), such as a Valibot schema wrapped with `toStandardJsonSchema` from @valibot/to-json-schema.", name, vendor, direction)
+}
+
+pub fn standard_convert_error(name: _, vendor: _, direction: _, message: _) {
+    format!("Tool `{}`'s {} {} schema can't be converted to JSON Schema: {}", name, vendor, direction, message)
+}
+
+// standardJsonSchema strips the top-level $schema key.
+pub fn strip_schema_key(schema: _) {
+    crate::json::Json::Object((fields)(schema).iter().cloned().filter(|x| (|__p0| {
+        let (k, _) = __p0;
+        (k != "$schema")
+    })(x.clone())).collect::<Vec<_>>())
+}

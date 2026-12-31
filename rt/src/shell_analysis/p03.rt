@@ -1,0 +1,916 @@
+// Ported from lib/shell_analysis.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+                                                                            let quoted = (raw.contains(b'\'' as char) || raw.contains(b'"' as char));
+                                                                            { st.heredocs = { let mut v = st.heredocs.clone(); v.extend(vec![(delimiter, quoted)]); v }; }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            };
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                },
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+/* Compound constructs and lists. [stop] words terminate the list
+   (then/else/fi/do/done/esac/}).  */
+pub fn scan_list(st: _, depth: _, stop: _) {
+    {
+        fn go(_unit: ()) {
+            {
+                (skip_separators)(st);
+                {
+                    (skip_blanks)(st);
+                    match (peek)(st) {
+                        None | Some(b')') | Some(b'}') => (),
+                        Some(_) => if (((starts_with)(st, ";;") || (starts_with)(st, ";&")) || (starts_with)(st, ";|")) {
+                            ()
+                        } else {
+                            if (at_stop_word)(st, stop) {
+                                ()
+                            } else {
+                                {
+                                    (scan_statement)(st, depth, stop);
+                                    {
+                                        (skip_blanks)(st);
+                                        match (peek)(st) {
+                                            // list operators
+                                            Some(b'|') => { st.pos = (st.pos + if (((peek_at)(st, 1) == Some(b'|')) || ((peek_at)(st, 1) == Some(b'&'))) {
+                                                2
+                                            } else {
+                                                {
+                                                    1;
+                                                    {
+                                                        (skip_separators)(st);
+                                                        (go)(())
+                                                    }
+                                                }
+                                            }); },
+                                            Some(b'&') if ((peek_at)(st, 1) == Some(b'&')) => {
+                                                { st.pos = (st.pos + 2); };
+                                                {
+                                                    (skip_separators)(st);
+                                                    (go)(())
+                                                }
+                                            },
+                                            Some(b';' | b'\n' | b'&') => (go)(()),
+                                            _ => (go)(()),
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                    }
+                }
+            }
+        }
+        (go)(())
+    }
+}
+pub fn at_stop_word(st: _, stop: _) {
+    {
+        let save = st.pos;
+        match (peek)(st) {
+            Some(c) if (is_name_start)(c) => {
+                let mut i = Box::new(st.pos);
+                {
+                    while (((*i) < st.n) && (is_name_char)(st.input[((*i)) as usize])) {
+                        { *i += 1; };
+                    };
+                    {
+                        let word = st.input[(save) as usize..((save) + (((*i) - save))) as usize].to_string();
+                        (stop.contains(&word) && match if ((*i) < st.n) {
+                            Some(st.input[((*i)) as usize])
+                        } else {
+                            None
+                        } {
+                            None => true,
+                            Some(c) => (((((is_blank)(c) || (c == b'\n')) || (c == b';')) || (c == b')')) || (c == b'}')),
+                        })
+                    }
+                }
+            },
+            _ => false,
+        }
+    }
+}
+pub fn expect_word(st: _, word: _) {
+    {
+        (skip_separators)(st);
+        {
+            (skip_blanks)(st);
+            if (at_stop_word)(st, vec![word]) {
+                { st.pos = (st.pos + (word.len() as i64)); }
+            } else {
+                (opaque)("compound-command")
+            }
+        }
+    }
+}
+pub fn scan_statement(st: _, depth: _, stop: _) {
+    {
+        (skip_blanks)(st);
+        if (((peek)(st) == Some(b'!')) && match (peek_at)(st, 1) {
+            // negation / precommands that wrap a compound
+            Some(c) => (is_blank)(c),
+            None => false,
+        }) {
+            {
+                { st.pos = (st.pos + 1); };
+                (scan_statement)(st, depth, stop)
+            }
+        } else {
+            if (starts_with)(st, "((") {
+                {
+                    // arithmetic statement: resource is the whole ((...))
+                    let start = st.pos;
+                    {
+                        let close = (find_close_paren)(st, (st.pos + 2));
+                        {
+                            // close is the second ')' of '))' when balanced
+                            let end_pos = std::cmp::min(st.n, (close + 2));
+                            {
+                                let resource = (trim)(st.input[(start) as usize..((start) + ((end_pos - start))) as usize].to_string());
+                                {
+                                    let inner = st.input[((start + 2)) as usize..(((start + 2)) + (std::cmp::max(0, ((close - start) - 3)))) as usize].to_string();
+                                    {
+                                        let sub = State { input: inner, n: (inner.len() as i64), pos: 0, commands: Vec::new(), heredocs: Vec::new() };
+                                        {
+                                            (extract_substitutions)(sub, inner);
+                                            {
+                                                { st.pos = end_pos; };
+                                                {
+                                                    // trailing redirects belong to the resource
+                                                    let mut nested = Box::new({ let mut v = sub.commands.clone(); v.reverse(); v });
+                                                    {
+                                                        let mut has_redirect = Box::new(false);
+                                                        {
+                                                            let mut has_file = Box::new(false);
+                                                            {
+                                                                let mut rwc = Box::new(None);
+                                                                {
+                                                                    let mut rpe = Box::new(None);
+                                                                    {
+                                                                        fn redirects(_unit: ()) {
+                                                                            {
+                                                                                (skip_blanks)(st);
+                                                                                match (peek)(st) {
+                                                                                    Some(b'<' | b'>') => {
+                                                                                        (read_redirect)(st, depth, vec![resource], nested, has_redirect, has_file, rwc, rpe, start);
+                                                                                        (redirects)(())
+                                                                                    },
+                                                                                    _ => (),
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                        {
+                                                                            (redirects)(());
+                                                                            {
+                                                                                let resource = (trim)(st.input[(start) as usize..((start) + ((st.pos - start))) as usize].to_string());
+                                                                                {
+                                                                                    { st.commands = { let mut v = vec![Command { resource, words: vec![resource], raw_words: vec![resource], declaration: false, word_ends: Vec::new(), statement_head: false, redirect_word_count: None, redirect_prefix_end: None }]; v.extend(st.commands); v }; };
+                                                                                    { st.commands = { let mut v = (*nested).clone(); v.reverse(); v.extend(st.commands); v }; }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (starts_with)(st, "[[") {
+                    {
+                        /* conditional: nested substitutions are resources; the [[ ]]
+       itself is not a command  */
+                        let start = st.pos;
+                        {
+                            fn find(i: _) {
+                                if ((i + 1) >= st.n) {
+                                    (opaque)("compound-command")
+                                } else {
+                                    if ((st.input[(i) as usize] == b']') && (st.input[((i + 1)) as usize] == b']')) {
+                                        i
+                                    } else {
+                                        (find)((i + 1))
+                                    }
+                                }
+                            }
+                            {
+                                let close = (find)((start + 2));
+                                {
+                                    let inner = st.input[((start + 2)) as usize..(((start + 2)) + (((close - start) - 2))) as usize].to_string();
+                                    {
+                                        let sub = State { input: inner, n: (inner.len() as i64), pos: 0, commands: Vec::new(), heredocs: Vec::new() };
+                                        {
+                                            (extract_substitutions)(sub, inner);
+                                            {
+                                                (extract_process_substitutions)(sub, inner);
+                                                {
+                                                    { st.pos = (close + 2); };
+                                                    { st.commands = { let mut v = { let mut v = sub.commands.clone(); v.reverse(); v }.clone(); v.reverse(); v.extend(st.commands); v }; }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if ((peek)(st) == Some(b'(')) {
+                        {
+                            { st.pos = (st.pos + 1); };
+                            {
+                                (scan_list)(st, depth, Vec::new());
+                                {
+                                    (skip_separators)(st);
+                                    {
+                                        if ((peek)(st) != Some(b')')) {
+                                            (opaque)("compound-command");
+                                        };
+                                        {
+                                            { st.pos = (st.pos + 1); };
+                                            (scan_trailing_redirects)(st, depth)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        if (((peek)(st) == Some(b'{')) && match (peek_at)(st, 1) {
+                            // process substitutions <(...) inside [[ ]]
+                            Some(c) => ((is_blank)(c) || (c == b'\n')),
+                            None => false,
+                        }) {
+                            {
+                                { st.pos = (st.pos + 1); };
+                                {
+                                    (scan_list)(st, depth, vec!["}"]);
+                                    {
+                                        (skip_separators)(st);
+                                        {
+                                            if ((peek)(st) != Some(b'}')) {
+                                                (opaque)("compound-command");
+                                            };
+                                            {
+                                                { st.pos = (st.pos + 1); };
+                                                (scan_trailing_redirects)(st, depth)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            if (at_stop_word)(st, vec!["if"]) {
+                                {
+                                    { st.pos = (st.pos + 2); };
+                                    {
+                                        (scan_list)(st, depth, vec!["then"]);
+                                        {
+                                            (expect_word)(st, "then");
+                                            {
+                                                (scan_list)(st, depth, vec!["elif", "else", "fi"]);
+                                                {
+                                                    fn branches(_unit: ()) {
+                                                        if (at_stop_word)(st, vec!["elif"]) {
+                                                            {
+                                                                { st.pos = (st.pos + 4); };
+                                                                {
+                                                                    (scan_list)(st, depth, vec!["then"]);
+                                                                    {
+                                                                        (expect_word)(st, "then");
+                                                                        {
+                                                                            (scan_list)(st, depth, vec!["elif", "else", "fi"]);
+                                                                            (branches)(())
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        } else {
+                                                            if (at_stop_word)(st, vec!["else"]) {
+                                                                {
+                                                                    { st.pos = (st.pos + 4); };
+                                                                    (scan_list)(st, depth, vec!["fi"])
+                                                                };
+                                                            }
+                                                        }
+                                                    }
+                                                    {
+                                                        (branches)(());
+                                                        {
+                                                            (expect_word)(st, "fi");
+                                                            (scan_trailing_redirects)(st, depth)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                if (at_stop_word)(st, vec!["while", "until"]) {
+                                    {
+                                        { st.pos = (st.pos + if (starts_with)(st, "while") {
+                                            5
+                                        } else {
+                                            5
+                                        }); };
+                                        {
+                                            (scan_list)(st, depth, vec!["do"]);
+                                            {
+                                                (expect_word)(st, "do");
+                                                {
+                                                    (scan_list)(st, depth, vec!["done"]);
+                                                    {
+                                                        (expect_word)(st, "done");
+                                                        (scan_trailing_redirects)(st, depth)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    if (at_stop_word)(st, vec!["for", "select"]) {
+                                        {
+                                            let kw = if (starts_with)(st, "for") {
+                                                3
+                                            } else {
+                                                6
+                                            };
+                                            {
+                                                { st.pos = (st.pos + kw); };
+                                                {
+                                                    (scan_header)(st, depth);
+                                                    if ((peek)(st) == Some(b'{')) {
+                                                        {
+                                                            { st.pos = (st.pos + 1); };
+                                                            {
+                                                                (scan_list)(st, depth, vec!["}"]);
+                                                                {
+                                                                    (skip_separators)(st);
+                                                                    {
+                                                                        if ((peek)(st) != Some(b'}')) {
+                                                                            (opaque)("compound-command");
+                                                                        };
+                                                                        { st.pos = (st.pos + 1); }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    } else {
+                                                        {
+                                                            {
+                                                                (expect_word)(st, "do");
+                                                                {
+                                                                    (scan_list)(st, depth, vec!["done"]);
+                                                                    (expect_word)(st, "done")
+                                                                }
+                                                            };
+                                                            (scan_trailing_redirects)(st, depth)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        if (at_stop_word)(st, vec!["case"]) {
+                                            {
+                                                { st.pos = (st.pos + 4); };
+                                                {
+                                                    (scan_header)(true, st, depth);
+                                                    {
+                                                        // header until do/{ ; substitutions in header are resources
+                                                        // patterns and bodies until esac
+                                                        fn arms(_unit: ()) {
+                                                            {
+                                                                (skip_separators)(st);
+                                                                {
+                                                                    (skip_blanks)(st);
+                                                                    if (at_stop_word)(st, vec!["esac"]) {
+                                                                        { st.pos = (st.pos + 4); }
+                                                                    } else {
+                                                                        if (st.pos >= st.n) {
+                                                                            (opaque)("compound-command")
+                                                                        } else {
+                                                                            {
+                                                                                // pattern up to ')'
+                                                                                fn pattern(_unit: ()) {
+                                                                                    match (peek)(st) {
+                                                                                        None => (opaque)("compound-command"),
+                                                                                        Some(b')') => { st.pos = (st.pos + 1); },
+                                                                                        Some(_) => {
+                                                                                            let _ = (read_word)(st, depth);
+                                                                                            {
+                                                                                                (skip_blanks)(st);
+                                                                                                if ((peek)(st) == Some(b'|')) {
+                                                                                                    {
+                                                                                                        { st.pos = (st.pos + 1); };
+                                                                                                        (pattern)(())
+                                                                                                    }
+                                                                                                } else {
+                                                                                                    (pattern)(())
+                                                                                                }
+                                                                                            }
+                                                                                        },
+                                                                                    }
+                                                                                }
+                                                                                {
+                                                                                    if ((peek)(st) == Some(b'(')) {
+                                                                                        { st.pos = (st.pos + 1); };
+                                                                                    };
+                                                                                    {
+                                                                                        (pattern)(());
+                                                                                        {
+                                                                                            (scan_list)(st, depth, vec!["esac"]);
+                                                                                            {
+                                                                                                (skip_blanks)(st);
+                                                                                                if (starts_with)(st, ";;&") {
+                                                                                                    { st.pos = (st.pos + 3); }
+                                                                                                } else {
+                                                                                                    {
+                                                                                                        if (((starts_with)(st, ";;") || (starts_with)(st, ";&")) || (starts_with)(st, ";|")) {
+                                                                                                            { st.pos = (st.pos + 2); };
+                                                                                                        };
+                                                                                                        (arms)(())
+                                                                                                    }
+                                                                                                }
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                        {
+                                                            (arms)(());
+                                                            (scan_trailing_redirects)(st, depth)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            if (at_stop_word)(st, vec!["function"]) {
+                                                {
+                                                    { st.pos = (st.pos + 8); };
+                                                    {
+                                                        (skip_blanks)(st);
+                                                        {
+                                                            // ;; ;& ;;& terminators
+                                                            let (_name, _raw, _) = (read_word)(st, depth);
+                                                            {
+                                                                (skip_blanks)(st);
+                                                                {
+                                                                    if (starts_with)(st, "()") {
+                                                                        { st.pos = (st.pos + 2); };
+                                                                    };
+                                                                    {
+                                                                        (skip_separators)(st);
+                                                                        (scan_statement)(st, depth, stop)
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                {
+                                                    // function definition name() body, or simple command
+                                                    let save = st.pos;
+                                                    {
+                                                        let is_function = match (peek)(st) {
+                                                            Some(c) if (is_name_start)(c) => {
+                                                                let mut i = Box::new(st.pos);
+                                                                {
+                                                                    while (((*i) < st.n) && (((((((is_name_char)(st.input[((*i)) as usize]) || (st.input[((*i)) as usize] == b'.')) || (st.input[((*i)) as usize] == b'-')) || (st.input[((*i)) as usize] == b'+')) || (st.input[((*i)) as usize] == b':')) || (st.input[((*i)) as usize] == b'@')) || (st.input[((*i)) as usize] == b'%'))) {
+                                                                        { *i += 1; };
+                                                                    };
+                                                                    {
+                                                                        let mut j = Box::new((*i));
+                                                                        {
+                                                                            while (((*j) < st.n) && (is_blank)(st.input[((*j)) as usize])) {
+                                                                                { *j += 1; };
+                                                                            };
+                                                                            (((((*j) + 1) < st.n) && (st.input[((*j)) as usize] == b'(')) && (st.input[(((*j) + 1)) as usize] == b')'))
+                                                                        }
+                                                                    }
+                                                                }
+                                                            },
+                                                            _ => false,
+                                                        };
+                                                        if is_function {
+                                                            {
+                                                                let (_name, _raw, _) = (read_word)(st, depth);
+                                                                {
+                                                                    (skip_blanks)(st);
+                                                                    {
+                                                                        { st.pos = (st.pos + 2); };
+                                                                        {
+                                                                            (skip_separators)(st);
+                                                                            (scan_statement)(st, depth, stop)
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        } else {
+                                                            {
+                                                                { st.pos = save; };
+                                                                {
+                                                                    let (owner, nested, words, _raw) = (scan_simple)(st, depth, stop);
+                                                                    {
+                                                                        (check_dynamic)(st, words);
+                                                                        {
+                                                                            match owner {
+                                                                                Some(command) => { st.commands = { let mut v = vec![command]; v.extend(st.commands); v }; },
+                                                                                None => (),
+                                                                            };
+                                                                            {
+                                                                                { st.commands = { let mut v = nested.clone(); v.reverse(); v.extend(st.commands); v }; };
+                                                                                if (st.heredocs != Vec::new()) {
+                                                                                    {
+                                                                                        /* heredoc bodies start after the newline; the owning command's
+         resource includes them (handled by extending resource)  */
+                                                                                        let before = st.pos;
+                                                                                        {
+                                                                                            (skip_blanks)(st);
+                                                                                            if ((peek)(st) == Some(b'\n')) {
+                                                                                                {
+                                                                                                    { st.pos = (st.pos + 1); };
+                                                                                                    {
+                                                                                                        (consume_heredocs)(st);
+                                                                                                        {
+                                                                                                            match owner {
+                                                                                                                Some(command) => {
+                                                                                                                    let resource = (trim)(st.input[(save) as usize..((save) + ((st.pos - save))) as usize].to_string());
+                                                                                                                    {
+                                                                                                                        let resource = if ((resource != "") && (resource[(((resource.len() as i64) - 1)) as usize] == b'\n')) {
+                                                                                                                            resource[(0) as usize..((0) + (((resource.len() as i64) - 1))) as usize].to_string()
+                                                                                                                        } else {
+                                                                                                                            resource
+                                                                                                                        };
+                                                                                                                        { st.commands = st.commands.iter().cloned().map(|c| if (c == command) {
+                                                                                                                            { resource, ..c.clone() }
+                                                                                                                        } else {
+                                                                                                                            c
+                                                                                                                        }).collect::<Vec<_>>(); }
+                                                                                                                    }
+                                                                                                                },
+                                                                                                                // drop trailing newline
+                                                                                                                None => (),
+                                                                                                            };
+                                                                                                            { let _ = before; }
+                                                                                                        }
+                                                                                                    }
+                                                                                                };
+                                                                                            }
+                                                                                        }
+                                                                                    };
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+pub fn extract_process_substitutions(st: _, text: _) {
+    {
+        let n = (text.len() as i64);
+        {
+            let mut i = Box::new(0);
+            while (((*i) + 1) < n) {
+                if (((text[((*i)) as usize] == b'<') || (text[((*i)) as usize] == b'>')) && (text[(((*i) + 1)) as usize] == b'(')) {
+                    {
+                        let sub = State { input: text, n, pos: ((*i) + 2), commands: Vec::new(), heredocs: Vec::new() };
+                        {
+                            let close = (find_close_paren)(sub, ((*i) + 2));
+                            {
+                                let inner = text[(((*i) + 2)) as usize..((((*i) + 2)) + ((close - ((*i) + 2)))) as usize].to_string();
+                                {
+                                    let nested = (scan_nested)(st, 0, inner);
+                                    {
+                                        { st.commands = { let mut v = nested.clone(); v.reverse(); v.extend(st.commands); v }; };
+                                        { *i = (close + 1); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    { *i += 1; }
+                };
+            }
+        }
+    }
+}
+pub fn scan_trailing_redirects(st: _, depth: _) {
+    {
+        let mut nested = Box::new(Vec::new());
+        {
+            let mut has_redirect = Box::new(false);
+            {
+                let mut has_file = Box::new(false);
+                {
+                    let mut rwc = Box::new(None);
+                    {
+                        let mut rpe = Box::new(None);
+                        {
+                            let start = st.pos;
+                            {
+                                fn go(_unit: ()) {
+                                    {
+                                        (skip_blanks)(st);
+                                        match (peek)(st) {
+                                            Some(b'<' | b'>') if ((peek_at)(st, 1) != Some(b'(')) => {
+                                                (read_redirect)(st, depth, Vec::new(), nested, has_redirect, has_file, rwc, rpe, start);
+                                                (go)(())
+                                            },
+                                            Some(b'&') if ((peek_at)(st, 1) == Some(b'>')) => {
+                                                (read_redirect)(st, depth, Vec::new(), nested, has_redirect, has_file, rwc, rpe, start);
+                                                (go)(())
+                                            },
+                                            _ => (),
+                                        }
+                                    }
+                                }
+                                {
+                                    (go)(());
+                                    { st.commands = { let mut v = (*nested).clone(); v.reverse(); v.extend(st.commands); v }; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+/* Header words (for/case): consume until do/in/{ at top level,
+   extracting substitutions.  */
+pub fn scan_header(st: _, depth: _, case_header: _) {
+    let case_header = case_header.unwrap_or(false);
+    {
+        fn go(_unit: ()) {
+            {
+                (skip_blanks)(st);
+                match (peek)(st) {
+                    None => (opaque)("compound-command"),
+                    Some(b'\n' | b';') => {
+                        { st.pos = (st.pos + 1); };
+                        (go)(())
+                    },
+                    Some(b'{') => (),
+                    Some(b'(') => {
+                        // zsh for value (list) / case pattern handled by caller
+                        let close = (find_close_paren)(st, (st.pos + 1));
+                        {
+                            let inner = st.input[((st.pos + 1)) as usize..(((st.pos + 1)) + (((close - st.pos) - 1))) as usize].to_string();
+                            {
+                                let sub = State { input: inner, n: (inner.len() as i64), pos: 0, commands: Vec::new(), heredocs: Vec::new() };
+                                {
+                                    (extract_substitutions)(sub, inner);
+                                    {
+                                        { st.commands = { let mut v = { let mut v = sub.commands.clone(); v.reverse(); v }.clone(); v.reverse(); v.extend(st.commands); v }; };
+                                        {
+                                            { st.pos = (close + 1); };
+                                            (go)(())
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    Some(_) => if (at_stop_word)(st, vec!["do", "in"]) {
+                        if (at_stop_word)(st, vec!["in"]) {
+                            {
+                                { st.pos = (st.pos + 2); };
+                                if case_header {
+                                    ()
+                                } else {
+                                    {
+                                        // word list until ; or newline or do
+                                        fn words(_unit: ()) {
+                                            {
+                                                (skip_blanks)(st);
+                                                match (peek)(st) {
+                                                    Some(b'\n' | b';') => {
+                                                        { st.pos = (st.pos + 1); };
+                                                        (go)(())
+                                                    },
+                                                    None => (opaque)("compound-command"),
+                                                    Some(_) => if (at_stop_word)(st, vec!["do"]) {
+                                                        (go)(())
+                                                    } else {
+                                                        {
+                                                            let (_c, _r, nest) = (read_word)(st, depth);
+                                                            {
+                                                                { st.commands = { let mut v = nest.clone(); v.reverse(); v.extend(st.commands); v }; };
+                                                                (words)(())
+                                                            }
+                                                        }
+                                                    },
+                                                }
+                                            }
+                                        }
+                                        (words)(())
+                                    }
+                                }
+                            };
+                        }
+                    } else {
+                        {
+                            let (_c, _r, nest) = (read_word)(st, depth);
+                            {
+                                { st.commands = { let mut v = nest.clone(); v.reverse(); v.extend(st.commands); v }; };
+                                (go)(())
+                            }
+                        }
+                    },
+                }
+            }
+        }
+        (go)(())
+    }
+}
+/* Dynamic execution the scanner refuses to analyze (scan.ts
+   finishBashCommand): alias definitions, compgen -C/-F, set -k.  */
+pub fn check_dynamic(_st: _, words: _) {
+    {
+        fn builtin(__arg: _) {
+            match __arg {
+                /* RT-TODO: cons pattern head/tail */ ["builtin" | "command" | "time" | "coproc" | "!", ..] /* tail: rest */ => {
+                fn skip_flags(__arg: _) {
+                    match __arg {
+                        /* RT-TODO: cons pattern head/tail */ [w, ..] /* tail: rest */ if (((w.len() as i64) > 0) && (w[(0) as usize] == b'-')) => (skip_flags)(rest),
+                        l => l,
+                    }
+                }
+                (builtin)((skip_flags)(rest))
+            },
+                l => l,
+            }
+        }
+        match (builtin)(words) {
+            /* RT-TODO: cons pattern head/tail */ ["alias", ..] /* tail: args */ => if args.iter().cloned().any(|w| w.contains(b'=' as char)) {
+                (opaque)("dynamic-execution");
+            },
+            /* RT-TODO: cons pattern head/tail */ ["compgen", ..] /* tail: args */ => if args.iter().cloned().any(|w| ((((w.len() as i64) > 1) && (w[(0) as usize] == b'-')) && (w.contains(b'C' as char) || w.contains(b'F' as char)))) {
+                (opaque)("dynamic-execution");
+            },
+            /* RT-TODO: cons pattern head/tail */ ["set", ..] /* tail: args */ => if args.iter().cloned().any(|w| ((w == "keyword") || ((((w.len() as i64) > 1) && (w[(0) as usize] == b'-')) && w.contains(b'k' as char)))) {
+                (opaque)("dynamic-execution");
+            },
+            _ => (),
+        }
+    }
+}
+
+pub fn scan(input: _) {
+    (scan_string)(0, input)
+}
+
+// ---------- PowerShell scanner (scan.ts scanPowerShell) ----------
+#[derive(Clone, Debug, PartialEq)]
+pub enum PsClause {
+    Ps_member,
+    Ps_block,
+    Ps_if,
+    Ps_try,
+    Ps_clause,
+    Ps_switch,
+    Ps_paren,
+    Ps_do,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PsHash {
+    Ps_hash_no,
+    Ps_hash_yes,
+    Ps_hash_clause,
+    Ps_hash_switch,
+}
+
+/* RT-TODO: exception Ps_opaque of String; raises panic with message */
+
+/* RT-TODO: exception Ps_continue; raises panic with message */
+
+/* RT-TODO: exception Ps_break; raises panic with message */
+
+pub fn ps_opaque(reason: _) {
+    panic!("{}", reason) /* raise Ps_opaque */
+}
+
+pub fn ps_is_space(c: _) {
+    ((((((c == b' ') || (c == b'\t')) || (c == b'\n')) || (c == b'\r')) || (c == '\u{b}')) || (c == '\u{c}'))
+}
+
+pub fn ps_is_letter(c: _) {
+    ((((c >= b'A') && (c <= b'Z')) || ((c >= b'a') && (c <= b'z'))) || ((c as i64) >= 0x80))
+}
+
+pub fn ps_is_digit(c: _) {
+    ((c >= b'0') && (c <= b'9'))
+}
+
+pub fn ps_is_word(c: _) {
+    (((ps_is_letter)(c) || (ps_is_digit)(c)) || (c == b'_'))
+}
+
+pub fn ps_is_name(c: _) {
+    (ps_is_word)(c)
+}
+
+pub fn ps_is_name_q(c: _) {
+    ((ps_is_name)(c) || (c == b'?'))
+}
+
+pub fn ps_at(input: _, i: _) {
+    if ((i >= 0) && (i < (input.len() as i64))) {
+        Some(input[(i) as usize])
+    } else {
+        None
+    }
+}
+
+pub fn ps_sub(input: _, start: _, len: _) {
+    {
+        let n = (input.len() as i64);
+        {
+            let start = std::cmp::max(0, std::cmp::min(n, start));
+            {
+                let len = std::cmp::max(0, std::cmp::min((n - start), len));
+                input[(start) as usize..((start) + (len)) as usize].to_string()
+            }
+        }
+    }
+}
+
+pub fn ps_starts(input: _, i: _, s: _) {
+    {
+        let m = (s.len() as i64);
+        (((i + m) <= (input.len() as i64)) && (input[(i) as usize..((i) + (m)) as usize].to_string() == s))
+    }
+}
+
+pub fn ps_starts_ci(input: _, i: _, s: _) {
+    (ps_starts)(input.to_ascii_lowercase(), i, s.to_ascii_lowercase())
+}
+
+pub fn ps_trim_end(s: _) {
+    {
+        let mut j = Box::new((s.len() as i64));
+        {
+            while (((*j) > 0) && (ps_is_space)(s[(((*j) - 1)) as usize])) {
+                { *j -= 1; };
+            };
+            s[(0) as usize..((0) + ((*j))) as usize].to_string()
+        }
+    }
+}
+
+pub fn ps_trim(s: _) {
+    (ps_trim_end)((trim)(s))
+}
+
+pub fn ps_ends_with(s: _, suffix: _) {
+    {
+        let n = (s.len() as i64);
+        let m = (suffix.len() as i64);
+        ((n >= m) && (s[((n - m)) as usize..(((n - m)) + (m)) as usize].to_string() == suffix))
+    }
+}

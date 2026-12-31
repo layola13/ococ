@@ -1,0 +1,130 @@
+// Ported from lib/command_service.ml (ococ 0.1.249).
+// Command service (core/src/command.ts): transform-registered
+// callback commands; later definitions replace earlier ones in
+// place; execution errors surface as ExecutionError with the
+// callback's message and no stack trace.
+
+#[derive(Clone)]
+pub struct Invocation {
+    pub session_id: String,
+    pub prompt_text: String,
+    pub prompt_files: Vec<String>,
+    pub delivery: String,
+}
+
+pub struct Definition {
+    pub name: String,
+    pub description: Option<String>,
+    pub execute: Box<dyn Fn(&Invocation) -> Result<(), String>>,
+}
+
+#[derive(Clone)]
+pub struct Info {
+    pub name: String,
+    pub description: Option<String>,
+}
+
+#[derive(Clone)]
+pub enum Error {
+    NotFound { command: String, message: String },
+    Execution { command: String, message: String },
+}
+
+pub fn error_tag(error: &Error) -> &'static str {
+    match error {
+        Error::NotFound { .. } => "Command.NotFoundError",
+        Error::Execution { .. } => "Command.ExecutionError",
+    }
+}
+
+pub fn error_message(error: &Error) -> String {
+    match error {
+        Error::NotFound { message, .. } => message.clone(),
+        Error::Execution { message, .. } => message.clone(),
+    }
+}
+
+// OCaml type editor = { add : definition -> unit }: the editor
+// borrows the service's definitions for the transform callback.
+pub struct Editor<'a> {
+    definitions: &'a mut Vec<Definition>,
+}
+
+impl<'a> Editor<'a> {
+    pub fn add(&mut self, definition: Definition) {
+        if self
+            .definitions
+            .iter()
+            .any(|existing| existing.name == definition.name)
+        {
+            // OCaml List.map: every same-name entry is replaced
+            // in place (add keeps names unique in practice).
+            let mut definition = Some(definition);
+            for existing in self.definitions.iter_mut() {
+                if existing.name == definition.as_ref().unwrap().name {
+                    *existing = definition.take().unwrap();
+                    break;
+                }
+            }
+        } else {
+            self.definitions.push(definition);
+        }
+    }
+}
+
+// OCaml type t
+pub struct CommandService {
+    pub definitions: Vec<Definition>,
+}
+
+pub fn create() -> CommandService {
+    CommandService {
+        definitions: Vec::new(),
+    }
+}
+
+pub fn transform<F: FnOnce(&mut Editor)>(service: &mut CommandService, callback: F) {
+    let mut editor = Editor {
+        definitions: &mut service.definitions,
+    };
+    callback(&mut editor)
+}
+
+pub fn info_of(definition: &Definition) -> Info {
+    Info {
+        name: definition.name.clone(),
+        description: definition.description.clone(),
+    }
+}
+
+pub fn get(service: &CommandService, name: &str) -> Option<Info> {
+    service
+        .definitions
+        .iter()
+        .find(|d| d.name == name)
+        .map(info_of)
+}
+
+pub fn list(service: &CommandService) -> Vec<Info> {
+    service.definitions.iter().map(info_of).collect()
+}
+
+pub fn execute(
+    service: &CommandService,
+    name: &str,
+    invocation: &Invocation,
+) -> Result<(), Error> {
+    match service.definitions.iter().find(|d| d.name == name) {
+        None => Err(Error::NotFound {
+            command: name.to_string(),
+            message: format!("Command not found: {}", name),
+        }),
+        Some(definition) => match (definition.execute)(invocation) {
+            Ok(()) => Ok(()),
+            Err(message) => Err(Error::Execution {
+                command: name.to_string(),
+                message,
+            }),
+        },
+    }
+}

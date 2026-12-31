@@ -1,0 +1,798 @@
+// Ported from lib/mcp_remote.ml (ococ 0.1.249), part 1:
+// errors, WWW-Authenticate, URL helpers, SHA-256/base64/PKCE.
+//
+// MCP remote (streamable HTTP) transport and OAuth, mirroring
+// opencode:
+// - transport: core/src/mcp/client.ts opens a
+//   StreamableHTTPClientTransport with the configured headers and
+//   an auth provider; the legacy session id minted by the server
+//   (Mcp-Session-Id) is held by the transport, a 404 (without a
+//   JSON-RPC method-not-found body) or the 400 texts of a restarted
+//   single-session server mean the session expired, termination is
+//   an explicit DELETE bounded by TERMINATE_TIMEOUT (1000ms), and a
+//   401 the provider cannot recover from ends in needs_auth while a
+//   403 for more scope only fails the one request.
+// - OAuth: core/src/mcp/oauth.ts. A connection never starts a
+//   login: it presents the selected credential's access token,
+//   refreshes ahead of expiry (30s) only with saved discovery, and
+//   on 401 refreshes once; a refresh rejected with invalid_grant /
+//   invalid_client / unauthorized_client after a 401 signs the
+//   credential out, ahead of expiry it only marks the refresh
+//   token spent. Login (authorize) discovers the authorization
+//   server (RFC 9728 protected-resource metadata, then RFC 8414 /
+//   OpenID metadata, or a configured auth_server_metadata_url),
+//   registers a client (static client_id, CIMD, or dynamic
+//   registration with both loopback redirect spellings), opens the
+//   authorization URL with PKCE S256 and a random state, and
+//   exchanges the callback code; the stored credential metadata
+//   keeps serverUrl/tokenType/scope/issuer/discovery/client.
+// - CLI text: cli/src/commands/handlers/mcp/auth.ts and logout.ts.
+//
+// The 2026-07-28 revision mirrors client.ts: auto probes
+// server/discover (5s capped by startup; an unanswered probe, a
+// 5xx or a method-not-found answer falls back to legacy
+// initialize with what is left of the startup timeout), modern
+// requests carry the protocol envelope and no session id, input
+// arrives as input_required results answered and retried, and
+// list changes arrive on a subscriptions/listen stream that
+// reopens with backoff and relists. Legacy notifications arrive
+// on the standalone GET stream. Requests stream through the engine so
+// server-initiated elicitation is answered while the response is
+// still open.
+//
+// HTTP goes through Http_engine (sqrequest, curl fallback) like
+// provider_transport: headers (including the bearer token) travel
+// on stdin / in a curl config pipe, never argv. The OAuth flow is a state
+// machine over injected steps so it can be driven by mocks; the
+// browser/loopback listener wiring is the caller's.
+
+use std::sync::Mutex;
+
+use crate::json::Json;
+
+// OCaml module-load side effect:
+//   let () = (try Sys.set_signal Sys.sigpipe Sys.Signal_ignore
+//             with Invalid_argument _ -> ())
+// RT-TODO: run ignore_sigpipe() at module/crate init in the
+// compile phase; there is no load-time hook in this copy.
+pub fn ignore_sigpipe() {
+    // RT-STUB: Sys.set_signal Sys.sigpipe Sys.Signal_ignore
+    let _ = std::panic::catch_unwind(|| {
+        panic!("RT-STUB: Sys.set_signal Sys.sigpipe Sys.Signal_ignore")
+    });
+}
+
+// Interior-mutable cell for OCaml mutable record fields shared
+// across threads (the client record). get() clones.
+pub struct Mut<T>(Mutex<T>);
+
+impl<T> Mut<T> {
+    pub fn new(value: T) -> Self {
+        Mut(Mutex::new(value))
+    }
+    pub fn set(&self, value: T) {
+        *self.0.lock().unwrap() = value;
+    }
+    pub fn with<R>(&self, f: impl FnOnce(&T) -> R) -> R {
+        f(&self.0.lock().unwrap())
+    }
+    pub fn with_mut<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+        f(&mut self.0.lock().unwrap())
+    }
+}
+
+impl<T: Clone> Mut<T> {
+    pub fn get(&self) -> T {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+// Unix.gettimeofday equivalent.
+pub fn now_secs() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+// OCaml Random.float 1.0 stand-in (std has no Random): a
+// time/pid-seeded xorshift, uniform in [0, 1).
+// RT-TODO: replace with the port's Random equivalent if one lands.
+pub fn random_unit() -> f64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static STATE: AtomicU64 = AtomicU64::new(0);
+    let mut state = STATE.load(Ordering::SeqCst);
+    if state == 0 {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0x9e3779b97f4a7c15);
+        state = nanos ^ ((std::process::id() as u64) << 32) | 1;
+    }
+    state ^= state >> 12;
+    state ^= state << 25;
+    state ^= state >> 27;
+    STATE.store(state, Ordering::SeqCst);
+    let value = state.wrapping_mul(0x2545f4914f6cdd1d);
+    (value >> 11) as f64 / (1u64 << 53) as f64
+}
+
+// JSON object field lookup (OCaml List.assoc_opt over fields).
+pub fn assoc<'a>(fields: &'a [(String, Json)], key: &str) -> Option<&'a Json> {
+    fields
+        .iter()
+        .find(|(name, _)| name == key)
+        .map(|(_, value)| value)
+}
+
+pub fn fields_of(value: &Json) -> Option<&Vec<(String, Json)>> {
+    match value {
+        Json::Object(fields) => Some(fields),
+        _ => None,
+    }
+}
+
+// ---------- errors ----------
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Challenge {
+    pub resource_metadata_url: Option<String>,
+    pub scope: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum McpRemoteError {
+    NeedsAuth {
+        server: String,
+        message: String,
+        challenge: Challenge,
+    },
+    SessionExpired {
+        server: String,
+    },
+    RequestInterrupted {
+        server: String,
+    },
+    ReplyLost {
+        server: String,
+    },
+    Http {
+        status: i64,
+        message: String,
+    },
+    Rpc(String),
+    RpcCode {
+        code: i64,
+        message: String,
+    },
+    Transport(String),
+}
+
+#[derive(Clone, Debug)]
+pub struct ConnectError {
+    pub error: McpRemoteError,
+    pub refusal: Option<crate::mcp::ConnectRefusal>,
+}
+
+pub fn error_to_string(error: &McpRemoteError) -> String {
+    match error {
+        McpRemoteError::NeedsAuth { message, .. } => message.clone(),
+        McpRemoteError::SessionExpired { server } => {
+            format!("MCP server session expired: {}", server)
+        }
+        McpRemoteError::RequestInterrupted { server } => format!(
+            "MCP request to {} was interrupted when the connection was replaced",
+            server
+        ),
+        McpRemoteError::ReplyLost { server } => format!(
+            "MCP request to {} lost its reply: the response stream ended and could not be resumed",
+            server
+        ),
+        McpRemoteError::Http { status, message } => {
+            format!("HTTP {}: {}", status, message)
+        }
+        McpRemoteError::Rpc(message) => message.clone(),
+        McpRemoteError::RpcCode { message, .. } => message.clone(),
+        McpRemoteError::Transport(message) => message.clone(),
+    }
+}
+
+pub fn status_of_error(error: &McpRemoteError) -> crate::mcp::Status {
+    match error {
+        McpRemoteError::NeedsAuth { message, .. } => {
+            crate::mcp::Status::NeedsAuth(message.clone())
+        }
+        error => crate::mcp::Status::Failed(error_to_string(error)),
+    }
+}
+
+pub fn requires_authorization(url: &str) -> String {
+    format!("MCP server \"{}\" requires user authorization", url)
+}
+
+// ---------- WWW-Authenticate ----------
+
+pub fn parse_www_authenticate(value: &str) -> Challenge {
+    let bytes = value.as_bytes();
+    let n = bytes.len();
+    let mut params: Vec<(String, String)> = Vec::new();
+    let mut i = 0usize;
+    let skip = |i: &mut usize| {
+        while *i < n && (bytes[*i] == b' ' || bytes[*i] == b',' || bytes[*i] == b'\t') {
+            *i += 1;
+        }
+    };
+    skip(&mut i);
+    // scheme
+    while i < n && bytes[i] != b' ' && bytes[i] != b'\t' {
+        i += 1;
+    }
+    loop {
+        skip(&mut i);
+        if i >= n {
+            break;
+        }
+        let start = i;
+        while i < n && bytes[i] != b'=' && bytes[i] != b',' {
+            i += 1;
+        }
+        if i < n && bytes[i] == b'=' {
+            let key = value[start..i].trim().to_ascii_lowercase();
+            i += 1;
+            skip(&mut i);
+            let v = if i < n && bytes[i] == b'"' {
+                i += 1;
+                let mut buf: Vec<u8> = Vec::with_capacity(32);
+                while i < n && bytes[i] != b'"' {
+                    if bytes[i] == b'\\' && i + 1 < n {
+                        i += 1;
+                    }
+                    buf.push(bytes[i]);
+                    i += 1;
+                }
+                if i < n {
+                    i += 1;
+                }
+                String::from_utf8_lossy(&buf).into_owned()
+            } else {
+                let start = i;
+                while i < n && bytes[i] != b',' && bytes[i] != b' ' {
+                    i += 1;
+                }
+                value[start..i].to_string()
+            };
+            params.push((key, v));
+        } else {
+            break;
+        }
+    }
+    // OCaml params are prepended, so assoc_opt finds the last
+    // occurrence; search in reverse to match.
+    let lookup = |key: &str| {
+        params
+            .iter()
+            .rev()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| value.clone())
+    };
+    Challenge {
+        resource_metadata_url: lookup("resource_metadata"),
+        scope: lookup("scope"),
+    }
+}
+
+pub fn challenge_of_headers(headers: &[(String, String)]) -> Challenge {
+    match headers
+        .iter()
+        .find(|(name, _)| name.to_ascii_lowercase() == "www-authenticate")
+    {
+        Some((_, value)) => parse_www_authenticate(value),
+        None => Challenge {
+            resource_metadata_url: None,
+            scope: None,
+        },
+    }
+}
+
+// ---------- URL helpers ----------
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct UrlParts {
+    pub scheme: String,
+    pub authority: String,
+    pub path: String,
+    pub query: Option<String>,
+}
+
+pub fn parse_url(url: &str) -> Option<UrlParts> {
+    let colon = url.find(':')?;
+    let scheme = &url[..colon];
+    let rest = &url[colon + 1..];
+    if !rest.starts_with("//") {
+        return None;
+    }
+    let rest = &rest[2..];
+    let authority_end = rest
+        .find(|c| c == '/' || c == '?' || c == '#')
+        .unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    let tail = &rest[authority_end..];
+    let tail = match tail.find('#') {
+        Some(i) => &tail[..i],
+        None => tail,
+    };
+    let (path, query) = match tail.find('?') {
+        Some(i) => (&tail[..i], Some(tail[i + 1..].to_string())),
+        None => (tail, None),
+    };
+    Some(UrlParts {
+        scheme: scheme.to_string(),
+        authority: authority.to_string(),
+        path: path.to_string(),
+        query,
+    })
+}
+
+pub fn origin_of(parts: &UrlParts) -> String {
+    format!("{}://{}", parts.scheme, parts.authority)
+}
+
+// mcp/target.ts dialUrl: servers that bundle their own Code Mode
+// expose raw tools when dialed with ?codemode=false, which is what
+// ours wants. [None] dials the configured URL as is; the configured
+// URL stays the OAuth identity.
+pub fn hostname_of(authority: &str) -> String {
+    let hostport = match authority.rfind('@') {
+        Some(at) => &authority[at + 1..],
+        None => authority,
+    };
+    if hostport.starts_with('[') {
+        match hostport.find(']') {
+            Some(close) => hostport[..close + 1].to_string(),
+            None => hostport.to_string(),
+        }
+    } else {
+        match hostport.find(':') {
+            Some(colon) => hostport[..colon].to_string(),
+            None => hostport.to_string(),
+        }
+    }
+}
+
+// These servers reject any unknown query parameter and have no Code
+// Mode of their own, so adding ?codemode=false only costs a failed
+// request before the retry at the configured URL.
+pub fn rejects_unknown_query(hostname: &str) -> bool {
+    let ends_with = |suffix: &str| hostname.ends_with(suffix);
+    // Google Workspace MCP (gmailmcp, drivemcp, calendarmcp, ...)
+    // returns 404.
+    ends_with(".googleapis.com")
+        // Zoho MCP gateways (zohomcp.com, zohomcp.eu, ...) return 400.
+        || {
+            let labels: Vec<&str> = hostname.split('.').collect();
+            match labels.as_slice() {
+                ["zohomcp", rest @ ..] => !rest.is_empty(),
+                [_, "zohomcp", rest @ ..] => !rest.is_empty(),
+                _ => false,
+            }
+        }
+        // Dropbox MCP returns 429, which the configured-URL retry does
+        // not cover.
+        || hostname == "mcp.dropbox.com"
+        // Loopback servers run on this machine (Figma Desktop's Dev Mode
+        // MCP returns 404), so they are not hosted Code Mode servers.
+        || hostname == "localhost"
+        || hostname == "[::1]"
+        || {
+            let labels: Vec<&str> = hostname.split('.').collect();
+            match labels.as_slice() {
+                ["127", a, b, c] => [a, b, c].iter().all(|part| {
+                    !part.is_empty()
+                        && part.chars().all(|ch| ch >= '0' && ch <= '9')
+                }),
+                _ => false,
+            }
+        }
+}
+
+fn has_codemode_param(query: &str) -> bool {
+    query.split('&').any(|pair| {
+        pair == "codemode" || pair.starts_with("codemode=")
+    })
+}
+
+pub fn dial_url(codemode: Option<bool>, url: &str) -> Option<String> {
+    if codemode == Some(false) {
+        return None;
+    }
+    let parts = parse_url(url)?;
+    if parts
+        .query
+        .as_deref()
+        .map(has_codemode_param)
+        .unwrap_or(false)
+        || rejects_unknown_query(&hostname_of(&parts.authority))
+    {
+        return None;
+    }
+    let (base, fragment) = match url.find('#') {
+        Some(i) => (&url[..i], &url[i..]),
+        None => (url, ""),
+    };
+    Some(format!(
+        "{}{}codemode=false{}",
+        base,
+        if base.contains('?') { "&" } else { "?" },
+        fragment
+    ))
+}
+
+// Some servers echo the ?codemode=false a connection dialed with
+// back as their protected resource. Drops only that parameter, so a
+// refresh names the same resource the login did.
+pub fn without_dial_params(resource: &str, configured: &str) -> String {
+    let (resource_parts, configured_parts) =
+        match (parse_url(resource), parse_url(configured)) {
+            (Some(r), Some(c)) => (r, c),
+            _ => return resource.to_string(),
+        };
+    let configured_has_codemode = match &configured_parts.query {
+        Some(q) => has_codemode_param(q),
+        None => false,
+    };
+    if origin_of(&resource_parts) != origin_of(&configured_parts)
+        || resource_parts.path != configured_parts.path
+        || configured_has_codemode
+    {
+        return resource.to_string();
+    }
+    let kept: Vec<(String, String)> = match &resource_parts.query {
+        None => Vec::new(),
+        Some(query) => query
+            .split('&')
+            .filter_map(|pair| match pair.find('=') {
+                Some(i) => {
+                    let key = &pair[..i];
+                    if key == "codemode" {
+                        None
+                    } else {
+                        Some((key.to_string(), pair[i + 1..].to_string()))
+                    }
+                }
+                None => {
+                    if pair == "codemode" {
+                        None
+                    } else {
+                        Some((pair.to_string(), String::new()))
+                    }
+                }
+            })
+            .collect(),
+    };
+    let mut out = format!("{}{}", origin_of(&resource_parts), resource_parts.path);
+    if !kept.is_empty() {
+        out.push('?');
+        out.push_str(
+            &kept
+                .iter()
+                .map(|(key, value)| format!("{}={}", key, value))
+                .collect::<Vec<_>>()
+                .join("&"),
+        );
+    }
+    out
+}
+
+pub fn strip_trailing_slash(text: &str) -> &str {
+    if text.ends_with('/') {
+        &text[..text.len() - 1]
+    } else {
+        text
+    }
+}
+
+// RFC 9728: the well-known suffix is inserted between origin and
+// the resource path.
+pub fn protected_resource_metadata_url(url: &str) -> Option<String> {
+    let parts = parse_url(url)?;
+    let path = if parts.path == "/" { "" } else { &parts.path };
+    Some(format!(
+        "{}/.well-known/oauth-protected-resource{}",
+        origin_of(&parts),
+        path
+    ))
+}
+
+// RFC 8414 / OpenID Connect discovery candidates for an issuer.
+pub fn authorization_server_metadata_urls(issuer: &str) -> Vec<String> {
+    match parse_url(issuer) {
+        None => Vec::new(),
+        Some(parts) => {
+            let path = if parts.path == "/" {
+                ""
+            } else {
+                strip_trailing_slash(&parts.path)
+            };
+            vec![
+                format!(
+                    "{}/.well-known/oauth-authorization-server{}",
+                    origin_of(&parts),
+                    path
+                ),
+                format!(
+                    "{}/.well-known/openid-configuration{}",
+                    origin_of(&parts),
+                    path
+                ),
+                format!(
+                    "{}/.well-known/openid-configuration",
+                    strip_trailing_slash(issuer)
+                ),
+            ]
+        }
+    }
+}
+
+// The resource named for the token request: the configured URL
+// without fragment when the server publishes none; a published
+// resource must cover it.
+pub fn select_resource(
+    configured: &str,
+    published: Option<&str>,
+) -> Result<String, String> {
+    let identity = match configured.find('#') {
+        Some(i) => &configured[..i],
+        None => configured,
+    };
+    match published {
+        None => Ok(identity.to_string()),
+        Some(resource) => {
+            // A resource echoing the dialed ?codemode=false covers the
+            // configured identity once that parameter is dropped.
+            let stripped = without_dial_params(resource, identity);
+            let covers = stripped == identity
+                || (identity.len() > stripped.len()
+                    && identity.starts_with(&stripped)
+                    && identity.as_bytes()[stripped.len()] == b'/');
+            if covers {
+                Ok(stripped)
+            } else {
+                Err(format!(
+                    "Protected resource {} does not cover {}",
+                    resource, identity
+                ))
+            }
+        }
+    }
+}
+
+pub fn url_encode(text: &str) -> String {
+    let mut buf = String::with_capacity(text.len());
+    for &c in text.as_bytes() {
+        match c {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                buf.push(c as char)
+            }
+            c => buf.push_str(&format!("%{:02X}", c)),
+        }
+    }
+    buf
+}
+
+pub fn form_encode(fields: &[(String, String)]) -> String {
+    fields
+        .iter()
+        .map(|(key, value)| format!("{}={}", url_encode(key), url_encode(value)))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+pub fn query_params(url: &str) -> Vec<(String, String)> {
+    match parse_url(url) {
+        Some(UrlParts {
+            query: Some(query),
+            ..
+        }) => query
+            .split('&')
+            .filter_map(|pair| match pair.find('=') {
+                Some(i) => Some((pair[..i].to_string(), pair[i + 1..].to_string())),
+                None => Some((pair.to_string(), String::new())),
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+pub fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut buf: Vec<u8> = Vec::with_capacity(text.len());
+    let mut i = 0usize;
+    while i < text.len() {
+        if bytes[i] == b'%' && i + 2 < text.len() {
+            match u8::from_str_radix(&text[i + 1..i + 3], 16) {
+                Ok(code) => {
+                    buf.push(code);
+                    i += 3;
+                }
+                Err(_) => {
+                    buf.push(bytes[i]);
+                    i += 1;
+                }
+            }
+        } else if bytes[i] == b'+' {
+            buf.push(b' ');
+            i += 1;
+        } else {
+            buf.push(bytes[i]);
+            i += 1;
+        }
+    }
+    // OCaml strings are bytes; decoded output is expected UTF-8.
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+// ---------- SHA-256 / base64url / PKCE ----------
+
+pub fn sha256(text: &str) -> Vec<u8> {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbc, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
+        0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+        0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
+        0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
+        0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+        0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
+        0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
+        0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+        0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c,
+        0x1f83d9ab, 0x5be0cd19,
+    ];
+    let len = text.len();
+    let padded_len = ((len + 9 + 63) / 64) * 64;
+    let mut msg = vec![0u8; padded_len];
+    msg[..len].copy_from_slice(text.as_bytes());
+    msg[len] = 0x80;
+    let bits = (len as u64) * 8;
+    for i in 0..8 {
+        msg[padded_len - 1 - i] = ((bits >> (8 * i)) & 0xff) as u8;
+    }
+    let mut w = [0u32; 64];
+    for block in 0..padded_len / 64 {
+        for i in 0..16 {
+            let o = block * 64 + i * 4;
+            w[i] = ((msg[o] as u32) << 24)
+                | ((msg[o + 1] as u32) << 16)
+                | ((msg[o + 2] as u32) << 8)
+                | msg[o + 3] as u32;
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7)
+                ^ w[i - 15].rotate_right(18)
+                ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17)
+                ^ w[i - 2].rotate_right(19)
+                ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+        let (mut a, mut b, mut c, mut d) = (h[0], h[1], h[2], h[3]);
+        let (mut e, mut f, mut g, mut hh) = (h[4], h[5], h[6], h[7]);
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh
+                .wrapping_add(s1)
+                .wrapping_add(ch)
+                .wrapping_add(K[i])
+                .wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(t1);
+            d = c;
+            c = b;
+            b = a;
+            a = t1.wrapping_add(t2);
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+        h[5] = h[5].wrapping_add(f);
+        h[6] = h[6].wrapping_add(g);
+        h[7] = h[7].wrapping_add(hh);
+    }
+    let mut out = vec![0u8; 32];
+    for (i, value) in h.iter().enumerate() {
+        for j in 0..4 {
+            out[i * 4 + j] = ((value >> (24 - 8 * j)) & 0xff) as u8;
+        }
+    }
+    out
+}
+
+pub fn base64url(text: &[u8]) -> String {
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut buf = String::with_capacity((text.len() + 2) / 3 * 4);
+    let n = text.len();
+    let mut i = 0usize;
+    while i < n {
+        let a = text[i] as usize;
+        let b = if i + 1 < n { text[i + 1] as usize } else { 0 };
+        let c = if i + 2 < n { text[i + 2] as usize } else { 0 };
+        buf.push(alphabet[a >> 2] as char);
+        buf.push(alphabet[((a & 3) << 4) | (b >> 4)] as char);
+        if i + 1 < n {
+            buf.push(alphabet[((b & 15) << 2) | (c >> 6)] as char);
+        }
+        if i + 2 < n {
+            buf.push(alphabet[c & 63] as char);
+        }
+        i += 3;
+    }
+    buf
+}
+
+// Standard padded base64, for HTTP Basic client authentication.
+pub fn base64_encode(text: &str) -> String {
+    let text = text.as_bytes();
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut buf = String::with_capacity((text.len() + 2) / 3 * 4);
+    let n = text.len();
+    let mut i = 0usize;
+    while i < n {
+        let a = text[i] as usize;
+        let b = if i + 1 < n { text[i + 1] as usize } else { 0 };
+        let c = if i + 2 < n { text[i + 2] as usize } else { 0 };
+        buf.push(alphabet[a >> 2] as char);
+        buf.push(alphabet[((a & 3) << 4) | (b >> 4)] as char);
+        buf.push(if i + 1 < n {
+            alphabet[((b & 15) << 2) | (c >> 6)] as char
+        } else {
+            '='
+        });
+        buf.push(if i + 2 < n {
+            alphabet[c & 63] as char
+        } else {
+            '='
+        });
+        i += 3;
+    }
+    buf
+}
+
+pub fn random_bytes(count: i64) -> Vec<u8> {
+    // OCaml Platform.Process.random_bytes. std has no CSPRNG;
+    // /dev/urandom is the Unix equivalent.
+    // RT-TODO: non-Unix equivalent in compile phase.
+    use std::io::Read;
+    let mut buf = vec![0u8; count as usize];
+    let mut file = std::fs::File::open("/dev/urandom")
+        .expect("Platform.Process.random_bytes: open /dev/urandom");
+    file.read_exact(&mut buf)
+        .expect("Platform.Process.random_bytes: read /dev/urandom");
+    buf
+}
+
+// state is 32 random bytes, base64url (oauth.ts authorize).
+pub fn new_state() -> String {
+    base64url(&random_bytes(32))
+}
+
+pub fn new_code_verifier() -> String {
+    base64url(&random_bytes(32))
+}
+
+pub fn code_challenge(verifier: &str) -> String {
+    base64url(&sha256(verifier))
+}

@@ -1,0 +1,861 @@
+// Ported from lib/tui_themes.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+/* Built-in themes beyond "opencode", custom theme discovery, system
+   theme generation and the theme list, mirroring opencode.
+   Evidence (original source, read as plain text):
+   - packages/tui/src/theme/v1.ts DEFAULT_THEMES (32 v1 assets) and
+     assets/*.json data transcribed verbatim below;
+   - packages/tui/src/theme/index.ts listThemes priority
+     (defaults < opencode/opencode-classic < custom < system),
+     isThemeSource, hasTheme;
+   - packages/tui/src/theme/discovery.ts (themes/*.json per config
+     directory, sorted, later directories override);
+   - packages/tui/src/theme/system.ts generateSystem/terminalMode;
+   - packages/tui/src/theme/resolve.ts + packages/theme/src/tui/
+     v1-migrate.ts (v1 color resolution and migration to v2 tokens,
+     oklch hue inference/scales, neutral anchors) and color.ts;
+   - packages/tui/src/component/dialog-theme-list.tsx (title "Themes",
+     placeholder "Search themes", names sorted locale base);
+   - packages/tui/src/context/theme.tsx (config theme name/mode,
+     default "opencode", mode lock dark/light else terminal).  */
+// module T = Tui_theme (alias resolved in port)
+
+pub type Mode = crate::tui_theme::Mode;
+
+// --- oklch (packages/theme/src/tui/color.ts) ---
+#[derive(Clone, Debug, PartialEq)]
+pub struct Oklch {
+    pub l: f64,
+    pub c: f64,
+    pub h: f64,
+}
+
+pub fn clamp(v: _, lo: _, hi: _) {
+    std::cmp::max(lo, std::cmp::min(hi, v))
+}
+
+pub fn srgb_to_linear(v: _) {
+    if (v <= 0.04045) {
+        (v / 12.92)
+    } else {
+        (((v + 0.055) / 1.055)).powf(2.4)
+    }
+}
+
+pub fn linear_to_srgb(v: _) {
+    if (v <= 0.0031308) {
+        (v * 12.92)
+    } else {
+        ((1.055 * (v).powf((1.0 / 2.4))) - 0.055)
+    }
+}
+
+pub fn cbrt(v: _) {
+    (v).powf((1.0 / 3.0))
+}
+
+pub fn rgb_to_oklch(color: crate::tui_theme::Color) {
+    {
+        let r = (srgb_to_linear)(((color.r as f64) / 255.0));
+        let g = (srgb_to_linear)(((color.g as f64) / 255.0));
+        let b = (srgb_to_linear)(((color.b as f64) / 255.0));
+        {
+            let l_root = (cbrt)((((0.4122214708 * r) + (0.5363325363 * g)) + (0.0514459929 * b)));
+            let m_root = (cbrt)((((0.2119034982 * r) + (0.6806995451 * g)) + (0.1073969566 * b)));
+            let s_root = (cbrt)((((0.0883024619 * r) + (0.2817188376 * g)) + (0.6299787005 * b)));
+            {
+                let lightness = (((0.2104542553 * l_root) + (0.793617785 * m_root)) - (0.0040720468 * s_root));
+                let a = (((1.9779984951 * l_root) - (2.428592205 * m_root)) + (0.4505937099 * s_root));
+                let bb = (((0.0259040371 * l_root) + (0.7827717662 * m_root)) - (0.808675766 * s_root));
+                {
+                    let angle = (((atan2)(bb, a) * 180.0) / std::f64::consts::PI);
+                    Oklch { l: lightness, c: (sqrt)(((a * a) + (bb * bb))), h: if (angle < 0.0) {
+                        (angle + 360.0)
+                    } else {
+                        angle
+                    } }
+                }
+            }
+        }
+    }
+}
+
+pub fn oklch_to_rgb_float(v: _) {
+    {
+        let a = (v.c * (cos)(((v.h * std::f64::consts::PI) / 180.0)));
+        let b = (v.c * (sin)(((v.h * std::f64::consts::PI) / 180.0)));
+        {
+            let l_root = ((v.l + (0.3963377774 * a)) + (0.2158037573 * b));
+            let m_root = ((v.l - (0.1055613458 * a)) - (0.0638541728 * b));
+            let s_root = ((v.l - (0.0894841775 * a)) - (1.291485548 * b));
+            {
+                let l = ((l_root * l_root) * l_root);
+                let m = ((m_root * m_root) * m_root);
+                let s = ((s_root * s_root) * s_root);
+                ((linear_to_srgb)((((4.0767416621 * l) - (3.3077115913 * m)) + (0.2309699292 * s))), (linear_to_srgb)(((((-1.2684380046) * l) + (2.6097574011 * m)) - (0.3413193965 * s))), (linear_to_srgb)(((((-0.0041960863) * l) - (0.7034186147 * m)) + (1.707614701 * s))))
+            }
+        }
+    }
+}
+
+pub fn fit_oklch(v: _) {
+    {
+        let base = Oklch { l: (clamp)(v.l, 0.0, 1.0), c: std::cmp::max(0.0, v.c), h: (((v.h % 360.0) + 360.0) % 360.0) };
+        {
+            fn inside(__p0: _) {
+                let (r, g, b) = __p0;
+                ((((((r >= 0.0) && (r <= 1.0)) && (g >= 0.0)) && (g <= 1.0)) && (b >= 0.0)) && (b <= 1.0))
+            }
+            if (inside)((oklch_to_rgb_float)(base)) {
+                base
+            } else {
+                {
+                    fn try_index(i: _) {
+                        if (i >= 24) {
+                            { c: 0.0, ..base.clone() }
+                        } else {
+                            {
+                                let next = { c: (base.c * (0.9).powf(((i + 1) as f64))), ..base.clone() };
+                                if (inside)((oklch_to_rgb_float)(next)) {
+                                    next
+                                } else {
+                                    (try_index)((i + 1))
+                                }
+                            }
+                        }
+                    }
+                    (try_index)(0)
+                }
+            }
+        }
+    }
+}
+
+pub fn oklch_to_color(v: _, a: _) {
+    let a = a.unwrap_or(255);
+    {
+        let (r, g, b) = (oklch_to_rgb_float)((fit_oklch)(v));
+        {
+            fn byte(x: _) {
+                ((((clamp)(x, 0.0, 1.0) * 255.0)).round() as i64)
+            }
+            /* RT-TODO: record literal type */ { r: (byte)(r), g: (byte)(g), b: (byte)(b), a }
+        }
+    }
+}
+
+// --- ansi colors (theme/color.ts ansiToRgba) ---
+pub fn ansi_to_rgba(code: _) {
+    if (code < 16) {
+        crate::tui_theme::of_hex(vec!["#000000", "#800000", "#008000", "#808000", "#000080", "#800080", "#008080", "#c0c0c0", "#808080", "#ff0000", "#00ff00", "#ffff00", "#0000ff", "#ff00ff", "#00ffff", "#ffffff"][(std::cmp::max(0, code)) as usize].clone())
+    } else {
+        if (code < 232) {
+            {
+                let index = (code - 16);
+                {
+                    fn value(part: _) {
+                        if (part == 0) {
+                            0
+                        } else {
+                            ((part * 40) + 55)
+                        }
+                    }
+                    crate::tui_theme::rgb((value)((index / 36)), (value)(((index / 6) % 6)), (value)((index % 6)))
+                }
+            }
+        } else {
+            if (code < 256) {
+                {
+                    let gray = (((code - 232) * 10) + 8);
+                    crate::tui_theme::rgb(gray, gray, gray)
+                }
+            } else {
+                crate::tui_theme::rgb(0, 0, 0)
+            }
+        }
+    }
+}
+
+// --- v1 theme resolution (resolve.ts / v1-migrate resolveV1) ---
+#[derive(Clone, Debug, PartialEq)]
+pub struct V1Resolved {
+    pub colors: Vec<(String, crate::tui_theme::Color)>,
+    pub thinking_opacity: f64,
+    pub has_selected_list_item_text: bool,
+}
+
+pub fn v1_get(resolved: _, key: _) {
+    resolved.colors.iter().find(|(k, _)| *k == key).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found"))
+}
+
+pub fn resolve_v1_colors(document: crate::json::Json, mode: Mode) -> Result<V1Resolved, String> {
+    {
+        let defs = match crate::json::find("defs", document) {
+            Some(crate::json::Json::Object(fields)) => fields,
+            _ => Vec::new(),
+        };
+        match crate::json::find("theme", document) {
+            Some(crate::json::Json::Object(theme)) => {
+                let mode_name = crate::tui_theme::mode_to_string(mode);
+                {
+                    fn resolve(value: _, chain: _) {
+                        match value {
+                            crate::json::Json::String("transparent" | "none") => Ok(crate::tui_theme::transparent),
+                            crate::json::Json::String(s) if (((s.len() as i64) > 0) && (s[(0) as usize] == b'#')) => /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(Ok(crate::tui_theme::of_hex(s))) })() {
+                                Ok(__v) => __v,
+                                Err(__exn) => match __exn {
+                                    Invalid_argument(_) => Error(format!("{}{}", "Invalid hex color: ", s)),
+                                },
+                            },
+                            crate::json::Json::String(name) => if chain.contains(&name) {
+                                Error(format!("{}{}", "Circular color reference: ", { let mut v = chain.clone(); v.extend(vec![name]); v }.join(&" -> ")))
+                            } else {
+                                {
+                                    let next = match defs.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()) {
+                                        found @ Some(_) => found,
+                                        None => theme.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()),
+                                    };
+                                    match next {
+                                        None => Error(format!("Color reference %S not found in defs or theme", name)),
+                                        Some(next) => (resolve)(next, { let mut v = chain.clone(); v.extend(vec![name]); v }),
+                                    }
+                                }
+                            },
+                            crate::json::Json::Number(raw) => match (float_of_string_opt)(raw) {
+                                Some(code) => Ok((ansi_to_rgba)((code as i64))),
+                                None => Error("Invalid V1 theme color"),
+                            },
+                            crate::json::Json::Object(fields) => match fields.iter().find(|(k, _)| *k == mode_name).map(|(_, v)| v.clone()) {
+                                Some(variant) => (resolve)(variant, chain),
+                                None => Error("Invalid V1 theme color"),
+                            },
+                            _ => Error("Invalid V1 theme color"),
+                        }
+                    }
+                    {
+                        fn collect(acc: _, __arg: _) {
+                            match __arg {
+                                [] => Ok({ let mut v = acc.clone(); v.reverse(); v }),
+                                /* RT-TODO: cons pattern head/tail */ [(key, _), ..] /* tail: rest */ if (((key == "selectedListItemText") || (key == "backgroundMenu")) || (key == "thinkingOpacity")) => (collect)(acc, rest),
+                                /* RT-TODO: cons pattern head/tail */ [(key, value), ..] /* tail: rest */ => match (resolve)(value, Vec::new()) {
+                                    Ok(color) => (collect)({ let mut v = vec![(key, color)]; v.extend(acc); v }, rest),
+                                    error @ Error(_) => error,
+                                },
+                            }
+                        }
+                        match (collect)(Vec::new(), theme) {
+                            error @ Error(_) => error,
+                            Ok(colors) => {
+                                let has_selected = theme.iter().any(|(k, _)| *k == "selectedListItemText");
+                                {
+                                    let selected = if has_selected {
+                                        (resolve)(theme.iter().find(|(k, _)| *k == "selectedListItemText").map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found")), Vec::new())
+                                    } else {
+                                        Ok(colors.iter().find(|(k, _)| *k == "background").map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found")))
+                                    };
+                                    {
+                                        let menu = match theme.iter().find(|(k, _)| *k == "backgroundMenu").map(|(_, v)| v.clone()) {
+                                            Some(value) => (resolve)(value, Vec::new()),
+                                            None => Ok(colors.iter().find(|(k, _)| *k == "backgroundElement").map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found"))),
+                                        };
+                                        match (selected, menu) {
+                                            (Ok(selected), Ok(menu)) => Ok(V1Resolved { colors: { let mut v = colors.clone(); v.extend(vec![("selectedListItemText", selected), ("backgroundMenu", menu)]); v }, thinking_opacity: match theme.iter().find(|(k, _)| *k == "thinkingOpacity").map(|(_, v)| v.clone()) {
+                                                Some(crate::json::Json::Number(raw)) => (float_of_string_opt)(raw).unwrap_or(0.6),
+                                                _ => 0.6,
+                                            }, has_selected_list_item_text: has_selected }),
+                                            (error @ Error(_), _) => error,
+                                            (_, error @ Error(_)) => error,
+                                        }
+                                    }
+                                }
+                            },
+                        }
+                    }
+                }
+            },
+            _ => Error("Invalid V1 theme document"),
+        }
+    }
+}
+
+// --- v1 -> v2 migration (v1-migrate.ts migrateMode) ---
+pub fn luminance(color: crate::tui_theme::Color) {
+    ((((0.299 * (color.r as f64)) / 255.0) + ((0.587 * (color.g as f64)) / 255.0)) + ((0.114 * (color.b as f64)) / 255.0))
+}
+
+pub fn detect_mode(resolved: _) {
+    if ((luminance)((v1_get)(resolved, "text")) > (luminance)((v1_get)(resolved, "background"))) {
+        crate::tui_theme::Dark
+    } else {
+        crate::tui_theme::Light
+    }
+}
+
+pub fn selected_foreground(resolved: _, background: _) {
+    if resolved.has_selected_list_item_text {
+        (v1_get)(resolved, "selectedListItemText")
+    } else {
+        if ((v1_get)(resolved, "background").a != 0) {
+            (v1_get)(resolved, "background")
+        } else {
+            if ((luminance)(background) > 0.5) {
+                crate::tui_theme::rgb(0, 0, 0)
+            } else {
+                crate::tui_theme::rgb(255, 255, 255)
+            }
+        }
+    }
+}
+
+pub fn steps() {
+    vec![100, 200, 300, 400, 500, 600, 700, 800, 900]
+}
+
+pub fn hue_scale(color: _, mode: _) {
+    {
+        let value = (rgb_to_oklch)(color);
+        {
+            let endpoint = match mode {
+                crate::tui_theme::Light => std::cmp::max(0.97, value.l),
+                crate::tui_theme::Dark => std::cmp::min(0.18, value.l),
+            };
+            steps.iter().cloned().map(|step| if (step == 200) {
+                (step, color)
+            } else {
+                {
+                    let progress = (((step - 200) as f64) / 700.0);
+                    (step, (oklch_to_color)(color.a, Oklch { l: (value.l + ((endpoint - value.l) * progress)), c: (value.c * (1.0 - (progress * 0.5))), h: value.h }))
+                }
+            }).collect::<Vec<_>>()
+        }
+    }
+}
+
+pub fn interpolate(first: _, second: _, amount: _) {
+    {
+        let start = (rgb_to_oklch)(first);
+        let finish = (rgb_to_oklch)(second);
+        {
+            let hue_delta = (((((finish.h - start.h) % 360.0) + 540.0) % 360.0) - 180.0);
+            {
+                let alpha = ((((first.a as f64) + (((second.a as f64) - (first.a as f64)) * amount))).round() as i64);
+                (oklch_to_color)(std::cmp::max(0, std::cmp::min(255, alpha)), Oklch { l: (start.l + ((finish.l - start.l) * amount)), c: (start.c + ((finish.c - start.c) * amount)), h: (start.h + (hue_delta * amount)) })
+            }
+        }
+    }
+}
+
+/* neutralAnchors reversed: 200 text, 400 textMuted, 600 element/menu,
+   700 panel, 800 background; other steps interpolate/extrapolate.  */
+pub fn neutral_scale(resolved: _) {
+    {
+        let anchors = vec![(200, (v1_get)(resolved, "text")), (400, (v1_get)(resolved, "textMuted")), (600, (v1_get)(resolved, "backgroundElement")), (700, (v1_get)(resolved, "backgroundPanel")), (800, (v1_get)(resolved, "background"))];
+        steps.iter().cloned().map(|step| match anchors.iter().find(|(k, _)| *k == step).map(|(_, v)| v.clone()) {
+            Some(color) => (step, color),
+            None => {
+                let (lower, upper) = if (step < 200) {
+                    (anchors[(0) as usize].clone(), anchors[(1) as usize].clone())
+                } else {
+                    if (step > 800) {
+                        (anchors[(3) as usize].clone(), anchors[(4) as usize].clone())
+                    } else {
+                        {
+                            let lower = anchors.iter().cloned().fold(anchors.first().cloned().unwrap_or_else(|| panic!("Failure hd")), |acc, x| (|acc, anchor| if ((anchor).0 < step) {
+                                anchor
+                            } else {
+                                acc
+                            })(acc, x));
+                            {
+                                let upper = anchors.iter().cloned().find(|x| (|anchor| ((anchor).0 > step))(x.clone())).unwrap_or_else(|| panic!("Not_found"));
+                                (lower, upper)
+                            }
+                        }
+                    }
+                };
+                (step, (interpolate)((lower).1, (upper).1, (((step - (lower).0) as f64) / (((upper).0 - (lower).0) as f64))))
+            },
+        }).collect::<Vec<_>>()
+    }
+}
+
+pub fn chromatic_hues() {
+    vec!["red", "orange", "yellow", "green", "cyan", "blue", "purple"]
+}
+
+pub fn categorical_tokens() {
+    vec!["secondary", "accent", "success", "warning", "primary", "error", "info"]
+}
+
+pub fn hue_reference_angles(mode: _) {
+    {
+        let references = match mode {
+            crate::tui_theme::Light => vec![("red", "#fca5a5"), ("orange", "#fdba74"), ("yellow", "#fde047"), ("green", "#86efac"), ("cyan", "#67e8f9"), ("blue", "#93c5fd"), ("purple", "#d8b4fe")],
+            crate::tui_theme::Dark => vec![("red", "#b91c1c"), ("orange", "#c2410c"), ("yellow", "#a16207"), ("green", "#15803d"), ("cyan", "#0e7490"), ("blue", "#1d4ed8"), ("purple", "#7e22ce")],
+        };
+        references.iter().cloned().map(|__p0| {
+            let (name, hex) = __p0;
+            (name, (rgb_to_oklch)(crate::tui_theme::of_hex(hex)).h)
+        }).collect::<Vec<_>>()
+    }
+}
+
+/* inferHues (v1-migrate.ts): nearest chromatic hue by oklch angle;
+   ambiguous (alpha 0 or chroma < 0.03) tokens map to no hue. Tokens
+   are scanned accent, success, warning, primary, error, info,
+   secondary; per hue the closest color wins, then accent and
+   primary unconditionally take ownership of their inferred hues.  */
+pub fn infer_hues(resolved: _) {
+    {
+        let angles_light = (hue_reference_angles)(crate::tui_theme::Light);
+        let angles_dark = (hue_reference_angles)(crate::tui_theme::Dark);
+        {
+            fn infer(color: _) {
+                {
+                    let value = (rgb_to_oklch)(color);
+                    if ((color.a == 0) || (value.c < 0.03)) {
+                        None
+                    } else {
+                        {
+                            let references = if (value.l >= 0.6) {
+                                angles_light
+                            } else {
+                                angles_dark
+                            };
+                            {
+                                fn distance(angle: _) {
+                                    {
+                                        let diff = (abs_float)((value.h - angle));
+                                        std::cmp::min(diff, (360.0 - diff))
+                                    }
+                                }
+                                {
+                                    let sorted = { let mut v = references.clone(); v.sort_by(|a, b| match (|__p0, __p1| {
+                                        let (_, a) = __p0;
+                                        let (_, b) = __p1;
+                                        (compare)((distance)(a), (distance)(b))
+                                    })(a.clone(), b.clone()) { n if n < 0 => std::cmp::Ordering::Less, 0 => std::cmp::Ordering::Equal, _ => std::cmp::Ordering::Greater }); v };
+                                    {
+                                        let (name, angle) = sorted.first().cloned().unwrap_or_else(|| panic!("Failure hd"));
+                                        Some(name, (distance)(angle))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            {
+                let scan_order = vec!["accent", "success", "warning", "primary", "error", "info", "secondary"];
+                {
+                    let (by_token, by_hue) = scan_order.iter().cloned().fold((Vec::new(), Vec::new()), |acc, x| (|__p0, token| {
+                        let (by_token, by_hue) = __p0;
+                        {
+                            let color = (v1_get)(resolved, token);
+                            match (infer)(color) {
+                                None => (by_token, by_hue),
+                                Some(hue, distance) => {
+                                    let by_hue = match by_hue.iter().find(|(k, _)| *k == hue).map(|(_, v)| v.clone()) {
+                                        Some(_, current) if (current <= distance) => by_hue,
+                                        _ => { let mut v = vec![(hue, (color, distance))]; v.extend(by_hue.iter().cloned().filter(|(k, _)| *k != hue).collect::<Vec<_>>()); v },
+                                    };
+                                    ({ let mut v = vec![(token, hue)]; v.extend(by_token); v }, by_hue)
+                                },
+                            }
+                        }
+                    })(acc, x));
+                    {
+                        let (by_token, by_hue) = vec!["accent", "primary"].iter().cloned().fold((by_token, by_hue), |acc, x| (|__p0, token| {
+                            let (by_token, by_hue) = __p0;
+                            {
+                                let color = (v1_get)(resolved, token);
+                                match (infer)(color) {
+                                    None => (by_token, by_hue),
+                                    Some(hue, distance) => ({ let mut v = vec![(token, hue)]; v.extend(by_token.iter().cloned().filter(|(k, _)| *k != token).collect::<Vec<_>>()); v }, { let mut v = vec![(hue, (color, distance))]; v.extend(by_hue.iter().cloned().filter(|(k, _)| *k != hue).collect::<Vec<_>>()); v }),
+                                }
+                            }
+                        })(acc, x));
+                        (by_token, by_hue.iter().cloned().map(|__p0| {
+                            let (hue, (color, _)) = __p0;
+                            (hue, color)
+                        }).collect::<Vec<_>>())
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn dialog_background(resolved: _) {
+    {
+        let panel = (v1_get)(resolved, "backgroundPanel");
+        if (panel.a == 255) {
+            panel
+        } else {
+            {
+                let visible = vec!["backgroundPanel", "backgroundMenu", "backgroundElement", "background"].iter().cloned().find(|x| (|key| ((v1_get)(resolved, key).a > 0))(x.clone()));
+                match visible {
+                    None => if ((luminance)((v1_get)(resolved, "text")) > 0.5) {
+                        crate::tui_theme::rgb(0, 0, 0)
+                    } else {
+                        crate::tui_theme::rgb(255, 255, 255)
+                    },
+                    Some(key) => {
+                        let color = (v1_get)(resolved, key);
+                        { a: 255, ..color.clone() }
+                    },
+                }
+            }
+        }
+    }
+}
+
+pub fn migrate_v1(name: _, resolved: _, mode: _) -> crate::tui_theme::TuiTheme {
+    {
+        let get = (v1_get)(resolved);
+        {
+            let neutral = (neutral_scale)(resolved);
+            {
+                let (by_token, by_hue) = (infer_hues)(resolved);
+                {
+                    fn hue_scale_of(hue_name: _) {
+                        match by_hue.iter().find(|(k, _)| *k == hue_name).map(|(_, v)| v.clone()) {
+                            Some(color) => (hue_scale)(color, mode),
+                            None => neutral,
+                        }
+                    }
+                    {
+                        fn token_scale(token: _) {
+                            match by_token.iter().find(|(k, _)| *k == token).map(|(_, v)| v.clone()) {
+                                Some(hue) => (hue_scale_of)(hue),
+                                None => neutral,
+                            }
+                        }
+                        {
+                            let categorical = {
+                                let hues = categorical_tokens.iter().cloned().filter_map(|token| by_token.iter().find(|(k, _)| *k == token).map(|(_, v)| v.clone())).collect::<Vec<_>>();
+                                {
+                                    let unique = hues.iter().cloned().fold(Vec::new(), |acc, x| (|acc, hue| if acc.contains(&hue) {
+                                        acc
+                                    } else {
+                                        { let mut v = acc.clone(); v.extend(vec![hue]); v }
+                                    })(acc, x));
+                                    match unique {
+                                        [] => vec![neutral],
+                                        _ => unique.iter().cloned().map(hue_scale_of).collect::<Vec<_>>(),
+                                    }
+                                }
+                            };
+                            {
+                                let text_base = crate::tui_theme::hue_get(neutral, 200);
+                                let text_muted = crate::tui_theme::hue_get(neutral, 400);
+                                let primary = crate::tui_theme::hue_get((token_scale)("primary"), 200);
+                                let background_base = crate::tui_theme::hue_get(neutral, 800);
+                                let raised_base = crate::tui_theme::hue_get(neutral, 700);
+                                let raised_high = crate::tui_theme::hue_get(neutral, 600);
+                                let raised_max = crate::tui_theme::hue_get(neutral, 500);
+                                {
+                                    let selected = (selected_foreground)(resolved, (get)("primary"));
+                                    let destructive = (selected_foreground)(resolved, (get)("error"));
+                                    {
+                                        fn feedback(color: _) {
+                                            /* RT-TODO: record literal type */ { base: color, muted: color }
+                                        }
+                                        /* RT-TODO: record literal type */ { name, mode, hue: /* RT-TODO: record literal type */ { gray: neutral, blue: (hue_scale_of)("blue"), orange: (hue_scale_of)("orange"), purple: (hue_scale_of)("purple"), red: (hue_scale_of)("red"), green: (hue_scale_of)("green"), accent: (token_scale)("accent"), interactive: (token_scale)("primary"), neutral }, categorical, text_base, text_muted, text_faint: text_muted, text_selection: selected, text_action_primary: crate::tui_theme::stateful(selected, primary, text_muted, text_base), text_action_secondary: crate::tui_theme::stateful(text_base, text_muted), text_action_destructive: crate::tui_theme::stateful(text_muted, destructive), text_formfield: crate::tui_theme::stateful(primary, primary, primary, primary, text_muted, text_base), text_feedback_error: (feedback)((get)("error")), text_feedback_warning: (feedback)((get)("warning")), text_feedback_success: (feedback)((get)("success")), text_feedback_info: (feedback)((get)("info")), background_base, background_selection: primary, background_raised_base: raised_base, background_raised_high: raised_high, background_raised_max: raised_max, background_action_primary: crate::tui_theme::stateful(raised_base, primary, crate::tui_theme::transparent, crate::tui_theme::transparent), background_action_secondary: crate::tui_theme::stateful(crate::tui_theme::transparent), background_action_destructive: crate::tui_theme::stateful((get)("error")), background_formfield: crate::tui_theme::stateful(background_base), background_feedback_error: background_base, background_feedback_warning: background_base, background_feedback_success: background_base, background_feedback_info: background_base, border_base: (get)("border"), scrollbar_base: (get)("borderActive"), diff: /* RT-TODO: record literal type */ { text_added: (get)("diffAdded"), text_removed: (get)("diffRemoved"), text_context: (get)("diffContext"), text_hunk_header: (get)("diffHunkHeader"), background_added: (get)("diffAddedBg"), background_removed: (get)("diffRemovedBg"), background_context: (get)("diffContextBg"), highlight_added: (get)("diffHighlightAdded"), highlight_removed: (get)("diffHighlightRemoved"), line_number_text: (get)("diffLineNumber"), line_number_background_added: (get)("diffAddedLineNumberBg"), line_number_background_removed: (get)("diffRemovedLineNumberBg") }, find_text_current: selected, find_background_match: raised_max, find_background_current: primary, syntax: /* RT-TODO: record literal type */ { comment: (get)("syntaxComment"), keyword: (get)("syntaxKeyword"), function_: (get)("syntaxFunction"), variable: (get)("syntaxVariable"), string_: (get)("syntaxString"), number: (get)("syntaxNumber"), type_: (get)("syntaxType"), operator: (get)("syntaxOperator"), punctuation: (get)("syntaxPunctuation") }, markdown: /* RT-TODO: record literal type */ { text: (get)("markdownText"), heading: (get)("markdownHeading"), link: (get)("markdownLink"), link_text: (get)("markdownLinkText"), code: (get)("markdownCode"), block_quote: (get)("markdownBlockQuote"), emphasis: (get)("markdownEmph"), strong: (get)("markdownStrong"), horizontal_rule: (get)("markdownHorizontalRule"), list_item: (get)("markdownListItem"), list_enumeration: (get)("markdownListEnumeration"), image: (get)("markdownImage"), image_text: (get)("markdownImageText"), code_block: (get)("markdownCodeBlock") }, dialog_background_base: (dialog_background)(resolved), dialog_background_raised_high: raised_high, dialog_action_hovered: raised_high, dialog_footer_text_muted: text_muted }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* --- v1 -> v2 migration, new-designs experiment
+   (v1-migrate-new-designs.ts migrateV1NewDesigns; on unless the
+   config turns experimental.new-designs off). V1 colors are laid
+   out on the opencode theme's steps: text 100/200/300, page 900,
+   raised 700/600/500, chromatic anchor 400. ---  */
+// color.ts contrast: WCAG ratio, alpha ignored.
+pub fn contrast(first: crate::tui_theme::Color, second: crate::tui_theme::Color) {
+    {
+        fn luminance(color: crate::tui_theme::Color) {
+            (((0.2126 * (srgb_to_linear)(((color.r as f64) / 255.0))) + (0.7152 * (srgb_to_linear)(((color.g as f64) / 255.0)))) + (0.0722 * (srgb_to_linear)(((color.b as f64) / 255.0))))
+        }
+        {
+            let a = (luminance)(first);
+            let b = (luminance)(second);
+            {
+                let lighter = std::cmp::max(a, b);
+                let darker = std::cmp::min(a, b);
+                ((lighter + 0.05) / (darker + 0.05))
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewProfile {
+    pub surface: Vec<(i64, f64)>,
+    pub text_steps: Vec<(i64, f64)>,
+    pub hue_lightness: Vec<(i64, f64)>,
+    pub hue_chroma: Vec<(i64, f64)>,
+    pub hue_mid: f64,
+    pub readable: Vec<(i64, f64)>,
+    pub readable_hue: Vec<(i64, f64)>,
+}
+
+pub fn new_profile(__arg: _) {
+    match __arg {
+        crate::tui_theme::Dark => NewProfile { surface: vec![(900, 0.0), (800, 0.039), (700, 0.057), (600, 0.11), (500, 0.175), (400, 0.253)], text_steps: vec![(200, 0.719), (300, 0.538)], hue_lightness: vec![(100, (-0.035)), (200, (-0.023)), (300, (-0.003)), (600, 0.095), (700, 0.071), (800, 0.024), (900, 0.012)], hue_chroma: vec![(100, 0.1), (200, 0.24), (300, 0.22), (500, 0.64), (600, 0.2), (700, 0.14), (800, 0.09), (900, 0.07)], hue_mid: 0.55, readable: vec![(800, 0.95), (700, 0.92), (600, 0.81), (500, 0.66), (900, 0.99)], readable_hue: vec![(600, 0.7), (700, 0.82), (800, 0.92), (900, 0.99)] },
+        crate::tui_theme::Light => NewProfile { surface: vec![(900, 0.0), (800, (-0.015)), (700, (-0.039)), (600, (-0.102)), (500, (-0.145)), (400, (-0.227))], text_steps: vec![(200, 0.688), (300, 0.484)], hue_lightness: vec![(100, 0.083), (200, 0.13), (300, 0.116), (600, 0.021), (700, (-0.002)), (800, (-0.004)), (900, (-0.008))], hue_chroma: vec![(100, 0.19), (200, 0.12), (300, 0.16), (500, 0.38), (600, 0.17), (700, 0.1), (800, 0.05), (900, 0.02)], hue_mid: 0.65, readable: vec![(800, 0.96), (700, 0.89), (600, 0.74), (500, 0.64), (900, 0.97)], readable_hue: vec![(600, 0.78), (700, 0.88), (800, 0.93), (900, 0.97)] },
+    }
+}
+
+pub fn mix_oklch(start: _, finish: _, amount: _) {
+    {
+        let start_hue = if (start.c > 0.002) {
+            start.h
+        } else {
+            finish.h
+        };
+        {
+            let end_hue = if (finish.c > 0.002) {
+                finish.h
+            } else {
+                start_hue
+            };
+            {
+                let delta = (((((end_hue - start_hue) % 360.0) + 540.0) % 360.0) - 180.0);
+                Oklch { l: (start.l + ((finish.l - start.l) * amount)), c: (start.c + ((finish.c - start.c) * amount)), h: (start_hue + (delta * amount)) }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct NewNeutral {
+    pub scale: crate::tui_theme::HueScale,
+    pub lightness: Vec<(i64, f64)>,
+    pub readable: fn(Oklch, f64) -> Oklch,
+}
+
+pub fn neutral_scale_new(resolved: _, mode: _) {
+    {
+        let get = (v1_get)(resolved);
+        {
+            let profile = (new_profile)(mode);
+            {
+                fn opaque(color: crate::tui_theme::Color) {
+                    (color.a > 0)
+                }
+                {
+                    let element = vec![(get)("backgroundElement"), (get)("backgroundMenu")].iter().cloned().find(|x| (opaque)(x.clone()));
+                    {
+                        let sources = vec![(900, Some((get)("background"))), (700, Some((get)("backgroundPanel"))), (600, element)];
+                        {
+                            let reference = sources.iter().cloned().find(|x| (|__p0| {
+                                let (_, color) = __p0;
+                                match color {
+                                    Some(c) => (opaque)(c),
+                                    None => false,
+                                }
+                            })(x.clone()));
+                            {
+                                let page = match reference {
+                                    Some(step, Some(color)) => {
+                                        let value = (rgb_to_oklch)(color);
+                                        { l: (value.l - profile.surface.iter().find(|(k, _)| *k == step).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found"))), ..value.clone() }
+                                    },
+                                    _ => (rgb_to_oklch)(match mode {
+                                        crate::tui_theme::Dark => crate::tui_theme::rgb(0, 0, 0),
+                                        crate::tui_theme::Light => crate::tui_theme::rgb(255, 255, 255),
+                                    }),
+                                };
+                                {
+                                    let page_lightness = page.l;
+                                    {
+                                        fn tint(colors: _) {
+                                            match colors.iter().cloned().find(|x| (opaque)(x.clone())) {
+                                                Some(color) => (rgb_to_oklch)(color),
+                                                None => page,
+                                            }
+                                        }
+                                        {
+                                            let surface_tint = |__arg| match __arg {
+                                                900 => (tint)(vec![(get)("background"), (get)("backgroundPanel"), element.unwrap_or(crate::tui_theme::transparent)]),
+                                                800 | 700 => (tint)(vec![(get)("backgroundPanel"), (get)("background"), element.unwrap_or(crate::tui_theme::transparent)]),
+                                                _ => (tint)(vec![element.unwrap_or(crate::tui_theme::transparent), (get)("backgroundPanel"), (get)("background")]),
+                                            };
+                                            {
+                                                let mut lightness = Box::new(Vec::new());
+                                                let mut planned = Box::new(Vec::new());
+                                                let mut scale = Box::new(Vec::new());
+                                                {
+                                                    fn set(table: _, step: _, value: _) {
+                                                        { *table = { let mut v = vec![(step, value)]; v.extend((*table).iter().cloned().filter(|(k, _)| *k != step).collect::<Vec<_>>()); v }; }
+                                                    }
+                                                    {
+                                                        let text = (rgb_to_oklch)((get)("text"));
+                                                        {
+                                                            let page_color = { l: page_lightness, ..(surface_tint)(900).clone() };
+                                                            {
+                                                                let page_contrast = (contrast)((get)("text"), (oklch_to_color)(page_color));
+                                                                {
+                                                                    fn readable(color: _, share: _) {
+                                                                        {
+                                                                            let target = std::cmp::max((page_contrast * share), std::cmp::min(4.5, (page_contrast * 0.95)));
+                                                                            {
+                                                                                fn passes(amount: _) {
+                                                                                    ((contrast)((get)("text"), (oklch_to_color)((mix_oklch)(color, page_color, amount))) >= target)
+                                                                                }
+                                                                                if (passes)(0.0) {
+                                                                                    color
+                                                                                } else {
+                                                                                    if (!(passes)(0.6)) {
+                                                                                        (mix_oklch)(color, page_color, 0.6)
+                                                                                    } else {
+                                                                                        {
+                                                                                            let mut low = Box::new(0.0);
+                                                                                            let mut high = Box::new(0.6);
+                                                                                            {
+                                                                                                for _ in 1..=12 {
+                                                                                                    {
+                                                                                                        let amount = (((*low) + (*high)) / 2.0);
+                                                                                                        if (passes)(amount) {
+                                                                                                            { *high = amount; }
+                                                                                                        } else {
+                                                                                                            { *low = amount; }
+                                                                                                        }
+                                                                                                    };
+                                                                                                };
+                                                                                                (mix_oklch)(color, page_color, (*high))
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                    {
+                                                                        { for x in vec![800, 700, 600, 500, 400].iter().cloned() { (|step| {
+                                                                            let generated = { l: (page_lightness + profile.surface.iter().find(|(k, _)| *k == step).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found"))), ..(surface_tint)(step).clone() };
+                                                                            {
+                                                                                let color = if (step == 400) {
+                                                                                    generated
+                                                                                } else {
+                                                                                    (readable)(generated, profile.readable.iter().find(|(k, _)| *k == step).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found")))
+                                                                                };
+                                                                                {
+                                                                                    (set)(planned, step, generated.l);
+                                                                                    {
+                                                                                        (set)(lightness, step, color.l);
+                                                                                        (set)(scale, step, (oklch_to_color)(color))
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        })(x); } };
+                                                                        {
+                                                                            (set)(lightness, 900, page_lightness);
+                                                                            {
+                                                                                (set)(scale, 900, (get)("background"));
+                                                                                {
+                                                                                    { for x in vec![(800, (get)("backgroundPanel")), (700, (get)("backgroundPanel")), (600, (get)("backgroundElement"))].iter().cloned() { (|__p0| {
+                                                                                        let (step, color) = __p0;
+                                                                                        if (!(opaque)(color)) {
+                                                                                            (set)(scale, step, color);
+                                                                                        }
+                                                                                    })(x); } };
+                                                                                    {
+                                                                                        (set)(lightness, 100, text.l);
+                                                                                        {
+                                                                                            (set)(scale, 100, (get)("text"));
+                                                                                            {
+                                                                                                { for x in vec![200, 300].iter().cloned() { (|step| {
+                                                                                                    // Transparent V1 surfaces stay transparent.
+                                                                                                    let generated = (mix_oklch)(page_color, text, profile.text_steps.iter().find(|(k, _)| *k == step).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found")));
+                                                                                                    {
+                                                                                                        (set)(lightness, step, generated.l);
+                                                                                                        (set)(scale, step, (oklch_to_color)(generated))
+                                                                                                    }
+                                                                                                })(x); } };
+                                                                                                {
+                                                                                                    let muted = (rgb_to_oklch)((get)("textMuted"));
+                                                                                                    {
+                                                                                                        let muted_step = if ((abs_float)((muted.l - (*lightness).iter().find(|(k, _)| *k == 200).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found")))) <= (abs_float)((muted.l - (*lightness).iter().find(|(k, _)| *k == 300).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found"))))) {
+                                                                                                            200
+                                                                                                        } else {
+                                                                                                            300
+                                                                                                        };
+                                                                                                        {
+                                                                                                            (set)(lightness, muted_step, muted.l);
+                                                                                                            {
+                                                                                                                (set)(scale, muted_step, (get)("textMuted"));
+                                                                                                                NewNeutral { scale: steps.iter().cloned().map(|step| (step, (*scale).iter().find(|(k, _)| *k == step).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found")))).collect::<Vec<_>>(), lightness: steps.iter().cloned().map(|step| (step, match (*planned).iter().find(|(k, _)| *k == step).map(|(_, v)| v.clone()) {
+                                                                                                                    // lightness: {...lightness, ...planned}
+                                                                                                                    Some(value) => value,
+                                                                                                                    None => (*lightness).iter().find(|(k, _)| *k == step).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found")),
+                                                                                                                })).collect::<Vec<_>>(), readable }
+                                                                                                            }
+                                                                                                        }
+                                                                                                    }
+                                                                                                }
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn hue_scale_new(color: _, mode: _, neutral: _) {
+    {
+        let profile = (new_profile)(mode);
+        {
+            let anchor = (rgb_to_oklch)(color);
+            {
+                fn lightness(step: _) {
+                    (neutral.lightness.iter().find(|(k, _)| *k == step).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found")) + profile.hue_lightness.iter().find(|(k, _)| *k == step).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found")))
+                }
+                steps.iter().cloned().map(|step| if (step == 400) {
+                    (step, color)
+                } else {
+                    {
+                        let generated = Oklch { l: if (step == 500) {
+                            (anchor.l + (((lightness)(600) - anchor.l) * profile.hue_mid))
+                        } else {
+                            (lightness)(step)
+                        }, c: (anchor.c * profile.hue_chroma.iter().find(|(k, _)| *k == step).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found"))), h: anchor.h };
+                        {
+                            let generated = if (step >= 600) {
+                                (neutral.readable)(generated, profile.readable_hue.iter().find(|(k, _)| *k == step).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found")))
+                            } else {
+                                generated
+                            };
+                            (step, (oklch_to_color)(color.a, generated))
+                        }
+                    }
+                }).collect::<Vec<_>>()
+            }
+        }
+    }
+}

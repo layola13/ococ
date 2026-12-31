@@ -1,0 +1,710 @@
+pub fn promote_inbox(reach: Option<_>, state: _, session: _) {
+  with_inbox_lock state (|| promote_inbox_locked ?reach state session)
+
+/* Execution drain: user/synthetic input still waiting for a
+   boundary (steer or queue) after a turn settles. */
+}
+pub fn has_pending_input(state: _, session_id: _) {
+  inbox_list state session_id
+  /*RT-TODO: pipe |>*/ list::exists (|item|
+         item.kind = "user" || item.kind = "synthetic")
+
+/* session.hook("prompt") subscribers (the Console watches
+   streak reset), installed by the CLI wiring. */
+}
+pub fn prompt_hook(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (string -> unit)*/, ref: _) {
+    ref (fun _ -> ())
+
+}
+pub fn admit(wake_on_restart: Option<_>, state: _, session_id: _, id: _, kind: _, payload: _, delivery: _, admitted_after: _) {
+  let mut item = 
+    with_inbox_lock state (||
+        admit_locked ?wake_on_restart state
+          /*~*/time_created: (crate::message::now_ms ()) session_id id kind payload
+          delivery admitted_after)
+  if kind = "user" { (/*RT-TODO: try*/ *prompt_hook session_id { // RT-TODO: with _ -> ());
+  item
+
+/* synthetic.ts: after admit, mark wake_on_restart so a wake lost
+   to shutdown/crash replays on next boot until delivered. */
+}
+pub fn set_wake_on_restart(state: _, session_id: _, id: _) {
+  match find_inbox state id {
+  Some item if item.session_id = session_id && item.kind = "synthetic" => 
+      item.wake_on_restart <- true;
+      (match !(state.db) {
+       None => ()
+       Some db => 
+           ignore
+             (crate::sqlite_store::exec db
+                ("UPDATE session_inbox SET wake_on_restart = 1 WHERE id = "
+                + crate::sqlite_store::sql_text id + " AND session_id = "
+                + crate::sqlite_store::sql_text session_id
+                + " AND type = 'synthetic';")))
+  _ => ()
+
+/* TUI pending admission already stamped the entry; the inbox item
+   carries that same admit time so promote/dequeue agree. */
+}
+pub fn admit_at(state: _, time_created: _, session_id: _, id: _, kind: _, payload: _, delivery: _, admitted_after: _) {
+  with_inbox_lock state (||
+      admit_locked state time_created session_id id kind payload
+        delivery admitted_after)
+
+/* Cancel: unavailable items are a no-op (the handler swallows
+   InboxConflictError); only an own pending item is removed. */
+}
+pub fn cancel_inbox(state: _, session_id: _, inbox_id: _) {
+  match find_inbox state inbox_id {
+  Some item if item.session_id = session_id => remove_inbox state inbox_id
+  _ => ()
+
+/* Delivery change only applies from the opposite mode
+   (projectDeliveryChanged); same-mode or unavailable items
+   conflict. */
+}
+pub fn change_delivery(state: _, session_id: _, inbox_id: _, delivery: _) {
+  match find_inbox state inbox_id {
+  Some item if item.session_id = session_id && item.delivery != delivery => 
+      item.delivery <- delivery;
+      persist_inbox_delivery state item;
+      Ok ()
+  _ => Error ()
+
+/* --- fork (Session.fork + projector) --- */
+
+/* projector.ts forkTitle */
+}
+pub fn fork_title() {
+    function
+  None => None
+  Some title => (
+      let mut suffix = " (fork #";
+      let find = |i| {  };
+        if i + String::length suffix > String::length title { None
+        } else { if String::sub title i (String::length suffix) = suffix {
+          Some i
+        } else { find (i + 1)
+      match find 0 {
+      Some i
+        when String::length title > i + String::length suffix
+             && title[String::length title - 1] = b')' ->
+          let mut digits = 
+            String::sub title
+              (i + String::length suffix)
+              (String::length title - i - String::length suffix - 1)
+          if
+            digits != ""
+            && String::for_all (|c| c >= b'0' && c <= b'9') digits
+          {
+            Some
+              (String::sub title 0 i
+              + " (fork #"
+              + string_of_int (int_of_string digits + 1)
+              + ")")
+          } else { Some (title + " (fork #1)")
+      _ => Some (title + " (fork #1)"))
+
+/* Forks copy only settled history: assistant messages need
+   time.completed (shell/compaction running variants are not
+   modelled in Message.t yet). */
+}
+pub fn is_settled() {
+    function
+  crate::message::Assistant m => m.time_completed != None
+  _ => true
+
+/* projector.ts fork copy: row.data verbatim (unknown fields
+   included, via base.extra + the sqlite merge of the source
+   row), except a compaction's metadata loses subagents/
+   background (the fork owns neither) and its keepID remaps to
+   the copied message's new id. [id_map] maps copied source ids
+   to their fork ids. */
+}
+pub fn copy_message((id_map: Option<_>) {
+    []) new_id message =
+  let base = |b| {  };
+    let mut b = { b { // RT-TODO: with crate::message::id = new_id };
+    match message {
+    crate::message::Compaction _ => (
+        match b.metadata {
+        None => b
+        Some fields => 
+            let mut fields = 
+              list::filter_map
+                (fun (name, value) ->
+                  if name = "subagents" || name = "background" { None
+                  } else { if name = "keepID" {
+                    match value {
+                    crate::message::String keep_id => (
+                        match list::assoc_opt keep_id id_map {
+                        Some forked => 
+                            Some (name, crate::message::String forked)
+                        None => Some (name, value))
+                    _ => Some (name, value)
+                  } else { Some (name, value))
+                fields
+            {
+              b { // RT-TODO: with
+              metadata = (if fields = [] { None } else { Some fields);
+            })
+    _ => b
+  match message {
+  crate::message::User m => crate::message::User { m { // RT-TODO: with base = base m.base }
+  crate::message::Assistant m => crate::message::Assistant { m { // RT-TODO: with base = base m.base }
+  crate::message::System m => crate::message::System { m { // RT-TODO: with base = base m.base }
+  crate::message::Synthetic m => crate::message::Synthetic { m { // RT-TODO: with base = base m.base }
+  crate::message::AgentSelected m => 
+      crate::message::AgentSelected { m { // RT-TODO: with base = base m.base }
+  crate::message::ModelSelected m => 
+      crate::message::ModelSelected { m { // RT-TODO: with base = base m.base }
+  crate::message::Idle m => crate::message::Idle { m { // RT-TODO: with base = base m.base }
+  crate::message::Compaction m => crate::message::Compaction { m { // RT-TODO: with base = base m.base }
+  crate::message::LocationSwitched m => 
+      crate::message::LocationSwitched { m { // RT-TODO: with base = base m.base }
+  crate::message::Skill m => crate::message::Skill { m { // RT-TODO: with base = base m.base }
+  crate::message::Shell m => crate::message::Shell { m { // RT-TODO: with base = base m.base }
+
+}
+pub enum ForkError {
+    Fork_message_not_found(String),
+    Fork_empty,
+    
+    /* Create the fork session in [store]: parentID stays null, the
+   fork boundary is recorded, agent/model/title/location inherit
+   from the source, copied messages get fresh ids
+   msg_<ascending>_<seq> like the projector's forkedID. */
+}
+pub fn fork(state: _, store: _, session_id: _, before: _, default_location: _) {
+  match crate::session_store::get store session_id {
+  None => Error Session_not_found
+  Some parent => (
+      let mut history = crate::session::history parent;
+      let mut boundary = 
+        match before {
+        Some message_id => 
+            list::find_opt
+              (|message| crate::message::id message = message_id)
+              history
+            /*RT-TODO: pipe |>*/ option::map (|message| (message, "before"))
+        None => 
+            (match list::rev history {
+             | last /*RT-TODO: cons ::*/ , _ => Some (last, "through")
+             [] => None)
+      match (boundary, before) {
+      None, Some message_id => Error (Fork (Fork_message_not_found message_id))
+      None, None => Error (Fork Fork_empty)
+      Some (boundary_message, boundary_type), _ => 
+          let mut boundary_id = crate::message::id boundary_message;
+          let mut copied = 
+            let take = |acc| { match __arg { // RT-TODO: function };
+              [] => list::rev acc
+              | message /*RT-TODO: cons ::*/ , rest ->
+                  if crate::message::id message = boundary_id {
+                    if boundary_type = "through" {
+                      list::rev (message /*RT-TODO: cons ::*/ , acc)
+                    } else { list::rev acc
+                  } else { take (message /*RT-TODO: cons ::*/ , acc) rest
+            take [] history /*RT-TODO: pipe |>*/ list::filter is_settled
+          let mut forked = 
+            crate::session::create_new /*?*/agent: parent.crate::session::agent
+              /*?*/model: parent.crate::session::model
+              /*?*/title: (fork_title parent.crate::session::title) ()
+          let mut event_id = crate::message::create_id ();
+          /* projector.ts forkedID(row.seq): the suffix is the
+             parent message's durable seq, gaps included, not the
+             copy index. Fall back to the index only when the
+             parent row is not persisted (in-memory sessions). */
+          let mut forked_ids = 
+            list::mapi
+              (fun index message ->
+                /* Original seq is 1-based; our stored seq is
+                   0-based, so the forkedID suffix is seq+1
+                   (dual-serve v2.5.1, par136). */
+                let mut seq = 
+                  (match !(state.db) {
+                   Some db => (
+                       match
+                         crate::sqlite_store::message_seq db session_id
+                           (crate::message::id message)
+                       { // RT-TODO: with
+                       Some seq => seq
+                       None => index)
+                   None => index)
+                  + 1
+                (crate::message::id message, format! "%s_%d" event_id seq))
+              copied
+          list::iter2
+            (fun message (_, new_id) ->
+              (match !(state.db) {
+               Some db => 
+                   crate::sqlite_store::note_fork_copy db new_id
+                     /*~*/source_session_id: session_id
+                     /*~*/source_message_id: (crate::message::id message)
+               None => ());
+              ignore
+                (crate::session::add_message forked
+                   (copy_message /*~*/id_map: forked_ids new_id message)))
+            copied forked_ids;
+          /* Fork creation time is now, not the last copied
+             message's touch. */
+          crate::session::touch forked;
+          forked.crate::session::fork <-
+            Some
+              {
+                crate::session::sessionID = session_id;
+                boundary_type;
+                boundary_messageID = boundary_id;
+              };
+          forked.crate::session::projectID <- parent.crate::session::projectID;
+          forked.crate::session::location <- parent.crate::session::location;
+          forked.crate::session::subpath <- parent.crate::session::subpath;
+          forked.crate::session::metadata <- parent.crate::session::metadata;
+          /* projector.ts projectFork: permission inherits too. */
+          forked.crate::session::permissions <- parent.crate::session::permissions;
+          let mut _ = (crate::session_store::put store forked);
+          hashtbl::replace state.forks (crate::session::id forked)
+            (session_id, boundary_type, boundary_id);
+          persist_fork state (crate::session::id forked)
+            (session_id, boundary_type, boundary_id);
+          (match !(state.db) {
+           Some db => 
+               /* copiedSeq is the durable seq of the last copied
+                  message (projector.ts), not a count: settled
+                  filtering and seq gaps make them differ. */
+               let mut copied_seq = 
+                 match list::rev copied {
+                 | last /*RT-TODO: cons ::*/ , _ => (
+                     match
+                       crate::sqlite_store::message_seq db session_id
+                         (crate::message::id last)
+                     { // RT-TODO: with
+                     Some seq => seq
+                     None => list::length copied - 1)
+                 [] => -1
+               crate::sqlite_store::instruction_fork_seed db /*~*/parent_id: session_id
+                 /*~*/child_id: (crate::session::id forked) copied_seq;
+               repl_fork_sql db /*~*/source_id: session_id
+                 /*~*/target_id: (crate::session::id forked) /*~*/through_seq: copied_seq
+           None => ());
+          let mut location = 
+            option::value (location_of state session_id)
+              /*~*/default: 
+                {
+                  directory = parent.crate::session::location.directory;
+                  workspace_id = parent.crate::session::location.workspaceID;
+                  project_id = parent.crate::session::projectID;
+                  subpath = parent.crate::session::subpath;
+                }
+          ignore default_location;
+          set_location state (crate::session::id forked) location;
+          persist_location state (crate::session::id forked) location;
+          Ok forked)
+
+/* --- move (session/move.ts) --- */
+
+}
+pub enum MoveError {
+    Destination_not_found(String),
+    Destination_not_directory(String),
+    
+}
+pub fn expand_home(home: _, input: _) {
+  if input = "~" { home
+  } else { if String::length input >= 2 && String::sub input 0 2 = "~/" {
+    filename::concat home (String::sub input 2 (String::length input - 2))
+  } else { input
+
+}
+pub fn normalize_path(path: _) {
+  let mut absolute = 
+    if filename::is_relative path { filename::concat (sys::getcwd ()) path
+    } else { path
+  let mut parts = String::split_on_char b'/' absolute;
+  let go = |acc| { match __arg { // RT-TODO: function };
+    [] => list::rev acc
+    | ("" | ".") /*RT-TODO: cons ::*/ , rest => go acc rest
+    | ".." /*RT-TODO: cons ::*/ , rest => go (match acc with _ /*RT-TODO: cons ::*/ , tail => tail | [] => []) rest
+    | part /*RT-TODO: cons ::*/ , rest => go (part /*RT-TODO: cons ::*/ , acc) rest
+  "/" + String::concat "/" (go [] parts)
+
+}
+pub fn find_git_root(directory: _) {
+  if sys::file_exists (filename::concat directory ".git") { Some directory
+  } else {
+    let mut parent = filename::dirname directory;
+    if parent = directory { None } else { find_git_root parent
+
+/* session.ts create / transfer.ts import: subpath is the location
+   directory relative to the project (git root) directory, "" at
+   the root itself. Info omits the empty subpath; the created
+   event carries it. */
+}
+pub fn subpath_of_directory(directory: _) {
+  let mut directory = normalize_path directory;
+  let mut project_directory = 
+    option::value (find_git_root directory) /*~*/default: directory
+  if directory = project_directory { ""
+  } else {
+    String::sub directory
+      (String::length project_directory + 1)
+      (String::length directory - String::length project_directory - 1)
+
+/* resolveDestination: trim, ~ expansion, relative against the
+   session directory, stat checks, project + subpath resolve. */
+}
+pub fn resolve_destination(session_directory: _, home: _, input: _) {
+  let mut input = String::trim input;
+  let mut expanded = expand_home home input;
+  let mut directory = 
+    normalize_path
+      (if filename::is_relative expanded {
+         filename::concat session_directory expanded
+       } else { expanded)
+  if !(sys::file_exists directory) {
+    Error (Destination_not_found directory)
+  } else { if !(sys::is_directory directory) {
+    Error (Destination_not_directory directory)
+  } else {
+    let mut project_directory = 
+      option::value (find_git_root directory) /*~*/default: directory
+    let mut subpath = 
+      if directory = project_directory { None
+      } else {
+        Some
+          (String::sub directory
+             (String::length project_directory + 1)
+             (String::length directory - String::length project_directory - 1))
+    Ok
+      {
+        directory;
+        workspace_id = None;
+        project_id = crate::project_id::resolve directory;
+        subpath;
+      }
+
+}
+pub fn move_payload(location: _) {
+  crate::json::Object
+    [
+      ( "location",
+        crate::json::Object [ ("directory", crate::json::String location.directory) ] );
+      ("projectID", crate::json::String location.project_id);
+    ]
+    /*RT-TODO: pipe |>*/ |fields|
+    match location.subpath {
+    Some subpath => 
+        (match fields {
+         crate::json::Object fields => 
+             crate::json::Object (fields /*RT-TODO: list append @*/ + [ ("subpath", crate::json::String subpath) ])
+         other => other)
+    None => fields
+
+/* session.moved subscribers (the browser attachment close),
+   installed by the CLI wiring. */
+}
+pub fn moved_hook(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (string -> unit)*/, ref: _) {
+    ref (fun _ -> ())
+
+/* Apply a move now (idle session or unavailable source): pending
+   move items are cancelled first, as in move.ts. */
+}
+pub fn apply_move(state: _, session_id: _, location: _) {
+  list::iter
+    (fun (item : inbox_item) ->
+      if item.session_id = session_id && item.kind = "move" {
+        persist_inbox_delete state item.id)
+    !(state.inbox);
+  state.inbox =
+    list::filter
+      (fun (item : inbox_item) -> !(item.session_id = session_id && item.kind = "move"))
+      !(state.inbox);
+  set_location state session_id location;
+  persist_location state session_id location;
+  crate::session_execution::notify_moved session_id;
+  (/*RT-TODO: try*/ *moved_hook session_id { // RT-TODO: with _ -> ())
+
+/* --- revert (session/revert.ts + projector) --- */
+
+}
+pub type RevertError = Revert_busy | Revert_message_not_found of String;
+
+pub fn stage_revert(state: _, store: _, session_id: _, message_id: _, (files: Option<_>) {
+    true) () =
+  if is_active state session_id { Error Revert_busy
+  } else {
+    match crate::session_store::get store session_id {
+    None => Error (Revert_message_not_found message_id)
+    Some session => 
+        let mut history = crate::session::history session;
+        let mut boundary = 
+          let find = |i| { match __arg { // RT-TODO: function };
+            [] => None
+            | message /*RT-TODO: cons ::*/ , rest ->
+                if crate::message::id message = message_id { Some i
+                } else { find (i + 1) rest
+          find 0 history
+        (match boundary {
+        None => Error (Revert_message_not_found message_id)
+        Some boundary => 
+            /* revert.ts plan: assistant messages after the boundary,
+               first snapshot.start per file wins */
+            let mut plan = 
+              list::filteri (fun i _ -> i > boundary) history
+              /*RT-TODO: pipe |>*/ list::fold_left
+                   (fun acc message ->
+                     match message {
+                     crate::message::Assistant
+                         {
+                           snapshot =
+                             Some { crate::message::start = Some start; files; _ };
+                           _;
+                         } ->
+                         list::fold_left
+                           (fun acc file ->
+                             if list::mem_assoc file acc { acc
+                             } else { acc /*RT-TODO: list append @*/ + [ (file, start) ])
+                           acc
+                           (option::value files /*~*/default: [])
+                     _ => acc)
+                   []
+            let mut snapshot_service = !(state.snapshot);
+            let mut original = 
+              match session.crate::session::revert {
+              Some { crate::session::snapshot = Some _ as staged; _ } => staged
+              _ => (
+                  match snapshot_service {
+                  Some service => crate::snapshot::capture service
+                  None => None)
+            let mut restore = 
+              let mut previous = 
+                match (original, session.crate::session::revert) {
+                Some original, Some staged => 
+                    option::value staged.crate::session::files /*~*/default: []
+                    /*RT-TODO: pipe |>*/ list::filter_map (|file|
+                           match crate::json::find "file" file {
+                           Some (crate::json::String path) => Some (path, original)
+                           _ => None)
+                _ => []
+              if files {
+                list::fold_left
+                  (fun acc (path, tree) ->
+                    (path, tree) /*RT-TODO: cons ::*/ , list::remove_assoc path acc)
+                  previous plan
+              } else { previous
+            (match snapshot_service {
+            Some service if restore != [] => 
+                let mut _ = (crate::snapshot::restore service restore)
+            _ => ());
+            let mut paths = if files { list::map fst plan } else { [];
+            let mut files_json = 
+              match (snapshot_service, original) {
+              Some service, Some original => (
+                  let mut current = 
+                    option::value (crate::snapshot::capture service) /*~*/default: original
+                  match
+                    crate::snapshot::diff service /*~*/from: original /*~*/to_: current
+                      paths ()
+                  { // RT-TODO: with
+                  Ok diffs => 
+                      list::map
+                        (fun (diff : crate::tool_edit::file_diff) ->
+                          crate::json::Object
+                            [
+                              ("file", crate::json::String diff.file);
+                              ("patch", crate::json::String diff.patch);
+                              ( "additions",
+                                crate::json::Number (string_of_int diff.additions) );
+                              ( "deletions",
+                                crate::json::Number (string_of_int diff.deletions) );
+                              ( "status",
+                                crate::json::String
+                                  (crate::tool_edit::status_to_string diff.status) );
+                            ])
+                        diffs
+                  Error _ => [])
+              _ => []
+            let mut revert = 
+              { message_id; snapshot = original; files = files_json }
+            hashtbl::replace state.reverts session_id revert;
+            persist_revert state session_id (Some revert);
+            session.crate::session::revert <-
+              Some
+                {
+                  crate::session::messageID = message_id;
+                  partID = None;
+                  snapshot = original;
+                  files = Some files_json;
+                };
+            crate::session::touch session;
+            repl_cancel session_id;
+            repl_forget session_id;
+            Ok revert)
+
+}
+pub fn clear_revert(state: _, store: _, session_id: _) {
+  if is_active state session_id { Error Revert_busy
+  } else { {
+    /* revert.ts clear: restore staged files from the original
+       snapshot before publishing Cleared. */
+    (match (!(state.snapshot), crate::session_store::get store session_id) {
+     Some service, Some session => (
+         match session.crate::session::revert {
+         Some staged => (
+             match staged.crate::session::snapshot {
+             Some original => 
+                 let mut files = 
+                   option::value staged.crate::session::files /*~*/default: []
+                   /*RT-TODO: pipe |>*/ list::filter_map (|file|
+                          match crate::json::find "file" file {
+                          Some (crate::json::String path) => Some (path, original)
+                          _ => None)
+                 if files != [] { let _ = (crate::snapshot::restore service files)
+             None => ())
+         None => ())
+     _ => ());
+    hashtbl::remove state.reverts session_id;
+    persist_revert state session_id None;
+    (match crate::session_store::get store session_id {
+     Some session => 
+         session.crate::session::revert <- None;
+         crate::session::touch session
+     None => ());
+    repl_forget session_id;
+    Ok ()
+}
+
+/* Commit: delete messages at/after the boundary and inbox items
+   enqueued after it, clear the staged revert. No-op when nothing
+   is staged. */
+pub fn commit_revert(state: _, store: _, session_id: _) {
+  if is_active state session_id { Error Revert_busy
+  } else {
+    /* fall back to the staged revert on the session object: the
+       TUI stages through a throwaway deep state, so this state's
+       table may not hold it, but the boundary is recorded on the
+       session and admission must still truncate there */
+    let mut staged = 
+      match revert_of state session_id {
+      Some _ as found => found
+      None => (
+          match crate::session_store::get store session_id {
+          Some session => (
+              match session.crate::session::revert {
+              Some revert => 
+                  Some
+                    {
+                      message_id = revert.crate::session::messageID;
+                      snapshot = revert.crate::session::snapshot;
+                      files =
+                        option::value revert.crate::session::files /*~*/default: [];
+                    }
+              None => None)
+          None => None)
+    match staged {
+    None => Ok ()
+    Some revert => (
+        match crate::session_store::get store session_id {
+        None => 
+            hashtbl::remove state.reverts session_id;
+            persist_revert state session_id None;
+            Ok ()
+        Some session => 
+            let mut history = crate::session::history session;
+            let mut boundary_index = 
+              let find = |i| { match __arg { // RT-TODO: function };
+                [] => None
+                | message /*RT-TODO: cons ::*/ , rest ->
+                    if crate::message::id message = revert.message_id { Some i
+                    } else { find (i + 1) rest
+              find 0 history
+            (match boundary_index {
+             Some index => 
+                 (match !(state.db) {
+                  Some db => (
+                      match
+                        crate::sqlite_store::message_seq db session_id
+                          revert.message_id
+                      { // RT-TODO: with
+                      Some seq => 
+                          repl_release_from_sql db session_id seq
+                      None => repl_forget session_id)
+                  None => repl_forget session_id);
+                 let mut kept = 
+                   list::filteri (fun i _ -> i < index) history
+                 session.crate::session::messages_rev <- list::rev kept;
+                 list::iter
+                   (fun (item : inbox_item) ->
+                     if
+                       item.session_id = session_id
+                       && item.admitted_after > index
+                     { persist_inbox_delete state item.id)
+                   !(state.inbox);
+                 state.inbox =
+                   list::filter
+                     (fun (item : inbox_item) ->
+                       not
+                         (item.session_id = session_id
+                         && item.admitted_after > index))
+                     !(state.inbox)
+             None => ());
+            hashtbl::remove state.reverts session_id;
+            persist_revert state session_id None;
+            session.crate::session::revert <- None;
+            crate::session::touch session;
+            Ok ())
+
+/* Compaction admission (session/session.ts compact over
+   session/inbox.ts): a staged revert commits first, one pending
+   compaction per session (a second request returns the pending
+   item), the same input id is idempotent, and an id owned by
+   another inbox item or a durable message conflicts. Shared by
+   the session.compact handler and the goal plugin's
+   ctx.session.compact, which admits exactly this item. */
+}
+pub enum CompactionAdmission {
+    Compaction_admitted(inbox_item),
+    Compaction_conflict(String),
+    Compaction_session_not_found,
+    
+}
+pub fn admit_compaction(state: _, store: _, session_id: _, id: Option<_>, (delivery: Option<_>) {
+    "steer") () =
+  match crate::session_store::get store session_id {
+  None => Compaction_session_not_found
+  Some session => 
+      let mut _ = (commit_revert state store session_id);
+      /* A freshly generated id cannot collide { // RT-TODO: with an existing
+         message in practice (ascending ids); checking ownership
+         scanned every cached session's history plus a guaranteed
+         -empty DB lookup on the caller's thread -- the TUI
+         admission froze on it in long sessions. Only a
+         caller-supplied id needs the conflict check. */
+      let mut generated = id = None;
+      let mut input_id = option::value id /*~*/default: (crate::message::create_id ());
+      (match find_inbox state input_id {
+       Some item
+         when item.kind = "compaction" && item.session_id = session_id ->
+           Compaction_admitted item
+       Some _ => Compaction_conflict input_id
+       None => 
+           let mut message_owner = 
+             (*generated)
+             && crate::session_store::find_message_owner store input_id != None
+           if message_owner { Compaction_conflict input_id
+           } else {
+             match
+               inbox_list state session_id
+               /*RT-TODO: pipe |>*/ list::find_opt (fun (item : inbox_item) ->
+                      item.kind = "compaction")
+             { // RT-TODO: with
+             Some pending => Compaction_admitted pending
+             None => 
+                 Compaction_admitted
+                   (admit state session_id /*~*/id: input_id
+                      /*~*/kind: "compaction" /*~*/payload: (crate::json::Object []) delivery
+                      /*~*/admitted_after: (crate::session::count session)))
+
+/* --- form (core/src/form.ts) --- */
+
+}

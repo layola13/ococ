@@ -1,0 +1,510 @@
+// Ported from lib/skill_discovery.ml (ococ 0.1.249)
+// Remote skill discovery, mirroring packages/core/src/skill/discovery.ts:
+// pull(url) fetches <base>index.json ({skills:[{name,version?,files[]}]}),
+// downloads each skill's files into <cache>/skills/<sha1(base)>/<name>,
+// and returns the roots that actually contain SKILL.md or <name>.md.
+//
+// Semantics copied bug-for-bug:
+// - index fetch/parse failure returns [] without consulting the cache
+//   (a restart while offline loses remote skills even if cached);
+// - a skill whose name is unsafe, whose files lack the manifest, or
+//   with any unsafe/cross-origin file is skipped whole, with no file
+//   requests issued for it;
+// - no version, or version matching .opencode-version: fill in missing
+//   files in place (existing files are never refreshed, stale files
+//   stay, a single non-manifest failure is tolerated);
+// - version changed: download everything into a staging directory and
+//   atomically swap it in only when every file and the manifest are
+//   present; any failure keeps the old cache untouched;
+// - HTTP failures (including non-2xx) are retried twice with
+//   exponential backoff and then swallowed with a log line.
+
+use crate::json::Json;
+use std::collections::HashMap;
+use std::io::Write;
+use std::sync::{Mutex, OnceLock};
+
+// OCaml: type fetch = url:string -> headers:(string*string) list
+//          -> (int * string) option
+pub type Fetch = fn(url: &str, headers: &[(String, String)]) -> Option<(i64, String)>;
+
+pub fn log_error(message: &str) {
+    // OCaml: try ... with _ -> ()
+    let result = (|| -> std::io::Result<()> {
+        let paths = crate::platform::paths::current();
+        crate::platform::paths::mkdir_p(&paths.log);
+        let path = crate::platform::paths::join(&paths.log, "opencode.log");
+        let mut channel = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(path)?;
+        // OCaml open_out_gen [Open_append; Open_creat] 0o644
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = channel.set_permissions(std::fs::Permissions::from_mode(0o644));
+        }
+        channel.write_all(format!("ERROR {}\n", message).as_bytes())?;
+        Ok(())
+    })();
+    let _ = result;
+}
+
+// Http_engine (sqrequest first, curl fallback), binary-safe body.
+pub fn http_fetch(url: &str, headers: &[(String, String)]) -> Option<(i64, String)> {
+    let curl_argv = |config: &str| -> Vec<String> {
+        vec![
+            "curl".to_string(), "-q".to_string(), "-sS".to_string(),
+            "-i".to_string(), "-L".to_string(), "--max-redirs".to_string(),
+            "20".to_string(), "-K".to_string(), config.to_string(),
+            "--".to_string(), url.to_string(),
+        ]
+    };
+    // OCaml labelled args: ~method_:"GET" ~url ~headers ~body:None
+    // ~redirects:20 ~curl_argv ()
+    match crate::http_engine::request(
+        "GET", url, headers, None, 20, &curl_argv,
+    ) {
+        Err(_) => None,
+        Ok(collected) => {
+            if crate::http_engine::exit_code(&collected.status) != 0 {
+                None
+            } else {
+                match crate::http_engine::split_head(&collected.raw) {
+                    Some((status, _headers, body)) => Some((status, body)),
+                    None => None,
+                }
+            }
+        }
+    }
+}
+
+// retryTransient: 2 retries, exponential 200ms jittered, on transport
+// errors and non-2xx responses (filterStatusOk).
+pub fn fetch_ok(
+    fetch: Fetch,
+    url: &str,
+    headers: &[(String, String)],
+) -> Option<String> {
+    fn attempt(
+        fetch: Fetch,
+        url: &str,
+        headers: &[(String, String)],
+        retries_left: i64,
+        delay: f64,
+    ) -> Option<String> {
+        match fetch(url, headers) {
+            Some((status, body)) if status >= 200 && status < 300 => Some(body),
+            _ => {
+                if retries_left <= 0 {
+                    None
+                } else {
+                    // Unix.sleepf (delay *. (0.5 +. Random.float 1.0))
+                    std::thread::sleep(std::time::Duration::from_secs_f64(
+                        delay * (0.5 + rt_random_float_1()),
+                    ));
+                    attempt(fetch, url, headers, retries_left - 1, delay * 2.0)
+                }
+            }
+        }
+    }
+    attempt(fetch, url, headers, 2, 0.2)
+}
+
+// RT-STUB: Random.float / Random.int (OCaml Random state; std has no
+// RNG). Loud stub: compile phase wires the shared runtime RNG.
+pub fn rt_random_float_1() -> f64 {
+    panic!("RT-STUB: Random.float")
+}
+// RT-STUB: Random.int
+pub fn rt_random_int(_bound: i64) -> i64 {
+    panic!("RT-STUB: Random.int")
+}
+
+// Hash.fast is SHA-1 hex; Digest.string is MD5, which put the
+// download cache under a different directory than the original
+// (par182 dual-serve).
+pub fn sha1_hex(text: &str) -> String {
+    crate::project_id::sha1_hex(text)
+}
+
+pub fn exists(path: &str) -> bool {
+    // OCaml: try Sys.file_exists path with Sys_error _ -> false
+    std::path::Path::new(path).exists()
+}
+
+pub fn read_file_opt(path: &str) -> Option<String> {
+    // OCaml open_in_bin + really_input_string; Sys_error/End_of_file
+    // -> None. Body is binary-safe in OCaml; String here must carry
+    // the same bytes (RT-TODO: lossy UTF-8 if file is not UTF-8).
+    match std::fs::read(path) {
+        Ok(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
+        Err(_) => None,
+    }
+}
+
+// OCaml raises Sys_error/Unix_error on failure; callers catch.
+// Result<_, String> carries the OS error text.
+pub fn write_file(path: &str, body: &str) -> Result<(), String> {
+    let dirname = std::path::Path::new(path)
+        .parent()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|| ".".to_string());
+    crate::platform::paths::mkdir_p(&dirname);
+    std::fs::write(path, body).map_err(|e| e.to_string())
+}
+
+pub fn remove_tree(path: &str) {
+    // OCaml: lstat; None -> (); S_DIR -> recurse + rmdir (errors
+    // swallowed); else unlink (errors swallowed).
+    let info = match std::fs::symlink_metadata(path) {
+        Ok(info) => info,
+        Err(_) => return,
+    };
+    if info.is_dir() {
+        match std::fs::read_dir(path) {
+            Ok(entries) => {
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    remove_tree(&crate::platform::paths::join(path, &name));
+                }
+            }
+            Err(_) => {}
+        }
+        let _ = std::fs::remove_dir(path);
+    } else {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+// URL origin (scheme://host[:port], lowercased scheme/host) for the
+// cross-origin file check; None when the URL does not parse.
+pub fn origin(url: &str) -> Option<String> {
+    let colon = url.find(':')?;
+    let scheme = url[..colon].to_ascii_lowercase();
+    let rest = &url[colon + 1..];
+    if rest.len() < 2 || &rest[..2] != "//" {
+        return None;
+    }
+    let authority = &rest[2..];
+    let stop = ['/', '?', '#']
+        .iter()
+        .filter_map(|c| authority.find(*c))
+        .min()
+        .unwrap_or(authority.len());
+    let authority = &authority[..stop];
+    // strip userinfo
+    let authority = match authority.rfind('@') {
+        Some(at) => &authority[at + 1..],
+        None => authority,
+    };
+    if authority == "" {
+        None
+    } else {
+        Some(format!("{}://{}", scheme, authority.to_ascii_lowercase()))
+    }
+}
+
+pub fn encode_uri_component(value: &str) -> String {
+    fn unreserved(c: u8) -> bool {
+        (c >= b'a' && c <= b'z')
+            || (c >= b'A' && c <= b'Z')
+            || (c >= b'0' && c <= b'9')
+            || c == b'-' || c == b'_' || c == b'.' || c == b'~'
+            || c == b'!' || c == b'*' || c == b'\'' || c == b'(' || c == b')'
+    }
+    let mut buffer = String::with_capacity(value.len());
+    for c in value.bytes() {
+        if unreserved(c) {
+            buffer.push(c as char);
+        } else {
+            buffer.push_str(&format!("%{:02X}", c));
+        }
+    }
+    buffer
+}
+
+#[derive(Clone, Debug)]
+pub struct IndexSkill {
+    pub name: String,
+    pub version: Option<String>,
+    pub files: Vec<String>,
+}
+
+// Schema decode: any type mismatch fails the whole index.
+pub fn decode_index(body: &str) -> Option<Vec<IndexSkill>> {
+    let json = match crate::json::parse(body) {
+        Ok(json) => json,
+        Err(_) => return None,
+    };
+    let items = crate::json::find("skills", &json)
+        .and_then(|v| crate::json::as_array(v))?;
+    let decode = |item: &Json| -> Option<IndexSkill> {
+        let name = crate::json::find("name", item)
+            .and_then(|v| crate::json::as_string(v))?;
+        let version_field = crate::json::find("version", item);
+        let files = crate::json::find("files", item)
+            .and_then(|v| crate::json::as_array(v))?;
+        let version: Option<Option<String>> = match version_field {
+            None => Some(None),
+            Some(value) => crate::json::as_string(value).map(|v| Some(v)),
+        };
+        let mut decoded_files: Option<Vec<String>> = Some(Vec::new());
+        for file in files.iter().rev() {
+            decoded_files = match (crate::json::as_string(file), decoded_files) {
+                (Some(file), Some(mut acc)) => {
+                    acc.insert(0, file);
+                    Some(acc)
+                }
+                _ => None,
+            };
+        }
+        match (version, decoded_files) {
+            (Some(version), Some(files)) => Some(IndexSkill { name, version, files }),
+            _ => None,
+        }
+    };
+    let mut acc: Option<Vec<IndexSkill>> = Some(Vec::new());
+    for item in items.iter().rev() {
+        acc = match (decode(item), acc) {
+            (Some(skill), Some(mut acc)) => {
+                acc.insert(0, skill);
+                Some(acc)
+            }
+            _ => None,
+        };
+    }
+    acc
+}
+
+pub fn download(fetch: Fetch, url: &str, destination: &str) -> bool {
+    if exists(destination) {
+        true
+    } else {
+        match fetch_ok(fetch, url, &[]) {
+            Some(body) => match write_file(destination, &body) {
+                Ok(()) => true,
+                Err(_) => {
+                    log_error(&format!("failed to download skill file url={}", url));
+                    false
+                }
+            },
+            None => {
+                log_error(&format!("failed to download skill file url={}", url));
+                false
+            }
+        }
+    }
+}
+
+// OCaml: pull ?(fetch = http_fetch) ?cache url
+pub fn pull(fetch: Fetch, cache: Option<&str>, url: &str) -> Vec<String> {
+    let base = if url != "" && url.ends_with('/') {
+        url.to_string()
+    } else {
+        format!("{}/", url)
+    };
+    let base_origin = match origin(&base) {
+        None => {
+            log_error(&format!(
+                "failed to fetch skill index url={}index.json",
+                base
+            ));
+            return Vec::new();
+        }
+        Some(base_origin) => base_origin,
+    };
+    let index_url = format!("{}index.json", base);
+    let index = match fetch_ok(
+        fetch,
+        &index_url,
+        &[("Accept".to_string(), "application/json".to_string())],
+    ) {
+        Some(body) => decode_index(&body),
+        None => None,
+    };
+    let skills = match index {
+        None => {
+            log_error(&format!("failed to fetch skill index url={}", index_url));
+            return Vec::new();
+        }
+        Some(skills) => skills,
+    };
+    let cache = cache
+        .map(|c| c.to_string())
+        .unwrap_or_else(|| crate::platform::paths::current().cache);
+    let source_root = crate::platform::paths::join_all(
+        &cache,
+        &["skills".to_string(), sha1_hex(&base)],
+    );
+    let mut roots: Vec<String> = Vec::new();
+    for skill in &skills {
+        roots.extend(pull_one(fetch, &base, &base_origin, &source_root, skill));
+    }
+    roots
+}
+
+fn pull_one(
+    fetch: Fetch,
+    base: &str,
+    base_origin: &str,
+    source_root: &str,
+    skill: &IndexSkill,
+) -> Vec<String> {
+    if !crate::instructions::is_safe_segment(&skill.name) {
+        return Vec::new();
+    }
+    if !(skill.files.iter().any(|f| f == "SKILL.md")
+        || skill.files.iter().any(|f| *f == format!("{}.md", skill.name)))
+    {
+        return Vec::new();
+    }
+    let root = crate::platform::paths::join(source_root, &skill.name);
+    let skill_url = format!("{}{}/", base, encode_uri_component(&skill.name));
+    // Whole-skill validation before any file request.
+    let mut files: Option<Vec<(String, String, String)>> = Some(Vec::new());
+    for file in skill.files.iter().rev() {
+        files = match files {
+            None => None,
+            Some(mut acc) => {
+                if !crate::instructions::is_safe_relative_path(file) {
+                    None
+                } else {
+                    let resource = format!("{}{}", skill_url, file);
+                    if origin(&resource).as_deref() != Some(base_origin) {
+                        None
+                    } else {
+                        let mut destination = root.clone();
+                        for part in file.split('/') {
+                            destination =
+                                crate::platform::paths::join(&destination, part);
+                        }
+                        if destination == root
+                            || !crate::instructions::contains_directory(
+                                &root,
+                                &destination,
+                            )
+                        {
+                            None
+                        } else {
+                            acc.insert(0, (file.clone(), resource, destination));
+                            Some(acc)
+                        }
+                    }
+                }
+            }
+        };
+    }
+    let files = match files {
+        None => return Vec::new(),
+        Some(files) => files,
+    };
+    let version_file = crate::platform::paths::join(&root, ".opencode-version");
+    let current = match &skill.version {
+        None => None,
+        Some(_) => read_file_opt(&version_file),
+    };
+    match &skill.version {
+        None => {
+            for (_file, resource, destination) in &files {
+                let _ = download(fetch, resource, destination);
+            }
+        }
+        Some(version) if current.as_deref() == Some(version.as_str()) => {
+            for (_file, resource, destination) in &files {
+                let _ = download(fetch, resource, destination);
+            }
+        }
+        Some(version) => {
+            // Unix.getpid ()
+            let token = format!(
+                "{}-{}",
+                std::process::id(),
+                rt_random_int(1_000_000_000)
+            );
+            let staging = format!("{}.tmp-{}", root, token);
+            let backup = format!("{}.old-{}", root, token);
+            let refresh = (|| -> Result<(), String> {
+                let mut downloaded: Vec<bool> = Vec::new();
+                for (file, resource, _destination) in &files {
+                    let mut destination = staging.clone();
+                    for part in file.split('/') {
+                        destination =
+                            crate::platform::paths::join(&destination, part);
+                    }
+                    downloaded.push(download(fetch, resource, &destination));
+                }
+                if downloaded.iter().all(|ok| *ok)
+                    && (exists(&crate::platform::paths::join(&staging, "SKILL.md"))
+                        || exists(&crate::platform::paths::join(
+                            &staging,
+                            &format!("{}.md", skill.name),
+                        )))
+                {
+                    write_file(
+                        &crate::platform::paths::join(&staging, ".opencode-version"),
+                        version,
+                    )?;
+                    let cached = exists(&root);
+                    if cached {
+                        std::fs::rename(&root, &backup)
+                            .map_err(|e| e.to_string())?;
+                    }
+                    // OCaml: rename staging root, on Unix_error restore
+                    // backup (swallowing its error) and re-raise.
+                    if let Err(error) = std::fs::rename(&staging, &root) {
+                        if cached {
+                            let _ = std::fs::rename(&backup, &root);
+                        }
+                        return Err(error.to_string());
+                    }
+                    if cached {
+                        remove_tree(&backup);
+                    }
+                }
+                Ok(())
+            })();
+            if refresh.is_err() {
+                log_error(&format!("failed to refresh skill skill={}", skill.name));
+            }
+            remove_tree(&staging);
+        }
+    }
+    if exists(&crate::platform::paths::join(&root, "SKILL.md"))
+        || exists(&crate::platform::paths::join(
+            &root,
+            &format!("{}.md", skill.name),
+        ))
+    {
+        vec![root]
+    } else {
+        Vec::new()
+    }
+}
+
+// Refresh state (config/plugin/skill.ts): a URL source that loaded
+// completely is not re-pulled until the sources change; one that
+// returned no directories (fetch failure or empty index) is marked
+// incomplete and retried on the next load. Without this, every
+// system-prompt assembly would re-GET index.json.
+// OCaml: pull_cache : (string, string list) Hashtbl.t; pull_mutex.
+pub fn pull_cache() -> &'static Mutex<HashMap<String, Vec<String>>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, Vec<String>>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub fn pull_memoized(url: &str) -> Vec<String> {
+    // OCaml Mutex.lock + Fun.protect finally unlock; the lock is
+    // held across pull (re-entrant pull would deadlock, as source).
+    let mut cache = pull_cache().lock().unwrap();
+    match cache.get(url) {
+        Some(directories) => directories.clone(),
+        None => {
+            let directories = pull(http_fetch, None, url);
+            if !directories.is_empty() {
+                cache.insert(url.to_string(), directories.clone());
+            }
+            directories
+        }
+    }
+}

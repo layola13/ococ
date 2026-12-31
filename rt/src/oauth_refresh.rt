@@ -1,0 +1,593 @@
+// Ported from lib/oauth_refresh.ml (ococ 0.1.249).
+// OAuth refresh and external credential resolution, mirroring
+// opencode: packages/core/src/credential.ts (expiring, refresh lock,
+// stale re-check, changed-meanwhile discard, empty-token Updated
+// event), packages/core/src/integration.ts connection.resolve
+// (non-OAuth values returned as-is; OAuth refreshed only when a
+// refresh implementation exists and the token is expiring; failures
+// wrapped in AuthorizationError), and the token-endpoint shape of
+// plugin/provider/chatgpt.ts (form grant_type=refresh_token,
+// invalid_grant replaced by the provider's reconnect message, other
+// failures "Request failed: <status>", expires_in default 3600).
+// External credentials carry no token: the provider fetches one
+// itself (e.g. Azure CLI, cached until five minutes before expiry).
+//
+// RT-TODO: exact crate::credential type names (store/entry/value)
+// are pinned by that module's port; names below follow the contract
+// (module Credential -> crate::credential, its value type -> Value).
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use crate::credential::{self, Value};
+use crate::json::Json;
+
+pub fn expiring(now_ms: i64, value: &Value) -> bool {
+    credential::expiring(now_ms, value)
+}
+
+pub const DEFAULT_MARGIN_MS: i64 = 5 * 60 * 1000;
+pub const REFRESH_TIMEOUT_MS: i64 = 30_000;
+// OCaml names kept as values too:
+pub fn default_margin_ms() -> i64 {
+    DEFAULT_MARGIN_MS
+}
+pub fn refresh_timeout_ms() -> i64 {
+    REFRESH_TIMEOUT_MS
+}
+
+#[derive(Clone, Debug)]
+pub enum Error {
+    AuthorizationError(String),
+}
+
+pub fn error_message(error: &Error) -> String {
+    match error {
+        Error::AuthorizationError(message) => message.clone(),
+    }
+}
+
+// --- Refresh lock: credential-refresh:<id> file lock (flock) plus an
+// in-process pending registry. Synchronous OCaml cannot join a
+// running refresh the way Effect fibers do, so a re-entrant call for
+// the same id reports the in-progress refresh instead of sharing it;
+// separate processes still serialize on the file lock. ---
+
+static PENDING: Mutex<Option<HashMap<String, ()>>> = Mutex::new(None);
+
+fn pending_contains(id: &str) -> bool {
+    let guard = PENDING.lock().unwrap();
+    match &*guard {
+        Some(map) => map.contains_key(id),
+        None => false,
+    }
+}
+fn pending_insert(id: &str) {
+    let mut guard = PENDING.lock().unwrap();
+    guard
+        .get_or_insert_with(HashMap::new)
+        .insert(id.to_string(), ());
+}
+fn pending_remove(id: &str) {
+    let mut guard = PENDING.lock().unwrap();
+    if let Some(map) = &mut *guard {
+        map.remove(id);
+    }
+}
+
+pub fn lock_filename(id: &str) -> String {
+    let sanitize = |c: char| match c {
+        'a'..='z' | 'A'..='Z' | '0'..='9' | '-' | '_' | '.' => c,
+        _ => '_',
+    };
+    format!(
+        "credential-refresh-{}.lock",
+        id.chars().map(sanitize).collect::<String>()
+    )
+}
+
+// RT-STUB: Unix.lockf (flock F_LOCK/F_ULOCK) — no std equivalent;
+// the file is opened/created 0o600 exactly as the OCaml, but the
+// advisory lock itself is not taken. Loud at compile-fix time:
+// replace with a real flock extern.
+fn stub_lockf(_fd: &std::fs::File, _lock: bool) {
+    // RT-STUB: Unix.lockf
+    panic!("RT-STUB: Unix.lockf not yet implemented");
+}
+
+pub fn with_file_lock<T, F: FnOnce() -> T>(lock_dir: Option<&str>, id: &str, f: F) -> T {
+    match lock_dir {
+        None => f(),
+        Some(dir) => {
+            let path = std::path::Path::new(dir).join(lock_filename(id));
+            // Unix.openfile path [O_CLOEXEC; O_CREAT; O_RDWR] 0o600
+            #[cfg(unix)]
+            let fd = {
+                use std::os::unix::fs::OpenOptionsExt;
+                std::fs::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .create(true)
+                    .mode(0o600)
+                    .custom_flags(libc_o_cloexec())
+                    .open(&path)
+                    .unwrap_or_else(|e| panic!("Unix.openfile {}: {}", path.display(), e))
+            };
+            #[cfg(not(unix))]
+            let fd = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create(true)
+                .open(&path)
+                .unwrap_or_else(|e| panic!("Unix.openfile {}: {}", path.display(), e));
+            // Fun.protect ~finally:(close fd)
+            let result = {
+                stub_lockf(&fd, true); // Unix.lockf fd F_LOCK 0
+                let r = f();
+                stub_lockf(&fd, false); // Unix.lockf fd F_ULOCK 0
+                r
+            };
+            drop(fd); // Unix.close fd
+            result
+        }
+    }
+}
+
+#[cfg(unix)]
+fn libc_o_cloexec() -> i32 {
+    // O_CLOEXEC on Linux.
+    0o2000000
+}
+
+#[derive(Clone, Debug)]
+pub enum Outcome {
+    Refreshed(Value),
+    AlreadyRefreshed(Value),
+    DiscardedChanged(Value),
+    Gone,
+}
+
+pub fn outcome_value(outcome: &Outcome) -> Option<Value> {
+    match outcome {
+        Outcome::Refreshed(value)
+        | Outcome::AlreadyRefreshed(value)
+        | Outcome::DiscardedChanged(value) => Some(value.clone()),
+        Outcome::Gone => None,
+    }
+}
+
+fn now_ms_default() -> i64 {
+    // int_of_float (Unix.gettimeofday () *. 1000.)
+    let dur = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    (dur.as_secs_f64() * 1000.0) as i64
+}
+
+// Credential.refresh: re-read under the lock, skip when not stale,
+// discard the result when the row changed while refreshing, save
+// otherwise, and notify when a renewal leaves no token at all.
+// Resolves Gone when the credential is missing or not OAuth.
+//
+// OCaml labelled/optional args: ?lock_dir ?(timeout_ms=30_000)
+// ?(now_ms=gettimeofday) ?(on_updated=noop) ~id ~stale ~refresh ().
+// RT-TODO: store type name from crate::credential port.
+pub fn refresh<S, Stale, RefreshFn, NowFn, UpdatedFn>(
+    store: &S,
+    lock_dir: Option<&str>,
+    timeout_ms: Option<i64>,
+    now_ms: Option<NowFn>,
+    on_updated: Option<UpdatedFn>,
+    id: &str,
+    stale: Stale,
+    refresh_fn: RefreshFn,
+) -> Result<Outcome, Error>
+where
+    Stale: Fn(&Value, i64) -> bool,
+    RefreshFn: Fn(&Value) -> Result<Value, String>,
+    NowFn: Fn() -> i64,
+    UpdatedFn: Fn(&str, &str),
+{
+    let timeout_ms = timeout_ms.unwrap_or(REFRESH_TIMEOUT_MS);
+    let now = || match &now_ms {
+        Some(f) => f(),
+        None => now_ms_default(),
+    };
+    if pending_contains(id) {
+        return Err(Error::AuthorizationError(
+            "credential refresh already in progress".to_string(),
+        ));
+    }
+    pending_insert(id);
+    // Fun.protect ~finally:(remove pending id)
+    let result = with_file_lock(lock_dir, id, || {
+        let current_entry = credential::get(store, id);
+        match current_entry {
+            None => Ok(Outcome::Gone),
+            Some(entry) => match &entry.value {
+                Value::Key(_) | Value::External(_) => Ok(Outcome::Gone),
+                Value::OAuth {
+                    access: current_access,
+                    refresh: current_refresh,
+                    ..
+                } => {
+                    let current = entry.value.clone();
+                    let current_access = current_access.clone();
+                    let current_refresh = current_refresh.clone();
+                    if !stale(&current, now()) {
+                        Ok(Outcome::AlreadyRefreshed(current))
+                    } else {
+                        let started = now();
+                        match refresh_fn(&current) {
+                            Err(message) => Err(Error::AuthorizationError(message)),
+                            Ok(value) => {
+                                if now() - started > timeout_ms {
+                                    Err(Error::AuthorizationError(format!(
+                                        "credential refresh timed out after {} seconds",
+                                        timeout_ms / 1000
+                                    )))
+                                } else {
+                                    match credential::get(store, id) {
+                                        None => Ok(Outcome::Gone),
+                                        Some(latest) => match &latest.value {
+                                            Value::Key(_) | Value::External(_) => {
+                                                Ok(Outcome::Gone)
+                                            }
+                                            Value::OAuth {
+                                                access: latest_access,
+                                                refresh: latest_refresh,
+                                                ..
+                                            } => {
+                                                if *latest_access != current_access
+                                                    || *latest_refresh != current_refresh
+                                                {
+                                                    Ok(Outcome::DiscardedChanged(
+                                                        latest.value.clone(),
+                                                    ))
+                                                } else {
+                                                    let _ = credential::update(
+                                                        store,
+                                                        id,
+                                                        value.clone(),
+                                                    );
+                                                    if let Value::OAuth {
+                                                        access,
+                                                        refresh,
+                                                        ..
+                                                    } = &value
+                                                    {
+                                                        if access.is_empty()
+                                                            && refresh.is_empty()
+                                                            && (!current_access.is_empty()
+                                                                || !current_refresh
+                                                                    .is_empty())
+                                                        {
+                                                            if let Some(cb) = &on_updated {
+                                                                cb(
+                                                                    &entry.integration_id,
+                                                                    id,
+                                                                );
+                                                            }
+                                                        }
+                                                    }
+                                                    Ok(Outcome::Refreshed(value))
+                                                }
+                                            }
+                                        },
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+        }
+    });
+    pending_remove(id);
+    result
+}
+
+// --- Token endpoint (mockable transport) ---
+
+#[derive(Clone, Debug)]
+pub struct TokenResponse {
+    pub access_token: String,
+    pub refresh_token: String,
+    pub expires_in: Option<i64>,
+    pub scope: Option<String>,
+}
+
+pub fn parse_token_response(body: &str) -> Result<TokenResponse, String> {
+    match Json::parse(body) {
+        Err(_) => Err("token response is not valid JSON".to_string()),
+        Ok(json) => {
+            let string_field = |name: &str| match json.find(name) {
+                Some(Json::String(value)) => Some(value.clone()),
+                _ => None,
+            };
+            match (string_field("access_token"), string_field("refresh_token")) {
+                (Some(access_token), Some(refresh_token)) => Ok(TokenResponse {
+                    access_token,
+                    refresh_token,
+                    expires_in: match json.find("expires_in") {
+                        Some(value) => value.as_int(),
+                        None => None,
+                    },
+                    scope: string_field("scope"),
+                }),
+                _ => Err(
+                    "token response is missing access_token or refresh_token".to_string(),
+                ),
+            }
+        }
+    }
+}
+
+pub fn is_invalid_grant(body: &str) -> bool {
+    match Json::parse(body) {
+        Ok(json) => json.find("error") == Some(&Json::String("invalid_grant".to_string())),
+        Err(_) => false,
+    }
+}
+
+pub fn form_encode(pairs: &[(String, String)]) -> String {
+    let encode = |text: &str| -> String {
+        let mut buffer = String::with_capacity(text.len());
+        for c in text.chars() {
+            match c {
+                'a'..='z' | 'A'..='Z' | '0'..='9' | '-' | '_' | '.' | '~' => {
+                    buffer.push(c)
+                }
+                ' ' => buffer.push('+'),
+                c => {
+                    // Printf.bprintf buffer "%%%02X" (Char.code c)
+                    // OCaml iterates bytes; non-ASCII chars here are
+                    // encoded per UTF-8 byte to match.
+                    let mut buf = [0u8; 4];
+                    for b in c.encode_utf8(&mut buf).bytes() {
+                        buffer.push_str(&format!("%{:02X}", b));
+                    }
+                }
+            }
+        }
+        buffer
+    };
+    pairs
+        .iter()
+        .map(|(name, value)| format!("{}={}", encode(name), encode(value)))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+#[derive(Clone, Debug)]
+pub struct TokenRequest {
+    pub url: String,
+    pub content_type: String,
+    pub body: String,
+    // Extra headers the transport must send with the form post,
+    // e.g. an MCP server's configured headers when the token
+    // endpoint shares its origin (oauth.ts loggedFetch).
+    pub headers: Vec<(String, String)>,
+}
+
+// chatgpt.ts refresh(): form body grant_type/client_id/refresh_token
+// (+resource when the provider uses one).
+pub fn refresh_request(
+    url: &str,
+    client_id: &str,
+    resource: Option<&str>,
+    headers: Option<Vec<(String, String)>>,
+    current: &Value,
+) -> Result<TokenRequest, String> {
+    match current {
+        Value::OAuth {
+            refresh: refresh_token,
+            ..
+        } => {
+            let mut pairs = vec![
+                ("grant_type".to_string(), "refresh_token".to_string()),
+                ("client_id".to_string(), client_id.to_string()),
+                ("refresh_token".to_string(), refresh_token.clone()),
+            ];
+            if let Some(resource) = resource {
+                pairs.push(("resource".to_string(), resource.to_string()));
+            }
+            Ok(TokenRequest {
+                url: url.to_string(),
+                content_type: "application/x-www-form-urlencoded".to_string(),
+                headers: headers.unwrap_or_default(),
+                body: form_encode(&pairs),
+            })
+        }
+        _ => Err("credential is not an OAuth credential".to_string()),
+    }
+}
+
+pub fn apply_token_response(now_ms: i64, current: &Value, tokens: &TokenResponse) -> Value {
+    match current {
+        Value::OAuth {
+            method_id,
+            metadata,
+            ..
+        } => {
+            let metadata = match (metadata, &tokens.scope) {
+                (fields_opt, Some(scope)) => {
+                    let fields = fields_opt.clone().unwrap_or_default();
+                    let scopes: Vec<Json> = scope
+                        .split(' ')
+                        .filter(|part| !part.is_empty())
+                        .map(|part| Json::String(part.to_string()))
+                        .collect();
+                    let mut kept: Vec<(String, Json)> = fields
+                        .into_iter()
+                        .filter(|(name, _)| name != "scopes")
+                        .collect();
+                    kept.push(("scopes".to_string(), Json::Array(scopes)));
+                    Some(kept)
+                }
+                _ => metadata.clone(),
+            };
+            Value::OAuth {
+                method_id: method_id.clone(),
+                refresh: tokens.refresh_token.clone(),
+                access: tokens.access_token.clone(),
+                expires: now_ms + tokens.expires_in.unwrap_or(3600) * 1000,
+                metadata,
+            }
+        }
+        other => other.clone(),
+    }
+}
+
+// [send] is the mockable transport: request -> (status, body).
+pub fn refresh_via_endpoint<SendFn>(
+    url: &str,
+    client_id: &str,
+    resource: Option<&str>,
+    headers: Option<Vec<(String, String)>>,
+    rejected_message: Option<&str>,
+    send: SendFn,
+    now_ms: i64,
+    current: &Value,
+) -> Result<Value, String>
+where
+    SendFn: Fn(&TokenRequest) -> Result<(i64, String), String>,
+{
+    match refresh_request(url, client_id, resource, headers, current) {
+        Err(message) => Err(message),
+        Ok(request) => match send(&request) {
+            Err(message) => Err(message),
+            Ok((status, body)) => {
+                if status >= 200 && status < 300 {
+                    match parse_token_response(&body) {
+                        Ok(tokens) => Ok(apply_token_response(now_ms, current, &tokens)),
+                        Err(message) => Err(message),
+                    }
+                } else if is_invalid_grant(&body) {
+                    Err(rejected_message
+                        .map(|m| m.to_string())
+                        .unwrap_or_else(|| format!("Request failed: {}", status)))
+                } else {
+                    Err(format!("Request failed: {}", status))
+                }
+            }
+        },
+    }
+}
+
+// --- External credential token fetch with expiry cache (azure.ts:
+// reuse while more than five minutes remain) ---
+
+#[derive(Clone, Debug)]
+pub struct ExternalToken {
+    pub access: String,
+    pub expires: i64,
+}
+
+pub struct ExternalProvider {
+    pub method_id: String,
+    pub fetch: Box<
+        dyn Fn(Option<&credential::Metadata>) -> Result<ExternalToken, String>,
+    >,
+    pub cache: Mutex<HashMap<String, ExternalToken>>,
+}
+
+pub fn external_provider<F>(method_id: &str, fetch: F) -> ExternalProvider
+where
+    F: Fn(Option<&credential::Metadata>) -> Result<ExternalToken, String> + 'static,
+{
+    ExternalProvider {
+        method_id: method_id.to_string(),
+        fetch: Box::new(fetch),
+        cache: Mutex::new(HashMap::new()),
+    }
+}
+
+pub fn external_token(
+    provider: &ExternalProvider,
+    scope: Option<&str>,
+    now_ms: i64,
+    metadata: Option<&credential::Metadata>,
+) -> Result<ExternalToken, Error> {
+    let scope = scope.unwrap_or("");
+    {
+        let cache = provider.cache.lock().unwrap();
+        if let Some(cached) = cache.get(scope) {
+            if cached.expires - now_ms > DEFAULT_MARGIN_MS {
+                return Ok(cached.clone());
+            }
+        }
+    }
+    match (provider.fetch)(metadata) {
+        Err(message) => Err(Error::AuthorizationError(message)),
+        Ok(token) => {
+            if token.expires <= 0 {
+                Err(Error::AuthorizationError(
+                    "external provider returned an invalid token expiration".to_string(),
+                ))
+            } else {
+                provider
+                    .cache
+                    .lock()
+                    .unwrap()
+                    .insert(scope.to_string(), token.clone());
+                Ok(token)
+            }
+        }
+    }
+}
+
+// --- connection.resolve ---
+
+// Returns the usable credential value: key/external as stored,
+// OAuth refreshed only when expiring and a refresh implementation
+// exists. External token fetching stays with the provider plugin;
+// [external_token] above is its cache helper.
+pub fn resolve<S, RefreshFn, NowFn>(
+    store: &S,
+    lock_dir: Option<&str>,
+    now_ms: Option<NowFn>,
+    id: &str,
+    refresh_impl: Option<RefreshFn>,
+) -> Result<Option<Value>, Error>
+where
+    RefreshFn: Fn(&Value) -> Result<Value, String>,
+    NowFn: Fn() -> i64 + Clone,
+{
+    match credential::get(store, id) {
+        None => Ok(None),
+        Some(entry) => match &entry.value {
+            Value::OAuth { .. } => {
+                let value = entry.value.clone();
+                let now = match &now_ms {
+                    Some(f) => f(),
+                    None => now_ms_default(),
+                };
+                match refresh_impl {
+                    Some(refresh_fn) if expiring(now, &value) => {
+                        // refresh ... ~stale:(fun value now ->
+                        //   expiring ~now_ms:now value) ~refresh:refresh_fn
+                        // RT-TODO: now_ms callback is not forwarded
+                        // (OCaml resolve does not forward it either;
+                        // refresh uses its own default clock).
+                        match refresh(
+                            store,
+                            lock_dir,
+                            None,
+                            None::<fn() -> i64>,
+                            None::<fn(&str, &str)>,
+                            id,
+                            |v: &Value, n: i64| expiring(n, v),
+                            refresh_fn,
+                        ) {
+                            Ok(outcome) => Ok(outcome_value(&outcome)),
+                            Err(error) => Err(error),
+                        }
+                    }
+                    _ => Ok(Some(value)),
+                }
+            }
+            value => Ok(Some(value.clone())),
+        },
+    }
+}

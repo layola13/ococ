@@ -1,0 +1,803 @@
+// Ported from lib/skill_builtins.ml (ococ 0.1.249).
+use super::*;
+//  Builtin skills, verbatim from opencode v2.5.1
+// packages/core/src/plugin/skill{,.ts} and
+// tool/plugin/codemode-agents.{md,ts}. Regenerate from source; do not edit.
+//  plugin/skill/opencode.md sha256=0a35dfcad6d83f3b6b8cb5e70de2b187917da374894fd45f334ea45840d883af
+pub const opencode_md: &'static str = r#"# OpenCode
+
+This is an index of core OpenCode concepts. Before answering a question or
+editing config, fetch the linked page at <https://opencode.ai/docs/> and use it
+as the source of truth. Follow links from that page for detail, or fetch
+<https://opencode.ai/docs/llms.txt> to find the right page.
+
+## Version policy
+
+Answer for OpenCode V2. Use <https://opencode.ai/docs/> for V2, and do not use
+web search when the V2 docs cover the question. Consult
+<https://opencode.ai/v1/docs/> (V1) only when the user asks about V1 or as
+migration input, and still produce V2 output unless they ask for V1.
+<https://opencode.ai/config.json> still accepts deprecated V1 fields; never
+recommend fields it marks deprecated. If V2 docs are missing or contradictory,
+say so instead of falling back to V1.
+
+## [CLI](https://opencode.ai/docs/cli)
+
+Terminal and TUI preferences (`run`, `mini`, themes, input, sessions, tabs,
+diffs, alerts, keybindings, terminal plugins, debugging) live in global
+`~/.config/opencode/cli.json` (or `$XDG_CONFIG_HOME/opencode/cli.json`).
+There is no project-local CLI config. `OPENCODE_CLI_CONFIG_CONTENT` merges
+inline JSON over it. Most settings are also under `Ctrl+P` → **Open settings**.
+
+- [CLI settings](https://opencode.ai/docs/cli/config): terminal-only settings;
+  do not put these in `opencode.json(c)`.
+- [Keybinds](https://opencode.ai/docs/cli/keybinds): configured under
+  `keybinds` in `cli.json` (`keybinds.leader` for the leader key,
+  `leader.timeout` for timing; values can be a string, string array, or object
+  with `preventDefault`; disable with `"none"` or `false`). Never guess
+  command IDs, defaults, or key syntax.
+
+## [OpenCode configuration](https://opencode.ai/docs/config)
+
+Server and project configuration uses JSON or JSONC with the published schema:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+}
+```
+
+Global config lives at `~/.config/opencode/opencode.json(c)`. Project config
+lives in any directory as `opencode.json(c)` or `.opencode/opencode.json(c)`.
+Discovery walks from the filesystem root down to the current Location directory,
+merging direct `opencode.json(c)` files first, then `.opencode/opencode.json(c)`
+files — so any `.opencode` config overrides any direct config, and both
+override global config.
+
+Common fields: `model`, `default_agent`, `permissions`, `agents`,
+`commands`, `plugins`, `providers`, `mcp`, `skills`, `instructions`,
+`references`, `formatter`, `lsp`.
+
+Config changes apply live without a restart; OpenCode watches config files and
+reloads agents, commands, skills, MCP servers, and plugins on save (and the TUI
+watches `cli.json`). Use `/reload` to force a full reload. Don't tell the
+user to restart OpenCode after editing config.
+
+Preserve unrelated settings when editing, never guess field shapes, and keep
+`$schema` in examples without fetching it as a V2 reference.
+
+## [MCP servers](https://opencode.ai/docs/mcp-servers)
+
+Configured under `mcp.servers`. Prefer the CLI so unrelated config is
+preserved; pass `--global` unless the user wants project-local config:
+
+```sh
+opencode mcp add <name> --global --url <remote-url>
+opencode mcp list
+```
+
+Remote servers use OAuth by default. If `mcp list` shows a server needs auth,
+tell the user to run `/mcps`, select it, and sign in. Do not run
+`opencode mcp auth` through the shell tool (its interactive auth link can be
+hidden). Report the server as awaiting sign-in until status confirms connected.
+
+Do not ask for or store an API key when OAuth is supported. For header-based
+auth, use `{env:MCP_API_KEY}` instead of inline secrets.
+
+## [V1 to V2 migration](https://opencode.ai/docs/migrate-v1)
+
+V1 config files and `.opencode/` definitions remain compatible; only the
+server API and plugin API have breaking changes. Converting to native V2 config
+is optional. When asked to migrate, inspect the full config, preserve behavior
+and unrelated settings, and for plugins also follow the
+[plugins guide](https://opencode.ai/docs/build/plugins). If non-API V1
+functionality fails in V2, use the `report` skill to file a compatibility bug.
+
+## [Plugins](https://opencode.ai/docs/build/plugins)
+
+Covers hooks, transforms, tools, plugin context, and package entrypoints. Also
+see [CLI plugins](https://opencode.ai/docs/build/plugins/cli) for TUI
+extensions and [RPC](https://opencode.ai/docs/build/plugins/rpc) for custom
+methods and events shared across plugins or clients.
+
+## [Service](https://opencode.ai/docs/troubleshooting#check-the-background-service)
+
+Clients such as the TUI connect to a shared background service that owns
+sessions, config, plugins, permissions, and tool execution. It starts
+automatically; only restart it if stuck or unhealthy, not for config changes:
+
+```sh
+opencode service restart
+opencode service status
+```
+
+## [API](https://opencode.ai/docs/build/api)
+
+The server exposes an HTTP API described at `/openapi.json` (and published at
+<https://opencode.ai/docs/openapi.json>).
+
+Use your built-in tools first (including `tools.opencode.*` and other Code Mode
+namespaces in `search(...)`). Only fall back to `opencode api` for things they
+do not cover; it handles service discovery and auth and accepts either
+`<method> <path>` or an OpenAPI operation ID:
+
+```sh
+opencode api get /api/info
+opencode api post /api/example --data '{"key":"value"}'
+opencode api get /api/example --header 'X-Example:value'
+```
+
+Request bodies default to `Content-Type: application/json`. When connected to
+an explicit server, reuse its configured server and auth context.
+
+## [Client](https://opencode.ai/docs/build/client)
+
+`@opencode/client` is the generated TypeScript HTTP client. The default
+entrypoint exposes Promise-based resource clients and async iterables for
+streams; `@opencode/client/effect` exposes typed Effects, Streams, decoded
+schemas, and a `Service` API for managing the local background service from
+Node.
+
+## [SDK](https://opencode.ai/docs/build/sdk)
+
+Embeds OpenCode in-process without an HTTP listener. See the
+[Effect SDK](https://opencode.ai/docs/build/sdk/effect) and
+[Cloudflare Durable Objects SDK](https://opencode.ai/docs/build/sdk/cloudflare)
+guides.
+
+## [Troubleshooting](https://opencode.ai/docs/troubleshooting)
+
+First determine whether the problem is in the client, shared server, or one
+project:
+
+- Check `opencode service status` and `opencode api get /api/info`.
+- Run `opencode --standalone` (private server) to isolate shared-service issues.
+- Inspect `~/.local/share/opencode/log/opencode.log` (`role=cli` for client
+  startup, `role=server` for sessions, providers, plugins, permissions, tools).
+- Reproduce once with `OPENCODE_LOG_LEVEL=DEBUG` when normal logs aren't enough.
+- Do not delete or edit the database, service registration, or service config
+  while diagnosing; back up persistent data before inspecting externally.
+- Redact API keys, auth headers, prompts, file contents, and other sensitive
+  data before sharing diagnostics.
+"#;
+
+//  plugin/skill/opencode-api.md sha256=3dc90c56bba9966773a64be209721245ca751ec1d428a37a25e95ca33bafc732
+pub const opencode_api_md: &'static str = r#"## [API](https://opencode.ai/docs/build/api)
+
+OpenCode exposes an HTTP API from its server.
+
+Use your built-in tools first (including `tools.opencode.*` and other Code Mode
+namespaces in `search(...)`). Only fall back to `fetch("opencode:///api/...")`
+for things they do not cover. It reaches this OpenCode server,
+already signed in, and uses the session's directory. The `sessionID` global
+holds the calling session's ID:
+
+```js
+const session = await (await fetch(`opencode:///api/session/${sessionID}`)).json()
+```
+
+Read `skill://opencode/api.md` for the available endpoints, then the file it
+points to for the group you need.
+"#;
+
+//  plugin/skill/report.md sha256=b56843c735bee1722be83ca3411669b34f5b88f5ae4d9d9c01c63f0586637746
+pub const report_md: &'static str = r#"<!--
+  Built-in skill. Name and description are registered in code at
+  packages/core/src/plugin/skill.ts. The body below becomes the skill's
+  content.
+-->
+
+# Report an opencode Issue
+
+Use this skill when the user wants to report an opencode issue or bug. Your job
+is to turn the user's problem into a useful GitHub issue with standard
+diagnostics plus the context needed to reproduce and resolve it.
+
+## Workflow
+
+1. Check that it is a bug. Read the documentation page for the area at
+   <https://opencode.ai/docs/>. If OpenCode works as documented, tell the user
+   instead of filing an issue.
+2. Search for an existing issue with
+   `gh issue list --repo anomalyco/opencode --state all --search "<keywords>"`.
+   If one matches, give the user its URL and offer to add their details there
+   instead of opening a new one.
+3. Collect the standard diagnostics below. Compare the opencode version with the
+   latest release (`gh release view --repo anomalyco/opencode --json tagName`).
+   If the user is behind, ask them to update and check whether it still happens.
+4. Ask only for missing details that are necessary to reproduce or understand
+   impact.
+5. Draft the issue in the standard format below.
+6. Publish it with GitHub CLI after the user confirms the title and body.
+
+Do not publish an issue without user confirmation. If GitHub CLI is not
+installed or not authenticated, explain the blocker and provide the exact issue
+title/body for the user.
+
+## Standard Diagnostics
+
+The runtime diagnostics snapshot at the end of this skill already has most of
+these values. Use them, and only run commands for values it marks unavailable or
+that the user says differ, for example when the bug is in another install.
+
+Collect these values when possible:
+
+- opencode version: run `opencode --version`.
+- Client: the TUI, the desktop app, `opencode run`, the web app, or a server
+  started with `opencode serve`.
+- Model and provider: the provider and model ID in use when the problem
+  happened, if the problem involves a model.
+- Operating system: run `uname -a` on Unix-like systems, or `ver` on Windows.
+- Terminal: inspect `$TERM`, `$TERM_PROGRAM`, `$COLORTERM`, and any obvious
+  terminal app context the user provides.
+- Shell: inspect `$SHELL` on Unix-like systems, or `%COMSPEC%`/`$ComSpec` on
+  Windows when relevant.
+- Install/channel context: include whether this appears to be local, dev, beta,
+  or release if the version output or environment reveals it.
+- Active plugins: the snapshot lists plugins from opencode config only. Also
+  check `plugins` in `~/.config/opencode/cli.json` for terminal plugins, and
+  local plugin files under `.opencode/plugin/` or `.opencode/plugins/`. Record
+  plugin names and versions, and note if plugin status could not be determined.
+
+If a diagnostic command fails, include `Unavailable` with the reason instead of
+guessing.
+
+## Logs
+
+OpenCode writes logs to `opencode.log` in the log directory named in the
+snapshot, or `opencode-<channel>.log` for builds run from source. Find the
+lines around the failure, such as the error and the few lines before it, and
+include only those, at most about 40 lines. Never attach a whole log file.
+
+## User-Specific Context
+
+Capture the details that make the issue actionable:
+
+- What the user was trying to do.
+- What happened.
+- What the user expected to happen.
+- Reproduction steps, ideally minimal and numbered.
+- Relevant logs, stack traces, screenshots, terminal output, or config snippets.
+- Whether the issue is reproducible consistently, intermittently, or only once.
+- Recent changes that may be related, such as updating opencode, changing
+  config, installing a plugin, changing terminal, or switching workspace.
+- Workarounds tried and whether they helped.
+
+Include only what helps someone reproduce or fix the bug. Issues are public.
+Redact tokens, API keys, authorization headers, private URLs, usernames in paths,
+and project-specific confidential data unless the user explicitly says it is
+safe. Do not include prompts, conversation text, or file contents unless they are
+needed to reproduce the bug and the user agrees.
+
+## Issue Format
+
+Use this exact structure unless the repository issue template requires
+otherwise:
+
+```markdown
+## Summary
+
+<!-- One or two sentences describing the bug and impact. -->
+
+## Environment
+
+- opencode version: <!-- value or Unavailable: reason -->
+- Client: <!-- TUI, desktop, run, web, or serve -->
+- Model and provider: <!-- provider/model, or Not relevant -->
+- OS: <!-- value or Unavailable: reason -->
+- Terminal: <!-- value or Unavailable: reason -->
+- Shell: <!-- value or Unavailable: reason -->
+- Install/channel: <!-- value or Unavailable: reason -->
+- Active plugins: <!-- list, none found, or Unavailable: reason -->
+
+## Reproduction
+
+1. <!-- step -->
+2. <!-- step -->
+3. <!-- step -->
+
+## Expected Behavior
+
+<!-- What should have happened. -->
+
+## Actual Behavior
+
+<!-- What happened instead. Include exact errors when available. -->
+
+## Additional Context
+
+<!-- Log excerpt, config snippets, screenshots, frequency, workarounds, related issues. -->
+```
+
+Keep the title short and searchable. Prefer the form:
+
+```text
+<area>: <specific failure or symptom>
+```
+
+Examples: `tui: skills dialog crashes outside location provider`,
+`cli: local service config writes release filename`.
+
+## Publishing With GitHub CLI
+
+Use GitHub CLI from the repository checkout when available:
+
+```sh
+gh issue create --title "<title>" --body-file <file>
+```
+
+Write the body to a temporary markdown file first so quoting, newlines, logs,
+and code fences are preserved. If the issue belongs in a specific repository,
+use `--repo owner/name`. If labels are obvious and the repo accepts them, add
+`--label bug`; otherwise omit labels rather than guessing.
+
+After publishing, report the created issue URL to the user and mention any
+diagnostics that were unavailable.
+"#;
+
+//  tool/plugin/codemode-agents.md sha256=156a97de8dc54718a66267873e69ab50ece5f438faf357ee6461743a7f69ba37
+pub const codemode_agents_md: &'static str = r#"# Code Mode agents
+
+Inside `execute`, `agent` and `llm` let one script run many model calls:
+
+| Call                      | What it does                                                                                   | Cost                |
+| ------------------------- | ---------------------------------------------------------------------------------------------- | ------------------- |
+| `agent(prompt, options?)` | Starts a subagent in its own child session, with tools, waits for its result, and closes it    | A full subagent run |
+| `agent.start(options?)`   | Starts a reusable worker handle for multi-turn `ask()` calls in one script, with clean closure | A full subagent run |
+| `llm(prompt, options?)`   | One model call: no tools, no conversation history                                              | One request         |
+
+Start agents only when the user asked for parallel agents, multi-agent work or a workflow. For anything else, describe what a script would do and roughly how many agents it would start, and ask. `llm()` is cheap enough to use whenever a script needs a model.
+
+## agent()
+
+```js
+const text = await agent("Summarize how auth works in src/auth. Cite files.")
+const review = await agent(`Review ${file} for bugs`, { schema: Findings, label: `review ${file}` })
+```
+
+Options (anything else is an error):
+
+- `schema`: return a value checked against this schema instead of text. See Schemas.
+- `agent`: the subagent type, default `"general"`. Use `"explore"` for read-only research.
+- `model`: `"providerID/modelID"`, or `"providerID/modelID#variant"` to pick a variant (for example `#low` for fast mechanical workers). Look ids and variants up with `tools.opencode.models`. Omit it to use the agent's or the session's model.
+- `label`: a short title for the child session and the progress row.
+- `retries`: 0 to 3 extra attempts after a failure that is not a usage or rate limit. Default 0.
+
+The child starts with no context: put everything it needs in the prompt (paths, what to look for, what to return). It gets the project's instructions files itself. Its result goes to your script, not to a person, so ask for data, not prose.
+
+Each child stays readable in history and the UI once closed, but cannot be prompted after it closes. `agent()` rejects when the child fails, and stopping or finishing the script stops its children and any background jobs they left running.
+
+## agent.start()
+
+Use `agent.start()` when one worker should keep its conversation history across several turns in the same script (for example implement, run tests in the script, and ask the same worker to fix failures):
+
+```js
+const worker = await agent.start({ agent: "general", label: "fix auth" })
+try {
+  await worker.ask("Implement the fix in src/auth.ts")
+  const check = await tools.shell({ command: "bun test test/auth.test.ts" })
+  if (check.exitCode !== 0) {
+    const verdict = await worker.ask(`Tests failed:\n${check.output}\nFix them.`, {
+      schema: {
+        type: "object",
+        properties: { fixed: { type: "boolean" }, summary: { type: "string" } },
+        required: ["fixed", "summary"],
+        additionalProperties: false,
+      },
+    })
+    return verdict
+  }
+  return { fixed: true, summary: "Tests passed on first try" }
+} finally {
+  await worker.close()
+}
+```
+
+Start options (anything else is an error): `agent`, `model`, `label`.
+
+Handle properties and methods:
+
+- `worker.id`: the child session ID.
+- `await worker.ask(message, { schema?, retries? })`: runs a turn on the worker's transcript and returns its reply (or a value checked against `schema`, scoped to that turn only). Multiple `ask()` calls on the same handle run one at a time in FIFO order.
+- `await worker.jobs()`: returns currently running background `shell` and `codemode` jobs owned by the worker (`{ id, kind, title, command?, status: "running", startedAt }`).
+- `await worker.stop()`: cancels the worker's active `ask()` turn and any queued `ask()` calls without closing the handle, so you can call `worker.ask()` again afterwards.
+- `await worker.close()`: idempotently closes the worker, cancels any background jobs and child sessions it started, and leaves its transcript readable in history and the UI, not promptable.
+
+Handles close automatically when `execute` returns, throws, times out, or is interrupted — put multi-turn `worker.ask()` calls in the same `execute` script.
+
+## llm()
+
+```js
+const label = await llm(`Is this a bug report or a feature request?\n\n${issue.body}`, {
+  schema: {
+    type: "object",
+    properties: {
+      kind: { enum: ["bug", "feature"] },
+      confidence: { type: "number" },
+    },
+    required: ["kind", "confidence"],
+    additionalProperties: false,
+  },
+})
+```
+
+Options: `schema`, `system`, `model`, `label`, `retries`. Without a `#variant` it uses the model's `low` variant when it has one; pass `model: "providerID/modelID#high"` for harder steps. It sees only `system` and `prompt`, so include the text it should work on. Use it to classify, extract, summarize, deduplicate or judge text the script already has. If the step needs to read files or run commands, use `agent()` or `agent.start()`.
+
+## Schemas
+
+With `schema`, the model must return a value that matches; `agent()`, `worker.ask()`, and `llm()` check it and give the model the exact problems to fix until it does, so the script gets a value it can use without parsing.
+
+```js
+const Findings = {
+  type: "object",
+  properties: {
+    findings: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          file: { type: "string" },
+          line: { type: "integer", minimum: 1 },
+          severity: { enum: ["low", "medium", "high"] },
+          summary: { type: "string", description: "One sentence" },
+        },
+        required: ["file", "severity", "summary"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["findings"],
+  additionalProperties: false,
+}
+```
+
+- Pass standard JSON Schema (Draft 2020-12).
+- `pattern` is shown to the model as guidance but is not enforced during validation; check regexes in the script if they matter.
+- A root that is not an object works: `{ type: "array", items: { type: "string" } }` returns an array directly.
+
+Describe fields whose meaning is not obvious from the name: the model reads the descriptions.
+
+## Running calls together
+
+Calls run concurrently when you start them before awaiting:
+
+```js
+const results = await Promise.all(files.map((file) => agent(`Review ${file}`, { schema: Findings })))
+```
+
+- `Promise.all` rejects on the first failure. Use `Promise.allSettled` when some may fail and the rest are still useful.
+- After any call hits a usage or rate limit, no more calls start: they would fail the same way.
+
+Chain each item's steps inside one async function, so an item moves on as soon as its own step finishes instead of waiting for the slowest item:
+
+```js
+const verified = await Promise.all(
+  files.map(async (file) => {
+    const review = await agent(`Review ${file} for bugs`, { schema: Findings })
+    return Promise.all(
+      review.findings.map(async (finding) => ({
+        ...finding,
+        verdict: await agent(
+          `Try to disprove this finding. Default to real: false if unsure.\n${JSON.stringify(finding)}`,
+          {
+            schema: Verdict,
+          },
+        ),
+      })),
+    )
+  }),
+)
+```
+
+Wait for every result first only when the next step needs all of them, such as deduplicating across all findings or stopping early when there are none.
+
+## Patterns
+
+- **Fan out, then verify.** Finders return candidates; independent agents try to disprove each one; keep what survives. Verifiers that try to refute catch more than ones that confirm.
+- **Different lenses.** For one claim, ask a few agents to check it from different angles (correctness, security, does it reproduce) and take the majority.
+- **Several attempts, then judge.** Have a few agents solve the same problem different ways, then score them with `llm()` or an agent and keep the best.
+- **Iterative worker loop.** Start a worker with `agent.start()`, have it make a change, run tests in the script, and `ask()` the same worker to fix any failures before `close()`.
+- **Loop until nothing new.** Repeat a finding round until two rounds in a row find nothing you haven't seen. Deduplicate against everything seen, including rejected items, or the loop never ends.
+- **Cheap steps with llm().** Use `llm()` to triage, deduplicate or merge agent results instead of another agent.
+
+## Rules of thumb
+
+- Put scouting, per-item pipelining, multi-turn `worker.ask()` loops, and writing final files in one `execute` call instead of bouncing intermediate results back to the main session between turns.
+- Keep each agent's task small and specific, with a clear result. One agent per file or per finding beats one agent for everything.
+- Agents that edit files at the same time can overwrite each other. Give them separate files, or have them return changes and apply them yourself.
+- Return the summary the user needs from the script, not every raw result: the script's return value is what you read next.
+- Scripts are JavaScript, not TypeScript, and have no timers. `console.log` lines come back with the result.
+"#;
+
+//  plugin/skill/opencode/api.md sha256=70a6a4b849dbd80e073a19308d159a62a3ba772dc29d3551c02cf405599ca5ff
+pub const api_file_0: &'static str = r#"# OpenCode HTTP API
+
+Call any endpoint below from Code Mode with `fetch("opencode:///api/...")`. Each group's file lists its parameters, bodies and responses.
+
+- Use the `sessionID` global for the calling session's ID in paths and request bodies.
+- Requests use the session's directory unless the `location[directory]` query or `x-opencode-directory` header sets one.
+- Failed requests return a non-2xx status with `{ _tag, message }`.
+- `opencode:///` resolves to the current server and is already authenticated, so requests need no host, port, or `Authorization` header.
+
+## api/agent.md
+
+- GET /api/agent: List agents
+- GET /api/agent/{agentID}: Get agent
+
+## api/automation.md
+
+- GET /api/experimental/automation (experimental): List automations
+- POST /api/experimental/automation (experimental): Create automation
+- GET /api/experimental/automation/{automationID} (experimental): Get automation
+- PATCH /api/experimental/automation/{automationID} (experimental): Update automation
+- DELETE /api/experimental/automation/{automationID} (experimental): Delete automation
+- POST /api/experimental/automation/{automationID}/pause (experimental): Pause automation
+- POST /api/experimental/automation/{automationID}/resume (experimental): Resume automation
+- POST /api/experimental/automation/{automationID}/run (experimental): Run automation now
+
+## api/blob.md
+
+- GET /api/experimental/blob (experimental): List blobs
+- POST /api/experimental/blob (experimental): Create blob
+- GET /api/experimental/blob/{blobID} (experimental): Get blob
+- PATCH /api/experimental/blob/{blobID} (experimental): Update blob
+- DELETE /api/experimental/blob/{blobID} (experimental): Delete blob
+- GET /api/experimental/blob/{blobID}/content (experimental): Read blob content
+
+## api/command.md
+
+- GET /api/command: List commands
+
+## api/form.md
+
+- GET /api/form: List pending forms
+
+## api/generate.md
+
+- POST /api/experimental/generate/text (experimental): Generate text
+- POST /api/experimental/generate/image (experimental): Generate images
+- POST /api/experimental/generate/speech (experimental): Generate speech
+- POST /api/experimental/generate/transcription (experimental): Transcribe audio
+- POST /api/experimental/generate/video (experimental): Create a video generation
+- GET /api/experimental/generate/video/{id} (experimental): Read a video generation
+- POST /api/experimental/generate/decisions (experimental): Generate decisions
+
+## api/info.md
+
+- GET /api/info: Get server info
+
+## api/location.md
+
+- GET /api/location: Get location
+- POST /api/location/reload: Reload configuration
+
+## api/model.md
+
+- GET /api/model: List models
+- GET /api/model/default: Get default model
+
+## api/permission.md
+
+- GET /api/permission/request: List pending permission requests
+
+## api/project.md
+
+- GET /api/project: List projects
+- PATCH /api/project/{projectID}: Update project
+
+## api/provider.md
+
+- GET /api/provider: List providers
+- GET /api/provider/{providerID}: Get provider
+
+## api/session/index.md
+
+- GET /api/session: List sessions
+- POST /api/session: Create session
+- GET /api/session/{sessionID}: Get session
+- PATCH /api/session/{sessionID}: Update session
+
+## api/session/active.md
+
+- GET /api/session/active: List active sessions
+
+## api/session/agent.md
+
+- POST /api/session/{sessionID}/agent: Switch session agent
+
+## api/session/command.md
+
+- POST /api/session/{sessionID}/command: Run command
+
+## api/session/compact.md
+
+- POST /api/session/{sessionID}/compact: Compact session
+
+## api/session/context.md
+
+- GET /api/session/{sessionID}/context: Get session context
+
+## api/session/diff.md
+
+- GET /api/session/{sessionID}/diff: Diff session turns
+
+## api/session/fork.md
+
+- POST /api/session/{sessionID}/fork: Fork session
+
+## api/session/form.md
+
+- GET /api/session/{sessionID}/form: List session forms
+- GET /api/session/{sessionID}/form/{formID}: Get session form
+- POST /api/session/{sessionID}/form/{formID}/reply: Reply to form
+
+## api/session/generate.md
+
+- POST /api/session/{sessionID}/generate: Generate text from session context
+
+## api/session/inbox.md
+
+- GET /api/session/{sessionID}/inbox: List session inbox
+- PATCH /api/session/{sessionID}/inbox/{inboxID}: Update inbox item
+- DELETE /api/session/{sessionID}/inbox/{inboxID}: Cancel inbox input
+
+## api/session/interrupt.md
+
+- POST /api/session/{sessionID}/interrupt: Interrupt session execution
+
+## api/session/message.md
+
+- GET /api/session/{sessionID}/message/{messageID}: Get session message
+- GET /api/session/{sessionID}/message: Get session messages
+
+## api/session/model.md
+
+- POST /api/session/{sessionID}/model: Switch session model
+
+## api/session/permission.md
+
+- GET /api/session/{sessionID}/permission: List session permission requests
+- GET /api/session/{sessionID}/permission/{requestID}: Get permission request
+
+## api/session/prompt.md
+
+- POST /api/session/{sessionID}/prompt: Send message
+
+## api/session/synthetic.md
+
+- POST /api/session/{sessionID}/synthetic: Add synthetic message
+
+## api/session/wait.md
+
+- POST /api/experimental/session/{sessionID}/wait (experimental): Wait for session
+
+## api/skill.md
+
+- GET /api/skill: List skills
+
+## api/vcs.md
+
+- POST /api/vcs/init: Initialize VCS repository
+- GET /api/vcs: VCS info
+- GET /api/vcs/base: VCS review base
+- GET /api/vcs/status: VCS status
+- GET /api/vcs/branch: VCS branches
+- GET /api/vcs/diff: VCS diff
+
+## api/worktree.md
+
+- GET /api/worktree: List worktrees
+- POST /api/worktree: Create worktree
+- DELETE /api/worktree: Remove worktree
+- POST /api/worktree/refresh: Refresh worktrees
+"#;
+
+//  plugin/skill/opencode/api/agent.md sha256=80e6ab58fb8d00577ed78d5be5f4be24791e0d0df03b5aa6e3dc205ea5345372
+pub const api_file_1: &'static str = r#"# agent
+
+## GET /api/agent
+
+Retrieve currently registered agents.
+
+Returns: `{ location: Location.PublicRef; data: Agent.Info[] }`
+
+## GET /api/agent/{agentID}
+
+Retrieve a single currently registered agent.
+
+Returns: `{ location: Location.PublicRef; data: Agent.Info }`
+
+## Types
+
+- `Agent.Info`: `{ id, name, model, request, system, instructions, description, mode, hidden, color, steps, permissions }`
+- `Location.PublicRef`: `{ directory: string }`
+"#;
+
+//  plugin/skill/opencode/api/automation.md sha256=caf39a3bca815b3b17e183d85f4c22426348d18ed267d01621352594d8d0eb4f
+pub const api_file_2: &'static str = r#"# automation
+
+## GET /api/experimental/automation (experimental)
+
+List automations, oldest first.
+
+Parameters:
+- `sessionID?: string` Only automations created by this Session.
+- `directory?: string` Only automations in the project that owns this directory.
+
+Returns: `{ data: Automation.Info[] }`
+
+## POST /api/experimental/automation (experimental)
+
+Create an automation that sends a prompt, runs a Code Mode program, or runs a shell command at a time, every interval, or on a cron. Creating an MCP event watch requires the automation_create tool in a local session; a session ID over HTTP is not a watch authorization.
+
+Body:
+- `sessionID?: string`
+- `directory?: string` Where it runs when there is no Session. Defaults to the server user's home folder.
+- `name: string` A short label shown in lists.
+- `trigger: Automation.Trigger`
+- `action: Automation.ActionInput`
+- `expires?: string` When it stops for good: an instant, a wall-clock time in tz, or "in 8 hours".
+- `timeout?: string` Max run duration for code and shell only, like "10 minutes" (no limit if unset).
+- `state?: unknown` Initial JSON state (`input.state` for code actions). Defaults to `null`.
+
+Returns: `{ data: Automation.Info }`
+
+## GET /api/experimental/automation/{automationID} (experimental)
+
+Read one automation.
+
+Returns: `{ data: Automation.Info }`
+
+## PATCH /api/experimental/automation/{automationID} (experimental)
+
+Update an automation in place, keeping its id, session, run count, and omitted fields. A new trigger or expires reactivates a done automation (a paused one stays paused), and runs in progress finish with the old settings. Updating an MCP event watch requires the automation_update tool in a local session.
+
+Body:
+- `name?: string` A short label shown in lists.
+- `trigger?: Automation.Trigger`
+- `action?: Automation.ActionInput`
+- `expires?: string | false` When it stops for good: an instant, a wall-clock time in tz, "in 8 hours", or false to remove.
+- `timeout?: string | false` Max run duration for code and shell only, like "10 minutes", or false to remove.
+- `state?: unknown`
+
+Returns: `{ data: Automation.Info }`
+
+## DELETE /api/experimental/automation/{automationID} (experimental)
+
+Delete an automation.
+
+Returns: nothing
+
+## POST /api/experimental/automation/{automationID}/pause (experimental)
+
+Stop an automation from running until it is resumed.
+
+Returns: `{ data: Automation.Info }`
+
+## POST /api/experimental/automation/{automationID}/resume (experimental)
+
+Resume a paused automation. A missed `at` runs once; repeating timers resume at their next slot. Event watches request replay from their saved cursor.
+
+Returns: `{ data: Automation.Info }`
+
+## POST /api/experimental/automation/{automationID}/run (experimental)
+
+Run an active timer automation once now. Its schedule stays as it was, so it still runs at its next slot. Event automations run only when their event arrives.
+
+Returns: `{ data: Automation.Info }`
+
+## Types
+
+- `Automation.ActionInput`: `Automation.PromptActionInput | Automation.CodeActionInput | Automation.ShellActionInput` What it does: { type: "prompt", prompt, to? } sends a prompt; { type: "code", code, args? } runs Code Mode; { type: "shell", command } runs a fixed shell command.
+- `Automation.CodeActionInput`: `{ type: "code"; code: string; args?: unknown }`
+- `Automation.Info`: `{ id, name, projectID, sessionID, directory, trigger, tz, action, expires, status, nextDueAt, runCount, lastRunAt, lastOutcome, lastOutput, timeout, running, state, time }`
+- `Automation.PromptActionInput`: `{ type: "prompt"; prompt: string; to?: Automation.Target }`
+- `Automation.ShellActionInput`: `{ type: "shell"; command: string }`
+- `Automation.Target`: `{ session: string; subagent?: unknown; model?: unknown } | { subagent: string; session?: unknown; model?: string }`
+- `Automation.Trigger`: `Automation.Trigger.At | Automation.Trigger.Every | Automation.Trigger.Cron | Automation.Trigger.Event` When it runs: { type: "at", at: "in 20 minutes" | "2026-10-27T09:00" }, { type: "every", every: "1 hour" } or { type: "cron", cron: "0 9 * * 1-5" }, each with an optional tz. Or { type: "event", server, event, args? } for a connected MCP server advertising push delivery.
+- `Automation.Trigger.At`: `{ type: "at"; at: string; tz?: string }`
+- `Automation.Trigger.Cron`: `{ type: "cron"; cron: string; tz?: string }`
+- `Automation.Trigger.Event`: `{ type: "event"; server: string; event: string; args?: Record<string, unknown> }`
+- `Automation.Trigger.Every`: `{ type: "every"; every: string; tz?: string }`
+"#;
+

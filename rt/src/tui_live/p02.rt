@@ -1,0 +1,774 @@
+// Ported from lib/tui_live.ml (ococ 0.1.249)
+// part 02 of tui_live
+
+pub fn permission_lines<T0, T1, T2, T3, T4, T5, T6, T7, T8>(color: T0, arg1: T1 /*RT-TODO pattern ?(diff_view = "auto")*/, arg2: T2 /*RT-TODO pattern ?(diff_wrap = Tui_message.Wrap_word)*/, arg3: T3 /*RT-TODO pattern ?(fullscreen_key = Some "ctrl+f")*/, arg4: T4 /*RT-TODO pattern ?(waiting = 1)*/, height: T5, scroll_metrics: T6, width: T7, state: T8) {
+  match state.permission /*RT-TODO with*/
+  None => Vec::new()
+  | Some
+      ({ request; footer; expanded; origin; show_view; scroll; _ } as
+       pending) ->
+      let _ = pending;
+      let tui = state.app.tui ;
+      let color = crate::option::value color /*RT-TODO label*/ default: tui.color_enabled ;
+      let theme = tui.theme ;
+      let width = max 10 width ;
+      let raised = theme.crate::tui_theme::background_raised_base ;
+      let actions_bg = crate::tui_theme::decrease theme raised 1 ;
+      let styled ?fg ?bg text =
+        crate::tui_theme::style /*RT-TODO label*/ enabled: color ?fg ?bg text
+      ;
+      let row ?(bg = raised) ?(border_fg = theme.crate::tui_theme::background_action_primary::focused)
+          segments: 
+        let visible =
+          crate::list::fold_left (|acc, t,, _| acc + crate::tui::text_width t) 1 segments
+        ;
+        styled /*RT-TODO label*/ fg: border_fg bg "\u{2503}"
+         /*RT-TODO concat*/ +  crate::string::concat ""
+            (crate::list::map
+               (|text,, fg| styled fg bg text)
+               segments)
+         /*RT-TODO concat*/ +  styled bg (crate::string::make (max 0 (width - visible)) ' ')
+      ;
+      let blank ?bg ?border_fg () = row ?bg ?border_fg Vec::new() ;
+      let base = theme.crate::tui_theme::text_base ;
+      let muted = theme.crate::tui_theme::text_muted ;
+      let icon, title, lines =
+        permission_presentation /*RT-TODO label*/ base: state.app.tui.crate::tui::directory
+          /*RT-TODO opt-label*/ home: (crate::sys::getenv_opt "HOME") request
+      ;
+      let reject = footer.stage = crate::mini_service::reject_stage ;
+      let always_stage = footer.stage = crate::mini_service::always ;
+      let header =
+        if reject { /*RT-TODO if-then*/
+          [
+            blank /*RT-TODO label*/ border_fg: theme.crate::tui_theme::text_feedback_error::base ();
+            row
+              /*RT-TODO label*/ border_fg: theme.crate::tui_theme::text_feedback_error::base
+              [
+                ("  ", base);
+                ( "\u{25b3} ",
+                  theme.crate::tui_theme::text_feedback_error::base );
+                ("Reject permission", base);
+              ];
+            blank /*RT-TODO label*/ border_fg: theme.crate::tui_theme::text_feedback_error::base ();
+            row
+              /*RT-TODO label*/ border_fg: theme.crate::tui_theme::text_feedback_error::base
+              [ ("   Tell OpenCode what to do differently", muted) ];
+            blank /*RT-TODO label*/ border_fg: theme.crate::tui_theme::text_feedback_error::base ();
+          ]
+        } else { /*RT-TODO else*/
+          let title_row =
+            // permission.rs: only the exact "shell" action hides
+// the icon/title row; a legacy "bash" ask shows
+// "# Shell command"
+            if request.action = "shell" || title = "" { /*RT-TODO if-then*/ Vec::new()
+            } else { /*RT-TODO else*/
+              [
+                row
+                  [
+                    ("   ", muted);
+                    (icon  /*RT-TODO concat*/ +  " ", muted);
+                    (crate::tui::truncate (max 1 (width - 8)) title, base);
+                  ];
+              ]
+          ;
+          [
+            blank ();
+            row
+              ([
+                 ("  ", base);
+                 ("\u{25b3} ", theme.crate::tui_theme::text_feedback_warning::base);
+                 ( (if always_stage { /*RT-TODO if-then*/ "Always allow"
+                    } else { /*RT-TODO else*/ "Permission required"),
+                   base );
+               ]
+              /*RT-TODO append*/ +               // permission.rs: "1 of N" at the title row's right
+// when more requests wait in the subtree
+              if waiting > 1 { /*RT-TODO if-then*/
+                let label = crate::printf::sprintf "1 of {}" waiting ;
+                let title =
+                  if always_stage { /*RT-TODO if-then*/ "Always allow"
+                  } else { /*RT-TODO else*/ "Permission required"
+                ;
+                let used = 1 + 2 + 2 + crate::tui::text_width title ;
+                let gap =
+                  max 1 (width - 3 - crate::tui::text_width label - used)
+                ;
+                [ (crate::string::make gap ' ', base); (label, muted) ]
+              } else { /*RT-TODO else*/ Vec::new());
+          ]
+          /*RT-TODO append*/ + (match origin /*RT-TODO with*/
+             Some origin =>
+                 [
+                   row
+                     [
+                       ( "   "
+                          /*RT-TODO concat*/ +  crate::tui::truncate (max 1 (width - 5)) origin,
+                         muted );
+                     ];
+                 ]
+             None => Vec::new())
+          /*RT-TODO append*/ + title_row /*RT-TODO append*/ + [ blank () ]
+      ;
+      let body =
+        if reject { /*RT-TODO if-then*/ Vec::new()
+        } else { /*RT-TODO else*/ if always_stage || footer.selected = crate::mini_service::always_option { /*RT-TODO if-then*/
+          let always =
+            crate::mini_service::permission_always_lines /*RT-TODO label*/ action: request.action
+              /*RT-TODO label*/ save: (crate::option::value request.save /*RT-TODO label*/ default: Vec::new())
+          ;
+          // permission.rs lines_view: column gap=1 between
+// every line, sentence and each pattern alike
+          crate::list::concat
+            (crate::list::mapi
+               (|i, line|
+                 (if i > 0 { /*RT-TODO if-then*/ [ blank () ] } else { /*RT-TODO else*/ Vec::new())
+                 /*RT-TODO append*/ + [
+                     row
+                       [
+                         ( "  "  /*RT-TODO concat*/ +  crate::tui::truncate (max 1 (width - 6)) line,
+                           if i = 0 { /*RT-TODO if-then*/ muted } else { /*RT-TODO else*/ base );
+                       ];
+                   ])
+               always)
+        } else { /*RT-TODO else*/ if request.action = "edit" { /*RT-TODO if-then*/
+          match permission_edit_diff request /*RT-TODO with*/
+          Some diff =>
+              // permission.tsx EditBody + patch-diff.tsx: view from
+// config diffs.view (auto: split when width > 120),
+// line-number gutters, added/removed/context
+// backgrounds, subsequent hunk headers on the
+// line-number background
+              let split =
+                match diff_view /*RT-TODO with*/
+                "split" => true
+                "unified" => false
+                _: > width > 120
+              ;
+              let dt = theme.crate::tui_theme::diff ;
+              let lines =
+                crate::string::split_on_char '\n' diff
+                |> crate::list::map (|line|
+                       let len = crate::string::length line ;
+                       if len > 0 && line.[len - 1] = '\r' { /*RT-TODO if-then*/
+                         crate::string::sub line 0 (len - 1)
+                       } else { /*RT-TODO else*/ line)
+              ;
+              let starts prefix line =
+                crate::string::length line >= crate::string::length prefix
+                && crate::string::sub line 0 (crate::string::length prefix) = prefix
+              ;
+              // entries: (old_no, new_no, sign, text) with sign
+// ' ' context, '-' removed, '+' added, '@' hunk
+// header (text = header), '!' meta line.  Same
+// reading as Tui_message.parse_diff (patch-diff.tsx
+// over util/diff.ts splitPatchHunks): each hunk
+// side's count is independently optional
+// (@@ -5 +5,2 @@), only hunks after the first get
+// a header row, a bare empty line inside a hunk is
+// a blank context row, "\ No newline..." is not a
+// row, and ---/+++ file headers are only headers
+// outside a hunk (inside, they are content rows
+// whose text starts with -- / ++).  The remaining
+// counts tell inside from outside.
+              let entries =
+                let /*RT-TODO rec*/ go old_no new_no old_left new_left seen_hunk acc
+                    = match /*RT-TODO function*/
+                  Vec::new() => crate::list::rev acc
+                  line /*RT-TODO cons*/ :: rest => (
+                      match crate::tui_util::parse_hunk_header line /*RT-TODO with*/
+                      Some (o, old_count, n, new_count) =>
+                          go o n old_count new_count true
+                            (if seen_hunk { /*RT-TODO if-then*/ (o, n, '@', line) /*RT-TODO cons*/ :: acc
+                             } else { /*RT-TODO else*/ acc)
+                            rest
+                      None =>
+                          let in_hunk = old_left > 0 || new_left > 0 ;
+                          if
+                            (!in_hunk)
+                            && (starts "+++ " line || starts "--- " line
+                               || starts "diff --git " line
+                               || starts "index " line
+                               || starts "new file" line
+                               || starts "deleted file" line
+                               || starts "old mode" line
+                               || starts "new mode" line
+                               || starts "similarity " line
+                               || starts "rename " line
+                               || starts "copy " line
+                               || starts "Binary files" line
+                               || starts "\\ " line)
+                          { /*RT-TODO if-then*/
+                            go old_no new_no old_left new_left seen_hunk
+                              acc rest
+                          } else { /*RT-TODO else*/ if starts "+" line { /*RT-TODO if-then*/
+                            go old_no (new_no + 1) old_left
+                              (new_left - 1) seen_hunk
+                              (( 0,
+                                 new_no,
+                                 '+',
+                                 crate::string::sub line 1
+                                   (crate::string::length line - 1) )
+                              /*RT-TODO cons*/ :: acc)
+                              rest
+                          } else { /*RT-TODO else*/ if starts "-" line { /*RT-TODO if-then*/
+                            go (old_no + 1) new_no (old_left - 1) new_left
+                              seen_hunk
+                              (( old_no,
+                                 0,
+                                 '-',
+                                 crate::string::sub line 1
+                                   (crate::string::length line - 1) )
+                              /*RT-TODO cons*/ :: acc)
+                              rest
+                          } else { /*RT-TODO else*/ if line = "" && !in_hunk { /*RT-TODO if-then*/
+                            go old_no new_no old_left new_left seen_hunk
+                              acc rest
+                          } else { /*RT-TODO else*/ if starts "\\ " line { /*RT-TODO if-then*/
+                            go old_no new_no old_left new_left seen_hunk
+                              acc rest
+                          } else { /*RT-TODO else*/
+                            let text =
+                              if starts " " line { /*RT-TODO if-then*/
+                                crate::string::sub line 1 (crate::string::length line - 1)
+                              } else { /*RT-TODO else*/ line
+                            ;
+                            go (old_no + 1) (new_no + 1) (old_left - 1)
+                              (new_left - 1) seen_hunk
+                              ((old_no, new_no, ' ', text) /*RT-TODO cons*/ :: acc)
+                              rest)
+                ;
+                go 1 1 0 0 false Vec::new() lines
+              ;
+              // patch-diff.tsx gutter minDigits: widest line
+// number any hunk header reaches, headers only
+              let digits = crate::tui_util::diff_gutter_digits diff ;
+              let num n =
+                if n = 0 { /*RT-TODO if-then*/ crate::string::make digits ' '
+                } else { /*RT-TODO else*/ crate::printf::sprintf "{}" digits n
+              ;
+              let row3 segments =
+                let visible =
+                  crate::list::fold_left
+                    (|acc, t,, _,, _| acc + crate::tui::text_width t)
+                    1 segments
+                ;
+                styled
+                  /*RT-TODO label*/ fg: theme.crate::tui_theme::background_action_primary::focused
+                  /*RT-TODO label*/ bg: raised "\u{2503}"
+                 /*RT-TODO concat*/ +  crate::string::concat ""
+                    (crate::list::map
+                       (|text,, fg,, bg| styled fg bg text)
+                       segments)
+                 /*RT-TODO concat*/ +  styled /*RT-TODO label*/ bg: raised
+                    (crate::string::make (max 0 (width - visible)) ' ')
+              ;
+              let pad_to w text =
+                let text = crate::tui::truncate (max 0 w) text ;
+                text
+                 /*RT-TODO concat*/ +  crate::string::make (max 0 (w - crate::tui::text_width text)) ' '
+              ;
+              let cell_bg = match /*RT-TODO function*/
+                '+' => dt.background_added
+                '-' => dt.background_removed
+                _: > dt.background_context
+              ;
+              let cell_fg = match /*RT-TODO function*/
+                '+' => dt.text_added
+                '-' => dt.text_removed
+                _: > dt.text_context
+              ;
+              let gutter_bg = match /*RT-TODO function*/
+                '+' => dt.line_number_background_added
+                '-' => dt.line_number_background_removed
+                _: > raised
+              ;
+              let inner = max 10 (width - 4) ;
+              // config diffs.wrap, same word-break as diff_lines
+              let segments body_w text =
+                match diff_wrap /*RT-TODO with*/
+                crate::tui_message::wrap_none => [ text ]
+                crate::tui_message::wrap_word =>
+                    crate::tui_util::wrap_rows (max 1 body_w) text
+                    |> crate::list::map (|start,, stop|
+                           let seg =
+                             crate::string::sub text start (stop - start)
+                           ;
+                           let len = (crate::string::length seg) ;
+                           while len > 0 && seg.[len - 1] = ' ' { /*RT-TODO do*/
+                             len -= 1
+                           };
+                           crate::string::sub seg 0 len)
+              ;
+              let unified_rows (o, n, sign, text) =
+                if sign = '@' { /*RT-TODO if-then*/
+                  [
+                    row3
+                      [
+                        ("   ", muted, raised);
+                        ( pad_to inner (" "  /*RT-TODO concat*/ +  text),
+                          dt.text_hunk_header,
+                          raised );
+                      ];
+                  ]
+                } else { /*RT-TODO else*/
+                  let gutter = " "  /*RT-TODO concat*/ +  num o  /*RT-TODO concat*/ +  " "  /*RT-TODO concat*/ +  num n  /*RT-TODO concat*/ +  " " ;
+                  let blank_gutter =
+                    crate::string::make (crate::tui::text_width gutter) ' '
+                  ;
+                  let body_w = max 1 (inner - crate::tui::text_width gutter - 2) ;
+                  segments body_w text
+                  |> crate::list::mapi (|i, seg|
+                         let first = i = 0 ;
+                         row3
+                           [
+                             ("   ", muted, raised);
+                             ( (if first { /*RT-TODO if-then*/ gutter } else { /*RT-TODO else*/ blank_gutter),
+                               dt.line_number_text,
+                               gutter_bg sign );
+                             ( (if first { /*RT-TODO if-then*/ crate::string::make 1 sign } else { /*RT-TODO else*/ " ")
+                                /*RT-TODO concat*/ +  " ",
+                               (if sign = '+' { /*RT-TODO if-then*/ dt.highlight_added
+                                } else { /*RT-TODO else*/ if sign = '-' { /*RT-TODO if-then*/
+                                  dt.highlight_removed
+                                } else { /*RT-TODO else*/ muted),
+                               cell_bg sign );
+                             (pad_to body_w seg, cell_fg sign, cell_bg sign);
+                           ])
+              ;
+              let split_rows entries =
+                let half = max 10 ((inner - 3) / 2) ;
+                // one cell -> visual rows (segment lists)
+                let side_rows (no, sign, text) =
+                  if sign = '!' { /*RT-TODO if-then*/
+                    [ [ (pad_to half "", muted, raised) ] ]
+                  } else { /*RT-TODO else*/
+                    let gutter = " "  /*RT-TODO concat*/ +  num no  /*RT-TODO concat*/ +  " " ;
+                    let blank_gutter =
+                      crate::string::make (crate::tui::text_width gutter) ' '
+                    ;
+                    let body_w =
+                      max 1 (half - crate::tui::text_width gutter - 2)
+                    ;
+                    segments body_w text
+                    |> crate::list::mapi (|i, seg|
+                           let first = i = 0 ;
+                           [
+                             ( (if first { /*RT-TODO if-then*/ gutter } else { /*RT-TODO else*/ blank_gutter),
+                               dt.line_number_text,
+                               gutter_bg sign );
+                             ( (if first { /*RT-TODO if-then*/ crate::string::make 1 sign } else { /*RT-TODO else*/ " ")
+                                /*RT-TODO concat*/ +  " ",
+                               (if sign = '+' { /*RT-TODO if-then*/ dt.highlight_added
+                                } else { /*RT-TODO else*/ if sign = '-' { /*RT-TODO if-then*/
+                                  dt.highlight_removed
+                                } else { /*RT-TODO else*/ muted),
+                               cell_bg sign );
+                             (pad_to body_w seg, cell_fg sign, cell_bg sign);
+                           ])
+                ;
+                let join_sides left right =
+                  let blank = [ (pad_to half "", muted, raised) ] ;
+                  let count =
+                    max (crate::list::length left) (crate::list::length right)
+                  ;
+                  crate::list::init count (|i|
+                      row3
+                        (("   ", muted, raised)
+                         /*RT-TODO cons*/ :: crate::option::value (crate::list::nth_opt left i)
+                              /*RT-TODO label*/ default: blank
+                         /*RT-TODO append*/ + [ (" \u{2502} ", muted, raised) ]
+                         /*RT-TODO append*/ + crate::option::value (crate::list::nth_opt right i)
+                             /*RT-TODO label*/ default: blank))
+                ;
+                let blank_side = (0, '!', "") ;
+                let /*RT-TODO rec*/ go acc = match /*RT-TODO function*/
+                  Vec::new() => crate::list::rev acc
+                  (_, _, '@', text) /*RT-TODO cons*/ :: rest =>
+                      go
+                        (row3
+                           [
+                             ("   ", muted, raised);
+                             ( pad_to inner (" "  /*RT-TODO concat*/ +  text),
+                               dt.text_hunk_header,
+                               raised );
+                           ]
+                         /*RT-TODO cons*/ :: acc)
+                        rest
+                  (o, n, ' ', text) /*RT-TODO cons*/ :: rest =>
+                      go
+                        (crate::list::rev_append
+                           (join_sides (side_rows (o, ' ', text))
+                              (side_rows (n, ' ', text)))
+                           acc)
+                        rest
+                  entries: >
+                      let /*RT-TODO rec*/ take sign taken = match /*RT-TODO function*/
+                        (o, n, s, text) /*RT-TODO cons*/ :: rest if /*RT-TODO guard*/ s = sign =>
+                            take sign ((o, n, s, text) /*RT-TODO cons*/ :: taken) rest
+                        rest: > (crate::list::rev taken, rest)
+                      ;
+                      let dels, rest = take '-' Vec::new() entries ;
+                      let adds, rest = take '+' Vec::new() rest ;
+                      if dels = Vec::new() && adds = Vec::new() { /*RT-TODO if-then*/
+                        match entries /*RT-TODO with*/
+                        _ /*RT-TODO cons*/ :: rest => go acc rest
+                        Vec::new() => crate::list::rev acc
+                      } else { /*RT-TODO else*/
+                        let rows =
+                          crate::list::init
+                            (max (crate::list::length dels) (crate::list::length adds))
+                            (|i|
+                              let left =
+                                match crate::list::nth_opt dels i /*RT-TODO with*/
+                                Some (o, _, _, text) => (o, '-', text)
+                                None => blank_side
+                              ;
+                              let right =
+                                match crate::list::nth_opt adds i /*RT-TODO with*/
+                                Some (_, n, _, text) => (n, '+', text)
+                                None => blank_side
+                              ;
+                              join_sides (side_rows left)
+                                (side_rows right))
+                          |> crate::list::concat
+                        ;
+                        go (crate::list::rev_append rows acc) rest
+                ;
+                go Vec::new() entries
+              ;
+              let rows =
+                if split { /*RT-TODO if-then*/ split_rows entries
+                } else { /*RT-TODO else*/ crate::list::concat_map unified_rows entries
+              ;
+              // EditBody scrollbox: every diff row is reachable
+// by wheel/scrollbar; the assembly windows it
+              rows
+          None => [ row [ ("   No diff provided", muted) ] ]
+        } else { /*RT-TODO else*/ if request.action = "external_directory" { /*RT-TODO if-then*/
+          if lines = Vec::new() { /*RT-TODO if-then*/ Vec::new()
+          } else { /*RT-TODO else*/
+            row [ ("  Patterns", muted) ]
+            /*RT-TODO cons*/ :: blank ()
+            /*RT-TODO cons*/ :: crate::list::map
+                 (|line|
+                   row [ ("  "  /*RT-TODO concat*/ +  crate::tui::truncate (max 1 (width - 6)) line, base) ])
+                 lines
+        } else { /*RT-TODO else*/
+          let fg =
+            if
+              crate::list::mem request.action [ "shell"; "subagent"; "task" ]
+            { /*RT-TODO if-then*/ base
+            } else { /*RT-TODO else*/ muted
+          ;
+          crate::list::concat_map
+            (|line|
+              crate::tui_message::wrap (max 1 (width - 6)) line
+              |> crate::list::map (|part| row [ ("  "  /*RT-TODO concat*/ +  part, fg) ]))
+            lines
+      ;
+      let stacked = permission_stacked fullscreen_key width state ;
+      // one footer-band row from (text, fg, bg) segments
+      let band_row ?(border_fg = theme.crate::tui_theme::background_action_primary::focused)
+          segments: 
+        let visible =
+          crate::list::fold_left (|acc, t,, _,, _| acc + crate::tui::text_width t) 1 segments
+        ;
+        styled /*RT-TODO label*/ fg: border_fg /*RT-TODO label*/ bg: actions_bg "\u{2503}"
+         /*RT-TODO concat*/ +  crate::string::concat ""
+            (crate::list::map (|text,, fg,, bg| styled fg bg text) segments)
+         /*RT-TODO concat*/ +  styled /*RT-TODO label*/ bg: actions_bg (crate::string::make (max 0 (width - visible)) ' ')
+      ;
+      let hint_segments pairs =
+        crate::list::concat
+          (crate::list::mapi
+             (|i, key,, label|
+               (if i = 0 { /*RT-TODO if-then*/ Vec::new() } else { /*RT-TODO else*/ [ ("  ", muted, actions_bg) ])
+               /*RT-TODO append*/ + [ (key  /*RT-TODO concat*/ +  " ", base, actions_bg); (label, muted, actions_bg) ])
+             pairs)
+      ;
+      let actions =
+        if reject { /*RT-TODO if-then*/
+          let error_fg = theme.crate::tui_theme::text_feedback_error::base ;
+          let hints =
+            hint_segments [ ("enter", "confirm"); ("esc", "cancel") ]
+          ;
+          let hints_w = crate::tui::text_width "enter confirm  esc cancel" ;
+          // the reason field is a textarea: a pasted newline
+// stays in the message and renders as its own row
+          let input_rows =
+            crate::string::split_on_char '\n' footer.message
+            |> crate::list::map (|line|
+                   let line =
+                     if crate::string::ends_with /*RT-TODO label*/ suffix: "\r" line { /*RT-TODO if-then*/
+                       crate::string::sub line 0 (crate::string::length line - 1)
+                     } else { /*RT-TODO else*/ line
+                   ;
+                   "  "  /*RT-TODO concat*/ +  line)
+          ;
+          let input_rows = if input_rows = Vec::new() { /*RT-TODO if-then*/ [ "  " ] } else { /*RT-TODO else*/ input_rows ;
+          if stacked { /*RT-TODO if-then*/
+            [ blank /*RT-TODO label*/ bg: actions_bg /*RT-TODO label*/ border_fg: error_fg () ]
+            /*RT-TODO append*/ + crate::list::map
+                (|left|
+                  band_row /*RT-TODO label*/ border_fg: error_fg [ (left, base, actions_bg) ])
+                input_rows
+            /*RT-TODO append*/ + [
+                band_row /*RT-TODO label*/ border_fg: error_fg
+                  (("  ", base, actions_bg) /*RT-TODO cons*/ :: hints);
+                blank /*RT-TODO label*/ bg: actions_bg /*RT-TODO label*/ border_fg: error_fg ();
+              ]
+          } else { /*RT-TODO else*/
+            let /*RT-TODO rec*/ rows = match /*RT-TODO function*/
+              Vec::new() => Vec::new()
+              [ left ] =>
+                  let gap =
+                    max 1
+                      (width - 1 - crate::tui::text_width left - hints_w - 3)
+                  ;
+                  [
+                    band_row /*RT-TODO label*/ border_fg: error_fg
+                      ((left, base, actions_bg)
+                       /*RT-TODO cons*/ :: (crate::string::make gap ' ', base, actions_bg)
+                       /*RT-TODO cons*/ :: hints);
+                  ]
+              left /*RT-TODO cons*/ :: rest =>
+                  band_row /*RT-TODO label*/ border_fg: error_fg [ (left, base, actions_bg) ]
+                  /*RT-TODO cons*/ :: rows rest
+            ;
+            [ blank /*RT-TODO label*/ bg: actions_bg /*RT-TODO label*/ border_fg: error_fg () ]
+            /*RT-TODO append*/ + rows input_rows
+            /*RT-TODO append*/ + [ blank /*RT-TODO label*/ bg: actions_bg /*RT-TODO label*/ border_fg: error_fg () ]
+        } else { /*RT-TODO else*/
+          let options = permission_options_for show_view footer request ;
+          let buttons_w =
+            crate::list::fold_left
+              (|acc, option|
+                acc
+                + crate::tui::text_width (crate::mini_service::permission_label option)
+                + 2)
+              0 options
+            + max 0 (crate::list::length options - 1)
+          ;
+          let hints =
+            permission_hint_pairs fullscreen_key expanded
+              /*RT-TODO label*/ choices: (crate::list::length options) always_stage ()
+          ;
+          let hints_w =
+            crate::list::fold_left
+              (|acc, key,, label|
+                acc + crate::tui::text_width key + 1 + crate::tui::text_width label)
+              0 hints
+            + 2 * max 0 (crate::list::length hints - 1)
+          ;
+          let button_segments =
+            crate::list::concat
+              (crate::list::mapi
+                 (|i, option|
+                   let label = crate::mini_service::permission_label option ;
+                   let selected = option = footer.selected ;
+                   let bg =
+                     if selected { /*RT-TODO if-then*/
+                       theme.crate::tui_theme::background_action_primary::focused
+                     } else { /*RT-TODO else*/ theme.crate::tui_theme::background_action_primary::base
+                   ;
+                   let fg =
+                     if selected { /*RT-TODO if-then*/
+                       theme.crate::tui_theme::text_action_primary::focused
+                     } else { /*RT-TODO else*/ theme.crate::tui_theme::text_action_primary::base
+                   ;
+                   (if i = 0 { /*RT-TODO if-then*/ Vec::new() } else { /*RT-TODO else*/ [ (" ", base, actions_bg) ])
+                   /*RT-TODO append*/ + [ (" "  /*RT-TODO concat*/ +  label  /*RT-TODO concat*/ +  " ", fg, bg) ])
+                 options)
+          ;
+          if stacked { /*RT-TODO if-then*/
+            [
+              blank /*RT-TODO label*/ bg: actions_bg ();
+              band_row (("  ", base, actions_bg) /*RT-TODO cons*/ :: button_segments);
+              band_row (("  ", base, actions_bg) /*RT-TODO cons*/ :: hint_segments hints);
+              blank /*RT-TODO label*/ bg: actions_bg ();
+            ]
+          } else { /*RT-TODO else*/
+            let gap = max 1 (width - 1 - 2 - buttons_w - hints_w - 3) ;
+            [
+              blank /*RT-TODO label*/ bg: actions_bg ();
+              band_row
+                ((("  ", base, actions_bg) /*RT-TODO cons*/ :: button_segments)
+                 /*RT-TODO append*/ + [ (crate::string::make gap ' ', base, actions_bg) ]
+                 /*RT-TODO append*/ + hint_segments hints);
+              blank /*RT-TODO label*/ bg: actions_bg ();
+            ]
+      ;
+      let all = header /*RT-TODO append*/ + body /*RT-TODO append*/ + [ blank () ] /*RT-TODO append*/ + actions ;
+      // non-expanded region maxHeight 15; the expanded overlay
+// leaves the first and last screen rows visible
+// (permission.rs render: top 1, bottom 1), so its body
+// windows to height - 2 with header/actions pinned
+      let cap =
+        if expanded { /*RT-TODO if-then*/
+          match height /*RT-TODO with*/ Some height -> max 5 (height - 2) | None -> max_int
+        } else { /*RT-TODO else*/ 15
+      ;
+      if crate::list::length all <= cap { /*RT-TODO if-then*/ {
+        crate::option::iter
+          (|metrics|
+            metrics: 
+              (crate::list::length header, crate::list::length body, crate::list::length body, 0))
+          scroll_metrics;
+        all
+      }
+      } else { /*RT-TODO else*/
+        let tail = [ blank () ] /*RT-TODO append*/ + actions ;
+        let room = max 0 (cap - crate::list::length header - crate::list::length tail) ;
+        // only the edit diff/patch body is a scrollbox upstream;
+// other bodies clip at the top
+        let scrollable =
+          request.action = "edit" && footer.stage != crate::mini_service::always
+          && footer.selected != crate::mini_service::always_option
+        ;
+        let total = crate::list::length body ;
+        let offset =
+          if scrollable { /*RT-TODO if-then*/ max 0 (min scroll (max 0 (total - room)))
+          } else { /*RT-TODO else*/ 0
+        ;
+        crate::option::iter
+          (|metrics|
+            metrics:  (crate::list::length header, room, total, offset))
+          scroll_metrics;
+        let window =
+          body
+          |> crate::list::filteri (|i, _| i >= offset && i < offset + room)
+        ;
+        let window =
+          if (!scrollable) || room <= 0 || total <= room { /*RT-TODO if-then*/ window
+          } else { /*RT-TODO else*/
+            // verticalScrollbarOptions: track background.base,
+// thumb scrollbar.base over the body's right cell
+            let thumb_h = max 1 (room * room / total) ;
+            let thumb_y =
+              offset * (room - thumb_h) / max 1 (total - room)
+            ;
+            crate::list::mapi
+              (|i, line|
+                let cell, fg =
+                  if i >= thumb_y && i < thumb_y + thumb_h { /*RT-TODO if-then*/
+                    ("\u{2588}", theme.crate::tui_theme::scrollbar_base)
+                  } else { /*RT-TODO else*/ (" ", theme.crate::tui_theme::background_base)
+                ;
+                crate::tui_sidebar::drop_last_cell line
+                 /*RT-TODO concat*/ +  styled fg /*RT-TODO label*/ bg: theme.crate::tui_theme::background_base cell)
+              window
+        ;
+        header /*RT-TODO append*/ + window /*RT-TODO append*/ + tail
+}
+
+
+pub fn permission_set_scroll<T0, T1>(state: T0, offset: T1) {
+  match state.permission /*RT-TODO with*/
+  None => state
+  Some pending =>
+      {
+        state /*RT-TODO with*/
+        permission: 
+          Some { pending /*RT-TODO with*/ scroll = max 0 offset };
+      }
+}
+
+
+pub fn permission_scroll_by<T0, T1>(state: T0, delta: T1) {
+  match state.permission /*RT-TODO with*/
+  None => state
+  Some pending => permission_set_scroll state (pending.scroll + delta)
+
+// Option under a click: [x] relative to the box left edge,
+// actions row geometry matches permission_lines.
+}
+
+
+pub fn permission_option_at<T0, T1, T2>(width: T0, state: T1, x: T2) {
+  match state.permission /*RT-TODO with*/
+  None => None
+  Some { request; footer; show_view; _ } =>
+      if footer.stage = crate::mini_service::reject_stage { /*RT-TODO if-then*/ None
+      } else { /*RT-TODO else*/
+        let options = permission_options_for show_view footer request ;
+        let /*RT-TODO rec*/ go pos = match /*RT-TODO function*/
+          Vec::new() => None
+          option /*RT-TODO cons*/ :: rest =>
+              let w =
+                crate::tui::text_width (crate::mini_service::permission_label option) + 2
+              ;
+              if x >= pos && x < pos + w { /*RT-TODO if-then*/ Some option
+              } else { /*RT-TODO else*/ go (pos + w + 1) rest
+        ;
+        let _ = width;
+        go 3 options
+
+// Reject-band hint under a click (permission.rs reject_view:
+// enter confirm / esc cancel are clickable), [x] relative to the
+// box left edge, geometry matching permission_lines.
+}
+
+
+pub fn permission_reject_hint_at<T0, T1, T2, T3>(arg0: T0 /*RT-TODO pattern ?(fullscreen_key = Some "ctrl+f")*/, width: T1, state: T2, x: T3) {
+  match state.permission /*RT-TODO with*/
+  | Some { footer; _ }
+    if /*RT-TODO guard*/ footer.stage = crate::mini_service::reject_stage ->
+      let start =
+        if permission_stacked fullscreen_key width state { /*RT-TODO if-then*/ 3
+        } else { /*RT-TODO else*/ width - 3 - crate::tui::text_width "enter confirm  esc cancel"
+      ;
+      if x >= start && x < start + 13 { /*RT-TODO if-then*/ Some `Confirm
+      } else { /*RT-TODO else*/ if x >= start + 15 && x < start + 25 { /*RT-TODO if-then*/ Some `Cancel
+      } else { /*RT-TODO else*/ None
+  _: > None
+
+// bracketed paste into the reject-stage message; the options
+// stage has no text field, so paste goes nowhere there. The
+// field is a textarea, so pasted newlines stay in the reason.
+}
+
+
+pub fn permission_paste<T0, T1>(state: T0, text: T1) {
+  match state.permission /*RT-TODO with*/
+  | Some ({ footer; _ } as pending)
+    if /*RT-TODO guard*/ footer.stage = crate::mini_service::reject_stage ->
+      {
+        state /*RT-TODO with*/
+        permission: 
+          Some
+            {
+              pending /*RT-TODO with*/
+              footer: 
+                {
+                  footer /*RT-TODO with*/
+                  message:  footer.message  /*RT-TODO concat*/ +  text;
+                };
+            };
+      }
+  _: > state
+}
+
+
+pub fn permission_select<T0, T1>(state: T0, option: T1) {
+  match state.permission /*RT-TODO with*/
+  None => state
+  Some pending if /*RT-TODO guard*/ pending.footer.selected = option => state
+  Some pending =>
+      {
+        state /*RT-TODO with*/
+        permission: 
+          Some
+            {
+              pending /*RT-TODO with*/
+              footer:  { pending.footer /*RT-TODO with*/ selected = option };
+            };
+      }
+
+// permission.tsx keys: left/h right/l cycle, return selects
+// (always replies immediately; reject opens the feedback stage
+// only for child sessions), esc/ctrl+c reject (expanded first
+// minimizes), ctrl+f fullscreen toggle. Reject stage: typing,
+// return confirm, esc/ctrl+c cancel back.
+}
+

@@ -1,0 +1,427 @@
+// Ported from lib/drive_ui.ml (ococ 0.1.249).
+//
+// simulation/src/frontend/{server,actions,simulation}.ts: the
+// Drive ui endpoint. A loopback WebSocket JSON-RPC control server
+// (role "ui", surface "terminal") exposing the core frontend
+// protocol plus the terminal capture/recording methods. The TUI
+// supplies the harness: capture/state/snapshot/matches read the
+// live frame, execute injects type/press/enter/arrow/focus/
+// click/mouse/resize actions into the app event loop and returns
+// the resulting state.
+
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use crate::json::Json;
+
+pub fn capabilities() -> Vec<&'static str> {
+    vec![
+        "ui.type",
+        "ui.press",
+        "ui.enter",
+        "ui.arrow",
+        "ui.focus",
+        "ui.click",
+        "ui.click.semantic",
+        "ui.mouse",
+        "ui.resize",
+        "ui.matches",
+        "ui.state",
+        "ui.snapshot",
+        "ui.capture",
+        "ui.recording.finish",
+        "ui.recording.pointer",
+    ]
+}
+
+pub struct Harness {
+    pub capture: Box<dyn Fn() -> Json + Send + Sync>,
+    pub state: Box<dyn Fn() -> Json + Send + Sync>,
+    pub snapshot: Box<dyn Fn() -> Json + Send + Sync>,
+    pub matches: Box<dyn Fn(&str) -> bool + Send + Sync>,
+    // method + params -> resulting state, or the action error
+    // message (actions.ts execute failures)
+    pub execute: Box<dyn Fn(&str, &Json) -> Result<Json, String> + Send + Sync>,
+}
+
+// OCaml type t. listen_fd was a Unix.file_descr; here the std
+// TcpListener. stopped was a mutable field shared with the
+// accept thread, hence AtomicBool; the record is shared as
+// Arc<DriveUi> with the accept/client threads.
+pub struct DriveUi {
+    pub harness: Arc<Harness>,
+    pub version: String,
+    pub listen_fd: TcpListener,
+    pub url: String,
+    pub stopped: AtomicBool,
+}
+
+// OCaml write_all over Unix.write; a write error raised
+// Unix.Unix_error there, here it propagates as Err(String).
+pub fn write_all(fd: &TcpStream, text: &str) -> Result<(), String> {
+    let mut stream = fd;
+    stream
+        .write_all(text.as_bytes())
+        .map_err(|e| e.to_string())
+}
+
+pub fn string_field(obj: &Json, name: &str) -> Option<String> {
+    match crate::json::find(name, obj) {
+        Some(Json::String(value)) => Some(value.clone()),
+        _ => None,
+    }
+}
+
+// OCaml failwith paths become Err(String) with verbatim text.
+pub fn handshake(t: &DriveUi, params: &Json) -> Result<Json, String> {
+    let expected = string_field(params, "expectedRole");
+    if expected.as_deref() != Some("ui") {
+        return Err(format!(
+            "Expected simulation endpoint role {}, received ui",
+            expected.as_deref().unwrap_or("")
+        ));
+    }
+    let offered: Vec<Json> = match crate::json::find("offeredVersions", params) {
+        Some(Json::Array(versions)) => versions.clone(),
+        _ => Vec::new(),
+    };
+    if !offered.contains(&Json::Number("1".to_string())) {
+        return Err("No mutually supported simulation protocol version".to_string());
+    }
+    let required: Vec<String> = match crate::json::find("requiredCapabilities", params) {
+        Some(Json::Array(caps)) => caps
+            .iter()
+            .filter_map(|cap| match cap {
+                Json::String(cap) => Some(cap.clone()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let caps = capabilities();
+    let missing: Vec<String> = required
+        .into_iter()
+        .filter(|cap| !caps.contains(&cap.as_str()))
+        .collect();
+    if !missing.is_empty() {
+        return Err(format!(
+            "Simulation endpoint is missing required capabilities: {}",
+            missing.join(", ")
+        ));
+    }
+    Ok(Json::Object(vec![
+        ("protocolVersion".to_string(), Json::Number("1".to_string())),
+        ("role".to_string(), Json::String("ui".to_string())),
+        (
+            "server".to_string(),
+            Json::Object(vec![
+                ("name".to_string(), Json::String("opencode".to_string())),
+                ("version".to_string(), Json::String(t.version.clone())),
+            ]),
+        ),
+        (
+            "capabilities".to_string(),
+            Json::Array(
+                caps.iter()
+                    .map(|cap| Json::String(cap.to_string()))
+                    .collect(),
+            ),
+        ),
+        ("surface".to_string(), Json::String("terminal".to_string())),
+    ]))
+}
+
+pub fn handle(t: &DriveUi, method_: &str, params: &Json) -> Result<Json, String> {
+    match method_ {
+        "simulation.handshake" => handshake(t, params),
+        "ui.capture" => Ok((t.harness.capture)()),
+        "ui.state" => Ok((t.harness.state)()),
+        "ui.snapshot" => Ok((t.harness.snapshot)()),
+        "ui.matches" => Ok(Json::Bool((t.harness.matches)(
+            string_field(params, "text").as_deref().unwrap_or(""),
+        ))),
+        "ui.recording.finish" => Err("UI recording is not available".to_string()),
+        action @ ("ui.type" | "ui.press" | "ui.enter" | "ui.arrow" | "ui.focus"
+        | "ui.click" | "ui.mouse" | "ui.resize") => match (t.harness.execute)(action, params) {
+            Ok(state) => Ok(state),
+            Err(message) => Err(message),
+        },
+        other => Err(format!("Unknown simulation method: {}", other)),
+    }
+}
+
+pub fn dispatch(t: &DriveUi, send: &dyn Fn(&str), input: &str) {
+    let respond = |id: &Option<Json>, result: Json| match id {
+        None => {}
+        Some(id) => send(&crate::json::to_string(&Json::Object(vec![
+            ("jsonrpc".to_string(), Json::String("2.0".to_string())),
+            ("id".to_string(), id.clone()),
+            ("result".to_string(), result),
+        ]))),
+    };
+    let fail = |id: &Option<Json>, message: &str| {
+        send(&crate::json::to_string(&Json::Object(vec![
+            ("jsonrpc".to_string(), Json::String("2.0".to_string())),
+            (
+                "id".to_string(),
+                id.clone().unwrap_or(Json::Null),
+            ),
+            (
+                "error".to_string(),
+                Json::Object(vec![
+                    ("code".to_string(), Json::Number("-32000".to_string())),
+                    ("message".to_string(), Json::String(message.to_string())),
+                ]),
+            ),
+        ])))
+    };
+    match crate::json::parse(input) {
+        Err(error) => fail(&None, &error.message),
+        Ok(request) => {
+            let id = crate::json::find("id", &request).cloned();
+            let method_ = string_field(&request, "method").unwrap_or_default();
+            let params = crate::json::find("params", &request)
+                .cloned()
+                .unwrap_or_else(|| Json::Object(Vec::new()));
+            // OCaml: try respond id (handle ...) with Failure message -> fail
+            match handle(t, &method_, &params) {
+                Ok(result) => respond(&id, result),
+                Err(message) => fail(&id, &message),
+            }
+        }
+    }
+}
+
+// OCaml failwith / int_of_string raising Failure becomes Err.
+pub fn parse_endpoint(endpoint: &str) -> Result<i64, String> {
+    let prefix = "ws://127.0.0.1:";
+    if endpoint.len() <= prefix.len() || !endpoint.starts_with(prefix) {
+        return Err(format!("Invalid Drive ui endpoint: {}", endpoint));
+    }
+    let rest = &endpoint[prefix.len()..];
+    let port_text = match rest.find('/') {
+        Some(i) => &rest[..i],
+        None => rest,
+    };
+    port_text
+        .parse::<i64>()
+        .map_err(|_| format!("int_of_string: {}", port_text))
+}
+
+pub fn header_value(headers: &[String], name: &str) -> Option<String> {
+    headers.iter().find_map(|line| match line.find(':') {
+        Some(i)
+            if line[..i].trim().to_ascii_lowercase() == name.to_ascii_lowercase() =>
+        {
+            Some(line[i + 1..].trim().to_string())
+        }
+        _ => None,
+    })
+}
+
+// OCaml serve_client: any exception (including Exit on Close /
+// protocol error) lands in cleanup (close fd, errors ignored).
+pub fn serve_client(t: Arc<DriveUi>, fd: TcpStream) {
+    let send_mutex = Arc::new(Mutex::new(()));
+    let send = {
+        let fd = fd.try_clone().expect("clone client stream");
+        let send_mutex = Arc::clone(&send_mutex);
+        move |message: &str| {
+            let _guard = send_mutex.lock().unwrap();
+            // OCaml write errors raised out of dispatch; here the
+            // send closure cannot fail, so a failed write is
+            // dropped and the read loop sees the closed peer.
+            // RT-TODO: propagate send write errors like OCaml.
+            let _ = write_all(&fd, &crate::websocket::text_frame(message));
+        }
+    };
+    let cleanup = |fd: &TcpStream| {
+        let _ = fd.shutdown(std::net::Shutdown::Both);
+    };
+    let result = serve_client_inner(&t, &fd, &send);
+    let _ = result;
+    cleanup(&fd);
+}
+
+fn serve_client_inner(
+    t: &DriveUi,
+    fd: &TcpStream,
+    send: &dyn Fn(&str),
+) -> Result<(), String> {
+    let mut buf: Vec<u8> = Vec::with_capacity(4096);
+    let mut chunk = [0u8; 4096];
+    // read_headers: accumulate until "\r\n\r\n", return
+    // (headers_text, leftover).
+    let (headers_text, leftover) = loop {
+        let text = String::from_utf8_lossy(&buf).into_owned();
+        let mut found: Option<usize> = None;
+        let bytes = text.as_bytes();
+        let mut i = 0usize;
+        while i + 4 <= text.len() {
+            if &bytes[i..i + 4] == b"\r\n\r\n" {
+                found = Some(i);
+                break;
+            }
+            i += 1;
+        }
+        match found {
+            Some(i) => {
+                break (
+                    text[..i].to_string(),
+                    text[i + 4..].to_string(),
+                );
+            }
+            None => {
+                if buf.len() > 65536 {
+                    return Err("handshake too large".to_string());
+                }
+                let mut stream = fd;
+                let n = stream.read(&mut chunk).map_err(|e| e.to_string())?;
+                if n == 0 {
+                    return Err("closed during handshake".to_string());
+                }
+                buf.extend_from_slice(&chunk[..n]);
+            }
+        }
+    };
+    let headers: Vec<String> = headers_text
+        .split('\n')
+        .map(|line| line.to_string())
+        .collect();
+    match header_value(&headers, "sec-websocket-key") {
+        Some(key) => write_all(fd, &crate::websocket::handshake_response(&key))?,
+        None => return Err("missing Sec-WebSocket-Key".to_string()),
+    }
+    // RT-TODO: crate::websocket parser/frame shapes assumed from
+    // the OCaml module (make_parser, feed -> Frames/Protocol_error,
+    // frame {opcode, payload, fin}); align in compile phase.
+    let mut parser = crate::websocket::make_parser();
+    let mut fragment = String::with_capacity(1024);
+    // Returns Err(()) on OCaml's raise Exit (Close frame or
+    // protocol error after writing the close frame).
+    let mut handle_frame = |frame: &crate::websocket::Frame,
+                            fragment: &mut String|
+     -> Result<(), ()> {
+        match frame.opcode {
+            crate::websocket::Opcode::Ping => {
+                let _ = write_all(fd, &crate::websocket::pong_frame(&frame.payload));
+                Ok(())
+            }
+            crate::websocket::Opcode::Close => Err(()),
+            crate::websocket::Opcode::Text
+            | crate::websocket::Opcode::Binary
+            | crate::websocket::Opcode::Continuation => {
+                fragment.push_str(&frame.payload);
+                if frame.fin {
+                    let message = std::mem::take(fragment);
+                    dispatch(t, send, &message);
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    };
+    let mut feed = |data: &str,
+                    parser: &mut crate::websocket::Parser,
+                    fragment: &mut String|
+     -> Result<(), ()> {
+        match crate::websocket::feed(parser, data) {
+            crate::websocket::Feed::Frames(frames) => {
+                for frame in &frames {
+                    handle_frame(frame, fragment)?;
+                }
+                Ok(())
+            }
+            crate::websocket::Feed::ProtocolError(_) => {
+                let _ = write_all(fd, &crate::websocket::close_frame(1002));
+                Err(())
+            }
+        }
+    };
+    if !leftover.is_empty() && feed(&leftover, &mut parser, &mut fragment).is_err() {
+        return Ok(());
+    }
+    loop {
+        let mut stream = fd;
+        let n = match stream.read(&mut chunk) {
+            Ok(n) => n,
+            Err(e) => return Err(e.to_string()),
+        };
+        if n == 0 {
+            return Ok(());
+        }
+        let data = String::from_utf8_lossy(&chunk[..n]).into_owned();
+        if feed(&data, &mut parser, &mut fragment).is_err() {
+            return Ok(());
+        }
+    }
+}
+
+// OCaml start ~endpoint ~version harness. Raises (failwith from
+// parse_endpoint, Unix.Unix_error from socket/bind/listen)
+// become Err(String).
+pub fn start(
+    endpoint: &str,
+    version: &str,
+    harness: Harness,
+) -> Result<Arc<DriveUi>, String> {
+    let port = parse_endpoint(endpoint)?;
+    // OCaml: socket PF_INET SOCK_STREAM, set_close_on_exec,
+    // setsockopt SO_REUSEADDR true, bind loopback, listen 16.
+    // RT-TODO: SO_REUSEADDR / close-on-exec / backlog 16 have no
+    // direct std TcpListener knobs; check std defaults in compile
+    // phase (std sets SO_REUSEADDR on Unix, backlog is fixed).
+    let listen_fd = TcpListener::bind(("127.0.0.1", port as u16))
+        .map_err(|e| e.to_string())?;
+    let actual_port = match listen_fd.local_addr() {
+        Ok(addr) => addr.port() as i64,
+        Err(_) => port,
+    };
+    let t = Arc::new(DriveUi {
+        harness: Arc::new(harness),
+        version: version.to_string(),
+        listen_fd,
+        url: format!("ws://127.0.0.1:{}", actual_port),
+        stopped: AtomicBool::new(false),
+    });
+    {
+        let t = Arc::clone(&t);
+        std::thread::spawn(move || {
+            while !t.stopped.load(Ordering::SeqCst) {
+                // OCaml: try Some (Unix.accept ~cloexec:true) with
+                // Unix_error -> None, then Thread.delay 0.05.
+                match t.listen_fd.accept() {
+                    Ok((fd, _addr)) => {
+                        let t = Arc::clone(&t);
+                        std::thread::spawn(move || serve_client(t, fd));
+                    }
+                    Err(_) => {
+                        std::thread::sleep(Duration::from_secs_f64(0.05));
+                    }
+                }
+            }
+        });
+    }
+    Ok(t)
+}
+
+pub fn url(t: &DriveUi) -> String {
+    t.url.clone()
+}
+
+pub fn stop(t: &DriveUi) {
+    t.stopped.store(true, Ordering::SeqCst);
+    // OCaml closes listen_fd (errors ignored), which makes the
+    // blocked accept fail and the loop observe stopped. A std
+    // TcpListener cannot be closed through &self; wake the accept
+    // with a self-connection instead, the loop then exits on
+    // stopped. The woken connection is served as a client whose
+    // handshake read sees EOF and cleans up.
+    // RT-TODO: exact close semantics in compile phase.
+    if let Ok(addr) = t.listen_fd.local_addr() {
+        let _ = TcpStream::connect(addr);
+    }
+}

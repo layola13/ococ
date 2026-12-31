@@ -1,0 +1,270 @@
+// Ported from lib/session_blob.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+/* Session media blob externalization, aligned with opencode
+   packages/core/src/session/blob.ts (externalize/externalizePayload/
+   externalizePart/split/recordRefs/syncRefs/release) and
+   blob-store.ts (stage: bytes under <data>/blobs/<sha256>,
+   read-only). With experimental.media_blob on, inline user files
+   (except text/plain and application/x-directory, kept inline) and
+   tool data: files move into the blob store; the stored row keeps
+   a media:<hash> ref and blob_ref_v2 links the owning message.
+   Existing refs pass through. */
+
+pub struct Blob {
+    pub hash: String,
+    pub bytes: String,
+    pub mime: String,
+    pub name: Option<String>,
+}
+pub fn kept_inline() {
+ [ "text/plain"; "application/x-directory" ]
+}
+pub fn is_hash(value: _) {
+  string_length value = 64
+  && string_for_all
+       (|c -> (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))
+       value
+}
+pub fn ref_of_hash(hash: _) {
+ "media:" + hash
+}
+pub fn hash_of_ref(uri: _) {
+  if string_length uri > 6 && string_sub uri 0 6 = "media:" {
+    let hash = string_sub uri 6 (string_length uri - 6) ;
+    if is_hash hash { Some hash } else { None
+  } else { None
+}
+pub fn hash_of_bytes(bytes: _) {
+ crate::provider_bedrock::sha256_hex bytes
+}
+pub fn mkdir_p(dir: _) {
+  let rec go path =
+    if path != "/" && path != "." && path != "" && not (sys_file_exists path)
+    { {
+      go (filename_dirname path);
+      /* RT-TODO: try -> Result match */ ( unix_mkdir path 0o700 { /* RT-TODO: match arms close */ unix_Unix_error (unix_EEXIST, _, _) -> ()
+    }
+  ;
+  go dir
+
+/* BlobStore.stage: publish bytes under their hash, read-only;
+   an existing file already holds the same bytes and is made
+   read-only again. The .part write is exclusive, fsynced, and
+   renamed over nothing: losing a race drops the .part. */
+}
+pub fn stage(blob_dir: _, blob: _) /* RT-TODO: labelled/optional params */ {
+  /* RT-TODO: try -> Result match */ (
+    mkdir_p blob_dir;
+    let target = filename_concat blob_dir blob.hash ;
+    if sys_file_exists target { {
+      (/* RT-TODO: try -> Result match */ ( unix_chmod target 0o400 { /* RT-TODO: match arms close */ _ -> ());
+      Ok ()
+    }
+    } else { {
+      let part =
+        filename_concat blob_dir
+          (crate::message::identifier::descending () + ".part")
+      ;
+      let cleanup () =
+        (/* RT-TODO: try -> Result match */ ( unix_chmod part 0o600 { /* RT-TODO: match arms close */ _ -> ());
+        /* RT-TODO: try -> Result match */ ( sys_remove part { /* RT-TODO: match arms close */ _ -> ()
+      ;
+      match
+        /* RT-TODO: try -> Result match */ (
+          let fd =
+            unix_openfile part
+              [ unix_O_WRONLY; unix_O_CREAT; unix_O_EXCL ] 0o600
+          ;
+          crate::fun::protect
+            ~finally:(|() -> /* RT-TODO: try -> Result match */ ( unix_close fd { /* RT-TODO: match arms close */ _ -> ())
+            (|() ->
+              let rec loop offset =
+                if offset < string_length blob.bytes {
+                  loop
+                    (offset
+                    + unix_write_substring fd blob.bytes offset
+                        (string_length blob.bytes - offset))
+              ;
+              loop 0;
+              unix_fsync fd);
+          if sys_file_exists target { {
+            cleanup ();
+            Ok ()
+          }
+          } else { {
+            (/* RT-TODO: try -> Result match */ ( unix_chmod part 0o400 { /* RT-TODO: match arms close */ _ -> ());
+            /* RT-TODO: try -> Result match */ (
+              unix_rename part target;
+              Ok ()
+            { /* RT-TODO: match arms close */ unix_Unix_error (_, message, _) ->
+              if sys_file_exists target { {
+                cleanup ();
+                Ok ()
+              }
+              } else { Error message
+          }
+        { /* RT-TODO: match arms close */
+        | unix_Unix_error (_, message, _) -> Error message
+        | Sys_error message -> Error message
+      { /* RT-TODO: match arms close */
+      | Ok () -> Ok ()
+      | Error message ->
+          cleanup ();
+          Error message
+    }
+  { /* RT-TODO: match arms close */ Sys_error message | unix_Unix_error (_, message, _) -> Error message
+}
+pub fn stage_all(blob_dir: _, blobs: _) /* RT-TODO: labelled/optional params */ {
+  list_fold_left
+    (|acc blob ->
+      match acc { /* RT-TODO: match arms close */ Error _ as e -> e | Ok () -> stage ~blob_dir blob)
+    (Ok ()) blobs
+
+/* ---------- externalize (pure split) ---------- */
+}
+pub fn take(pending: _, bytes: _, mime: _, name: _) {
+  let hash = hash_of_bytes bytes ;
+  if not (list_exists (|(b : blob) -> b.hash = hash) *pending) {
+    pending = { hash; bytes; mime; name } :: *pending;
+  ref_of_hash hash
+}
+pub fn string_field(name: _, fields: _) {
+  match list_assoc_opt name fields { /* RT-TODO: match arms close */
+  | Some (crate::message::String value) -> Some value
+  | _ -> None
+}
+pub fn file_ref(pending: _) {
+match _arg { /* RT-TODO: function arms/close */
+  | crate::message::Object fields as file -> (
+      match (string_field "mime" fields, string_field "data" fields) { /* RT-TODO: match arms close */
+      | Some mime, Some data when not (list_mem mime kept_inline) ->
+          let uri =
+            take pending (crate::mime::base64_decode data) mime
+              (string_field "name" fields)
+          ;
+          crate::message::Object
+            (("uri", crate::message::String uri)
+            :: list_filter (|(name, _) -> name != "data" && name != "uri")
+                 fields)
+      | _ -> file)
+  | file -> file
+}
+pub fn data_uri_payload(uri: _) {
+  /* /^data:[^,]*;base64,.../s */
+  if string_length uri > 5 && string_sub uri 0 5 = "data:" {
+    match string_index_opt uri ',' { /* RT-TODO: match arms close */
+    | Some comma ->
+        let header = string_sub uri 5 (comma - 5) ;
+        let suffix = ";base64" ;
+        let n = string_length header and m = string_length suffix ;
+        if n >= m && string_sub header (n - m) m = suffix {
+          Some (string_sub uri (comma + 1) (string_length uri - comma - 1))
+        } else { None
+    | None -> None
+  } else { None
+}
+pub fn tool_ref(pending: _) {
+match _arg { /* RT-TODO: function arms/close */
+  | crate::message::ToolFile { uri; mime; name } -> (
+      match data_uri_payload uri { /* RT-TODO: match arms close */
+      | Some data ->
+          crate::message::ToolFile
+            { uri: take pending (crate::mime::base64_decode data) mime name; mime; name }
+      | None -> crate::message::ToolFile { uri; mime; name })
+  | item -> item
+}
+pub fn part_refs(pending: _) {
+match _arg { /* RT-TODO: function arms/close */
+  | crate::message::Tool tool -> (
+      let content =
+        match tool.state { /* RT-TODO: match arms close */
+        | crate::message::Completed s -> Some s.content
+        | crate::message::Error s -> s.content
+        | crate::message::Streaming _ | crate::message::Running _ -> None
+      ;
+      match content { /* RT-TODO: match arms close */
+      | None -> crate::message::Tool tool
+      | Some items ->
+          let items = list_map (tool_ref pending) items ;
+          let state =
+            match tool.state { /* RT-TODO: match arms close */
+            | crate::message::Completed s -> crate::message::Completed { s { /* RT-TODO: match arms close */ content = items }
+            | crate::message::Error s -> crate::message::Error { s { /* RT-TODO: match arms close */ content = Some items }
+            | other -> other
+          ;
+          crate::message::Tool { tool { /* RT-TODO: match arms close */ state })
+  | part -> part
+
+/* split: moves inline media whatever the flag says (offline
+   backfill / fork copy); returns stored message + staged blobs. */
+}
+pub fn split(message: _) {
+  let pending = ref [] ;
+  let stored =
+    match message { /* RT-TODO: match arms close */
+    | crate::message::User m ->
+        crate::message::User
+          { m { /* RT-TODO: match arms close */ files = option_map (list_map (file_ref pending)) m.files }
+    | crate::message::Assistant m ->
+        crate::message::Assistant { m { /* RT-TODO: match arms close */ content = list_map (part_refs pending) m.content }
+    | other -> other
+  ;
+  if *pending = [] { (message, []) } else { (stored, list_rev *pending)
+
+/* externalize: only while media_blob is on; stages bytes before
+   the row transaction, as save() in the original. */
+}
+pub fn externalize(enabled: _, blob_dir: _, message: _) /* RT-TODO: labelled/optional params */ {
+  if not enabled { Ok (message, [])
+  } else {
+    let stored, blobs = split message ;
+    match stage_all ~blob_dir blobs { /* RT-TODO: match arms close */
+    | Ok () -> Ok (stored, blobs)
+    | Error message -> Error message
+
+/* Refs a stored message names: (hash, mime, name). */
+}
+pub fn refs_of(message: _) {
+  let refs = ref [] ;
+  let add uri mime name =
+    match hash_of_ref uri { /* RT-TODO: match arms close */
+    | Some hash ->
+        if not (list_exists (|(h, _, _) -> h = hash) *refs) {
+          refs = (hash, mime, name) :: *refs
+    | None -> ()
+  ;
+  (match message { /* RT-TODO: match arms close */
+   | crate::message::User m ->
+       list_iter
+         (function
+           | crate::message::Object fields -> (
+               match (string_field "uri" fields, string_field "mime" fields) { /* RT-TODO: match arms close */
+               | Some uri, Some mime -> add uri mime (string_field "name" fields)
+               | _ -> ())
+           | _ -> ())
+         (option_value m.files ~default:[])
+   | crate::message::Assistant m ->
+       list_iter
+         (function
+           | crate::message::Tool tool ->
+               let items =
+                 match tool.state { /* RT-TODO: match arms close */
+                 | crate::message::Completed s -> s.content
+                 | crate::message::Error s -> option_value s.content ~default:[]
+                 | _ -> []
+               ;
+               list_iter
+                 (function
+                   | crate::message::ToolFile { uri; mime; name } -> add uri mime name
+                   | crate::message::ToolText _ -> ())
+                 items
+           | _ -> ())
+         m.content
+   | _ -> ());
+  list_rev *refs
+}
+
+// RT-STUB: Unix.openfile O_EXCL / Unix.fsync / Unix.chmod mode bits (std::fs + OpenOptionsExt in compile loop)
+pub fn rt_open_excl(_path: &str, _mode: i64) -> i64 { panic!("RT-STUB: Unix.openfile O_EXCL") }
+pub fn rt_fsync(_fd: i64) { panic!("RT-STUB: Unix.fsync") }
+pub fn rt_chmod(_path: &str, _mode: i64) { panic!("RT-STUB: Unix.chmod") }

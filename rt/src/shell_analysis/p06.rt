@@ -1,0 +1,908 @@
+// Ported from lib/shell_analysis.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+                                                                                                                                                                                                                                                                                                                        };
+                                                                                                                                                                                                                                                                                                                        { *word_start = (*index); }
+                                                                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                                                                };
+                                                                                                                                                                                                                                                                                                            };
+                                                                                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                                                                                                if (((!(*started)) && ((*words) == Vec::new())) && (!(*invocation))) {
+                                                                                                                                                                                                                                                                                                                    { *expression = true; };
+                                                                                                                                                                                                                                                                                                                };
+                                                                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                                                                    let (sub_commands, sub_end) = (ps_scan_list)(input, (opener + 1), (depth + 1), budget, Some(block_close), block_hash, skipped);
+                                                                                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                                                                                        { *nested = { let mut v = (*nested).clone(); v.extend(sub_commands); v }; };
+                                                                                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                                                                                            { *started = true; };
+                                                                                                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                                                                                                                { *word = format!("{}{}", (*word), (ps_sub)(input, (*index), ((sub_end + 1) - (*index)))); };
+                                                                                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                                                                                    { *index = sub_end; };
+                                                                                                                                                                                                                                                                                                                                    if is_method_call {
+                                                                                                                                                                                                                                                                                                                                        match (*member_chain_start) {
+                                                                                                                                                                                                                                                                                                                                            Some(chain_start) => {
+                                                                                                                                                                                                                                                                                                                                                (finish_word)(((*index) + 1));
+                                                                                                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                                                                                                    let call_resource = (ps_sub)(input, chain_start, ((sub_end + 1) - chain_start));
+                                                                                                                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                                                                                                                        let head = (ps_sub)(input, chain_start, (opener - chain_start));
+                                                                                                                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                                                                                                                            let args = (ps_sub)(input, opener, ((sub_end + 1) - opener));
+                                                                                                                                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                                                                                                                                                { *nested = { let mut v = (*nested).clone(); v.extend(vec![Command { resource: call_resource, words: vec![head, args], raw_words: vec![head, args], declaration: false, word_ends: vec![(head.len() as i64), (call_resource.len() as i64)], statement_head: false, redirect_word_count: None, redirect_prefix_end: None }]); v }; };
+                                                                                                                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                                                                                                                    { *indexable = Closed; };
+                                                                                                                                                                                                                                                                                                                                                                    { *has_member_access = false; }
+                                                                                                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                                                                                            },
+                                                                                                                                                                                                                                                                                                                                            None => (),
+                                                                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                                                                    } else {
+                                                                                                                                                                                                                                                                                                                                        if (open_char == b'[') {
+                                                                                                                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                                                                                                                                { *indexable = Closed; };
+                                                                                                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                                                                                                    if (!prior_indexable) {
+                                                                                                                                                                                                                                                                                                                                                        { *member_chain_start = Some(token_index); };
+                                                                                                                                                                                                                                                                                                                                                    };
+                                                                                                                                                                                                                                                                                                                                                    if ((ps_at)(input, ((*index) + 1)) != Some(b'[')) {
+                                                                                                                                                                                                                                                                                                                                                        (finish_word)(((*index) + 1));
+                                                                                                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                                                                                        } else {
+                                                                                                                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                                                                                                                                if standalone_block {
+                                                                                                                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                                                                                                                        (finish_word)(((*index) + 1));
+                                                                                                                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                                                                                                                            { *indexable = Closed; };
+                                                                                                                                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                                                                                                                                                if (!dynamic_member_opener) {
+                                                                                                                                                                                                                                                                                                                                                                    { *member_chain_start = Some(token_index); };
+                                                                                                                                                                                                                                                                                                                                                                };
+                                                                                                                                                                                                                                                                                                                                                                { *has_member_access = dynamic_member_opener; }
+                                                                                                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                                                                                    };
+                                                                                                                                                                                                                                                                                                                                                };
+                                                                                                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                                                                                                    if ((((*clause) == Some(Ps_paren)) && (char == b'(')) || match (*clause) {
+                                                                                                                                                                                                                                                                                                                                                        Some(c) => ((c != Ps_paren) && (char == b'{')),
+                                                                                                                                                                                                                                                                                                                                                        None => false,
+                                                                                                                                                                                                                                                                                                                                                    }) {
+                                                                                                                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                                                                                                                            let completed = match (*clause) {
+                                                                                                                                                                                                                                                                                                                                                                Some(Ps_do) => Some("do"),
+                                                                                                                                                                                                                                                                                                                                                                Some(Ps_if) => Some("if"),
+                                                                                                                                                                                                                                                                                                                                                                Some(Ps_try) => Some("try"),
+                                                                                                                                                                                                                                                                                                                                                                _ => None,
+                                                                                                                                                                                                                                                                                                                                                            };
+                                                                                                                                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                                                                                                                                                { *clause = Some(Ps_member); };
+                                                                                                                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                                                                                                                    (finish_command)(((*index) + 1));
+                                                                                                                                                                                                                                                                                                                                                                    { *after = completed; }
+                                                                                                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                                                                                                        };
+                                                                                                                                                                                                                                                                                                                                                    };
+                                                                                                                                                                                                                                                                                                                                                    panic!("Ps_continue")
+                                                                                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                        },
+                                                                                                                                                                                                                                                                        None => (),
+                                                                                                                                                                                                                                                                    };
+                                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                                        if (Some(char) == close) {
+                                                                                                                                                                                                                                                                            panic!("Ps_break");
+                                                                                                                                                                                                                                                                        };
+                                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                                            if (((char == b'}') || (char == b')')) || ((char == b']') && in_expression)) {
+                                                                                                                                                                                                                                                                                (ps_opaque)("invalid-structure");
+                                                                                                                                                                                                                                                                            };
+                                                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                                                                if (((!(*started)) && ((*words) == Vec::new())) && (((char == b'&') && ((ps_at)(input, ((*index) + 1)) != Some(b'&'))) || ((char == b'.') && match (ps_at)(input, ((*index) + 1)) {
+                                                                                                                                                                                                                                                                                    None => true,
+                                                                                                                                                                                                                                                                                    Some(c) => ((ps_is_space)(c) || vec![b'"', b'\'', b'$', b'(', b')', b',', b';', b'{', b'|', b'}', b'&'].contains(&c)),
+                                                                                                                                                                                                                                                                                }))) {
+                                                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                                                        if (*invocation) {
+                                                                                                                                                                                                                                                                                            (ps_opaque)("invalid-structure");
+                                                                                                                                                                                                                                                                                        };
+                                                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                                                            { *segment = (*index); };
+                                                                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                                                                                { *invocation = true; };
+                                                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                                                    { *after = None; };
+                                                                                                                                                                                                                                                                                                    panic!("Ps_continue")
+                                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                    };
+                                                                                                                                                                                                                                                                                };
+                                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                                    if (((ps_is_space)(char) && (char != b'\n')) && (char != b'\r')) {
+                                                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                                                            let member_operator = (after_member_operator)(());
+                                                                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                                                                                (finish_word)((*index));
+                                                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                                                    if (!member_operator) {
+                                                                                                                                                                                                                                                                                                        (reset_member)(());
+                                                                                                                                                                                                                                                                                                    };
+                                                                                                                                                                                                                                                                                                    panic!("Ps_continue")
+                                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                                        };
+                                                                                                                                                                                                                                                                                    };
+                                                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                                                        let next = (ps_at)(input, ((*index) + 1));
+                                                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                                                            let separator = if ((char == b'\r') && (next == Some(b'\n'))) {
+                                                                                                                                                                                                                                                                                                Some("\r\n")
+                                                                                                                                                                                                                                                                                            } else {
+                                                                                                                                                                                                                                                                                                if (((char == b'&') && (next == Some(b'&'))) || ((char == b'|') && (next == Some(b'|')))) {
+                                                                                                                                                                                                                                                                                                    Some(std::iter::repeat(char as char).take((2) as usize).collect::<String>())
+                                                                                                                                                                                                                                                                                                } else {
+                                                                                                                                                                                                                                                                                                    if vec![b';', b'|', b'&', b'\n', b'\r'].contains(&char) {
+                                                                                                                                                                                                                                                                                                        Some(std::iter::repeat(char as char).take((1) as usize).collect::<String>())
+                                                                                                                                                                                                                                                                                                    } else {
+                                                                                                                                                                                                                                                                                                        None
+                                                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                                            };
+                                                                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                                                                                match separator {
+                                                                                                                                                                                                                                                                                                    Some(separator) => {
+                                                                                                                                                                                                                                                                                                        if ((close == Some(b']')) && vec![";", "|", "||", "&&", "&"].contains(&separator)) {
+                                                                                                                                                                                                                                                                                                            (ps_opaque)("invalid-structure");
+                                                                                                                                                                                                                                                                                                        };
+                                                                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                                                                            if vec!["\n", "\r", "\r\n"].contains(&separator) {
+                                                                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                                                                    let prev = (previous_word)(());
+                                                                                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                                                                                        let member_operator = (after_member_operator)(());
+                                                                                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                                                                                            if ((match (*clause) {
+                                                                                                                                                                                                                                                                                                                                Some(c) => (c != Ps_member),
+                                                                                                                                                                                                                                                                                                                                None => false,
+                                                                                                                                                                                                                                                                                                                            } || (ps_ends_with)(prev, ",")) || member_operator) {
+                                                                                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                                                                                    (finish_word)((*index));
+                                                                                                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                                                                                                        { *index = (((*index) + (separator.len() as i64)) - 1); };
+                                                                                                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                                                                                                            if (!member_operator) {
+                                                                                                                                                                                                                                                                                                                                                (reset_member)(());
+                                                                                                                                                                                                                                                                                                                                            };
+                                                                                                                                                                                                                                                                                                                                            panic!("Ps_continue")
+                                                                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                                                                                };
+                                                                                                                                                                                                                                                                                                                            };
+                                                                                                                                                                                                                                                                                                                            if (((!(*started)) && ((*words) == Vec::new())) && (!(*invocation))) {
+                                                                                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                                                                                    { *index = (((*index) + (separator.len() as i64)) - 1); };
+                                                                                                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                                                                                                        (reset_member)(());
+                                                                                                                                                                                                                                                                                                                                        panic!("Ps_continue")
+                                                                                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                                                                                };
+                                                                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                                                                };
+                                                                                                                                                                                                                                                                                                            };
+                                                                                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                                                                                                (finish_command)(((*dangling) || (!vec![";", "\n", "\r", "\r\n"].contains(&separator))), (*index));
+                                                                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                                                                    { *dangling = (!vec![";", "&", "\n", "\r", "\r\n"].contains(&separator)); };
+                                                                                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                                                                                        { *statement_head = (!(*dangling)); };
+                                                                                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                                                                                            { *index = (((*index) + (separator.len() as i64)) - 1); };
+                                                                                                                                                                                                                                                                                                                            panic!("Ps_continue")
+                                                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                                    },
+                                                                                                                                                                                                                                                                                                    None => (),
+                                                                                                                                                                                                                                                                                                };
+                                                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                                                    if (((((!(*started)) && ((*words) == Vec::new())) && (!(*invocation))) && (hash != Ps_hash_switch)) && (ps_expression_at)(input, (*index))) {
+                                                                                                                                                                                                                                                                                                        { *expression = true; };
+                                                                                                                                                                                                                                                                                                    };
+                                                                                                                                                                                                                                                                                                    if ((at_boundary || (after_member_operator)(())) && (char == b'$')) {
+                                                                                                                                                                                                                                                                                                        if (ps_indexable_var_at)(input, ((*index) + 1)) {
+                                                                                                                                                                                                                                                                                                            if (after_member_operator)(()) {
+                                                                                                                                                                                                                                                                                                                { *has_member_access = true; }
+                                                                                                                                                                                                                                                                                                            } else {
+                                                                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                                                                                        { *member_chain_start = Some((*index)); };
+                                                                                                                                                                                                                                                                                                                        { *has_member_access = false; }
+                                                                                                                                                                                                                                                                                                                    };
+                                                                                                                                                                                                                                                                                                                    { *indexable = Variable; }
+                                                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                                                        } else {
+                                                                                                                                                                                                                                                                                                            (reset_member)(())
+                                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                                    } else {
+                                                                                                                                                                                                                                                                                                        if ((*indexable) == Closed) {
+                                                                                                                                                                                                                                                                                                            { *indexable = if (((((char == b'.') && (next != Some(b'.'))) && (match next {
+                                                                                                                                                                                                                                                                                                                Some(c) => (!(ps_is_space)(c)),
+                                                                                                                                                                                                                                                                                                                None => true,
+                                                                                                                                                                                                                                                                                                            } || in_expression)) || (((!(*started)) && (char == b':')) && (next == Some(b':')))) || (((((!(*started)) && (char == b'?')) && (next == Some(b'.'))) && ((ps_at)(input, ((*index) + 2)) != Some(b'.'))) && (match (ps_at)(input, ((*index) + 2)) {
+                                                                                                                                                                                                                                                                                                                Some(c) => (!(ps_is_space)(c)),
+                                                                                                                                                                                                                                                                                                                None => true,
+                                                                                                                                                                                                                                                                                                            } || in_expression))) {
+                                                                                                                                                                                                                                                                                                                Member
+                                                                                                                                                                                                                                                                                                            } else {
+                                                                                                                                                                                                                                                                                                                if (((!(*started)) && (char == b'?')) && (next == Some(b'['))) {
+                                                                                                                                                                                                                                                                                                                    Closed
+                                                                                                                                                                                                                                                                                                                } else {
+                                                                                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                                                                                        No;
+                                                                                                                                                                                                                                                                                                                        if ((*indexable) == Member) {
+                                                                                                                                                                                                                                                                                                                            { *has_member_access = true; }
+                                                                                                                                                                                                                                                                                                                        } else {
+                                                                                                                                                                                                                                                                                                                            if ((*indexable) == No) {
+                                                                                                                                                                                                                                                                                                                                (reset_member)(());
+                                                                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                                                            }; }
+                                                                                                                                                                                                                                                                                                        } else {
+                                                                                                                                                                                                                                                                                                            if ((*indexable) == Variable) {
+                                                                                                                                                                                                                                                                                                                { *indexable = if ((((char == b'.') && (next != Some(b'.'))) && (match next {
+                                                                                                                                                                                                                                                                                                                    Some(c) => (!(ps_is_space)(c)),
+                                                                                                                                                                                                                                                                                                                    None => true,
+                                                                                                                                                                                                                                                                                                                } || in_expression)) || ((char == b':') && (next == Some(b':')))) {
+                                                                                                                                                                                                                                                                                                                    Member
+                                                                                                                                                                                                                                                                                                                } else {
+                                                                                                                                                                                                                                                                                                                    if (((char == b'.') && (next == Some(b'.'))) || (!((ps_is_name_q)(char) || (char == b':')))) {
+                                                                                                                                                                                                                                                                                                                        No
+                                                                                                                                                                                                                                                                                                                    } else {
+                                                                                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                                                                                            Variable;
+                                                                                                                                                                                                                                                                                                                            if ((*indexable) == Member) {
+                                                                                                                                                                                                                                                                                                                                { *has_member_access = true; }
+                                                                                                                                                                                                                                                                                                                            } else {
+                                                                                                                                                                                                                                                                                                                                if ((*indexable) == No) {
+                                                                                                                                                                                                                                                                                                                                    (reset_member)(());
+                                                                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                                                                }; }
+                                                                                                                                                                                                                                                                                                            } else {
+                                                                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                                                                    if ((*indexable) == Member) {
+                                                                                                                                                                                                                                                                                                                        { *indexable = if ((char == b'.') && (next == Some(b'.'))) {
+                                                                                                                                                                                                                                                                                                                            No
+                                                                                                                                                                                                                                                                                                                        } else {
+                                                                                                                                                                                                                                                                                                                            if (((((char == b'.') && (match next {
+                                                                                                                                                                                                                                                                                                                                Some(c) => (!(ps_is_space)(c)),
+                                                                                                                                                                                                                                                                                                                                None => true,
+                                                                                                                                                                                                                                                                                                                            } || in_expression)) || ((char == b':') && ((next == Some(b':')) || ((ps_at)(input, ((*index) - 1)) == Some(b':'))))) || (((char == b'?') && (next == Some(b'.'))) && ((ps_at)(input, ((*index) + 2)) != Some(b'.')))) || (ps_is_name)(char)) {
+                                                                                                                                                                                                                                                                                                                                Member
+                                                                                                                                                                                                                                                                                                                            } else {
+                                                                                                                                                                                                                                                                                                                                {
+                                                                                                                                                                                                                                                                                                                                    No;
+                                                                                                                                                                                                                                                                                                                                    if ((*indexable) == No) {
+                                                                                                                                                                                                                                                                                                                                        (reset_member)(());
+                                                                                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                                                                        }; };
+                                                                                                                                                                                                                                                                                                                    };
+                                                                                                                                                                                                                                                                                                                    {
+                                                                                                                                                                                                                                                                                                                        { *after = None; };
+                                                                                                                                                                                                                                                                                                                        {
+                                                                                                                                                                                                                                                                                                                            { *started = true; };
+                                                                                                                                                                                                                                                                                                                            {
+                                                                                                                                                                                                                                                                                                                                { *dangling = false; };
+                                                                                                                                                                                                                                                                                                                                { *word = format!("{}{}", (*word), std::iter::repeat(char as char).take((1) as usize).collect::<String>()); }
+                                                                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                                }
+                                                                                                                                                                                                                            }
+                                                                                                                                                                                                                        }
+                                                                                                                                                                                                                    }
+                                                                                                                                                                                                                }
+                                                                                                                                                                                                            }
+                                                                                                                                                                                                        }
+                                                                                                                                                                                                    }
+                                                                                                                                                                                                }
+                                                                                                                                                                                            }
+                                                                                                                                                                                        }
+                                                                                                                                                                                    }
+                                                                                                                                                                                }
+                                                                                                                                                                            }
+                                                                                                                                                                        }
+                                                                                                                                                                    }
+                                                                                                                                                                }
+                                                                                                                                                            }) })() {
+                                                                                                                                                                Ok(__v) => __v,
+                                                                                                                                                                Err(__exn) => match __exn {
+                                                                                                                                                                    Ps_continue => (),
+                                                                                                                                                                },
+                                                                                                                                                            };
+                                                                                                                                                            { *index += 1; }
+                                                                                                                                                        };
+                                                                                                                                                    }) })() {
+                                                                                                                                                        Ok(__v) => __v,
+                                                                                                                                                        Err(__exn) => match __exn {
+                                                                                                                                                            Ps_break => (),
+                                                                                                                                                        },
+                                                                                                                                                    };
+                                                                                                                                                    {
+                                                                                                                                                        if ((close != None) && ((ps_at)(input, (*index)) != close)) {
+                                                                                                                                                            (ps_opaque)("invalid-structure");
+                                                                                                                                                        };
+                                                                                                                                                        {
+                                                                                                                                                            if ((*quote) != None) {
+                                                                                                                                                                (ps_opaque)("unterminated-quote");
+                                                                                                                                                            };
+                                                                                                                                                            {
+                                                                                                                                                                (finish_command)((*index));
+                                                                                                                                                                {
+                                                                                                                                                                    if (((*redirect_target) || (*invalid)) || (*dangling)) {
+                                                                                                                                                                        (ps_opaque)("invalid-structure");
+                                                                                                                                                                    };
+                                                                                                                                                                    {
+                                                                                                                                                                        if (*commands).iter().cloned().any(|c| match c.words {
+                                                                                                                                                                            [] | /* RT-TODO: cons pattern head/tail */ ["", ..] /* tail: _ */ => true,
+                                                                                                                                                                            _ => false,
+                                                                                                                                                                        }) {
+                                                                                                                                                                            (ps_opaque)("dynamic-command-name");
+                                                                                                                                                                        };
+                                                                                                                                                                        ((*commands), (*index))
+                                                                                                                                                                    }
+                                                                                                                                                                }
+                                                                                                                                                            }
+                                                                                                                                                        }
+                                                                                                                                                    }
+                                                                                                                                                }
+                                                                                                                                            }
+                                                                                                                                        }
+                                                                                                                                    }
+                                                                                                                                }
+                                                                                                                            }
+                                                                                                                        }
+                                                                                                                    }
+                                                                                                                }
+                                                                                                            }
+                                                                                                        }
+                                                                                                    }
+                                                                                                }
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+pub fn ps_here_string(input: _, start: _, depth: _, budget: _, skipped: _) {
+    {
+        // returns (source, end, commands)
+        let header_end = if (((ps_at)(input, start) == Some(b'@')) && (((ps_at)(input, (start + 1)) == Some(b'\'')) || ((ps_at)(input, (start + 1)) == Some(b'"')))) {
+            {
+                let mut i = Box::new((start + 2));
+                {
+                    while match (ps_at)(input, (*i)) {
+                        Some(c) => (((ps_is_space)(c) && (c != b'\r')) && (c != b'\n')),
+                        None => false,
+                    } {
+                        { *i += 1; };
+                    };
+                    match (ps_at)(input, (*i)) {
+                        Some(b'\r') => Some(if ((ps_at)(input, ((*i) + 1)) == Some(b'\n')) {
+                            ((*i) + 2)
+                        } else {
+                            ((*i) + 1)
+                        }),
+                        Some(b'\n') => Some(((*i) + 1)),
+                        _ => None,
+                    }
+                }
+            }
+        } else {
+            None
+        };
+        match header_end {
+            None => (ps_opaque)("unterminated-quote"),
+            Some(body) => {
+                let quote = input[((start + 1)) as usize];
+                {
+                    let mut commands = Box::new(Vec::new());
+                    {
+                        let mut line_start = Box::new(true);
+                        {
+                            let mut index = Box::new(body);
+                            {
+                                let mut result = Box::new(None);
+                                {
+                                    while (((*result) == None) && ((*index) < (input.len() as i64))) {
+                                        {
+                                            { *budget -= 1; };
+                                            {
+                                                if ((*budget) < 0) {
+                                                    (ps_opaque)("invalid-structure");
+                                                };
+                                                if skipped.contains_key(&(*index)) {
+                                                    { *index += 1; }
+                                                } else {
+                                                    if (((*line_start) && (input[((*index)) as usize] == quote)) && ((ps_at)(input, ((*index) + 1)) == Some(b'@'))) {
+                                                        {
+                                                            let e = if (((((*index) > body) && (input[(((*index) - 1)) as usize] == b'\n')) && ((*index) >= 2)) && (input[(((*index) - 2)) as usize] == b'\r')) {
+                                                                ((*index) - 2)
+                                                            } else {
+                                                                if ((*index) > body) {
+                                                                    ((*index) - 1)
+                                                                } else {
+                                                                    (*index)
+                                                                }
+                                                            };
+                                                            { *result = Some((ps_sub)(input, body, (e - body)), ((*index) + 1), (*commands)); }
+                                                        }
+                                                    } else {
+                                                        if ((quote == b'"') && (input[((*index)) as usize] == b'`')) {
+                                                            match (ps_escape)(input, (*index), false, skipped) {
+                                                                None => (ps_opaque)("unterminated-escape"),
+                                                                Some(_, e) => {
+                                                                    { *index = (e + 1); };
+                                                                    { *line_start = false; }
+                                                                },
+                                                            }
+                                                        } else {
+                                                            if (((quote == b'"') && (input[((*index)) as usize] == b'$')) && ((ps_at)(input, ((*index) + 1)) == Some(b'{'))) {
+                                                                match (ps_braced_variable)(input, (*index), skipped) {
+                                                                    None => (ps_opaque)("invalid-structure"),
+                                                                    Some(e) => {
+                                                                        { *index = (e + 1); };
+                                                                        { *line_start = false; }
+                                                                    },
+                                                                }
+                                                            } else {
+                                                                if (((quote == b'"') && (input[((*index)) as usize] == b'$')) && ((ps_at)(input, ((*index) + 1)) == Some(b'('))) {
+                                                                    match (ps_sub_expression)(input, ((*index) + 2), true, budget, skipped) {
+                                                                        None => (ps_opaque)("invalid-structure"),
+                                                                        Some(sub_skipped, raw_end) => {
+                                                                            let (sub_commands, sub_end) = (ps_scan_list)(input, ((*index) + 2), (depth + 1), budget, Some(b')'), Ps_hash_no, sub_skipped);
+                                                                            {
+                                                                                { *commands = { let mut v = (*commands).clone(); v.extend(sub_commands); v }; };
+                                                                                {
+                                                                                    { *index = (match raw_end {
+                                                                                        Some(r) if (r > sub_end) => r,
+                                                                                        _ => sub_end,
+                                                                                    } + 1); };
+                                                                                    { *line_start = false; }
+                                                                                }
+                                                                            }
+                                                                        },
+                                                                    }
+                                                                } else {
+                                                                    {
+                                                                        { *line_start = ((input[((*index)) as usize] == b'\r') || (input[((*index)) as usize] == b'\n')); };
+                                                                        { *index += 1; }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        };
+                                    };
+                                    match (*result) {
+                                        Some(r) => r,
+                                        None => (ps_opaque)("unterminated-quote"),
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+        }
+    }
+}
+
+pub fn scan_powershell(input: _) {
+    if ((input.len() as i64) > max_input_length) {
+        Opaque("invalid-structure")
+    } else {
+        if {
+            let bad = vec!["\u{0}", "\u{c2}\u{85}", "\u{e2}\u{80}\u{93}", "\u{e2}\u{80}\u{94}", "\u{e2}\u{80}\u{95}", "\u{e2}\u{80}\u{98}", "\u{e2}\u{80}\u{99}", "\u{e2}\u{80}\u{9a}", "\u{e2}\u{80}\u{9b}", "\u{e2}\u{80}\u{9c}", "\u{e2}\u{80}\u{9d}", "\u{e2}\u{80}\u{9e}", "\u{ef}\u{bb}\u{bf}"];
+            bad.iter().cloned().any(|pat| {
+                let m = (pat.len() as i64);
+                {
+                    fn find(i: _) {
+                        (((i + m) <= (input.len() as i64)) && ((input[(i) as usize..((i) + (m)) as usize].to_string() == pat) || (find)((i + 1))))
+                    }
+                    (find)(0)
+                }
+            })
+        } {
+            Opaque("invalid-structure")
+        } else {
+            {
+                let mut budget = Box::new((max_input_length * max_depth));
+                /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
+                    let (commands, _) = (ps_scan_list)(input, 0, 0, budget, None, Ps_hash_no, std::collections::HashMap::new());
+                    Scanned(commands)
+                }) })() {
+                    Ok(__v) => __v,
+                    Err(__exn) => match __exn {
+                        Ps_opaque(reason) => Opaque(reason),
+                    },
+                }
+            }
+        }
+    }
+}
+
+// select.ts name/ps
+pub fn shell_name(file: _) {
+    {
+        let windows = ((file.contains(b'\\' as char) || (ps_ends_with)(file.to_ascii_lowercase(), ".exe")) || (((((file.len() as i64) >= 3) && (ps_is_letter)(file[(0) as usize])) && (file[(1) as usize] == b':')) && ((file[(2) as usize] == b'\\') || (file[(2) as usize] == b'/'))));
+        {
+            let base = {
+                let parts = file.split(if windows {
+                    b'\\'
+                } else {
+                    b'/'
+                } as char).map(|x| x.to_string()).collect::<Vec<_>>();
+                {
+                    let parts = if windows {
+                        parts.iter().cloned().flat_map(|s| s.split(b'/' as char).map(|x| x.to_string()).collect::<Vec<_>>()).collect::<Vec<_>>()
+                    } else {
+                        parts
+                    };
+                    match { let mut v = parts.iter().cloned().filter(|x| (|p| (p != ""))(x.clone())).collect::<Vec<_>>().clone(); v.reverse(); v } {
+                        /* RT-TODO: cons pattern head/tail */ [last, ..] /* tail: _ */ => last,
+                        [] => file,
+                    }
+                }
+            };
+            {
+                let base = base.to_ascii_lowercase();
+                if (windows && (ps_ends_with)(base, ".exe")) {
+                    base[(0) as usize..((0) + (((base.len() as i64) - 4))) as usize].to_string()
+                } else {
+                    base
+                }
+            }
+        }
+    }
+}
+
+pub fn is_powershell_shell(shell: _) {
+    {
+        let name = (shell_name)(shell);
+        ((name == "powershell") || (name == "pwsh"))
+    }
+}
+
+// ---------- parse: prefixes and directories (parse.ts) ----------
+pub fn two_word() {
+    vec!["bazel", "brew", "bun", "cargo", "cdk", "cf", "cmake", "composer", "consul", "crictl", "deno", "docker", "eksctl", "firebase", "flyctl", "git", "go", "gradle", "helm", "heroku", "hugo", "ip", "kind", "kubectl", "kustomize", "make", "mc", "minikube", "mongosh", "mysql", "mvn", "ng", "npm", "npx", "nvm", "nx", "openssl", "pip", "pipenv", "pnpm", "poetry", "podman", "psql", "pulumi", "python", "pyenv", "rake", "rbenv", "redis-cli", "rustup", "serverless", "skaffold", "sls", "sst", "swift", "systemctl", "terraform", "tmux", "turbo", "ufw", "vault", "vercel", "volta", "wp", "yarn"]
+}
+
+pub fn three_word() {
+    vec!["aws", "az", "doctl", "gcloud", "gh", "sfdx"]
+}
+
+pub fn three_pair() {
+    vec!["bun run", "bun x", "cargo add", "cargo run", "consul kv", "deno task", "docker builder", "docker compose", "docker container", "docker image", "docker network", "docker volume", "eksctl create", "git config", "git remote", "git stash", "ip addr", "ip link", "ip netns", "ip route", "kind create", "kubectl kustomize", "kubectl rollout", "mc admin", "npm exec", "npm init", "npm run", "npm view", "openssl req", "openssl x509", "pnpm dlx", "pnpm exec", "pnpm run", "podman container", "podman image", "pulumi stack", "terraform workspace", "vault auth", "vault kv", "yarn dlx", "yarn run"]
+}
+
+pub fn take(n: _, list: _) {
+    {
+        fn go(n: _, acc: _, __arg: _) {
+            match __arg {
+                [] => { let mut v = acc.clone(); v.reverse(); v },
+                /* RT-TODO: cons pattern head/tail */ [x, ..] /* tail: rest */ => if (n <= 0) {
+                    { let mut v = acc.clone(); v.reverse(); v }
+                } else {
+                    (go)((n - 1), { let mut v = vec![x]; v.extend(acc); v }, rest)
+                },
+            }
+        }
+        (go)(n, Vec::new(), list)
+    }
+}
+
+pub fn prefix(tokens: _) {
+    match tokens {
+        [] => Vec::new(),
+        /* RT-TODO: cons pattern head/tail */ [head, ..] /* tail: _ */ => if (((tokens.len() as i64) > 1) && three_pair.contains(&format!("{}{}", head, format!("{}{}", " ", tokens[(1) as usize].clone())))) {
+            (take)(3, tokens)
+        } else {
+            if three_word.contains(&head) {
+                (take)(3, tokens)
+            } else {
+                if two_word.contains(&head) {
+                    (take)(2, tokens)
+                } else {
+                    (take)(1, tokens)
+                }
+            }
+        },
+    }
+}
+
+/* isStaticBashWord (parse.ts): a word whose value is known without
+   running the shell. Dynamic words collapse to "$" for directory
+   purposes and stay unresolved.  */
+pub fn is_static_word(raw: _) {
+    {
+        let n = (raw.len() as i64);
+        {
+            let mut quote = Box::new(None);
+            {
+                let mut braces = Box::new(Vec::new());
+                {
+                    let mut segment_started = Box::new(false);
+                    {
+                        let mut segment_leading_dot = Box::new(false);
+                        {
+                            let mut segment_glob = Box::new(false);
+                            {
+                                let mut has_ansi_escape = Box::new(false);
+                                {
+                                    let mut has_unquoted_glob = Box::new(false);
+                                    {
+                                        fn record(char: _, unquoted_glob: _) {
+                                            {
+                                                if unquoted_glob {
+                                                    { *has_unquoted_glob = true; };
+                                                };
+                                                if ((*has_ansi_escape) && (*has_unquoted_glob)) {
+                                                    false
+                                                } else {
+                                                    if (char == b'/') {
+                                                        {
+                                                            { *segment_started = false; };
+                                                            {
+                                                                { *segment_leading_dot = false; };
+                                                                {
+                                                                    { *segment_glob = false; };
+                                                                    true
+                                                                }
+                                                            }
+                                                        }
+                                                    } else {
+                                                        {
+                                                            if (!(*segment_started)) {
+                                                                {
+                                                                    { *segment_started = true; };
+                                                                    { *segment_leading_dot = (char == b'.'); }
+                                                                };
+                                                            };
+                                                            {
+                                                                if unquoted_glob {
+                                                                    { *segment_glob = true; };
+                                                                };
+                                                                (!((*segment_leading_dot) && (*segment_glob)))
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        {
+                                            fn expansion_at(i: _) {
+                                                (((i + 1) < n) && {
+                                                    // $ followed by expansion start
+                                                    let next = raw[((i + 1)) as usize];
+                                                    ((is_name_char)(next) || vec![b'@', b'*', b'#', b'?', b'$', b'!', b'(', b'{', b'[', b'-'].contains(&next))
+                                                })
+                                            }
+                                            {
+                                                fn go(i: _) {
+                                                    if (i >= n) {
+                                                        ((*quote) == None)
+                                                    } else {
+                                                        {
+                                                            let c = raw[(i) as usize];
+                                                            {
+                                                                let next = if ((i + 1) < n) {
+                                                                    raw[((i + 1)) as usize]
+                                                                } else {
+                                                                    '\u{0}'
+                                                                };
+                                                                match (*quote) {
+                                                                    Some(b'\'') => if (c == b'\'') {
+                                                                        {
+                                                                            { *quote = None; };
+                                                                            (go)((i + 1))
+                                                                        }
+                                                                    } else {
+                                                                        ((record)(c, false) && (go)((i + 1)))
+                                                                    },
+                                                                    Some(b'$') => if (c == b'\\') {
+                                                                        {
+                                                                            { *has_ansi_escape = true; };
+                                                                            if (*has_unquoted_glob) {
+                                                                                false
+                                                                            } else {
+                                                                                (go)((i + 2))
+                                                                            }
+                                                                        }
+                                                                    } else {
+                                                                        if (c == b'\'') {
+                                                                            {
+                                                                                { *quote = None; };
+                                                                                (go)((i + 1))
+                                                                            }
+                                                                        } else {
+                                                                            ((record)(c, false) && (go)((i + 1)))
+                                                                        }
+                                                                    },
+                                                                    // $'...'
+                                                                    Some(b'"') => if ((c == b'\\') && vec![b'$', b'`', b'"', b'\\', b'\n'].contains(&next)) {
+                                                                        (((next == b'\n') || (record)(next, false)) && (go)((i + 2)))
+                                                                    } else {
+                                                                        if (c == b'"') {
+                                                                            {
+                                                                                { *quote = None; };
+                                                                                (go)((i + 1))
+                                                                            }
+                                                                        } else {
+                                                                            if ((c == b'`') || ((c == b'$') && (expansion_at)(i))) {
+                                                                                false
+                                                                            } else {
+                                                                                ((record)(c, false) && (go)((i + 1)))
+                                                                            }
+                                                                        }
+                                                                    },
+                                                                    _ => if (c == b'\\') {
+                                                                        (((next == b'\n') || (record)(next, false)) && (go)((i + 2)))
+                                                                    } else {
+                                                                        if (c == b'\'') {
+                                                                            {
+                                                                                { *quote = Some(b'\''); };
+                                                                                (go)((i + 1))
+                                                                            }
+                                                                        } else {
+                                                                            if (c == b'"') {
+                                                                                {
+                                                                                    { *quote = Some(b'"'); };
+                                                                                    (go)((i + 1))
+                                                                                }
+                                                                            } else {
+                                                                                if ((c == b'$') && (next == b'\'')) {
+                                                                                    {
+                                                                                        { *quote = Some(b'$'); };
+                                                                                        (go)((i + 2))
+                                                                                    }
+                                                                                } else {
+                                                                                    if ((c == b'$') && (next == b'"')) {
+                                                                                        {
+                                                                                            { *quote = Some(b'"'); };
+                                                                                            (go)((i + 2))
+                                                                                        }
+                                                                                    } else {
+                                                                                        if (((c == b'`') || ((((c == b'<') || (c == b'>')) || (c == b'=')) && (next == b'('))) || ((c == b'$') && (expansion_at)(i))) {
+                                                                                            false
+                                                                                        } else {
+                                                                                            if (c == b'{') {
+                                                                                                {
+                                                                                                    { *braces = { let mut v = vec![false]; v.extend((*braces)); v }; };
+                                                                                                    ((record)(c, false) && (go)((i + 1)))
+                                                                                                }
+                                                                                            } else {
+                                                                                                if ((c == b'}') && ((*braces) != Vec::new())) {
+                                                                                                    {
+                                                                                                        let expanded = (*braces).first().cloned().unwrap_or_else(|| panic!("Failure hd"));
+                                                                                                        {
+                                                                                                            { *braces = (*braces)[1..].to_vec(); };
+                                                                                                            if expanded {
+                                                                                                                false
+                                                                                                            } else {
+                                                                                                                ((record)(c, false) && (go)((i + 1)))
+                                                                                                            }
+                                                                                                        }
+                                                                                                    }
+                                                                                                } else {
+                                                                                                    {
+                                                                                                        if (((*braces) != Vec::new()) && ((c == b',') || ((c == b'.') && (next == b'.')))) {
+                                                                                                            { *braces = { let mut v = vec![true]; v.extend((*braces)[1..].to_vec()); v }; };
+                                                                                                        };
+                                                                                                        ((record)(c, (((c == b'*') || (c == b'?')) || (c == b'['))) && (go)((i + 1)))
+                                                                                                    }
+                                                                                                }
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    },
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                (go)(0)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,943 @@
+// Ported from lib/plugin_wiring.ml (ococ 0.1.249), part 01.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+/* Plugin load wiring: discovery + configured entries -> OCaml
+   plugin processes (Plugin_js RPC client) -> hook dispatch +
+   tool registration into the tool loop. JS/TS entries fail
+   with Plugin_ocaml.migration_error; no JS host exists.
+
+   Semantics transcribed from the original (read as plain text):
+   - core/config/plugin/source.ts: discovered plugins first,
+     explicit config last (it can remove auto-discovered ones with
+     "-target"); "./" "../" resolve against the config directory,
+     "file://" unwraps; a configured local path that is a file is
+     warned about ("configured plugin path must be a directory")
+     and skipped, while auto-discovered standalone .ts/.js files
+     are the legacy form and fail with a migration error.
+   - core/plugin/source-directory.ts: each config directory's
+     "plugin"/"plugins" children, sorted by target path.
+   - core/plugin/module.ts: a directory loads its server
+     entrypoint; failures become Plugin.Info state failed with the
+     original message, never abort the remaining plugins.
+   - core/plugin/hooks.ts: callbacks run in registration (load)
+     order over a shared mutable event; provider-scoped callbacks
+     only run for that provider; only tool execute.before may
+     fail and reject the call, every other failure is swallowed.
+   - plugin tool transform: tools a plugin adds join the tool
+     registry by name and execute through the same settlement as
+     built-in tools (tool/runtime.ts content normalization:
+     string content becomes one text part).
+
+   Package (npm/git) specifiers install through the caller's
+   installer (Cli_wire.load_plugins ~install, Npm.add) and then
+   load as installed {directory, name}; without an installer they
+   are reported failed with the entrypoint wording. */
+
+pub enum TargetKind {
+    Discovered,
+    Configured,
+}
+
+// RT-TODO: compile-loop fix: nested module/functor
+pub struct PlanItem {
+    pub target: String,
+    pub options: (String * Json) list,
+    pub kind: target_kind,
+    // RT-TODO field: /* Installed package name (plugin/module.ts Host.resolve
+     installed {directo
+    // RT-TODO field: [None] for local targets,
+     whose manifest name only applies with declared ex
+}
+
+pub struct Plan {
+    pub items: Vec<plan_item>,
+    pub diagnostics: Vec<String>,
+}
+
+/* Lexical cleanup so "./mine" resolved against the config
+   directory and a discovered path naming the same directory
+   compare equal for remove operations. */
+// RT-TODO: compile-loop fix: cons/list pattern, function pattern match, match arms/application
+pub fn normalize_path(path: RtAny) -> RtAny {
+      let parts = rt_string_split_on_char '/' path ;
+      let go acc = function
+        | [] -> rt_list_rev acc
+        | "." :: rest -> go acc rest
+        | ".." :: rest -> (
+            match acc with
+            | [] -> go [ ".." ] rest
+            | ".." :: _ -> go (".." :: acc) rest
+            | "" :: _ -> go acc rest
+            | _ :: tail -> go tail rest)
+        | part :: rest -> go (part :: acc) rest
+      ;
+      rt_string_concat "/" (go [] parts)
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn is_local_path(target: RtAny) -> RtAny {
+      rt_string_starts_with prefix: "/" target
+      || rt_string_starts_with prefix: "./" target
+      || rt_string_starts_with prefix: "../" target
+      || rt_sys_file_exists target
+}
+
+/* Build the load plan: discovery across [config_directories] in
+   order, then configured [entries] resolved against
+   [config_directory]; remove operations and skipped targets
+   (wildcards, builtin ids) drop out through Plugin.apply_operations
+   and Plugin.is_skipped_target. */
+// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
+pub fn plan(config_directories: RtAny, config_directory: RtAny, entries: Plugin.Vec<entry>) -> plan {
+      let discovered =
+        rt_list_concat_map crate::plugin::discover_in config_directories
+        |> rt_list_map normalize_path
+        |> rt_list_map (fun target ->
+               ( Plugin.Add { target; options = [] },
+                 { target; options = []; kind = Discovered; name = None } ))
+      ;
+      let diagnostics = ref [] ;
+      let configured =
+        rt_list_filter_map
+          (fun entry ->
+            match crate::plugin::operation_of_entry entry with
+            | Error message ->
+                diagnostics = message :: *diagnostics;
+                None
+            | Ok operation ->
+                let operation =
+                  match
+                    crate::plugin::operation_resolved ~config_directory operation
+                  with
+                  | Plugin.Add { target; options } ->
+                      Plugin.Add { target = normalize_path target; options }
+                  | Plugin.Remove target -> Plugin.Remove (normalize_path target)
+                ;
+                let item =
+                  match operation with
+                  | Plugin.Add { target; options } ->
+                      Some { target; options; kind = Configured; name = None }
+                  | Plugin.Remove _ -> None
+                ;
+                Some (operation, item))
+          entries
+      ;
+      let operations =
+        rt_list_map fst discovered @ rt_list_map fst configured
+        |> crate::plugin::apply_operations
+      ;
+      let lookup target kind =
+        let pool =
+          match kind with
+          | Discovered -> rt_list_map snd discovered
+          | Configured -> rt_list_filter_map snd configured
+        ;
+        rt_list_find_opt (fun item -> item.target = target) pool
+      ;
+      /* apply_operations keeps Add order; recover each surviving Add's
+         origin so configured-file warnings only apply to configured
+         targets. A target present in both keeps the configured item
+         (explicit config wins, matching source.ts layering). */
+      let items =
+        rt_list_filter_map
+          (function
+            | Plugin.Remove _ -> None
+            | Plugin.Add { target; options } ->
+                if crate::plugin::is_skipped_target target then None
+                else
+                  let item =
+                    match lookup target Configured with
+                    | Some item -> { item with options }
+                    | None -> (
+                        match lookup target Discovered with
+                        | Some item -> item
+                        | None -> { target; options; kind = Configured; name = None })
+                  ;
+                  if
+                    item.kind = Configured && is_local_path target
+                    && rt_sys_file_exists target && not (rt_sys_is_directory target)
+                  then {
+                    diagnostics =
+                      crate::plugin::configured_path_must_be_directory :: *diagnostics;
+                    None
+                  }
+                  else Some item)
+          operations
+      ;
+      /* one load per target: discovered + configured naming the
+         same directory (mergePluginTargets) must not spawn two
+         hosts / a duplicate-id failure; first position wins, the
+         item itself is already the configured copy via lookup */
+      let items =
+        rt_list_fold_left
+          (fun kept item ->
+            if rt_list_exists (fun (k : plan_item) -> k.target = item.target) kept
+            then kept
+            else kept @ [ item ])
+          [] items
+      ;
+      { items; diagnostics = rt_list_rev *diagnostics }
+}
+
+/* ---------- loaded set ---------- */
+
+pub struct LoadedPlugin {
+    pub info: PluginInfo,
+    pub loaded: Plugin_js.Option<loaded>,
+    // RT-TODO field: /* The plugin's own OCaml plugin process. */
+  host : Plugin_js.host option
+    pub plugin_target: String,
+    pub plugin_revision: String,
+    pub dispose_transforms: () -> (),
+}
+
+pub struct Cli {
+    pub plugins: Vec<loaded_plugin>,
+    pub diagnostics: Vec<String>,
+    pub registry: Plugin_transformDomain_registry,
+    // RT-TODO field: /* Generation reuse (plugin supervisor): a retained wiring's
+     plugin process
+    // RT-TODO field: only a superseding
+     generation disposes them. */
+  retained : bool ref
+}
+
+/* experimental.artifact reload: the host replays transform
+   callbacks and pushes the fresh provider snapshot through the
+   artifact.reload reverse RPC; the loaded record updates in
+   place and listeners (the cli artifact registry) refresh
+   without waiting for the next refresh_artifact_providers. */
+pub fn artifact_loaded_by_id(arg0: RtAny /* pattern: string, Plugin_js.loaded */, ashtbl: RtAny, t: RtAny) -> RtAny {
+      rt_hashtbl_create 8
+}
+
+pub fn artifact_reload_listener(arg0: RtAny /* pattern: unit -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+     ref None
+}
+
+/* A reload issued from setup arrives before load returns and the
+   plugin is registered; stash its snapshot for registration. */
+pub fn artifact_reload_pending(arg0: RtAny /* pattern: string, Json.t */, ashtbl: RtAny, t: RtAny) -> RtAny {
+     rt_hashtbl_create 8
+}
+
+pub fn on_artifact_reload(listener: RtAny) -> RtAny {
+     artifact_reload_listener = Some listener
+}
+
+/* tui.* bus publish (schema/tui-event.ts): a server plugin
+   publishes {type, data, location:{directory}}; the host
+   delivers it to the in-process TUI mailbox and, through the
+   registered publisher, to serve SSE subscribers -- the two
+   consumers the original bus feeds. Cli registers the serve
+   half; without it (run/TUI local) the mailbox is the channel. */
+pub fn tui_event_publisher(arg0: RtAny /* pattern: Json.t -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+     ref None
+}
+
+pub fn set_tui_event_publisher(publisher: RtAny) -> RtAny {
+      tui_event_publisher = Some publisher
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn publish_tui_params(params: RtAny) -> RtAny {
+      match crate::tui_app::decode_tui_event params with
+      | Some (directory, event) ->
+          crate::tui_app::notify_tui_event ?directory event;
+          rt_option_iter (fun publish -> publish params) *tui_event_publisher;
+          Ok Json.Null
+      | None ->
+          Error
+            "event.publish expects a tui.* event \
+             (tui.prompt.append, tui.command.execute, \
+             tui.toast.show, tui.session.select)"
+}
+
+/* ---------- generic host hooks (docs/SWARM-HOOKS.md) ----------
+
+   Reverse-RPC surface any server plugin may call through
+   Plugin_sdk.call_host; nothing here is swarm-specific and an
+   absent plugin changes nothing (no tool/prompt surface).
+   Methods: board.post / board.subscribe, wakeup.schedule /
+   wakeup.cancel, quota.query, session.spawn / session.status /
+   session.abort / session.list. Unknown methods and invalid
+   params are explicit errors, never silent or fake success.
+
+   Delivery: board/wakeup events reach plugins through
+   Plugin_js.emit_event (their on_event). Delivery is queued
+   on one dispatcher thread, in enqueue order: a synchronous
+   emit back into the posting plugin would deadlock (it is
+   blocked awaiting this reverse reply; the SDK stashes the
+   emit_event request and serves it after), and per-event
+   threads could reorder a channel's monotonic seq. A hung
+   plugin delays the queue by at most the emit timeout.
+   Semantics are wakeup hints: seq is monotonic per
+   channel, subscribers dedupe by seq, and the board log /
+   plugin state remain the truth. */
+
+pub fn hooks_mutex() -> RtAny {
+     rt_mutex_create ()
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments
+pub fn with_hooks_lock(run: RtAny) -> RtAny {
+      rt_mutex_lock hooks_mutex;
+      crate::fun::protect finally: (fun () -> rt_mutex_unlock hooks_mutex) run
+}
+
+pub fn now_epoch_ms(_unit: ()) -> RtAny {
+     rt_unix_gettimeofday () * 1000.
+}
+
+pub fn epoch_ms_json(ms: RtAny) -> RtAny {
+     Json.Number (format! "%.0f" ms)
+}
+
+/* Loaded plugin hosts, for board subscriptions and wakeup
+   delivery. Registered at spawn, removed at shutdown; closed
+   hosts are pruned lazily as a backstop. */
+pub struct HostEntry {
+    pub entry_host: Plugin_jsHost,
+    pub subscriptions: Vec<String>,
+}
+
+pub fn host_registry(host_entry: RtAny, list: RtAny, ref: RtAny) -> RtAny {
+     ref []
+}
+
+/* Wakeups by id: (generation, owner pid). Scheduling an id
+   replaces it (generation bump retires the old timer thread);
+   cancelling removes it. Owner [None] (host-internal caller)
+   broadcasts to every registered host. */
+pub fn wakeups(arg0: RtAny /* pattern: string, int * int option */, ashtbl: RtAny, t: RtAny) -> RtAny {
+     rt_hashtbl_create 8
+}
+
+pub fn wakeup_generation() -> RtAny {
+     ref 0
+}
+
+// RT-TODO: compile-loop fix: closure
+pub fn prune_closed_hosts_locked(_unit: ()) -> RtAny {
+      host_registry =
+        rt_list_filter
+          (fun entry -> not entry.entry_host.crate::plugin_js::closed)
+          *host_registry
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern
+pub fn register_host(host: Plugin_jsHost) -> RtAny {
+      with_hooks_lock (fun () ->
+          prune_closed_hosts_locked ();
+          if
+            not
+              (rt_list_exists
+                 (fun entry -> entry.entry_host.crate::plugin_js::pid = host.pid)
+                 *host_registry)
+          then
+            host_registry =
+              { entry_host = host; subscriptions = [] } :: *host_registry)
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern
+pub fn unregister_host(host: Plugin_jsHost) -> RtAny {
+      with_hooks_lock (fun () ->
+          host_registry =
+            rt_list_filter
+              (fun entry -> entry.entry_host.crate::plugin_js::pid != host.pid)
+              *host_registry;
+          /* A dead plugin's wakeups die with it. */
+          let dead =
+            rt_hashtbl_fold
+              (fun id (_, owner) acc ->
+                if owner = Some host.pid then id :: acc else acc)
+              wakeups []
+          ;
+          rt_list_iter (rt_hashtbl_remove wakeups) dead)
+}
+
+pub fn shutdown_host(host: Plugin_jsHost) -> RtAny {
+      unregister_host host;
+      crate::plugin_js::shutdown host
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, match arms/application
+pub fn entry_of_host_locked(host: Plugin_jsHost) -> RtAny {
+      prune_closed_hosts_locked ();
+      match
+        rt_list_find_opt
+          (fun entry -> entry.entry_host.crate::plugin_js::pid = host.pid)
+          *host_registry
+      with
+      | Some entry -> entry
+      | None ->
+          let entry = { entry_host = host; subscriptions = [] } ;
+          host_registry = entry :: *host_registry;
+          entry
+}
+
+/* Ordered async event delivery to plugin hosts. */
+pub fn delivery_queue(arg0: RtAny /* pattern: Plugin_js.host * Json.t */, ueue: RtAny, t: RtAny) -> RtAny {
+     crate::queue::create ()
+}
+
+pub fn delivery_mutex() -> RtAny {
+     rt_mutex_create ()
+}
+
+pub fn delivery_condition() -> RtAny {
+     rt_condition_create ()
+}
+
+pub fn delivery_started() -> RtAny {
+     ref false
+}
+
+// RT-TODO: compile-loop fix: exception handling, labelled arguments
+pub fn delivery_loop(_unit: ()) -> RtAny {
+      let loop () =
+        rt_mutex_lock delivery_mutex;
+        while crate::queue::is_empty delivery_queue do
+          rt_condition_wait delivery_condition delivery_mutex
+        done;
+        let host, event = crate::queue::pop delivery_queue ;
+        rt_mutex_unlock delivery_mutex;
+        (try ignore (crate::plugin_js::emit_event timeout_ms: 5_000 host event)
+         with _ -> ());
+        loop ()
+      ;
+      loop ()
+}
+
+pub fn enqueue_event_delivery(host: Plugin_jsHost, event: RtAny) -> RtAny {
+      if not host.closed then {
+        rt_mutex_lock delivery_mutex;
+        if not *delivery_started then {
+          delivery_started = true;
+          ignore (rt_thread_create delivery_loop ())
+        };
+        /* Bounded: a hung subscriber must not grow RSS without
+           limit; oldest drops first and the seq gap is the
+           signal to re-read state. */
+        if crate::queue::length delivery_queue >= 4096 then
+          ignore (crate::queue::pop delivery_queue);
+        crate::queue::push (host, event) delivery_queue;
+        rt_condition_signal delivery_condition;
+        rt_mutex_unlock delivery_mutex
+      }
+}
+
+/* Board: in-memory append log per channel, seq monotonic
+   from 1 per channel. The log is capped (oldest dropped);
+   seq never resets while the process lives. */
+pub struct BoardChannel {
+    pub seq: i64,
+    pub log: Json.Vec<t>,
+}
+
+pub fn board_channels(arg0: RtAny /* pattern: string, board_channel */, ashtbl: RtAny, t: RtAny) -> RtAny {
+      rt_hashtbl_create 8
+}
+
+pub fn board_log_cap() -> RtAny {
+     1000
+}
+
+/* Entries for [channel], oldest first (host-internal read for
+   panels/tests; plugins receive board.message events). */
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn board_log(channel: RtAny) -> RtAny {
+      with_hooks_lock (fun () ->
+          match rt_hashtbl_find_opt board_channels channel with
+          | Some board -> rt_list_rev board.log
+          | None -> [])
+}
+
+/* Session hooks are supplied by the cli layer (it owns
+   sessions, worktrees and permission modes); the wiring only
+   validates params and dispatches. Until cli registers a
+   handler, session.* is an explicit error, never a fake
+   success. The handler must enforce that [directory] is
+   inside the workspace or a registered worktree root and
+   that a spawned session inherits (never exceeds) the
+   caller's permission mode (docs/SWARM-HOOKS.md). */
+pub struct SessionHandler {
+    pub spawn: Json -> (Json, String) result,
+    pub status: Json -> (Json, String) result,
+    pub abort: Json -> (Json, String) result,
+    pub list: Json -> (Json, String) result,
+}
+
+pub fn session_handler_slot(session_handler: RtAny, option: RtAny, ref: RtAny) -> RtAny {
+     ref None
+}
+
+pub fn set_session_handler(handler: RtAny) -> RtAny {
+     session_handler_slot = Some handler
+}
+
+pub fn clear_session_handler(_unit: ()) -> RtAny {
+     session_handler_slot = None
+}
+
+/* Quota likewise has no data source in the wiring: without a
+   registered handler the answer is one explicit
+   source:"unknown" entry with null numbers, never invented
+   usage. A handler returns the full result array. */
+pub fn quota_handler_slot(arg0: RtAny /* pattern: string option -> (Json.t, string) result */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+pub fn set_quota_handler(handler: RtAny) -> RtAny {
+     quota_handler_slot = Some handler
+}
+
+/* provider.exists: does a provider id resolve anywhere the
+   host can route (catalog / config)? Plugins validating a
+   user-typed provider/model (cxu save mode custom entry)
+   ask instead of guessing; the model name itself is never
+   whitelist-checked. Without a handler the answer is an
+   explicit exists:false/source:"unknown". */
+pub fn provider_exists_handler_slot(arg0: RtAny /* pattern: string -> (Json.t, string) result */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+pub fn set_provider_exists_handler(handler: RtAny) -> RtAny {
+      provider_exists_handler_slot = Some handler
+}
+
+pub fn clear_provider_exists_handler(_unit: ()) -> RtAny {
+      provider_exists_handler_slot = None
+}
+
+/* model.list: the host's available enabled models (same
+   caliber as /model) for plugin model pickers. Result
+   {models:[{providerID, providerName, modelID, name,
+   source}]}. Without a handler the list is explicitly
+   empty; plugins then fall back to their own candidates
+   plus the custom entry. */
+pub fn model_list_handler_slot(arg0: RtAny /* pattern: unit -> (Json.t, string) result */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+pub fn set_model_list_handler(handler: RtAny) -> RtAny {
+      model_list_handler_slot = Some handler
+}
+
+pub fn clear_model_list_handler(_unit: ()) -> RtAny {
+     model_list_handler_slot = None
+}
+
+/* model.probe: one minimal real call to provider/model
+   through the host's own routing (credentials and relay
+   gateways live host-side, a plugin cannot reach them).
+   Params {providerID, modelID, sessionID?}; result
+   {ok, latencyMs, error?, errorType?, status?} with the
+   upstream error verbatim. Used as the gate before enabling
+   a cheap compaction model (cxu save mode test button). */
+pub fn model_probe_handler_slot(arg0: RtAny /* pattern: string -> string -> string option -> (Json.t, string) result */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+pub fn set_model_probe_handler(handler: RtAny) -> RtAny {
+      model_probe_handler_slot = Some handler
+}
+
+pub fn clear_model_probe_handler(_unit: ()) -> RtAny {
+     model_probe_handler_slot = None
+}
+
+/* save.status: host truth for the cxu save call limit of one
+   session {count, limit, rotate, saveModel, model}. The
+   plugin mirrors it for the indicator/panel; counting and
+   triggering are host-side. Without a handler the answer is
+   an explicit zero/off status. */
+pub fn save_status_handler_slot(arg0: RtAny /* pattern: string -> (Json.t, string) result */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+pub fn set_save_status_handler(handler: RtAny) -> RtAny {
+      save_status_handler_slot = Some handler
+}
+
+pub fn clear_save_status_handler(_unit: ()) -> RtAny {
+     save_status_handler_slot = None
+}
+
+/* priten.status: host truth for priten auto-follow-up
+   （自动追问） of one session {enabled, model, interval,
+   count, maxConsecutive, consecutive, note}. The plugin
+   mirrors it for the blue P indicator/panel; counting and
+   triggering are host-side. Without a handler the answer
+   is an explicit off status. */
+pub fn priten_status_handler_slot(arg0: RtAny /* pattern: string -> (Json.t, string) result */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+pub fn set_priten_status_handler(handler: RtAny) -> RtAny {
+      priten_status_handler_slot = Some handler
+}
+
+pub fn clear_priten_status_handler(_unit: ()) -> RtAny {
+      priten_status_handler_slot = None
+}
+
+/* session.upstream_id: generic upstream session id override
+   hook {sessionID, action: set|clear|rotate, upstreamID?}
+   -> {upstreamID: string|null}. Memory only; the UI session
+   is unchanged. Without a handler the answer is an explicit
+   null (no override installed). */
+pub fn upstream_session_handler_slot(arg0: RtAny /* pattern: string -> string -> string option -> (Json.t, string) result */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+pub fn set_upstream_session_handler(handler: RtAny) -> RtAny {
+      upstream_session_handler_slot = Some handler
+}
+
+pub fn clear_upstream_session_handler(_unit: ()) -> RtAny {
+      upstream_session_handler_slot = None
+}
+
+pub fn clear_quota_handler(_unit: ()) -> RtAny {
+     quota_handler_slot = None
+}
+
+/* ---- param validation ---- */
+
+// RT-TODO: compile-loop fix: match arms/application, object
+pub fn params_object(method_name: RtAny, params: RtAny) -> RtAny {
+      match params with
+      | Json.Object _ -> Ok params
+      | _ -> Error (method_name + " expects an object params")
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn required_string(method_name: RtAny, params: RtAny, field: RtAny, max_length: RtAny) -> RtAny {
+      match crate::json::find field params with
+      | Some (Json.String value)
+        when rt_string_trim value != "" && rt_string_length value <= max_length ->
+          Ok value
+      | Some (Json.String value) when rt_string_length value > max_length ->
+          Error
+            (format! "%s params.%s exceeds %d characters" method_name
+               field max_length)
+      | _ ->
+          Error
+            (format! "%s requires a non-empty string params.%s"
+               method_name field)
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn optional_string(method_name: RtAny, params: RtAny, field: RtAny, max_length: RtAny) -> RtAny {
+      match crate::json::find field params with
+      | None | Some Json.Null -> Ok None
+      | Some (Json.String value)
+        when rt_string_trim value != "" && rt_string_length value <= max_length ->
+          Ok (Some value)
+      | _ ->
+          Error
+            (format!
+               "%s params.%s must be a non-empty string of at most %d \
+                characters when present"
+               method_name field max_length)
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn optional_bool(method_name: RtAny, params: RtAny, field: RtAny) -> RtAny {
+      match crate::json::find field params with
+      | None | Some Json.Null -> Ok None
+      | Some (Json.Bool value) -> Ok (Some value)
+      | _ ->
+          Error
+            (format! "%s params.%s must be a boolean when present"
+               method_name field)
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn is_absolute_path(path: RtAny) -> RtAny {
+      rt_string_starts_with prefix: "/" path
+      || (rt_string_length path >= 3
+          && path[1] = ':'
+          && (path[2] = '/' || path[2] = '\\')
+          && ((path[0] >= 'a' && path[0] <= 'z')
+              || (path[0] >= 'A' && path[0] <= 'Z')))
+}
+
+// RT-TODO: pattern binding
+let ( let* ) = crate::result::bind
+
+
+/* ---- board ---- */
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
+pub fn board_post(params: RtAny) -> RtAny {
+      let* params = params_object "board.post" params ;
+      let* channel =
+        required_string "board.post" params "channel" max_length: 256
+      ;
+      let* kind = required_string "board.post" params "kind" max_length: 256 ;
+      let* text =
+        required_string "board.post" params "text" max_length: 65_536
+      ;
+      let meta = crate::json::find "meta" params ;
+      let seq, event, subscribers =
+        with_hooks_lock (fun () ->
+            let board =
+              match rt_hashtbl_find_opt board_channels channel with
+              | Some board -> board
+              | None ->
+                  let board = { seq = 0; log = [] } ;
+                  rt_hashtbl_replace board_channels channel board;
+                  board
+            ;
+            board.seq <- board.seq + 1;
+            let event =
+              Json.Object
+                ([
+                   ("type", Json.String "board.message");
+                   ("channel", Json.String channel);
+                   ("kind", Json.String kind);
+                   ("text", Json.String text);
+                   ("seq", Json.Number (string_of_int board.seq));
+                   ("atEpochMs", epoch_ms_json (now_epoch_ms ()));
+                 ]
+                @
+                match meta with
+                | Some meta -> [ ("meta", meta) ]
+                | None -> [])
+            ;
+            board.log <- event :: board.log;
+            if rt_list_length board.log > board_log_cap then
+              board.log <-
+                rt_list_filteri (fun index _ -> index < board_log_cap) board.log;
+            prune_closed_hosts_locked ();
+            let subscribers =
+              *host_registry
+              |> rt_list_filter (fun entry ->
+                     rt_list_mem channel entry.subscriptions)
+              |> rt_list_map (fun entry -> entry.entry_host)
+            ;
+            (board.seq, event, subscribers))
+      ;
+      rt_list_iter (fun host -> enqueue_event_delivery host event) subscribers;
+      Ok (Json.Object [ ("seq", Json.Number (string_of_int seq)) ])
+}
+
+/* Host-side board post (cli layer signalling worker terminal
+   state to subscribed plugins); same log/delivery as the
+   plugin board.post reverse RPC. */
+// RT-TODO: compile-loop fix: labelled arguments, list append, match arms/application
+pub fn host_board_post(channel: RtAny, kind: RtAny, text: RtAny, meta: RtAny, _unit: ()) -> RtAny {
+      board_post
+        (Json.Object
+           ([
+              ("channel", Json.String channel);
+              ("kind", Json.String kind);
+              ("text", Json.String text);
+            ]
+           @ match meta with Some meta -> [ ("meta", meta) ] | None -> []))
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
+pub fn board_subscribe(caller: RtAny, params: RtAny) -> RtAny {
+      let* params = params_object "board.subscribe" params ;
+      let* channel =
+        required_string "board.subscribe" params "channel" max_length: 256
+      ;
+      match caller with
+      | None ->
+          Error
+            "board.subscribe requires a plugin host caller; there is no \
+             host to deliver board.message events to"
+      | Some host ->
+          with_hooks_lock (fun () ->
+              let entry = entry_of_host_locked host ;
+              if not (rt_list_mem channel entry.subscriptions) then
+                entry.subscriptions <- channel :: entry.subscriptions);
+          Ok (Json.Object [])
+}
+
+/* ---- wakeup ---- */
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn wakeup_toast(id: RtAny, event: RtAny) -> RtAny {
+      let message =
+        let from_event =
+          match event with
+          | Json.Object _ -> (
+              match crate::json::find "message" event with
+              | Some (Json.String text) when rt_string_trim text != "" ->
+                  Some text
+              | _ -> (
+                  match crate::json::find "text" event with
+                  | Some (Json.String text) when rt_string_trim text != "" ->
+                      Some text
+                  | _ -> None))
+          | Json.String text when rt_string_trim text != "" -> Some text
+          | _ -> None
+        ;
+        match from_event with
+        | Some text ->
+            if rt_string_length text > 500 then rt_string_sub text 0 500 else text
+        | None -> "Wakeup: " + id
+      ;
+      ignore
+        (publish_tui_params
+           (Json.Object
+              [
+                ("type", Json.String "tui.toast.show");
+                ( "data",
+                  Json.Object
+                    [
+                      ("message", Json.String message);
+                      ("variant", Json.String "info");
+                    ] );
+              ]))
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn fire_wakeup(id: RtAny, owner: RtAny, event: RtAny, at_epoch_ms: RtAny) -> RtAny {
+      let envelope =
+        Json.Object
+          [
+            ("type", Json.String "wakeup");
+            ("id", Json.String id);
+            ("event", event);
+            ("atEpochMs", epoch_ms_json at_epoch_ms);
+          ]
+      ;
+      let targets =
+        with_hooks_lock (fun () ->
+            prune_closed_hosts_locked ();
+            match owner with
+            | Some pid ->
+                *host_registry
+                |> rt_list_filter (fun entry ->
+                       entry.entry_host.crate::plugin_js::pid = pid)
+                |> rt_list_map (fun entry -> entry.entry_host)
+            | None -> rt_list_map (fun entry -> entry.entry_host) *host_registry)
+      ;
+      rt_list_iter (fun host -> enqueue_event_delivery host envelope) targets;
+      wakeup_toast id event
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application, object
+pub fn wakeup_schedule(caller: RtAny, params: RtAny) -> RtAny {
+      let* params = params_object "wakeup.schedule" params ;
+      let* id =
+        required_string "wakeup.schedule" params "id" max_length: 256
+      ;
+      let* at_epoch_ms =
+        match crate::json::find "atEpochMs" params with
+        | Some value -> (
+            match crate::json::as_float value with
+            | Some at
+              when rt_float_is_finite at && at > 0.
+                   && at <= now_epoch_ms () + (366. * 24. * 3600. * 1000.) ->
+                Ok at
+            | _ ->
+                Error
+                  "wakeup.schedule params.atEpochMs must be a finite epoch \
+                   millisecond time at most 366 days ahead")
+        | None ->
+            Error "wakeup.schedule requires a numeric params.atEpochMs"
+      in
+      let* event =
+        match Json.find "event" params with
+        | Some (Json.Object _ as event) -> Ok event
+        | Some (Json.String text) when String.trim text <> "" ->
+            Ok (Json.String text)
+        | _ ->
+            Error
+              "wakeup.schedule requires params.event as an object or a \
+               non-empty string"
+      ;
+      let owner =
+        rt_option_map (fun (host : crate::plugin_js::host) -> host.pid) caller
+      ;
+      let generation =
+        with_hooks_lock (fun () ->
+            incr wakeup_generation;
+            rt_hashtbl_replace wakeups id (*wakeup_generation, owner);
+            *wakeup_generation)
+      ;
+      let timer () =
+        let wait () =
+          let current =
+            with_hooks_lock (fun () ->
+                match rt_hashtbl_find_opt wakeups id with
+                | Some (current, _) when current = generation -> true
+                | _ -> false)
+          ;
+          if current then {
+            let remaining_ms = at_epoch_ms - now_epoch_ms () ;
+            if remaining_ms <= 0. then {
+              let still_current =
+                with_hooks_lock (fun () ->
+                    match rt_hashtbl_find_opt wakeups id with
+                    | Some (current, _) when current = generation ->
+                        rt_hashtbl_remove wakeups id;
+                        true
+                    | _ -> false)
+              ;
+              if still_current then fire_wakeup id owner event at_epoch_ms
+            }
+            else {
+              /* Slice the sleep so cancel/replace retire promptly
+                 and long schedules survive clock adjustments. */
+              rt_unix_sleepf (min 5. (remaining_ms / 1000.));
+              wait ()
+            }
+          }
+        ;
+        wait ()
+      ;
+      ignore (rt_thread_create timer ());
+      Ok (Json.Object [])
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments
+pub fn wakeup_cancel(params: RtAny) -> RtAny {
+      let* params = params_object "wakeup.cancel" params ;
+      let* id = required_string "wakeup.cancel" params "id" max_length: 256 ;
+      with_hooks_lock (fun () -> rt_hashtbl_remove wakeups id);
+      Ok (Json.Object [])
+}
+
+/* ---- quota ---- */
+
+// RT-TODO: compile-loop fix: exception handling, labelled arguments, match arms/application
+pub fn quota_query(params: RtAny) -> RtAny {
+      let* params = params_object "quota.query" params ;
+      let* provider_id =
+        optional_string "quota.query" params "providerID" max_length: 256
+      ;
+      match *quota_handler_slot with
+      | Some handler -> (
+          match
+            (try handler provider_id
+             with exn -> Error (crate::printexc::to_string exn))
+          with
+          | Ok (Json.Array _ as result) -> Ok result
+          | Ok _ -> Error "quota.query handler returned a non-array result"
+          | Error message -> Error ("quota.query handler failed: " + message))
+      | None ->
+          Ok
+            (Json.Array
+               [
+                 Json.Object
+                   [
+                     ( "providerID",
+                       match provider_id with
+                       | Some provider_id -> Json.String provider_id
+                       | None -> Json.Null );
+                     ("used", Json.Null);
+                     ("limit", Json.Null);
+                     ("resetsAt", Json.Null);
+                     ("source", Json.String "unknown");
+                   ];
+               ])
+}

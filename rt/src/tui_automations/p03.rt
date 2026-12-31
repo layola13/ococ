@@ -1,0 +1,306 @@
+// Ported from lib/tui_automations.ml (ococ 0.1.249)
+// part 03 of tui_automations
+
+pub fn tilde<T0, T1>(home: T0, directory: T1) {
+  if home != "" && directory = home { /*RT-TODO if-then*/ "~"
+  } else { /*RT-TODO else*/ if
+    home != ""
+    && crate::string::length directory > crate::string::length home
+    && crate::string::sub directory 0 (crate::string::length home) = home
+    && directory.[crate::string::length home] = '/'
+  { /*RT-TODO if-then*/
+    "~"
+     /*RT-TODO concat*/ +  crate::string::sub directory (crate::string::length home)
+        (crate::string::length directory - crate::string::length home)
+  } else { /*RT-TODO else*/ directory
+
+// opened(): facts, action body preview and output preview, each
+// shortened to fit one screen; footer keys f/v/o (secondary)
+// then ctrl+r/space/ctrl+d (primary). [session_title] resolves
+// a prompt target's session title when known.
+}
+
+
+pub fn detail<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12>(arg0: T0 /*RT-TODO pattern ?(spinner = "\xe2\x8b\xaf")*/, theme: T1, terminal_width: T2, terminal_height: T3, now: T4, zone: T5, directory: T6, home: T7, running: T8, armed: T9, refused: T10, session_title: T11, row: T12) {
+  let size = dialog_size terminal_width ;
+  let width =
+    min (crate::tui_dialog::dialog_width size) (max 0 (terminal_width - 2))
+  ;
+  let room = max 0 (width - (2 * crate::tui_dialog::dialog_inset)) ;
+  let muted = Some theme.crate::tui_theme::text_muted ;
+  let base = Some theme.crate::tui_theme::text_base ;
+  let error_fg = Some theme.crate::tui_theme::text_feedback_error::base ;
+  let status_line =
+    if running { /*RT-TODO if-then*/ [ (spinner  /*RT-TODO concat*/ +  " Running\xe2\x80\xa6", base) ]
+    } else { /*RT-TODO else*/
+      let text, tone = last_line row now zone ;
+      [ (text, crate::option::fold /*RT-TODO label*/ none: base /*RT-TODO label*/ some: (|c| Some c) (tone_color theme tone)) ]
+  ;
+  let schedule_line =
+    let line = schedule_line row now zone ;
+    // the next run on its own line where both do not fit
+    let marker = " \xc2\xb7 " ;
+    let /*RT-TODO rec*/ find i =
+      if i + crate::string::length marker > crate::string::length line { /*RT-TODO if-then*/ None
+      } else { /*RT-TODO else*/ if crate::string::sub line i (crate::string::length marker) = marker { /*RT-TODO if-then*/ Some i
+      } else { /*RT-TODO else*/ find (i + 1)
+    ;
+    match find 0 /*RT-TODO with*/
+    Some index if /*RT-TODO guard*/ char_count line > room =>
+        [
+          crate::string::sub line 0 index;
+          crate::string::sub line (index + crate::string::length marker)
+            (crate::string::length line - index - crate::string::length marker);
+        ]
+    _: > [ line ]
+  ;
+  let more =
+    (if row.directory != directory { /*RT-TODO if-then*/ [ tilde home row.directory ]
+     } else { /*RT-TODO else*/ Vec::new())
+    /*RT-TODO append*/ + (match expires_text row zone /*RT-TODO with*/
+       Some expires if /*RT-TODO guard*/ row.status != Done => [ "stops "  /*RT-TODO concat*/ +  expires ]
+       _: > Vec::new())
+  ;
+  let facts =
+    [ status_line ]
+    /*RT-TODO append*/ + crate::list::map (|line| [ (line, base) ]) schedule_line
+    /*RT-TODO append*/ + (if more = Vec::new() { /*RT-TODO if-then*/ Vec::new()
+       } else { /*RT-TODO else*/ [ [ (crate::string::concat " \xc2\xb7 " more, muted) ] ])
+    /*RT-TODO append*/ + (match refused /*RT-TODO with*/
+       Some refused => [ [ (refused, error_fg) ] ]
+       None => Vec::new())
+  ;
+  let facts_rows = crate::list::length facts ;
+  let output = output_text row ;
+  let quiet =
+    output:  None && row.run_count > 0 && run_session row = None
+  ;
+  let blocks = 1 + if output != None || quiet { /*RT-TODO if-then*/ 1 } else { /*RT-TODO else*/ 0 ;
+  let most = max 3 (terminal_height - (terminal_height / 4) - 10) ;
+  let lines_budget =
+    let value = ((max 0 (most - facts_rows)) / blocks) - 2 ;
+    max 1 (min 6 value)
+  ;
+  let body_width = max 20 room ;
+  let heading label total shown =
+    if total > shown { /*RT-TODO if-then*/
+      crate::printf::sprintf "{} \xc2\xb7 {} lines" label total
+    } else { /*RT-TODO else*/ label
+  ;
+  let cut = false ;
+  let label, filetype, body, action_lines =
+    match row.action /*RT-TODO with*/
+    Prompt { prompt; target } =>
+        let to_label =
+          match target /*RT-TODO with*/
+          Session_target session => (
+              match session_title session /*RT-TODO with*/
+              Some title =>
+                  crate::printf::sprintf "Prompt to \xe2\x80\x9c{}\xe2\x80\x9d" title
+              None => "Prompt to its session")
+          Subagent_target subagent =>
+              crate::printf::sprintf "Prompt to a new {} subagent each run" subagent
+          Unknown_target => "Prompt"
+        ;
+        let dense =
+          crate::string::split_on_char '\n' prompt
+          |> crate::list::filter (|line| trim line != "")
+          |> crate::string::concat "\n"
+        ;
+        let preview, over, _ =
+          crate::tui_util::collapse_shell_command dense lines_budget body_width
+        ;
+        if over { /*RT-TODO if-then*/ cut = true;
+        let total = crate::list::length (crate::string::split_on_char '\n' prompt) ;
+        ( "Prompt",
+          None,
+          prompt,
+          [ [ (heading to_label total (if over { /*RT-TODO if-then*/ 0 } else { /*RT-TODO else*/ total), muted) ] ]
+          /*RT-TODO append*/ + crate::list::map
+              (|line| [ (line, base) ])
+              (crate::string::split_on_char '\n' preview) )
+    Code { code; args } =>
+        let source = crate::string::split_on_char '\n' code ;
+        let args_text =
+          match args /*RT-TODO with*/
+          Some args if /*RT-TODO guard*/ lines_budget > 1 => Some (crate::json::to_string args)
+          _: > None
+        ;
+        let shown =
+          min
+            (if args_text != None { /*RT-TODO if-then*/ max 1 (lines_budget - 1)
+             } else { /*RT-TODO else*/ lines_budget)
+            (crate::list::length source)
+        ;
+        let digits = crate::string::length (string_of_int (max 1 shown)) ;
+        let code_room = max 1 (body_width - digits - 1) ;
+        let preview =
+          crate::list::filteri (|i, _| i < shown) source
+          |> crate::list::map (|line| crate::tui_dialog::truncate_chars code_room line)
+        ;
+        let preview =
+          if crate::list::length source > shown && preview != Vec::new() { /*RT-TODO if-then*/
+            crate::list::mapi
+              (|i, line|
+                if i = crate::list::length preview - 1 { /*RT-TODO if-then*/
+                  let trimmed =
+                    crate::tui_dialog::truncate_chars
+                      (max 0 (code_room - 1)) line
+                  ;
+                  let trimmed =
+                    if
+                      crate::string::length trimmed >= 3
+                      && crate::string::sub trimmed
+                           (crate::string::length trimmed - 3) 3
+                         = "\xe2\x80\xa6"
+                    { /*RT-TODO if-then*/ crate::string::sub trimmed 0 (crate::string::length trimmed - 3)
+                    } else { /*RT-TODO else*/ trimmed
+                  ;
+                  trimmed  /*RT-TODO concat*/ +  "\xe2\x80\xa6"
+                } else { /*RT-TODO else*/ line)
+              preview
+          } else { /*RT-TODO else*/ preview
+        ;
+        if crate::list::length source > shown { /*RT-TODO if-then*/ cut = true;
+        let numbered =
+          crate::list::mapi
+            (|i, line|
+              [
+                ( pad_left digits (string_of_int (i + 1))  /*RT-TODO concat*/ +  " ",
+                  muted );
+                (line, base);
+              ])
+            preview
+        ;
+        let args_lines =
+          match args_text /*RT-TODO with*/
+          None => Vec::new()
+          Some args =>
+              let line = "args "  /*RT-TODO concat*/ +  args ;
+              if char_count line > body_width { /*RT-TODO if-then*/ cut = true;
+              [ [ (crate::tui_dialog::truncate_chars body_width line, muted) ] ]
+        ;
+        let body =
+          match args /*RT-TODO with*/
+          Some args =>
+              let /*RT-TODO rec*/ strip_end i =
+                if
+                  i > 0
+                  && (code.[i - 1] = '\n' || code.[i - 1] = ' '
+                      || code.[i - 1] = '\t' || code.[i - 1] = '\r')
+                { /*RT-TODO if-then*/ strip_end (i - 1)
+                } else { /*RT-TODO else*/ i
+              ;
+              crate::string::sub code 0 (strip_end (crate::string::length code))
+               /*RT-TODO concat*/ +  "\n\n// args: "  /*RT-TODO concat*/ +  crate::json::to_string args
+          None => code
+        ;
+        ( "Code",
+          Some "typescript",
+          body,
+          [ [ (heading "Code" (crate::list::length source) shown, muted) ] ]
+          /*RT-TODO append*/ + numbered /*RT-TODO append*/ + args_lines )
+    Shell command =>
+        let preview, over, _ =
+          crate::tui_util::collapse_shell_command ("$ "  /*RT-TODO concat*/ +  command) 2 body_width
+        ;
+        if over { /*RT-TODO if-then*/ cut = true;
+        ( "Command",
+          Some "bash",
+          command,
+          [ [ ("Shell", muted) ] ]
+          /*RT-TODO append*/ + crate::list::map
+              (|line| [ (line, base) ])
+              (crate::string::split_on_char '\n' preview) )
+    Unknown_action tag =>
+        ( "Action",
+          None,
+          "",
+          [ [ (crate::printf::sprintf "A {} action" tag, muted) ] ] )
+  ;
+  let failed = row.last_outcome = Some Failed ;
+  let output_lines =
+    match output /*RT-TODO with*/
+    Some output =>
+        let shell =
+          match row.action /*RT-TODO with*/ Shell _ -> true | _ -> false
+        ;
+        let total = crate::list::length (crate::string::split_on_char '\n' output) ;
+        let preview =
+          match (shell, lines_budget) /*RT-TODO with*/
+          true, 1 =>
+              crate::string::split_on_char '\n' output
+              |> crate::list::rev
+              |> crate::list::find_opt (|line| trim line != "")
+              |> crate::option::value /*RT-TODO label*/ default: ""
+          true, _ =>
+              crate::tui_util::collapse_tail output lines_budget
+                (lines_budget * body_width)
+          false, _ =>
+              fst
+                (crate::tui_util::collapse_tool_output output lines_budget
+                   (lines_budget * body_width))
+        ;
+        let preview =
+          crate::string::split_on_char '\n' preview
+          |> crate::list::map (|line|
+                 crate::tui_dialog::truncate_chars body_width line)
+        ;
+        let over = total > lines_budget ;
+        if over { /*RT-TODO if-then*/ cut = true;
+        [ [
+            ( heading "Output" total
+                (if over && !(shell && lines_budget > 1) { /*RT-TODO if-then*/ 0
+                 } else { /*RT-TODO else*/ total),
+              muted );
+          ] ]
+        /*RT-TODO append*/ + crate::list::map
+            (|line|
+              [ (line, if failed { /*RT-TODO if-then*/ error_fg } else { /*RT-TODO else*/ base) ])
+            preview
+    None =>
+        if quiet { /*RT-TODO if-then*/
+          [ [ ("Output", muted) ]; [ ("No output", muted) ] ]
+        } else { /*RT-TODO else*/ Vec::new()
+  ;
+  let whole =
+    if cut { /*RT-TODO if-then*/ Some (label, filetype, body, output, failed) } else { /*RT-TODO else*/ None
+  ;
+  let session = run_session row ;
+  let narrow = terminal_width < 80 ;
+  let title_of long short = if narrow { /*RT-TODO if-then*/ short } else { /*RT-TODO else*/ long ;
+  let secondary =
+    (if failed { /*RT-TODO if-then*/ [ (title_of "fix in session" "fix", "f") ] } else { /*RT-TODO else*/ Vec::new())
+    /*RT-TODO append*/ + (if whole != None { /*RT-TODO if-then*/ [ (title_of "show all" "all", "v") ] } else { /*RT-TODO else*/ Vec::new())
+    /*RT-TODO append*/ + (if session != None { /*RT-TODO if-then*/
+         [ (title_of "open session" "open", "o") ]
+       } else { /*RT-TODO else*/ Vec::new())
+  ;
+  let offered = offered row ;
+  let primary =
+    (if offered.run && !running { /*RT-TODO if-then*/
+       [ (title_of "run now" "run", "ctrl+r") ]
+     } else { /*RT-TODO else*/ Vec::new())
+    /*RT-TODO append*/ + (if offered.pause || offered.resume { /*RT-TODO if-then*/
+         [ ((if offered.resume { /*RT-TODO if-then*/ "resume" } else { /*RT-TODO else*/ "pause"), "space") ]
+       } else { /*RT-TODO else*/ Vec::new())
+    /*RT-TODO append*/ + [
+        ( (if armed { /*RT-TODO if-then*/
+             title_of "press ctrl+d again to delete" "confirm"
+           } else { /*RT-TODO else*/ "delete"),
+          "ctrl+d" );
+      ]
+  ;
+  {
+    title:  row.name;
+    title_prefix:  "Automations \xe2\x80\xba ";
+    lines: 
+      facts /*RT-TODO append*/ + [ Vec::new() ] /*RT-TODO append*/ + action_lines
+      /*RT-TODO append*/ + (if output_lines = Vec::new() { /*RT-TODO if-then*/ Vec::new() } else { /*RT-TODO else*/ [ Vec::new() ] /*RT-TODO append*/ + output_lines);
+    footer_actions:  secondary /*RT-TODO append*/ + primary;
+    footer_secondary:  crate::list::length secondary;
+    whole;
+    session;
+    failed;
+  }
+}

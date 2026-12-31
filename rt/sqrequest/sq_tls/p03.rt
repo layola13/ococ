@@ -1,0 +1,562 @@
+// Ported from sqrequest/sq_tls.ml (ococ 0.1.249), part 3:
+// TLS 1.2 handshake, application-data conn.
+use super::p01::*;
+use super::p02::*;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+pub fn alert_fail<T>(payload: &[u8]) -> TlsResult<T> {
+    if blen(payload) >= 2 {
+        fail(format!(
+            "sqrequest: TLS alert from server: {}",
+            alert_name(payload[1] as i64)
+        ))
+    } else {
+        fail("sqrequest: TLS alert from server".into())
+    }
+}
+
+pub fn handshake_tls12(
+    st: &mut State,
+    host: &str,
+    sh: &ServerHello,
+    client_random: &[u8],
+    transcript: &mut Vec<Bytes>,
+) -> TlsResult<()> {
+    let suite = match suite12_of_cipher(sh.sh_cipher) {
+        Some(suite) => suite,
+        None => {
+            return fail(format!(
+                "sqrequest: server chose TLS 1.2 cipher 0x{:04x}; only ECDHE+AEAD suites are supported (no CBC, no static RSA)",
+                sh.sh_cipher
+            ))
+        }
+    };
+    st.tls12 = true;
+    // ServerHello extensions we care about.
+    let mut extended_master_secret = false;
+    for (ty, data) in &sh.sh_extensions {
+        match *ty {
+            23 => extended_master_secret = true,
+            16 => {
+                if blen(data) < 3
+                    || sub_bytes(data, 3, data[2] as i64) != b"http/1.1"
+                {
+                    return fail(
+                        "sqrequest: server ALPN is not http/1.1".into(),
+                    );
+                }
+            }
+            65281 => {
+                if data.as_slice() != [0u8] {
+                    return fail(
+                        "sqrequest: bad renegotiation_info in ServerHello"
+                            .into(),
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+    // Buffered handshake-message reader over plaintext records.
+    let mut hs_buf: Bytes = Vec::new();
+    let mut hs_queue: Vec<Bytes> = Vec::new();
+    // Server flight: Certificate, ServerKeyExchange,
+    // [CertificateRequest], ServerHelloDone.
+    let mut cert_ders: Vec<Bytes> = Vec::new();
+    let mut ske: Option<Bytes> = None;
+    let mut cert_requested = false;
+    let mut server_hello_done = false;
+    while !server_hello_done {
+        let msg = next_hs_msg(st, &mut hs_buf, &mut hs_queue)?;
+        if blen(&msg) < 4 {
+            return fail("sqrequest: short handshake message".into());
+        }
+        match msg[0] as i64 {
+            11 => {
+                cert_ders = parse_certificate12(&msg)?;
+                transcript.push(msg);
+            }
+            12 => {
+                ske = Some(msg.clone());
+                transcript.push(msg);
+            }
+            13 => {
+                cert_requested = true;
+                transcript.push(msg);
+            }
+            22 => {
+                // CertificateStatus (OCSP stapling): accepted, not
+                // verified, same posture as TLS 1.3 status_request
+                transcript.push(msg);
+            }
+            14 => {
+                transcript.push(msg);
+                server_hello_done = true;
+            }
+            other => {
+                return fail(format!(
+                    "sqrequest: unexpected TLS 1.2 handshake type {}",
+                    other
+                ))
+            }
+        }
+    }
+    let leaf = match cert_ders.first() {
+        None => return fail("sqrequest: server sent no certificate".into()),
+        Some(leaf) => leaf.clone(),
+    };
+    // Certificate chain + hostname, strict (same as TLS 1.3).
+    crate::bear_tls_server::verify_server_chain(
+        ca_anchors_pem()?,
+        host,
+        &cert_ders,
+    )?;
+    // ServerKeyExchange: named-curve ECDHE params + signature over
+    // client_random || server_random || params.
+    let ske_msg = match ske {
+        Some(msg) => msg,
+        None => {
+            return fail(
+                "sqrequest: ECDHE suite without ServerKeyExchange".into(),
+            )
+        }
+    };
+    let ske_body = sub_bytes(&ske_msg, 4, blen(&ske_msg) - 4);
+    if blen(&ske_body) < 4 || ske_body[0] != 0x03 {
+        return fail(
+            "sqrequest: unsupported ServerKeyExchange curve type".into(),
+        );
+    }
+    let group = get16(&ske_body, 1);
+    if ![29, 23, 24].contains(&group) {
+        return fail(format!(
+            "sqrequest: server chose TLS 1.2 group {}; only X25519/P-256/P-384 are supported",
+            group
+        ));
+    }
+    let pub_len = ske_body[3] as i64;
+    if blen(&ske_body) < 4 + pub_len + 4 {
+        return fail("sqrequest: short ServerKeyExchange".into());
+    }
+    let server_public = sub_bytes(&ske_body, 4, pub_len);
+    let params = sub_bytes(&ske_body, 0, 4 + pub_len);
+    let sigalg = get16(&ske_body, 4 + pub_len);
+    let sig_len = get16(&ske_body, 6 + pub_len);
+    if blen(&ske_body) < 8 + pub_len + sig_len {
+        return fail("sqrequest: short ServerKeyExchange signature".into());
+    }
+    let signature = sub_bytes(&ske_body, 8 + pub_len, sig_len);
+    if sigalg == 0x0201 {
+        return fail(
+            "sqrequest: server signed ServerKeyExchange with rsa_pkcs1_sha1, which is not supported"
+                .into(),
+        );
+    }
+    if !BUN_SIGALGS.contains(&sigalg) {
+        return fail(format!(
+            "sqrequest: server signed ServerKeyExchange with sigalg 0x{:04x} we did not offer",
+            sigalg
+        ));
+    }
+    let rsa_sigalg =
+        [0x0401, 0x0501, 0x0601, 0x0804, 0x0805, 0x0806].contains(&sigalg);
+    if suite.s12_ecdsa_auth == rsa_sigalg {
+        return fail(format!(
+            "sqrequest: ServerKeyExchange sigalg 0x{:04x} does not match cipher 0x{:04x} authentication",
+            sigalg, sh.sh_cipher
+        ));
+    }
+    if !crate::bear_tls_server::verify_tls12_signature(
+        &leaf,
+        sigalg,
+        &cat(&[client_random, &sh.sh_random, &params]),
+        &signature,
+    ) {
+        return fail("sqrequest: ServerKeyExchange signature invalid".into());
+    }
+    // ClientKeyExchange with a fresh ephemeral for the group.
+    let share = make_share(group)?;
+    let shared = (share.agree)(&server_public)?;
+    let pre_master: Bytes = if group == 29 {
+        shared
+    } else {
+        // RFC 4492 5.10: EC premaster is the x-coordinate with
+        // leading zero bytes stripped
+        let mut i: i64 = 0;
+        while i < blen(&shared) - 1 && shared[i as usize] == 0 {
+            i += 1;
+        }
+        sub_bytes(&shared, i, blen(&shared) - i)
+    };
+    let mut flight: Bytes = Vec::new();
+    if cert_requested {
+        // empty Certificate: we have no client cert
+        let cert_msg: Bytes = vec![0x0b, 0, 0, 3, 0, 0, 0];
+        flight.extend_from_slice(&record_bytes(0x0303, 22, &cert_msg));
+        transcript.push(cert_msg);
+    }
+    let cke_body = vec8(&share.public);
+    let cke_msg = cat(&[&[0x10u8], &u24(blen(&cke_body)), &cke_body]);
+    flight.extend_from_slice(&record_bytes(0x0303, 22, &cke_msg));
+    transcript.push(cke_msg);
+    // Master secret: extended (RFC 7627) when echoed, else classic.
+    let transcript_hash12 = |transcript: &[Bytes]| {
+        let mut all = Vec::new();
+        for m in transcript {
+            all.extend_from_slice(m);
+        }
+        hash12(&suite, &all)
+    };
+    let master_secret = if extended_master_secret {
+        prf12(
+            &suite,
+            &pre_master,
+            "extended master secret",
+            &transcript_hash12(transcript),
+            48,
+        )
+    } else {
+        prf12(
+            &suite,
+            &pre_master,
+            "master secret",
+            &cat(&[client_random, &sh.sh_random]),
+            48,
+        )
+    };
+    let key_block = prf12(
+        &suite,
+        &master_secret,
+        "key expansion",
+        &cat(&[&sh.sh_random, client_random]),
+        2 * (suite.s12_key_len + suite.s12_iv_len),
+    );
+    let client_key = sub_bytes(&key_block, 0, suite.s12_key_len);
+    let server_key =
+        sub_bytes(&key_block, suite.s12_key_len, suite.s12_key_len);
+    let client_iv = sub_bytes(
+        &key_block,
+        2 * suite.s12_key_len,
+        suite.s12_iv_len,
+    );
+    let server_iv = sub_bytes(
+        &key_block,
+        2 * suite.s12_key_len + suite.s12_iv_len,
+        suite.s12_iv_len,
+    );
+    // CCS + Finished under the new keys (seq 0, then app data
+    // continues the sequence). Unlike TLS 1.3 this flight cannot
+    // wait for the first write: the server Finished depends on it.
+    flight.extend_from_slice(&ccs_record());
+    st.send_aead = Some(Aead {
+        key: client_key,
+        iv: client_iv,
+        seq: 0,
+    });
+    let client_verify = prf12(
+        &suite,
+        &master_secret,
+        "client finished",
+        &transcript_hash12(transcript),
+        12,
+    );
+    let client_finished =
+        cat(&[&[0x14u8], &u24(12), &client_verify]);
+    flight.extend_from_slice(&encrypted_record(st, 22, &client_finished)?);
+    transcript.push(client_finished);
+    write_raw(st, &flight)?;
+    // Server flight 2: [NewSessionTicket] CCS Finished. The ticket
+    // is ignored (no resumption yet).
+    let mut server_finished = false;
+    while !server_finished {
+        if !hs_queue.is_empty() {
+            let msg = hs_queue.remove(0);
+            match msg[0] as i64 {
+                4 => {
+                    // NewSessionTicket: ignored (no resumption yet) but
+                    // part of the Finished transcript as sent
+                    transcript.push(msg);
+                }
+                20 => {
+                    if !st.recv_encrypted {
+                        return fail(
+                            "sqrequest: server Finished before ChangeCipherSpec"
+                                .into(),
+                        );
+                    }
+                    let expected = prf12(
+                        &suite,
+                        &master_secret,
+                        "server finished",
+                        &transcript_hash12(transcript),
+                        12,
+                    );
+                    let body = sub_bytes(&msg, 4, blen(&msg) - 4);
+                    if !ct_equal(&body, &expected) {
+                        return fail(
+                            "sqrequest: server Finished verify failed"
+                                .into(),
+                        );
+                    }
+                    server_finished = true;
+                }
+                other => {
+                    return fail(format!(
+                        "sqrequest: unexpected TLS 1.2 handshake type {}",
+                        other
+                    ))
+                }
+            }
+        } else {
+            let (typ, payload) = read_record(st)?;
+            match typ {
+                20 => {
+                    if st.recv_encrypted {
+                        return fail(
+                            "sqrequest: duplicate ChangeCipherSpec".into(),
+                        );
+                    }
+                    if payload.as_slice() != [0x01u8] {
+                        return fail(
+                            "sqrequest: bad ChangeCipherSpec".into(),
+                        );
+                    }
+                    st.recv_aead = Some(Aead {
+                        key: server_key.clone(),
+                        iv: server_iv.clone(),
+                        seq: 0,
+                    });
+                    st.recv_encrypted = true;
+                }
+                22 => {
+                    let (msgs, leftover) =
+                        split_handshake(&cat(&[&hs_buf, &payload]));
+                    hs_buf = leftover;
+                    hs_queue = msgs;
+                }
+                21 => return alert_fail(&payload),
+                _ => {
+                    return fail(format!(
+                        "sqrequest: unexpected record type {}",
+                        typ
+                    ))
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn next_hs_msg(
+    st: &mut State,
+    hs_buf: &mut Bytes,
+    hs_queue: &mut Vec<Bytes>,
+) -> TlsResult<Bytes> {
+    loop {
+        if !hs_queue.is_empty() {
+            return Ok(hs_queue.remove(0));
+        }
+        let (typ, payload) = read_record(st)?;
+        match typ {
+            22 => {
+                let (msgs, leftover) =
+                    split_handshake(&cat(&[hs_buf, &payload]));
+                *hs_buf = leftover;
+                *hs_queue = msgs;
+            }
+            21 => return alert_fail(&payload),
+            20 => {
+                return fail("sqrequest: unexpected ChangeCipherSpec".into())
+            }
+            _ => {
+                return fail(format!(
+                    "sqrequest: unexpected record type {}",
+                    typ
+                ))
+            }
+        }
+    }
+}
+
+// Application-data conn over an established state (either
+// version). TLS 1.3 post-handshake KeyUpdate/NewSessionTicket are
+// handled here; TLS 1.2 post-handshake messages (ticket,
+// HelloRequest renegotiation) are ignored.
+pub fn conn_of_state(
+    resumed: bool,
+    on_ticket: Box<dyn FnMut(&[u8])>,
+    st: State,
+) -> Conn {
+    let st = Rc::new(RefCell::new(st));
+    let on_ticket = Rc::new(RefCell::new(on_ticket));
+
+    fn update_keys(
+        cipher: i64,
+        secret: &[u8],
+    ) -> (Bytes, Aead) {
+        let next = crate::bear_tls_server::hkdf_expand_label(
+            cipher,
+            secret,
+            "traffic upd",
+            b"",
+            hash_len(cipher),
+        );
+        let key_len: i64 = match cipher {
+            0x1301 => 16,
+            _ => 32,
+        };
+        let key = crate::bear_tls_server::hkdf_expand_label(
+            cipher,
+            &next,
+            "key",
+            b"",
+            key_len,
+        );
+        let iv = crate::bear_tls_server::hkdf_expand_label(
+            cipher,
+            &next,
+            "iv",
+            b"",
+            12,
+        );
+        (next, Aead { key, iv, seq: 0 })
+    }
+
+    let st_read = st.clone();
+    let on_ticket_read = on_ticket.clone();
+    let read_app = move |buf: &mut [u8],
+                         off: i64,
+                         len: i64|
+          -> TlsResult<i64> {
+        let mut st = st_read.borrow_mut();
+        loop {
+            if !st.pending_flight.is_empty() {
+                let flight = std::mem::take(&mut st.pending_flight);
+                write_raw(&mut st, &flight)?;
+            }
+            if !st.recv_plain.is_empty() {
+                let n = std::cmp::min(len, blen(&st.recv_plain));
+                buf[off as usize..(off + n) as usize]
+                    .copy_from_slice(&st.recv_plain[..n as usize]);
+                st.recv_plain =
+                    sub_bytes(&st.recv_plain.clone(), n, blen(&st.recv_plain) - n);
+                return Ok(n);
+            } else if st.closed {
+                return Ok(0);
+            } else {
+                // Abrupt TCP close without close_notify is EOF at the
+                // application layer (close-delimited HTTP bodies rely on
+                // it; truncation is judged by HTTP framing above).
+                // RT-TODO: OCaml catches only Tls_error here and lets
+                // Unix_error propagate; the Result<String> mapping
+                // cannot yet distinguish them, so every read_record
+                // error becomes EOF. Fix phase: typed error.
+                let (typ, payload) = match read_record(&mut st) {
+                    Ok(pair) => pair,
+                    Err(_) => {
+                        st.closed = true;
+                        (21, Vec::new())
+                    }
+                };
+                match typ {
+                    23 => {
+                        st.recv_plain = payload;
+                    }
+                    20 => {}
+                    21 => {
+                        st.closed = true;
+                        return Ok(0);
+                    }
+                    22 => {
+                        // post-handshake: NewSessionTicket (stored for PSK
+                        // resumption via on_ticket; no-op on TLS 1.2),
+                        // KeyUpdate (1.3 only; rotate + ack if asked)
+                        let (msgs, _leftover) = split_handshake(&payload);
+                        for msg in &msgs {
+                            match msg[0] as i64 {
+                                4 => {
+                                    // NewSessionTicket
+                                    (on_ticket_read.borrow_mut())(msg);
+                                }
+                                24 if !st.tls12 => {
+                                    let (next, aead) = update_keys(
+                                        st.cipher,
+                                        &st.server_app_secret.clone(),
+                                    );
+                                    st.server_app_secret = next;
+                                    st.recv_aead = Some(aead);
+                                    if blen(msg) >= 5 && msg[4] == 0x01 {
+                                        encrypt_record(
+                                            &mut st,
+                                            22,
+                                            &[0x18, 0, 0, 1, 0],
+                                        )?;
+                                        let (next, aead) = update_keys(
+                                            st.cipher,
+                                            &st.client_app_secret.clone(),
+                                        );
+                                        st.client_app_secret = next;
+                                        st.send_aead = Some(aead);
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                    }
+                    _ => {
+                        return fail(format!(
+                            "sqrequest: unexpected record type {}",
+                            typ
+                        ))
+                    }
+                }
+            }
+        }
+    };
+
+    let st_write = st.clone();
+    let write_all = move |s: &[u8]| -> TlsResult<()> {
+        let mut st = st_write.borrow_mut();
+        // One write for the whole flight: pending CCS+Finished
+        // plus every application record, like BoringSSL's
+        // buffered BIO (record fragmentation at 16384 is
+        // unchanged; only TCP write coalescing matches).
+        let mut buf: Bytes = Vec::with_capacity(blen(s) as usize + 1024);
+        if !st.pending_flight.is_empty() {
+            buf.extend_from_slice(&st.pending_flight.clone());
+            st.pending_flight = Vec::new();
+        }
+        let mut off: i64 = 0;
+        while off < blen(s) {
+            let n = std::cmp::min(16384, blen(s) - off);
+            let rec =
+                encrypted_record(&mut st, 23, &sub_bytes(s, off, n))?;
+            buf.extend_from_slice(&rec);
+            off += n;
+        }
+        if !buf.is_empty() {
+            write_raw(&mut st, &buf)?;
+        }
+        Ok(())
+    };
+
+    let st_close = st.clone();
+    let close = move || {
+        let mut st = st_close.borrow_mut();
+        if !st.closed {
+            st.closed = true;
+            // Bun/BoringSSL fetch closes with a plain FIN, no
+            // close_notify record (measured). Match it.
+            (st.raw_close)();
+        }
+    };
+
+    Conn {
+        resumed,
+        set_read_timeout: Box::new(|_| ()),
+        read: Box::new(read_app),
+        write_all: Box::new(write_all),
+        close: Box::new(close),
+    }
+}

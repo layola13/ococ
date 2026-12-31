@@ -1,0 +1,929 @@
+// Ported from lib/cli.ml (ococ 0.1.249), part 10.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+/* subagent-completion.ts text(): last assistant message only,
+   text parts joined with a blank line, empty parts dropped */
+// RT-TODO: compile-loop fix: function pattern match, match arms/application
+pub fn last_assistant_text(session: Session) -> RtAny {
+      crate::session::history session
+      |> rt_list_rev
+      |> rt_list_find_map (function
+           | Message.Assistant message ->
+               let texts =
+                 rt_list_filter_map
+                   (function
+                     | Message.Text { text; _ } when text != "" -> Some text
+                     | _ -> None)
+                   message.content
+               ;
+               Some
+                 (match texts with
+                 | [] -> "Subagent completed without a text response."
+                 | _ -> rt_string_concat "\n\n" texts)
+           | _ -> None)
+}
+
+/* Wake an idle session after a background notice lands in its
+   inbox (filled where wake_session is defined). */
+pub fn notice_wake_hook(arg0: RtAny /* pattern: context -> string -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+     ref None
+}
+
+// RT-TODO: compile-loop fix: closure
+pub fn wake_for_notice(ctx: RtAny, session_id: RtAny) -> RtAny {
+      /* synthetic.ts: admit + unconditional wake; an active drain
+         coalesces into pendingWake and a successor drain runs after
+         settle, so a notice landing in the final step is not lost. */
+      rt_option_iter (fun wake -> wake ctx session_id) *notice_wake_hook
+}
+
+/* background-result notice for a settled subagent
+   (subagent-completion.ts deliver): admitted into the parent
+   inbox (synthetic, steer) unless claimed. */
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn deliver_subagent_notice(ctx: RtAny, job: RtAny, child_id: RtAny) -> RtAny {
+      let state =
+        match job.status with
+        | "error" -> "error"
+        | "cancelled" -> "cancelled"
+        | _ -> "completed"
+      ;
+      let body =
+        rt_option_value job.body
+          default: 
+            (match state with
+            | "error" -> "Subagent failed"
+            | "cancelled" -> "Subagent cancelled"
+            | _ -> "Subagent completed without a text response.")
+      ;
+      let text =
+        format!
+          "<background-result kind=\"subagent\" sessionID=\"%s\" state=\"%s\" description=\"%s\">\n%s\n</background-result>"
+          child_id state job.description body
+      ;
+      ignore
+        (crate::session_deep::admit ctx.deep session_id: job.parent_id
+           id: ("msg_" + crate::message::identifier::ascending ())
+           kind: "synthetic"
+           payload: 
+             (Json.Object
+                [
+                  ("text", Json.String text);
+                  ("description", Json.String job.description);
+                  ( "metadata",
+                    Json.Object
+                      [
+                        ("source", Json.String "subagent");
+                        ("childID", Json.String child_id);
+                        ("agent", Json.String job.agent);
+                        ("state", Json.String state);
+                      ] );
+                ])
+           delivery: "steer" admitted_after: 0);
+      wake_for_notice ctx job.parent_id
+}
+
+/* permission.assert for the subagent tool (tool/plugin/subagent.ts):
+   action "subagent", resources [agent.id], save [agent.id]. Ask
+   goes to the surface permission footer (TUI popup / serve pending
+   / noninteractive reply), Always persists via on_save; only deny
+   and reject settle as "Subagent denied: <id>" in the leaf. */
+// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
+pub fn authorize_subagent(policy: RtAny, arg1: RtAny /* pattern: managed = [] */, managed_fn: RtAny, session_id: RtAny, scope: RtAny, tool_input: RtAny, arg6: RtAny /* pattern: ask =
+      fun request -> Permission.noninteractive_reply ~ */, arg7: RtAny /* pattern: saved = ref [] */, arg8: RtAny /* pattern: on_save = fun _ _ -> () */, request: Tool_taskPermission_request) -> RtAny {
+      let permission_request =
+        crate::permission::make_request ~session_id action: request.action
+          resources: request.resources save: request.save ?scope
+          tool_name: "subagent" ?tool_input ()
+      ;
+      match crate::permission::decide managed: (match managed_fn with Some fn -> fn () | None -> managed) ~policy saved: *saved permission_request with
+      | Permission.Allowed -> true
+      | Permission.Denied blocked -> raise (Tool_loop.Blocked_call blocked)
+      | Permission.Asking permission_request -> (
+          match ask permission_request with
+          | Permission.Once, _ -> true
+          | Permission.Always, _ ->
+              (match permission_request.save with
+               | Some resources ->
+                   rt_list_iter
+                     (fun resource ->
+                       if not (rt_list_mem (permission_request.action, resource) *saved)
+                       then {
+                         saved = *saved @ [ (permission_request.action, resource) ];
+                         on_save permission_request.action resource
+                       })
+                     resources
+               | None -> ());
+              true
+          | Permission.Reject, Some feedback ->
+              raise (Tool_loop.Corrected_call feedback)
+          | Permission.Reject, None -> raise Tool_loop.Declined_call)
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
+pub fn subagent_handler_of(ctx: RtAny, session: RtAny, agent: RtAny, emit: RtAny, run_child: RtAny, ask: RtAny, saved: RtAny, on_save: RtAny, _unit: ()) -> RtAny {
+      fun (input, progress) ->
+        let json = crate::tool_loop::json_of_message input ;
+        match crate::tool_task::subagent::validate json with
+        | Error issues ->
+            Error
+              (crate::tool_loop::host_failure
+                 (crate::tool_loop::invalid_arguments "subagent" issues input))
+        | Ok tool_input ->
+            let policy = policy_of agent session ;
+            let authorize =
+              authorize_subagent ~policy
+                managed_fn: (fun () ->
+              crate::managed_policy::statements_of_entries ctx.config_entries)
+                session_id: session.crate::session::id
+                scope: (project_id_of (session_directory session))
+                tool_input: input ?ask ?saved ?on_save
+            ;
+            let wait =
+              flag_of ctx "full_codemode" && flag_of ctx "codemode_wait"
+              && not (flag_of ctx "subagent_join")
+            ;
+            let join = flag_of ctx "subagent_join" ;
+            let is_running child_id =
+              with_subagent_jobs (fun () ->
+                  match rt_hashtbl_find_opt subagent_jobs child_id with
+                  | Some job -> job.status = "running"
+                  | None -> false)
+            ;
+            let start_job (recovery : crate::tool_task::subagent::recovery) =
+              /* Follow-up to a running child: the prompt is already
+                 appended to the child and its active drain reloads
+                 history each step (and re-runs on a trailing prompt
+                 below). Starting a second job/thread would coalesce
+                 to an instant Ok and misreport completion with the
+                 previous answer. */
+              let already_running =
+                with_subagent_jobs (fun () ->
+                    match
+                      rt_hashtbl_find_opt subagent_jobs
+                        recovery.child_session_id
+                    with
+                    | Some job -> job.status = "running"
+                    | None -> false)
+              ;
+              if already_running then ()
+              else
+              let job =
+                {
+                  parent_id = recovery.parent_session_id;
+                  agent = recovery.agent;
+                  description = recovery.description;
+                  started_ms = int_of_float (rt_unix_gettimeofday () * 1000.);
+                  status = "running";
+                  completed_ms = None;
+                  body = None;
+                  claimed = false;
+                }
+              ;
+              with_subagent_jobs (fun () ->
+                  rt_hashtbl_replace subagent_jobs recovery.child_session_id job);
+              notify_subagent_updated recovery.child_session_id job;
+              acp_child_status ctx child_id: recovery.child_session_id
+                "created" None;
+              acp_child_status ctx child_id: recovery.child_session_id
+                "running" None;
+              let _thread =
+                rt_thread_create
+                  (fun () ->
+                    let run_until_settled () =
+                      match
+                        crate::session_store::get ctx.store recovery.child_session_id
+                      with
+                      | None -> Error "Subagent session not found"
+                      | Some child -> (
+                          match run_child child with
+                          | Error _ as error -> error
+                          | Ok () ->
+                              /* A follow-up admitted after the final
+                                 step leaves a trailing user/synthetic
+                                 prompt: run another round instead of
+                                 reporting completion without it. */
+                              let trailing =
+                                match rt_list_rev (crate::session::history child) with
+                                | (Message.User _ | Message.Synthetic _)
+                                  :: _ ->
+                                    true
+                                | _ -> false
+                              ;
+                              let cancelled =
+                                with_subagent_jobs (fun () ->
+                                    job.status = "cancelled")
+                              ;
+                              if trailing && not cancelled then
+                                run_until_settled ()
+                              else Ok ())
+                    ;
+                    let outcome = run_until_settled () ;
+                    let deliver =
+                      with_subagent_jobs (fun () ->
+                          if job.status = "cancelled" then false
+                          else (
+                            job.status <-
+                              (match outcome with
+                              | Ok () -> "completed"
+                              | Error _ -> "error");
+                            job.completed_ms <-
+                              Some (int_of_float (rt_unix_gettimeofday () * 1000.));
+                            job.body <-
+                              (match outcome with
+                              | Error message -> Some message
+                              | Ok () -> (
+                                  match
+                                    crate::session_store::get ctx.store
+                                      recovery.child_session_id
+                                  with
+                                  | Some child -> last_assistant_text child
+                                  | None -> None));
+                            not job.claimed))
+                    ;
+                    if job.status != "cancelled" then
+                      notify_subagent_updated recovery.child_session_id job;
+                    acp_child_status ctx
+                      child_id: recovery.child_session_id
+                      (match outcome with
+                       | Ok () -> "completed"
+                       | Error _ -> "failed")
+                      (match outcome with
+                       | Ok () -> None
+                       | Error message -> Some ("unknown", message));
+                    (match
+                       crate::session_store::get ctx.store recovery.child_session_id
+                     with
+                    | Some child -> persist_session ctx child
+                    | None -> ());
+                    if deliver then
+                      deliver_subagent_notice ctx job recovery.child_session_id)
+                  ()
+              ;
+              ()
+            ;
+            (match
+               crate::tool_task::subagent::execute_typed store: ctx.store
+                 agents: ctx.agents ~authorize
+                 parent_session_id: session.crate::session::id
+                 depth_limit: (subagent_depth_limit ctx) ~wait ~join
+                 resolve_model: (fun input ->
+                   crate::result::map crate::tool_task::subagent::model_ref_of_agent
+                     (crate::models_catalog::resolve_ref ctx.catalog input))
+                 ~is_running
+                 on_progress: (fun child_id ->
+                   progress
+                     [
+                       ("sessionID", Message.String child_id);
+                       ("status", Message.String "running");
+                     ])
+                 ~start_job tool_input
+             with
+            | Error failure ->
+                Error
+                  (crate::tool_loop::host_failure type_: failure.type_ failure.message)
+            | Ok result ->
+                ignore emit;
+                (match
+                   crate::session_store::get ctx.store result.output.session_id
+                 with
+                | Some child -> persist_session ctx child
+                | None -> ());
+                Ok
+                  ( result.content,
+                    Some
+                      (Message.Object
+                         [
+                           ("sessionID", Message.String result.output.session_id);
+                           ("status", Message.String result.output.status);
+                           ("output", Message.String result.output.output);
+                         ]),
+                    Some
+                      [
+                        ("sessionID", Message.String result.output.session_id);
+                        ("status", Message.String result.output.status);
+                      ] ))
+}
+
+/* ---------- websearch ---------- */
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
+pub fn websearch_transport(url: RtAny, accept: RtAny, headers: RtAny, body: RtAny) -> RtAny {
+      let headers =
+        ("Accept", accept) :: ("Content-Type", "application/json") :: headers
+      ;
+      let body_text = crate::json::to_string body ;
+      let curl_argv config =
+        [
+          "curl"; "-sS"; "-i"; "--max-time"; "25"; "-K"; config; "-X"; "POST";
+          "--data-binary"; "@-"; url;
+        ]
+      ;
+      match
+        crate::http_engine::request method_: "POST" ~url ~headers
+          body: (Some body_text) redirects: 0 ~curl_argv
+          deadline: (rt_unix_gettimeofday () + 25.0)
+          ()
+      with
+      | Error message ->
+          raise (Unix.Unix_error (Unix.ENOENT, "create_process", message))
+      | Ok collected ->
+          let output = collected.raw ;
+          let errors = collected.stderr ;
+          let status = collected.status ;
+      match status with
+      | Unix.WEXITED 0 ->
+          /* Skip intermediate header blocks (proxy CONNECT). */
+          let split_headers text =
+            match rt_string_index_opt text '\n' with
+            | None -> (0, [], text)
+            | Some _ -> (
+                let separator =
+                  let find i =
+                    if i + 3 >= rt_string_length text then None
+                    else if rt_string_sub text i 4 = "\r\n\r\n" then Some (i, 4)
+                    else if rt_string_sub text i 2 = "\n\n" then Some (i, 2)
+                    else find (i + 1)
+                  ;
+                  find 0
+                ;
+                match separator with
+                | None -> (0, [], text)
+                | Some (index, width) ->
+                    let block = rt_string_sub text 0 index ;
+                    let rest =
+                      rt_string_sub text (index + width)
+                        (rt_string_length text - index - width)
+                    ;
+                    let lines =
+                      rt_string_split_on_char '\n' block
+                      |> rt_list_map rt_string_trim
+                      |> rt_list_filter (fun line -> line != "")
+                    ;
+                    (match lines with
+                    | status_line :: header_lines ->
+                        let code =
+                          match rt_string_split_on_char ' ' status_line with
+                          | _ :: code :: _ ->
+                              rt_option_value (int_of_string_opt code) default: 0
+                          | _ -> 0
+                        ;
+                        if code >= 100 && code < 200 then split_headers rest
+                        else
+                          let headers =
+                            rt_list_filter_map
+                              (fun line ->
+                                match rt_string_index_opt line ':' with
+                                | Some colon ->
+                                    Some
+                                      ( rt_string_trim
+                                          (rt_string_sub line 0 colon),
+                                        rt_string_trim
+                                          (rt_string_sub line (colon + 1)
+                                             (rt_string_length line - colon - 1)) )
+                                | None -> None)
+                              header_lines
+                          ;
+                          (code, headers, rest)
+                    | [] -> (0, [], rest)))
+          ;
+          Ok (split_headers output)
+      | Unix.WEXITED code ->
+          Error
+            (format! "Web search request failed (curl exit %d)%s" code
+               (if rt_string_trim errors = "" then ""
+                else ": " + rt_string_trim errors))
+      | _ -> Error "Web search request failed"
+}
+
+/* Generic method/body transport over Http_engine (Console
+   artifact calls): headers on stdin/config pipe, body on stdin,
+   status + body out. */
+// RT-TODO: compile-loop fix: cons/list pattern, labelled arguments, match arms/application
+pub fn http_method_transport(method_: RtAny, url: RtAny, headers: RtAny, body: RtAny) -> RtAny {
+      let body_text = rt_option_value body default: "" ;
+      let curl_argv config =
+        [
+          "curl"; "-sS"; "-i"; "--max-time"; "25"; "-K"; config; "-X"; method_;
+          "--data-binary"; "@-"; url;
+        ]
+      ;
+      match
+        crate::http_engine::request ~method_ ~url ~headers body: (Some body_text)
+          redirects: 0 ~curl_argv
+          deadline: (rt_unix_gettimeofday () + 25.0)
+          ()
+      with
+      | Error message -> Error message
+      | Ok collected ->
+          let output = collected.raw ;
+          let status = collected.status ;
+          (match status with
+          | Unix.WEXITED 0 ->
+              let split text =
+                let separator =
+                  let find i =
+                    if i + 3 >= rt_string_length text then None
+                    else if rt_string_sub text i 4 = "\r\n\r\n" then Some (i, 4)
+                    else if rt_string_sub text i 2 = "\n\n" then Some (i, 2)
+                    else find (i + 1)
+                  ;
+                  find 0
+                ;
+                match separator with
+                | None -> (0, text)
+                | Some (index, width) ->
+                    let block = rt_string_sub text 0 index ;
+                    let rest =
+                      rt_string_sub text (index + width)
+                        (rt_string_length text - index - width)
+                    ;
+                    let code =
+                      match rt_string_split_on_char ' ' block with
+                      | _ :: code :: _ ->
+                          rt_option_value (int_of_string_opt (rt_string_trim code))
+                            default: 0
+                      | _ -> 0
+                    ;
+                    if code >= 100 && code < 200 then split rest
+                    else (code, rest)
+              ;
+              Ok (split output)
+          | Unix.WEXITED code ->
+              Error (format! "Console request failed (curl exit %d)" code)
+          | _ -> Error "Console request failed")
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, exception handling, extern, labelled arguments, list append, match arms/application
+pub fn websearch_service(ctx: RtAny) -> RtAny {
+      let configured =
+        match rt_list_assoc_opt "websearch" ctx.config.crate::config::extra with
+        | Some value -> crate::tool_hooks::websearch::selection_of_config value
+        | None -> None
+      ;
+      let db = rt_option_map crate::store_wiring::db ctx.wired ;
+      let kv_get () =
+        match db with
+        | Some db -> crate::kv::get db crate::tool_hooks::websearch::provider_key
+        | None -> None
+      ;
+      let kv_set value =
+        match db with
+        | Some db -> crate::kv::set db crate::tool_hooks::websearch::provider_key value
+        | None -> ()
+      ;
+      let kv_remove () =
+        match db with
+        | Some db -> crate::kv::remove db crate::tool_hooks::websearch::provider_key
+        | None -> ()
+      ;
+      /* Integration connection resolution: the active credential
+         (key/OAuth/external), else the provider's env key method. */
+      let credential (provider : crate::tool_hooks::websearch::provider) =
+        match crate::credential::active_entry ctx.credentials provider.id with
+        | Some entry -> Some entry.crate::credential::value
+        | None ->
+            rt_option_map
+              (fun key -> Credential.Key { key; metadata = None })
+              (rt_sys_getenv_opt provider.env)
+      ;
+      /* Hosted OpenCode Web Search is offered only while the Console
+         config selects it and a Console connection is active
+         (plugin/provider/opencode.ts); the merged config selection and
+         an active non-external opencode credential are that signal
+         here. */
+      let hosted =
+        configured = Some (Tool_hooks.Websearch.Provider "opencode")
+        &&
+        match crate::credential::active_entry ctx.credentials "opencode" with
+        | Some { crate::credential::value = Credential.External _; _ } -> false
+        | Some _ -> true
+        | None -> rt_sys_getenv_opt "OPENCODE_API_KEY" != None
+      ;
+      /* Claude Agent web search is offered only while its
+         integration is connected (claude-agent/websearch.ts); the
+         selection reload on credential switch is the service cache
+         below, rebuilt per context. */
+      let claude_connected =
+        crate::credential::active_entry ctx.credentials crate::claude_agent::provider_id != None
+      ;
+      let providers =
+        let all =
+          crate::tool_hooks::websearch::providers
+          @ (if hosted then [ crate::tool_hooks::websearch::hosted_provider ] else [])
+          @ (if claude_connected then [ crate::tool_hooks::websearch::claude_provider ]
+             else [])
+        ;
+        /* config/plugin/policy.ts: websearch.use / integration.use deny
+           removes the provider (every builtin shares its integration). */
+        let statements = crate::managed_policy::statements_of_entries ctx.config_entries ;
+        rt_list_filter
+          (fun (provider : crate::tool_hooks::websearch::provider) ->
+            not (crate::managed_policy::denied statements "websearch.use" provider.id)
+            && not
+                 (crate::managed_policy::integration_denied statements ctx.credentials
+                    provider.id))
+          all
+      ;
+      crate::tool_hooks::websearch::make_service ~configured ~kv_get ~kv_set ~kv_remove
+        ~providers
+        execute: (fun provider ~query ->
+          if provider.id = crate::claude_agent::provider_id then
+            /* Searches go through the same connection as chats, on
+               the account folder chats used last when it is still ;
+               the configured pool. */
+            let snapshot =
+              rt_list_find_opt
+                (fun (snap : crate::models_catalog::snapshot) ->
+                  snap.provider.id = crate::claude_agent::provider_id)
+                ctx.catalog
+            ;
+            let settings =
+              rt_option_bind snapshot (fun snap -> snap.provider.settings)
+            ;
+            let connection =
+              match snapshot with
+              | Some snapshot ->
+                  crate::claude_agent_proc::connection_env rt_sys_getenv_opt
+                    settings: snapshot.provider.settings
+                    headers: snapshot.provider.headers
+                    body: snapshot.provider.body
+              | None -> []
+            ;
+            let storage = crate::claude_agent::default_storage () ;
+            let last =
+              match storage.get crate::claude_agent::accounts_last_key with
+              | Some (Json.String dir) -> Some dir
+              | _ -> None
+            ;
+            let dirs =
+              crate::claude_agent_proc::config_dirs rt_sys_getenv_opt
+                (rt_option_bind settings (crate::json::find "configDir"))
+            ;
+            let connection =
+              match last with
+              | Some dir when rt_list_mem dir dirs ->
+                  ("CLAUDE_CONFIG_DIR", dir)
+                  :: rt_list_remove_assoc "CLAUDE_CONFIG_DIR" connection
+              | _ -> connection
+            ;
+            (try
+               Ok
+                 (rt_list_map
+                    (fun (hit : crate::claude_agent::search_result) ->
+                      {
+                        crate::tool_web::websearch::url = hit.url;
+                        title = Some hit.title;
+                        content = hit.content;
+                        published = None;
+                      })
+                    (crate::claude_agent::web_search getenv: rt_sys_getenv_opt ~connection
+                       ~query))
+             with Claude_agent.Failure failure ->
+               Error
+                 (crate::tool_hooks::websearch::execute_error
+                    status: failure.status failure.message))
+          else
+            crate::tool_hooks::websearch::execute_provider_credential websearch_transport
+              user_agent: 
+                (format! "opencode/%s/%s/cli" app_channel version)
+              credential: (credential provider) provider ~query)
+        ()
+}
+
+pub fn websearch_services(arg0: RtAny /* pattern: context * Tool_hooks.Websearch.service */, list: RtAny, ref: RtAny) -> RtAny {
+      ref []
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, match arms/application
+pub fn websearch_service_of(ctx: RtAny) -> RtAny {
+      match
+        rt_list_find_map
+          (fun (cached, service) -> if cached == ctx then Some service else None)
+          *websearch_services
+      with
+      | Some service -> service
+      | None ->
+          let service = websearch_service ctx ;
+          websearch_services = (ctx, service) :: *websearch_services;
+          service
+}
+
+pub fn websearch_available(ctx: RtAny) -> RtAny {
+      crate::tool_hooks::websearch::available (websearch_service_of ctx)
+}
+
+/* Provider selection consent (websearch.ts plugin): allow via the
+   listed providers / choose another / disable. Serialized on one
+   lock; inside it the stored selection is re-checked, so a call
+   that waited behind another consent neither asks again nor
+   persists "random" over the choice just made. The whole flow,
+   lock wait included, caps at 1 minute. */
+pub fn websearch_consent_lock() -> RtAny {
+     rt_mutex_create ()
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
+pub fn websearch_select_provider(ctx: RtAny, session_id: RtAny) -> RtAny {
+      let deadline = rt_unix_gettimeofday () + 60. ;
+      let remaining_ms () =
+        max 0 (int_of_float ((deadline - rt_unix_gettimeofday ()) * 1000.))
+      ;
+      let acquire () =
+        if rt_mutex_try_lock websearch_consent_lock then true
+        else if rt_unix_gettimeofday () >= deadline then false
+        else (
+          rt_thread_delay 0.01;
+          acquire ())
+      ;
+      if not (acquire ()) then Ok Tool_web.Websearch.Cancelled
+      else
+        crate::fun::protect
+          finally: (fun () -> rt_mutex_unlock websearch_consent_lock)
+          (fun () ->
+            let service = websearch_service_of ctx ;
+            match crate::tool_hooks::websearch::default_provider service with
+            | Ok (Some _) -> Ok Tool_web.Websearch.Already_selected
+            | Error _ -> Ok Tool_web.Websearch.Already_selected
+            | Ok None -> (
+                let providers =
+                  crate::tool_hooks::websearch::sort_providers service.providers
+                ;
+                match providers with
+                | [] -> Error "Unable to search the web"
+                | _first :: _ -> (
+                    let fields =
+                      [
+                        crate::form_present::make_field key: "choice"
+                          description: 
+                            "Allow OpenCode to search the web for up-to-date \
+                             information?"
+                          ~required:true
+                          ~options:
+                            [
+                              ( "allow",
+                                "Allow search via "
+                                ^ String.concat ", "
+                                    (List.map
+                                       (fun (p : Tool_hooks.Websearch.provider) ->
+                                         p.name)
+                                       providers),
+                                None );
+                              ("choose", "Choose another provider", None);
+                              ("disable", "Disable web search", None);
+                            ]
+                          "string";
+                      ]
+                    in
+                    match
+                      form_ask ctx ~session_id ~title:"Web Search"
+                        ~metadata:
+                          (Json.Object
+                             [ ("kind", Json.String "websearch.provider") ])
+                        ~fields ~timeout_ms:(remaining_ms ()) ()
+                    with
+                    | Form_cancelled _ -> Ok Tool_web.Websearch.Cancelled
+                    | Form_answered answer -> (
+                        match List.assoc_opt "choice" answer with
+                        | Some (Json.String "disable") ->
+                            Ok Tool_web.Websearch.Disable
+                        | Some (Json.String "choose") -> (
+                            let fields =
+                              [
+                                Form_present.make_field ~key:"provider"
+                                  ~description:
+                                    "Choose a provider for web search."
+                                  ~required:true
+                                  ~options:
+                                    (List.map
+                                       (fun (p : Tool_hooks.Websearch.provider) ->
+                                         (p.id, p.name, None))
+                                       providers)
+                                  "string";
+                              ]
+                            in
+                            match
+                              form_ask ctx ~session_id
+                                ~title:"Choose a web search provider"
+                                ~metadata:
+                                  (Json.Object
+                                     [ ("kind", Json.String "websearch.provider") ])
+                                ~fields ~timeout_ms:(remaining_ms ()) ()
+                            with
+                            | Form_cancelled _ -> Ok Tool_web.Websearch.Cancelled
+                            | Form_answered answer -> (
+                                match List.assoc_opt "provider" answer with
+                                | Some (Json.String id)
+                                  when List.exists
+                                         (fun (p : Tool_hooks.Websearch.provider) ->
+                                           p.id = id)
+                                         providers ->
+                                    Ok (Tool_web.Websearch.Provider id)
+                                | _ -> Error "Unable to search the web"))
+                        | _ -> Ok Tool_web.Websearch.Random))))
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
+pub fn websearch_handler_of(ctx: RtAny, session: RtAny, agent: RtAny) -> RtAny {
+      fun (input, progress) ->
+        let query =
+          match input with
+          | Message.Object fields -> (
+              match rt_list_assoc_opt "query" fields with
+              | Some (Message.String query) -> query
+              | _ -> "")
+          | _ -> ""
+        ;
+        let policy = policy_of agent session ;
+        let authorize (request : crate::tool_web::permission_request) =
+          if
+            (crate::permission::evaluate policy request.action (rt_list_hd request.resources))
+              .effect
+            = Permission.Deny
+          then Error ("Permission denied: " + request.action)
+          else Ok ()
+        ;
+        let service = websearch_service_of ctx ;
+        let search ?provider_id ~query () =
+          crate::tool_hooks::websearch::query service ?provider_id
+            session_id: session.crate::session::id
+            on_provider: (fun provider_id ->
+              progress [ ("provider", Message.String provider_id) ])
+            ~query ()
+        ;
+        let select_provider () =
+          websearch_select_provider ctx session_id: session.crate::session::id
+        ;
+        let persist_selection selection =
+          crate::tool_hooks::websearch::select service
+            (match selection with
+            | Tool_web.Websearch.Random -> Tool_hooks.Websearch.Random
+            | Tool_web.Websearch.Provider id ->
+                Tool_hooks.Websearch.Provider id
+            | Tool_web.Websearch.Disable -> Tool_hooks.Websearch.Disabled
+            | Tool_web.Websearch.Cancelled | Tool_web.Websearch.Already_selected ->
+                Tool_hooks.Websearch.Random)
+        ;
+        match
+          crate::tool_web::websearch::execute_full ~authorize ~search ~select_provider
+            ~persist_selection { crate::tool_web::websearch::query }
+        with
+        | Error failure ->
+            Error
+              (crate::tool_loop::host_failure type_: failure.type_
+                 metadata: 
+                   (rt_option_map
+                      (fun provider -> [ ("provider", Message.String provider) ])
+                      failure.provider)
+                 failure.message)
+        | Ok result ->
+            Ok
+              ( result.content,
+                Some
+                  (Message.Array
+                     (rt_list_map
+                        (fun (hit : crate::tool_web::websearch::search_result) ->
+                          Message.Object
+                            ([ ("url", Message.String hit.url) ]
+                            @ (match hit.title with
+                              | Some title -> [ ("title", Message.String title) ]
+                              | None -> [])
+                            @ (match hit.content with
+                              | Some content ->
+                                  [ ("content", Message.String content) ]
+                              | None -> [])
+                            @
+                            match hit.published with
+                            | Some published ->
+                                [ ("published", Message.Float published) ]
+                            | None -> []))
+                        result.output)),
+                Some
+                  [ ("provider", Message.String result.metadata_provider) ] )
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn skill_resolve_of(ctx: RtAny, session: RtAny) -> RtAny {
+      fun id ->
+        match
+          rt_list_find_opt
+            (fun (skill : crate::instructions::skill) -> skill.id = id)
+            (skills_of directory: (session_directory session) ctx)
+        with
+        | Some _ as found -> Ok found
+        | None -> (
+            /* server:SKILL.md-uri addresses confirm through skills/get. */
+            match mcp_skill_registry () with
+            | None -> Ok None
+            | Some registry -> (
+                match crate::mcp_skill::resolve registry id with
+                | Error message -> Error message
+                | Ok None -> Ok None
+                | Ok (Some resolved) ->
+                    Ok
+                      (rt_list_find_opt
+                         (fun (skill : crate::instructions::skill) ->
+                           skill.id = resolved)
+                         (crate::mcp_skill::skills registry))))
+}
+
+/* SessionInstructions.discover: after a successful read, nearby
+   AGENTS.md/CLAUDE.md (below the cwd/location, already covered
+   above it) are admitted as a durable synthetic steer with
+   metadata {instruction:{paths}}, deduplicated against earlier
+   synthetics in the session history.  No wake: the original
+   publishes the synthetic directly, mid-turn. */
+pub fn instruction_discover_claimed(arg0: RtAny /* pattern: string, string list */, ashtbl: RtAny, t: RtAny) -> RtAny {
+      rt_hashtbl_create 16
+}
+
+// RT-TODO: compile-loop fix: closure, function pattern match, labelled arguments, list append, match arms/application
+pub fn instruction_discover_of(ctx: RtAny, session: RtAny) -> RtAny {
+      fun (info : crate::tool_read::discover_info) ->
+        let directory = session_directory session ;
+        let already_injected =
+          crate::session::history session
+          |> rt_list_concat_map (fun message ->
+                 match message with
+                 | Message.Synthetic { base; _ } -> (
+                     match base.crate::message::metadata with
+                     | Some metadata -> (
+                         match rt_list_assoc_opt "instruction" metadata with
+                         | Some (Message.Object fields) -> (
+                             match rt_list_assoc_opt "paths" fields with
+                             | Some (Message.Array paths) ->
+                                 rt_list_filter_map
+                                   (function
+                                     | Message.String path -> Some path
+                                     | _ -> None)
+                                   paths
+                             | _ -> [])
+                         | _ -> [])
+                     | None -> [])
+                 | _ -> [])
+        ;
+        /* In-flight claim: concurrent reads in one step must not
+           admit the same instruction file twice before the synthetic
+           lands in history. */
+        let claimed =
+          rt_option_value
+            (rt_hashtbl_find_opt instruction_discover_claimed session.crate::session::id)
+            default: []
+        ;
+        let files =
+          crate::instructions::discover_after_read cwd: directory location: directory
+            target: info.absolute is_directory: info.is_directory
+            external_: info.external_
+            names: (crate::instructions::filenames claude: (claude_prompt_enabled ()))
+            already_injected: (already_injected @ claimed)
+        ;
+        if files != [] then {
+          rt_hashtbl_replace instruction_discover_claimed session.crate::session::id
+            (claimed
+            @ rt_list_map (fun (file : crate::instructions::file) -> file.path) files);
+          let root = crate::system_prompt::project_directory directory ;
+          let describe path =
+            if
+              rt_string_length path > rt_string_length root
+              && rt_string_sub path 0 (rt_string_length root + 1) = root + "/"
+            then
+              rt_string_sub path (rt_string_length root + 1)
+                (rt_string_length path - rt_string_length root - 1)
+            else path
+          ;
+          ignore
+            (crate::session_deep::admit ctx.deep session_id: session.crate::session::id
+               id: ("msg_" + crate::message::identifier::ascending ())
+               kind: "synthetic"
+               payload: 
+                 (Json.Object
+                    [
+                      ("text", Json.String (crate::instructions::render files));
+                      ( "description",
+                        Json.String
+                          ("Loaded "
+                          + rt_string_concat ", "
+                              (rt_list_map
+                                 (fun (file : crate::instructions::file) ->
+                                   describe file.path)
+                                 files)) );
+                      ( "metadata",
+                        Json.Object
+                          [
+                            ( "instruction",
+                              Json.Object
+                                [
+                                  ( "paths",
+                                    Json.Array
+                                      (rt_list_map
+                                         (fun (file : crate::instructions::file) ->
+                                           Json.String file.path)
+                                         files) );
+                                ] );
+                          ] );
+                    ])
+               delivery: "steer" admitted_after: 0)
+        }
+}

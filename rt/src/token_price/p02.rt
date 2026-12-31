@@ -1,0 +1,670 @@
+// Ported from lib/token_price.ml (ococ 0.1.249).
+use super::*;
+//  Parse the endpoint body and select the top 100 over all
+// eligible models by popularity score (see weights
+// above), big-vendor floors guaranteed, per-vendor cap
+// 12. Presented in score (approximate popularity) order.
+//  big-vendor floors: their highest-scored models
+pub fn openrouter_top100(fetched_at: f64, body: &str) -> Result<Vec<OpenrouterEntry>, String> {
+    match crate::json::parse(body) {
+        Err(error) => Error(format!("{}{}", "OpenRouter response parse failed: ", error.message)),
+        Ok(json) => match crate::json::find("data", json).and_then(crate::json::as_array) {
+            None => Error("OpenRouter response has no data array"),
+            Some(models) => {
+                let scored = {
+                    let mut __v = models.iter().cloned().enumerate().map(|(__i, __x)| (|i, model|
+        (i, model))(__i as i64, __x)).collect::<Vec<_>>().iter().cloned().filter_map(|(position,
+        model)| entry_of_model_json(fetched_at, model).map(|entry| (popularity_score(position,
+        model, entry), entry))).collect::<Vec<_>>();
+                    __v.sort_by(|__a, __b| (|(a, _), (b, _)| compare(b, a))(__a.clone(),
+        __b.clone()).cmp(&0));
+                    __v
+                };
+                {
+                    let selected = std::collections::HashMap::new();
+                    {
+                        let counts = std::collections::HashMap::new();
+                        {
+                            fn take(entry: OpenrouterEntry) {
+                                if !(selected.contains_key(&entry.or_id)) {
+                                    {
+                                        {
+                                            selected.insert(entry.or_id, entry);
+                                        };
+                                        {
+                                            let vendor = vendor_of_id(entry.or_id);
+                                            {
+                                                counts.insert(vendor,
+        (counts.get(&vendor).cloned().unwrap_or(0) + 1));
+                                            }
+                                        }
+                                    }
+                                }
+                            } {
+                                for __x in openrouter_vendor_floors.iter().cloned() {
+                                    (|(vendor, floor)| for __x in
+        scored.iter().cloned().filter(|__x| (|(_, e)| (vendor_of_id(e.or_id) ==
+        vendor))(__x.clone())).collect::<Vec<_>>().iter().cloned().enumerate().filter(|(__i, __x)|
+        (|i, _| (i < floor))(*__i as i64, __x.clone())).map(|(_, __x)|
+        __x).collect::<Vec<_>>().iter().cloned() {
+                                            (|(_, entry)| take(entry))(__x);
+                                        })(__x);
+                                };
+                                for __x in scored.iter().cloned() {
+                                    (|(_, entry)| if ((selected.len() as i64) < 100) {
+                                            {
+                                                let vendor = vendor_of_id(entry.or_id);
+                                                {
+                                                    let count =
+        counts.get(&vendor).cloned().unwrap_or(0);
+                                                    if (count < 12) {
+                                                        take(entry)
+                                                    }
+                                                }
+                                            }
+                                        })(__x);
+                                };
+                                Ok(((models.len() as i64), scored.iter().cloned().filter_map(|(_,
+        entry)| if selected.contains_key(&entry.or_id) {
+                                                Some(entry)
+                                            } else {
+                                                None
+                                            }).collect::<Vec<_>>()))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+//  Merge fetched entries into the store: manual prices are
+// never overwritten; stale openrouter entries are replaced
+// by the fresh set. Returns (store, added, skipped_manual).
+pub fn merge_openrouter(store: Store, entries: Vec<OpenrouterEntry>) -> (Store, i64, i64) {
+    {
+        let manual = store.iter().cloned().filter(|__x| (|(_, price)| (price.source ==
+        Manual))(__x.clone())).collect::<Vec<_>>();
+        {
+            let added = std::sync::Mutex::new(0);
+            let skipped = std::sync::Mutex::new(0);
+            {
+                let fetched = entries.iter().cloned().filter_map(|entry| if manual.iter().any(|__p|
+        __p.0 == entry.or_id) {
+                        {
+                            {
+                                let mut __g = skipped.lock().unwrap();
+                                *__g += 1;
+                            };
+                            None
+                        }
+                    } else {
+                        {
+                            {
+                                let mut __g = added.lock().unwrap();
+                                *__g += 1;
+                            };
+                            Some((entry.or_id, entry.or_price))
+                        }
+                    }).collect::<Vec<_>>();
+                ({
+                        let mut __v = manual;
+                        __v.extend(fetched);
+                        __v
+                    }, (*added.lock().unwrap()), (*skipped.lock().unwrap()))
+            }
+        }
+    }
+}
+
+//  --- model-name matching ---
+//  lowercase alphanumerics only, trailing 8-digit date
+// dropped: claude-sonnet-4.5 / claude-sonnet-4-5-20250929
+// and GPT_5.2 / gpt-5.2 normalize together
+pub fn normalize_model_name(name: &str) -> String {
+    {
+        let buf = String::new();
+        {
+            for __c in name.bytes() {
+                (|c| {
+                        let c = c.to_ascii_lowercase();
+                        if (((c >= b'a') && (c <= b'z')) || ((c >= b'0') && (c <= b'9'))) {
+                            {
+                                buf.push((c) as char);
+                            }
+                        }
+                    })(__c);
+            };
+            {
+                let text = buf.clone();
+                {
+                    let length = (text.len() as i64);
+                    if ((length > 8) && {
+                            fn digits(i: i64) {
+                                ((i >= length) || (((text.as_bytes()[(i) as usize] >= b'0') &&
+        (text.as_bytes()[(i) as usize] <= b'9')) && digits((i + 1))))
+                            } digits((length - 8))
+                        }) {
+                        text[(0) as usize..((0) + ((length - 8))) as usize].to_string()
+                    } else {
+                        text
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn model_suffix(key: &str) -> String {
+    match key.find((b'/') as char).map(|__i| __i as i64) {
+        Some(i) => key[((i + 1)) as usize..(((i + 1)) + ((((key.len() as i64) - i) - 1))) as
+        usize].to_string(),
+        None => key
+    }
+}
+
+//  Exact key first; otherwise normalized suffix/full match
+// (relay provider wrapping the same model id), manual
+// prices preferred over fetched ones.
+pub fn find_for_model(store: Store, key: &str) -> Option<Price> {
+    match find(store, key) {
+        exact @ Some(_) => exact,
+        None => {
+            let wanted_suffix = normalize_model_name(model_suffix(key));
+            {
+                let wanted_full = normalize_model_name(key);
+                {
+                    let matches = store.iter().cloned().filter(|__x| (|(name, _)|
+        ((normalize_model_name(model_suffix(name)) == wanted_suffix) || (normalize_model_name(name)
+        == wanted_full)))(__x.clone())).collect::<Vec<_>>();
+                    match matches.iter().cloned().find(|__x| (|(_, price)| (price.source ==
+        Manual))(__x.clone())) {
+                        Some((_, price)) => Some(price),
+                        None => match (matches).as_slice() {
+                            [(_, price),
+                                ..] => Some(price),
+                            [] => None
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+//  --- fetched-list cache (offline reuse) ---
+pub fn openrouter_cache_path() -> String {
+    format!("{}/{}", crate::platform::paths::current().Platform.config, "openrouter-prices.json")
+}
+
+// RT-TODO: optional param path is Option in port
+pub fn save_openrouter_cache(path: Option<&str>, fetched_at: f64, entries: Vec<OpenrouterEntry>) {
+    {
+        let path = path.unwrap_or(openrouter_cache_path());
+        {
+            let directory = dirname(path);
+            {
+                match if !(std::path::Path::new(&directory).exists()) {
+                    std::fs::create_dir(directory).unwrap()
+                } {
+                    Ok(__v) => __v,
+                    Err(_) => ()
+                };
+                {
+                    let json = crate::json::Json::Object(vec![("fetchedAt", crate::json::Json::Number(amount_text(fetched_at))),
+                            ("models", crate::json::Json::Array(entries.iter().cloned().map(|entry| match price_to_json(entry.or_price) {
+                                            crate::json::Json::Object(fields) =>
+        crate::json::Json::Object({
+                                                    let mut __v = vec![("id", crate::json::Json::String(entry.or_id))];
+                                                    __v.extend({
+                                                            let mut __v = vec![("name", crate::json::Json::String(entry.or_name))];
+                                                            __v.extend(fields);
+                                                            __v
+                                                        });
+                                                    __v
+                                                }),
+                                            other => other
+                                        }).collect::<Vec<_>>()))]);
+                    {
+                        let tmp = format!("{}{}", path, ".tmp");
+                        {
+                            let channel = std::fs::File::create(tmp).unwrap();
+                            {
+                                {
+                                    let __r = (|_| {
+                                            {
+                                                use std::io::Write;
+                                                let _ =
+        channel.write_all(crate::json::to_string_pretty(json).as_bytes());
+                                            };
+                                            {
+                                                use std::io::Write;
+                                                let _ = channel.write_all(&[b'\n']);
+                                            }
+                                        })(());
+                                    (|_| {
+                                        } /* RT-TODO: channel close (drop) */)(());
+                                    __r
+                                };
+                                std::fs::rename(tmp, path).unwrap()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// RT-TODO: optional param path is Option in port
+pub fn load_openrouter_cache(path: Option<&str>) -> Option<(f64, Vec<OpenrouterEntry>)> {
+    {
+        let path = path.unwrap_or(openrouter_cache_path());
+        match read_file(path) {
+            None => None,
+            Some(text) => match crate::json::parse(text) {
+                Err(_) => None,
+                Ok(json) => {
+                    let fetched_at = crate::json::find("fetchedAt",
+        json).and_then(crate::json::as_float).unwrap_or(0.0);
+                    match crate::json::find("models", json).and_then(crate::json::as_array) {
+                        None => None,
+                        Some(models) => {
+                            let entries = models.iter().cloned().filter_map(|model| match (crate::json::find("id", model).and_then(crate::json::as_string), price_of_json(model)) {
+                                    (Some(id), Some(price)) => Some(OpenrouterEntry {
+                                            or_id: id,
+                                            or_name: crate::json::find("name", model).and_then(crate::json::as_string).unwrap_or(id),
+                                            or_price: price
+                                        }),
+                                    _ => None
+                                }).collect::<Vec<_>>();
+                            if (entries == Vec::new()) {
+                                None
+                            } else {
+                                Some((fetched_at, entries))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+//  --- fetch (existing transport: sqrequest/curl via
+// Http_engine, same caliber as the models.dev catalog) ---
+//  split_head caliber: head is its own string, the
+//             body is collected.raw
+// RT-TODO: optional param url is Option in port
+pub fn fetch_openrouter(url: Option<&str>) -> Result<Vec<OpenrouterEntry>, String> {
+    {
+        let url = match url {
+            Some(url) => url,
+            None => match std::env::var("OPENCODE_OPENROUTER_MODELS_URL").ok() {
+                Some(url) if (url != "") => url,
+                _ => openrouter_url
+            }
+        };
+        {
+            let headers = vec![("Accept", "application/json"),
+                ("User-Agent", "opencode-fast/2.6.6 (+https://github.com/layola13/ococ)")];
+            {
+                fn curl_argv(_config: String /* RT-TODO: param type */) {
+                    {
+                        let mut __v = vec!["curl"];
+                        __v.extend({
+                                let mut __v = vec!["-sS",
+                                    "-i",
+                                    "-L",
+                                    "--max-redirs",
+                                    "5",
+                                    "--compressed",
+                                    "--max-time",
+                                    "20"];
+                                __v.extend({
+                                        let mut __v = headers.iter().cloned().flat_map(|(name, value)| vec!["-H",
+                                                format!("{}{}", format!("{}{}", name, ": "),
+        value)]).collect::<Vec<_>>();
+                                        __v.extend(vec![url]);
+                                        __v
+                                    });
+                                __v
+                            });
+                        __v
+                    }
+                } match crate::http_engine::request("GET", url, headers, None, 5, curl_argv, (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0) + 20.0), true) {
+                    Err(message) => Error(message),
+                    Ok(collected) if collected.timed_out => Error("OpenRouter fetch timed out after 20 seconds"),
+                    Ok(collected) if (collected.status != unix_WEXITED(0) /* RT-TODO: Unix.WEXITED */) => {
+                        let err = collected.stderr.trim().to_string();
+                        Error(if (err != "") {
+                                err
+                            } else {
+                                format!("OpenRouter fetch exited with code {:}",
+        crate::http_engine::exit_code(collected.status))
+                            })
+                    },
+                    Ok(collected) => {
+                        let parsed = match collected.head {
+                            Some(head) => match crate::http_engine::split_head(format!("{}{}", head, "\r\n\r\n")) {
+                                Some((status, _, _)) => Some((status, collected.raw)),
+                                None => None
+                            },
+                            None => match crate::http_engine::split_head(collected.raw) {
+                                Some((status, _, body)) => Some((status, body)),
+                                None => None
+                            }
+                        };
+                        match parsed {
+                            Some((200, body)) => {
+                                let fetched_at =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d|
+        __d.as_secs_f64()).unwrap_or(0.0);
+                                match openrouter_top100(fetched_at, body) {
+                                    Ok((total, entries)) => Ok((total, fetched_at, entries)),
+                                    error @ Err(_) => error
+                                }
+                            },
+                            Some((status, body)) => Error(format!("OpenRouter fetch HTTP {:}: {:}", status, if ((body.len() as i64) > 200) {
+                                        body[(0) as usize..((0) + (200)) as usize].to_string()
+                                    } else {
+                                        body
+                                    }.trim().to_string())),
+                            None => {
+                                let err = collected.stderr.trim().to_string();
+                                Error(if (err != "") {
+                                        err
+                                    } else {
+                                        "OpenRouter fetch: unparsable HTTP response"
+                                    })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn format_fetched_at(fetched_at: f64) -> String {
+    {
+        let tm = localtime(fetched_at);
+        format!("{:04}-{:02}-{:02} {:02}:{:02}", (tm.tm_year + 1900), (tm.tm_mon + 1), tm.tm_mday, tm.tm_hour, tm.tm_min)
+    }
+}
+
+//  --- automatic daily refresh (user 2026-12-31) ---
+//
+// Polite crawler caliber: at most one automatic fetch
+// per day (cache older than 24h or missing), explicit
+// User-Agent, failures silent with a 6h backoff persisted
+// across restarts, manual prices never overwritten. The
+// check runs on a background thread after the first
+// frame (ticker) and when the price panel opens; the
+// sidebar usage refresh (4Hz, mtime-cached store) picks
+// the new prices up by itself, so Cost recomputes with
+// no extra wiring.
+pub fn auto_refresh_interval() -> f64 {
+    (24.0 * 3600.0)
+}
+
+pub fn auto_refresh_backoff() -> f64 {
+    (6.0 * 3600.0)
+}
+
+pub fn cache_stale(now: f64, __arg: Option<f64>) -> bool {
+    match __arg {
+        None => true,
+        Some(fetched_at) => ((now - fetched_at) >= auto_refresh_interval())
+    }
+}
+
+pub fn openrouter_state_path() -> String {
+    format!("{}/{}", crate::platform::paths::current().Platform.config,
+        "openrouter-prices-state.json")
+}
+
+pub struct RefreshState {
+    pub last_attempt: Option<f64>,
+    pub last_success: Option<f64>,
+    pub last_error: Option<String>,
+}
+
+pub fn empty_refresh_state() -> RefreshState {
+    RefreshState {
+        last_attempt: None,
+        last_success: None,
+        last_error: None
+    }
+}
+
+// RT-TODO: optional param path is Option in port
+pub fn load_refresh_state(path: Option<&str>) -> RefreshState {
+    {
+        let path = path.unwrap_or(openrouter_state_path());
+        match read_file(path) {
+            None => empty_refresh_state(),
+            Some(text) => match crate::json::parse(text) {
+                Err(_) => empty_refresh_state(),
+                Ok(json) => RefreshState {
+                    last_attempt: crate::json::find("lastAttempt",
+        json).and_then(crate::json::as_float),
+                    last_success: crate::json::find("lastSuccess",
+        json).and_then(crate::json::as_float),
+                    last_error: crate::json::find("lastError",
+        json).and_then(crate::json::as_string)
+                }
+            }
+        }
+    }
+}
+
+// RT-TODO: optional param path is Option in port
+pub fn save_refresh_state(path: Option<&str>, state: RefreshState) {
+    {
+        let path = path.unwrap_or(openrouter_state_path());
+        {
+            let directory = dirname(path);
+            {
+                match if !(std::path::Path::new(&directory).exists()) {
+                    std::fs::create_dir(directory).unwrap()
+                } {
+                    Ok(__v) => __v,
+                    Err(_) => ()
+                };
+                {
+                    let fields = {
+                        let mut __v = match state.last_attempt {
+                            Some(at) => vec![("lastAttempt",
+        crate::json::Json::Number(amount_text(at)))],
+                            None => Vec::new()
+                        };
+                        __v.extend({
+                                let mut __v = match state.last_success {
+                                    Some(at) => vec![("lastSuccess",
+        crate::json::Json::Number(amount_text(at)))],
+                                    None => Vec::new()
+                                };
+                                __v.extend(match state.last_error {
+                                        Some(error) => vec![("lastError", crate::json::Json::String(error))],
+                                        None => Vec::new()
+                                    });
+                                __v
+                            });
+                        __v
+                    };
+                    {
+                        let tmp = format!("{}{}", path, ".tmp");
+                        {
+                            let channel = std::fs::File::create(tmp).unwrap();
+                            {
+                                {
+                                    let __r = (|_| {
+                                            {
+                                                use std::io::Write;
+                                                let _ =
+        channel.write_all(crate::json::to_string_pretty(crate::json::Json::Object(fields)).as_bytes());
+                                            };
+                                            {
+                                                use std::io::Write;
+                                                let _ = channel.write_all(&[b'\n']);
+                                            }
+                                        })(());
+                                    (|_| {
+                                        } /* RT-TODO: channel close (drop) */)(());
+                                    __r
+                                };
+                                std::fs::rename(tmp, path).unwrap()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub static refresh_in_flight: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+
+pub static refresh_mutex: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+//  Synchronous refresh body (also the test seam): fetch,
+// merge (manual kept), persist store + cache + state.
+// Failure keeps every old price and records the error.
+// RT-TODO: optional param cache_path is Option in port
+// RT-TODO: optional param state_path is Option in port
+// RT-TODO: optional param store_path is Option in port
+pub fn run_auto_refresh(cache_path: Option<&str>, state_path: Option<&str>, store_path:
+    Option<&str>, now: f64, fetch: fn() -> Result<String, String> /* RT-TODO: fetch shape */) ->
+    bool {
+    {
+        let state_path = state_path.unwrap_or(openrouter_state_path());
+        {
+            let previous = load_refresh_state(state_path);
+            {
+                save_refresh_state(state_path, {
+                        let mut __r = previous.clone();
+                        __r.last_attempt = Some(now);
+                        __r
+                    });
+                match fetch() {
+                    Err(message) => {
+                        save_refresh_state(state_path, RefreshState {
+                                last_attempt: Some(now),
+                                last_success: previous.last_success,
+                                last_error: Some(message)
+                            });
+                        Error(message)
+                    },
+                    Ok((_total, fetched_at, entries)) => match {
+                        let store = load(store_path);
+                        {
+                            let (merged, _added, _skipped) = merge_openrouter(store, entries);
+                            {
+                                save(store_path, merged);
+                                save_openrouter_cache(cache_path, fetched_at, entries);
+                                invalidate_cache();
+                                save_refresh_state(state_path, RefreshState {
+                                        last_attempt: Some(now),
+                                        last_success: Some(fetched_at),
+                                        last_error: None
+                                    });
+                                Ok(entries)
+                            }
+                        }
+                    } {
+                        Ok(__v) => __v,
+                        Err(exn) => {
+                            let message = format!("{:?}", exn);
+                            {
+                                save_refresh_state(state_path, RefreshState {
+                                        last_attempt: Some(now),
+                                        last_success: previous.last_success,
+                                        last_error: Some(message)
+                                    });
+                                Error(message)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+//  Decide + spawn: stale cache and backoff elapsed and no
+// refresh already running. Returns true when spawned.
+// RT-TODO: optional param cache_path is Option in port
+// RT-TODO: optional param state_path is Option in port
+// RT-TODO: optional param store_path is Option in port
+// RT-TODO: optional param now default std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0) (caller passes explicitly in port)
+// RT-TODO: optional param fetch default |_| fetch_openrouter() (caller passes explicitly in port)
+pub fn maybe_auto_refresh(cache_path: Option<&str>, state_path: Option<&str>, store_path:
+    Option<&str>, now: f64, fetch: fn() -> Result<String, String> /* RT-TODO: fetch shape */) ->
+    bool {
+    {
+        let cached_fetched_at = load_openrouter_cache(cache_path).map(|__p| __p.0);
+        {
+            let state = load_refresh_state(state_path);
+            {
+                let backoff_elapsed = match state.last_attempt {
+                    None => true,
+                    Some(attempt) => ((now - attempt) >= auto_refresh_backoff())
+                };
+                if (!(cache_stale(now, cached_fetched_at)) || !(backoff_elapsed)) {
+                    false
+                } else {
+                    {
+                        let spawn = {
+                            {
+                                let _ = refresh_mutex.lock().unwrap();
+                            };
+                            {
+                                let spawn = !((*refresh_in_flight.lock().unwrap()));
+                                if spawn {
+                                    {
+                                        {
+                                            *refresh_in_flight.lock().unwrap() = true;
+                                        };
+                                        {
+                                        } /* RT-TODO: Mutex.unlock (guard scope) */;
+                                        spawn
+                                    }
+                                }
+                            }
+                        };
+                        if !(spawn) {
+                            false
+                        } else {
+                            {
+                                {
+                                    let _ = std::thread::spawn(move || (|_| {
+                                                let __r = (|_| {
+                                                        let _ = run_auto_refresh(cache_path,
+        state_path, store_path, now, fetch);
+                                                    })(());
+                                                (|_| {
+                                                        {
+                                                            let _ = refresh_mutex.lock().unwrap();
+                                                        };
+                                                        {
+                                                            *refresh_in_flight.lock().unwrap() =
+        false;
+                                                        };
+                                                        {
+                                                        } /* RT-TODO: Mutex.unlock (guard scope) */
+                                                    })(());
+                                                __r
+                                            })(()));
+                                };
+                                true
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

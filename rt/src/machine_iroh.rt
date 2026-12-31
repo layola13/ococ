@@ -1,0 +1,758 @@
+// Ported from lib/machine_iroh.ml (ococ 0.1.249)
+// The link over Iroh, 1:1 semantic replica of opencode
+// (packages/core/src/machine/iroh.ts + iroh-binding.ts).
+//
+// The same handshake and frames as over the WebSocket route, on one
+// bidirectional QUIC stream to the home's endpoint, whose key is the
+// home key, so its endpoint id is the [home] of every join string.
+// Each message the WebSocket route carries as one binary message is a
+// 2-byte big-endian length and the message here. Iroh's own
+// keep-alive (every 5 s) and idle timeout (30 s) take the place of
+// the route's ping: a dead peer is noticed within 30 s, where the
+// route takes 30 to 60.
+//
+// The QUIC endpoint itself is the native @number0/iroh binding, an
+// optional dependency with no build for some platforms (Intel Macs).
+// There is no OCaml build of it, so [load_binding] answers [None]
+// here exactly as the original does on a platform without one, and
+// links keep coming over WebSockets only; everything above the
+// stream (carrier framing, relay configuration, admission,
+// handshake budget, describe/route selection, hello-refused flush)
+// is the original's, ready for a binding.
+
+use crate::json::Json;
+use crate::machine_link::{Carrier, Identity, Registry, RelayMode};
+use std::os::unix::io::RawFd;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+pub const ALPN: &str = "opencode-link/1";
+pub fn alpn() -> &'static str {
+    ALPN
+}
+
+// How much one read asks the binding for: it copies every byte
+// through a JavaScript array, so reads stay this size.
+pub const CHUNK: i64 = 64 * 1024;
+pub fn chunk() -> i64 {
+    CHUNK
+}
+
+// As on the WebSocket route: handshakes in progress at once, and how
+// long a stranger may take to open its stream.
+pub const MAX_HANDSHAKES: i64 = 32;
+pub const DEADLINE_S: f64 = 10.0;
+pub fn max_handshakes() -> i64 {
+    MAX_HANDSHAKES
+}
+pub fn deadline_s() -> f64 {
+    DEADLINE_S
+}
+
+// As on the WebSocket route: how long a send waits on a peer that
+// reads nothing before the connection is dropped.
+pub const STALL_S: f64 = 60.0;
+pub fn stall_s() -> f64 {
+    STALL_S
+}
+
+// As on the WebSocket route: how long hello-refused waits for the
+// peer to acknowledge the stream before closing.
+pub const CLOSING_S: f64 = 5.0;
+pub fn closing_s() -> f64 {
+    CLOSING_S
+}
+
+// The WebSocket route's close: policy violation, no reason, for every
+// connection the home ends.
+pub const CLOSE_CODE: i64 = 1008;
+pub fn close_code() -> i64 {
+    CLOSE_CODE
+}
+
+pub const KEEP_ALIVE_S: f64 = 5.0;
+pub const IDLE_TIMEOUT_S: f64 = 30.0;
+pub fn keep_alive_s() -> f64 {
+    KEEP_ALIVE_S
+}
+pub fn idle_timeout_s() -> f64 {
+    IDLE_TIMEOUT_S
+}
+
+// Custom Iroh relay server URLs (http:// or https://), [false] or []
+// to disable relays (direct UDP only), or [None] to use n0's public
+// relays.
+pub type Relays = Option<Vec<String>>;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Binding {
+    // Binds the home endpoint; [None] when there is no Iroh build for
+    // this platform.
+    pub available: bool,
+}
+
+pub fn load_binding() -> Option<Binding> {
+    None
+}
+
+pub const NO_BINDING_ERROR: &str = "no Iroh build for this platform";
+pub fn no_binding_error() -> &'static str {
+    NO_BINDING_ERROR
+}
+
+// What [listen] asks the endpoint builder to do, in order. Kept as
+// data so the configuration is the original's even where no binding
+// can run it: applyN0() must precede relayMode(), because
+// Endpoint.builder() starts empty without a crypto provider or pkarr
+// discovery, and calling applyN0() afterwards silently overwrites
+// the custom relay map with n0 defaults.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BuilderStep {
+    ApplyMinimal,
+    BindAddr(String),
+    ApplyN0DisableRelay,
+    ApplyN0,
+    RelayModeCustom(Vec<String>),
+    SecretKey,
+    Alpns(Vec<String>),
+}
+
+pub fn configure_builder(offline: bool, relays: &Relays) -> Vec<BuilderStep> {
+    if offline {
+        vec![
+            BuilderStep::ApplyMinimal,
+            BuilderStep::BindAddr("127.0.0.1:0".to_string()),
+        ]
+    } else {
+        match relays {
+            Some(urls) if urls.is_empty() => vec![BuilderStep::ApplyN0DisableRelay],
+            Some(urls) => vec![
+                BuilderStep::ApplyN0,
+                BuilderStep::RelayModeCustom(urls.clone()),
+            ],
+            None => vec![BuilderStep::ApplyN0],
+        }
+    }
+}
+
+pub fn builder_plan(offline: bool, relays: &Relays) -> Vec<BuilderStep> {
+    let mut plan = configure_builder(offline, relays);
+    plan.push(BuilderStep::SecretKey);
+    plan.push(BuilderStep::Alpns(vec![ALPN.to_string()]));
+    plan
+}
+
+// Records whether this home's Iroh endpoint uses n0's public relays
+// or custom relay servers (machines.configureRelays in listen).
+pub fn relay_mode_of(offline: bool, relays: &Relays) -> RelayMode {
+    if !offline && matches!(relays, Some(urls) if !urls.is_empty()) {
+        RelayMode::CustomRelays
+    } else {
+        RelayMode::PublicRelays
+    }
+}
+
+// The home endpoint's id is the home key, the [home] of every join
+// string.
+pub fn endpoint_id(identity: &Identity) -> String {
+    crate::machine_link::base64url_encode(&identity.public_key)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Path {
+    pub is_relay: bool,
+    pub rtt_ms: f64,
+    pub is_selected: bool,
+}
+
+fn ocaml_string_of_float(value: f64) -> String {
+    // OCaml string_of_float: 12 significant digits, always a '.' or
+    // exponent so the text reads as a float.
+    if value.is_nan() {
+        return "nan".to_string();
+    }
+    if value.is_infinite() {
+        return if value > 0.0 {
+            "inf".to_string()
+        } else {
+            "-inf".to_string()
+        };
+    }
+    let text = format!("{:.12e}", value);
+    // Re-derive the %g shape: trim the mantissa, choose fixed notation
+    // for exponents in [-4, 12).
+    let (mantissa, exponent) = text.split_once('e').unwrap();
+    let exponent: i64 = exponent.parse().unwrap_or(0);
+    if (-4..12).contains(&exponent) {
+        let fixed = format!("{:.*}", (11 - exponent).max(0) as usize, value);
+        let trimmed = fixed.trim_end_matches('0');
+        if trimmed.ends_with('.') {
+            format!("{}0", trimmed)
+        } else if trimmed.contains('.') {
+            trimmed.to_string()
+        } else {
+            format!("{}.0", trimmed)
+        }
+    } else {
+        let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
+        let mantissa = if mantissa.contains('.') {
+            mantissa.to_string()
+        } else {
+            format!("{}.0", mantissa)
+        };
+        format!("{}e{:+03}", mantissa, exponent)
+    }
+}
+
+// Iroh selects one path per remote key, not per connection: when a
+// worker dials again while its old connection is still open (a
+// restart, or a redial before the idle timeout), the old connection's
+// path stays selected and the home never selects one on the new
+// connection. Fall back to direct before relayed, then the lowest
+// round trip.
+pub fn describe(paths: &[Path]) -> Json {
+    let chosen: Option<Path> = match paths.iter().find(|path| path.is_selected) {
+        Some(path) => Some(path.clone()),
+        None => {
+            let mut sorted: Vec<Path> = paths.to_vec();
+            sorted.sort_by(|a, b| {
+                let order = (if a.is_relay { 1 } else { 0 })
+                    .cmp(&(if b.is_relay { 1 } else { 0 }));
+                if order == std::cmp::Ordering::Equal {
+                    a.rtt_ms
+                        .partial_cmp(&b.rtt_ms)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                } else {
+                    order
+                }
+            });
+            sorted.into_iter().next()
+        }
+    };
+    let mut fields = vec![("type".to_string(), Json::String("iroh".to_string()))];
+    if let Some(path) = chosen {
+        fields.push((
+            "route".to_string(),
+            Json::Object(vec![
+                (
+                    "path".to_string(),
+                    Json::String(
+                        if path.is_relay { "relayed" } else { "direct" }.to_string(),
+                    ),
+                ),
+                (
+                    "rtt".to_string(),
+                    Json::Number(ocaml_string_of_float(path.rtt_ms)),
+                ),
+            ]),
+        ));
+    }
+    Json::Object(fields)
+}
+
+fn now_seconds() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+// RT-TODO: OCaml strings here are arbitrary bytes (framed binary
+// messages); String is the contract mapping, so the compile phase
+// must switch this carrier lane to Vec<u8> if Machine_link::Carrier
+// does, otherwise non-UTF8 frames corrupt through from_utf8_lossy.
+pub type ReadFn = Arc<dyn Fn(i64) -> Result<String, String> + Send + Sync>;
+pub type WriteFn = Arc<dyn Fn(String) -> Result<(), String> + Send + Sync>;
+pub type DropFn = Arc<dyn Fn() + Send + Sync>;
+pub type PathsFn = Arc<dyn Fn() -> Vec<Path> + Send + Sync>;
+
+// One bidirectional stream as the link's carrier, either side of it:
+// each message is its 2-byte big-endian length and its bytes. What
+// is held unread is at most one read past the message being read.
+// [drop] ends the connection, which the reader then sees as the
+// carrier closing. [read] returns the next chunk (at most [chunk]
+// bytes asked for), [""] at end of stream.
+pub fn carrier(
+    read: ReadFn,
+    write: WriteFn,
+    drop: DropFn,
+    paths: Option<PathsFn>,
+) -> Carrier {
+    let held = Arc::new(Mutex::new(String::new()));
+    let offset = Arc::new(Mutex::new(0usize));
+    let fill = {
+        let held = held.clone();
+        let offset = offset.clone();
+        let read = read.clone();
+        move |length: usize| -> bool {
+            loop {
+                if held.lock().unwrap().len() - *offset.lock().unwrap() >= length {
+                    return true;
+                }
+                let piece = read(CHUNK).unwrap_or_default();
+                if piece.is_empty() {
+                    return false;
+                }
+                {
+                    let mut held_guard = held.lock().unwrap();
+                    let mut offset_guard = offset.lock().unwrap();
+                    if *offset_guard > 0 {
+                        *held_guard = held_guard[*offset_guard..].to_string();
+                        *offset_guard = 0;
+                    }
+                    held_guard.push_str(&piece);
+                }
+            }
+        }
+    };
+    let fill = Arc::new(fill);
+    let send = {
+        let write = write.clone();
+        let drop = drop.clone();
+        Arc::new(move |message: String| {
+            // A send that fails or stalls past [stall_s] drops the
+            // connection; the reader then sees the carrier closing.
+            let length = message.len();
+            let mut framed = vec![0u8; 2 + length];
+            framed[0] = ((length >> 8) & 0xff) as u8;
+            framed[1] = (length & 0xff) as u8;
+            framed[2..].copy_from_slice(message.as_bytes());
+            let bytes = String::from_utf8_lossy(&framed).into_owned();
+            let state = Arc::new(Mutex::new((false, false))); // (done, failed)
+            let writer_state = state.clone();
+            let write = write.clone();
+            let _writer = std::thread::spawn(move || {
+                let failed = write(bytes).is_err();
+                let mut guard = writer_state.lock().unwrap();
+                guard.1 = failed;
+                guard.0 = true;
+            });
+            let deadline = now_seconds() + STALL_S;
+            let finished = loop {
+                if state.lock().unwrap().0 {
+                    break true;
+                }
+                let remaining = deadline - now_seconds();
+                if remaining <= 0.0 {
+                    break false;
+                }
+                // Condition has no timed wait; poll in slices.
+                std::thread::yield_now();
+                std::thread::sleep(Duration::from_secs_f64(0.001f64.min(remaining)));
+            };
+            if !finished || state.lock().unwrap().1 {
+                drop();
+            }
+        }) as Arc<dyn Fn(String) + Send + Sync>
+    };
+    let receive = {
+        let held = held.clone();
+        let offset = offset.clone();
+        let fill = fill.clone();
+        Arc::new(move || -> Option<String> {
+            if !fill(2) {
+                return None;
+            }
+            let length = {
+                let held_guard = held.lock().unwrap();
+                let offset_guard = offset.lock().unwrap();
+                ((held_guard.as_bytes()[*offset_guard] as usize) << 8)
+                    | (held_guard.as_bytes()[*offset_guard + 1] as usize)
+            };
+            if !fill(2 + length) {
+                return None;
+            }
+            let mut held_guard = held.lock().unwrap();
+            let mut offset_guard = offset.lock().unwrap();
+            let message =
+                held_guard[*offset_guard + 2..*offset_guard + 2 + length].to_string();
+            *offset_guard += 2 + length;
+            if *offset_guard == held_guard.len() {
+                held_guard.clear();
+                *offset_guard = 0;
+            }
+            Some(message)
+        }) as Arc<dyn Fn() -> Option<String> + Send + Sync>
+    };
+    let describe_fn: Option<Arc<dyn Fn() -> Json + Send + Sync>> = match paths {
+        None => Some(Arc::new(|| describe(&[]))),
+        Some(paths) => Some(Arc::new(move || describe(&paths()))),
+    };
+    Carrier {
+        send,
+        receive,
+        describe: describe_fn,
+    }
+}
+
+// A stream over a plain file descriptor (the shape a binding stream
+// takes once opened): reads ask for [chunk] bytes, writes go out
+// whole, [drop] closes.
+pub fn carrier_of_fd(fd: RawFd, paths: Option<PathsFn>) -> Carrier {
+    let closed = Arc::new(Mutex::new(false));
+    let read_closed = closed.clone();
+    let read: ReadFn = Arc::new(move |count: i64| {
+        if *read_closed.lock().unwrap() {
+            return Ok(String::new());
+        }
+        let mut buffer = vec![0u8; count as usize];
+        // Unix.read; errors propagate to carrier's fill, which
+        // treats any raise as end of stream, as in OCaml.
+        let n = unsafe {
+            libc_read(fd, buffer.as_mut_ptr(), count as usize)
+        };
+        if n < 0 {
+            return Err("Unix.read".to_string());
+        }
+        if n == 0 {
+            return Ok(String::new());
+        }
+        Ok(String::from_utf8_lossy(&buffer[..n as usize]).into_owned())
+    });
+    let write: WriteFn = Arc::new(move |bytes: String| {
+        let mut offset = 0usize;
+        while offset < bytes.len() {
+            let written = unsafe {
+                libc_write(
+                    fd,
+                    bytes.as_bytes()[offset..].as_ptr(),
+                    bytes.len() - offset,
+                )
+            };
+            if written < 0 {
+                return Err("Unix.write".to_string());
+            }
+            offset += written as usize;
+        }
+        Ok(())
+    });
+    let drop_closed = closed.clone();
+    let drop: DropFn = Arc::new(move || {
+        let mut guard = drop_closed.lock().unwrap();
+        if !*guard {
+            *guard = true;
+            unsafe {
+                libc_close(fd);
+            }
+        }
+    });
+    carrier(read, write, drop, paths)
+}
+
+// RT-STUB: Unix.read/write/close raw fd (std has no RawFd read/write
+// without owning the fd); bound directly to libc in the compile phase.
+unsafe fn libc_read(_fd: RawFd, _buf: *mut u8, _count: usize) -> i64 {
+    panic!("RT-STUB: Unix.read")
+}
+unsafe fn libc_write(_fd: RawFd, _buf: *const u8, _count: usize) -> i64 {
+    panic!("RT-STUB: Unix.write")
+}
+unsafe fn libc_close(_fd: RawFd) -> i64 {
+    panic!("RT-STUB: Unix.close")
+}
+
+pub static HANDSHAKES_IN_PROGRESS: Mutex<i64> = Mutex::new(0);
+
+// One connection, from its QUIC handshake to the end of its link, as
+// the WebSocket route serves an upgrade. [admit] is asked before
+// each connection, as the route reads its flag on each upgrade; a
+// refused or over-budget connection is refused before any stream is
+// read. [flush] finishes the send side and waits for the peer to
+// acknowledge it (bounded by [closing_s] at the binding), so a
+// hello-refused hint reaches an authenticated worker whose hello was
+// rejected.
+pub fn serve_stream<P, B>(
+    persist: Option<P>,
+    budgets: Option<B>,
+    registry: &Registry,
+    admit: &dyn Fn() -> bool,
+    carrier: Carrier,
+    flush: &dyn Fn() -> Result<(), String>,
+) -> Option<crate::machine_link::Connection>
+where
+    P: Clone,
+    B: Clone,
+{
+    if !admit() {
+        return None;
+    }
+    let admitted = {
+        let mut count = HANDSHAKES_IN_PROGRESS.lock().unwrap();
+        let admitted = *count < MAX_HANDSHAKES;
+        if admitted {
+            *count += 1;
+        }
+        admitted
+    };
+    if !admitted {
+        return None;
+    }
+    let refused = Arc::new(Mutex::new(false));
+    let refused_flag = refused.clone();
+    let result = crate::machine_link::serve(
+        persist,
+        Some(Arc::new(move || {
+            *refused_flag.lock().unwrap() = true;
+        }) as Arc<dyn Fn() + Send + Sync>),
+        budgets,
+        registry,
+        carrier,
+    );
+    {
+        let mut count = HANDSHAKES_IN_PROGRESS.lock().unwrap();
+        *count -= 1;
+    }
+    match result {
+        Ok(connection) => Some(connection),
+        Err(_) => {
+            if *refused.lock().unwrap() {
+                let _ = flush();
+            }
+            None
+        }
+    }
+}
+
+// ---------- the binding endpoint (iroh.ts over @number0/iroh) ----------
+//
+// The native binding's shapes, as data: an endpoint accepts
+// incomings, an incoming is refused or accepted into a connecting
+// handshake, a connection opens one bidirectional stream, reports
+// its paths, and closes with a code. A platform with a binding
+// supplies these; [load_binding] above is [None] where there is no
+// build, exactly as the original's optional dependency. The
+// original's Testing reference injects [load] the same way.
+pub struct Stream {
+    pub read: ReadFn,
+    pub write_all: WriteFn,
+    pub finish: Arc<dyn Fn() -> Result<(), String> + Send + Sync>,
+    pub stopped: Arc<dyn Fn() -> Result<(), String> + Send + Sync>,
+}
+
+pub struct Connection {
+    pub accept_bi: Arc<dyn Fn() -> Result<Stream, String> + Send + Sync>,
+    pub paths: PathsFn,
+    pub close: Arc<dyn Fn(i64) + Send + Sync>,
+}
+
+pub struct Incoming {
+    pub refuse: Arc<dyn Fn() -> Result<(), String> + Send + Sync>,
+    pub accept: Arc<dyn Fn() -> Arc<dyn Fn() -> Result<Connection, String> + Send + Sync> + Send + Sync>,
+}
+
+pub struct Endpoint {
+    pub accept_next: Arc<dyn Fn() -> Result<Option<Incoming>, String> + Send + Sync>,
+    pub close_endpoint: Arc<dyn Fn() + Send + Sync>,
+    pub endpoint_id: String,
+}
+
+// builder.bind() with the plan [builder_plan] describes and the
+// home identity's seed as the secret key.
+pub struct EndpointBuilder {
+    pub bind: Arc<dyn Fn(Vec<BuilderStep>, String) -> Result<Endpoint, String> + Send + Sync>,
+}
+
+pub fn with_timeout<T, F>(seconds: f64, f: F) -> Option<Result<T, String>>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    let result: Arc<Mutex<Option<Result<T, String>>>> = Arc::new(Mutex::new(None));
+    let thread_result = result.clone();
+    let _thread = std::thread::spawn(move || {
+        let value = f();
+        *thread_result.lock().unwrap() = Some(value);
+    });
+    let deadline = now_seconds() + seconds;
+    loop {
+        {
+            let mut guard = result.lock().unwrap();
+            if guard.is_some() {
+                return guard.take();
+            }
+        }
+        if now_seconds() >= deadline {
+            return None;
+        }
+        std::thread::sleep(Duration::from_secs_f64(0.01));
+    }
+}
+
+// flush: finish the send side and wait for the peer to acknowledge
+// it, bounded by [closing_s], errors ignored.
+pub fn flush_stream(stream: &Stream) {
+    let finish = stream.finish.clone();
+    let stopped = stream.stopped.clone();
+    let _ = with_timeout(CLOSING_S, move || {
+        finish()?;
+        stopped()
+    });
+}
+
+// One incoming connection, as iroh.ts serve: admit is asked first
+// and a refused or over-budget incoming is refused before any
+// stream is read; the QUIC handshake and stream open share the
+// [deadline_s] budget each; the connection closes with [close_code]
+// when the link ends; a hello-refused stream is flushed before
+// closing. [connect] is Machines.connect for the admitted machine.
+pub fn serve_incoming<P, B>(
+    persist: Option<P>,
+    budgets: Option<B>,
+    deadline: f64,
+    registry: &Registry,
+    admit: &(dyn Fn() -> bool + Send + Sync),
+    connect: &dyn Fn(&crate::machine_link::Connection),
+    incoming: &Incoming,
+) -> Option<crate::machine_link::Connection>
+where
+    P: Clone + Send + 'static,
+    B: Clone + Send + 'static,
+{
+    if !admit() {
+        let _ = (incoming.refuse)();
+        return None;
+    }
+    let admitted = {
+        let mut count = HANDSHAKES_IN_PROGRESS.lock().unwrap();
+        let admitted = *count < MAX_HANDSHAKES;
+        if admitted {
+            *count += 1;
+        }
+        admitted
+    };
+    if !admitted {
+        let _ = (incoming.refuse)();
+        return None;
+    }
+    let result = (|| -> Result<crate::machine_link::Connection, String> {
+        let accept = incoming.accept.clone();
+        let connection = match with_timeout(deadline, move || (accept())()) {
+            Some(Ok(connection)) => connection,
+            Some(Err(exn)) => return Err(exn),
+            None => return Err("iroh handshake deadline".to_string()),
+        };
+        let accept_bi = connection.accept_bi.clone();
+        let stream = match with_timeout(deadline, move || accept_bi()) {
+            Some(Ok(stream)) => stream,
+            Some(Err(exn)) => {
+                (connection.close)(CLOSE_CODE);
+                return Err(exn);
+            }
+            None => {
+                (connection.close)(CLOSE_CODE);
+                return Err("iroh stream deadline".to_string());
+            }
+        };
+        let stream = Arc::new(stream);
+        let refused_stream: Arc<Mutex<Option<Arc<Stream>>>> = Arc::new(Mutex::new(None));
+        let carrier = carrier(
+            stream.read.clone(),
+            stream.write_all.clone(),
+            {
+                let close = connection.close.clone();
+                Arc::new(move || close(CLOSE_CODE))
+            },
+            Some(connection.paths.clone()),
+        );
+        let refused_flag = refused_stream.clone();
+        let stream_for_refused = stream.clone();
+        let served = crate::machine_link::serve(
+            persist,
+            Some(Arc::new(move || {
+                *refused_flag.lock().unwrap() = Some(stream_for_refused.clone());
+            }) as Arc<dyn Fn() + Send + Sync>),
+            budgets,
+            registry,
+            carrier,
+        );
+        if served.is_err() {
+            if let Some(refused) = refused_stream.lock().unwrap().as_ref() {
+                flush_stream(refused);
+            }
+        }
+        (connection.close)(CLOSE_CODE);
+        served
+    })();
+    {
+        let mut count = HANDSHAKES_IN_PROGRESS.lock().unwrap();
+        *count -= 1;
+    }
+    match result {
+        Ok(served) => {
+            connect(&served);
+            Some(served)
+        }
+        Err(_) => None,
+    }
+}
+
+// listen with a binding: configure the builder (applyN0 before
+// relayMode, secret key, ALPNs), bind, record the relay mode, then
+// serve every incoming on its own thread until the endpoint
+// closes. Returns the endpoint; closing it ends the accept loop.
+pub fn listen_with<P, B>(
+    persist: Option<P>,
+    budgets: Option<B>,
+    builder: &EndpointBuilder,
+    registry: Arc<Registry>,
+    admit: Arc<dyn Fn() -> bool + Send + Sync>,
+    connect: Arc<dyn Fn(&crate::machine_link::Connection) + Send + Sync>,
+    offline: bool,
+    relays: Relays,
+    seed: String,
+) -> Result<Arc<Endpoint>, String>
+where
+    P: Clone + Send + Sync + 'static,
+    B: Clone + Send + Sync + 'static,
+{
+    match (builder.bind)(builder_plan(offline, &relays), seed) {
+        Err(error) => Err(error),
+        Ok(endpoint) => {
+            let endpoint = Arc::new(endpoint);
+            crate::machine_link::configure_relays(&registry, relay_mode_of(offline, &relays));
+            let accept_endpoint = endpoint.clone();
+            let _accept_loop = std::thread::spawn(move || loop {
+                let next = (accept_endpoint.accept_next)().unwrap_or(None);
+                match next {
+                    None => break,
+                    Some(incoming) => {
+                        let persist = persist.clone();
+                        let budgets = budgets.clone();
+                        let registry = registry.clone();
+                        let admit = admit.clone();
+                        let connect = connect.clone();
+                        let _ = std::thread::spawn(move || {
+                            let _ = serve_incoming(
+                                persist,
+                                budgets,
+                                DEADLINE_S,
+                                &registry,
+                                &*admit,
+                                &*connect,
+                                &incoming,
+                            );
+                        });
+                    }
+                }
+            });
+            Ok(endpoint)
+        }
+    }
+}
+
+// Binds the home's endpoint with the home key and serves every link
+// that arrives on it until the scope closes. Fails when the binding
+// is missing or cannot bind; links then keep coming over WebSockets
+// only.
+pub fn listen(
+    _registry: &Registry,
+    _admit: &dyn Fn() -> bool,
+    offline: bool,
+    relays: Relays,
+) -> Result<Endpoint, String> {
+    let _ = builder_plan(offline, &relays);
+    match load_binding() {
+        None => Err(NO_BINDING_ERROR.to_string()),
+        Some(_) => Err(NO_BINDING_ERROR.to_string()),
+    }
+}

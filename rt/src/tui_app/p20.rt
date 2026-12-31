@@ -1,0 +1,782 @@
+// Ported from lib/tui_app.ml (ococ 0.1.249)
+// Source lines 15492-16352: declarations through tick part 1
+// of 2 (tick_part2 is in p21; split at a let boundary).
+
+pub fn rename_optimistic(state: super::State, session_id: String, title: String) -> super::State {
+    let sessions =
+        state.sessions.clone().into_iter().map(|entry: crate::tui_dialog::SessionEntry| if entry.id == session_id { crate::tui_dialog::State { title: title, ..entry } } else { entry })
+            .collect::<Vec<_>>();
+    let tabs = crate::tui_sidebar::TuiSidebar {
+        tabs: state.tabs.tabs.clone()
+        .into_iter().map(|tab: crate::tui_sidebar::Tab| if tab.session_id == session_id { crate::tui_dialog::State { title: Some(title), ..tab } } else { tab })
+            .collect::<Vec<_>>(),
+        ..state.tabs
+    };
+    let sidebar = if crate::session::id(super::tui(state).session) == session_id {
+        crate::tui_sidebar::TuiSidebar { title: title, title_pending: false, ..state.sidebar }
+    } else {
+        state.sidebar
+    };
+    super::State { sessions: sessions, tabs: tabs, sidebar: sidebar, ..state }
+}
+
+// typed slash command (autocomplete dismissed, pasted, or with
+//   arguments): dispatch, never send to the model as a prompt.
+//   Resolution order mirrors prompt/index.tsx submitInner:
+//   argument keymap commands (cd/rename/btw) run locally, then a
+//   name in the location command list goes to session.command
+//   (server hook), and anything else is an ordinary prompt.
+pub fn parse_slash_head(trimmed: String) -> Option<(String, String)> {
+    // prompt/parse.ts parseSlashHead with /\s/: name up to the
+    //     first JS whitespace (NBSP/U+3000/U+FEFF included, U+0085
+    //     not), arguments verbatim after that one separator
+    if (trimmed.len() as i64) > 1 && trimmed.as_bytes()[0 as usize] == b'/' {
+        let body = trimmed[1 as usize..(1 + (trimmed.len() as i64) - 1) as usize].to_string();
+        // RT-TODO: recursive local fn find as closure; recursion needs a fn item or fixpoint in compile phase
+        let find = |i| if i >= (body.len() as i64) {
+                None
+            } else if crate::tui_input::is_whitespace_cp(crate::tui_input::cp_at(body, i)) {
+                Some((i, crate::tui_input::next_cp(body, i)))
+            } else {
+                find(crate::tui_input::next_cp(body, i))
+            };
+        match find(0) {
+            Some((i, j)) =>
+                Some(
+                    (
+                    body[0 as usize..(0 + i) as usize].to_string(),
+                    body[j as usize..(j + (body.len() as i64) - j) as usize].to_string(),
+                ),
+                ),
+            None => Some((body, "".to_string())),
+        }
+    } else {
+        None
+    }
+}
+
+// RT-TODO: optional-arg defaults not expressible; caller passes explicitly:
+//   ?files = vec![]
+//   ?mentions = vec![]
+pub fn submit_prompt_rest(files: Vec<crate::tui_input::FileChip>, mentions: Vec<crate::tui_input::Mention>, state: super::State, text: String) -> (super::State, super::Action) {
+    // "//cd ococ" / "/cd../ococ/" switch directory instead of
+    //     going to the model (Tui_input.normalize_cd_slash)
+    let text = crate::tui_input::normalize_cd_slash(text);
+    let trimmed = crate::tui_input::trim_unicode(text);
+    // prompt/index.tsx submitInner parses the slash head on the
+    //     untrimmed inputText: a leading space or newline makes
+    //     "/cd /tmp" an ordinary prompt, not a command. /secret is
+    //     an ococ-only masked entry and keeps its trimmed match, so
+    //     a stray leading space cannot send it to the model.
+    let secret_like = match super::parse_slash_head(trimmed) { Some(("secret", _)) => true, _ => false };
+    // Reply-with-quote fold: ordinary prompts carry the quote;
+    //     resolvable slash/plugin commands run bare and keep the
+    //     card for the next prompt. No model -> warning path in
+    //     submit_prompt_inner must not eat the card either.
+    let command_like = secret_like
+        || (match super::parse_slash_head(text) {
+        None => false,
+        Some((name, _)) =>
+            name == "goal" || name == "reply" || name == "reply-clear" || crate::tui_slash::resolve(name) != None
+                || super::plugin_slash_option(state, name) != None,
+    });
+    let (state, text) = if command_like || trimmed == "" || super::tui(state).model == "" {
+        (state, text)
+    } else {
+        super::fold_reply_target(state, text)
+    };
+    match if secret_like { Some(("secret".to_string(), "".to_string())) } else { super::parse_slash_head(text) } {
+        Some((name, _)) if name == "secret" => super::submit_prompt_inner(files, state, text),
+        Some(("reply", _)) => super::dispatch_command(state, "messages.reply".to_string()),
+        Some(("reply-clear", _)) => super::dispatch_command(state, "messages.reply.clear".to_string()),
+        Some((name, raw_args)) => {
+            let args = crate::tui_input::trim_unicode(raw_args);
+            match crate::tui_slash::resolve(name) {
+                Some(command) =>
+                    match command.id.as_str() {
+                        "session.rename" if super::is_home(state) =>
+                            (
+                                super::show_toast(
+                                    state,
+                                    crate::tui_screens::toast_make(
+                                    crate::tui_screens::Toast_warning,
+                                    "Open a session first".to_string(),
+                                ),
+                                ),
+                                super::Action::Continue,
+                            ),
+                        "session.rename" => {
+                            let session_id = crate::session::id(super::tui(state).session);
+                            (
+                                if args == "" { state } else { super::rename_optimistic(state, session_id, args) },
+                                super::Action::Rename_submit((session_id, args)),
+                            )
+                        }
+                        "session.cd" =>
+                            if args == "" {
+                                (
+                                    super::show_toast(
+                                        state,
+                                        crate::tui_screens::toast_make(
+                                        crate::tui_screens::Toast_error,
+                                        "Directory is required".to_string(),
+                                    ),
+                                    ),
+                                    super::Action::Continue,
+                                )
+                            } else {
+                                let state = if super::is_home(state) {
+                                    let home = crate::platform::paths::current(()).home;
+                                    let expanded = crate::session_deep::expand_home(home, args);
+                                    let resolved = crate::session_deep::normalize_path(
+                                        if std::path::Path::new(expanded).is_relative() {
+                                        std::path::Path::new(super::tui(state).directory).join(expanded).to_string_lossy().into_owned()
+                                    } else {
+                                        expanded
+                                    },
+                                    );
+                                    super::PendingPrompt { pending_directory: Some(resolved), ..state }
+                                } else {
+                                    state
+                                };
+                                (state, super::Action::Cd_directory(raw_args))
+                            },
+                        "session.aside" =>
+                            if state.plugin_disabled.contains(&"opencode.btw".to_string()) {
+                                (state, super::Action::Continue)
+                            } else if super::is_home(state) {
+                                (
+                                    super::show_toast(
+                                        state,
+                                        crate::tui_screens::toast_make(
+                                        crate::tui_screens::Toast_warning,
+                                        "Open a session first".to_string(),
+                                    ),
+                                    ),
+                                    super::Action::Continue,
+                                )
+                            } else if args == "" {
+                                (super::open_btw_prompt(state), super::Action::Continue)
+                            } else {
+                                (super::start_btw(state, args), super::Action::Command(format!("{}{}", "btw:", args)))
+                            },
+                        "icon.mean" => (super::open_panel(state, super::PanelKind::Icon_mean), super::Action::Continue),
+                        "session.kill-current" => (state, super::Action::Command("kill-currentsession:".to_string())),
+                        "file.preview" =>
+                            if args == "" {
+                                super::open_file_list(state)
+                            } else {
+                                match crate::file_preview::resolve(super::tui(state).directory, args) {
+                                    Some(path) => super::open_file_preview(state, path),
+                                    None =>
+                                        (
+                                            super::show_toast(
+                                                state,
+                                                crate::tui_screens::toast_make(
+                                                crate::tui_screens::Toast_error,
+                                                format!("{}{}", "File not found: ", args),
+                                            ),
+                                            ),
+                                            super::Action::Continue,
+                                        ),
+                                }
+                            },
+                        "memory.toggle" => (state, super::Action::Command(format!("{}{}", "memory:", args))),
+                        "fps.toggle" => (state, super::Action::Command(format!("{}{}", "fps:", args))),
+                        "mcp.list" =>
+                            if args == "" {
+                                super::dispatch_command(state, "mcp.list".to_string())
+                            } else {
+                                match state.mcp_servers.clone()
+        .into_iter().find(|server: crate::tui_dialogs::McpServer| server.name == args) {
+                                    Some(server) if server.status == "failed" =>
+                                        super::select_dialog(
+                                            super::open_mcp_focused(state, args),
+                                            super::DialogKind::Mcps,
+                                            args,
+                                        ),
+                                    _ => (super::open_mcp_focused(state, args), super::Action::Continue),
+                                }
+                            },
+                        id => super::dispatch_command(state, id),
+                    },
+                None =>
+                    match super::plugin_slash_option(state, name) {
+                        Some(option) =>
+                            (
+                                super::remember_plugin_option(state, option),
+                                super::Action::Command(format!("{}{}{}{}", "plugin.command:", option.command_id.clone().unwrap_or(name), "\n", raw_args)),
+                            ),
+                        None if crate::tui_input::known_plugin_slash(name) =>
+                            (
+                                super::show_toast(
+                                    state,
+                                    crate::tui_screens::toast_make(
+                                    8000,
+                                    crate::tui_screens::Toast_warning,
+                                    crate::tui_input::plugin_slash_install_hint(name),
+                                ),
+                                ),
+                                super::Action::Continue,
+                            ),
+                        None =>
+                            match (super::server_command_hook.lock().unwrap().clone())(
+                                crate::session::id(super::tui(state).session),
+                                name,
+                                raw_args,
+                            ) {
+                                Some(Ok(Some(expanded))) => super::submit_prompt_inner(files, false, state, expanded),
+                                Some(Ok(None)) => (state, super::Action::Continue),
+                                Some(Err(message)) =>
+                                    (
+                                        super::show_toast(
+                                            state,
+                                            crate::tui_screens::toast_make(
+                                            crate::i18n::tr("Failed to run command".to_string()),
+                                            crate::tui_screens::Toast_error,
+                                            message,
+                                        ),
+                                        ),
+                                        super::Action::Continue,
+                                    ),
+                                None if name == "goal" =>
+                                    if super::session_drain_active(state) {
+                                        match super::goal_command_hook.lock().unwrap().clone() {
+                                            Some(hook) =>
+                                                match hook(
+                                                    crate::session::id(super::tui(state).session),
+                                                    args,
+                                                    files,
+                                                    mentions,
+                                                    super::Delivery::Steer,
+                                                ) {
+                                                    Ok(_) => (state, super::Action::Continue),
+                                                    Err(message) =>
+                                                        (
+                                                            super::show_toast(
+                                                                state,
+                                                                crate::tui_screens::toast_make(
+                                                                crate::i18n::tr("Failed to run command".to_string()),
+                                                                crate::tui_screens::Toast_error,
+                                                                message,
+                                                            ),
+                                                            ),
+                                                            super::Action::Continue,
+                                                        ),
+                                                },
+                                            None => super::submit_prompt_inner(files, false, state, text),
+                                        }
+                                    } else {
+                                        super::stash_goal_submit(
+                                            crate::session::id(super::tui(state).session),
+                                            files,
+                                            mentions,
+                                            super::Delivery::Steer,
+                                        );
+                                        super::submit_prompt_inner(files, false, state, text)
+                                    },
+                                None => super::submit_prompt_inner(files, state, text),
+                            },
+                    },
+            }
+        }
+        None => super::submit_prompt_inner(files, state, text),
+    }
+}
+
+// RT-TODO: optional-arg defaults not expressible; caller passes explicitly:
+//   ?files = vec![]
+//   ?mentions = vec![]
+pub fn submit_prompt(files: Vec<crate::tui_input::FileChip>, mentions: Vec<crate::tui_input::Mention>, state: super::State, text: String) -> (super::State, super::Action) {
+    let trimmed = crate::tui_input::trim_unicode(text);
+    match (super::plugin_prompt_prefix_hook.lock().unwrap().clone())(trimmed) {
+        Some(command_id) => (state, super::Action::Command(format!("{}{}{}{}", "plugin.command:", command_id, "\n", trimmed))),
+        None => super::submit_prompt_rest(files, mentions, state, text),
+    }
+}
+
+pub fn on_turn_event(state: super::State, event: crate::notty::unescape::Event) -> super::State {
+    super::State { live: crate::tui_live::on_turn_event(state.live, event), ..state }
+}
+
+pub fn request_permission(state: super::State, request: crate::permission::Request) -> super::State {
+    super::State {
+        live: crate::tui_live::request_permission(state.live, request),
+        permission_owner: Some(request.session_id),
+        ..state
+    }
+}
+
+// the owner is the requesting session (tui_wiring ask sets
+//       the same), not whichever route happens to be viewed
+// Host performance sidebar rows (user 2026-12-29): sampled
+//   at most 1Hz (Host_metrics cache), only while the sidebar
+//   is open or auto-shown wide, never on the first frame.
+//   Unavailable readings render as an em dash.
+pub fn host_rows_of_metrics(m: crate::host_metrics::HostMetrics) -> Vec<super::RtUnknown> {
+    // RT-TODO: let open Tui_sidebar in -- bare names qualified to that module
+    // cxu progressColor: >=85 bad, >=65 warn, else ok;
+    //     unavailable muted (never invented green)
+    let level_of_percent = |__rt_arg| match __rt_arg {
+        None => crate::tui_sidebar::Host_muted,
+        Some(value) if value >= 85.0 => crate::tui_sidebar::Host_bad,
+        Some(value) if value >= 65.0 => crate::tui_sidebar::Host_warn,
+        Some(_) => crate::tui_sidebar::Host_ok,
+    };
+    let pct = |__rt_arg| match __rt_arg { Some(value) => format!("{:.0f}%", value), None => "—".to_string() };
+    let bytes = |__rt_arg| match __rt_arg {
+        Some(value) => {
+            let units = vec!["B".to_string(), "KB".to_string(), "MB".to_string(), "GB".to_string(), "TB".to_string()];
+            // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
+            let go = |value, i| if value >= 1024.0 && i < 4 {
+                    go(value / 1024.0, i + 1)
+                } else {
+                    format!("{:.1f} {}", value, units[i as usize].clone())
+                };
+            go(value, 0)
+        }
+        None => "—".to_string(),
+    };
+    let (fps, _frame_ms) = super::debug_fps_stats.lock().unwrap().clone();
+    // cxu fpsColor: >=50 ok, >=30 warn, else bad
+    let fps_level = if fps >= 50.0 {
+        crate::tui_sidebar::Host_ok
+    } else if fps >= 30.0 { crate::tui_sidebar::Host_warn } else { crate::tui_sidebar::Host_bad };
+    let load_level = match (m.load_avg, m.cores) {
+        (Some((a, _, _)), Some(cores)) if cores > 0 => level_of_percent(Some(a / (cores as f64) * 100.0)),
+        _ => crate::tui_sidebar::Host_muted,
+    };
+    vec![
+        vec![
+            ("CPU ".to_string(), crate::tui_sidebar::Host_base),
+            (pct(m.cpu_percent), level_of_percent(m.cpu_percent)),
+            (" · RAM ".to_string(), crate::tui_sidebar::Host_base),
+            (pct(m.mem_percent), level_of_percent(m.mem_percent)),
+        ],
+        vec![
+            ("APP ".to_string(), crate::tui_sidebar::Host_muted),
+            (pct(m.app_cpu_percent), level_of_percent(m.app_cpu_percent)),
+            (format!("{}{}{}", " · ", bytes(m.app_rss), " · "), crate::tui_sidebar::Host_muted),
+            (format!("{:.0f} FPS", fps), fps_level),
+        ],
+        vec![
+            ("Disk ".to_string(), crate::tui_sidebar::Host_muted),
+            (pct(m.disk_percent), level_of_percent(m.disk_percent)),
+            (format!("{}{}{}", " · ", bytes(m.disk_free), " free"), crate::tui_sidebar::Host_muted),
+        ],
+        vec![
+            ("Load ".to_string(), crate::tui_sidebar::Host_muted),
+            (
+                match m.load_avg {
+                    Some((a, b, c)) => format!("{:.2f} / {:.2f} / {:.2f}", a, b, c),
+                    None => "—".to_string(),
+                },
+                load_level,
+            ),
+        ],
+    ]
+}
+
+pub static host_refresh_at: std::sync::LazyLock<super::RtRef<f64>> =
+    std::sync::LazyLock::new(|| super::rt_ref(0.0));
+
+pub fn refresh_host_rows(now: f64, state: super::State) -> super::State {
+    if now - super::host_refresh_at.lock().unwrap().clone() < 1.0 {
+        state
+    } else {
+        *super::host_refresh_at.lock().unwrap() = now;
+        let rows = super::host_rows_of_metrics(crate::host_metrics::sample(now, ()));
+        if rows == state.sidebar.host_rows {
+            state
+        } else {
+            super::State { sidebar: crate::tui_sidebar::TuiSidebar { host_rows: rows, ..state.sidebar }, ..state }
+        }
+    }
+}
+
+// tick part 1 of 2; the remaining let-chain and tail match
+// are tick_part2 in p21 (split at source line 16353).
+pub fn tick(now: Option<f64>, state: super::State) -> super::State {
+    let now = now.clone().unwrap_or(super::rt_now_secs());
+    let state = if state.sidebar.open_ || super::width(state) >= crate::tui_sidebar::sidebar_width + 64 {
+        super::refresh_host_rows(now, state)
+    } else {
+        state
+    };
+    let state = match state.tab_close_hold {
+        // MOUSE_CLOSE_HOLD_MS timer / terminal resize / the held
+        //       layout no longer describing the tabs (session-tabs.tsx
+        //       releaseCloseHold + the heldLayout effect)
+        Some((hold, expiry, held_width)) if now >= expiry || held_width != super::width(state)
+            || crate::tui_sidebar::held_tab_layout(hold, state.tabs.tabs) == None => super::State { tab_close_hold: None, ..state },
+        _ => state,
+    };
+    let state = super::close_find_if_prompt_replaced(state);
+    let state = {
+    // routes/session fold effect, in place: a compaction that
+    //       was streaming open completes and folds under the reader
+    //       without a reload. Its divider is what is left of a place
+    //       inside the summary; a reader below keeps theirs
+    //       (pinAbove). Following the bottom stays there. The
+    //       before geometry is reconstructed by holding the summary
+    //       open and restoring the running status, since history
+    //       already carries the completion: while it ran, rows.ts
+    //       held its row pending after the non-pending messages,
+    //       and completion settles it back into history position.
+    let session = super::tui(state).session;
+    // idle with nothing tracked: no scan, state identity kept
+    //       (the idle loop skips the frame on physical equality)
+    let running = if state.running_compactions == vec![] && state.compaction_queued == None && !super::is_running(state) {
+        vec![]
+    } else {
+        super::running_compaction_ids_of(session)
+    };
+    let completed_folded = if !super::tui(state).compaction_fold {
+        vec![]
+    } else {
+        state.running_compactions.clone()
+        .into_iter().filter(|__rt_x| { let id = __rt_x.clone(); !running.contains(&id)
+                && crate::session::history(session)
+            .into_iter().any(|__rt_x| { let message = __rt_x.clone(); crate::message::id(message) == id && crate::tui_message::compaction_can_fold(message)
+                    && !super::compaction_expanded_of(state, id) }) })
+                .collect::<Vec<_>>()
+    };
+    let state =
+        if running == state.running_compactions { state } else { super::State { running_compactions: running, ..state } };
+    // The optimistic queued marker clears once the compaction
+    //       message lands in history (running row or settled); left
+    //       set it would keep animation_active true forever.
+    let state = match state.compaction_queued {
+        Some((queued_session, _)) if queued_session == crate::session::id(session) && !super::compaction_queued_visible(state) => super::State { compaction_queued: None, ..state },
+        _ => state,
+    };
+    // No away-from-bottom pre-gate here: after the fold the
+    //       reader's offset can sit past the shrunken maximum, which
+    //       reads as at-bottom; anchor_after_auto_fold judges away
+    //       on the before geometry, as the original fold effect
+    //       reads the pre-fold scroll state.
+    if completed_folded == vec![] {
+        state
+    } else {
+        let before =
+            completed_folded.clone()
+                    .into_iter().fold(state, |st, id| super::set_group_expanded_value(st, crate::tui_message::compaction_key(id), true));
+        let before_messages = crate::tui_live::visible_history(super::tui(state)).0.clone()
+                        .into_iter().map(|message| match message {
+                crate::message::Compaction { base, reason, status: crate::message::Compaction_completed { summary, .. } } if completed_folded.contains(&base.id) =>
+                    crate::message::Compaction(
+                        crate::tui_screens::DiffBase {
+                        base: base,
+                        reason: reason,
+                        status: crate::message::Compaction_running(crate::message::CompactionPart { summary: summary }),
+                    },
+                    ),
+                _ => message,
+            })
+                            .collect::<Vec<_>>();
+        super::anchor_after_auto_fold(before, state, before_messages, ())
+    }
+};
+    // split pane periodic refresh (stream events force it from
+    //     merge_live; the tick covers tool-running silence, settle,
+    //     another terminal's turns, and the Working animation)
+    let state = super::split_refresh(now, state);
+    let state = match (state.panel, state.shell_job) {
+        // DialogShellOutput 1s poll (dialog-shell-output.tsx): while
+        //       the panel is open, append pages at the cursor; a vanished
+        //       job shows the missing-output error over the shown output
+        (Some((super::PanelKind::Shell_output, _)), Some((job_id, last))) if now - last >= 1.0 => {
+            let session_id = super::tui(state).session.id;
+            let accum = match state.shell_accum {
+                Some((id, cursor, shown, omitted)) if id == job_id => Some((cursor, shown, omitted)),
+                _ => None,
+            };
+            let (view, accum) = match crate::background_jobs::find(session_id, job_id) {
+                Some(job) => super::shell_view_of_job(accum, job),
+                None => {
+                    let previous = state.screens.shell_view.clone().unwrap_or(crate::tui_screens::TuiScreens {
+                        shell_command: "".to_string(),
+                        shell_status: crate::tui_screens::Shell_exited(None),
+                        shell_output: None,
+                        shell_omitted: false,
+                        shell_error: None,
+                    });
+                    (
+                        crate::tui_screens::TuiScreens {
+                            shell_error: Some(crate::tui_screens::shell_missing),
+                            ..previous
+                        },
+                        accum,
+                    )
+                }
+            };
+            super::open_panel(
+                super::State {
+                screens: crate::tui_screens::Data { shell_view: Some(view), ..state.screens },
+                shell_job: Some((job_id, now)),
+                shell_accum: accum.clone()
+        .map(|(cursor, shown, omitted)| (job_id, cursor, shown, omitted)),
+                ..state
+            },
+                super::PanelKind::Shell_output,
+            )
+        }
+        _ => state,
+    };
+    let state = {
+    // Title generation lands on the session object beside the
+    //       turn (session/title.ts); the tab is a snapshot, so fold
+    //       the generated title in here. Identity when nothing
+    //       changed, so
+    //       the idle loop still skips the frame.
+    let session = super::tui(state).session;
+    let tabs = if state.tabs.tabs.clone()
+        .into_iter().any(|tab: crate::tui_sidebar::Tab| tab.session_id == crate::session::id(session) && session.title != None && tab.title != session.title) {
+        state.tabs.tabs.clone()
+            .into_iter().map(|tab: crate::tui_sidebar::Tab| if tab.session_id == crate::session::id(session) && session.title != None && tab.title != session.title {
+                super::RtUnknown /* RT-TODO: record type */ { title: session.title, draft: false, ..tab }
+            } else {
+                tab
+            })
+                .collect::<Vec<_>>()
+    } else {
+        state.tabs.tabs
+    };
+    if tabs == state.tabs.tabs {
+        state
+    } else {
+        crate::tui_sidebar::TabsState { tabs: crate::tui_sidebar::TuiSidebar { tabs: tabs, ..state.tabs }, ..state }
+    }
+};
+    let state = if crate::tui_screens::toast_expired(now * 1000.0, state.toast_queue) {
+        // toast auto-dismiss (ui/toast.tsx: duration ?? 5000, timer
+        //       dismiss; hover pauses via toast_pause). toast_expired was
+        //       never consulted, so toasts stuck forever.
+        let queue = crate::tui_screens::toast_dismiss(now * 1000.0, state.toast_queue);
+        super::State {
+            toast_queue: queue,
+            toast: queue.current.clone()
+        .map(|t: crate::tui_screens::Toast| t.message),
+            toast_hovered: false,
+            ..state
+        }
+    } else {
+        state
+    };
+    let state = match state.copy_icon_copied {
+        // copy glyph check flips back after its window
+        Some((_, expiry)) if now >= expiry =>
+            super::State {
+                copy_icon_copied: None,
+                sidebar: crate::tui_sidebar::TuiSidebar { compaction_copied: None, ..state.sidebar },
+                ..state
+            },
+        _ => state,
+    };
+    let state = {
+    // media transport: playing position advances with the
+    //       clock, ends pause (or loop), the OSD flash expires after
+    //       1200ms (viewer.tsx OSD_MS). Identity when idle.
+    // dt capped: playback wakes at animation cadence, and a
+    //       resume after a long pause must not jump the position
+    let dt = if state.media_tick_at <= 0.0 { 0.0 } else { (0.0).max((0.25).min(now - state.media_tick_at)) };
+    let advance = |playing, position, duration, loop_| if !playing || dt == 0.0 {
+            (playing, position)
+        } else {
+            let next = position + dt;
+            if duration > 0.0 && next >= duration {
+                if loop_ { (true, next - duration) } else { (false, duration) }
+            } else {
+                (true, next)
+            }
+        };
+    let (media_playing, media_position) =
+        advance(state.media_viewer && state.media_playing, state.media_position, state.media_duration, state.media_loop);
+    let media_playing = if state.media_viewer { media_playing } else { state.media_playing };
+    let (pip_playing, pip_position) = advance(
+        state.pip_item != None && !state.media_viewer && state.pip_playing,
+        state.pip_position,
+        state.pip_duration,
+        state.pip_loop,
+    );
+    let pip_playing = if state.pip_item != None && !state.media_viewer { pip_playing } else { state.pip_playing };
+    let media_osd = match state.media_osd { Some((_, expiry)) if now >= expiry => None, osd => osd };
+    if media_playing == state.media_playing && media_position == state.media_position && pip_playing == state.pip_playing
+        && pip_position == state.pip_position
+        && media_osd == state.media_osd {
+        if (state.media_viewer && state.media_playing || state.pip_item != None && state.pip_playing)
+            && state.media_tick_at != now {
+            super::State { media_tick_at: now, ..state }
+        } else {
+            state
+        }
+    } else {
+        super::State {
+            media_playing: media_playing,
+            media_position: media_position,
+            pip_playing: pip_playing,
+            pip_position: pip_position,
+            media_osd: media_osd,
+            media_tick_at: now,
+            ..state
+        }
+    }
+};
+    let state = match super::leader_deadline(state) {
+        // timed leader expiry (registerTimedLeader timeoutMs)
+        Some(deadline) if now >= deadline => {
+            let app = state.live.app;
+            super::State {
+                live: crate::tui_live::State {
+                    app: crate::tui_live::App { leader: crate::tui_dialog::Idle, ..app },
+                    ..state.live
+                },
+                ..state
+            }
+        }
+        _ => state,
+    };
+    let state = {
+    // marquee steps on its 80ms interval regardless of how
+    //       often the loop ticks (debug-fps cadence, drive ticker).
+    //       Idle tick is the physical identity so the wiring loop can
+    //       skip the frame entirely (no 500ms full redraw at rest).
+    let live = crate::tui_live::tick(now, state.live);
+    // btw.tsx pending spinner steps on the same tick even
+    //       while the session itself is idle; background shells/
+    //       scripts/subagents likewise keep their footer and part
+    //       spinners (and the 1s live-output poll) moving after the
+    //       turn ends
+    let live = if (state.btw_pending > 0 || super::background_work_active(state) || state.compaction_queued != None
+        || state.running_compactions != vec![])
+        && !crate::tui_live::is_running(state.live) {
+        crate::tui_live::TuiLive { frame: crate::tui_live::animation_frame(now), ..live }
+    } else {
+        live
+    };
+    let base = if live == state.live { state } else { super::State { live: live, ..state } };
+    if !super::tab_marquee_overflows(state) {
+        if state.tab_marquee_offset == 0 && !state.tab_marquee_scrolling && !state.tab_marquee_done
+            && state.tab_marquee_leading == 0.0
+            && state.tab_marquee_leading_at == None {
+            base
+        } else {
+            super::State {
+                tab_marquee_offset: 0,
+                tab_marquee_scrolling: false,
+                tab_marquee_done: false,
+                tab_marquee_leading: 0.0,
+                tab_marquee_leading_from: 0.0,
+                tab_marquee_leading_target: 0.0,
+                tab_marquee_leading_at: None,
+                ..base
+            }
+        }
+    } else if state.tab_marquee_done {
+        super::tab_marquee_update_leading(now, base)
+    } else if !state.tab_marquee_scrolling {
+        if now - state.tab_marquee_at >= 0.6 {
+            super::tab_marquee_animate_leading(
+                now,
+                super::State { tab_marquee_offset: 1, tab_marquee_at: now, tab_marquee_scrolling: true, ..base },
+                1.0,
+            )
+        } else {
+            base
+        }
+    } else if now - state.tab_marquee_at >= 0.08 {
+        let next = state.tab_marquee_offset + 1;
+        if next < super::tab_marquee_cycle(state) {
+            super::tab_marquee_update_leading(
+                now,
+                super::State { tab_marquee_offset: next, tab_marquee_at: now, ..base },
+            )
+        } else {
+            super::tab_marquee_animate_leading(
+                now,
+                super::State {
+                tab_marquee_offset: 0,
+                tab_marquee_at: now,
+                tab_marquee_scrolling: false,
+                tab_marquee_done: true,
+                ..base
+            },
+                0.0,
+            )
+        }
+    } else {
+        super::tab_marquee_update_leading(now, base)
+    }
+};
+    let state = match state.sel_autoscroll {
+        // drag-selection edge autoscroll: pointer held beyond the
+        //       transcript edge scrolls one line per 50ms step and the
+        //       selection end stays pinned to the edge row; the anchor
+        //       shifts with the content. Identity when not due / at the
+        //       scroll limit so idle frames still skip.
+        Some((dir, px, last)) if state.text_selecting && now - last >= 0.05 => {
+            let (_, view, _, offset) = super::transcript_metrics(state);
+            let strip = if super::layout(state).tabs_horizontal { 1 } else { 0 };
+            let next = super::set_transcript_offset(state, offset + dir);
+            let (_, _, _, offset_prime) = super::transcript_metrics(next);
+            let moved = offset_prime - offset;
+            if moved == 0 {
+                super::State { sel_autoscroll: Some((dir, px, now)), ..state }
+            } else {
+                let shift = |(x, y)| (x, y - moved);
+                let edge_y = if dir < 0 { strip } else { strip + view - 1 };
+                let selection =
+                    match state.text_selection { Some((anchor, _)) => Some((shift(anchor), (px, edge_y))), None => None };
+                super::State {
+                    text_selection: selection,
+                    sel_anchor_span: state.sel_anchor_span.clone()
+        .map(|(a, b)| (shift(a), shift(b))),
+                    sel_autoscroll: Some((dir, px, now)),
+                    ..next
+                }
+            }
+        }
+        _ => state,
+    };
+    let state = match (state.dialog, state.diff_base_due) {
+        (Some((super::DialogKind::Diff_base, dialog)), Some((due, query, execute))) if now >= due =>
+            if !execute {
+                let loading = crate::tui_dialog::TuiDialog {
+                    filter: dialog.filter,
+                    ..super::diff_base_dialog(state, super::LoadState::Loading, vec![])
+                };
+                super::State {
+                    dialog: Some((super::DialogKind::Diff_base, loading)),
+                    diff_base_status: super::LoadState::Loading,
+                    diff_base_due: Some((now + 0.01, query, true)),
+                    ..state
+                }
+            } else {
+                let (status, names) = match state.screens.diff_branch_search(query) {
+                    Ok(names) => (super::LoadState::Idle, names),
+                    Err(_) => (super::LoadState::Error, vec![]),
+                };
+                let dialog = crate::tui_dialog::TuiDialog {
+                    filter: dialog.filter,
+                    selected: match names.clone()
+        .into_iter().enumerate().map(|(index, name)| { let index = index as i64; (index, name) })
+            .collect::<Vec<_>>().into_iter().fold(None, |acc, (index, name)| match acc {
+                            Some(_) => acc,
+                            None => if super::diff_base_current(state, name) { Some(index) } else { None },
+                        }) {
+                        Some(index) => index,
+                        None => 0,
+                    },
+                    ..super::diff_base_dialog(state, status, names)
+                };
+                super::State {
+                    dialog: Some((super::DialogKind::Diff_base, dialog)),
+                    diff_base_status: status,
+                    diff_base_due: None,
+                    ..state
+                }
+            },
+        _ => state,
+    };
+    tick_part2(state, now)
+}

@@ -1,0 +1,860 @@
+// Ported from lib/tui_message.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+pub enum DiffRow {
+    Hunk(String),
+    Added(i64 , String),
+    Removed(i64 , String),
+    Context(i64 , i64 , String),
+    Meta(String),
+}
+pub fn parse_diff(patch: _) {
+let patch = normalize_line_endings patch;
+  let mut old_no = 0 and new_no = ref 0;
+  /* remaining old/new rows in the current hunk: a bare empty
+     line inside a hunk is a blank context line (opentui counts
+     it, util/diff splitRows), while the empty tail after the
+     final newline is not a row. The remaining counts also tell
+     a "+++ b/file" header apart from an added line whose content
+     starts with "++ " (and "--- " likewise): inside a hunk those
+     are content rows, not headers. */
+  let mut old_left = 0 and new_left = ref 0;
+  string_split_on_char '\n' patch
+  > filter_map_tail (|line|          match crate::tui_util::parse_hunk_header line { /* RT-TODO: match arms/close */
+         Some (old_start, old_count, new_start, new_count) =>              old_no = old_start;
+             new_no = new_start;
+             old_left = old_count;
+             new_left = new_count;
+             Some (Hunk line)
+         None =>              let in_hunk = old_left > 0 || new_left > 0;
+             if
+               /* file headers are not diff rows: DiffRenderable
+                  renders hunks only */
+               (not in_hunk)
+               && (starts_with "+++ " line || starts_with "--- " line
+                  || starts_with "diff --git " line
+                  || starts_with "index " line
+                  || starts_with "new file" line
+                  || starts_with "deleted file" line
+                  || starts_with "old mode" line
+                  || starts_with "new mode" line
+                  || starts_with "similarity " line
+                  || starts_with "rename " line || starts_with "copy " line
+                  || starts_with "Binary files" line
+                  || starts_with "\\ " line)
+             then None
+             } } else { if starts_with "+" line { {
+               let row =
+                 Added (new_no, string_sub line 1 (string_length line - 1));
+               new_no += 1;
+               new_left -= 1;
+               Some row
+             }
+             } } else { if starts_with "-" line { {
+               let row =
+                 Removed (old_no, string_sub line 1 (string_length line - 1));
+               old_no += 1;
+               old_left -= 1;
+               Some row
+             }
+             } } else { if line = "" && not in_hunk { None
+             } } else { if starts_with "\\ " line { None
+             } else { {
+               let text =
+                 if starts_with " " line {
+                   string_sub line 1 (string_length line - 1)
+                 } else { line;
+               let row = Context (old_no, new_no, text);
+               old_no += 1;
+               new_no += 1;
+               old_left -= 1;
+               new_left -= 1;
+               Some row
+             })
+}
+pub fn diff_lines(color: _, true: _, theme: _, ui_theme: _, default: _, view: _, uto: _, wrap: _, rap_word: _, width: _, patch: _) /* RT-TODO: labelled/optional params */ {
+let patch = normalize_line_endings patch;
+  let d = theme.crate::tui_theme::diff;
+  let view =
+    match view { /* RT-TODO: match arms/close */
+    Auto => if width > 120 { Split } else { Unified
+    v => v;
+  let rows =
+    /* patch-diff.tsx: only hunks after the first get a header
+       row; DiffRenderable does not render @@ itself */
+    let mut seen_hunk = false;
+    parse_diff patch
+    > list_filter (match _arg { /* RT-TODO: function arms/close */
+         Hunk _ =>              if seen_hunk { true
+             } else { {
+               seen_hunk = true;
+               false
+             }
+         _ => true);
+  /* patch-diff.tsx gutter minDigits: widest line number any hunk
+     header reaches (start + count - 1 on both sides, at least
+     1), so every hunk/split side shares one gutter width even
+     when the last rows of the widest hunk are on the other
+     side. Body rows past a header's declared counts do not
+     widen it: the gutter reads the headers only. */
+  let digits = crate::tui_util::diff_gutter_digits patch;
+  let gutter no bg =
+    let label =
+      if no <= 0 { string_make digits ' '
+      } else { printf_sprintf "%*d" digits no;
+    crate::tui_theme::style ~enabled:color ~fg:d.line_number_text ~bg
+      (" " + label + " ");
+  /* wrapMode="word": break at spaces, hard-break over-long words,
+     preserve leading indentation (wrap_rows ranges); "none" is
+     the old single truncated row */
+  let segments avail text =
+    if avail <= 0 { [ "" ]
+    } else {
+      match wrap { /* RT-TODO: match arms/close */
+      Wrap_none => [ crate::tui::truncate avail text ]
+      Wrap_word =>           crate::tui_util::wrap_rows avail text
+          > map_tail (|(start, stop)|                  let seg = string_sub text start (stop - start);
+                 /* break space stays at row end in wrap_rows; the
+                    rendered row is padded anyway */
+                 let mut len = (string_length seg);
+                 while len > 0 && seg.[len - 1] = ' ' {
+                   len -= 1
+                 };
+                 if len = string_length seg { seg
+                 } else { string_sub seg 0 len);
+  /* one logical row -> visual rows; wrapped continuations keep
+     the row background with a blank gutter and blank sign */
+  let unified_rows row =
+    let body no text fg bg sign sign_fg line_bg =
+      let avail = max 0 (width - digits - 3);
+      segments avail text
+      > list_mapi (|i visible|              let first = i = 0;
+             gutter (if first { no } else { 0) line_bg
+             + crate::tui_theme::style ~enabled:color ~fg:sign_fg ~bg
+                 (if first { sign } else { " ")
+             + pad_to avail visible
+                 (crate::tui_theme::style ~enabled:color ~fg ~bg visible));
+    match row { /* RT-TODO: match arms/close */
+    Hunk header =>         /* patch-diff: hunk header row on lineNumberBg, " " prefix;
+           the first hunk header is part of the diff body. */
+        let visible = crate::tui::truncate width (" " + header);
+        [
+          pad_to width visible
+            (crate::tui_theme::style ~enabled:color ~fg:d.text_hunk_header
+               ~bg:d.background_context visible);
+        ]
+    Meta line => [ styled ~color d.text_context (crate::tui::truncate width line) ]
+    Added (no, text) =>         body no text d.text_added d.background_added "+"
+          d.highlight_added d.line_number_background_added
+    Removed (no, text) =>         body no text d.text_removed d.background_removed "-"
+          d.highlight_removed d.line_number_background_removed
+    Context (_, no, text) =>         body no text d.text_context d.background_context " "
+          d.text_context d.background_context;
+  match view { /* RT-TODO: match arms/close */
+  Unified | Auto => concat_map_tail unified_rows rows
+  Split =>       /* Pair consecutive removed/added runs side by side. Each
+         cell wraps independently; the pair is as tall as the
+         taller cell, the shorter side blank below. */
+      let half = max 10 (width / 2);
+      let cell_rows sign text fg bg sign_fg no line_bg =
+        let avail = max 0 (half - digits - 3);
+        segments avail text
+        > list_mapi (|i visible|                let first = i = 0;
+               let shown_sign = if first { sign } else { " ";
+               /* gutter (digits+2) + sign + avail = half exactly;
+                  an outer pad_to half double-padded short cells */
+               gutter (if first { no } else { 0) line_bg
+               + crate::tui_theme::style ~enabled:color ~fg:sign_fg ~bg
+                   shown_sign
+               + pad_to avail visible
+                   (crate::tui_theme::style ~enabled:color ~fg ~bg visible));
+      let empty_cell =
+        pad_to half (string_make half ' ')
+          (crate::tui_theme::style ~enabled:color ~bg:d.background_context
+             (string_make half ' '));
+      let join_cells left right =
+        let count = max (list_length left) (list_length right);
+        list_init count (|i|             option_value (list_nth_opt left i) ~default:empty_cell
+            + option_value (list_nth_opt right i) ~default:empty_cell);
+      let context_cell no text =
+        cell_rows " " text d.text_context d.background_context
+          d.text_context no d.background_context;
+      let /* RT-TODO: local rec fn */ go acc = match _arg { /* RT-TODO: function arms/close */
+        Vec::new() => list_rev acc
+        (Removed _ | Added _)  /* RT-TODO: cons */ +  _ as rows =>             let /* RT-TODO: local rec fn */ take removed added = match _arg { /* RT-TODO: function arms/close */
+              Removed (no, text)  /* RT-TODO: cons */ +  rest =>                   take ((no, text)  /* RT-TODO: cons */ +  removed) added rest
+              Added (no, text)  /* RT-TODO: cons */ +  rest =>                   take removed ((no, text)  /* RT-TODO: cons */ +  added) rest
+              rest => (list_rev removed, list_rev added, rest);
+            let removed, added, rest = take Vec::new() Vec::new() rows;
+            let count = max (list_length removed) (list_length added);
+            let paired =
+              list_init count (|i|                   let left =
+                    match list_nth_opt removed i { /* RT-TODO: match arms/close */
+                    Some (no, text) =>                         cell_rows "-" text d.text_removed
+                          d.background_removed d.highlight_removed no
+                          d.line_number_background_removed
+                    None => [ empty_cell ];
+                  let right =
+                    match list_nth_opt added i { /* RT-TODO: match arms/close */
+                    Some (no, text) =>                         cell_rows "+" text d.text_added d.background_added
+                          d.highlight_added no
+                          d.line_number_background_added
+                    None => [ empty_cell ];
+                  join_cells left right)
+              > concat_tail;
+            go (list_rev_append paired acc) rest
+        Context (old_no, new_no, text)  /* RT-TODO: cons */ +  rest =>             /* context appears in both columns, each with its
+               own line number */
+            go
+              (list_rev_append
+                 (join_cells (context_cell old_no text)
+                    (context_cell new_no text))
+                 acc)
+              rest
+        row  /* RT-TODO: cons */ +  rest => go (list_rev_append (unified_rows row) acc) rest;
+      go Vec::new() rows
+
+/* --- message parts --- */
+}
+pub fn indent3(lines: _) {
+map_tail (|l| "   " + l) lines
+
+/* routes/session find (find.ts + find-view.tsx + render-context
+   find): the app layer owns the query/selection; rendering only
+   needs the query to paint, the current match (message, part,
+   occurrence) to paint stronger, the message Find currently
+   holds open ([fv_found]: groupExpanded returns true for a
+   compaction with the current match, until the reader toggles
+   it), and per-message match totals for the folded-compaction
+   badge. */
+}
+pub struct FindView {
+    pub fv_query: String,
+    pub fv_current: (String , String , i64) option,
+    pub fv_found: Option<String>,
+    pub fv_counts: (String , i64) list,
+}
+pub fn no_find() {
+{ fv_query: ""; fv_current: None; fv_found: None; fv_counts: Vec::new() }
+
+/* find-view.tsx paintMatch/paintCurrent over already-rendered
+   lines: occurrences in the line's joined plain text get the
+   find background (the current one also its foreground), then
+   the segment's active SGR codes are restored. Occurrence
+   counting follows the rendered text -- the same shown count
+   find_shown_count reports to Tui_find. */
+}
+pub fn paint_find_lines(color: _, theme: _, find: _, message_id: _, part_id: _, lines: _) /* RT-TODO: labelled/optional params */ {
+match crate::tui_find::pattern find.fv_query { /* RT-TODO: match arms/close */
+  None => lines
+  Some _ as needle =>       if not color { lines
+      } else {
+        let current_occurrence =
+          match find.fv_current { /* RT-TODO: match arms/close */
+          Some (mid, pid, occurrence)
+            when mid = message_id && pid = part_id =>               Some occurrence
+          _ => None;
+        let mut occurrence = 0;
+        /* find-view.tsx paintChunks: ranges are found in the
+           line's joined plain text, so a match markdown styling
+           split across segments (the **nee**dle case) paints as
+           one occurrence -- the same occurrence the shown count
+           reports. Pieces keep their segment style around the
+           find background. */
+        let paint_line line =
+          let n = string_length line;
+          /* tokens: SGR/other escape codes and plain text runs,
+             in order; [active] is the SGR stack at each run */
+          let mut tokens = Vec::new();
+          let mut active = Vec::new();
+          let /* RT-TODO: local rec fn */ lex i =
+            if i < n {
+              if line.[i] = '\027' && i + 1 < n && line.[i + 1] = '[' {
+                let /* RT-TODO: local rec fn */ scan j =
+                  if j >= n { n
+                  } } else { if line.[j] >= '@' && line.[j] <= '~' { j + 1
+                  } else { scan (j + 1);
+                let stop = scan (i + 2);
+                let code = string_sub line i (stop - i);
+                tokens = `Code code  /* RT-TODO: cons */ +  tokens;
+                if code = "\027[0m" || code = "\027[m" { active: Vec::new()
+                } } else { if stop > i + 2 && line.[stop - 1] = 'm' {
+                  active = active + [ code ];
+                lex stop
+              } else {
+                let /* RT-TODO: local rec fn */ scan j =
+                  if j >= n || line.[j] = '\027' { j } else { scan (j + 1);
+                let stop = scan i;
+                tokens =
+                  `Text (active, string_sub line i (stop - i))  /* RT-TODO: cons */ +  tokens;
+                lex stop;
+          lex 0;
+          let tokens = list_rev tokens;
+          let plain =
+            string_concat ""
+              (list_filter_map
+                 (match _arg { /* RT-TODO: function arms/close */ `Text (_, text) => Some text | `Code _ => None)
+                 tokens);
+          match crate::tui_find::ranges plain needle { /* RT-TODO: match arms/close */
+          Vec::new() => line
+          ranges =>               let buf = buffer_create (n + 64);
+              let mut offset = 0;
+              let mut range_index = 0;
+              list_iter
+                (match _arg { /* RT-TODO: function arms/close */
+                  `Code code => buffer_add_string buf code
+                  `Text (active, text) =>                       let start = offset;
+                      let stop = start + string_length text;
+                      offset = stop;
+                      /* split this run at every range boundary
+                         inside it; pieces inside a range paint */
+                      let cuts =
+                        ranges
+                        > list_concat_map (|(a, b)| [ a; b ])
+                        > list_filter (|cut| cut > start && cut < stop)
+                        > list_sort_uniq compare;
+                      let points = start  /* RT-TODO: cons */ +  cuts + [ stop ];
+                      let /* RT-TODO: local rec fn */ pieces = match _arg { /* RT-TODO: function arms/close */
+                        a  /* RT-TODO: cons */ +  (b  /* RT-TODO: cons */ +  _ as rest) =>                             if b > a { {
+                              let piece =
+                                string_sub text (a - start) (b - a);
+                              let inside =
+                                list_find_opt
+                                  (|(x, y)| a >= x && b <= y)
+                                  ranges;
+                              match inside { /* RT-TODO: match arms/close */
+                              None => buffer_add_string buf piece
+                              Some (x, _) =>                                   /* occurrence advances once per
+                                     range, at its first piece */
+                                  if a = x { {
+                                    occurrence += 1;
+                                    range_index = occurrence - 1
+                                  };
+                                  buffer_add_string buf
+                                    (if
+                                       current_occurrence
+                                       = Some range_index
+                                     then
+                                       crate::tui_theme::style ~enabled:true
+                                         ~fg:
+                                           theme.Tui_theme
+                                             .find_text_current
+                                         ~bg:
+                                           theme.Tui_theme
+                                             .find_background_current piece
+                                     } else {
+                                       crate::tui_theme::style ~enabled:true
+                                         ~bg:
+                                           theme.Tui_theme
+                                             .find_background_match piece);
+                                  /* restore the segment style the
+                                     reset cleared */
+                                  buffer_add_string buf
+                                    (string_concat "" active)
+                            };
+                            pieces rest
+                        _ => ();
+                      pieces points)
+                tokens;
+              buffer_contents buf;
+        map_tail paint_line lines
+}
+pub fn text_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, mode: _, endered: _, find: _, message_id: _, part_id: _, session_label: _, session_link_targets: _, false: _, file_link: _, file_link_targets: _, width: _, text: _) /* RT-TODO: labelled/optional params */ {
+let text = js_trim text;
+  if text = "" { Vec::new()
+  } else {
+    let lines =
+      markdown_lines ~color ~theme ~mode ?session_label
+        ~session_link_targets ?file_link ~file_link_targets
+        ~width:(max 1 (width - 3)) text;
+    let lines =
+      match (find, message_id, part_id) { /* RT-TODO: match arms/close */
+      Some find, Some message_id, Some part_id =>           paint_find_lines ~color ~theme ~find ~message_id ~part_id lines
+      _ => lines;
+    indent3 lines
+
+/* find-view.tsx shown count: how many matches the rendered
+   markdown shows. Rendered at a width past the text length so
+   wrapping never splits a match the chunk text holds whole
+   (decorations -- table borders, quote bars -- can widen a
+   line past its source, hence the factor); concealed markup
+   (fence info, markers) is absent from the render and does
+   not count, joined text does, and decorations the reader
+   sees -- list bullets, the visible link target in
+   "label (url)" -- are shown text and count, in the same
+   occurrence order paint_find_lines paints them. Source mode
+   shows the source verbatim: no shown count, Tui_find counts
+   the source. */
+}
+pub fn find_shown_count(theme: _, ui_theme: _, default: _, mode: _, endered: _, session_label: _, text: _, needle: _) /* RT-TODO: labelled/optional params */ {
+match mode { /* RT-TODO: match arms/close */
+  Source => None
+  Rendered =>       let text = js_trim text;
+      if text = "" { Some 0
+      } else {
+        let lines =
+          markdown_lines ~color:false ~theme ~mode ?session_label
+            ~width:((2 * string_length text) + 64) text;
+        Some (crate::tui_find::count_in (string_concat "\n" lines) needle)
+
+/* message-parts.tsx reasoningContent */
+/* Identity cache: the live reasoning text is one string per
+   frame (Turn slot cache), and this runs several times per
+   frame (group header, part lines, emptiness checks) over
+   the whole accumulated xhigh text. Same physical string,
+   same answer, O(1). */
+}
+pub fn reasoning_content_cache(string: _, option: _, ref: _) {
+ref None
+}
+pub fn reasoning_content(text: _) {
+match reasoning_content_cache { /* RT-TODO: match arms/close */
+  Some (cached, result) when cached == text => result
+  _ =>       /* message-parts.tsx: only the first [REDACTED] is stripped */
+      let pattern = "[REDACTED]";
+      let plen = string_length pattern and tlen = string_length text;
+      let /* RT-TODO: local rec fn */ find i =
+        if i + plen > tlen { None
+        } } else { if text.[i] = '[' {
+          let /* RT-TODO: local rec fn */ matches j =
+            j = plen || (text.[i + j] = pattern.[j] && matches (j + 1));
+          if matches 1 { Some i } else { find (i + 1)
+        } else { find (i + 1);
+      let result =
+        js_trim
+          (match find 0 { /* RT-TODO: match arms/close */
+           None => text
+           Some i =>                string_sub text 0 i
+               + string_sub text (i + plen) (tlen - i - plen));
+      reasoning_content_cache = Some (text, result);
+      result
+
+/* messages/reasoning.rs summary(): a leading **title** closed by
+   a blank line (any \n/\r\n mix); the title may not itself hold
+   a '*' or newline -- the first such byte must start the closing
+   **. Returns (title, body-after-the-blank-line). */
+}
+pub fn reasoning_summary(text: _) {
+let content = js_trim text;
+  if not (starts_with "**" content) { (None, content)
+  } else {
+    let rest = string_sub content 2 (string_length content - 2);
+    let /* RT-TODO: local rec fn */ find i =
+      if i >= string_length rest { None
+      } } else { if rest.[i] = '*' || rest.[i] = '\n' { Some i
+      } else { find (i + 1);
+    match find 0 { /* RT-TODO: match arms/close */
+    Some end_ when end_ > 0
+                     && starts_with "**"
+                          (string_sub rest end_
+                             (string_length rest - end_)) =>         let after =
+          string_sub rest (end_ + 2) (string_length rest - end_ - 2);
+        let closed_prefix =
+          list_find_opt
+            (|prefix| starts_with prefix after)
+            [ "\n\n"; "\r\n\r\n"; "\n\r\n"; "\r\n\n" ];
+        if after = "" || closed_prefix != None {
+          let body =
+            match closed_prefix { /* RT-TODO: match arms/close */
+            Some prefix =>                 string_sub after (string_length prefix)
+                  (string_length after - string_length prefix)
+            None => after;
+          /* body is JS trimEnd only: leading indentation is
+             markdown, trailing NBSP/VT/unicode spaces go too */
+          /* a whitespace-only title trims to "" in the original,
+             which every header check treats as no title; the
+             body still drops the title block */
+          ( (match js_trim (string_sub rest 0 end_) { /* RT-TODO: match arms/close */
+             "" => None
+             title => Some title),
+            js_trim_end body )
+        } else { (None, content)
+    _ => (None, content)
+}
+pub fn reasoning_part_lines(color: _, true: _, theme: _, ui_theme: _, default: _, thinking: _, how: _, expanded: _, false: _, markdown: _, endered: _, animations: _, not: _, c_policy: _, minimal_ui: _, frame: _, message_completed: _, message_created: _, width: _, part: _) /* RT-TODO: labelled/optional params */ {
+match part { /* RT-TODO: match arms/close */
+  crate::message::Reasoning { text; time_created; time_completed; _ } =>       let content = reasoning_content text;
+      if content = "" { Vec::new()
+      } else {
+        let done_ = time_completed != None || message_completed != None;
+        /* done always carries a duration: end falls back to the
+           message completion, start to the message creation */
+        let duration =
+          if not done_ { None
+          } else {
+            let end_ =
+              match time_completed { /* RT-TODO: match arms/close */
+              Some e => e
+              None => option_value message_completed ~default:0L;
+            let start =
+              match time_created { /* RT-TODO: match arms/close */
+              Some s => s
+              None => option_value message_created ~default:0L;
+            Some (max 0 (int64_to_int (int64_sub end_ start)));
+        let title, _body = reasoning_summary content;
+        let minimal = thinking = Hide;
+        let open_ = (not minimal) || expanded;
+        let warning = theme.crate::tui_theme::text_feedback_warning.base;
+        /* warning at 0.6 alpha over the background */
+        let dim =
+          crate::tui_theme::tint theme.crate::tui_theme::background_base warning 0.6;
+        /* message-parts.tsx ReasoningHeader fg: open (shown or
+           expanded) is warning at 0.6 alpha, collapsed hide-mode
+           is full warning, streaming included */
+        let header_fg = if open_ { dim } else { warning;
+        let header =
+          if not done_ {
+            spinner_line ~color ~theme ~animations ~frame ~fg:header_fg
+              (match (minimal && not expanded, title) { /* RT-TODO: match arms/close */
+               true, Some t => "Thinking: " + t
+               _ => (crate::i18n::tr "Thinking"))
+          } else {
+            let toggle = if minimal { if open_ { "- " } else { "+ " } else { "";
+            let shown_title = if minimal && not expanded { title } else { None;
+            let suffix =
+              match (shown_title, duration) { /* RT-TODO: match arms/close */
+              None, None => ""
+              Some t, None => ": " + t
+              None, Some d => ": " + duration_ms d
+              Some t, Some d => ": " + t + " · " + duration_ms d;
+            styled ~color header_fg (toggle + "Thought" + suffix);
+        let border_fg =
+          crate::tui_theme::decrease theme theme.crate::tui_theme::background_base 1;
+        let header_line =
+          if open_ {
+            "   " + styled ~color border_fg "┃" + " " + header
+          } else { "   " + header;
+        if not open_ { [ header_line ]
+        } else {
+          let body_pad = if minimal { 3 } else { 1;
+          let body_width = max 1 (width - 3 - 1 - body_pad);
+          let body =
+            markdown_lines ~color ~theme ~mode:markdown
+              ~fg:theme.crate::tui_theme::text_muted ~width:body_width content
+            > map_tail (|l|                    "   " + styled ~color border_fg "┃"
+                   + string_make body_pad ' '
+                   + thinking_recolor ~color ~theme l);
+          header_line  /* RT-TODO: cons */ +  ""  /* RT-TODO: cons */ +  body
+  _ => Vec::new()
+
+/* routes/session/group-view.tsx reasoning group (thinkingMode hide,
+   the config default): consecutive reasoning parts collapse to one
+   InlineToolRow "+ Thought[: latest title][ · N steps][ · duration]";
+   while streaming a spinner "Thinking[: title]". Click expands
+   (expanded_reasoning). Empty-content parts are dropped, as
+   reasoningContent-gated thoughts are. */
+}
+pub fn reasoning_group_lines(color: _, true: _, theme: _, ui_theme: _, default: _, animations: _, not: _, c_policy: _, minimal_ui: _, frame: _, message_completed: _, message_created: _, expanded: _, false: _, hovered: _, width: _, parts: _) /* RT-TODO: labelled/optional params */ {
+let _ = width;
+  let thoughts =
+    filter_map_tail
+      (match _arg { /* RT-TODO: function arms/close */
+        crate::message::Reasoning { text; time_created; time_completed; _ } =>             let content = reasoning_content text;
+            if content = "" { None
+            } else { Some (content, time_created, time_completed)
+        _ => None)
+      parts;
+  match thoughts { /* RT-TODO: match arms/close */
+  Vec::new() => Vec::new()
+  _ =>       let completed =
+        message_completed != None
+        || list_for_all (|(_, _, tc)| tc != None) thoughts;
+      let latest_title =
+        list_fold_left
+          (|acc (content, _, tc)|             match fst (reasoning_summary content) { /* RT-TODO: match arms/close */
+            Some _ as title => title
+            None =>                 if tc != None || message_completed != None { None
+                } else { acc)
+          None thoughts;
+      let duration =
+        list_fold_left
+          (|total (_, created, completed_at)|             match (created, completed_at) { /* RT-TODO: match arms/close */
+            Some s, Some e =>                 total + max 0 (int64_to_int (int64_sub e s))
+            _ => total)
+          0 thoughts;
+      let _ = message_created;
+      let warning = theme.crate::tui_theme::text_feedback_warning.base;
+      if not completed {
+        [
+          "   "
+          + spinner_line ~color ~theme ~animations ~frame
+              ~fg:theme.crate::tui_theme::text_base
+              (match latest_title { /* RT-TODO: match arms/close */
+               Some title => "Thinking: " + title
+               None => (crate::i18n::tr "Thinking"));
+        ]
+      } else {
+        /* group-view.tsx: expanded drops the title and takes the
+           full warning color; collapsed completed is warning 0.6,
+           full warning while hovered (hover || expanded) */
+        let fg =
+          if expanded || hovered { warning
+          } else { crate::tui_theme::tint theme.crate::tui_theme::background_base warning 0.6;
+        let label =
+          "Thought"
+          + (match latest_title { /* RT-TODO: match arms/close */
+             Some title when not expanded => ": " + title
+             _ => "")
+          + (if list_length thoughts > 1 {
+               printf_sprintf " · %d steps" (list_length thoughts)
+             } else { "")
+          + (if duration > 0 { " · " + duration_ms duration } else { "");
+        /* group-view.tsx icon: expanded ? "-" : "+" */
+        [
+          "   "
+          + styled ~color fg ((if expanded { "- " } else { "+ ") + label);
+        ]
+
+/* --- tool parts --- */
+}
+pub fn json_string(fields: _, key: _) {
+match list_assoc_opt key fields { /* RT-TODO: match arms/close */
+  Some (crate::message::String s) => Some s
+  _ => None
+
+/* util/tool-display.ts finiteNumber */
+}
+pub fn json_number(fields: _, key: _) {
+match list_assoc_opt key fields { /* RT-TODO: match arms/close */
+  Some (crate::message::Int i) => Some (float_of_int i)
+  Some (crate::message::Float f) when float_is_finite f => Some f
+  _ => None
+
+/* util/tool-display.ts webSearchProviderName/Label */
+}
+pub fn web_search_provider_name() {
+match _arg { /* RT-TODO: function arms/close */
+  None | Some "" => ""
+  Some "opencode" => "OpenCode"
+  Some provider =>       /* JS provider[0].toUpperCase(): Unicode uppercase of the
+         first character (\u{00fc}ber -> \u{00dc}ber, \u{00df} -> SS),
+         not ASCII-only on the first byte */
+      let cp, len = decode_cp provider 0;
+      /* JS provider[0] is one UTF-16 unit, so an astral first
+         character stays as typed; BMP letters uppercase by the
+         Unicode default mapping (Latin Extended, Greek,
+         Cyrillic, Armenian, Georgian, Cherokee, fullwidth,
+         ligatures) */
+      let upper =
+        if cp >= 0x61 && cp <= 0x7a { [ cp - 0x20 ]
+        } } else { if (cp >= 0xe0 && cp <= 0xf6) || (cp >= 0xf8 && cp <= 0xfe) { [ cp - 0x20 ]
+        } } else { if cp = 0xdf { [ 0x53; 0x53 ]
+        } } else { if cp = 0xff { [ 0x178 ]
+        } } else { if cp = 0xb5 { [ 0x39c ]
+        } } else { if cp = 0x131 { [ 0x49 ]
+        } } else { if cp = 0x17f { [ 0x53 ]
+        } } else { if cp >= 0x101 && cp <= 0x12f && cp % 2 = 1 { [ cp - 1 ]
+        } } else { if cp >= 0x133 && cp <= 0x137 && cp % 2 = 1 { [ cp - 1 ]
+        } } else { if cp >= 0x13a && cp <= 0x148 && cp % 2 = 0 { [ cp - 1 ]
+        } } else { if cp >= 0x14b && cp <= 0x177 && cp % 2 = 1 { [ cp - 1 ]
+        } } else { if cp >= 0x17a && cp <= 0x17e && cp % 2 = 0 { [ cp - 1 ]
+        } } else { if cp >= 0x3b1 && cp <= 0x3c1 { [ cp - 0x20 ]
+        } } else { if cp = 0x3c2 { [ 0x3a3 ]
+        } } else { if cp >= 0x3c3 && cp <= 0x3cb { [ cp - 0x20 ]
+        } } else { if cp >= 0x430 && cp <= 0x44f { [ cp - 0x20 ]
+        } } else { if cp >= 0x450 && cp <= 0x45f { [ cp - 0x50 ]
+        } } else { if cp >= 0x561 && cp <= 0x586 { [ cp - 0x30 ]
+        } } else { if cp >= 0x10d0 && cp <= 0x10f0 {
+          [ 0x1c90 + (cp - 0x10d0) ]
+        } } else { if cp >= 0xab70 && cp <= 0xabbf {
+          [ 0x13a0 + (cp - 0xab70) ]
+        } } else { if cp >= 0xff41 && cp <= 0xff5a { [ cp - 0x20 ]
+        } } else { if cp = 0xfb00 { [ 0x46; 0x46 ]
+        } } else { if cp = 0xfb01 { [ 0x46; 0x49 ]
+        } } else { if cp = 0xfb02 { [ 0x46; 0x4c ]
+        } } else { if cp = 0xfb03 { [ 0x46; 0x46; 0x49 ]
+        } } else { if cp = 0xfb04 { [ 0x46; 0x46; 0x4c ]
+        } } else { if cp = 0xfb05 || cp = 0xfb06 { [ 0x53; 0x54 ]
+        /* digraphs, incl. their titlecase forms */
+        } } else { if cp = 0x1c5 || cp = 0x1c6 { [ 0x1c4 ]
+        } } else { if cp = 0x1c8 || cp = 0x1c9 { [ 0x1c7 ]
+        } } else { if cp = 0x1cb || cp = 0x1cc { [ 0x1ca ]
+        } } else { if cp = 0x1f2 || cp = 0x1f3 { [ 0x1f1 ]
+        /* Greek tonos and symbol letters */
+        } } else { if cp = 0x3ac { [ 0x386 ]
+        } } else { if cp = 0x3ad { [ 0x388 ]
+        } } else { if cp = 0x3ae { [ 0x389 ]
+        } } else { if cp = 0x3af { [ 0x38a ]
+        } } else { if cp = 0x3cc { [ 0x38c ]
+        } } else { if cp = 0x3cd { [ 0x38e ]
+        } } else { if cp = 0x3ce { [ 0x38f ]
+        } } else { if cp = 0x390 { [ 0x399; 0x308; 0x301 ]
+        } } else { if cp = 0x3b0 { [ 0x3a5; 0x308; 0x301 ]
+        } } else { if cp = 0x3d0 { [ 0x392 ]
+        } } else { if cp = 0x3d1 { [ 0x398 ]
+        } } else { if cp = 0x3d5 { [ 0x3a6 ]
+        } } else { if cp = 0x3d6 { [ 0x3a0 ]
+        } } else { if cp = 0x3f0 { [ 0x39a ]
+        } } else { if cp = 0x3f1 { [ 0x3a1 ]
+        } } else { if cp = 0x3f5 { [ 0x395 ]
+        } } else { if cp = 0x3f8 { [ 0x3f7 ]
+        } } else { if cp = 0x3fb { [ 0x3fa ]
+        } } else { if cp = 0x345 || cp = 0x1fbe { [ 0x399 ]
+        /* Greek ypogegrammeni: the iota subscript becomes a
+           full capital iota after the capital vowel */
+        } } else { if cp >= 0x1f80 && cp <= 0x1f87 { [ cp - 0x78; 0x399 ]
+        } } else { if cp >= 0x1f88 && cp <= 0x1f8f { [ cp - 0x80; 0x399 ]
+        } } else { if cp >= 0x1f90 && cp <= 0x1f97 { [ cp - 0x68; 0x399 ]
+        } } else { if cp >= 0x1f98 && cp <= 0x1f9f { [ cp - 0x70; 0x399 ]
+        } } else { if cp >= 0x1fa0 && cp <= 0x1fa7 { [ cp - 0x38; 0x399 ]
+        } } else { if cp >= 0x1fa8 && cp <= 0x1faf { [ cp - 0x40; 0x399 ]
+        } } else { if cp = 0x1fb2 { [ 0x1fba; 0x399 ]
+        } } else { if cp = 0x1fb3 { [ 0x391; 0x399 ]
+        } } else { if cp = 0x1fc2 { [ 0x1fca; 0x399 ]
+        } } else { if cp = 0x1fc3 { [ 0x397; 0x399 ]
+        } } else { if cp = 0x1ff2 { [ 0x1ffa; 0x399 ]
+        } } else { if cp = 0x1ff3 { [ 0x3a9; 0x399 ]
+        } } else { if cp = 0x1fd2 { [ 0x399; 0x308; 0x300 ]
+        } } else { if cp = 0x1fd3 { [ 0x399; 0x308; 0x301 ]
+        } } else { if cp = 0x1fd6 { [ 0x399; 0x342 ]
+        } } else { if cp = 0x1fd7 { [ 0x399; 0x308; 0x342 ]
+        } } else { if cp = 0x1fe2 { [ 0x3a5; 0x308; 0x300 ]
+        } } else { if cp = 0x1fe3 { [ 0x3a5; 0x308; 0x301 ]
+        } } else { if cp = 0x1fe6 { [ 0x3a5; 0x342 ]
+        } } else { if cp = 0x1fe7 { [ 0x3a5; 0x308; 0x342 ]
+        /* Latin Extended Additional pairs */
+        } } else { if cp >= 0x1e01 && cp <= 0x1e95 && cp % 2 = 1 {
+          [ cp - 1 ]
+        } } else { if cp >= 0x1ea1 && cp <= 0x1ef9 && cp % 2 = 1 {
+          [ cp - 1 ]
+        } } else { if cp = 0x1e9b { [ 0x1e60 ]
+        } } else { if cp = 0x2c65 { [ 0x23a ]
+        /* Armenian ligatures */
+        } } else { if cp = 0x587 { [ 0x535; 0x552 ]
+        } } else { if cp = 0xfb13 { [ 0x544; 0x546 ]
+        } } else { if cp = 0xfb14 { [ 0x544; 0x535 ]
+        } } else { if cp = 0xfb15 { [ 0x544; 0x53b ]
+        } } else { if cp = 0xfb16 { [ 0x54e; 0x546 ]
+        } } else { if cp = 0xfb17 { [ 0x544; 0x53d ]
+        /* Cherokee small ye..yi, Glagolitic, Coptic pairs */
+        } } else { if cp >= 0x13f8 && cp <= 0x13fd { [ cp - 8 ]
+        } } else { if cp >= 0x2c30 && cp <= 0x2c5e { [ cp - 0x30 ]
+        } } else { if cp >= 0x2c81 && cp <= 0x2ce3 && cp % 2 = 1 {
+          [ cp - 1 ]
+        } } else { if cp = 0x2cec { [ 0x2ceb ]
+        } } else { if cp = 0x2cee { [ 0x2ced ]
+        /* Georgian supplement small letters */
+        } } else { if cp >= 0x2d00 && cp <= 0x2d25 {
+          [ 0x10a0 + (cp - 0x2d00) ]
+        } } else { if cp = 0x2d27 { [ 0x10c7 ]
+        } } else { if cp = 0x2d2d { [ 0x10cd ]
+        /* Cyrillic Extended-B pairs (the combining marks at
+           a66f-a67f and a69d/a69f have no uppercase) */
+        } } else { if
+          cp >= 0xa641 && cp <= 0xa69b && cp % 2 = 1
+          && not
+               (list_mem cp
+                  [
+                    0xa66f; 0xa671; 0xa673; 0xa675; 0xa677; 0xa679;
+                    0xa67b; 0xa67d; 0xa67f;
+                  ])
+        then [ cp - 1 ]
+        } } else { if cp = 0x1c80 { [ 0x412 ]
+        } } else { if cp = 0x1c81 { [ 0x414 ]
+        } } else { if cp = 0x1c82 { [ 0x41e ]
+        } } else { if cp = 0x1c83 { [ 0x421 ]
+        } } else { if cp = 0x1c84 || cp = 0x1c85 { [ 0x422 ]
+        } } else { if cp = 0x1c86 { [ 0x42a ]
+        } } else { if cp = 0x1c87 { [ 0x462 ]
+        } } else { if cp = 0x1c88 { [ 0xa64a ]
+        /* full mappings with no single-code-point uppercase and
+           no lowercase counterpart to invert: Latin Extended
+           Additional line-below/diaeresis/ring letters, Greek
+           psili and perispomeni/ypogegrammeni vowels */
+        } } else { if cp = 0x1e96 { [ 0x48; 0x331 ]
+        } } else { if cp = 0x1e97 { [ 0x54; 0x308 ]
+        } } else { if cp = 0x1e98 { [ 0x57; 0x30a ]
+        } } else { if cp = 0x1e99 { [ 0x59; 0x30a ]
+        } } else { if cp = 0x1e9a { [ 0x41; 0x2be ]
+        } } else { if cp = 0x1f50 { [ 0x3a5; 0x313 ]
+        } } else { if cp = 0x1f52 { [ 0x3a5; 0x313; 0x300 ]
+        } } else { if cp = 0x1f54 { [ 0x3a5; 0x313; 0x301 ]
+        } } else { if cp = 0x1f56 { [ 0x3a5; 0x313; 0x342 ]
+        } } else { if cp = 0x1fb4 { [ 0x386; 0x399 ]
+        } } else { if cp = 0x1fb6 { [ 0x391; 0x342 ]
+        } } else { if cp = 0x1fb7 { [ 0x391; 0x342; 0x399 ]
+        } } else { if cp = 0x1fbc { [ 0x391; 0x399 ]
+        } } else { if cp = 0x1fc4 { [ 0x389; 0x399 ]
+        } } else { if cp = 0x1fc6 { [ 0x397; 0x342 ]
+        } } else { if cp = 0x1fc7 { [ 0x397; 0x342; 0x399 ]
+        } } else { if cp = 0x1fcc { [ 0x397; 0x399 ]
+        } } else { if cp = 0x1fe4 { [ 0x3a1; 0x313 ]
+        } } else { if cp = 0x1ff4 { [ 0x38f; 0x399 ]
+        } } else { if cp = 0x1ff6 { [ 0x3a9; 0x342 ]
+        } } else { if cp = 0x1ff7 { [ 0x3a9; 0x342; 0x399 ]
+        } } else { if cp = 0x1ffc { [ 0x3a9; 0x399 ]
+        /* every remaining BMP letter whose uppercase is a single
+           code point is the inverse of a simple lowercase
+           mapping (Greek Extended, Latin Extended-B/D, IPA,
+           archaic Greek, Roman numerals, circled letters, ...);
+           Fuzzy.uppercase_cp inverts that table and also carries
+           the ǰ/ŉ full mappings.  An astral first character stays
+           as typed: provider[0] is one UTF-16 unit. */
+        } } else { if cp < 0x10000 { crate::fuzzy::uppercase_cp cp
+        } else { [ cp ];
+      let buf = buffer_create 8;
+      list_iter
+        (|cp| buffer_add_utf_8_uchar buf (uchar::of_int cp))
+        upper;
+      buffer_contents buf
+      + string_sub provider len (string_length provider - len)
+}
+pub fn tool_input() {
+match _arg { /* RT-TODO: function arms/close */
+  crate::message::Streaming _ => Vec::new()
+  crate::message::Running { input; _ } => input
+  crate::message::Completed { input; _ } => input
+  crate::message::Err { input; _ } => input
+}
+pub fn tool_metadata() {
+match _arg { /* RT-TODO: function arms/close */
+  crate::message::Streaming _ => Vec::new()
+  crate::message::Running { metadata; _ } => metadata
+  crate::message::Completed { metadata; _ } => option_value metadata ~default:Vec::new()
+  crate::message::Err { metadata; _ } => option_value metadata ~default:Vec::new()
+}
+pub fn tool_output() {
+match _arg { /* RT-TODO: function arms/close */
+  crate::message::Streaming _ => None
+  crate::message::Running _ => Some ""
+  crate::message::Completed { content; _ } =>       Some
+        (content
+        > map_tail (match _arg { /* RT-TODO: function arms/close */
+             crate::message::ToolText { text } => text
+             crate::message::ToolFile { uri; name; _ } =>                  option_value name ~default:uri)
+        > string_concat "\n")
+  crate::message::Err { content; _ } =>       Some
+        (option_value content ~default:Vec::new()
+        > map_tail (match _arg { /* RT-TODO: function arms/close */
+             crate::message::ToolText { text } => text
+             crate::message::ToolFile { uri; name; _ } =>                  option_value name ~default:uri)
+        > string_concat "\n")
+
+/* util/tool-display.ts canonicalToolName + toolDisplay set */
+}
+pub fn canonical_tool_name() {
+match _arg { /* RT-TODO: function arms/close */
+  "bash" => "shell"
+  "task" => "subagent"
+  "apply_patch" => "patch"
+  name => name
+}
+pub fn tool_display(name: _) {
+match canonical_tool_name name { /* RT-TODO: match arms/close */
+  ("shell" | "glob" | "read" | "grep" | "webfetch" | "websearch" | "write"
+    "edit" | "subagent" | "execute" | "patch" | "todowrite" | "question"
+    "skill") as display =>       display
+  _ => "generic"
+}
+pub fn denied_error(message: _) {
+contains message "QuestionRejectedError"
+  || contains message "rejected permission"
+  || contains message "specified a rule"
+  || contains message "user dismissed"
+}
+pub fn strikethrough(color: _, text: _) /* RT-TODO: labelled/optional params */ {
+if color { "\027[9m" + text + crate::tui_theme::reset } else { text
+
+/* InlineToolRow: paddingLeft 3, icon in a 2-cell column, pending
+   spinner until complete/failed, expanded error indented by the
+   icon width. */
+}

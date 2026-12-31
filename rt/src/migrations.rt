@@ -1,0 +1,23 @@
+// Ported from lib/migrations.ml (ococ 0.1.249).
+// Copy phase: no compile/run/proof. Curried application, record
+// construction/update and stdlib calls (String::length, List::map,
+// Unix::read, ...) keep OCaml shapes for the compile/fix loop;
+// RT-TODO markers below and inline name the remaining idioms.
+// RT-TODO: closures (fun) (x37)
+// RT-TODO: labelled/optional arguments (x7)
+// RT-TODO: let* operator definition (x1)
+// RT-TODO: list cons :: (x4)
+// RT-TODO: local let rec (x6)
+// RT-TODO: module-level mutable state (x1)
+// RT-TODO: oversized list declaration split (x1)
+// RT-TODO: pipe |> (x3)
+// RT-TODO: ref deref ! (x3)
+// RT-TODO: string/list concat ^ @ -> + (x40)
+// RT-TODO: try/catch exception handling (x6)
+// RT-TODO: variant record payload (x3)
+pub mod p01;
+pub use p01::*;
+pub mod p02;
+pub use p02::*;
+pub mod p03;
+pub use p03::*;

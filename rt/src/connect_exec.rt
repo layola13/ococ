@@ -1,0 +1,686 @@
+// Ported from lib/connect_exec.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+/* /connect executor: the effects behind dialog-integration.tsx
+   (beginKey/beginOAuth/beginExternal/CommandStarting, OAuthAuto /
+   CommandPending 500ms polling, OAuthCode/OAuthAuto paste
+   completion, manageConnections activate/rename/delete,
+   connected() toast + sync). Tui_app stays pure and emits
+   actions; this module performs them through the same
+   Auth_login.client the CLI auth flow uses (console device flow,
+   Oauth_exec providers, command attempts) and feeds attempts,
+   command output and errors back through the set_connect_*
+   setters. The wiring loop calls [poll] on a 500ms wake while
+   [polling] holds; closing the subview cancels the attempt
+   (onCleanup), a settled attempt is not cancelled.  */
+#[derive(Clone, Debug, PartialEq)]
+pub struct Env {
+    pub client: crate::auth_login::Client,
+    pub integrations: fn(()) -> Vec<crate::connect::Integration>,
+    pub open_url: fn(String) -> Result<(), String>,
+    pub copy: fn(String) -> bool,
+    pub rename_credential: fn(String, String) -> Result<(), String>,
+    pub remove_credential: fn(String) -> Result<(), String>,
+    pub activate_credential: fn(String) -> Result<(), String>,
+    pub on_connected: Option<fn(String, crate::tui_app::State) -> crate::tui_app::State>,
+    pub now_ms: fn(()) -> i64,
+}
+
+/* app.tsx provider.connect onConnected -> openAfterSignIn model
+     picker; None closes the dialog (connected()).  */
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pending {
+    pub integration_id: String,
+    pub attempt_id: String,
+    pub expires_ms: i64,
+    pub command: bool,
+    pub mode_code: bool,
+}
+
+// OAuthCode: no status poll, complete settles
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConnectExec {
+    pub env: Env,
+    pub on_connected_override: Option<Option<fn(String, crate::tui_app::State) -> crate::tui_app::State>>,
+    pub pending: Option<Pending>,
+    pub answers: Option<(String, String, Vec<(String, crate::json::Json)>)>,
+    pub before_ids: Vec<String>,
+    pub integration_name: Option<String>,
+    pub go_pending: Option<Pending>,
+    pub go_waiting: bool,
+}
+
+/* dialogs/go_upsell.rs start(): the opencode device
+         method is not in the catalog yet; the poll retries  */
+pub fn create(env: _) {
+    ConnectExec { env, on_connected_override: None, pending: None, answers: None, before_ids: Vec::new(), integration_name: None, go_pending: None, go_waiting: false }
+}
+
+pub fn integrations(t: _) {
+    (t.env.integrations)(())
+}
+
+/* Entry points differ: provider.connect/model dialog return to
+   the model picker, MCP sign-in returns to DialogMcp, the prompt
+   warning just closes. The caller sets the return per entry.  */
+pub fn set_on_connected(t: _, on_connected: _) {
+    { t.on_connected_override = Some(on_connected); }
+}
+
+pub fn polling(t: _) {
+    (((t.pending != None) || (t.go_pending != None)) || t.go_waiting)
+}
+
+pub fn toast(state: _, variant: _, message: _) {
+    crate::tui_app::show_toast(state, crate::tui_screens::toast_make(variant, message))
+}
+
+pub fn toast_error(state: _, message: _) {
+    (toast)(state, crate::tui_screens::Toast_error, message)
+}
+
+pub fn refresh(t: _, state: _) {
+    crate::tui_app::set_integrations(state, (integrations)(t))
+}
+
+pub fn credential_ids(integration: _) {
+    crate::connect::credential_connections(integration).iter().cloned().filter_map(|__arg| match __arg {
+        crate::auth_models::Credential_connection { id, .. } => Some(id),
+        crate::auth_models::Env_connection(_) => None,
+    }).collect::<Vec<_>>()
+}
+
+pub fn find_integration(t: _, id: _) {
+    (integrations)(t).iter().cloned().find(|x| (|item| (item.id == id))(x.clone()))
+}
+
+/* dialogs/integration connected(): the toast baseline is the
+   integration captured when its method was picked
+   (Connect.snapshot_of, carried on the state through the form
+   and the key prompt), not the catalog as it stands when the
+   attempt starts or the key is submitted -- a credential
+   another client adds meanwhile is the first "new" one, and a
+   rename meanwhile does not rename the toast. Without a
+   captured snapshot for this integration (an action driven
+   without the dialog), the current catalog is the baseline.  */
+pub fn capture_baseline(t: _, state: _, integration_id: _) {
+    match state.connect_snapshot {
+        Some(snapshot) if (snapshot.snapshot_id == integration_id) => {
+            { t.before_ids = snapshot.snapshot_before_ids; };
+            { t.integration_name = Some(snapshot.snapshot_name); }
+        },
+        _ => match (find_integration)(t, integration_id) {
+            Some(item) => {
+                { t.before_ids = (credential_ids)(item); };
+                { t.integration_name = Some(item.name); }
+            },
+            None => {
+                { t.before_ids = Vec::new(); };
+                { t.integration_name = None; }
+            },
+        },
+    }
+}
+
+/* connected(): invalidate + sync integration/model/provider
+   (here: refresh the integration snapshot the dialog and model
+   picker read), toast who signed in, then onConnected or clear.  */
+pub fn connected(t: _, state: _, integration_id: _) {
+    {
+        { t.pending = None; };
+        {
+            { t.answers = None; };
+            {
+                let state = (refresh)(t, state);
+                {
+                    let updated = (find_integration)(t, integration_id);
+                    {
+                        let name = match t.integration_name {
+                            Some(name) => name,
+                            None => match updated {
+                                Some(item) => item.name,
+                                None => "",
+                            },
+                        };
+                        {
+                            let message = crate::connect::connected_toast(name, t.before_ids, updated);
+                            {
+                                let state = (toast)(crate::tui_app::close_connect(state), crate::tui_screens::Toast_success, message);
+                                match match t.on_connected_override {
+                                    Some(override) => override,
+                                    None => t.env.on_connected,
+                                } {
+                                    Some(on_connected) => (on_connected)(integration_id, state),
+                                    None => state,
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn fail_close(t: _, state: _, message: _) {
+    {
+        { t.pending = None; };
+        (toast_error)(crate::tui_app::close_connect(state), message)
+    }
+}
+
+pub fn attempt_of_auth(attempt: crate::auth_login::Attempt) -> crate::connect::Attempt {
+    /* RT-TODO: record literal type */ { attempt_id: attempt.attempt_id, url: attempt.url, instructions: attempt.instructions, notice: attempt.notice, mode: if (attempt.mode == "code") {
+        Code
+    } else {
+        Auto
+    }, paste: attempt.paste, expires_ms: attempt.expires_ms }
+}
+
+/* openMethod dispatch. [answer] is Some when a form was answered
+   (even all-skipped), None for a direct method selection.  */
+pub fn start_method(t: _, state: _, integration_id: _, method_id: _, answer: _) {
+    {
+        let integration = (find_integration)(t, integration_id);
+        {
+            (capture_baseline)(t, state, integration_id);
+            {
+                /* The action id may carry an occurrence suffix when several
+     choices share the method value; the wire id is the base.  */
+                let (method_id, method_) = match integration {
+                    None => (method_id, None),
+                    Some(item) => {
+                        let members = crate::connect::members(item, (integrations)(t));
+                        {
+                            let (base, choice) = crate::connect::choice_of_method_action_id(crate::connect::choices(members), method_id);
+                            (base, choice.map(|choice| choice.method_))
+                        }
+                    },
+                };
+                match method_ {
+                    Some(crate::auth_login::Key_method(_)) => {
+                        { t.answers = Some(integration_id, method_id, answer.unwrap_or(Vec::new())); };
+                        state
+                    },
+                    // KeyMethod view is open; stash the form answer for submit.
+                    Some(crate::auth_login::Command_method(_)) => match (t.env.client.command_connect)(integration_id, method_id) {
+                        Ok(started) => {
+                            { t.pending = Some(Pending { integration_id, attempt_id: started.command_attempt_id, expires_ms: started.command_expires_ms, command: true, mode_code: false }); };
+                            crate::tui_app::set_connect_command_output(state, "", crate::connect::waiting_command)
+                        },
+                        Err(message) => (fail_close)(t, state, message),
+                    },
+                    Some(crate::auth_login::External_method(_)) => match (t.env.client.connect_external)(integration_id, method_id, answer) {
+                        Ok(()) => (connected)(t, state, integration_id),
+                        Err(message) => (fail_close)(t, state, message),
+                    },
+                    Some(crate::auth_login::OAuth_method(_)) | None => match (t.env.client.oauth_connect)(integration_id, method_id, answer, None) {
+                        /* Unknown method ids still go to the client: identity and
+         plugin methods may not be in the snapshot list.  */
+                        Ok(attempt) => {
+                            { t.pending = Some(Pending { integration_id, attempt_id: attempt.attempt_id, expires_ms: attempt.expires_ms, command: false, mode_code: (attempt.mode == "code") }); };
+                            crate::tui_app::set_connect_attempt(state, (attempt_of_auth)(attempt))
+                        },
+                        Err(message) => (fail_close)(t, state, message),
+                    },
+                    Some(crate::auth_login::Env_method(_)) => state,
+                }
+            }
+        }
+    }
+}
+
+/* Rename success reopens manageConnections fresh (selected
+   resets to add/first); activate and delete keep the reactive
+   DialogSelect alive, so selection/filter/scroll are preserved
+   (preserveSelection, clamped when the row was deleted).  */
+pub fn reopen_accounts(t: _, state: _, integration_id: _, preserve: _) {
+    let preserve = preserve.unwrap_or(false);
+    {
+        let prior = match state.connect_view {
+            Some(crate::tui_app::Connect_accounts { dialog, .. }) if preserve => Some(dialog),
+            _ => None,
+        };
+        {
+            let state = (refresh)(t, state);
+            match (find_integration)(t, integration_id) {
+                Some(integration) => match prior {
+                    Some(dialog) => {
+                        let selected = match crate::tui_dialog::selected_option(dialog) {
+                            Some(item) => item.value,
+                            None => "add",
+                        };
+                        crate::tui_app::open_connect_accounts_preserving(state, integration, selected, dialog.selected, dialog.filter, dialog.scroll_offset)
+                    },
+                    None => crate::tui_app::open_connect_accounts(state, integration),
+                },
+                None => crate::tui_app::close_connect(state),
+            }
+        }
+    }
+}
+
+pub fn integration_of_credential(t: _, credential_id: _) {
+    (integrations)(t).iter().cloned().find(|x| (|item| (credential_ids)(item).contains(&credential_id))(x.clone()))
+}
+
+/* dialogs/integration manage(): the accounts dialog holds every
+   member's accounts under the parent row (claude-agent under
+   anthropic), and remove/rename/activate settle against that
+   member list -- the last-account count, the disconnected name
+   (members[0]), and the reopened dialog are the parent's, not
+   the credential owner's. The open view carries the parent id;
+   the credential lookup is only a fallback without one.  */
+pub fn parent_integration(t: _, state: _, credential_id: _) {
+    {
+        let parent_id = match state.connect_view {
+            Some(crate::tui_app::Connect_accounts { integration_id, .. }) => Some(integration_id),
+            Some(crate::tui_app::Connect_rename_account { integration_id, .. }) => Some(integration_id),
+            _ => None,
+        };
+        match parent_id.and_then((find_integration)(t)) {
+            parent @ Some(_) => parent,
+            None => (integration_of_credential)(t, credential_id),
+        }
+    }
+}
+
+/* dialogs/go_upsell.rs Connect: subscribe starts the
+   opencode integration's device OAuth (form defaults as the
+   answer), polls it, and on completion syncs and finishes
+   on the first allowed Go model. An already-valid sign-in
+   syncs and finishes without a new attempt; a failed start
+   or poll toasts and closes; closing cancels the attempt.  */
+pub fn go_panel_open(state: _) {
+    match state.panel {
+        Some(crate::tui_app::Go_upsell_connect, _) => true,
+        _ => false,
+    }
+}
+
+pub fn go_fail(t: _, state: _, message: _) {
+    {
+        { t.go_pending = None; };
+        {
+            { t.go_waiting = false; };
+            {
+                /* Lite builds cut OAuth sign-in (lite10) or the console
+     device flow may be absent: subscribe already opened the Go
+     page in the browser (wiring), so this is guidance, not an
+     error -- an error toast on dialog close reads as a crash
+     (user bug 2026-12-24, Windows lite16/10).  */
+                fn contains(needle: _) {
+                    {
+                        let nlen = (needle.len() as i64);
+                        let hlen = (message.len() as i64);
+                        {
+                            fn go(i: _) {
+                                (((i + nlen) <= hlen) && ((message[(i) as usize..((i) + (nlen)) as usize].to_string() == needle) || (go)((i + 1))))
+                            }
+                            (go)(0)
+                        }
+                    }
+                }
+                if (contains)("not included in this lite") {
+                    (toast)(crate::tui_app::close_dialog(state), crate::tui_screens::Toast_info, "OpenCode Go opened in your browser. This lite build signs in with an API key: use /connect, or the full build for OAuth sign-in.")
+                } else {
+                    (toast_error)(crate::tui_app::close_dialog(state), message)
+                }
+            }
+        }
+    }
+}
+
+pub fn go_sync(t: _, state: _, announce: _, invalid: _) {
+    {
+        let state = (refresh)(t, state);
+        match (find_integration)(t, "opencode") {
+            Some(item) if crate::connect::go_connect_valid(item) => {
+                let state = if announce {
+                    (toast)(state, crate::tui_screens::Toast_success, format!("{}{}", "Connected ", item.name))
+                } else {
+                    state
+                };
+                crate::tui_app::go_finish(state)
+            },
+            _ => (invalid)(state),
+        }
+    }
+}
+
+pub fn go_start_oauth(t: _, state: _, fields: _) {
+    match (t.env.client.oauth_connect)("opencode", "device", crate::connect::go_form_answer(fields), None) {
+        Ok(attempt) => {
+            { t.go_pending = Some(Pending { integration_id: "opencode", attempt_id: attempt.attempt_id, expires_ms: attempt.expires_ms, command: false, mode_code: false }); };
+            crate::tui_app::set_go_attempt(state, Some(/* RT-TODO: record literal type */ { go_url: attempt.url, go_instructions: Some(attempt.instructions) }))
+        },
+        Err(message) => (go_fail)(t, state, message),
+    }
+}
+pub fn go_start(t: _, state: _) {
+    match (find_integration)(t, "opencode") {
+        Some(item) => {
+            let device = item.methods.iter().cloned().find_map(|__arg| match __arg {
+                crate::auth_login::OAuth_method { id: "device", label, form } => Some(label, form.unwrap_or(Vec::new())),
+                _ => None,
+            });
+            match device {
+                None => {
+                    { t.go_waiting = true; };
+                    state
+                },
+                Some(label, fields) => {
+                    { t.go_waiting = false; };
+                    {
+                        let state = if (state.go_connect_title == label) {
+                            state
+                        } else {
+                            crate::tui_app::open_go_upsell_connect(label, state)
+                        };
+                        if crate::connect::go_connect_valid(item) {
+                            (go_sync)(t, state, false, |state| (go_start_oauth)(t, state, fields))
+                        } else {
+                            (go_start_oauth)(t, state, fields)
+                        }
+                    }
+                },
+            }
+        },
+        None => {
+            { t.go_waiting = true; };
+            state
+        },
+    }
+}
+
+pub fn go_cancel(t: _) {
+    {
+        match t.go_pending {
+            Some(pending) => (t.env.client.oauth_cancel)("opencode", pending.attempt_id),
+            None => (),
+        };
+        {
+            { t.go_pending = None; };
+            { t.go_waiting = false; }
+        }
+    }
+}
+
+pub fn handle(t: _, state: _, action: crate::tui_app::Action) {
+    match action {
+        crate::tui_app::Connect_method_selected(integration_id, method_id) => (start_method)(t, state, integration_id, method_id, None),
+        crate::tui_app::Connect_form_answer(integration_id, method_id, answers) => (start_method)(t, state, integration_id, method_id, Some(answers)),
+        crate::tui_app::Connect_key_submit(integration_id, key) => {
+            let answer = match t.answers {
+                Some(id, _method, answers) if (id == integration_id) => Some(answers),
+                _ => None,
+            };
+            {
+                (capture_baseline)(t, state, integration_id);
+                match (t.env.client.connect_key)(integration_id, key, answer) {
+                    Ok(()) => (connected)(t, state, integration_id),
+                    Err(message) => crate::tui_app::set_connect_error(state, message),
+                }
+            }
+        },
+        crate::tui_app::Connect_oauth_complete(integration_id, code) => match t.pending {
+            None => state,
+            Some(pending) => match (t.env.client.oauth_complete)(integration_id, pending.attempt_id, code) {
+                Ok(()) => if pending.mode_code {
+                    (connected)(t, state, integration_id)
+                } else {
+                    state
+                },
+                // paste: the poll settles
+                Err(message) => crate::tui_app::set_connect_error(state, message),
+            },
+        },
+        crate::tui_app::Connect_oauth_open(url) => {
+            let in_form = match state.connect_view {
+                Some(crate::tui_app::Connect_form(_)) => true,
+                _ => false,
+            };
+            {
+                let in_accounts = match state.connect_view {
+                    Some(crate::tui_app::Connect_accounts(_)) => true,
+                    _ => false,
+                };
+                match (t.env.open_url)(url) {
+                    Ok(()) => if in_form {
+                        crate::tui_app::set_connect_external_opened(state, true)
+                    } else {
+                        state
+                    },
+                    Err(message) => if in_form {
+                        crate::tui_app::set_connect_external_opened(state, false)
+                    } else {
+                        if in_accounts {
+                            (toast_error)(state, message)
+                        } else {
+                            (toast_error)(state, crate::connect::could_not_open_browser)
+                        }
+                    },
+                }
+            }
+        },
+        // externalAnswer: opened stays false, retry offered
+        crate::tui_app::Connect_oauth_copy(value) => if (t.env.copy)(value) {
+            (toast)(state, crate::tui_screens::Toast_info, crate::connect::copied_to_clipboard)
+        } else {
+            (toast_error)(state, "Failed to copy to clipboard")
+        },
+        crate::tui_app::Connect_account_activate(credential_id) => {
+            let integration_id = (parent_integration)(t, state, credential_id).map(|item| item.id);
+            match (t.env.activate_credential)(credential_id) {
+                Ok(()) => match integration_id {
+                    Some(id) => (reopen_accounts)(true, t, state, id),
+                    None => (refresh)(t, state),
+                },
+                Err(message) => (toast_error)(state, message),
+            }
+        },
+        crate::tui_app::Connect_account_rename(credential_id, label) => {
+            let integration = (parent_integration)(t, state, credential_id);
+            match (t.env.rename_credential)(credential_id, label) {
+                Ok(()) => match integration {
+                    Some(item) => (reopen_accounts)(t, state, item.id),
+                    None => (refresh)(t, state),
+                },
+                Err(message) => (toast_error)(state, message),
+            }
+        },
+        /* the rename prompt is still open (submit does not
+             close it): toast over it, entered text and cursor
+             survive for a retry  */
+        crate::tui_app::Connect_account_delete(credential_id) => {
+            let integration = (parent_integration)(t, state, credential_id);
+            {
+                let (identity, count, name) = match integration {
+                    Some(item) => {
+                        let members = crate::connect::members(item, (integrations)(t));
+                        {
+                            let accounts = crate::connect::accounts(members);
+                            {
+                                let identity = match accounts.iter().cloned().find(|x| (|account| (account.credential_id == credential_id))(x.clone())) {
+                                    Some(account) => account.identity,
+                                    None => None,
+                                };
+                                (identity, (accounts.len() as i64), item.name)
+                            }
+                        }
+                    },
+                    None => (None, 0, ""),
+                };
+                match (t.env.remove_credential)(credential_id) {
+                    Ok(()) => if (count == 1) {
+                        (toast)((refresh)(t, crate::tui_app::close_connect(state)), crate::tui_screens::Toast_success, crate::connect::disconnected_toast(name, identity))
+                    } else {
+                        match integration {
+                            /* dialogs/integration remove(): the final account is
+             exactly one -- `list.len() == 1` over the members'
+             credentials (TS credentials().length === 1). Zero
+             left (the row already gone from the catalog) is not
+             final: no disconnected toast, the manage dialog
+             stays.  */
+                            Some(item) => (reopen_accounts)(true, t, state, item.id),
+                            None => (refresh)(t, state),
+                        }
+                    },
+                    Err(message) => {
+                        let state = (toast_error)(state, message);
+                        match integration {
+                            Some(item) => (reopen_accounts)(true, t, state, item.id),
+                            None => state,
+                        }
+                    },
+                }
+            }
+        },
+        crate::tui_app::Go_upsell_action("subscribe") => (go_start)(t, state),
+        crate::tui_app::Go_connect_cancel => {
+            (go_cancel)(t);
+            state
+        },
+        _ => state,
+    }
+}
+
+pub fn cancel(t: _, pending: _) {
+    if pending.command {
+        (t.env.client.command_cancel)(pending.integration_id, pending.attempt_id)
+    } else {
+        (t.env.client.oauth_cancel)(pending.integration_id, pending.attempt_id)
+    }
+}
+
+pub fn is_not_found(message: _) {
+    {
+        let lower = message.to_ascii_lowercase();
+        {
+            fn contains(needle: _) {
+                {
+                    let nlen = (needle.len() as i64);
+                    let hlen = (lower.len() as i64);
+                    {
+                        fn go(i: _) {
+                            (((i + nlen) <= hlen) && ((lower[(i) as usize..((i) + (nlen)) as usize].to_string() == needle) || (go)((i + 1))))
+                        }
+                        (go)(0)
+                    }
+                }
+            }
+            ((contains)("integrationnotfound") || (contains)("integration not found"))
+        }
+    }
+}
+
+/* One 500ms poll tick. Returns the next state and whether the
+   wiring loop should keep waking.  */
+pub fn poll_connect(t: _, state: _) {
+    match t.pending {
+        None => (state, false),
+        Some(pending) => if (state.connect_view == None) {
+            {
+                (cancel)(t, pending);
+                {
+                    { t.pending = None; };
+                    (state, false)
+                }
+            }
+        } else {
+            if pending.mode_code {
+                (state, true)
+            } else {
+                if pending.command {
+                    match (t.env.client.command_status)(pending.integration_id, pending.attempt_id) {
+                        // dialog closed under the attempt: onCleanup cancels
+                        Ok(crate::auth_login::Command_pending(output)) => (crate::tui_app::set_connect_command_output(state, crate::connect::command_output_text(output), crate::connect::waiting_command), true),
+                        Ok(crate::auth_login::Command_complete) => ((connected)(t, state, pending.integration_id), false),
+                        Ok(crate::auth_login::Command_failed(message)) => ((fail_close)(t, state, message), false),
+                        Ok(crate::auth_login::Command_expired) => ((fail_close)(t, state, crate::connect::authentication_expired), false),
+                        Err(message) => if ((is_not_found)(message) && ((t.env.now_ms)(()) < pending.expires_ms)) {
+                            (state, true)
+                        } else {
+                            {
+                                (cancel)(t, pending);
+                                ((fail_close)(t, state, message), false)
+                            }
+                        },
+                    }
+                } else {
+                    match (t.env.client.oauth_status)(pending.integration_id, pending.attempt_id) {
+                        Ok(crate::auth_login::Pending) => (state, true),
+                        Ok(crate::auth_login::Complete) => ((connected)(t, state, pending.integration_id), false),
+                        Ok(crate::auth_login::Failed(message)) => ((fail_close)(t, state, message), false),
+                        Ok(crate::auth_login::Expired) => ((fail_close)(t, state, crate::connect::authorization_expired), false),
+                        Err(message) => if ((is_not_found)(message) && ((t.env.now_ms)(()) < pending.expires_ms)) {
+                            (state, true)
+                        } else {
+                            {
+                                (cancel)(t, pending);
+                                ((fail_close)(t, state, message), false)
+                            }
+                        },
+                    }
+                }
+            }
+        },
+    }
+}
+
+/* One 500ms go-connect poll tick, beside the connect poll:
+   a waiting start retries until the device method lands, a
+   pending attempt polls, closing the panel cancels it.  */
+pub fn poll_go(t: _, state: _) {
+    if t.go_waiting {
+        if (!(go_panel_open)(state)) {
+            {
+                { t.go_waiting = false; };
+                (state, false)
+            }
+        } else {
+            {
+                let state = (go_start)(t, state);
+                (state, (polling)(t))
+            }
+        }
+    } else {
+        match t.go_pending {
+            None => (state, false),
+            Some(pending) => if (!(go_panel_open)(state)) {
+                {
+                    (go_cancel)(t);
+                    (state, false)
+                }
+            } else {
+                match (t.env.client.oauth_status)("opencode", pending.attempt_id) {
+                    Ok(crate::auth_login::Pending) => (state, true),
+                    Ok(crate::auth_login::Complete) => {
+                        { t.go_pending = None; };
+                        ((go_sync)(t, state, true, |state| crate::tui_app::close_dialog(state)), false)
+                    },
+                    Ok(crate::auth_login::Failed(message)) => ((go_fail)(t, state, message), false),
+                    Ok(crate::auth_login::Expired) => ((go_fail)(t, state, crate::connect::authorization_expired), false),
+                    Err(message) => ((go_fail)(t, state, message), false),
+                }
+            },
+        }
+    }
+}
+
+/* dialogs/go_upsell.rs Connect::poll has no
+                 unloaded() arm: that not-found retry belongs to
+                 dialogs/integration's general attempt, whose
+                 integration may be missing while plugins reload.
+                 The Go connect settles on every status error --
+                 toast and close, and no cancel, settled being
+                 set before fail.  */
+pub fn poll(t: _, state: _) {
+    {
+        let (state, go_active) = (poll_go)(t, state);
+        {
+            let (state, connect_active) = (poll_connect)(t, state);
+            (state, (go_active || connect_active))
+        }
+    }
+}

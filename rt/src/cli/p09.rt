@@ -1,0 +1,939 @@
+// Ported from lib/cli.ml (ococ 0.1.249), part 09.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
+pub fn system_parts_for(directory: RtAny, session: RtAny, ctx: RtAny, agent: RtAny) -> RtAny {
+      let paths = crate::platform::paths::current () ;
+      let directory = rt_option_value directory default: (rt_sys_getcwd ()) ;
+      /* skill/instructions.ts: guidance over the full registry
+         (builtin, compat, config, MCP), deny-filtered by the
+         agent+session policy. */
+      let skills =
+        skills_of ~directory ctx
+        |> crate::instructions::available
+             (match session with
+              | Some session -> policy_of agent session
+              | None -> agent_policy_of agent)
+      ;
+      /* mcp/instructions.ts: server instructions for servers with a
+         reachable tool, first in session/context.ts order. The registry
+         is the one the tool namespace connected; guidance never forces
+         a connect of its own. */
+      let mcp_instructions =
+        match *namespace_mcp_registry with
+        | None -> []
+        | Some registry -> (
+            match
+              crate::mcp_wiring::guidance_summaries
+                policy: 
+                  (match session with
+                   | Some session -> policy_of agent session
+                   | None -> agent_policy_of agent)
+                registry
+            with
+            | [] -> []
+            | summaries -> [ crate::instructions::render_mcp_summaries summaries ])
+      ;
+      /* reference/instructions.ts: described project references from
+         config, ahead of skills (session/context.ts order). */
+      let reference_instructions =
+        let infos = crate::reference::list (reference_service_of ~directory ctx) ;
+        match crate::instructions::reference_summaries infos with
+        | [] -> []
+        | summaries -> [ crate::instructions::render_reference_summaries summaries ]
+      ;
+      let skill_instructions =
+        if
+          rt_list_exists
+            (fun (skill : crate::instructions::skill) ->
+              skill.description != None && skill.autoinvoke != Some false)
+            skills
+        then [ crate::instructions::render_guidance skills ]
+        else []
+      ;
+      let discovery =
+        match
+          crate::instructions::load ~paths start: directory root: directory
+            options: 
+              { crate::instructions::default_options with
+                claude = claude_prompt_enabled () }
+            configured: 
+              (rt_option_value ctx.config.crate::config::instructions default: [])
+            ()
+        with
+        | Ok files when files != [] -> [ crate::instructions::render files ]
+        | _ -> []
+      ;
+      let builtins =
+        crate::system_prompt::builtin_instructions ~directory
+          project_directory: (crate::system_prompt::project_directory directory)
+          git: (crate::system_prompt::is_git_directory directory) tmp: paths.tmp
+      ;
+      let agent_instructions =
+        match crate::agent::instruction_texts agent with
+        | Some texts -> [ texts.crate::agent::active ]
+        | None -> []
+      ;
+      let parts =
+        crate::agent::system_parts
+          default_prompt: (crate::system_prompt::make crate::tool_loop::names)
+          agent
+          initial_instructions: 
+            (mcp_instructions @ reference_instructions @ skill_instructions
+             @ discovery @ builtins @ agent_instructions)
+      ;
+      /* session/context plugin hook (hooks.ts): interface retained,
+         but prompt rewriting is forbidden. The free-model gateway
+         judges the exact shape of the system prompt and tool
+         descriptions; changing even a little is treated as a
+         violation and returns 429 FreeUsageLimitError (measured
+         2026-12-21, legacy codex prompt state). A plugin returning
+         the event unchanged is fine; any rewrite is rejected with
+         an error and never reaches the model. See Prompt_guard. */
+      (match ctx.plugin_wiring with
+       | Some wiring
+         when crate::plugin_wiring::has_hook_point wiring domain: "session"
+                name: "context" ->
+           let tools =
+             rt_list_map
+               (fun (definition : crate::tool_loop::definition) ->
+                 (definition.name, definition.description))
+               crate::tool_loop::registry
+           ;
+           let event =
+             Json.Object
+               [
+                 ( "sessionID",
+                   match session with
+                   | Some session -> Json.String session.crate::session::id
+                   | None -> Json.Null );
+                 ("agent", Json.String agent.crate::agent::id);
+                 ( "system",
+                   Json.Array (rt_list_map (fun part -> Json.String part) parts) );
+                 ( "tools",
+                   Json.Array
+                     (rt_list_map
+                        (fun (name, description) ->
+                          Json.Object
+                            [
+                              ("name", Json.String name);
+                              ("description", Json.String description);
+                            ])
+                        tools) );
+               ]
+           ;
+           (match
+              crate::plugin_wiring::trigger wiring domain: "session" name: "context"
+                event
+            with
+            | Error message -> failwith message
+            | Ok edited -> (
+                match crate::prompt_guard::validate system: parts ~tools edited with
+                | Ok () -> ()
+                | Error message -> failwith message))
+       | _ -> ());
+      parts
+}
+
+/* One provider turn through Runner_routing: model selection
+   (explicit, agent, history, configured, free default), credential
+   resolution, companion headers and the wire transport all live
+   there, with Chat/Messages delegating to Runner_provider and
+   Responses/Gemini/Bedrock/Vertex packages routed to their own
+   adapters; callers keep their own event rendering/settlement.
+   Run, root TUI and ACP all share this turn. */
+pub fn empty_model_ref(essage: RtAny, model_ref: RtAny) -> RtAny {
+      { id = ""; providerID = ""; variant = None }
+}
+
+pub fn codemode_hosts(arg0: RtAny /* pattern: string, Codemode_exec.host */, ashtbl: RtAny, t: RtAny) -> RtAny {
+      rt_hashtbl_create 8
+}
+
+/* codemode/warmup.ts: once per process, background, full Code
+   Mode only, failures ignored. */
+pub fn codemode_warmup_started() -> RtAny {
+     ref false
+}
+
+/* repl.ts forget: session projector (fork/revert) drops warm
+   bindings in every cached codemode host. */
+// RT-TODO: compile-loop fix: closure, labelled arguments
+// RT-TODO: pattern binding
+let () =
+  crate::session_deep::repl_forget_hook =
+    fun session_id ->
+      rt_hashtbl_iter
+        (fun _ host -> crate::codemode_exec::repl_forget host ~session_id)
+        codemode_hosts
+;
+  crate::session_deep::repl_cancel_hook = crate::codemode_exec::cancel_session_jobs
+
+
+/* Inner-tool context of each cached codemode host, so each turn
+   can adopt its surface ask + saved approvals into the host
+   (execute-script tools ask through the same surface as direct
+   tools, not the default reject of the spawning turn). */
+pub fn codemode_contexts(arg0: RtAny /* pattern: string, Tool_loop.context */, ashtbl: RtAny, t: RtAny) -> RtAny {
+      rt_hashtbl_create 8
+}
+
+pub fn codemode_asks(arg0: RtAny /* pattern: string,
+     (Permission.request -> Permission.reply * strin */, ashtbl: RtAny, t: RtAny) -> RtAny {
+      rt_hashtbl_create 8
+}
+
+/* projector session delete: repl.releaseSession warm side. */
+// RT-TODO: compile-loop fix: closure, labelled arguments
+// RT-TODO: pattern binding
+let () =
+  crate::sqlite_store::repl_release_hook =
+    fun session_id ->
+      crate::codemode_exec::cancel_session_jobs session_id;
+      rt_hashtbl_iter
+        (fun _ host -> crate::codemode_exec::repl_forget host ~session_id)
+        codemode_hosts;
+      rt_hashtbl_remove codemode_hosts session_id;
+      rt_hashtbl_remove codemode_contexts session_id;
+      rt_hashtbl_remove codemode_asks session_id
+
+
+/* worktree_wiring lives with the run command below; the namespace
+   tool handler reaches it through this hook, filled at module
+   load before any command runs. */
+pub fn worktree_wiring_hook(arg0: RtAny /* pattern: context -> directory:string -> Worktree_wire.wiring * Worktr */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+/* Compaction wiring hooks (runner/llm.ts advanceToStep boundary +
+   runStep auto/overflow), filled where compaction_executor is
+   defined below. Boundary consumes a manual compaction control;
+   auto returns Error when the step must fail; overflow reports
+   whether recovery compacted and the step should retry. */
+pub fn compaction_boundary_hook(arg0: RtAny /* pattern: context -> string -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+pub fn compaction_auto_hook(arg0: RtAny /* pattern: context -> string -> (unit, Message.error) result */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+pub fn compaction_overflow_hook(arg0: RtAny /* pattern: context -> string -> bool */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+/* precompute before the step and again at idle (with the cache
+   window); resume takes a ready idle summary before the prompt
+   is promoted. */
+pub fn compaction_precompute_hook(arg0: RtAny /* pattern: context -> string -> (int64 * string option) option -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+pub fn compaction_resume_hook(arg0: RtAny /* pattern: context -> string -> bool */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+/* ---------- host-hook tools wiring (question/subagent/websearch/
+   skill/wait/cancel/request_secret) ----------
+
+   The leaves live in Tool_task/Tool_web/Tool_hooks; this is the
+   location composition: form ask over the session deep form state
+   (terminal prompt on a tty, external client reply while serving,
+   non-interactive cancellation otherwise), subagent child sessions
+   run on a thread with background-result notice delivery, the
+   websearch service over the five provider plugins, skill
+   resolution from the configured sources, wait/cancel over the
+   codemode job registry + child sessions + inbox, and the
+   env-secret store (sqlite env_secret table when wired) with
+   shell injection and output scrubbing. */
+
+// RT-TODO: compile-loop fix: closure, labelled arguments
+pub fn flag_of(ctx: RtAny, key: RtAny) -> RtAny {
+      crate::server_seed::resolve_flags channel: app_channel ctx.config_entries
+      |> rt_list_assoc_opt key
+      |> rt_option_map (fun (state : crate::server_seed::flag_state) -> state.enabled)
+      |> rt_option_value default: false
+}
+
+/* experimental.subagent_depth from the last config document
+   that sets it (same read as media_setting); the error wording
+   has always told users to raise it, so honor it everywhere a
+   depth check runs. */
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn subagent_depth_limit(ctx: RtAny) -> RtAny {
+      let experimental =
+        rt_list_fold_left
+          (fun acc entry ->
+            match entry with
+            | Config_load.Document { info; _ } -> (
+                match rt_list_assoc_opt "experimental" info.crate::config::extra with
+                | Some (Json.Object fields as value)
+                  when rt_list_mem_assoc "subagent_depth" fields ->
+                    Some value
+                | _ -> acc)
+            | Config_load.Integration { info; _ } -> (
+                match rt_list_assoc_opt "experimental" info.crate::config::extra with
+                | Some (Json.Object fields as value)
+                  when rt_list_mem_assoc "subagent_depth" fields ->
+                    Some value
+                | _ -> acc)
+            | Config_load.Wellknown { info; _ } -> (
+                match rt_list_assoc_opt "experimental" info.crate::config::extra with
+                | Some (Json.Object fields as value)
+                  when rt_list_mem_assoc "subagent_depth" fields ->
+                    Some value
+                | _ -> acc)
+            | Config_load.Directory _ -> acc)
+          None ctx.config_entries
+      ;
+      crate::tool_task::subagent::depth_limit_of_experimental experimental
+}
+
+/* True while serving: form asks wait for an external client reply
+   instead of prompting/cancelling locally. */
+pub fn form_client_attached() -> RtAny {
+     ref false
+}
+
+/* ACP elicitation hook (acp/elicitation.ts): installed by the acp
+   command; form_ask routes credential-free question/websearch
+   forms through elicitation/create, others cancel unshown. */
+/* ACP live child updates: installed while the ACP server serves;
+   subagent start/settle report child status through it (turn.ts
+   ChildUpdate). Root is the parent session for a direct child. */
+pub fn acp_child_sink(root_session_id: String ->
+     AcpChild_session ->
+     AcpChild_event ->
+     (), option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+/* translate.ts childCreated: depth is parent depth + 1 (root
+   children are 1), title is the session title, root is the
+   topmost ancestor. */
+// RT-TODO: compile-loop fix: cons/list pattern, match arms/application
+pub fn acp_child_of(ctx: RtAny, session: Session) -> RtAny {
+      match session.parentID with
+      | None -> None
+      | Some parent_id ->
+          let walk depth seen id =
+            if rt_list_mem id seen then (depth, id)
+            else
+              match crate::session_store::get ctx.store id with
+              | Some parent -> (
+                  match parent.crate::session::parentID with
+                  | Some grandparent -> walk (depth + 1) (id :: seen) grandparent
+                  | None -> (depth, id))
+              | None -> (depth, id)
+          ;
+          let depth, root_session_id = walk 1 [ session.id ] parent_id ;
+          Some
+            ( root_session_id,
+              {
+                crate::acp::child_id = session.id;
+                parent_id;
+                depth;
+                child_title = session.title;
+              } )
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn acp_child_status(ctx: RtAny, child_id: RtAny, status: RtAny, error: RtAny) -> RtAny {
+      match (*acp_child_sink, crate::session_store::get ctx.store child_id) with
+      | Some sink, Some session -> (
+          match acp_child_of ctx session with
+          | Some (root_session_id, child) ->
+              sink ~root_session_id child (Acp.Child_status { status; error })
+          | None -> ())
+      | _ -> ()
+}
+
+/* Child internal updates (translate.ts route): installed by the
+   acp command; a child session's stream_turn emits through its
+   own translator so text/tool updates project as child updates
+   instead of merging into the parent turn. */
+pub fn acp_child_emit_hook(root_session_id: String ->
+     AcpChild_session ->
+     cwd:String ->
+     (TurnEvent -> ()) option, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+pub fn acp_elicit_hook(session_id: String ->
+     title:String ->
+     metadata:Json ->
+     fields:Json.Vec<t> ->
+     (String * Json) Option<list>, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+/* Background consumer seams (acp/turn.ts handoff): a turn woken
+   by a background-result notice while the ACP server serves
+   streams to the client and asks through it, instead of the
+   serve publisher / wait_reply registry. */
+pub fn acp_wake_emit_hook(session_id: String -> cwd:String -> (TurnEvent -> ()) option, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+pub fn acp_ask_hook(arg0: RtAny /* pattern: Permission.request -> Permission.reply * string option */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+/* ACP goal changed -> session_info_update _meta opencode/goal */
+pub fn acp_goal_hook(session_id: String -> Goal.Option<state> -> (), option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+/* ACP session.renamed -> session_info_update title (sessions.ts) */
+pub fn acp_title_hook(session_id: String -> title:String -> (), option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+/* session.renamed funnel (session.ts rename + title.ts): every
+   title write publishes to ACP (session_info_update) and serve
+   SSE (session.renamed) alike; producers register here. */
+pub fn title_event_producer(erver_events: RtAny, t: RtAny, option: RtAny, ref: RtAny) -> RtAny {
+     ref None
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn notify_title_changed(session_id: RtAny, title: RtAny) -> RtAny {
+      (match *acp_title_hook with
+       | Some hook -> hook ~session_id ~title
+       | None -> ());
+      match *title_event_producer with
+      | Some producer -> crate::server_events::session_renamed producer ~session_id ~title
+      | None -> ()
+}
+
+/* ACP slash command execution (turn.ts submit -> session.command):
+   execute_server_command is defined with the serve section below;
+   filled at module load. Returns Error message on failure. */
+pub fn acp_command_hook(arg0: RtAny /* pattern: context ->
+     directory:string ->
+     session_id:string - */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+/* TUI typed server command (prompt/index.tsx session.command):
+   execute_server_command is defined with the serve section
+   below; filled at module load. [None] = not a server command
+   (typed text is an ordinary prompt); [Some (Ok text)] = the
+   prompt text the command admits, [Ok None] = admitted
+   elsewhere (subagent command). */
+pub fn tui_server_command_hook(arg0: RtAny /* pattern: context ->
+     directory:string ->
+     mcp_registry:Mcp_wi */, option: RtAny, ref: RtAny) -> RtAny {
+      ref None
+}
+
+/* run (noninteractive.ts): forms are never shown on a TTY; a
+   question cancels with feedback, any other input request cancels
+   and fails the run. Set for the duration of [run]. */
+pub fn noninteractive_forms() -> RtAny {
+     ref false
+}
+
+pub fn question_cancelled_feedback() -> RtAny {
+      "This non-interactive run cannot ask the user questions, so the question \
+       was cancelled. Continue without an answer; make reasonable assumptions \
+       and state them."
+}
+
+/* Form.Field (schema/src/form.ts) as the presenter carries it:
+   constraints, when conditions and external fields included, so
+   the TUI validates and hides exactly like form.tsx and the
+   core re-validates the same shape on reply. */
+pub enum FormField {
+    // RT-TODO variant: Form_present.field
+}
+
+// RT-TODO: compile-loop fix: closure, function pattern match, list append, match arms/application
+pub fn form_field_json(field: form_field) -> RtAny {
+      let opt_string name = function
+        | Some value -> [ (name, Json.String value) ]
+        | None -> []
+      ;
+      let opt_int name = function
+        | Some value -> [ (name, Json.Number (string_of_int value)) ]
+        | None -> []
+      ;
+      let opt_float name = function
+        | Some value -> [ (name, Json.Number (crate::json::js_number_text value)) ]
+        | None -> []
+      ;
+      Json.Object
+        ([ ("key", Json.String field.key); ("type", Json.String field.type_) ]
+        @ opt_string "title" field.title
+        @ opt_string "description" field.description
+        @ (if field.required then [ ("required", Json.Bool true) ] else [])
+        @ (if field.hidden then [ ("hidden", Json.Bool true) ] else [])
+        @ (match field.when_ with
+           | [] -> []
+           | conditions ->
+               [
+                 ( "when",
+                   Json.Array
+                     (rt_list_map
+                        (fun (condition : crate::form_present::when_condition) ->
+                          Json.Object
+                            [
+                              ("key", Json.String condition.when_key);
+                              ("op", Json.String condition.when_op);
+                              ("value", condition.when_value);
+                            ])
+                        conditions) );
+               ])
+        @ opt_string "format" field.format
+        @ opt_int "minLength" field.min_length
+        @ opt_int "maxLength" field.max_length
+        @ opt_string "pattern" field.pattern
+        @ opt_string "placeholder" field.placeholder
+        @ opt_float "minimum" field.minimum
+        @ opt_float "maximum" field.maximum
+        @ opt_int "minItems" field.min_items
+        @ opt_int "maxItems" field.max_items
+        @ (match field.default with
+           | Some default -> [ ("default", default) ]
+           | None -> [])
+        @ (if field.custom then [ ("custom", Json.Bool true) ] else [])
+        @ opt_string "url" field.url
+        @
+        if not field.has_options then []
+        else
+          [
+            ( "options",
+              Json.Array
+                (rt_list_map
+                   (fun (value, label, description) ->
+                     Json.Object
+                       ([
+                          ("value", Json.String value);
+                          ("label", Json.String label);
+                        ]
+                       @ opt_string "description" description))
+                   field.options) );
+          ])
+}
+
+pub enum FormOutcome {
+    Form_answered((String * Json) list),
+    Form_cancelled(Option<String>),
+}
+
+// RT-TODO: compile-loop fix: exception handling, match arms/application
+pub fn read_terminal_line(_unit: ()) -> RtAny {
+      try
+        match input_line stdin with
+        | line -> Some line
+        | exception End_of_file -> None
+      with _ -> None
+}
+
+/* Terminal form UI: numbered options, free text when custom,
+   comma-separated numbers for multiselect, EOF cancels. */
+// RT-TODO: compile-loop fix: closure, cons/list pattern, extern, function pattern match, labelled arguments, match arms/application
+pub fn terminal_form(title: RtAny, fields: RtAny) -> RtAny {
+      print! "%s\n%!" title;
+      /* inactive when-fields are neither asked nor answered;
+         external fields print their URL and wait for an enter
+         acknowledgement; answers validate against the field
+         constraints and re-ask on error (auth/form.ts) */
+      let go acc = function
+        | [] -> Form_answered (rt_list_rev acc)
+        | (field : form_field) :: rest ->
+            let view =
+              {
+                (crate::form_present::create_view ~title ~fields) with
+                crate::form_present::answers = rt_list_rev acc;
+              }
+            ;
+            if
+              not
+                (rt_list_exists
+                   (fun (active : form_field) -> active.key = field.key)
+                   (crate::form_present::active_fields view))
+            then go acc rest
+            else if field.type_ = "external" then {
+              (match field.title with
+               | Some title -> print! "%s\n%!" title
+               | None -> ());
+              (match field.description with
+               | Some description -> print! "%s\n%!" description
+               | None -> ());
+              print! "%s\n%!"
+                (rt_option_value field.url default: "");
+              print!
+                "Complete the external action, then press enter to confirm.\n> %!";
+              match read_terminal_line () with
+              | None -> Form_cancelled None
+              | Some _ -> go ((field.key, Json.Bool true) :: acc) rest
+            }
+            else
+              let ask () =
+                (match field.title with
+                 | Some title -> print! "%s\n%!" title
+                 | None -> ());
+                (match field.description with
+                 | Some description -> print! "%s\n%!" description
+                 | None -> ());
+                if field.type_ = "boolean" then
+                  print! "  1. Yes\n  2. No\n%!"
+                else
+                  rt_list_iteri
+                    (fun index (_, label, description) ->
+                      print! "  %d. %s%s\n%!" (index + 1) label
+                        (match description with
+                         | Some description -> " - " + description
+                         | None -> ""))
+                    field.options;
+                if field.custom && field.options != [] then
+                  print! "  Type your own answer\n%!";
+                print! "> %!";
+                match read_terminal_line () with
+                | None -> Form_cancelled None
+                | Some line ->
+                    let line = rt_string_trim line ;
+                    let pick text =
+                      match int_of_string_opt text with
+                      | Some number
+                        when number >= 1
+                             && number <= rt_list_length field.options ->
+                          let value, _, _ =
+                            rt_list_nth field.options (number - 1)
+                          ;
+                          Some value
+                      | _ -> None
+                    ;
+                    let answer =
+                      if field.type_ = "multiselect" then
+                        let values =
+                          if line = "" then []
+                          else
+                            rt_string_split_on_char ',' line
+                            |> rt_list_filter_map (fun part ->
+                                   let part = rt_string_trim part ;
+                                   match pick part with
+                                   | Some value -> Some value
+                                   | None ->
+                                       if part = "" then None else Some part)
+                        ;
+                        Json.Array
+                          (rt_list_map (fun value -> Json.String value) values)
+                      else if field.type_ = "boolean" then
+                        match rt_string_lowercase_ascii line with
+                        | "1" | "y" | "yes" | "true" -> Json.Bool true
+                        | "2" | "n" | "no" | "false" -> Json.Bool false
+                        | "" -> (
+                            match field.default with
+                            | Some default -> default
+                            | None -> Json.Bool false)
+                        | _ -> Json.String line
+                      else if
+                        field.type_ = "number" || field.type_ = "integer"
+                      then
+                        if line = "" then
+                          rt_option_value field.default default: (Json.String "")
+                        else
+                          match float_of_string_opt line with
+                          | Some number when rt_float_is_finite number ->
+                              Json.Number (crate::json::js_number_text number)
+                          | _ -> Json.String line
+                      else
+                        match pick line with
+                        | Some value -> Json.String value
+                        | None ->
+                            if line = "" then
+                              rt_option_value field.default
+                                default: (Json.String "")
+                            else Json.String line
+                    ;
+                    let candidate =
+                      {
+                        view with
+                        crate::form_present::answers =
+                          (field.key, answer) :: view.answers;
+                      }
+                    ;
+                    (match crate::form_present::validate_field candidate field with
+                     | Some error ->
+                         print! "%s\n%!" error;
+                         ask ()
+                     | None -> go ((field.key, answer) :: acc) rest)
+              ;
+              ask ()
+      ;
+      go [] fields
+}
+
+/* Form.ask: register the form in the deep state (clients list /
+   reply / cancel it through the server routes), then settle by
+   surface. [timeout_ms] bounds the external wait (websearch
+   provider selection: 1 minute). */
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn form_ask_deep(deep: RtAny, session_id: RtAny, title: RtAny, metadata: RtAny, fields: RtAny, form_id: RtAny, timeout_ms: RtAny, cancel_message: RtAny, _unit: ()) -> RtAny {
+      let entry =
+        crate::session_deep::form_create deep id: form_id ~session_id ~title
+          metadata: (Some metadata)
+          fields: (rt_list_map form_field_json fields)
+      ;
+      match entry with
+      | Error _ -> Form_cancelled cancel_message
+      | Ok entry ->
+          let settle outcome =
+            (match outcome with
+            | Form_answered answer ->
+                ignore
+                  (crate::session_deep::form_reply deep id: entry.form_id ~answer)
+            | Form_cancelled message ->
+                ignore
+                  (crate::session_deep::form_cancel deep id: entry.form_id ~message));
+            outcome
+          ;
+          if *noninteractive_forms then
+            settle
+              (Form_cancelled
+                 (match crate::json::find "kind" metadata with
+                  | Some (Json.String "question") ->
+                      Some question_cancelled_feedback
+                  | _ -> cancel_message))
+          else
+          match *acp_elicit_hook with
+          | Some elicit -> (
+              match
+                elicit ~session_id ~title ~metadata
+                  fields: (rt_list_map form_field_json fields)
+              with
+              | Some answer -> settle (Form_answered answer)
+              | None ->
+                  settle
+                    (Form_cancelled
+                       (match crate::json::find "kind" metadata with
+                       | Some (Json.String "question") ->
+                           Some crate::form_elicitation::unshown_question_message
+                       | _ -> cancel_message)))
+          | None -> (
+              /* Attached TUI presenter (FormPrompt): the form renders
+                 as a dialog over the session. Without it the cooked
+                 terminal prompt below deadlocks against notty raw
+                 input, which is how websearch provider selection and
+                 question forms hung with no dialog shown. */
+              match
+                crate::form_present::present session_id: (Some session_id) ~title
+                  message: 
+                    (match crate::json::find "message" metadata with
+                     | Some (Json.String message) -> Some message
+                     | _ -> None)
+                  ~fields ~timeout_ms
+              with
+              | Some (Form_present.Answered answer) ->
+                  settle (Form_answered answer)
+              | Some Form_present.Cancelled ->
+                  /* form.tsx esc: cancel without message -> dismissal
+                     interrupts (question.ts CancelledError), not the
+                     non-interactive feedback */ 
+                  settle (Form_cancelled None)
+              | None ->
+          if *form_client_attached then
+            let deadline =
+              rt_option_map
+                (fun ms -> rt_unix_gettimeofday () + (float_of_int ms / 1000.))
+                timeout_ms
+            ;
+            let poll () =
+              match crate::session_deep::form_get deep entry.form_id with
+              | Some current -> (
+                  match crate::json::find "status" current.state with
+                  | Some (Json.String "answered") -> (
+                      match crate::json::find "answer" current.state with
+                      | Some (Json.Object answer) -> Form_answered answer
+                      | _ -> Form_answered [])
+                  | Some (Json.String "cancelled") ->
+                      Form_cancelled
+                        (match crate::json::find "message" current.state with
+                        | Some (Json.String message) -> Some message
+                        | _ -> cancel_message)
+                  | _ ->
+                      if
+                        match deadline with
+                        | Some deadline -> rt_unix_gettimeofday () >= deadline
+                        | None -> false
+                      then settle (Form_cancelled cancel_message)
+                      else (
+                        rt_thread_delay 0.05;
+                        poll ()))
+              | None -> Form_cancelled cancel_message
+            ;
+            poll ()
+          else if rt_unix_isatty rt_unix_stdin && rt_unix_isatty rt_unix_stdout then
+            settle (terminal_form ~title fields)
+          else settle (Form_cancelled cancel_message))
+}
+
+pub fn form_ask(ctx: RtAny) -> RtAny {
+     form_ask_deep ctx.deep
+}
+
+/* MCP elicitation (index.ts): the form registers in the deep
+   state and presents on the attached surface like any Form.ask
+   -- the TUI FormPrompt (external URL fields included), the
+   terminal prompt, or a server client poll. Without this the
+   elicitation only registered and polled, so a TUI user never
+   saw the URL/form request and the tool call hung. */
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+// RT-TODO: pattern binding
+let () =
+  crate::mcp_wiring::elicitation_present_hook =
+    Some
+      (fun deep (request : crate::mcp::form_request) ->
+        let fields =
+          rt_list_map
+            (fun (field : crate::auth_login::form_field) ->
+              crate::form_present::make_field key: field.key title: field.title
+                description: field.description required: field.required
+                custom: field.custom hidden: field.hidden
+                has_options: field.has_options
+                default: field.default
+                options: 
+                  (rt_list_map
+                     (fun (value, label) ->
+                       ( value,
+                         label,
+                         rt_list_assoc_opt value field.option_descriptions ))
+                     field.options)
+                format: field.format min_length: field.min_length
+                max_length: field.max_length pattern: field.pattern
+                placeholder: field.placeholder minimum: field.minimum
+                maximum: field.maximum min_items: field.min_items
+                max_items: field.max_items
+                when_: 
+                  (rt_list_map
+                     (fun (key, op, value) ->
+                       {
+                         crate::form_present::when_key = key;
+                         when_op = op;
+                         when_value = value;
+                       })
+                     field.when_)
+                url: field.url field.field_type)
+            request.fields
+        in
+        match
+          form_ask_deep deep session_id: request.session_id
+            title: request.title metadata: request.metadata ~fields
+            form_id: request.id ()
+        with
+        | Form_answered answer -> Mcp.Answered answer
+        | Form_cancelled _ -> Mcp.Not_answered)
+
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn question_ask_of(ctx: RtAny) -> RtAny {
+      fun (request : crate::tool_task::question::form_request) ->
+        let fields =
+          rt_list_map
+            (fun (field : crate::tool_task::question::field) ->
+              /* question.ts toField: not required, may submit unanswered */
+              crate::form_present::make_field key: field.key title: field.title
+                description: field.description custom: field.custom
+                has_options: true options: 
+                  (rt_list_map
+                     (fun (value, label, description) ->
+                       (value, label, Some description))
+                     field.options)
+                field.type_)
+            request.fields
+        ;
+        match
+          form_ask ctx session_id: request.session_id title: request.title
+            metadata: request.metadata ~fields
+            cancel_message: question_cancelled_feedback ()
+        with
+        | Form_cancelled message -> Tool_task.Question.Cancelled message
+        | Form_answered answer ->
+            Tool_task.Question.Answered
+              (rt_list_map
+                 (fun (key, value) ->
+                   ( key,
+                     match value with
+                     | Json.Array values ->
+                         Tool_task.Question.Multiple
+                           (rt_list_filter_map crate::json::as_string values)
+                     | Json.String value -> Tool_task.Question.Single value
+                     | other ->
+                         Tool_task.Question.Single (crate::json::to_string other) ))
+                 answer)
+}
+
+/* ---------- subagent child sessions ---------- */
+
+/* Running/finished subagent children started by the subagent tool
+   in this process: child id -> (parent id, agent, description,
+   started ms, state). State: running | completed | error |
+   cancelled, with the report body once settled. */
+pub struct SubagentJob {
+    pub parent_id: String,
+    pub agent: String,
+    pub description: String,
+    pub started_ms: i64,
+    pub status: String,
+    pub completed_ms: Option<i64>,
+    pub body: Option<String>,
+    pub claimed: bool,
+}
+
+pub fn subagent_jobs(arg0: RtAny /* pattern: string, subagent_job */, ashtbl: RtAny, t: RtAny) -> RtAny {
+     rt_hashtbl_create 16
+}
+
+pub fn subagent_jobs_mutex() -> RtAny {
+     rt_mutex_create ()
+}
+
+// RT-TODO: compile-loop fix: exception handling
+pub fn with_subagent_jobs(f: RtAny) -> RtAny {
+      rt_mutex_lock subagent_jobs_mutex;
+      let result = try f () with exn -> rt_mutex_unlock subagent_jobs_mutex; raise exn ;
+      rt_mutex_unlock subagent_jobs_mutex;
+      result
+}
+
+/* schema/job.ts Subagent + job.ts Event.Updated: title is the
+   description (tool/plugin/subagent.ts). The host installs the
+   SSE publisher where serve_event_producer is defined. */
+// RT-TODO: compile-loop fix: match arms/application
+pub fn subagent_job_json(child_id: RtAny, job: RtAny) -> RtAny {
+      Json.Object
+        [
+          ("kind", Json.String "subagent");
+          ("id", Json.String child_id);
+          ("sessionID", Json.String job.parent_id);
+          ("status", Json.String job.status);
+          ("title", Json.String job.description);
+          ( "time",
+            Json.Object
+              ([
+                 ("started", Json.Number (string_of_int job.started_ms));
+               ]
+              @
+              match job.completed_ms with
+              | Some at -> [ ("completed", Json.Number (string_of_int at)) ]
+              | None -> []) );
+          ("childSessionID", Json.String child_id);
+          ("agent", Json.String job.agent);
+          ("description", Json.String job.description);
+        ]
+}
+
+pub fn subagent_updated_hook(arg0: RtAny /* pattern: Json.t -> unit */, option: RtAny, ref: RtAny) -> RtAny {
+     ref None
+}
+
+// RT-TODO: compile-loop fix: closure, exception handling
+pub fn notify_subagent_updated(child_id: RtAny, job: RtAny) -> RtAny {
+      rt_option_iter
+        (fun hook -> try hook (subagent_job_json child_id job) with _ -> ())
+        *subagent_updated_hook
+}

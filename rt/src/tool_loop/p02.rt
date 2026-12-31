@@ -1,0 +1,933 @@
+// Ported from lib/tool_loop.ml (ococ 0.1.249)
+// part 02 of tool_loop
+
+pub fn execute_read<T0, T1, T2>(context: T0, call: T1, input: T2) {
+  match decoder_of call.name input /*RT-TODO with*/
+  Err message => failed call "tool.execution" message
+  Ok decoder =>
+      let path = req_string decoder "path" ;
+      let offset = opt_int decoder "offset" ;
+      let limit = opt_int /*RT-TODO label*/ min: 0 decoder "limit" ;
+      (match
+         finish_decode call.name input decoder (||
+             { crate::tool_read::path; offset; limit })
+       /*RT-TODO with*/
+       Err message => failed call "tool.execution" message
+       Ok tool_input => (
+           let authorize (request : crate::tool_read::permission_request) =
+             authorize context call /*RT-TODO label*/ action: request.action
+               /*RT-TODO label*/ resources: request.resources /*RT-TODO label*/ save: (Some request.save)
+           ;
+           // skill:// reads resolve through the same registry as
+// the skill tool; only virtual skills are readable.
+           let skill_lookup id =
+             match context.skill_resolve /*RT-TODO with*/
+             None => None
+             Some resolve => (
+                 match resolve id /*RT-TODO with*/
+                 | Ok (Some skill)
+                   if /*RT-TODO guard*/ crate::string::length skill.crate::instructions::path >= 8
+                        && crate::string::sub skill.crate::instructions::path 0 8
+                           = "skill://" ->
+                     Some
+                       {
+                         crate::tool_read::skill_id = skill.id;
+                         approval_resources:  [ skill.id ];
+                         approval_save:  [ skill.id ];
+                         manifest:  skill.content;
+                         files:  skill.files;
+                       }
+                 _: > None)
+           ;
+           match
+             crate::tool_read::execute /*RT-TODO label*/ cwd: context.cwd authorize skill_lookup
+               /*RT-TODO label*/ allows_read: (|resource|
+                 allows context /*RT-TODO label*/ action: "read" /*RT-TODO label*/ resources: [ resource ])
+               /*RT-TODO opt-label*/ discover: context.instruction_discover
+               /*RT-TODO label*/ codemode: context.codemode tool_input
+           /*RT-TODO with*/
+           Err message => failed call "tool.execution" message
+           Ok result =>
+               let content =
+                 match result.output /*RT-TODO with*/
+                 crate::tool_read::media { mime; name; bytes; _ } =>
+                     // tool.ts normalizeImages: image file content goes
+// through Image.normalize; ResizerUnavailable keeps
+// the original, Decode/Size drop the image with an
+// omission note. Non-image media passes through.
+                     let text =
+                       crate::message::tool_text
+                         {
+                           text: 
+                             crate::tool_read::to_model_content /*RT-TODO label*/ path: result.path offset
+                               result.output;
+                         }
+                     ;
+                     let file mime bytes =
+                       crate::message::tool_file
+                         {
+                           uri: 
+                             "data:"  /*RT-TODO concat*/ +  mime  /*RT-TODO concat*/ +  ";base64,"  /*RT-TODO concat*/ +  base64_encode bytes;
+                           mime;
+                           // toModelContent names the file by the
+// path as written, not the basename.
+                           name:  Some result.path;
+                         }
+                     ;
+                     if
+                       crate::string::length mime >= 6
+                       && crate::string::sub mime 0 6 = "image/"
+                     { /*RT-TODO if-then*/
+                       match
+                         crate::image_resize::normalize_bytes
+                           /*RT-TODO label*/ limits: crate::image_resize::default_limits /*RT-TODO label*/ resource: name
+                           mime bytes
+                       /*RT-TODO with*/
+                       Ok (mime, bytes) => [ text; file mime bytes ]
+                       Err crate::image_resize::resizer_unavailable =>
+                           [ text; file mime bytes ]
+                       Err error =>
+                           [
+                             text;
+                             crate::message::tool_text
+                               {
+                                 text: 
+                                   crate::image_resize::omitted_note /*RT-TODO label*/ count: 1 error;
+                               };
+                           ]
+                     } else { /*RT-TODO else*/ [ text; file mime bytes ]
+                 _: >
+                     text_content
+                       (crate::tool_read::to_model_content /*RT-TODO label*/ path: result.path offset result.output)
+               ;
+               let output =
+                 match result.output /*RT-TODO with*/
+                 crate::tool_read::text { offset; next; content; _ } =>
+                     crate::message::object
+                       ([ ("type", crate::message::string "text");
+                          ("offset", crate::message::int offset);
+                          ("content", crate::message::string content) ]
+                        /*RT-TODO append*/ + opt_field "next" (crate::option::map (|n| crate::message::int n) next))
+                 crate::tool_read::directory { next; entries } =>
+                     crate::message::object
+                       ([ ("type", crate::message::string "directory");
+                          ( "entries",
+                            crate::message::array
+                              (crate::list::map (|e| crate::message::string e) entries) ) ]
+                        /*RT-TODO append*/ + opt_field "next" (crate::option::map (|n| crate::message::int n) next))
+                 crate::tool_read::media { mime; name; uri; _ } =>
+                     crate::message::object
+                       [
+                         ("type", crate::message::string "media");
+                         ("uri", crate::message::string uri);
+                         ("mime", crate::message::string mime);
+                         ("name", crate::message::string name);
+                       ]
+               ;
+               settle call
+                 (Completed
+                    {
+                      content;
+                      metadata: 
+                        Some [ ("truncated", crate::message::bool result.truncated) ];
+                      output:  Some output;
+                    })))
+}
+
+
+pub fn execute_glob<T0, T1, T2>(context: T0, call: T1, input: T2) {
+  let signature = expected_input_signature context call.name ;
+  match decoder_of signature call.name input /*RT-TODO with*/
+  Err message => failed call "tool.execution" message
+  Ok decoder =>
+      let pattern = req_string decoder "pattern" ;
+      let path = opt_string decoder "path" ;
+      let hidden = opt_bool decoder "hidden" ;
+      let limit =
+        opt_int /*RT-TODO label*/ min: 1 /*RT-TODO label*/ min_message: "Expected a value greater than or equal to 1" decoder
+          "limit"
+      ;
+      (match
+         finish_decode signature call.name input decoder (||
+             { crate::tool_glob::pattern; path; hidden; limit })
+       /*RT-TODO with*/
+       Err message => failed call "tool.execution" message
+       Ok tool_input => (
+           let authorize (request : crate::tool_glob::permission_request) =
+             authorize_with_metadata context call /*RT-TODO label*/ action: request.action
+               /*RT-TODO label*/ resources: request.resources /*RT-TODO label*/ metadata: Vec::new()
+               /*RT-TODO label*/ metadata_json: request.metadata /*RT-TODO label*/ save: request.save ()
+           ;
+           match
+             crate::tool_glob::execute /*RT-TODO label*/ location: context.location
+               /*RT-TODO label*/ project_directory: context.project_directory /*RT-TODO label*/ cwd: context.cwd
+               authorize tool_input
+           /*RT-TODO with*/
+           Err message => failed call "tool.execution" message
+           Ok result =>
+               settle call
+                 (Completed
+                    {
+                      content: 
+                        text_content
+                          (crate::tool_glob::to_model_content /*RT-TODO label*/ cwd: context.location
+                             result.entries result.truncated);
+                      metadata: 
+                        Some
+                          [
+                            ("count", crate::message::int result.count);
+                            ("truncated", crate::message::bool result.truncated);
+                          ];
+                      output: 
+                        Some
+                          (crate::message::array
+                             (crate::list::map
+                                (|entry, :, crate::tool_glob::entry|
+                                  crate::message::object
+                                    [
+                                      ("path", crate::message::string entry.path);
+                                      ("type", crate::message::string entry.entry_type);
+                                    ])
+                                result.entries));
+                    })))
+}
+
+
+pub fn execute_grep<T0, T1, T2>(context: T0, call: T1, input: T2) {
+  let signature = expected_input_signature context call.name ;
+  match decoder_of signature call.name input /*RT-TODO with*/
+  Err message => failed call "tool.execution" message
+  Ok decoder =>
+      let pattern = req_string decoder "pattern" ;
+      if pattern = "" && decoder.issues = Vec::new() { /*RT-TODO if-then*/
+        issue decoder "pattern" "Pattern must not be empty";
+      let path = opt_string decoder "path" ;
+      let include_ = opt_string decoder "include" ;
+      let literal = opt_bool decoder "literal" ;
+      let case_sensitive = opt_bool decoder "caseSensitive" ;
+      let limit =
+        opt_int /*RT-TODO label*/ min: 1 /*RT-TODO label*/ min_message: "Expected a value greater than or equal to 1" decoder
+          "limit"
+      ;
+      (match
+         finish_decode signature call.name input decoder (||
+             {
+               crate::tool_grep::pattern;
+               path;
+               include_;
+               literal;
+               case_sensitive;
+               limit;
+             })
+       /*RT-TODO with*/
+       Err message => failed call "tool.execution" message
+       Ok tool_input => (
+           let authorize (request : crate::tool_grep::permission_request) =
+             authorize_with_metadata context call /*RT-TODO label*/ action: request.action
+               /*RT-TODO label*/ resources: request.resources /*RT-TODO label*/ metadata: Vec::new()
+               /*RT-TODO label*/ metadata_json: request.metadata /*RT-TODO label*/ save: request.save ()
+           ;
+           match
+             crate::tool_grep::execute
+               /*RT-TODO opt-label*/ max_bytes: 
+                 (crate::option::map
+                    (|output, :, crate::tool_output::t| output.limits.max_bytes)
+                    context.tool_output)
+               /*RT-TODO label*/ location: context.location
+               /*RT-TODO label*/ project_directory: context.project_directory /*RT-TODO label*/ cwd: context.cwd
+               authorize tool_input
+           /*RT-TODO with*/
+           Err message => failed call "tool.execution" message
+           Ok result =>
+               settle call
+                 (Completed
+                    {
+                      content:  text_content result.content;
+                      metadata: 
+                        Some
+                          [
+                            ("matches", crate::message::int result.count);
+                            ("truncated", crate::message::bool result.truncated);
+                          ];
+                      output: 
+                        Some
+                          (crate::message::array
+                             (crate::list::map
+                                (|match_, :, crate::tool_grep::match_|
+                                  crate::message::object
+                                    [
+                                      ( "entry",
+                                        crate::message::object
+                                          [
+                                            ( "path",
+                                              crate::message::string match_.entry_path );
+                                            ( "type",
+                                              crate::message::string match_.entry_type );
+                                          ] );
+                                      ("line", crate::message::int match_.line);
+                                      ("offset", crate::message::int match_.offset);
+                                      ("text", crate::message::string match_.text);
+                                      ( "submatches",
+                                        crate::message::array
+                                          (crate::list::map
+                                             (|sub, :, crate::tool_grep::submatch|
+                                               crate::message::object
+                                                 [
+                                                   ("text", crate::message::string sub.text);
+                                                   ("start", crate::message::int sub.start);
+                                                   ("end", crate::message::int sub.end_);
+                                                 ])
+                                             match_.submatches) );
+                                    ])
+                                result.matches));
+                    })))
+}
+
+
+pub fn execute_edit<T0, T1, T2>(context: T0, call: T1, input: T2) {
+  match decoder_of call.name input /*RT-TODO with*/
+  Err message => failed call "tool.execution" message
+  Ok decoder =>
+      let path = req_string decoder "path" ;
+      let old_string = req_string decoder "oldString" ;
+      let new_string = req_string decoder "newString" ;
+      let replace_all =
+        crate::option::value (opt_bool decoder "replaceAll") /*RT-TODO label*/ default: false
+      ;
+      (match
+         finish_decode call.name input decoder (||
+             { crate::tool_edit::edit::path; old_string; new_string; replace_all })
+       /*RT-TODO with*/
+       Err message => failed call "tool.execution" message
+       Ok tool_input => (
+           let authorize (request : crate::tool_edit::permission_request) =
+             authorize_with_metadata context call /*RT-TODO label*/ action: request.action
+               /*RT-TODO label*/ resources: request.resources /*RT-TODO label*/ metadata: Vec::new()
+               /*RT-TODO opt-label*/ files: 
+                 (crate::option::map
+                    (|files|
+                      crate::message::array (crate::list::map diff_json files))
+                    request.files)
+               /*RT-TODO label*/ save: (Some request.save) ()
+           ;
+           let target = crate::tool_edit::resolve_target /*RT-TODO label*/ cwd: context.cwd path ;
+           let allows_read =
+             allows context /*RT-TODO label*/ action: "read" /*RT-TODO label*/ resources: [ target.resource ]
+           ;
+           match
+             crate::tool_edit::edit::execute /*RT-TODO label*/ cwd: context.cwd authorize allows_read
+               /*RT-TODO label*/ format_file: (format_file context) tool_input
+           /*RT-TODO with*/
+           Err message => failed call "tool.execution" message
+           Ok result =>
+               settle call
+                 (Completed
+                    {
+                      content:  text_content result.output;
+                      metadata: 
+                        Some
+                          [
+                            ( "files",
+                              crate::message::array [ diff_json result.diff ] );
+                          ];
+                      output:  Some (crate::message::string result.output);
+                    })))
+}
+
+
+pub fn execute_write<T0, T1, T2>(context: T0, call: T1, input: T2) {
+  match decoder_of call.name input /*RT-TODO with*/
+  Err message => failed call "tool.execution" message
+  Ok decoder =>
+      let path = req_string decoder "path" ;
+      let content = req_string decoder "content" ;
+      (match
+         finish_decode call.name input decoder (||
+             { crate::tool_edit::write::path; content })
+       /*RT-TODO with*/
+       Err message => failed call "tool.execution" message
+       Ok tool_input => (
+           let authorize (request : crate::tool_edit::permission_request) =
+             authorize_with_metadata context call /*RT-TODO label*/ action: request.action
+               /*RT-TODO label*/ resources: request.resources /*RT-TODO label*/ metadata: Vec::new()
+               /*RT-TODO opt-label*/ files: 
+                 (crate::option::map
+                    (|files|
+                      crate::message::array (crate::list::map diff_json files))
+                    request.files)
+               /*RT-TODO label*/ save: (Some request.save) ()
+           ;
+           match
+             crate::tool_edit::write::execute /*RT-TODO label*/ cwd: context.cwd authorize
+               /*RT-TODO label*/ format_file: (format_file context) tool_input
+           /*RT-TODO with*/
+           Err message => failed call "tool.execution" message
+           Ok result =>
+               settle call
+                 (Completed
+                    {
+                      content:  text_content result.output;
+                      metadata:  None;
+                      output:  Some (crate::message::string result.output);
+                    })))
+}
+
+
+pub fn execute_patch<T0, T1, T2>(context: T0, call: T1, input: T2) {
+  match decoder_of call.name input /*RT-TODO with*/
+  Err message => failed call "tool.execution" message
+  Ok decoder =>
+      let patch_text = req_string decoder "patchText" ;
+      (match
+         finish_decode call.name input decoder (||
+             { crate::tool_patch::patch_text })
+       /*RT-TODO with*/
+       Err message => failed call "tool.execution" message
+       Ok tool_input => (
+           let authorize (request : crate::tool_edit::permission_request) =
+             authorize_with_metadata context call /*RT-TODO label*/ action: request.action
+               /*RT-TODO label*/ resources: request.resources
+               /*RT-TODO label*/ metadata: 
+                 (match request.metadata /*RT-TODO with*/
+                  Some metadata => metadata
+                  None =>
+                      // The edit assert carries {filepath, diff,
+// files}; an external assert without its own
+// metadata carries none.
+                      if request.action != "edit" { /*RT-TODO if-then*/ Vec::new()
+                      } else { /*RT-TODO else*/
+                        [
+                          ("filepath", crate::string::concat ", " request.resources);
+                          ( "diff",
+                            match request.files /*RT-TODO with*/
+                            Some files =>
+                                crate::string::concat ""
+                                  (crate::list::map
+                                     (|f, :, crate::tool_edit::file_diff|
+                                       f.patch  /*RT-TODO concat*/ +  "\n")
+                                     files)
+                            None => "" );
+                        ])
+               /*RT-TODO opt-label*/ files: 
+                 (crate::option::map
+                    (|files|
+                      crate::message::array (crate::list::map diff_json files))
+                    request.files)
+               /*RT-TODO label*/ save: (Some request.save) ()
+           ;
+           match
+             crate::tool_patch::execute /*RT-TODO label*/ cwd: context.cwd authorize
+               /*RT-TODO label*/ format_file: (format_file context) tool_input
+           /*RT-TODO with*/
+           Err message => failed call "tool.execution" message
+           Ok result =>
+               settle call
+                 (Completed
+                    {
+                      content:  text_content result.output;
+                      metadata: 
+                        Some
+                          [
+                            ( "files",
+                              crate::message::array
+                                (crate::list::map diff_json result.files) );
+                          ];
+                      output:  Some (crate::message::object Vec::new());
+                    })))
+}
+
+
+pub fn execute_shell<T0, T1, T2>(context: T0, call: T1, input: T2) {
+  let signature = expected_input_signature context call.name ;
+  match decoder_of signature call.name input /*RT-TODO with*/
+  Err message => failed call "tool.execution" message
+  Ok decoder =>
+      let command = req_string decoder "command" ;
+      let workdir = opt_string decoder "workdir" ;
+      let timeout = opt_int /*RT-TODO label*/ min: 0 decoder "timeout" ;
+      let background = opt_bool decoder "background" ;
+      let persistent = opt_bool decoder "persistent" ;
+      (match
+         finish_decode signature call.name input decoder (||
+             { crate::tool_bash::command; workdir; timeout; background })
+       /*RT-TODO with*/
+       Err message => failed call "tool.execution" message
+       Ok tool_input => (
+           let authorize (request : crate::tool_bash::permission_request) =
+             if
+               authorize_with_metadata context call /*RT-TODO label*/ action: request.action
+                 /*RT-TODO label*/ resources: request.resources /*RT-TODO label*/ metadata: request.metadata
+                 /*RT-TODO label*/ save: request.save ()
+             { /*RT-TODO if-then*/ Ok ()
+             } else { /*RT-TODO else*/ Err ("Permission denied: "  /*RT-TODO concat*/ +  request.action)
+           ;
+           let interrupted_metadata = None ;
+           let limits =
+             crate::option::map
+               (|output, :, crate::tool_output::t| output.limits)
+               context.tool_output
+           ;
+           match
+             crate::tool_bash::execute authorize /*RT-TODO label*/ cwd: context.cwd
+               /*RT-TODO label*/ has_shell_deny: (crate::permission::has_deny context.policy "shell")
+               /*RT-TODO label*/ persistent: (crate::option::value persistent /*RT-TODO label*/ default: false)
+               /*RT-TODO label*/ subagent_join: context.subagent_join
+               /*RT-TODO label*/ automation: context.automation /*RT-TODO label*/ codemode: context.codemode
+               /*RT-TODO label*/ codemode_timeout: context.codemode_shell_timeout
+               /*RT-TODO label*/ wait: context.wait_offered
+               /*RT-TODO opt-label*/ max_lines: 
+                 (crate::option::map
+                    (|limits, :, crate::tool_output::limits| limits.max_lines)
+                    limits)
+               /*RT-TODO opt-label*/ max_bytes: 
+                 (crate::option::map
+                    (|limits, :, crate::tool_output::limits|
+                      min limits.max_bytes (64 * 1024 * 1024))
+                    limits)
+               /*RT-TODO label*/ on_interrupted: (|metadata|
+                 interrupted_metadata:  Some metadata)
+               /*RT-TODO label*/ on_started: (|shell_id|
+                 match context.progress /*RT-TODO with*/
+                 Some progress =>
+                     progress /*RT-TODO label*/ id: call.id
+                       [ ("shellID", crate::message::string shell_id) ]
+                 None => ())
+               /*RT-TODO label*/ cancelled: (||
+                 crate::provider_transport::interrupted ()
+                 || crate::session_execution::is_interrupted context.session_id)
+               /*RT-TODO label*/ session_id: context.session_id
+               /*RT-TODO opt-label*/ shell: 
+                 (crate::option::map
+                    (|select|
+                      crate::platform::shell::resolve_service select crate::platform::shell::compat)
+                    context.shell_select)
+               /*RT-TODO label*/ extra_env: 
+                 (match context.shell_env /*RT-TODO with*/
+                 Some resolve => resolve ()
+                 None => Vec::new())
+               tool_input
+           /*RT-TODO with*/
+           Err message => (
+               match interrupted_metadata /*RT-TODO with*/
+               Some metadata =>
+                   failed_with_metadata call "tool.execution" message (Some metadata)
+               None => failed call "tool.execution" message)
+           Ok output =>
+               let timeout_ms =
+                 if context.subagent_join
+                    && crate::option::value persistent /*RT-TODO label*/ default: false
+                 { /*RT-TODO if-then*/ 0
+                 } else { /*RT-TODO else*/
+                   match timeout /*RT-TODO with*/
+                   Some value if /*RT-TODO guard*/ value > 0 =>
+                       if context.codemode && context.codemode_shell_timeout
+                       { /*RT-TODO if-then*/ min value crate::tool_bash::codemode_max_timeout_ms
+                       } else { /*RT-TODO else*/ if
+                         context.codemode || context.automation
+                         || crate::option::value background /*RT-TODO label*/ default: false
+                       { /*RT-TODO if-then*/ value
+                       } else { /*RT-TODO else*/ min value crate::tool_bash::max_timeout_ms
+                   _: >
+                       if context.codemode && context.codemode_shell_timeout
+                       { /*RT-TODO if-then*/ crate::tool_bash::codemode_timeout_ms
+                       } else { /*RT-TODO else*/ crate::tool_bash::default_timeout_ms
+               ;
+               let content =
+                 crate::list::map
+                   (|text| crate::message::tool_text { text })
+                   (crate::tool_bash::to_model_content /*RT-TODO label*/ wait: context.wait_offered
+                      output timeout_ms)
+               ;
+               let structured =
+                 crate::message::object
+                   (opt_field "shellID"
+                      (crate::option::map (|id| crate::message::string id) output.shell_id)
+                    /*RT-TODO append*/ + [
+                        ( "exitCode",
+                          match output.exit_code /*RT-TODO with*/
+                          Some code => crate::message::int code
+                          None => crate::message::null );
+                      ]
+                    /*RT-TODO append*/ + opt_field "signal"
+                        (crate::option::map (|s| crate::message::string s) output.signal)
+                    /*RT-TODO append*/ + [ ("truncated", crate::message::bool output.truncated) ]
+                    /*RT-TODO append*/ + opt_field "fullOutputPath"
+                        (crate::option::map
+                           (|p| crate::message::string p)
+                           output.full_output_path)
+                    /*RT-TODO append*/ + opt_field "pid"
+                        (crate::option::map (|pid| crate::message::int pid) output.pid)
+                    /*RT-TODO append*/ + [
+                        ("wallTimeSeconds", crate::message::float output.wall_time_seconds);
+                        ("output", crate::message::string output.output);
+                      ])
+               ;
+               settle call
+                 (Completed
+                    {
+                      content;
+                      // toolResult metadata order:
+// {status, truncated, exit, signal, timeout,
+// killed, shellID, pid}
+                      metadata: 
+                        Some
+                          ([
+                             ( "status",
+                               crate::message::string
+                                 (match output.status /*RT-TODO with*/
+                                  crate::tool_bash::completed => "completed"
+                                  crate::tool_bash::running => "running") );
+                             ("truncated", crate::message::bool output.truncated);
+                           ]
+                           /*RT-TODO append*/ + opt_field "exit"
+                               (crate::option::map (|c| crate::message::int c) output.exit_code)
+                           /*RT-TODO append*/ + opt_field "signal"
+                               (crate::option::map (|s| crate::message::string s) output.signal)
+                           /*RT-TODO append*/ + (if output.timeout
+                              { /*RT-TODO if-then*/ [ ("timeout", crate::message::bool true) ]
+                              } else { /*RT-TODO else*/ Vec::new())
+                           /*RT-TODO append*/ + opt_field "shellID"
+                               (crate::option::map
+                                  (|id| crate::message::string id)
+                                  output.shell_id)
+                           /*RT-TODO append*/ + opt_field "pid"
+                               (crate::option::map
+                                  (|pid| crate::message::int pid)
+                                  output.pid));
+                      output:  Some structured;
+                    })))
+
+
+// ---------- direct built-ins: question/subagent/todo/web ----------
+}
+
+
+pub fn json_of_message() {
+ match /*RT-TODO function*/
+  crate::message::null => crate::json::null
+  crate::message::bool value => crate::json::bool value
+  crate::message::int value => crate::json::number (string_of_int value)
+  crate::message::float value => crate::json::number (crate::printf::sprintf "{}" value)
+  crate::message::string value => crate::json::string value
+  crate::message::array values => crate::json::array (crate::list::map json_of_message values)
+  crate::message::object fields =>
+      crate::json::object (crate::list::map (|k,, v| (k, json_of_message v)) fields)
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn message_of_json() {
+ match /*RT-TODO function*/
+  crate::json::null => crate::message::null
+  crate::json::bool value => crate::message::bool value
+  crate::json::number text => (
+      match int_of_string_opt text /*RT-TODO with*/
+      Some value => crate::message::int value
+      None => (
+          match float_of_string_opt text /*RT-TODO with*/
+          Some value => crate::message::float value
+          None => crate::message::string text))
+  crate::json::string value => crate::message::string value
+  crate::json::array values => crate::message::array (crate::list::map message_of_json values)
+  crate::json::object fields =>
+      crate::message::object (crate::list::map (|k,, v| (k, message_of_json v)) fields)
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn metadata_of_json() {
+ match /*RT-TODO function*/
+  crate::json::object fields =>
+      Some (crate::list::map (|k,, v| (k, message_of_json v)) fields)
+  _: > None
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn completed_text<T0, T1, T2, T3>(call: T0, content: T1, metadata: T2, output: T3) {
+  settle call
+    (Completed
+       { content:  text_content content; metadata; output })
+}
+
+
+pub fn execute_todowrite<T0, T1, T2>(context: T0, call: T1, input: T2) {
+  match crate::tool_task::todo::validate (json_of_message input) /*RT-TODO with*/
+  Err issues =>
+      failed call "tool.execution" (invalid_arguments call.name issues input)
+  Ok tool_input => (
+      let authorize (request : crate::tool_task::permission_request) =
+        authorize context call /*RT-TODO label*/ action: request.action
+          /*RT-TODO label*/ resources: request.resources /*RT-TODO label*/ save: request.save
+      ;
+      match
+        crate::tool_task::todo::execute authorize /*RT-TODO label*/ state: context.todo_state tool_input
+      /*RT-TODO with*/
+      Err message => failed call "tool.execution" message
+      Ok result =>
+          completed_text call /*RT-TODO label*/ content: result.content
+            /*RT-TODO label*/ metadata: (metadata_of_json result.metadata)
+            /*RT-TODO label*/ output: 
+              (Some
+                 (crate::message::object
+                    [
+                      ( "todos",
+                        message_of_json
+                          (crate::tool_task::todo::todos_to_json result.output.todos) );
+                    ])))
+}
+
+
+pub fn execute_question<T0, T1, T2>(context: T0, call: T1, input: T2) {
+  match crate::tool_task::question::validate (json_of_message input) /*RT-TODO with*/
+  Err issues =>
+      failed call "tool.execution" (invalid_arguments call.name issues input)
+  Ok tool_input => (
+      match context.question_ask /*RT-TODO with*/
+      None =>
+          // no ask channel: dismissal defect, stop the turn
+          context.declined = true;
+          settle call Declined
+      Some ask => (
+          let ask request =
+            crate::mutex::lock context.question_mutex;
+            crate::fun::protect
+              /*RT-TODO label*/ finally: (|| crate::mutex::unlock context.question_mutex)
+              (|| ask request)
+          ;
+          let authorize (request : crate::tool_task::permission_request) =
+            authorize context call /*RT-TODO label*/ action: request.action
+              /*RT-TODO label*/ resources: request.resources /*RT-TODO label*/ save: request.save
+          ;
+          match
+            crate::tool_task::question::execute authorize ask
+              /*RT-TODO label*/ session_id: context.session_id /*RT-TODO opt-label*/ message_id: context.message_id
+              /*RT-TODO opt-label*/ parent_id: 
+                (if context.codemode { /*RT-TODO if-then*/ context.parent_call_id } else { /*RT-TODO else*/ None)
+              /*RT-TODO label*/ call_id: call.id tool_input
+          /*RT-TODO with*/
+          Err message => failed call "tool.execution" message
+          Ok result =>
+              completed_text call /*RT-TODO label*/ content: result.content
+                /*RT-TODO label*/ metadata: (metadata_of_json result.metadata)
+                /*RT-TODO label*/ output: 
+                  (Some
+                     (crate::message::object
+                        [
+                          ( "answers",
+                            crate::message::array
+                              (crate::list::map
+                                 (|values|
+                                   crate::message::array
+                                     (crate::list::map
+                                        (|v| crate::message::string v)
+                                        values))
+                                 result.output.answers) );
+                        ]))
+          exception crate::tool_task::question::cancelled =>
+              // dismissal defect: settle Declined so the step
+// interrupts instead of feeding the model a
+// tool error it continues from (esc appeared
+// to not cancel)
+              context.declined = true;
+              settle call Declined))
+}
+
+
+pub fn execute_webfetch<T0, T1, T2>(context: T0, call: T1, input: T2) {
+  match decoder_of call.name input /*RT-TODO with*/
+  Err message => failed call "tool.execution" message
+  Ok decoder =>
+      let url = req_string decoder "url" ;
+      let format =
+        match opt_string decoder "format" /*RT-TODO with*/
+        None => crate::tool_web::webfetch::markdown
+        Some text => (
+            match crate::tool_web::webfetch::format_of_string text /*RT-TODO with*/
+            Some format => format
+            None =>
+                issue decoder "format" "Expected \"text\", \"markdown\" or \"html\"";
+                crate::tool_web::webfetch::markdown)
+      ;
+      let timeout =
+        match crate::list::assoc_opt "timeout" decoder.fields /*RT-TODO with*/
+        None => None
+        Some (crate::message::int value) => Some (float_of_int value)
+        Some (crate::message::float value) => Some value
+        Some _ =>
+            issue decoder "timeout" "Expected number";
+            None
+      ;
+      (match timeout /*RT-TODO with*/
+       Some value if /*RT-TODO guard*/ !(crate::float::is_finite value && value > 0.0 && value <= 120.0) =>
+           issue decoder "timeout"
+             "Expected a value greater than 0 and less than or equal to 120"
+       _: > ());
+      (match
+         finish_decode call.name input decoder (||
+             { crate::tool_web::webfetch::url; format; timeout })
+       /*RT-TODO with*/
+       Err message => failed call "tool.execution" message
+       Ok tool_input => (
+           let authorize (request : crate::tool_web::permission_request) =
+             if
+               authorize_with_metadata context call /*RT-TODO label*/ action: request.action
+                 /*RT-TODO label*/ resources: request.resources /*RT-TODO label*/ metadata: request.metadata
+                 /*RT-TODO label*/ save: (Some request.save) ()
+             { /*RT-TODO if-then*/ Ok ()
+             } else { /*RT-TODO else*/ Err ("Permission denied: "  /*RT-TODO concat*/ +  request.action)
+           ;
+           let assert_not_denied (request : crate::tool_web::permission_request) =
+             let source =
+               crate::option::map
+                 (|message_id| { crate::permission::message_id; id:  call.id })
+                 context.message_id
+             ;
+             let permission_request =
+               crate::permission::make_request /*RT-TODO label*/ session_id: context.session_id
+                 /*RT-TODO label*/ action: request.action /*RT-TODO label*/ resources: request.resources
+                 /*RT-TODO label*/ metadata: request.metadata ?source
+                 /*RT-TODO opt-label*/ scope: context.permission_scope
+                 /*RT-TODO label*/ tool_name: call.name /*RT-TODO label*/ tool_input: call.input ()
+             ;
+             match
+               crate::permission::decide /*RT-TODO opt-label*/ unattended: context.unattended
+                 /*RT-TODO label*/ managed: (context.managed ()) /*RT-TODO label*/ policy: context.policy /*RT-TODO label*/ saved: context.saved
+                 permission_request
+             /*RT-TODO with*/
+             crate::permission::denied blocked =>
+                 // Blocked settlement unwraps past the leaf's
+// Unable-to-fetch wrapper (runtime settleError).
+                 panic! /*RT-TODO raise*/ (Blocked_call blocked)
+             crate::permission::allowed | crate::permission::asking _ => Ok ()
+           ;
+           match
+             crate::tool_web::webfetch::execute authorize assert_not_denied tool_input
+           /*RT-TODO with*/
+           Err _message =>
+               // ToolFailure with a plain cause: type "unknown",
+// curated message (to-session-error.ts).
+               failed call "unknown" ("Unable to fetch "  /*RT-TODO concat*/ +  url)
+           Ok result =>
+               completed_text call /*RT-TODO label*/ content: result.content
+                 /*RT-TODO label*/ metadata: 
+                   (Some
+                      [
+                        ( "contentType",
+                          crate::message::string result.metadata_content_type );
+                      ])
+                 /*RT-TODO label*/ output: 
+                   (Some
+                      (crate::message::object
+                         [
+                           ( "contentType",
+                             crate::message::string result.output.content_type );
+                           ("output", crate::message::string result.output.output);
+                         ]))))
+}
+
+
+pub fn execute_skill<T0, T1, T2>(context: T0, call: T1, input: T2) {
+  match decoder_of call.name input /*RT-TODO with*/
+  Err message => failed call "tool.execution" message
+  Ok decoder =>
+      let id = req_string decoder "id" ;
+      (match
+         finish_decode call.name input decoder (||
+             { crate::tool_hooks::skill::id })
+       /*RT-TODO with*/
+      Err message => failed call "tool.execution" message
+      Ok tool_input => (
+          match context.skill_resolve /*RT-TODO with*/
+          None =>
+              failed call "tool.execution"
+                (crate::tool_hooks::skill::unable_to_load tool_input.id)
+          Some resolve => (
+              let authorize (request : crate::tool_hooks::permission_request) =
+                authorize context call /*RT-TODO label*/ action: request.action
+                  /*RT-TODO label*/ resources: request.resources /*RT-TODO label*/ save: request.save
+              ;
+              match
+                crate::tool_hooks::skill::execute_typed authorize resolve tool_input
+              /*RT-TODO with*/
+              Err failure => failed call failure.type_ failure.message
+              Ok result =>
+                  completed_text call /*RT-TODO label*/ content: result.content
+                    /*RT-TODO label*/ metadata: (metadata_of_json result.metadata)
+                    /*RT-TODO label*/ output: 
+                      (Some
+                         (crate::message::object
+                            [
+                              ( "directory",
+                                crate::message::string result.output.directory );
+                              ("content", crate::message::string result.output.content);
+                            ])))))
+}
+
+
+pub fn execute_wait<T0, T1>(context: T0, call: T1) {
+  match call.input /*RT-TODO with*/
+  crate::message::object _ => (
+      match context.wait_handler /*RT-TODO with*/
+      None =>
+          failed call "tool.execution"
+            "No background jobs are currently running."
+      Some handler => (
+          match handler () /*RT-TODO with*/
+          Err message => failed call "tool.execution" message
+          Ok content =>
+              completed_text call content /*RT-TODO label*/ metadata: None
+                /*RT-TODO label*/ output: (Some (crate::message::string content))))
+  _: >
+      failed call "tool.execution"
+        (invalid_arguments call.name
+           [ ("root", "Expected an object") ]
+           call.input)
+}
+
+
+pub fn execute_cancel<T0, T1, T2>(context: T0, call: T1, input: T2) {
+  match decoder_of call.name input /*RT-TODO with*/
+  Err message => failed call "tool.execution" message
+  Ok decoder =>
+      let ids =
+        match crate::list::assoc_opt "ids" decoder.fields /*RT-TODO with*/
+        Some (crate::message::array values) =>
+            crate::list::filter_map
+              (match /*RT-TODO function*/
+                crate::message::string value => Some value
+                _: >
+                    issue decoder "ids" "Expected string";
+                    None)
+              values
+        Some _ =>
+            issue decoder "ids" "Expected an array";
+            Vec::new()
+        None =>
+            issue decoder "ids" "Missing key";
+            Vec::new()
+      ;
+      if ids = Vec::new() && decoder.issues = Vec::new() { /*RT-TODO if-then*/
+        issue decoder "ids" "Expected a length of at least 1";
+      let ids =
+        crate::list::fold_left
+          (|acc, id| if crate::list::mem id acc { /*RT-TODO if-then*/ acc } else { /*RT-TODO else*/ acc /*RT-TODO append*/ + [ id ])
+          Vec::new() ids
+      ;
+      (match finish_decode call.name input decoder (|| ids) /*RT-TODO with*/
+      Err message => failed call "tool.execution" message
+      Ok ids => (
+          match context.cancel_handler /*RT-TODO with*/
+          None =>
+              let content =
+                crate::tool_hooks::cancel::execute
+                  /*RT-TODO label*/ outcome: (|_| crate::tool_hooks::cancel::missing)
+                  ids
+              ;
+              completed_text call content /*RT-TODO label*/ metadata: None
+                /*RT-TODO label*/ output: (Some (crate::message::string content))
+          Some handler => (
+              match handler ids /*RT-TODO with*/
+              Err message => failed call "tool.execution" message
+              Ok content =>
+                  completed_text call content /*RT-TODO label*/ metadata: None
+                    /*RT-TODO label*/ output: (Some (crate::message::string content)))))
+}
+

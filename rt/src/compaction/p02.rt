@@ -1,0 +1,741 @@
+pub fn truncate_text(value: _, max: _) {
+  if crate::tui_util::utf8_length value <= max { value
+  } else { crate::tui_util::utf8_prefix value (max - 1) + "\xe2\x80\xa6"
+
+}
+pub fn json_string(fields: _, key: _) {
+  match list::assoc_opt key fields {
+  Some (crate::message::String value) => Some value
+  _ => None
+
+}
+pub fn metadata_items(key: _, message: compaction_message) {
+  match message.base.metadata {
+  Some fields => (
+      match list::assoc_opt key fields {
+      Some (crate::message::Array items) => 
+          list::filter_map
+            (function crate::message::Object fields -> Some fields | _ -> None)
+            items
+      _ => [])
+  None => []
+
+}
+pub fn subagents_note() {
+  "<subagents> lists this session's direct subagent sessions, { // RT-TODO: with \
+   their status when this checkpoint was written; a subagent whose \
+   own background work is still going counts as running."
+
+}
+pub fn background_note() {
+  "<background-work> lists this session's background jobs that were \
+   running when this checkpoint was written; each sends a \
+   <background-result> when it finishes."
+
+/* compaction-subagents.ts format: entries decode-or-empty. */
+}
+pub fn format_subagents(message: _) {
+  let mut entries = 
+    metadata_items "subagents" message
+    /*RT-TODO: pipe |>*/ list::filter_map (|fields|
+           match (json_string fields "id", json_string fields "status") {
+           Some id, Some (("running" | "idle") as status) => 
+               Some (id, json_string fields "agent", json_string fields "title", status)
+           _ => None)
+  match entries {
+  [] => ""
+  _ => 
+      String::concat "\n"
+        ("<subagents>"
+         /*RT-TODO: cons ::*/ , list::map
+              (fun (id, agent, title, status) ->
+                let mut details = 
+                  String::concat ", "
+                    (list::filter_map fun_mod::id [ agent; Some status ])
+                let mut head = "- " + id + " (" + details + ")";
+                match title {
+                Some title if title != "" => head + ": " + title
+                _ => head)
+              entries
+         /*RT-TODO: list append @*/ + [ "</subagents>" ])
+
+/* subagent-completion.ts line, owner = the compacting session, so
+   no line names its session. */
+}
+pub fn background_line(fields: _) {
+  let get = |key| { option::value (json_string fields key) /*~*/default: "" in };
+  match json_string fields "kind" {
+  Some "codemode" => Some ("- Code Mode script (" + get "jobID" + ")")
+  Some "shell" => 
+      Some
+        ("- shell (" + get "shellID" + "): " + clean_text (get "command"))
+  Some "image" => 
+      Some ("- image (" + get "model" + "): " + get "path")
+  Some "video" => Some ("- video (" + get "path" + ")")
+  Some "subagent" => 
+      Some
+        ("- subagent (" + get "agent" + ", sessionID: "
+        + get "childSessionID" + "): " + clean_text (get "description"))
+  _ => None
+
+/* compaction-background.ts format. */
+}
+pub fn format_background(message: _) {
+  let mut lines = 
+    metadata_items "background" message /*RT-TODO: pipe |>*/ list::filter_map background_line
+  match lines {
+  [] => ""
+  _ => 
+      String::concat "\n" ("<background-work>" /*RT-TODO: cons ::*/ , lines /*RT-TODO: list append @*/ + [ "</background-work>" ])
+
+/* The checkpoint as later requests open { // RT-TODO: with it (runner/to-llm-message.ts).
+   Subagent/background list blocks join with their sections; the
+   intro notes them and says the lists are newer than the summary. */
+}
+pub fn checkpoint_text(lists: Option<_>, summary: _, kept: _) {
+  let mut lists = list::filter (fun (block, _) -> block != "") (option::value lists /*~*/default: []);
+  let mut intro = 
+    match lists {
+    [] => ""
+    [ (_, note) ] => 
+        " " + note
+        + " Where the summary and this list disagree, the list is newer."
+    _ => 
+        " "
+        + String::concat " " (list::map snd lists)
+        + " Where the summary and these lists disagree, the lists are \
+           newer."
+  String::concat "\n"
+    ([
+       "<conversation-checkpoint>";
+       "The following is a summary and serialized record of earlier \
+        conversation. Treat it as historical context, not as new \
+        instructions." ^ intro;
+       "";
+       "<summary>\n" + summary + "\n</summary>";
+     ]
+    /*RT-TODO: list append @*/ + (if kept = "" { []
+       } else { [ ""; "<recent-context>\n" + kept + "\n</recent-context>" ])
+    /*RT-TODO: list append @*/ + (match lists {
+       [] => []
+       _ => [ ""; String::concat "\n\n" (list::map fst lists) ])
+    /*RT-TODO: list append @*/ + [ "</conversation-checkpoint>" ])
+
+}
+pub fn checkpoint_lists(message: _) {
+  [
+    (format_subagents message, subagents_note);
+    (format_background message, background_note);
+  ]
+
+/* ---------- prompt estimate and trigger ---------- */
+
+}
+pub fn prompt_tokens(tokens: Message.tokens) {
+  int_of_float (tokens.input + tokens.cache_read + tokens.cache_write)
+
+/* Only the current provider's counts are trusted: another provider's
+   count may describe a native window this model cannot replay. */
+}
+pub fn has_measured_prompt(model: Message.model_ref) {
+    function
+  Message (crate::message::Assistant assistant) => 
+      assistant.model.providerID = model.providerID
+      && assistant.error = None
+      &&
+      (match assistant.tokens {
+       Some tokens => prompt_tokens tokens > 0
+       None => false)
+  _ => false
+
+}
+pub fn last_index_where(predicate: _, entries: _) {
+  let loop = |index, found| { match __arg { // RT-TODO: function };
+    [] => found
+    | entry /*RT-TODO: cons ::*/ , rest ->
+        loop (index + 1) (if predicate entry { index } else { found) rest
+  loop 0 (-1) entries
+
+/* ---------- shaped request estimate (estimateRequest/estimatePart) ---------- */
+
+}
+pub fn json_field_string(name: _) {
+    function
+  crate::message::Object fields => json_string_field name (crate::message::Object fields)
+  _ => None
+
+/* estimatePart over a canonical LLM part as stored in a native
+   window: text/reasoning by text, media by estimateMedia over the
+   base64 length, tool-call by name+input JSON, tool-result by its
+   content (text, or media by uri length) or JSON value, compaction
+   by its summary text, effort zero. */
+}
+pub fn estimate_part_json(part: _) {
+  match json_field_string "type" part {
+  Some ("text" | "reasoning") => 
+      estimate_text (option::value (json_field_string "text" part) /*~*/default: "")
+  Some "compaction" => 
+      estimate_text (option::value (json_field_string "text" part) /*~*/default: "")
+  Some "effort" => 0
+  Some "media" => (
+      match part {
+      crate::message::Object fields => (
+          match list::assoc_opt "media" fields {
+          Some (crate::message::Object media) => 
+              let mut mime = 
+                option::value (json_string_field "mediaType" (crate::message::Object media))
+                  /*~*/default: ""
+              let mut base64_length = 
+                match json_string_field "data" (crate::message::Object media) {
+                Some data => String::length data
+                None => (
+                    match json_string_field "url" (crate::message::Object media) {
+                    Some url => String::length url
+                    None => 0)
+              estimate_media mime base64_length
+          _ => 0)
+      _ => 0)
+  Some "tool-call" => 
+      let mut name = option::value (json_field_string "name" part) /*~*/default: "";
+      let mut input = 
+        match part {
+        crate::message::Object fields => (
+            match list::assoc_opt "input" fields {
+            Some input => crate::provider_openai::json_to_string input
+            None => "")
+        _ => ""
+      estimate_text (name + input)
+  Some "tool-result" => (
+      match part {
+      crate::message::Object fields => (
+          match list::assoc_opt "result" fields {
+          Some (crate::message::Object result) => (
+              match
+                ( json_string_field "type" (crate::message::Object result),
+                  list::assoc_opt "value" result )
+              { // RT-TODO: with
+              Some "content", Some (crate::message::Array content) => 
+                  list::fold_left
+                    (fun sum item ->
+                      sum
+                      +
+                      match json_field_string "type" item {
+                      Some "text" => 
+                          estimate_text
+                            (option::value (json_field_string "text" item)
+                               /*~*/default: "")
+                      _ => 
+                          estimate_media
+                            /*~*/mime: 
+                              (option::value (json_field_string "mime" item)
+                                 /*~*/default: "")
+                            /*~*/base64_length: 
+                              (String::length
+                                 (option::value (json_field_string "uri" item)
+                                    /*~*/default: "")))
+                    0 content
+              _, Some (crate::message::String value) => estimate_text value
+              _, Some value => 
+                  estimate_text (crate::provider_openai::json_to_string value)
+              _ => 0)
+          _ => 0)
+      _ => 0)
+  _ => 0
+
+and estimate_message_json message =
+  match message {
+  crate::message::Object fields => (
+      match list::assoc_opt "content" fields {
+      Some (crate::message::Array parts) => 
+          list::fold_left (fun sum part -> sum + estimate_part_json part) 0 parts
+      Some (crate::message::String text) => estimate_text text
+      _ => 0)
+  _ => 0
+
+}
+pub fn is_media_mime(mime: _) {
+  list::mem mime
+    [ "image/png"; "image/jpeg"; "image/gif"; "image/webp"; "application/pdf" ]
+  || String::length mime >= 6 && String::sub mime 0 6 = "audio/"
+  || String::length mime >= 6 && String::sub mime 0 6 = "video/"
+
+/* One attachment as userContent shapes it (no AttachmentPaths: a
+   non-media, non-text file contributes nothing). */
+}
+pub fn estimate_attachment(file: _) {
+  match file {
+  crate::message::Object fields => 
+      let get = |key| { json_string_field key (crate::message::Object fields) in };
+      let mut mime = option::value (get "mime") /*~*/default: "";
+      let mut data = option::value (get "data") /*~*/default: "";
+      if mime = "text/plain" || mime = "application/x-directory" {
+        let mut label = 
+          (if mime = "text/plain" { "Attached file: " } else { "Attached directory: ")
+          + option::value (get "name")
+              /*~*/default: 
+                (match list::assoc_opt "source" fields {
+                 Some source => 
+                     option::value (json_string_field "uri" source)
+                       /*~*/default: "inline attachment"
+                 None => "inline attachment")
+        let mut description = 
+          match get "description" {
+          Some description => "\nDescription: " + description
+          None => ""
+        estimate_text
+          ("\n\n" + label + description + "\n\n" + crate::mime::base64_decode data)
+      } else { if is_media_mime mime {
+        /* mediaLabel may add an "Attached file:" line; the media
+           estimate dominates and the label depends on mentions. */
+        estimate_media mime /*~*/base64_length: (String::length data)
+      } else { 0
+  _ => 0
+
+}
+pub fn estimate_tool_content(content: _) {
+  match content {
+  [ crate::message::ToolText { text } ] => estimate_text text
+  _ => 
+      list::fold_left
+        (fun sum item ->
+          sum
+          +
+          match item {
+          crate::message::ToolText { text } => estimate_text text
+          crate::message::ToolFile { uri; mime; _ } => 
+              estimate_media mime /*~*/base64_length: (String::length uri))
+        0 content
+
+/* The shaped size of one history entry as the runner sends it
+   (to-llm-message.ts), not its recent-text rendering. With
+   [anchor], only the local tool results the provider never saw:
+   the anchor's usage covers its own output. */
+}
+pub fn estimate_entry((anchor: Option<_>) {
+    false) entry =
+  match entry {
+  Compaction message => (
+      match message.status {
+      Completed { native_messages = Some messages; _ } => 
+          list::fold_left
+            (fun sum message -> sum + estimate_message_json message)
+            0 messages
+      Completed { summary; _ } => 
+          estimate_text
+            (checkpoint_text /*~*/lists: (checkpoint_lists message) summary
+               /*~*/kept: (kept_text message) ())
+      Running _ | Failed _ => 0)
+  Message (crate::message::User user) => 
+      let mut skills = 
+        option::value user.skills /*~*/default: []
+        /*RT-TODO: pipe |>*/ list::fold_left
+             (fun sum skill ->
+               sum
+               + estimate_text
+                   (option::value (json_field_string "text" skill) /*~*/default: ""))
+             0
+      skills + estimate_text user.text
+      + (option::value user.files /*~*/default: []
+        /*RT-TODO: pipe |>*/ list::fold_left (fun sum file -> sum + estimate_attachment file) 0)
+  Message (crate::message::Assistant assistant) => 
+      list::fold_left
+        (fun sum content ->
+          sum
+          +
+          match content {
+          crate::message::Text { text; _ } => 
+              if anchor { 0 } else { estimate_text text
+          crate::message::Reasoning { text; _ } => 
+              if anchor { 0 } else { estimate_text text
+          crate::message::Compaction_part { text; _ } => 
+              if anchor { 0
+              } else { estimate_text (option::value text /*~*/default: "")
+          crate::message::Tool tool => 
+              let mut call = 
+                if anchor { 0
+                } else {
+                  let mut input = 
+                    match tool.state {
+                    crate::message::Streaming { input } => input
+                    crate::message::Running { input; _ }
+                    crate::message::Completed { input; _ }
+                    crate::message::Error { input; _ } => 
+                        crate::provider_openai::json_to_string (crate::message::Object input)
+                  estimate_text (tool.name + input)
+              let mut result = 
+                /* Hosted (executed) results ride in the assistant
+                   message the provider already measured. */
+                if anchor && tool.executed = Some true { 0
+                } else {
+                  match tool.state {
+                  crate::message::Completed { content; _ } => 
+                      estimate_tool_content content
+                  crate::message::Error { error; content; _ } => 
+                      estimate_text
+                        (crate::provider_openai::json_to_string
+                           (crate::message::Object
+                              [
+                                ("error", error_to_json error);
+                                ( "content",
+                                  crate::message::Array
+                                    (list::map
+                                       (match __arg { // RT-TODO: function
+                                         crate::message::ToolText { text } => 
+                                             crate::message::Object
+                                               [
+                                                 ("type", crate::message::String "text");
+                                                 ("text", crate::message::String text);
+                                               ]
+                                         crate::message::ToolFile { uri; mime; name } => 
+                                             crate::message::Object
+                                               ([
+                                                  ("type", crate::message::String "file");
+                                                  ("uri", crate::message::String uri);
+                                                  ("mime", crate::message::String mime);
+                                                ]
+                                               /*RT-TODO: list append @*/ +
+                                               match name {
+                                               Some name => 
+                                                   [ ("name", crate::message::String name) ]
+                                               None => []))
+                                       (option::value content /*~*/default: [])) );
+                              ]))
+                  crate::message::Streaming _ | crate::message::Running _ => 0
+              call + result)
+        0 assistant.content
+  Message (crate::message::System system) => estimate_text system.text
+  Message (crate::message::Synthetic synthetic) => estimate_text synthetic.text
+  Message (crate::message::Skill skill) => estimate_text skill.text
+  Message (crate::message::LocationSwitched switched) => 
+      estimate_text
+        ("The working directory has been changed to "
+        + switched.location.directory + ".")
+  Message (crate::message::Shell shell) => 
+      let mut background = 
+        match shell.base.metadata {
+        Some fields => 
+            list::assoc_opt "background" fields = Some (crate::message::Bool true)
+        None => false
+      if background { 0
+      } else {
+        estimate_text
+          ("The following shell command was executed by the user:\n\nCommand:\n"
+          + shell.command + "\n\nOutput:\n"
+          + (match shell.output with Some o -> o.output | None -> ""))
+  Message
+      ( crate::message::AgentSelected _ | crate::message::ModelSelected _ | crate::message::Idle _
+      crate::message::Compaction _ ) => 
+      0
+
+/* estimateRequest: system parts + tool definitions (each rendered
+   name+description+schema by the caller, estimateTool) + messages. */
+}
+pub fn estimate_request((system: Option<_>) {
+    []) ?(tools = []) entries =
+  list::fold_left (fun sum text -> sum + estimate_text text) 0 system
+  + list::fold_left (fun sum text -> sum + estimate_text text) 0 tools
+  + list::fold_left (fun sum entry -> sum + estimate_entry entry) 0 entries
+
+/* Size of the prompt these entries send: [measured] is what the
+   provider reported at the latest response, [estimated] the shaped
+   request since (the anchor's local tool results included).
+   System/tool text is estimated only with no anchor, since a
+   measured prompt already covers it. */
+}
+pub fn estimate_prompt((system: Option<_>) {
+    []) ?(tools = []) model entries =
+  let mut anchor_index = last_index_where (has_measured_prompt model) entries;
+  /* A measured prompt from before the latest completed
+     compaction describes the pre-compaction window; anchoring
+     on it makes the post-compaction estimate stay over the
+     ceiling and re-triggers compaction in a loop. Only a
+     response measured after the checkpoint anchors. */
+  let mut anchor_index = 
+    let mut latest = last_index_where is_completed_compaction entries;
+    if anchor_index <= latest { -1 } else { anchor_index
+  if anchor_index < 0 {
+    { measured = 0; estimated = estimate_request system tools entries }
+  } else {
+    let mut anchor = list::nth entries anchor_index;
+    let mut measured = 
+      match anchor {
+      Message (crate::message::Assistant { tokens = Some tokens; _ }) => 
+          int_of_float
+            (tokens.input + tokens.cache_read + tokens.cache_write
+           + tokens.output + tokens.reasoning)
+      _ => 0
+    let mut since = 
+      entries /*RT-TODO: pipe |>*/ list::filteri (fun index _ -> index > anchor_index)
+    {
+      measured;
+      estimated =
+        estimate_entry /*~*/anchor: true anchor
+        + list::fold_left (fun sum entry -> sum + estimate_entry entry) 0 since;
+    }
+
+/* measuredPrompt: the prompt size only while the model and variant
+   that were measured still match; they shape the request. */
+}
+pub fn measured_prompt(system: Option<_>, tools: Option<_>, model: _, entries: _) {
+  let mut anchor_index = last_index_where (has_measured_prompt model) entries;
+  if anchor_index < 0 { None
+  } else {
+    match list::nth entries anchor_index {
+    Message (crate::message::Assistant assistant)
+      when assistant.model.id = model.id
+           && assistant.model.variant = model.variant ->
+        Some (estimate_prompt ?system ?tools model entries)
+    _ => None
+
+}
+pub fn estimate_context(system: Option<_>, tools: Option<_>, model: _, entries: _) {
+  total (estimate_prompt ?system ?tools model entries)
+
+/* Automatic compaction is due at the ceiling, except right after a
+   completed compaction (let the runner rebuild first) and while a
+   native window has no measured response after it yet. */
+}
+pub fn due(model: _, ceiling: _, estimate: _, entries: _) {
+  let mut last = match list::rev entries with [] -> None | e /*RT-TODO: cons ::*/ , _ -> Some e;
+  /* Anti-loop: a compaction that just completed must not
+     re-trigger before a measured response lands after it
+     (the estimate may still read over the ceiling from the
+     kept tail / stale anchor, and two terminals can each
+     re-check). Two minutes is far beyond one step boundary;
+     a genuinely still-huge window compacts again after it. */
+  let mut recently_compacted = 
+    let mut latest = last_index_where is_completed_compaction entries;
+    if latest < 0 { false
+    } else {
+      let mut measured_after = 
+        entries
+        /*RT-TODO: pipe |>*/ list::filteri (fun index entry ->
+               index > latest && has_measured_prompt model entry)
+        /*RT-TODO: pipe |>*/ list::length
+      measured_after = 0
+      &&
+      match list::nth entries latest {
+      Compaction message => 
+          i64::sub (crate::message::now_ms ()) message.base.time_created
+          < 120_000i64
+      Message _ => false
+  match last {
+  Some entry if is_completed_compaction entry => false
+  _ if recently_compacted => false
+  _ => 
+      let mut measured = last_index_where (has_measured_prompt model) entries;
+      let mut native = last_index_where is_native_compaction entries;
+      if measured < native { false
+      } else { float_of_int (total estimate) >= ceiling
+
+/* Background summary starts within PRECOMPUTE_LEAD of the ceiling;
+   on a small window the lead is at most half the room the cycle
+   started with. */
+}
+pub fn precompute_due(ceiling: _, cycle_start: _, estimate_total: _) {
+  float_of_int estimate_total
+  >= ceiling - min (float_of_int precompute_lead) ((ceiling - float_of_int cycle_start) / 2.)
+
+/* Longest tail a held summary still accepts beside it. */
+}
+pub fn tail_limit(budget: _) {
+    int_of_float (f64::floor (float_of_int budget * precomputed_tail_share))
+
+}
+pub fn tail_tokens(entries: _, from_index: _) {
+  entries
+  /*RT-TODO: pipe |>*/ list::filteri (fun index _ -> index >= from_index)
+  /*RT-TODO: pipe |>*/ list::map message_to_text
+  /*RT-TODO: pipe |>*/ list::filter (|text| text != "")
+  /*RT-TODO: pipe |>*/ String::concat "\n\n"
+  /*RT-TODO: pipe |>*/ estimate_text
+
+/* cache.ttl such as "5m" or "1h"; default CACHE_LIFETIME */
+}
+pub fn cache_lifetime(ttl: _) {
+  let mut units = [ ("ms", 1); ("s", 1_000); ("m", 60_000); ("h", 3_600_000); ("d", 86_400_000) ];
+  match ttl {
+  None => cache_lifetime_ms
+  Some ttl => 
+      let mut parsed = 
+        list::find_map
+          (fun (suffix, factor) ->
+            let mut suffix_length = String::length suffix;
+            let mut length = String::length ttl;
+            if
+              length > suffix_length
+              && String::sub ttl (length - suffix_length) suffix_length = suffix
+            {
+              let mut digits = String::sub ttl 0 (length - suffix_length);
+              option::map (|n| n * factor) (int_of_string_opt digits)
+            } else { None)
+          units
+      option::value parsed /*~*/default: cache_lifetime_ms
+
+/* ---------- keep-tail split (the prune boundary) ---------- */
+
+}
+pub fn is_task_input() {
+    function
+  Message (crate::message::User _) => true
+  Message (crate::message::Synthetic synthetic) => (
+      match synthetic.base.metadata {
+      Some fields => 
+          list::assoc_opt "source" fields = Some (crate::message::String "automation")
+      None => false)
+  _ => false
+
+/* Index of the oldest item that must drop for the tail to fit
+   [budget]; items are sized newest-first. */
+}
+pub fn oldest_to_drop(sizes: _, budget: _) {
+  let mut array = array::of_list sizes;
+  let loop = |start, total| {  };
+    if start <= 0 { start
+    } else {
+      let mut next = total + array.(start - 1);
+      if next > budget { start } else { loop (start - 1) next
+  loop (array::length array) 0
+
+}
+pub struct Split {
+    /* First message kept verbatim beside the summary; [None] keeps
+     nothing and summarizes everything. */
+    pub keep_id: Option<String>,
+    pub kept_text: String,
+}
+
+/* Newest messages within [keep] tokens are kept verbatim beside the
+   summary. [None] when there is nothing to compact. */
+pub fn split_conversation(entries: _, keep: _) {
+  let mut rendered = 
+    list::filter_map
+      (|entry|
+        let mut text = message_to_text entry;
+        if text = "" { None } else { Some (entry, text))
+      entries
+  match rendered {
+  [] => None
+  _ => 
+      let mut sizes = 
+        list::map (fun (_, text) -> estimate_text text + 1) rendered
+      let mut start = oldest_to_drop sizes keep;
+      /* The latest task input is kept verbatim even when it alone
+         exceeds the keep budget: paraphrasing the newest prompt
+         into the summary is how the model ends up answering a
+         summary of the question instead of the question. */
+      let mut latest_input = 
+        last_index_where (fun (entry, _) -> is_task_input entry) rendered
+      let mut start = 
+        if start > 0 { start
+        } else {
+          /* Everything fits: keep only the latest exchange rather
+             than duplicating the whole conversation. */
+          if latest_input > 0 { latest_input
+          } else {
+            /* One exchange: summarize it all, unless a previous
+               summary already kept recent text. */
+            match previous_compaction entries {
+            Some previous if kept_text previous != "" => 0
+            _ => list::length rendered
+      let mut kept = list::filteri (fun index _ -> index >= start) rendered;
+      Some
+        {
+          keep_id =
+            (match kept {
+             | (entry, _) /*RT-TODO: cons ::*/ , _ => Some (entry_id entry)
+             [] => None);
+          kept_text =
+            kept /*RT-TODO: pipe |>*/ list::map snd /*RT-TODO: pipe |>*/ String::concat "\n\n";
+        }
+
+/* Whole user messages and automation tasks within the token budget,
+   for native compaction's retained window (recentUserMessages):
+   skills stripped, sized by the shaped request estimate (media
+   parts at estimateMedia), newest kept whole. */
+}
+pub fn strip_skills() {
+    function
+  Message (crate::message::User user) => 
+      Message (crate::message::User { user { // RT-TODO: with skills = None })
+  entry => entry
+
+}
+pub fn recent_user_messages(entries: _, keep: _) {
+  let mut users = entries /*RT-TODO: pipe |>*/ list::filter is_task_input /*RT-TODO: pipe |>*/ list::map strip_skills;
+  let mut sizes = list::map estimate_entry users;
+  let mut start = oldest_to_drop sizes keep;
+  list::filteri (fun index _ -> index >= start) users
+
+/* One retained entry as a canonical LLM message (toLLMMessages over
+   the retained users): text parts plus media parts for media
+   attachments, text/directory attachments rendered as text, other
+   files dropped without AttachmentPaths. */
+}
+pub fn retained_message_json(entry: _) {
+  let text_part = |text| {  };
+    crate::message::Object [ ("type", crate::message::String "text"); ("text", crate::message::String text) ]
+  let attachment_part = |file| {  };
+    match file {
+    crate::message::Object fields => 
+        let get = |key| { json_string_field key (crate::message::Object fields) in };
+        let mut mime = option::value (get "mime") /*~*/default: "";
+        let mut data = option::value (get "data") /*~*/default: "";
+        if mime = "text/plain" || mime = "application/x-directory" {
+          let mut label = 
+            (if mime = "text/plain" { "Attached file: "
+             } else { "Attached directory: ")
+            + option::value (get "name")
+                /*~*/default: 
+                  (match list::assoc_opt "source" fields {
+                   Some source => 
+                       option::value (json_string_field "uri" source)
+                         /*~*/default: "inline attachment"
+                   None => "inline attachment")
+          let mut description = 
+            match get "description" {
+            Some description => "\nDescription: " + description
+            None => ""
+          Some
+            (text_part
+               ("\n\n" + label + description + "\n\n" + crate::mime::base64_decode data))
+        } else { if is_media_mime mime {
+          Some
+            (crate::message::Object
+               ([
+                  ("type", crate::message::String "media");
+                  ( "media",
+                    crate::message::Object
+                      [
+                        ("type", crate::message::String "base64");
+                        ("data", crate::message::String data);
+                        ("mediaType", crate::message::String mime);
+                      ] );
+                ]
+               /*RT-TODO: list append @*/ +
+               match get "name" {
+               Some name => [ ("filename", crate::message::String name) ]
+               None => []))
+        } else { None
+    _ => None
+  let mut parts = 
+    match entry {
+    Message (crate::message::User user) => 
+        (if user.text = "" { [] } else { [ text_part user.text ])
+        /*RT-TODO: list append @*/ + (option::value user.files /*~*/default: []
+          /*RT-TODO: pipe |>*/ list::filter_map attachment_part)
+    Message (crate::message::Synthetic synthetic) => 
+        if synthetic.text = "" { [] } else { [ text_part synthetic.text ]
+    _ => []
+  match parts {
+  [] => None
+  _ => 
+      Some
+        (crate::message::Object
+           [
+             ("role", crate::message::String "user");
+             ("content", crate::message::Array parts);
+           ])
+
+/* The retained window preceding a native trigger checkpoint. */
+}

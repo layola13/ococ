@@ -1,0 +1,537 @@
+// Ported from sqrequest/sq_tls.ml (ococ 0.1.249), part 4:
+// connect_over (TLS 1.3 handshake over a raw transport).
+use super::p01::*;
+use super::p02::*;
+use super::p03::*;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+// ---------- connect ----------
+
+// TLS over an already-connected raw transport: a direct socket
+// ([connect] below), a proxy CONNECT tunnel, or a TLS channel
+// to an https proxy. [host]/[port] are the origin's, for SNI,
+// certificate verification and the PSK ticket store. On error
+// the raw transport is closed.
+//
+// OCaml error mapping at the boundary: Tls_error msg -> Error msg;
+// Unix_error -> Error (code prefix ^ "sqrequest: " ^ message);
+// Failure msg -> Error msg; Invalid_argument msg ->
+// Error ("sqrequest: " ^ msg); anything else re-raised.
+// RT-TODO: with Result<String> the Unix/Failure/Invalid_argument
+// distinction is carried by the producers of those errors
+// (raw transport closures prefix their Unix errors); a typed
+// error enum is a fix-phase item.
+pub fn connect_over(
+    host: &str,
+    port: i64,
+    raw_read: Box<dyn FnMut(&mut [u8], i64, i64) -> TlsResult<i64>>,
+    raw_write_all: Box<dyn FnMut(&[u8]) -> TlsResult<()>>,
+    raw_close: Box<dyn FnMut()>,
+) -> Result<Conn, String> {
+    let raw_close = Rc::new(RefCell::new(raw_close));
+    let raw_close_state = raw_close.clone();
+    let result = connect_over_inner(
+        host,
+        port,
+        raw_read,
+        raw_write_all,
+        Box::new(move || (raw_close_state.borrow_mut())()),
+    );
+    match result {
+        Ok(conn) => Ok(conn),
+        Err(e) => {
+            (raw_close.borrow_mut())();
+            Err(e)
+        }
+    }
+}
+
+pub fn connect_over_inner(
+    host: &str,
+    port: i64,
+    raw_read: Box<dyn FnMut(&mut [u8], i64, i64) -> TlsResult<i64>>,
+    raw_write_all: Box<dyn FnMut(&[u8]) -> TlsResult<()>>,
+    raw_close: Box<dyn FnMut()>,
+) -> TlsResult<Conn> {
+    let mut st = State {
+        raw_read,
+        raw_write_all,
+        raw_close,
+        cipher: 0x1301,
+        send_aead: None,
+        recv_aead: None,
+        recv_plain: Vec::new(),
+        closed: false,
+        server_app_secret: Vec::new(),
+        client_app_secret: Vec::new(),
+        pending_flight: Vec::new(),
+        tls12: false,
+        recv_encrypted: false,
+    };
+    let mut transcript: Vec<Bytes> = Vec::new();
+    // Offer a stored ticket for this host, if any (single-use).
+    // First connection to a host offers none: hello shape is the
+    // measured Bun shape, unchanged.
+    let offered = take_ticket(host, port);
+    // legacy_session_id is fixed for the connection: the second
+    // ClientHello after a HelloRetryRequest MUST reuse it
+    // (RFC 8446 4.1.2), and the HRR echoes it back.
+    let session_id = random_bytes(32);
+    let build_ch = |shares: &[Share],
+                    binder_prefix: &[u8],
+                    cookie: Option<&[u8]>|
+     -> (Bytes, Bytes) {
+        match &offered {
+            None => {
+                let (msg, _truncated, client_random) = build_client_hello(
+                    host,
+                    shares,
+                    None,
+                    &session_id,
+                    cookie,
+                );
+                (msg, client_random)
+            }
+            Some(t) => {
+                let placeholder =
+                    vec![0u8; psk_hash_len(t.t_cipher) as usize];
+                let (msg, truncated, client_random) = build_client_hello(
+                    host,
+                    shares,
+                    Some((t, &placeholder)),
+                    &session_id,
+                    cookie,
+                );
+                let binder = psk_binder(t, binder_prefix, &truncated);
+                // binder is the last field of the message
+                (
+                    cat(&[
+                        &sub_bytes(
+                            &msg,
+                            0,
+                            blen(&msg) - blen(&binder),
+                        ),
+                        &binder,
+                    ]),
+                    client_random,
+                )
+            }
+        }
+    };
+    // ClientHello with MLKEM + X25519 shares (Bun shape).
+    let shares = vec![make_mlkem_share(), make_x25519_share()];
+    let (ch, client_random) = build_ch(&shares, b"", None);
+    transcript.push(ch.clone());
+    send_client_hello(&mut st, &ch)?;
+    // ServerHello, with one HelloRetryRequest round if demanded.
+    let (sh, sh_msg, shares) = read_server_hello(
+        &mut st,
+        shares,
+        false,
+        &session_id,
+        &mut transcript,
+        &build_ch,
+    )?;
+    st.cipher = sh.sh_cipher;
+    transcript.push(sh_msg);
+    if sh.sh_version == 771 {
+        handshake_tls12(
+            &mut st,
+            host,
+            &sh,
+            &client_random,
+            &mut transcript,
+        )?;
+        return Ok(conn_of_state(false, Box::new(|_| ()), st));
+    }
+    let share = match shares.iter().find(|s| s.group == sh.sh_group) {
+        Some(s) => s,
+        None => {
+            return fail(format!(
+                "sqrequest: server chose group {} we did not share",
+                sh.sh_group
+            ))
+        }
+    };
+    let shared = (share.agree)(&sh.sh_share)?;
+    let resumed = match (sh.sh_psk_index, &offered) {
+        (Some(0), Some(t)) => {
+            if t.t_cipher != st.cipher {
+                return fail(
+                    "sqrequest: server selected PSK with mismatched                cipher hash"
+                        .into(),
+                );
+            }
+            true
+        }
+        (Some(_), _) => {
+            return fail(
+                "sqrequest: server selected PSK we did not offer".into(),
+            )
+        }
+        (None, _) => false,
+    };
+    let hs_keys = {
+        let th = transcript_hash(st.cipher, &transcript);
+        match (resumed, &offered) {
+            (true, Some(t)) => derive_handshake_keys_psk(
+                st.cipher,
+                &t.t_psk,
+                &shared,
+                &th,
+            ),
+            _ => crate::bear_tls_server::derive_handshake_keys(
+                st.cipher,
+                &shared,
+                &th,
+            ),
+        }
+    };
+    st.recv_aead = Some(Aead {
+        key: hs_keys.server_hs_key.clone(),
+        iv: hs_keys.server_hs_iv.clone(),
+        seq: 0,
+    });
+    st.send_aead = Some(Aead {
+        key: hs_keys.client_hs_key.clone(),
+        iv: hs_keys.client_hs_iv.clone(),
+        seq: 0,
+    });
+    // Encrypted flight: EE, [CertReq], Cert, CertVerify, Finished.
+    let mut cert_ders: Vec<Bytes> = Vec::new();
+    let mut cert_requested = false;
+    let mut cert_context: Bytes = Vec::new();
+    let mut server_finished = false;
+    let mut hs_buf: Bytes = Vec::new();
+    let mut pending_tickets: Vec<Bytes> = Vec::new();
+    let mut transcript_before_cv: Bytes = Vec::new();
+    while !server_finished {
+        let (typ, payload) = read_record(&mut st)?;
+        match typ {
+            20 => {}
+            21 => return alert_fail(&payload),
+            22 => {
+                hs_buf = cat(&[&hs_buf, &payload]);
+                let (msgs, leftover) = split_handshake(&hs_buf);
+                hs_buf = leftover;
+                for msg in &msgs {
+                    if blen(msg) < 4 {
+                        return fail(
+                            "sqrequest: short handshake message".into(),
+                        );
+                    }
+                    match msg[0] as i64 {
+                        4 => {
+                            // NewSessionTicket coalesced with the server
+                            // flight; stored once the resumption master
+                            // secret exists (after client Finished). Not
+                            // part of the transcript.
+                            pending_tickets.push(msg.clone());
+                        }
+                        8 => {
+                            // EncryptedExtensions
+                            let body =
+                                sub_bytes(msg, 4, blen(msg) - 4);
+                            for (ty, data) in parse_extensions(&body, 0) {
+                                if ty == 16 {
+                                    // ALPN: vec16 of vec8
+                                    if blen(&data) < 3
+                                        || sub_bytes(
+                                            &data,
+                                            3,
+                                            data[2] as i64,
+                                        ) != b"http/1.1"
+                                    {
+                                        return fail(
+                                            "sqrequest: server ALPN is not http/1.1"
+                                                .into(),
+                                        );
+                                    }
+                                }
+                            }
+                            transcript.push(msg.clone());
+                        }
+                        13 => {
+                            // CertificateRequest: no client cert; answer
+                            // with empty Certificate after server Finished.
+                            cert_requested = true;
+                            let body =
+                                sub_bytes(msg, 4, blen(msg) - 4);
+                            if blen(&body) >= 1 {
+                                cert_context = sub_bytes(
+                                    &body,
+                                    1,
+                                    body[0] as i64,
+                                );
+                            }
+                            transcript.push(msg.clone());
+                        }
+                        11 => {
+                            cert_ders = parse_certificate(msg)?;
+                            transcript.push(msg.clone());
+                        }
+                        15 => {
+                            // CertificateVerify: transcript is CH..Cert
+                            transcript_before_cv =
+                                transcript_hash(st.cipher, &transcript);
+                            let body =
+                                sub_bytes(msg, 4, blen(msg) - 4);
+                            if blen(&body) < 4 {
+                                return fail(
+                                    "sqrequest: short CertificateVerify"
+                                        .into(),
+                                );
+                            }
+                            let sigalg = get16(&body, 0);
+                            let sig_len = get16(&body, 2);
+                            let signature =
+                                sub_bytes(&body, 4, sig_len);
+                            match cert_ders.first() {
+                                None => {
+                                    return fail(
+                                        "sqrequest: CertificateVerify without certificate"
+                                            .into(),
+                                    )
+                                }
+                                Some(leaf) => {
+                                    if !crate::bear_tls_server::verify_certificate_verify(
+                                        leaf,
+                                        sigalg,
+                                        &transcript_before_cv,
+                                        &signature,
+                                    ) {
+                                        return fail(
+                                            "sqrequest: CertificateVerify signature invalid"
+                                                .into(),
+                                        );
+                                    }
+                                }
+                            }
+                            transcript.push(msg.clone());
+                        }
+                        20 => {
+                            let expected =
+                                crate::bear_tls_server::finished_verify_data(
+                                    st.cipher,
+                                    &hs_keys.server_hs_secret,
+                                    &transcript_hash(
+                                        st.cipher,
+                                        &transcript,
+                                    ),
+                                );
+                            let body =
+                                sub_bytes(msg, 4, blen(msg) - 4);
+                            if !ct_equal(&body, &expected) {
+                                return fail(
+                                    "sqrequest: server Finished verify failed"
+                                        .into(),
+                                );
+                            }
+                            transcript.push(msg.clone());
+                            server_finished = true;
+                        }
+                        other => {
+                            return fail(format!(
+                                "sqrequest: unexpected handshake type {}",
+                                other
+                            ))
+                        }
+                    }
+                }
+            }
+            _ => {
+                return fail(format!(
+                    "sqrequest: unexpected record type {}",
+                    typ
+                ))
+            }
+        }
+    }
+    // Certificate chain + hostname, strict. A resumed handshake
+    // sends no certificate: the PSK authenticates the server as
+    // the same party verified on the ticket-issuing connection.
+    // If a certificate was sent anyway, verify it as usual.
+    if !(resumed && cert_ders.is_empty()) {
+        crate::bear_tls_server::verify_server_chain(
+            ca_anchors_pem()?,
+            host,
+            &cert_ders,
+        )?;
+    }
+    // Application keys from transcript CH..server Finished.
+    let app_keys = crate::bear_tls_server::derive_application_keys(
+        st.cipher,
+        &hs_keys.handshake_secret,
+        &transcript_hash(st.cipher, &transcript),
+    );
+    st.server_app_secret = app_keys.server_app_secret.clone();
+    st.client_app_secret = app_keys.client_app_secret.clone();
+    // Client flight: CCS, [empty Certificate], Finished — still
+    // under handshake keys. Held in pending_flight and coalesced
+    // with the first application write (Bun/BoringSSL shape).
+    let mut flight: Bytes = Vec::new();
+    flight.extend_from_slice(&ccs_record());
+    if cert_requested {
+        let cert_msg =
+            crate::bear_tls_server::build_client_certificate(
+                &cert_context,
+                &[],
+            );
+        flight.extend_from_slice(&encrypted_record(&mut st, 22, &cert_msg)?);
+        transcript.push(cert_msg);
+    }
+    let client_finished = crate::bear_tls_server::build_finished(
+        &crate::bear_tls_server::finished_verify_data(
+            st.cipher,
+            &hs_keys.client_hs_secret,
+            &transcript_hash(st.cipher, &transcript),
+        ),
+    );
+    flight.extend_from_slice(&encrypted_record(
+        &mut st,
+        22,
+        &client_finished,
+    )?);
+    st.pending_flight = flight;
+    // Resumption master secret over CH..client Finished; tickets
+    // from this connection (queued or later post-handshake) are
+    // stored against it.
+    let resumption_master = {
+        let mut with_finished = transcript.clone();
+        with_finished.push(client_finished);
+        derive_secret(
+            st.cipher,
+            &master_secret_of(st.cipher, &hs_keys.handshake_secret),
+            "res master",
+            &transcript_hash(st.cipher, &with_finished),
+        )
+    };
+    for msg in &pending_tickets {
+        handle_new_session_ticket(
+            host,
+            port,
+            st.cipher,
+            &resumption_master,
+            msg,
+        );
+    }
+    // Switch to application keys.
+    st.send_aead = Some(Aead {
+        key: app_keys.client_app_key.clone(),
+        iv: app_keys.client_app_iv.clone(),
+        seq: 0,
+    });
+    st.recv_aead = Some(Aead {
+        key: app_keys.server_app_key.clone(),
+        iv: app_keys.server_app_iv.clone(),
+        seq: 0,
+    });
+    let cipher = st.cipher;
+    let host_owned = host.to_string();
+    Ok(conn_of_state(
+        resumed,
+        Box::new(move |msg: &[u8]| {
+            handle_new_session_ticket(
+                &host_owned,
+                port,
+                cipher,
+                &resumption_master,
+                msg,
+            )
+        }),
+        st,
+    ))
+}
+
+pub fn read_server_hello(
+    st: &mut State,
+    shares: Vec<Share>,
+    retried: bool,
+    session_id: &[u8],
+    transcript: &mut Vec<Bytes>,
+    build_ch: &dyn Fn(&[Share], &[u8], Option<&[u8]>) -> (Bytes, Bytes),
+) -> TlsResult<(ServerHello, Bytes, Vec<Share>)> {
+    let mut shares = shares;
+    let mut retried = retried;
+    loop {
+        let (typ, payload) = read_record(st)?;
+        match typ {
+            20 => {}
+            21 => return alert_fail(&payload),
+            22 => {
+                let (msgs, _leftover) = split_handshake(&payload);
+                if msgs.is_empty() {
+                    continue;
+                }
+                let msg = msgs[0].clone();
+                let sh = parse_server_hello(&msg)?;
+                if sh.sh_is_hrr {
+                    // A second HelloRetryRequest MUST abort the
+                    // handshake (RFC 8446 4.1.4).
+                    if retried {
+                        return fail(
+                            "sqrequest: second HelloRetryRequest                      (unexpected_message)"
+                                .into(),
+                        );
+                    }
+                    if sh.sh_version != 772 {
+                        return fail(
+                            "sqrequest: HelloRetryRequest without                      TLS 1.3 supported_versions"
+                                .into(),
+                        );
+                    }
+                    if sh.sh_session_id.as_slice() != session_id {
+                        return fail(
+                            "sqrequest: HelloRetryRequest session id                      echo mismatch"
+                                .into(),
+                        );
+                    }
+                    // Cookie extension payload is cookie<1..2^16-1>
+                    // (vec16); echo it verbatim in CH2. Servers
+                    // that send one (stateless HRR) reject a CH2
+                    // without it.
+                    if let Some(data) = &sh.sh_cookie {
+                        if blen(data) < 3
+                            || get16(data, 0) != blen(data) - 2
+                        {
+                            return fail(
+                                "sqrequest: malformed HelloRetryRequest                           cookie"
+                                    .into(),
+                            );
+                        }
+                    }
+                    // transcript becomes message_hash(CH) || HRR || CH2
+                    let cipher = sh.sh_cipher;
+                    let ch_hash = transcript_hash(cipher, transcript);
+                    let message_hash = cat(&[
+                        &[0xFEu8],
+                        &u24(hash_len(cipher)),
+                        &ch_hash,
+                    ]);
+                    *transcript = vec![message_hash.clone(), msg.clone()];
+                    let share = make_share(sh.sh_group)?;
+                    // binder transcript includes the HRR prefix
+                    let new_shares = vec![share];
+                    let (ch2, _client_random2) = build_ch(
+                        &new_shares,
+                        &cat(&[&message_hash, &msg]),
+                        sh.sh_cookie.as_deref(),
+                    );
+                    transcript.push(ch2.clone());
+                    send_client_hello(st, &ch2)?;
+                    shares = new_shares;
+                    retried = true;
+                } else {
+                    return Ok((sh, msg, shares));
+                }
+            }
+            _ => {
+                return fail(format!(
+                    "sqrequest: unexpected record type {}",
+                    typ
+                ))
+            }
+        }
+    }
+}

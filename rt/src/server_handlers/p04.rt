@@ -1,0 +1,950 @@
+               | Some wake -> wake ~session_id ~inbox_id
+               | None ->
+                   Option.iter (fun wake -> wake session_id)
+                     ctx.prompt_wake);
+            Ok no_content
+        | Error () ->
+            Error
+              (error "ConflictError"
+                 [ ("resource", Json.String inbox_id) ]
+                 (Printf.sprintf "Pending input cannot change to %s: %s"
+                    delivery inbox_id)))
+
+/* --- form (handlers/session.ts session.form.* + handlers/form.ts;
+   the original does not require the session to exist) --- */
+
+let form_not_found form_id =
+  error "FormNotFoundError"
+    [ ("id", Json.String form_id) ]
+    ("Form not found: " ^ form_id)
+
+let form_already_settled form_id =
+  error "FormAlreadySettledError"
+    [ ("id", Json.String form_id) ]
+    ("Form already settled: " ^ form_id)
+
+let session_form_list ctx params =
+  with_session ctx params (fun session_id _ ->
+      Ok
+        (data_response
+           (Json.Array
+              (List.map Session_deep.form_info_json
+                 (Session_deep.form_list ctx.deep ~session_id ())))))
+
+/* The Form service is per-location (handlers/form.ts): listing
+   another location returns none of this location's pending forms.
+   A form whose session is unknown belongs to the serve location. */
+let form_list (ctx : context) request =
+  let directory =
+    match Http_server.query_param request "location[directory]" with
+    | Some directory when directory <> "" ->
+        Server_gap.normalize_directory directory
+    | _ -> (
+        match Http_server.header request "x-opencode-directory" with
+        | Some directory when directory <> "" ->
+            Server_gap.normalize_directory
+              (Http_server.percent_decode directory)
+        | _ -> ctx.directory)
+  in
+  let in_location entry =
+    match Session_store.get ctx.store entry.Session_deep.session_id with
+    | Some session ->
+        Server_gap.normalize_directory session.Session.location.directory
+        = directory
+    | None -> directory = ctx.directory
+  in
+  Ok
+    (location_response_for ctx request
+       (Json.Array
+          (List.map Session_deep.form_info_json
+             (List.filter in_location (Session_deep.form_list ctx.deep ())))))
+
+let session_form_create ctx request params =
+  let session_id = Option.value (param params "sessionID") ~default:"" in
+  let* payload = parse_body request in
+  let* id = string_field payload "id" in
+  let* title = string_field payload "title" in
+  let fields =
+    match Json.find "fields" payload with
+    | Some (Json.Array fields) -> fields
+    | _ -> []
+  in
+  match title with
+  | None -> Error (invalid_request ~field:"title" "title is required")
+  | Some title -> (
+      match
+        Session_deep.form_create ctx.deep ~id ~session_id ~title
+          ~metadata:(Json.find "metadata" payload) ~fields
+      with
+      | Ok entry -> Ok (data_response (Session_deep.form_info_json entry))
+      | Error (Session_deep.Form_already_exists form_id) ->
+          Error
+            (error "ConflictError"
+               [ ("resource", Json.String form_id) ]
+               ("Form already exists: " ^ form_id))
+      | Error (Session_deep.Form_invalid message) ->
+          Error (invalid_request ~field:"fields" message))
+
+let owned_form ctx params =
+  let session_id = Option.value (param params "sessionID") ~default:"" in
+  let form_id = Option.value (param params "formID") ~default:"" in
+  match Session_store.get ctx.store session_id with
+  | None -> Error (session_not_found session_id)
+  | Some _ -> (
+      match Session_deep.form_get ctx.deep form_id with
+      | Some entry when entry.Session_deep.session_id = session_id ->
+          Ok (form_id, entry)
+      | _ -> Error (form_not_found form_id))
+
+let session_form_get ctx params =
+  let* _, entry = owned_form ctx params in
+  Ok (data_response (Session_deep.form_detail_json entry))
+
+let session_form_reply ctx request params =
+  let* form_id, _ = owned_form ctx params in
+  let* payload = parse_body request in
+  let answer =
+    match Json.find "answer" payload with
+    | Some (Json.Object answer) -> answer
+    | _ -> []
+  in
+  match Session_deep.form_reply ctx.deep ~id:form_id ~answer with
+  | Ok () -> Ok no_content
+  | Error Session_deep.Form_not_found -> Error (form_not_found form_id)
+  | Error Session_deep.Form_already_settled ->
+      Error (form_already_settled form_id)
+  | Error (Session_deep.Form_invalid_answer message) ->
+      Error
+        (error "FormInvalidAnswerError"
+           [ ("id", Json.String form_id) ]
+           message)
+
+let session_form_cancel ctx request params =
+  let* form_id, _ = owned_form ctx params in
+  let message = Http_server.query_param request "message" in
+  match Session_deep.form_cancel ctx.deep ~id:form_id ~message with
+  | Ok () -> Ok no_content
+  | Error Session_deep.Form_not_found -> Error (form_not_found form_id)
+  | Error Session_deep.Form_already_settled ->
+      Error (form_already_settled form_id)
+  | Error (Session_deep.Form_invalid_answer message) ->
+      Error (invalid_request message)
+
+/* --- session permission / command / skill / synthetic / shell /
+   wait / background / environment / view / context / usage / asset /
+   log / stats / instructions / generate / import / export / diff ---
+   handlers/{session,permission}.ts. */
+
+/* Pending asks live in Permission's blocking registry: asks
+   raised by real tools on serve worker threads and asks created
+   through this route share one pending set. */
+
+let permission_request_json (request : Permission.request) =
+  Json.Object
+    ([
+       ("id", Json.String request.id);
+       ("sessionID", Json.String request.session_id);
+       ("action", Json.String request.action);
+       ( "resources",
+         Json.Array (List.map (fun r -> Json.String r) request.resources) );
+     ]
+    @ (match request.save with
+      | Some save ->
+          [ ("save", Json.Array (List.map (fun s -> Json.String s) save)) ]
+      | None -> [])
+    @
+    (let metadata_fields =
+       Permission.metadata_json_of_request request
+       @ (if request.required then [ ("required", Json.Bool true) ] else [])
+     in
+     match metadata_fields with
+     | [] -> []
+     | fields -> [ ("metadata", Json.Object fields) ])
+    @ (match request.source with
+      | Some source ->
+          [
+            ( "source",
+              Json.Object
+                [
+                  ("type", Json.String "tool");
+                  ("messageID", Json.String source.message_id);
+                  ("id", Json.String source.id);
+                ] );
+          ]
+      | None -> [])
+    @ (match request.message with
+      | Some message -> [ ("message", Json.String message) ]
+      | None -> []))
+
+let permission_not_found request_id =
+  error "PermissionNotFoundError"
+    [ ("requestID", Json.String request_id) ]
+    ("Permission request not found: " ^ request_id)
+
+let session_permission_create ctx request params =
+  with_session ctx params (fun session_id session ->
+      let* payload = parse_body request in
+      let* action = string_field payload "action" in
+      let resources =
+        match Json.find "resources" payload with
+        | Some (Json.Array items) -> List.filter_map Json.as_string items
+        | _ -> []
+      in
+      match action with
+      | None -> Error (invalid_request ~field:"action" "action is required")
+      | Some action ->
+          let id =
+            match Json.find "id" payload with
+            | Some (Json.String id) -> Some id
+            | _ -> None
+          in
+          (match id with
+          | Some id when Permission.find_pending id <> None ->
+              Error
+                (error "ConflictError"
+                   [ ("resource", Json.String id) ]
+                   ("Permission request already pending: " ^ id))
+          | _ ->
+              let save =
+                match Json.find "save" payload with
+                | Some (Json.Array items) ->
+                    Some (List.filter_map Json.as_string items)
+                | _ -> None
+              in
+              let source =
+                match Json.find "source" payload with
+                | Some source -> (
+                    match
+                      ( Json.find "messageID" source,
+                        Json.find "id" source )
+                    with
+                    | Some (Json.String message_id), Some (Json.String id) ->
+                        Some { Permission.message_id; id }
+                    | _ -> None)
+                | None -> None
+              in
+              let metadata =
+                match Json.find "metadata" payload with
+                | Some (Json.Object fields) ->
+                    List.filter_map
+                      (fun (key, value) ->
+                        match value with
+                        | Json.String text -> Some (key, text)
+                        | _ -> None)
+                      fields
+                | _ -> []
+              in
+              /* metadata is Record<string, unknown>: metadata.files
+                 (FileDiff.Info array) is kept on the request so the
+                 asked event / list / get answers carry it back. */
+              let files =
+                match Json.find "metadata" payload with
+                | Some metadata -> (
+                    match Json.find "files" metadata with
+                    | Some files ->
+                        Some (Session_cmd.message_json_of_json files)
+                    | None -> None)
+                | None -> None
+              in
+              /* Original: the Permission service is per-location and
+                 saved approvals load by location.project.id, so a
+                 rule saved in another project never settles this
+                 location's asks. Rows without a projectID (legacy
+                 cache entries) fail closed. The location is the
+                 session's, not the server's: an ask created for a
+                 session in another project carries that project's
+                 scope (dual-serve par158: a saved approval in the
+                 serve project settled other-project asks). */
+              let scope =
+                if
+                  session.Session.projectID <> ""
+                  && session.Session.projectID <> Session.global_project_id
+                then session.Session.projectID
+                else if ctx.project_id <> "" then ctx.project_id
+                else Project_id.resolve ctx.directory
+              in
+              /* metadata is Record<string, unknown>: keep native
+                 values on the wire (files rides separately). */
+              let metadata_json =
+                match Json.find "metadata" payload with
+                | Some (Json.Object fields) ->
+                    Some
+                      (List.filter_map
+                         (fun (key, value) ->
+                           if key = "files" then None
+                           else
+                             Some
+                               (key, Session_cmd.message_json_of_json value))
+                         fields)
+                | _ -> None
+              in
+              let request =
+                Permission.make_request ?id ?save ?source ~metadata
+                  ?metadata_json ?files ~scope ~session_id ~action ~resources
+                  ()
+              in
+              /* handlers/permission.ts calls the same evaluateInput
+                 as tools: agent+session rules, saved approvals and
+                 managed policy, in that order. */
+              let saved =
+                let from_collection =
+                  !(Server_gap.collection Server_gap.default_state
+                      "permission_saved")
+                  |> List.filter_map (fun item ->
+                         match
+                           ( Json.find "projectID" item,
+                             Json.find "action" item,
+                             Json.find "resource" item )
+                         with
+                         | Some (Json.String project), Some (Json.String a),
+                           Some (Json.String r)
+                           when project = scope ->
+                             Some (a, r)
+                         | _ -> None)
+                in
+                /* Saved approvals live in the permission table
+                   (always replies); evaluate against them too. */
+                let from_db =
+                  match Server_gap.default_state.Server_gap.db with
+                  | None -> []
+                  | Some db -> (
+                      match
+                        Sqlite_store.query db [ "action"; "resource" ]
+                          (Printf.sprintf
+                             "FROM permission WHERE project_id = %s ORDER BY \
+                              time_created ASC"
+                             (Sqlite_store.sql_text scope))
+                      with
+                      | Ok rows ->
+                          List.filter_map
+                            (function
+                              | [ Some a; Some r ] -> Some (a, r)
+                              | _ -> None)
+                            rows
+                      | Error _ -> [])
+                in
+                from_db
+                @ List.filter (fun pair -> not (List.mem pair from_db))
+                    from_collection
+              in
+              let agent_id =
+                Option.value session.Session.agent ~default:"build"
+              in
+              let rules =
+                match
+                  List.find_opt
+                    (fun agent ->
+                      Json.find "id" agent = Some (Json.String agent_id))
+                    ctx.agents
+                with
+                | Some agent -> (
+                    match Json.find "permissions" agent with
+                    | Some (Json.Array items) ->
+                        List.filter_map
+                          (fun item ->
+                            match
+                              ( Json.find "action" item,
+                                Json.find "resource" item,
+                                Json.find "effect" item )
+                            with
+                            | ( Some (Json.String action),
+                                Some (Json.String resource),
+                                Some (Json.String effect) ) ->
+                                Option.map
+                                  (fun effect ->
+                                    { Permission.action; resource; effect })
+                                  (Permission.effect_of_string effect)
+                            | _ -> None)
+                          items
+                    | _ -> [])
+                | None -> []
+              in
+              let managed =
+                Managed_policy.statements_of_json
+                  Server_gap.default_state.Server_gap.policies
+              in
+              /* plugin-browser permission.evaluate hook: a configured
+                 deny wins over the attachment grant. */
+              let browser_denied =
+                request.Permission.action = "browser"
+                && Browser_connection.denial
+                     (rules
+                     @ List.filter
+                         (fun rule ->
+                           not (Browser_connection.is_grant_rule rule))
+                         (Permission.rules_of_json
+                            session.Session.permissions))
+                     request.Permission.resources
+                   <> None
+              in
+              let effect, pending =
+                if browser_denied then ("deny", request)
+                else
+                match
+                  Permission.decide ~managed
+                    ~policy:
+                      /* plugin-browser agent transform: ACCESS deny
+                         after the agent's configured rules, before
+                         the session grant. */
+                      (Permission.from_rules
+                         [
+                           rules;
+                           Browser_connection.access_deny_rules;
+                           Permission.rules_of_json
+                             session.Session.permissions;
+                         ])
+                    ~saved request
+                with
+                | Permission.Allowed -> ("allow", request)
+                | Permission.Denied _ -> ("deny", request)
+                | Permission.Asking pending ->
+                    ignore (Permission.register_pending pending);
+                    ("ask", pending)
+              in
+              Ok
+                (data_response
+                   (Json.Object
+                      [
+                        ("id", Json.String pending.id);
+                        ("effect", Json.String effect);
+                      ]))))
+
+let session_permission_list ctx params =
+  with_session ctx params (fun session_id _session ->
+      let requests =
+        List.filter_map
+          (fun request ->
+            if request.Permission.session_id = session_id then
+              Some (permission_request_json request)
+            else None)
+          (Permission.pending_requests ())
+      in
+      Ok (data_response (Json.Array requests)))
+
+let owned_permission ctx params =
+  let request_id = Option.value (param params "requestID") ~default:"" in
+  match param params "sessionID" with
+  | None -> Error (invalid_request "sessionID is required")
+  | Some session_id -> (
+      match Session_store.get ctx.store session_id with
+      | None -> Error (session_not_found session_id)
+      | Some _ -> (
+          match Permission.find_pending request_id with
+          | Some request when request.Permission.session_id = session_id ->
+              Ok request
+          | _ -> Error (permission_not_found request_id)))
+
+let session_permission_get ctx params =
+  let* request = owned_permission ctx params in
+  Ok (data_response (permission_request_json request))
+
+let session_permission_reply ctx request params =
+  let* pending = owned_permission ctx params in
+  let* payload = parse_body request in
+  let* decision = string_field payload "decision" in
+  match decision with
+  | Some ("once" | "always" | "reject" as decision) ->
+      let reply =
+        match decision with
+        | "once" -> Permission.Once
+        | "always" -> Permission.Always
+        | _ -> Permission.Reject
+      in
+      let message =
+        match Json.find "message" payload with
+        | Some (Json.String message) -> Some message
+        | _ -> None
+      in
+      /* An always reply saves its patterns per project
+         (permission/saved.ts), including asks created through
+         this route with no tool waiter to persist them. */
+      (if reply = Permission.Always && not pending.required then
+         match pending.save with
+         | Some resources -> (
+             match Server_gap.default_state.Server_gap.db with
+             | None -> ()
+             | Some db ->
+                 let scope =
+                   match pending.scope with
+                   | Some scope when scope <> "" -> scope
+                   | _ ->
+                       if ctx.project_id <> "" then ctx.project_id
+                       else Project_id.resolve ctx.directory
+                 in
+                 let now = int_of_float (Unix.gettimeofday () *. 1000.) in
+                 List.iter
+                   (fun resource ->
+                     ignore
+                       (Sqlite_store.exec db
+                          (Printf.sprintf
+                             "INSERT INTO permission (id, project_id, \
+                              action, resource, time_created, time_updated) \
+                              SELECT %s, %s, %s, %s, %d, %d WHERE NOT EXISTS \
+                              (SELECT 1 FROM permission WHERE project_id = \
+                              %s AND action = %s AND resource = %s);"
+                             (Sqlite_store.sql_text
+                                ("psv_" ^ Message.Identifier.ascending ()))
+                             (Sqlite_store.sql_text scope)
+                             (Sqlite_store.sql_text pending.action)
+                             (Sqlite_store.sql_text resource) now now
+                             (Sqlite_store.sql_text scope)
+                             (Sqlite_store.sql_text pending.action)
+                             (Sqlite_store.sql_text resource))))
+                   resources)
+         | None -> ());
+      ignore
+        (Permission.resolve_pending ~request_id:pending.id ~reply ?message
+           ());
+      Ok no_content
+  | _ ->
+      Error
+        (invalid_request ~field:"decision"
+           "decision must be once, always or reject")
+
+let command_hook :
+    (session_id:string ->
+     name:string ->
+     text:string ->
+     payload:Json.t ->
+     (unit, string * string) result)
+    option
+    ref =
+  ref None
+
+let session_command ctx request params =
+  with_session ctx params (fun session_id _session ->
+      let* payload = parse_body request in
+      let payload = normalize_agents_payload payload in
+      let* name = string_field payload "name" in
+      let* text = string_field payload "text" in
+      let* delivery = string_field payload "delivery" in
+      let command_not_found name =
+        Error
+          (error "CommandNotFoundError"
+             [ ("command", Json.String name) ]
+             ("Command not found: " ^ name))
+      in
+      let command_execution_error name message =
+        Error
+          (error "CommandExecutionError"
+             [ ("command", Json.String name) ]
+             message)
+      in
+      /* The goal plugin registers /goal on the same command
+         registry (plugin/goal.ts ctx.command.transform), after
+         the init/review builtins and before the config/plugin
+         commands that may replace it by name. The cli hook's
+         registry carries those later registrations, so /goal
+         executes here only when the hook has no such command:
+         set/pause/resume/clear/status run against the loaded
+         goal instance, and its failures surface verbatim as
+         CommandExecutionError. */
+      let wake () =
+        match ctx.prompt_wake with Some wake -> wake session_id | None -> ()
+      in
+      let execute_goal name text =
+        match
+          Goal_wire.execute_server_command ~session_id ~name ~text ~payload
+        with
+        | Some (Ok drives) ->
+            if drives then wake ();
+            Ok no_content
+        | Some (Error message) -> command_execution_error name message
+        | None -> command_not_found name
+      in
+      match delivery with
+      | Some delivery when delivery <> "steer" && delivery <> "queue" ->
+          Error
+            (invalid_request ~field:"delivery"
+               "delivery must be steer or queue")
+      | _ -> (
+          match (name, text) with
+          | Some name, Some text -> (
+              match !command_hook with
+              | Some hook -> (
+                  match hook ~session_id ~name ~text ~payload with
+                  | Ok () ->
+                      wake ();
+                      Ok no_content
+                  | Error ("not_found", _) -> execute_goal name text
+                  | Error (_, message) ->
+                      command_execution_error name message)
+              | None -> execute_goal name text)
+          | None, _ -> Error (payload_missing [ "name" ])
+          | _, None -> Error (payload_missing [ "text" ])))
+
+let session_skill ctx request params =
+  with_session ctx params (fun session_id session ->
+      let* () = require_open session in
+      let* payload = parse_body request in
+        let* id = string_field payload "id" in
+        match id with
+        | None -> Error (invalid_request ~field:"id" "id is required")
+        | Some skill_id ->
+            /* Session.skill uses get, not resolve: MCP URI
+               addresses are SkillNotFound here; registry is the
+               session location's, fresh per request. */
+            match
+              if
+                Server_gap.policy_effect Server_gap.default_state "skill.use"
+                  skill_id
+                = Some "deny"
+              then None
+              else
+                List.find_opt
+                  (fun (skill : Instructions.skill) -> skill.id = skill_id)
+                  (registry_skills ctx session.Session.location.directory)
+            with
+            | None ->
+                Error
+                  (error "SkillNotFoundError"
+                     [ ("skill", Json.String skill_id) ]
+                     ("Skill not found: " ^ skill_id))
+            | Some skill ->
+                let name = skill.name in
+                let text = Instructions.instructions_text skill in
+                ignore
+                  (Session.add_message session
+                     (Message.skill ~skill:skill_id ~name text));
+                (match ctx.on_skill_activated with
+                 | Some publish ->
+                     publish ~session_id ~id:skill_id ~name ~text
+                 | None ->
+                     Server_gap.record_event Server_gap.default_state
+                       "session.skill.activated"
+                       (Json.Object
+                          [
+                            ("sessionID", Json.String session_id);
+                            ("id", Json.String skill_id);
+                            ("name", Json.String name);
+                            ("text", Json.String text);
+                          ]));
+                Option.iter (fun persist -> persist session)
+                  ctx.persist_session;
+                if Json.find "resume" payload <> Some (Json.Bool false) then
+                  Option.iter (fun wake -> wake session_id) ctx.prompt_wake;
+                Ok no_content)
+
+let session_synthetic ctx request params =
+  with_session ctx params (fun session_id session ->
+      let* payload = parse_body request in
+      let* text = string_field payload "text" in
+      let* description = string_field payload "description" in
+      let* delivery = string_field payload "delivery" in
+      match text with
+      | None -> Error (invalid_request ~field:"text" "text is required")
+      | Some text ->
+          let id =
+            match Json.find "id" payload with
+            | Some (Json.String id) -> id
+            | _ -> Message.create_id ()
+          in
+          (match Session_deep.find_inbox ctx.deep id with
+          | Some item
+            when not
+                   (item.Session_deep.kind = "synthetic"
+                   && item.Session_deep.session_id = session_id) ->
+              Error
+                (error "ConflictError"
+                   [ ("resource", Json.String id) ]
+                   ("Synthetic input ID conflicts with an existing durable \
+                     record: " ^ id))
+          | Some item ->
+              Ok (data_response (Session_deep.inbox_item_json item))
+          | None ->
+              let delivery = Option.value delivery ~default:"steer" in
+              let synthetic_payload =
+                Json.Object
+                  ([ ("text", Json.String text) ]
+                  @ (match description with
+                    | Some description ->
+                        [ ("description", Json.String description) ]
+                    | None -> [])
+                  @ match Json.find "metadata" payload with
+                    | Some metadata -> [ ("metadata", metadata) ]
+                    | None -> [])
+              in
+              let item =
+                Session_deep.admit ctx.deep ~session_id ~id
+                  ~kind:"synthetic" ~payload:synthetic_payload ~delivery
+                  ~admitted_after:(List.length (Session.history session))
+              in
+              (match ctx.on_inbox_enqueued with
+               | Some publish ->
+                   publish ~session_id ~inbox_id:id
+                     ~item:(Session_deep.inbox_item_json item)
+                     ~location:false
+               | None -> ());
+              if Json.find "resume" payload <> Some (Json.Bool false) then
+                (match ctx.prompt_wake_inbox with
+                 | Some wake -> wake ~session_id ~inbox_id:id
+                 | None -> (
+                     match ctx.prompt_wake with
+                     | Some wake -> wake session_id
+                     | None -> ()));
+              Ok (data_response (Session_deep.inbox_item_json item))))
+
+/* ShellResult.userNotification (core/shell/result.ts): the
+   synthetic text/metadata recorded when a user shell command ends,
+   and the failed-to-start synthetic. */
+let shell_user_notification (info : Shell_registry.info) _output_text =
+  let text, truncated =
+    Tool_bash.truncate_file ~full_output_path:info.Shell_registry.file
+      info.Shell_registry.file
+  in
+  let notification =
+    Shell_result.user_notification
+      {
+        Shell_result.info =
+          {
+            id = info.Shell_registry.id;
+            status = info.Shell_registry.status;
+            command = info.Shell_registry.command;
+            cwd = info.Shell_registry.cwd;
+            shell = info.Shell_registry.shell;
+            file = info.Shell_registry.file;
+            exit = info.Shell_registry.exit;
+            signal = info.Shell_registry.signal;
+          };
+        capture =
+          Some
+            {
+              output = text;
+              truncated;
+              killed = info.Shell_registry.killed;
+            };
+      }
+  in
+  (notification.text, Json.Object notification.metadata)
+let session_shell ctx request params =
+  with_session ctx params (fun session_id session ->
+        let* payload = parse_body request in
+        let* command = required_string_field payload "command" in
+        let* () = require_open session in
+        match Some command with
+        | None -> Error (payload_missing [ "command" ])
+        | Some command ->
+            /* Session.shell (core/session/session.ts): start on the
+               shell registry (timeout 0, background metadata),
+               publish session.shell.started, wait for the terminal
+               state, publish session.shell.ended with the 1MiB
+               output preview, then admit the synthetic user
+               notification (resume false). A start failure admits
+               the error synthetic and answers ServiceUnavailable. */
+            let directory = (location_of ctx session).directory in
+            let registry =
+              Server_gap.shell_registry Server_gap.default_state
+            in
+            let admit_synthetic text description metadata =
+              let id = Message.create_id () in
+              let item =
+                Session_deep.admit ctx.deep ~session_id ~id
+                  ~kind:"synthetic"
+                  ~payload:
+                    (Json.Object
+                       ([
+                          ("text", Json.String text);
+                          ("metadata", metadata);
+                        ]
+                       @
+                       match description with
+                       | Some description ->
+                           [ ("description", Json.String description) ]
+                       | None -> []))
+                  ~delivery:"steer"
+                  ~admitted_after:
+                    (List.length (Session.history session))
+              in
+              /* synthetic admission publishes session.inbox.enqueued
+                 (session.ts synthetic -> inbox admit), after
+                 session.shell.ended on the success path. Queued on
+                 the same event queue as shell.started/ended so the
+                 bus order stays started -> ended -> enqueued; the
+                 event item is {type, delivery, payload}. */
+              Server_gap.record_event Server_gap.default_state
+                "session.inbox.enqueued"
+                (Json.Object
+                   [
+                     ("inboxID", Json.String id);
+                     ("sessionID", Json.String session_id);
+                     ( "item",
+                       Json.Object
+                         [
+                           ("type", Json.String item.Session_deep.kind);
+                           ( "delivery",
+                             Json.String item.Session_deep.delivery );
+                           ("payload", item.Session_deep.payload);
+                         ] );
+                   ])
+            in
+            /* payload id (SessionMessage.ID, optional): the shell
+               message carries it and the started event id is the
+               same id with msg_ swapped to evt_
+               (message-updater.ts shell.started fold:
+               id = SessionMessage.ID.fromEvent(event.id)). */
+            let message_id =
+              match Json.find "id" payload with
+              | Some (Json.String id) -> id
+              | _ -> Message.create_id ()
+            in
+            let started_event_id =
+              if
+                String.length message_id >= 4
+                && String.sub message_id 0 4 = "msg_"
+              then
+                "evt_"
+                ^ String.sub message_id 4 (String.length message_id - 4)
+              else message_id
+            in
+            let persist () =
+              Option.iter (fun persist -> persist session)
+                ctx.persist_session
+            in
+            /* Reusing a durable message id for a shell message
+               fails the insert in the original: 500 UnknownError. */
+            let id_conflict =
+              match Json.find "id" payload with
+              | Some (Json.String id) ->
+                  find_message_owner ctx id <> None
+              | _ -> false
+            in
+            if id_conflict then Error (defect_error ())
+            else
+            /* Admission under the mutation lock; the wait below
+               runs unlocked so other HTTP requests observe the
+               running shell (original async handler). */
+            let admission =
+              with_mutation_lock (fun () ->
+                  match
+                    Shell_registry.create registry
+                 {
+                   Shell_registry.command;
+                   cwd = Some directory;
+                   timeout_ms = None;
+                   metadata =
+                     Json.Object
+                       [
+                         ("sessionID", Json.String session_id);
+                         ("background", Json.Bool true);
+                       ];
+                 }
+             with
+             | Error message ->
+                 admit_synthetic
+                   ("User shell command failed to start:\n" ^ command
+                    ^ "\n\n" ^ message)
+                   (Some command)
+                   (Json.Object
+                      [
+                        ("source", Json.String "shell");
+                        ("state", Json.String "error");
+                      ]);
+                 Error
+                   (error "ServiceUnavailableError"
+                      [ ("service", Json.String "shell") ]
+                      message)
+                  | Ok info ->
+                 /* message-updater.ts: session.shell.started appends
+                    the Shell message (running, metadata
+                    background:true from the shell metadata) so the
+                    message list shows it immediately, in transcript
+                    order; session.shell.ended settles it in place. */
+                 let created = Message.now_ms () in
+                 ignore
+                   (Session.add_message session
+                      (Message.shell ~id:message_id
+                         ~metadata:[ ("background", Message.Bool true) ]
+                         ~time_created:created
+                         ~shellID:info.Shell_registry.id ~command
+                         ~status:info.Shell_registry.status ()));
+                 /* Queue started before persisting: the serve loop
+                    drains the queue concurrently, and a slow persist
+                    would let shell.exited overtake started and the
+                    mutable info status settle before serialization. */
+                 Server_gap.record_event_id Server_gap.default_state
+                   ~id:started_event_id "session.shell.started"
+                   (Json.Object
+                      [
+                        ("sessionID", Json.String session_id);
+                        ("shell", Shell_registry.info_json info);
+                      ]);
+                 persist ();
+                 Ok (info, created))
+            in
+            match admission with
+            | Error _ as error -> error
+            | Ok (info, created) ->
+                 let rec wait () =
+                   match Shell_registry.get registry info.Shell_registry.id with
+                   | Some current
+                     when current.Shell_registry.status = "running" ->
+                       Unix.sleepf 0.01;
+                       wait ()
+                   | Some current -> current
+                   | None -> info
+                 in
+                 let terminal = wait () in
+                 let preview =
+                   match
+                     Shell_registry.output registry
+                       info.Shell_registry.id ~cursor:(Some 0)
+                       ~limit:(Some (1024 * 1024))
+                   with
+                   | Some output -> output
+                   | None ->
+                       Json.Object
+                         [
+                           ( "output",
+                             Json.String
+                               "Shell command output is no longer \
+                                available." );
+                           ("cursor", Json.Number "45");
+                           ("size", Json.Number "45");
+                           ("truncated", Json.Bool false);
+                         ]
+                 in
+                 with_mutation_lock (fun () ->
+                 Server_gap.record_event Server_gap.default_state
+                   "session.shell.ended"
+                   (Json.Object
+                      [
+                        ("sessionID", Json.String session_id);
+                        ("shell", Shell_registry.info_json terminal);
+                        ("output", preview);
+                      ]);
+                 /* message-updater.ts shell.ended fold: status,
+                    exit, output preview and time.completed settle
+                    on the same message id. */
+                 let preview_output =
+                   let text_field name =
+                     match Json.find name preview with
+                     | Some (Json.String text) -> text
+                     | _ -> ""
+                   in
+                   let int_field name =
+                     match Json.find name preview with
+                     | Some (Json.Number text) ->
+                         Option.value (int_of_string_opt text) ~default:0
+                     | _ -> 0
+                   in
+                   {
+                     Message.output = text_field "output";
+                     cursor = int_field "cursor";
+                     size = int_field "size";
+                     truncated =
+                       Json.find "truncated" preview
+                       = Some (Json.Bool true);
+                   }
+                 in
+                 ignore
+                   (Session.replace_message session
+                      (Message.shell ~id:message_id
+                         ~metadata:[ ("background", Message.Bool true) ]
+                         ~time_created:created
+                         ~shellID:terminal.Shell_registry.id ~command
+                         ~status:terminal.Shell_registry.status
+                         ?exit:
+                           (Option.map float_of_int
+                              terminal.Shell_registry.exit)
+                         ~output:preview_output
+                         ~time_completed:

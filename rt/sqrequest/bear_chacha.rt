@@ -1,0 +1,287 @@
+// Ported from sqrequest/bear_chacha.ml (ococ 0.1.249).
+// Vendored from bear's ocaml-sci (github.com/layola13/ocaml-sci,
+// branch bear-ocaml-asm, commit 2894ee5) lib/chacha.ml for
+// sqrequest's pure-OCaml TLS 1.3 client. Local additions are
+// marked [sqrequest]. Do not edit casually: re-vendor from bear
+// instead.
+//
+// ChaCha20-Poly1305 AEAD (RFC 8439), pure OCaml originally.
+// OCaml binary strings map to Vec<u8> here (contract: bytes ->
+// Vec<u8>); callers adapt at the boundary. Int32/Int64 arithmetic
+// wraps exactly as in OCaml.
+
+fn load32(s: &[u8], off: usize) -> i32 {
+    let b = |i: usize| s[off + i] as i32;
+    b(0) | (b(1) << 8) | (b(2) << 16) | (b(3) << 24)
+}
+
+fn store32(buf: &mut [u8], off: usize, v: i32) {
+    for i in 0..=3usize {
+        buf[off + i] = ((v >> (8 * i as i32)) & 0xff) as u8;
+    }
+}
+
+fn rotl(v: i32, n: i32) -> i32 {
+    (v << n) | ((v as u32 >> (32 - n) as u32) as i32)
+}
+
+fn quarter_round(st: &mut [i32; 16], a: usize, b: usize, c: usize, d: usize) {
+    st[a] = st[a].wrapping_add(st[b]);
+    st[d] = rotl(st[d] ^ st[a], 16);
+    st[c] = st[c].wrapping_add(st[d]);
+    st[b] = rotl(st[b] ^ st[c], 12);
+    st[a] = st[a].wrapping_add(st[b]);
+    st[d] = rotl(st[d] ^ st[a], 8);
+    st[c] = st[c].wrapping_add(st[d]);
+    st[b] = rotl(st[b] ^ st[c], 7);
+}
+
+pub fn chacha_block(key: &[u8], nonce: &[u8], counter: i64) -> Vec<u8> {
+    let mut st = [0i32; 16];
+    st[0] = 0x61707865u32 as i32;
+    st[1] = 0x3320646eu32 as i32;
+    st[2] = 0x79622d32u32 as i32;
+    st[3] = 0x6b206574u32 as i32;
+    for i in 0..=7usize {
+        st[4 + i] = load32(key, 4 * i);
+    }
+    st[12] = counter as i32;
+    for i in 0..=2usize {
+        st[13 + i] = load32(nonce, 4 * i);
+    }
+    let orig = st;
+    for _ in 1..=10 {
+        quarter_round(&mut st, 0, 4, 8, 12);
+        quarter_round(&mut st, 1, 5, 9, 13);
+        quarter_round(&mut st, 2, 6, 10, 14);
+        quarter_round(&mut st, 3, 7, 11, 15);
+        quarter_round(&mut st, 0, 5, 10, 15);
+        quarter_round(&mut st, 1, 6, 11, 12);
+        quarter_round(&mut st, 2, 7, 8, 13);
+        quarter_round(&mut st, 3, 4, 9, 14);
+    }
+    let mut out = vec![0u8; 64];
+    for i in 0..=15usize {
+        store32(&mut out, 4 * i, st[i].wrapping_add(orig[i]));
+    }
+    out
+}
+
+pub fn chacha_xor(key: &[u8], nonce: &[u8], counter: i64, data: &[u8]) -> Vec<u8> {
+    let len = data.len();
+    let mut out = vec![0u8; len];
+    let mut off = 0usize;
+    let mut ctr = counter;
+    while off < len {
+        let block = chacha_block(key, nonce, ctr);
+        let n = std::cmp::min(64, len - off);
+        for i in 0..n {
+            out[off + i] = data[off + i] ^ block[i];
+        }
+        off += n;
+        ctr += 1;
+    }
+    out
+}
+
+// Poly1305 with 16-bit limbs. Accumulator and r are 10 limbs
+// (160 bits); products use 17 limbs (272 bits) before folding
+// modulo p = 2^130 - 5.
+
+pub const limb_mask: i64 = 0xffff;
+
+fn normalize(a: &mut [i64]) {
+    for i in 0..a.len().saturating_sub(1) {
+        let carry = ((a[i] as u64) >> 16) as i64;
+        if carry != 0 {
+            a[i] &= limb_mask;
+            a[i + 1] = a[i + 1].wrapping_add(carry);
+        }
+    }
+}
+
+// Fold bits at or above 2^130 back as hi * 5, twice, then a
+// conditional subtraction of p. Input limbs must be normalized
+// and the value below 2^272; output is 10 normalized limbs
+// holding the value modulo p.
+fn reduce(a_in: &[i64; 17]) -> Vec<i64> {
+    fn fold(a: &[i64; 17]) -> [i64; 17] {
+        // hi = a >> 130, lo = a mod 2^130; result = lo + 5 * hi
+        let mut out = [0i64; 17];
+        for i in 0..=7usize {
+            out[i] = a[i];
+        }
+        out[8] = a[8] & 3;
+        for i in 0..=7usize {
+            let hi = (((a[8 + i] as u64) >> 2) as i64)
+                | ((a[9 + i] << 14) & limb_mask);
+            out[i] = out[i].wrapping_add(hi.wrapping_mul(5));
+        }
+        normalize(&mut out);
+        out
+    }
+    let a = fold(a_in);
+    let mut a = fold(&a);
+    // a < 2^130 + small; subtract p = 2^130 - 5 if a >= p
+    let mut p = [0i64; 17];
+    p[0] = 0xfffb;
+    for i in 1..=7usize {
+        p[i] = 0xffff;
+    }
+    p[8] = 3;
+    let mut ge = true;
+    let mut i = 16i64;
+    loop {
+        if i < 0 {
+            ge = true;
+            break;
+        } else if a[i as usize] > p[i as usize] {
+            ge = true;
+            break;
+        } else if a[i as usize] < p[i as usize] {
+            ge = false;
+            break;
+        } else {
+            i -= 1;
+        }
+    }
+    if ge {
+        let mut borrow = 0i64;
+        for i in 0..=16usize {
+            let v = a[i].wrapping_sub(p[i]).wrapping_sub(borrow);
+            if v < 0 {
+                a[i] = v.wrapping_add(0x10000);
+                borrow = 1;
+            } else {
+                a[i] = v;
+                borrow = 0;
+            }
+        }
+    }
+    a[0..10].to_vec()
+}
+
+pub fn poly1305_mac(key: &[u8], msg: &[u8]) -> Vec<u8> {
+    // r = le128(key[0..16]) clamped, pad = key[16..32]
+    let mut r = [0i64; 10];
+    for i in 0..=7usize {
+        r[i] = (key[2 * i] as i64) | ((key[2 * i + 1] as i64) << 8);
+    }
+    // clamp: r &= 0x0ffffffc0ffffffc0ffffffc0fffffff
+    r[1] &= 0x0fff;
+    r[2] &= 0xfffc;
+    r[3] &= 0x0fff;
+    r[4] &= 0xfffc;
+    r[5] &= 0x0fff;
+    r[6] &= 0xfffc;
+    r[7] &= 0x0fff;
+    let mut acc = [0i64; 10];
+    let len = msg.len();
+    let mut off = 0usize;
+    while off < len {
+        let n = std::cmp::min(16, len - off);
+        // acc += le(msg[off..off+n]) + 2^(8n)
+        for i in 0..n {
+            let limb = i / 2;
+            let shift = 8 * (i % 2);
+            acc[limb] = acc[limb].wrapping_add((msg[off + i] as i64) << shift);
+        }
+        let hibit_limb = (8 * n) / 16;
+        let hibit_shift = (8 * n) % 16;
+        acc[hibit_limb] = acc[hibit_limb].wrapping_add(1i64 << hibit_shift);
+        normalize(&mut acc);
+        // acc = acc * r mod p
+        let mut prod = [0i64; 17];
+        for i in 0..=9usize {
+            if acc[i] != 0 {
+                for j in 0..=9usize {
+                    if r[j] != 0 {
+                        prod[i + j] =
+                            prod[i + j].wrapping_add(acc[i].wrapping_mul(r[j]));
+                    }
+                }
+            }
+        }
+        normalize(&mut prod);
+        let reduced = reduce(&prod);
+        acc.copy_from_slice(&reduced[0..10]);
+        off += n;
+    }
+    // tag = (acc mod 2^128 + pad) mod 2^128
+    let mut out = vec![0u8; 16];
+    let mut carry = 0i64;
+    for i in 0..=7usize {
+        let pad = (key[16 + 2 * i] as i64) | ((key[17 + 2 * i] as i64) << 8);
+        let v = acc[i].wrapping_add(pad).wrapping_add(carry);
+        carry = ((v as u64) >> 16) as i64;
+        let limb = (v & limb_mask) as i64;
+        out[2 * i] = (limb & 0xff) as u8;
+        out[2 * i + 1] = (limb >> 8) as u8;
+    }
+    out
+}
+
+fn pad16(s: &[u8]) -> Vec<u8> {
+    let r = s.len() % 16;
+    if r == 0 {
+        Vec::new()
+    } else {
+        vec![0u8; 16 - r]
+    }
+}
+
+fn le64(n: i64) -> Vec<u8> {
+    let mut out = vec![0u8; 8];
+    for i in 0..=7usize {
+        out[i] = ((n >> (8 * i as i64)) & 0xff) as u8;
+    }
+    out
+}
+
+pub fn aead_tag(key: &[u8], nonce: &[u8], aad: &[u8], ciphertext: &[u8]) -> Vec<u8> {
+    let poly_key = chacha_block(key, nonce, 0)[0..32].to_vec();
+    let mut mac_data = Vec::new();
+    mac_data.extend_from_slice(aad);
+    mac_data.extend_from_slice(&pad16(aad));
+    mac_data.extend_from_slice(ciphertext);
+    mac_data.extend_from_slice(&pad16(ciphertext));
+    mac_data.extend_from_slice(&le64(aad.len() as i64));
+    mac_data.extend_from_slice(&le64(ciphertext.len() as i64));
+    poly1305_mac(&poly_key, &mac_data)
+}
+
+// OCaml invalid_arg raises Invalid_argument with this text; per
+// contract that is Err carrying the verbatim message.
+fn check_key_nonce(key: &[u8], nonce: &[u8]) -> Result<(), String> {
+    if key.len() != 32 {
+        return Err("chacha key length".to_string());
+    }
+    if nonce.len() != 12 {
+        return Err("chacha nonce length".to_string());
+    }
+    Ok(())
+}
+
+pub fn aead_encrypt(
+    key: &[u8],
+    nonce: &[u8],
+    aad: &[u8],
+    plaintext: &[u8],
+) -> Result<(Vec<u8>, Vec<u8>), String> {
+    check_key_nonce(key, nonce)?;
+    let ciphertext = chacha_xor(key, nonce, 1, plaintext);
+    let tag = aead_tag(key, nonce, aad, &ciphertext);
+    Ok((ciphertext, tag))
+}
+
+pub fn aead_decrypt(
+    key: &[u8],
+    nonce: &[u8],
+    aad: &[u8],
+    ciphertext: &[u8],
+) -> Result<(Vec<u8>, Vec<u8>), String> {
+    check_key_nonce(key, nonce)?;
+    let plaintext = chacha_xor(key, nonce, 1, ciphertext);
+    let tag = aead_tag(key, nonce, aad, ciphertext);
+    Ok((plaintext, tag))
+}

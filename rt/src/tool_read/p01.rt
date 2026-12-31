@@ -1,0 +1,768 @@
+// Ported from lib/tool_read.ml (ococ 0.1.249)
+/* The [read] tool, mirroring opencode's built-in read tool.
+   Source evidence: packages/core/src/tool/plugin/read.ts and
+   packages/core/src/tool/read-filesystem.ts in the original tree.
+   See docs/TOOL-READ.md for the alignment record and remaining gaps. */
+
+// RT-TODO: OCaml strings double as byte strings; file/media bytes
+// are Vec<u8>/&[u8] here and text is String, so byte-exact paths
+// with invalid UTF-8 decode lossily at the String boundary.
+
+pub const name: &str = "read";
+
+pub const id: &str = "opencode.tool.read";
+
+pub const description: &str = "Read the contents of a file or directory. Supports text files, images, and PDFs. Each text line is prefixed by its 1-based line number as <line>: <content>. The prefix is for reference and is not part of the file content. Directory entries are returned one per line. Use offset and limit to read large files or directories in sections. Prefer one larger read over many small slices, and use grep to find specific content in large files.";
+
+// read.ts description(true): catalog/search text under full_codemode.
+pub const codemode_description: &str = "Read a file or directory: text, images, and PDFs. An image or PDF is attached to the execute result even if the program doesn't return it. A call returns one page, at most 2000 lines or 50 KB, and `next` is where the following page starts. Use `Bun.file` to read files without these limits.";
+
+pub const max_read_lines: i64 = 2_000;
+
+pub const max_read_bytes: i64 = 50 * 1024;
+
+pub const max_media_ingest_bytes: i64 = 20 * 1024 * 1024;
+
+pub const excerpt_chars: i64 = 2_000;
+
+pub const tail_lines: i64 = 100;
+
+#[derive(Clone, Debug)]
+pub struct Input {
+    pub path: String,
+    pub offset: Option<i64>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Clone, Debug)]
+pub struct OversizedLine {
+    pub line: i64,
+    pub bytes: i64,
+    pub excerpt: String,
+}
+
+#[derive(Clone, Debug)]
+pub enum Output {
+    Text {
+        offset: i64,
+        next: Option<i64>,
+        content: String,
+        line_count: i64,
+        oversized: Option<OversizedLine>,
+    },
+    Directory {
+        next: Option<i64>,
+        entries: Vec<String>,
+    },
+    Media {
+        mime: String,
+        name: String,
+        uri: String,
+        bytes: Vec<u8>,
+    },
+}
+
+// OCaml type `result` (renamed: Result is the std type here).
+#[derive(Clone, Debug)]
+pub struct ReadResult {
+    pub output: Output,
+    pub path: String,
+    pub truncated: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct PermissionRequest {
+    pub action: String,
+    pub resources: Vec<String>,
+    pub save: Vec<String>,
+}
+
+/* A virtual (skill://) skill as the read leaf needs it: the
+   manifest body plus its other files, and the Skill.approval
+   resources/save for the skill assert. */
+#[derive(Clone, Debug)]
+pub struct VirtualSkill {
+    pub skill_id: String,
+    pub approval_resources: Vec<String>,
+    pub approval_save: Vec<String>,
+    pub manifest: String,
+    pub files: Vec<(String, Vec<u8>)>,
+}
+
+// SessionInstructions.discover input, local-environment subset.
+#[derive(Clone, Debug)]
+pub struct DiscoverInfo {
+    pub absolute: String,
+    pub is_directory: bool,
+    pub external_: bool,
+}
+
+// ---------- path handling ----------
+
+pub fn is_absolute(path: &str) -> bool {
+    !path.is_empty() && path.as_bytes()[0] == b'/'
+}
+
+pub fn expand_home(path: &str) -> String {
+    if path == "~" {
+        std::env::var("HOME").unwrap_or_else(|_| path.to_string())
+    } else if path.len() >= 2 && &path.as_bytes()[..2] == b"~/" {
+        match std::env::var("HOME") {
+            Ok(home) => format!("{}{}", home, &path[1..]),
+            Err(_) => path.to_string(),
+        }
+    } else {
+        path.to_string()
+    }
+}
+
+/* Lexical normalization: collapse "." and ".." without touching the disk,
+   matching the original's lexical resolution before permission checks. */
+pub fn normalize(path: &str) -> String {
+    let absolute = is_absolute(path);
+    let mut acc: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                // OCaml: ".." pops any head; on an empty stack it
+                // is dropped when absolute, kept when relative.
+                if acc.pop().is_none() && !absolute {
+                    acc.push("..");
+                }
+            }
+            part => acc.push(part),
+        }
+    }
+    let joined = acc.join("/");
+    if absolute {
+        format!("/{}", joined)
+    } else if joined == "" {
+        ".".to_string()
+    } else {
+        joined
+    }
+}
+
+pub fn resolve(cwd: &str, path: &str) -> String {
+    let path = expand_home(path);
+    if is_absolute(&path) {
+        normalize(&path)
+    } else {
+        normalize(&format!("{}/{}", cwd, path))
+    }
+}
+
+pub fn contains(root: &str, path: &str) -> bool {
+    root == path
+        || (path.len() > root.len()
+            && &path.as_bytes()[..root.len() + 1]
+                == format!("{}/", root).as_bytes())
+}
+
+pub fn resource_of(cwd: &str, absolute: &str) -> String {
+    if contains(cwd, absolute) {
+        if absolute == cwd {
+            ".".to_string()
+        } else {
+            absolute[cwd.len() + 1..].to_string()
+        }
+    } else {
+        absolute.to_string()
+    }
+}
+
+pub fn dirname(path: &str) -> String {
+    match path.rfind('/') {
+        None => ".".to_string(),
+        Some(0) => "/".to_string(),
+        Some(i) => path[..i].to_string(),
+    }
+}
+
+pub fn basename(path: &str) -> String {
+    match path.rfind('/') {
+        None => path.to_string(),
+        Some(i) => path[i + 1..].to_string(),
+    }
+}
+
+// TextDecoder semantics: strip BOM, replace invalid UTF-8.
+pub fn utf8_lossy(text: &[u8]) -> String {
+    let text: &[u8] = if text.len() >= 3 && &text[..3] == b"\xef\xbb\xbf" {
+        &text[3..]
+    } else {
+        text
+    };
+    let mut buf: Vec<u8> = Vec::with_capacity(text.len());
+    let n = text.len();
+    let mut i = 0usize;
+    while i < n {
+        let c = text[i] as i64;
+        let (len, min): (usize, i64) = if c < 0x80 {
+            (1, 0)
+        } else if (0xc2..=0xdf).contains(&c) {
+            (2, 0x80)
+        } else if (0xe0..=0xef).contains(&c) {
+            (3, 0x800)
+        } else if (0xf0..=0xf4).contains(&c) {
+            (4, 0x10000)
+        } else {
+            (0, 0)
+        };
+        if len == 0 || i + len > n {
+            buf.extend_from_slice(b"\xef\xbf\xbd");
+            i += 1;
+        } else {
+            let mut cp: i64 = c & (0x7f >> len);
+            let mut ok = true;
+            for j in 1..len {
+                let cc = text[i + j] as i64;
+                if !(0x80..=0xbf).contains(&cc) {
+                    ok = false;
+                } else {
+                    cp = (cp << 6) | (cc & 0x3f);
+                }
+            }
+            if !ok || cp < min || cp > 0x10ffff || (0xd800..=0xdfff).contains(&cp) {
+                buf.extend_from_slice(b"\xef\xbf\xbd");
+                i += 1;
+            } else {
+                buf.extend_from_slice(&text[i..i + len]);
+                i += len;
+            }
+        }
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+/* FileAccess context for the local environment: internal is the
+   cwd or the worktree (project directory, defaulting to the
+   nearest .git/.hg ancestor of the cwd), resources stay relative
+   to the cwd, and an external boundary is the directory itself or
+   a file's parent with save widened to the project root. */
+pub fn access_context(
+    cwd: &str,
+    project_directory: Option<&str>,
+    home: Option<&str>,
+) -> crate::file_access::Context {
+    crate::file_access::Context {
+        directory: cwd.to_string(),
+        project_directory: match project_directory {
+            Some(directory) => directory.to_string(),
+            None => crate::file_access::project_root(
+                &|path: &str| std::path::Path::new(path).exists(),
+                cwd,
+            )
+            .unwrap_or_else(|| cwd.to_string()),
+        },
+        home: match home {
+            Some(home) => home.to_string(),
+            None => std::env::var("HOME").unwrap_or_else(|_| cwd.to_string()),
+        },
+        environment_id: "local".to_string(),
+        type_following: Box::new(|absolute: &str| {
+            match std::fs::metadata(absolute) {
+                Ok(stat) => {
+                    if stat.is_dir() {
+                        Some(crate::file_access::Kind::Directory)
+                    } else {
+                        Some(crate::file_access::Kind::File)
+                    }
+                }
+                Err(_) => None,
+            }
+        }),
+        exists: Box::new(|path: &str| std::path::Path::new(path).exists()),
+        ready: true,
+    }
+}
+
+pub fn resolve_target(
+    cwd: &str,
+    project_directory: Option<&str>,
+    home: Option<&str>,
+    kind: Option<crate::file_access::Kind>,
+    path: &str,
+) -> crate::file_access::Target {
+    crate::file_access::resolve(
+        &access_context(cwd, project_directory, home),
+        kind,
+        None,
+        path,
+    )
+}
+
+pub fn external_request(
+    target: &crate::file_access::Target,
+) -> Option<PermissionRequest> {
+    match &target.external_directory {
+        None => None,
+        Some(external_) => Some(PermissionRequest {
+            action: "external_directory".to_string(),
+            resources: vec![external_.resource.clone()],
+            save: vec![external_
+                .save
+                .clone()
+                .unwrap_or_else(|| external_.resource.clone())],
+        }),
+    }
+}
+
+/* Permission requests in the original's order: external_directory
+   first when the target is outside cwd/worktree, then read with
+   save ["*"] (FileAccess.authorizeRead). */
+pub fn permission_requests(
+    cwd: &str,
+    project_directory: Option<&str>,
+    home: Option<&str>,
+    input: &Input,
+) -> Vec<PermissionRequest> {
+    let target = resolve_target(cwd, project_directory, home, None, &input.path);
+    let mut requests = match external_request(&target) {
+        Some(request) => vec![request],
+        None => Vec::new(),
+    };
+    requests.push(PermissionRequest {
+        action: "read".to_string(),
+        resources: vec![target.resource.clone()],
+        save: vec!["*".to_string()],
+    });
+    requests
+}
+
+// ---------- helpers ----------
+
+pub fn read_whole(path: &str) -> Result<Vec<u8>, String> {
+    // OCaml raises Sys_error on failure.
+    std::fs::read(path).map_err(|error| error.to_string())
+}
+
+pub fn starts_with(s: &str, prefix: &str) -> bool {
+    s.len() >= prefix.len() && &s.as_bytes()[..prefix.len()] == prefix.as_bytes()
+}
+
+/* read-filesystem.ts: Mime.detectMedia(first.bytes), kept only
+   for MEDIA_MIMES or Mime.audioVideo. */
+pub const media_mimes: [&str; 5] = [
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    "application/pdf",
+];
+
+pub fn media_mime(bytes: &[u8]) -> Option<String> {
+    match crate::mime::detect_media(bytes) {
+        Some(mime)
+            if media_mimes.contains(&mime.as_str())
+                || crate::mime::audio_video.contains(&mime.as_str()) =>
+        {
+            Some(mime)
+        }
+        _ => None,
+    }
+}
+
+// First [excerpt_chars] UTF-8 code points, as the original excerpt.
+pub fn excerpt(text: &[u8]) -> Vec<u8> {
+    let n = text.len();
+    let mut i = 0usize;
+    let mut count: i64 = 0;
+    while i < n && count < excerpt_chars {
+        let c = text[i];
+        let step = if c < 0x80 {
+            1
+        } else if c < 0xe0 {
+            2
+        } else if c < 0xf0 {
+            3
+        } else {
+            4
+        };
+        i = std::cmp::min(n, i + step);
+        count += 1;
+    }
+    text[..i].to_vec()
+}
+
+pub fn strip_cr(line: &[u8]) -> &[u8] {
+    let n = line.len();
+    if n > 0 && line[n - 1] == b'\r' {
+        &line[..n - 1]
+    } else {
+        line
+    }
+}
+
+pub fn split_lines(content: &str) -> Vec<String> {
+    if content == "" {
+        Vec::new()
+    } else {
+        let mut lines: Vec<String> =
+            content.split('\n').map(|line| line.to_string()).collect();
+        if lines.last().map(|line| line == "").unwrap_or(false) {
+            lines.pop();
+        }
+        lines
+    }
+}
+
+pub fn count_lines_text(content: &[u8]) -> i64 {
+    if content.is_empty() {
+        0
+    } else {
+        let count = content.iter().filter(|c| **c == b'\n').count() as i64;
+        count + if content[content.len() - 1] == b'\n' { 0 } else { 1 }
+    }
+}
+
+// ---------- missing path suggestions ----------
+
+/* Decode UTF-8 code points; invalid bytes decode as their own
+   byte value so comparisons stay total. */
+pub fn codepoints(s: &str) -> Vec<i64> {
+    let bytes = s.as_bytes();
+    let n = bytes.len();
+    let mut acc: Vec<i64> = Vec::new();
+    let mut i = 0usize;
+    while i < n {
+        let c = bytes[i] as i64;
+        let (len, cp): (usize, i64) = if c < 0x80 {
+            (1, c)
+        } else if (0xC2..=0xDF).contains(&c) && i + 1 < n {
+            (
+                2,
+                ((c & 0x1F) << 6) | (bytes[i + 1] as i64 & 0x3F),
+            )
+        } else if (0xE0..=0xEF).contains(&c) && i + 2 < n {
+            (
+                3,
+                ((c & 0x0F) << 12)
+                    | ((bytes[i + 1] as i64 & 0x3F) << 6)
+                    | (bytes[i + 2] as i64 & 0x3F),
+            )
+        } else if (0xF0..=0xF4).contains(&c) && i + 3 < n {
+            (
+                4,
+                ((c & 0x07) << 18)
+                    | ((bytes[i + 1] as i64 & 0x3F) << 12)
+                    | ((bytes[i + 2] as i64 & 0x3F) << 6)
+                    | (bytes[i + 3] as i64 & 0x3F),
+            )
+        } else {
+            (1, c)
+        };
+        acc.push(cp);
+        i += len;
+    }
+    acc
+}
+
+/* read.ts canonical: NFC, NBSP/NNBSP as space, curly single
+   quotes as '.  Compared as NFD code points (NFC equivalence). */
+pub fn canonical(name: &str) -> Vec<i64> {
+    let mapped: Vec<i64> = codepoints(name)
+        .into_iter()
+        .map(|cp| match cp {
+            0x00A0 | 0x202F => ' ' as i64,
+            0x2018 | 0x2019 => '\'' as i64,
+            cp => cp,
+        })
+        .collect();
+    crate::unicode_norm::decompose(&mapped)
+}
+
+// node:path extname for a basename.
+pub fn extname(name: &str) -> String {
+    let bytes = name.as_bytes();
+    let last_dot = (0..bytes.len()).rev().find(|i| bytes[*i] == b'.');
+    match last_dot {
+        None => String::new(),
+        Some(0) => String::new(),
+        Some(i) => {
+            // "..foo" / "..." have no extension.
+            if bytes[..i].iter().all(|c| *c == b'.') {
+                String::new()
+            } else {
+                name[i..].to_string()
+            }
+        }
+    }
+}
+
+pub fn stem(name: &str) -> String {
+    let ext = extname(name);
+    let stem = &name[..name.len() - ext.len()];
+    if stem == "" {
+        name.to_string()
+    } else {
+        stem.to_string()
+    }
+}
+
+pub fn edit_distance(a: &str, b: &str) -> i64 {
+    let la = a.len();
+    let lb = b.len();
+    let mut previous: Vec<i64> = (0..=lb as i64).collect();
+    for i in 1..=la {
+        let mut current: Vec<i64> = vec![i as i64; lb + 1];
+        for j in 1..=lb {
+            current[j] = std::cmp::min(
+                std::cmp::min(previous[j] + 1, current[j - 1] + 1),
+                previous[j - 1]
+                    + if a.as_bytes()[i - 1] == b.as_bytes()[j - 1] {
+                        0
+                    } else {
+                        1
+                    },
+            );
+        }
+        previous = current;
+    }
+    previous[lb]
+}
+
+pub fn contains_sub(haystack: &str, needle: &str) -> bool {
+    let h = haystack.len();
+    let n = needle.len();
+    n == 0
+        || (0..=h.saturating_sub(n))
+            .any(|i| &haystack.as_bytes()[i..i + n] == needle.as_bytes())
+}
+
+/* read.ts similar: same name ignoring case, then same stem with
+   another extension, then one containing the other, then a typo
+   in the stem.  Names differing only in look-alike characters
+   (canonical-equal) are alternatePath's, never suggestions. */
+pub fn similar(names: &[String], requested: &str) -> Vec<String> {
+    let name = requested.to_ascii_lowercase();
+    let wanted = stem(&name);
+    let typos: i64 = if wanted.len() < 3 {
+        0
+    } else if wanted.len() < 5 {
+        1
+    } else {
+        2
+    };
+    let tier = |candidate: &str| -> Option<i64> {
+        if candidate == name {
+            Some(1)
+        } else if canonical(candidate) == canonical(&name) {
+            None
+        } else {
+            let found = stem(candidate);
+            if found == wanted {
+                Some(2)
+            } else if std::cmp::min(found.len(), wanted.len()) >= 3
+                && (contains_sub(candidate, &name)
+                    || contains_sub(&name, candidate)
+                    || contains_sub(&found, &wanted)
+                    || contains_sub(&wanted, &found))
+            {
+                Some(3)
+            } else if typos > 0
+                && (found.len() as i64 - wanted.len() as i64).abs() <= typos
+                && edit_distance(&found, &wanted) <= typos
+            {
+                Some(4)
+            } else {
+                None
+            }
+        }
+    };
+    let mut ranked: Vec<(i64, i64, String)> = names
+        .iter()
+        .filter(|entry| *entry != requested)
+        .filter_map(|entry| {
+            let lower = entry.to_ascii_lowercase();
+            tier(&lower).map(|rank| (rank, edit_distance(&lower, &name), entry.clone()))
+        })
+        .collect();
+    ranked.sort_by(|(rank_a, dist_a, a), (rank_b, dist_b, b)| {
+        if rank_a != rank_b {
+            rank_a.cmp(rank_b)
+        } else if dist_a != dist_b {
+            dist_a.cmp(dist_b)
+        } else {
+            a.cmp(b)
+        }
+    });
+    ranked
+        .into_iter()
+        .take(3)
+        .map(|(_, _, entry)| entry)
+        .collect()
+}
+
+/* Environment listing outcome: a missing folder walks up, any
+   other failure is unknown and only the plain message is shown. */
+#[derive(Clone, Debug)]
+pub enum Listing {
+    Found(Vec<String>),
+    MissingFolder,
+    UnknownFolder,
+}
+
+pub fn listing(dir: &str) -> Listing {
+    match std::fs::read_dir(dir) {
+        Ok(entries) => Listing::Found(
+            entries
+                .flatten()
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect(),
+        ),
+        Err(_) => match std::fs::metadata(dir) {
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound
+                    || error.raw_os_error() == Some(20) =>
+            {
+                // Unix.ENOENT | Unix.ENOTDIR
+                Listing::MissingFolder
+            }
+            Err(_) => Listing::UnknownFolder,
+            Ok(_) => Listing::UnknownFolder,
+        },
+    }
+}
+
+pub fn did_you_mean(suggestions: &[String]) -> Vec<String> {
+    if suggestions.is_empty() {
+        Vec::new()
+    } else {
+        vec![format!(
+            "Did you mean one of these?\n{}",
+            suggestions
+                .iter()
+                .take(3)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n")
+        )]
+    }
+}
+
+/* A path written from the wrong root usually means
+   <cwd>/<path relative to cwd's parent>; suggest that one path
+   when it exists and reading it is already allowed. */
+pub fn reroot(
+    cwd: &str,
+    allows_read: &dyn Fn(&str) -> bool,
+    input: &str,
+    target: &crate::file_access::Target,
+) -> Vec<String> {
+    let root = normalize(cwd);
+    if contains(&root, &target.absolute)
+        || !contains(&dirname(&root), &target.absolute)
+    {
+        Vec::new()
+    } else {
+        let parent = dirname(&root);
+        let relative = if parent == "/" {
+            target.absolute[1..].to_string()
+        } else {
+            target.absolute[parent.len() + 1..].to_string()
+        };
+        let candidate = normalize(&format!("{}/{}", root, relative));
+        let exists = std::fs::metadata(&candidate).is_ok();
+        if !exists {
+            Vec::new()
+        } else {
+            let resource = resource_of(cwd, &candidate);
+            if !allows_read(&resource) {
+                Vec::new()
+            } else if is_absolute(input) || starts_with(input, "~/") {
+                vec![candidate]
+            } else {
+                vec![resource]
+            }
+        }
+    }
+}
+
+pub fn missing_message(
+    cwd: &str,
+    allows_read: &dyn Fn(&str) -> bool,
+    input: &str,
+    target: &crate::file_access::Target,
+) -> String {
+    let moved = reroot(cwd, allows_read, input, target);
+    let folder = dirname(&target.absolute);
+    let join_suggestion = |dir: &str, entry: &str| -> String {
+        if dir == "." {
+            entry.to_string()
+        } else if dir == "/" {
+            format!("/{}", entry)
+        } else {
+            format!("{}/{}", dir, entry)
+        }
+    };
+    match listing(&folder) {
+        Listing::Found(names) => {
+            let mut suggestions = moved.clone();
+            suggestions.extend(
+                similar(&names, &basename(input))
+                    .iter()
+                    .map(|entry| join_suggestion(&dirname(input), entry)),
+            );
+            let mut parts = vec![format!("File not found: {}", input)];
+            parts.extend(did_you_mean(&suggestions));
+            parts.join("\n\n")
+        }
+        Listing::UnknownFolder => {
+            let mut parts = vec![format!("File not found: {}", input)];
+            parts.extend(did_you_mean(&moved));
+            parts.join("\n\n")
+        }
+        Listing::MissingFolder => {
+            /* Name the first missing folder and its nearest existing
+               parent; a listing failure on the way up ends the walk
+               with only the plain message (plus any reroot). */
+            fn up(
+                input: &str,
+                moved: &[String],
+                join_suggestion: &dyn Fn(&str, &str) -> String,
+                child: String,
+                parent: String,
+            ) -> String {
+                if parent == child {
+                    let mut parts = vec![format!("File not found: {}", input)];
+                    parts.extend(did_you_mean(moved));
+                    parts.join("\n\n")
+                } else {
+                    match listing(&parent) {
+                        Listing::UnknownFolder => {
+                            let mut parts =
+                                vec![format!("File not found: {}", input)];
+                            parts.extend(did_you_mean(moved));
+                            parts.join("\n\n")
+                        }
+                        Listing::Found(names) => {
+                            let mut suggestions = moved.to_vec();
+                            suggestions.extend(
+                                similar(&names, &basename(&child))
+                                    .iter()
+                                    .map(|entry| join_suggestion(&parent, entry)),
+                            );
+                            let mut parts = vec![
+                                format!("File not found: {}", input),
+                                format!(
+                                    "The folder {} does not exist. The nearest folder that does is {}.",
+                                    child, parent
+                                ),
+                            ];
+                            parts.extend(did_you_mean(&suggestions));
+                            parts.join("\n\n")
+                        }
+                        Listing::MissingFolder => {
+                            let grandparent = dirname(&parent);
+                            up(input, moved, join_suggestion, parent, grandparent)
+                        }
+                    }
+                }
+            }
+            let parent = dirname(&folder);
+            up(input, &moved, &join_suggestion, folder, parent)
+        }
+    }
+}

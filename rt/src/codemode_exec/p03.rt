@@ -1,0 +1,716 @@
+pub enum CallPhase {
+    Running_blocking /* plain tool/search/agent/fetch write/durable start */,
+    Running_idempotent,
+    Durable_started(crate::message::json),
+    Settled((crate::message::json, diagnostic) result),
+    
+}
+pub struct JournalEntry {
+    pub seq: i64,
+    pub key: String,
+    pub display: String; /* tools.x.y / search / fetch / agent / llm */,
+    pub name: String; /* tool path, or search/fetch/agent/llm/agent.start */,
+    pub method_name: String,
+    pub input: crate::message::json,
+    pub counted: bool; /* burns maxToolCalls: tools and search */,
+    pub durable: bool,
+    pub phase: call_phase,
+    pub cancel_done: bool,
+    /* Hooks fire once per logical call across suspend/resume. */
+    pub before_done: bool,
+    pub after_done: bool,
+}
+
+pub struct RunState {
+    pub run_id: String,
+    pub mutex: mutex::t,
+    pub next_seq: i64,
+    pub journal: journal_entry list,
+    pub admitted: i64,
+    pub replay: (i64, journal_entry) hashtbl::t,
+    pub detached: bool; /* suspended or interrupted: discard outcomes */,
+}
+
+pub fn make_run_state(run_id: _, (admitted: Option<_>) {
+    0) ?(journal = []) () =
+  let mut replay = hashtbl::create 16;
+  list::iter (|entry| hashtbl::replace replay entry.seq entry) journal;
+  {
+    run_id;
+    mutex = mutex::create ();
+    next_seq = 0;
+    journal;
+    admitted;
+    replay;
+    detached = false;
+  }
+
+}
+pub fn with_run_lock(run: _, f: _) {
+  mutex::lock run.mutex;
+  match f () {
+  value => 
+      mutex::unlock run.mutex;
+      value
+  exception e => 
+      mutex::unlock run.mutex;
+      raise e
+
+/* fetch.ts fetchOpencode request/response: method, headers (after
+   x-opencode-directory injection in cli), body; the in-process API
+   answers with its real status/headers/body. */
+}
+pub struct ApiRequest {
+    pub api_method: String,
+    pub api_path: String,
+    pub api_headers: (String * String) list,
+    pub api_body: Option<String>,
+}
+
+pub struct ApiResponse {
+    pub api_status: i64,
+    pub api_status_text: String,
+    pub api_response_headers: (String * String) list,
+    pub api_response_body: String,
+}
+
+pub type ApiFn = api_request -> (api_response, diagnostic) result;
+
+/* fetch.ts StreamingResponse live body: child process + bytes
+   already read past the head. [settle] journals the final
+   collected response once the body ends (EOF/cancel/text), so a
+   suspend/resume replays it instead of refetching. */
+pub struct FetchHandle {
+    pub spawned: crate::http_engine::spawned option,
+    pub prefix: String,
+    pub deadline: f64,
+    pub done_: bool,
+    pub read_any: bool,
+    pub collected: buffer::t,
+    pub settle: (crate::message::json -> ()) option,
+    pub head_json: crate::message::json,
+}
+
+pub struct Host {
+    /* Mutable so a later turn can refresh the inventory when the
+     tool set changes under a live session (a browser attaching or
+     detaching registers/unregisters its tools). */
+    pub entries: tool_entry list,
+    pub handler: handler,
+    /* codemode/tool.ts unlisted resolver: registry tools outside the
+     inventory resolve only while this request offers them direct
+     (DirectOffers). [offered] holds the direct tool names of the
+     current request; empty = nothing offered (check/one-shot). */
+    pub offered: Vec<String>,
+    pub limits: limits,
+    pub calls: tool_call_record list,
+    pub call_count: i64,
+    pub api: api_fn option,
+    pub kinds: (String, call_kind) hashtbl::t,
+    pub current_run: run_state option,
+    pub seed: i64,
+    pub hooks: hooks,
+    pub snapshot_hooks: (String, snapshot_hook) hashtbl::t,
+    pub agent_durable: agent_durable option,
+    /* fetch.ts permission: initial ask (webfetch, save=site) and
+     per-redirect assertNotDenied. None = no permission service
+     wired (tests); cli wires both from the session policy. */
+    mutable fetch_authorize :
+    (url:String -> save:Vec<String> -> ((), String) result) option;
+    mutable fetch_assert_not_denied :
+    (url:String -> redirected_from:String -> ((), String) result) option;
+    /* fetch.ts fetchOpencode: checked as the shell command
+     `opencode api <method> <path>`, save ["opencode *"]. */
+    mutable api_authorize :
+    (url:String ->
+    pub method_: String ->,
+    pub path: String ->,
+    ((), String) result)
+    option;
+    /* bun.ts: Bun.file/Bun.write/Glob ask through FileAccess +
+     permission (read for open/scan, edit for write/delete,
+     external_directory outside the project). None = no permission
+     service wired (tests); cli wires it from the session policy. */
+    mutable file_authorize :
+    (action:String -> path:String -> ((), String) result) option;
+    /* diffs.ts collector for the current execute run; reset by
+     execute_tool, read back into the result metadata.files. */
+    pub diffs: diff_collector,
+    /* repl.ts warm sessions: top-level bindings per session, kept
+     in memory on the host (the cli host lives per session). */
+    mutable repl_bindings :
+    (String, (String * crate::codemode_ocaml::value) list) hashtbl::t;
+    pub repl_mutex: mutex::t,
+    /* Epoch captured by the running cell's repl_get; repl_put
+     discards its write when forget/release moved the epoch. */
+    pub repl_cell_epoch: (String * i64) option,
+    /* Session working directory (path.ts workingContext). */
+    pub directory: String,
+    /* repl.ts persistence: SQLite store + agents profile for the
+     codemode_repl_session row; None = memory only (tests). */
+    pub repl_db: crate::sqlite_store::t option,
+    pub repl_agents: bool,
+    /* Per-cell input bindings (tool.ts bindings): seed env only,
+     never persisted into repl_bindings. */
+    pub seed_bindings: (String * crate::codemode_ocaml::value) list,
+    pub fetch_handles: (String, fetch_handle) hashtbl::t,
+    pub fetch_counter: i64,
+    /* repl.ts pendingMessageIDs: the message whose cell is running,
+     for visible_seq at commit. */
+    pub repl_message_id: Option<String>,
+}
+
+/* Tool kinds by path: read and websearch are idempotent in the
+   original registry; everything else is plain until registered. */
+pub fn default_tool_kind(path: _) {
+  match path with "read" | "websearch" -> Idempotent | _ -> Plain
+
+}
+pub fn tool_kind(host: _, path: _) {
+  match hashtbl::find_opt host.kinds path {
+  Some kind => kind
+  None => default_tool_kind path
+
+}
+pub fn set_tool_kind(host: _, path: _, kind: _) {
+    hashtbl::replace host.kinds path kind
+
+}
+pub fn set_hooks(host: _, hooks: _) {
+    host.hooks <- hooks
+
+}
+pub fn set_snapshot_hook(host: _, name: _, hook: _) {
+  hashtbl::replace host.snapshot_hooks name hook
+
+}
+pub fn set_agent_durable(host: _, durable: _) {
+    host.agent_durable <- Some durable
+
+}
+pub fn set_fetch_permission(host: _, authorize: _, assert_not_denied: _, api_authorize: Option<_>) {
+  host.fetch_authorize <- Some authorize;
+  host.fetch_assert_not_denied <- Some assert_not_denied;
+  (match api_authorize {
+  Some authorize => host.api_authorize <- Some authorize
+  None => ())
+
+}
+pub fn set_file_authorize(host: _, authorize: _) {
+    host.file_authorize <- Some authorize
+
+}
+pub fn set_directory(host: _, directory: _) {
+    host.directory <- directory
+
+}
+pub fn set_repl_db(host: _, db: _, agents: _) {
+  host.repl_db <- Some db;
+  host.repl_agents <- agents
+
+/* repl.ts modeKey + build identity for the metadata column: a row
+   written under another profile/build is discarded on load. */
+}
+pub fn repl_mode_key(host: _) {
+  "full:" + if host.repl_agents { "agents" } else { "plain"
+
+}
+pub fn repl_build() {
+    "ocaml-1"
+
+}
+pub fn binding_to_json() {
+    function
+  crate::codemode_ocaml::Json json => json
+  crate::codemode_ocaml::Closure _ | crate::codemode_ocaml::Builtin _
+  crate::codemode_ocaml::Response _ => 
+      crate::message::Object [ ("$lostNative", crate::message::Bool true) ]
+
+/* Root blob encoding: tagged per binding so user data that happens
+   to look like {$lostNative:true} round-trips as data. */
+}
+pub fn repl_root_encode(bindings: _) {
+  crate::codemode::json_compact
+    (crate::message::Object
+       [
+         ("v", crate::message::Int 1);
+         ( "bindings",
+           crate::message::Object
+             (list::map
+                (fun (name, value) ->
+                  ( name,
+                    match value {
+                    crate::codemode_ocaml::Json json => 
+                        crate::message::Object [ ("data", json) ]
+                    crate::codemode_ocaml::Closure _ | crate::codemode_ocaml::Builtin _
+                    crate::codemode_ocaml::Response _ => 
+                        crate::message::Object [ ("lostNative", crate::message::Bool true) ] ))
+                bindings) );
+       ])
+
+}
+pub fn repl_root_decode(root: _) {
+  match crate::json::parse root {
+  Error _ => None
+  Ok json => (
+      match message_of_json json {
+      crate::message::Object fields => (
+          match list::assoc_opt "bindings" fields {
+          Some (crate::message::Object entries) => 
+              Some
+                (list::filter_map
+                   (fun (name, entry) ->
+                     match entry {
+                     crate::message::Object [ ("data", json) ] => 
+                         Some (name, crate::codemode_ocaml::Json json)
+                     crate::message::Object [ ("lostNative", crate::message::Bool true) ] => 
+                         Some (name, crate::codemode_ocaml::Builtin "lostNative")
+                     _ => None)
+                   entries)
+          _ => None)
+      _ => None)
+
+}
+pub fn repl_delete_row(host: _, session_id: _) {
+  match host.repl_db {
+  None => ()
+  Some db => 
+      ignore
+        (crate::sqlite_store::exec db
+           ("DELETE FROM codemode_repl_session WHERE session_id = "
+           + crate::sqlite_store::sql_text session_id + ";"))
+
+/* repl.ts saveRow: one row per session, metadata {mode, build}.
+   Save failures keep the in-memory bindings (dirty retry next
+   cell) instead of failing the execute call. */
+/* repl.ts global warm registry: one epoch + warm table for the
+   whole process (makeGlobalNode), however many per-session hosts
+   the cli caches. forget bumps the epoch (tombstone kept), so a
+   cell or restore that started before a revert/delete cannot
+   write its bindings back. Warm entries cap at 64 sessions /
+   256MiB / 30min idle, LRU first, current session kept. */
+}
+pub fn repl_epochs(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (string, int)*/, __arg2: _ /*RT-TODO: pattern Hashtbl.t*/) {
+    hashtbl::create 16
+}
+pub fn repl_warm(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (string, float * int)*/, __arg2: _ /*RT-TODO: pattern Hashtbl.t*/) {
+    hashtbl::create 16
+}
+pub fn repl_registry_mutex() {
+    mutex::create ()
+}
+pub fn repl_hosts(__arg0: _ /*RT-TODO: pattern :*/, host: _, list: _, ref: _) {
+    ref []
+
+}
+pub fn repl_epoch(session_id: _) {
+  mutex::lock repl_registry_mutex;
+  let mut epoch = option::value (hashtbl::find_opt repl_epochs session_id) /*~*/default: 0;
+  mutex::unlock repl_registry_mutex;
+  epoch
+
+}
+pub fn repl_bump_epoch(session_id: _) {
+  mutex::lock repl_registry_mutex;
+  let mut epoch = option::value (hashtbl::find_opt repl_epochs session_id) /*~*/default: 0;
+  hashtbl::replace repl_epochs session_id (epoch + 1);
+  hashtbl::remove repl_warm session_id;
+  mutex::unlock repl_registry_mutex
+
+}
+pub fn repl_register_host(host: _) {
+  mutex::lock repl_registry_mutex;
+  if !(list::exists (|h| h == host) *repl_hosts) {
+    repl_hosts = host /*RT-TODO: cons ::*/ , *repl_hosts;
+  mutex::unlock repl_registry_mutex
+
+}
+pub fn repl_evict_warm(keep: _) {
+  let mut now = unix::gettimeofday ();
+  mutex::lock repl_registry_mutex;
+  let mut entries = 
+    hashtbl::fold (fun id (used, Vec<u8>) acc -> (id, used, Vec<u8>) /*RT-TODO: cons ::*/ , acc)
+      repl_warm []
+  let mut total = list::fold_left (fun acc (_, _, Vec<u8>) -> acc + Vec<u8>) 0 entries;
+  let mut sorted = list::sort (fun (_, a, _) (_, b, _) -> compare a b) entries;
+  let mut evict = ref [];
+  let mut count = ref (list::length entries);
+  let mut bytes_left = ref total;
+  list::iter
+    (fun (id, used, Vec<u8>) ->
+      if id != keep
+         && (now - used > 1800. || *count > 64 || *bytes_left > 256 * 1024 * 1024)
+      { {
+        evict = id /*RT-TODO: cons ::*/ , *evict;
+        count -= 1;
+        bytes_left = *bytes_left - Vec<u8>;
+        hashtbl::remove repl_warm id
+      })
+    sorted;
+  let mut hosts = *repl_hosts;
+  mutex::unlock repl_registry_mutex;
+  list::iter
+    (|id|
+      list::iter
+        (|host|
+          mutex::lock host.repl_mutex;
+          hashtbl::remove host.repl_bindings id;
+          mutex::unlock host.repl_mutex)
+        hosts)
+    *evict
+
+}
+pub fn repl_touch_warm(session_id: _, bytes: _) {
+  mutex::lock repl_registry_mutex;
+  hashtbl::replace repl_warm session_id (unix::gettimeofday (), Vec<u8>);
+  mutex::unlock repl_registry_mutex;
+  repl_evict_warm /*~*/keep: session_id
+
+}
+pub fn repl_warm_count() {
+  mutex::lock repl_registry_mutex;
+  let mut count = hashtbl::length repl_warm;
+  mutex::unlock repl_registry_mutex;
+  count
+
+}
+pub fn repl_commit(host: _, session_id: _, bindings: _) {
+  match host.repl_db {
+  None => ()
+  Some db => 
+      if bindings = [] { repl_delete_row host session_id
+      } else {
+        let mut root = repl_root_encode bindings;
+        let mut metadata = 
+          crate::codemode::json_compact
+            (crate::message::Object
+               [
+                 ("mode", crate::message::String (repl_mode_key host));
+                 ("build", crate::message::String repl_build);
+               ])
+        /* repl.ts visibleSeq: seq of the newest message whose cell
+           fed this snapshot; never moves backwards. */
+        let mut visible_seq = 
+          match host.repl_message_id {
+          Some message_id => (
+              match crate::sqlite_store::message_seq db session_id message_id {
+              Some seq => seq
+              None => 0)
+          None => 0
+        ignore
+          (crate::sqlite_store::exec db
+             (format!
+                "INSERT INTO codemode_repl_session (session_id, visible_seq, root_blob, bytes, metadata, time_updated) VALUES (%s, %d, %s, %d, %s, %Ld) ON CONFLICT(session_id) DO UPDATE SET visible_seq = MAX(visible_seq, excluded.visible_seq), root_blob = excluded.root_blob, bytes = excluded.bytes, metadata = excluded.metadata, time_updated = excluded.time_updated;"
+                (crate::sqlite_store::sql_text session_id)
+                visible_seq
+                (crate::sqlite_store::sql_text root)
+                (String::length root)
+                (crate::sqlite_store::sql_text metadata)
+                (crate::message::now_ms ())))
+
+/* repl.ts restore: mode/build mismatch or an undecodable root
+   discards the row (fresh + replaced); a DB read error keeps it. */
+}
+pub fn repl_load(host: _, session_id: _) {
+  match host.repl_db {
+  None => []
+  Some db => (
+      match
+        crate::sqlite_store::query_one db [ "root_blob"; "metadata" ]
+          ("FROM codemode_repl_session WHERE session_id = "
+          + crate::sqlite_store::sql_text session_id)
+      { // RT-TODO: with
+      Error _ => []
+      Ok None => []
+      Ok (Some [ Some root; metadata ]) => 
+          let mut metadata_ok = 
+            match metadata {
+            Some text => (
+                match crate::json::parse text {
+                Ok json => (
+                    match message_of_json json {
+                    crate::message::Object fields => 
+                        list::assoc_opt "mode" fields
+                        = Some (crate::message::String (repl_mode_key host))
+                        && list::assoc_opt "build" fields
+                           = Some (crate::message::String repl_build)
+                    _ => false)
+                Error _ => false)
+            None => false
+          if *metadata_ok { (
+            repl_delete_row host session_id;
+            [])
+          } else {
+            (match repl_root_decode root {
+             Some bindings => bindings
+             None => 
+                 repl_delete_row host session_id;
+                 [])
+      Ok (Some _) => [])
+
+}
+pub fn repl_get(host: _, session_id: _) {
+  repl_register_host host;
+  let mut epoch = repl_epoch session_id;
+  host.repl_cell_epoch <- Some (session_id, epoch);
+  mutex::lock host.repl_mutex;
+  let mut cached = hashtbl::find_opt host.repl_bindings session_id;
+  mutex::unlock host.repl_mutex;
+  match cached {
+  Some bindings => 
+      repl_touch_warm session_id
+        ~Vec<u8>:(600 * 1024 + String::length (repl_root_encode bindings));
+      bindings
+  None => 
+      let mut bindings = repl_load host session_id;
+      /* A forget/release during the load wins: do not resurrect. */
+      if repl_epoch session_id != epoch { bindings
+      } else { {
+        mutex::lock host.repl_mutex;
+        let mut result = 
+          match hashtbl::find_opt host.repl_bindings session_id {
+          Some existing => existing
+          None => 
+              hashtbl::replace host.repl_bindings session_id bindings;
+              bindings
+        mutex::unlock host.repl_mutex;
+        repl_touch_warm session_id
+          ~Vec<u8>:(600 * 1024 + String::length (repl_root_encode result));
+        result
+}
+
+pub fn repl_put(host: _, session_id: _, bindings: _) {
+  repl_register_host host;
+  /* Epoch guard: a cell that started before forget/release
+     (revert commit, session delete) must not write back. */
+  let mut stale = 
+    match host.repl_cell_epoch {
+    Some (id, epoch) if id = session_id => repl_epoch session_id != epoch
+    _ => false
+  if stale { ()
+  } else { {
+    mutex::lock host.repl_mutex;
+    let mut base = 
+      option::value (hashtbl::find_opt host.repl_bindings session_id)
+        /*~*/default: []
+    let mut merged = 
+      list::fold_left
+        (fun acc (name, value) -> (name, value) /*RT-TODO: cons ::*/ , list::remove_assoc name acc)
+        base bindings
+      /*RT-TODO: pipe |>*/ list::rev
+    hashtbl::replace host.repl_bindings session_id merged;
+    mutex::unlock host.repl_mutex;
+    repl_commit host session_id merged;
+    repl_touch_warm session_id
+      ~Vec<u8>:(600 * 1024 + String::length (repl_root_encode merged))
+}
+
+/* repl.ts forget: drop the warm in-memory bindings only; the
+   persisted row stays (revert stage/clear). */
+pub fn repl_forget(host: _, session_id: _) {
+  repl_bump_epoch session_id;
+  mutex::lock host.repl_mutex;
+  hashtbl::remove host.repl_bindings session_id;
+  mutex::unlock host.repl_mutex
+
+}
+pub fn repl_delete_persisted(db: _, session_id: _) {
+  ignore
+    (crate::sqlite_store::exec db
+       ("DELETE FROM codemode_repl_session WHERE session_id = "
+       + crate::sqlite_store::sql_text session_id + ";"));
+  ignore
+    (crate::sqlite_store::exec db
+       ("DELETE FROM codemode_repl_blob_ref WHERE session_id = "
+       + crate::sqlite_store::sql_text session_id + ";"));
+  /* Blob rows no session references any more are released. */
+  ignore
+    (crate::sqlite_store::exec db
+       "DELETE FROM codemode_repl_blob WHERE hash NOT IN (SELECT hash FROM codemode_repl_blob_ref);")
+
+/* repl.ts releaseSession: forget + delete persisted state. */
+}
+pub fn repl_release_session(host: _, db: _, session_id: _) {
+  repl_forget host session_id;
+  repl_delete_persisted db session_id
+
+/* repl.ts releaseFrom: drop persisted state whose latest cell is
+   at or after [seq] (revert commit boundary). */
+}
+pub fn repl_release_from(host: _, db: _, session_id: _, seq: _) {
+  repl_forget host session_id;
+  match
+    crate::sqlite_store::query_one db [ "visible_seq" ]
+      ("FROM codemode_repl_session WHERE session_id = "
+      + crate::sqlite_store::sql_text session_id)
+  { // RT-TODO: with
+  Ok (Some [ Some visible ]) => (
+      match int_of_string_opt visible {
+      Some visible if visible >= seq => 
+          repl_delete_persisted db session_id
+      _ => ())
+  _ => ()
+
+/* repl.ts fork: share the source snapshot + blob refs { // RT-TODO: with the
+   target when forked at or after its latest cell
+   (visible_seq <= through_seq); earlier forks start empty. */
+}
+pub fn repl_fork(host: _, db: _, source_id: _, target_id: _, through_seq: _) {
+  match through_seq {
+  None => ()
+  Some through_seq => 
+      repl_forget host /*~*/session_id: target_id;
+      if source_id != target_id {
+        match
+          crate::sqlite_store::query_one db [ "visible_seq" ]
+            ("FROM codemode_repl_session WHERE session_id = "
+            + crate::sqlite_store::sql_text source_id)
+        { // RT-TODO: with
+        Ok (Some [ Some visible ]) => (
+            match int_of_string_opt visible {
+            Some visible if visible <= through_seq => 
+                repl_delete_persisted db /*~*/session_id: target_id;
+                ignore
+                  (crate::sqlite_store::exec db
+                     (format!
+                        "INSERT INTO codemode_repl_session (session_id, visible_seq, root_blob, bytes, metadata, time_updated) SELECT %s, visible_seq, root_blob, bytes, metadata, time_updated FROM codemode_repl_session WHERE session_id = %s ON CONFLICT(session_id) DO UPDATE SET visible_seq = excluded.visible_seq, root_blob = excluded.root_blob, bytes = excluded.bytes, metadata = excluded.metadata, time_updated = excluded.time_updated;"
+                        (crate::sqlite_store::sql_text target_id)
+                        (crate::sqlite_store::sql_text source_id)));
+                ignore
+                  (crate::sqlite_store::exec db
+                     (format!
+                        "INSERT OR IGNORE INTO codemode_repl_blob_ref (session_id, hash) SELECT %s, hash FROM codemode_repl_blob_ref WHERE session_id = %s;"
+                        (crate::sqlite_store::sql_text target_id)
+                        (crate::sqlite_store::sql_text source_id)))
+            _ => ())
+        _ => ()
+
+/* repl.ts isEmpty (persisted side): no row, or a row from another
+   mode/build, counts empty. */
+}
+pub fn repl_is_empty(host: _, db: _, session_id: _) {
+  mutex::lock host.repl_mutex;
+  let mut warm = 
+    match hashtbl::find_opt host.repl_bindings session_id {
+    Some bindings => 
+        /* hasNoUserBindings: a lone empty globalThis holds nothing */
+        list::exists
+          (fun (name, value) ->
+            name != "globalThis"
+            || value != crate::codemode_ocaml::Json (crate::message::Object []))
+          bindings
+    None => false
+  mutex::unlock host.repl_mutex;
+  if warm { false
+  } else {
+    match
+      crate::sqlite_store::query_one db [ "metadata" ]
+        ("FROM codemode_repl_session WHERE session_id = "
+        + crate::sqlite_store::sql_text session_id)
+    { // RT-TODO: with
+    Ok (Some [ Some text ]) => (
+        match crate::json::parse text {
+        Ok json => (
+            match message_of_json json {
+            crate::message::Object fields => 
+                list::assoc_opt "mode" fields
+                != Some (crate::message::String (repl_mode_key host))
+                || list::assoc_opt "build" fields
+                   != Some (crate::message::String repl_build)
+            _ => true)
+        Error _ => true)
+    _ => true
+
+/* OCaml codemode only: creating a host never spawns Bun/Node.
+   [?runtime] is accepted and ignored for call-site compatibility
+   (it named the deleted JS host executable). */
+/* repl.ts EMPTY_NOTICE / needsEmptyNotice: after a completed
+   compaction or execute call, an empty REPL must tell the model
+   once that earlier bindings do not exist here. */
+}
+pub fn empty_notice() {
+  "The Code Mode REPL is empty: variables, functions, and classes from \
+   earlier execute calls do not exist here (even if a compaction summary \
+   lists them). Redefine what you need before using it, and check before \
+   repeating side-effecting actions."
+
+}
+pub fn needs_empty_notice(messages: _) {
+  let mut scan = match __arg { // RT-TODO: function
+    [] => false
+    | crate::message::Synthetic message /*RT-TODO: cons ::*/ , rest ->
+        let mut notice = 
+          match message.base.crate::message::metadata {
+          Some metadata => list::assoc_opt "notice" metadata
+          None => None
+        if notice = Some (crate::message::String "repl-reset") { false
+        } else { scan rest
+    | crate::message::Compaction { status = crate::message::Compaction_completed _; _ } /*RT-TODO: cons ::*/ , _ ->
+        true
+    | crate::message::Assistant message /*RT-TODO: cons ::*/ , rest ->
+        if
+          list::exists
+            (match __arg { // RT-TODO: function
+              crate::message::Tool { name = "execute"; state = crate::message::Completed _; _ } => 
+                  true
+              _ => false)
+            message.content
+        { true
+        } else { scan rest
+    | _ /*RT-TODO: cons ::*/ , rest => scan rest
+  scan (list::rev messages)
+
+}
+pub fn spawn(runtime: Option<_>, entries: _, handler: _, (limits: Option<_>) {
+    no_limits) ?api () =
+  validate_limits limits;
+  {
+    entries;
+    handler;
+    offered = [];
+    limits;
+    calls = [];
+    call_count = 0;
+    api;
+    kinds = hashtbl::create 8;
+    current_run = None;
+    seed = 1;
+    hooks = no_hooks;
+    snapshot_hooks = hashtbl::create 4;
+    agent_durable = None;
+    fetch_authorize = None;
+    fetch_assert_not_denied = None;
+    api_authorize = None;
+    file_authorize = None;
+    diffs = make_diff_collector ();
+    repl_bindings = hashtbl::create 4;
+    repl_mutex = mutex::create ();
+    repl_cell_epoch = None;
+    directory = "";
+    repl_db = None;
+    repl_agents = false;
+    seed_bindings = [];
+    fetch_handles = hashtbl::create 4;
+    fetch_counter = 0;
+    repl_message_id = None;
+  }
+
+/* No host process to stop; kept for call-site compatibility. */
+}
+pub fn shutdown(_host: _) {
+    ()
+
+/* codemode.ts warmup / codemode/warmup.ts: warm the interpreter up
+   once per process so later scripts stay fast; it touches no
+   runtime or session and never fails (failures ignored). The OCaml
+   subset interpreter has no JIT to prime, so this faults in the
+   lexer/parser/evaluator paths a first program would otherwise pay
+   for on the request path. Callers run it off the request path
+   (background thread) with full Code Mode on. */
+/* ---------- unlisted-tool resolver (codemode/tool.ts) ---------- */
+
+/* The direct tools the current request advertises (tool.ts
+   DirectOffers: direct registrations named in the request
+   definitions). Updated per turn by the cli; a tool outside the
+   inventory is callable from execute only while offered. */
+}

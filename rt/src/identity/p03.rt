@@ -1,0 +1,416 @@
+// Ported from lib/identity.ml (ococ 0.1.249), part 3 of 4:
+// authorize (authorization code + PKCE over the loopback
+// callback or a pasted redirect).
+
+use super::p01::*;
+use super::p02::*;
+use crate::credential::Value as CredentialValue;
+use crate::mcp_remote;
+use crate::oauth_exec::{self, Env};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+// RT-TODO: env/identity ownership for the returned poll/submit/
+// cancel closures: OCaml captures the env record and identity by
+// reference; here env arrives as Rc<Env> and identity is cloned
+// into an Rc so the closures can outlive this call. Callers and
+// oauth_exec::Env (Rc<dyn Fn> fields, Clone) must agree.
+type Respond = Rc<dyn Fn(i64, String, String)>;
+type Received = Option<
+    Result<(String, Option<String>, Option<Respond>), String>,
+>;
+
+pub fn authorize(
+    env: &Rc<Env>,
+    id: &str,
+    identity: &Oidc,
+) -> Result<oauth_exec::Authorization, String> {
+    let name = identity.name.clone();
+    let metadata = discover(env, identity)?;
+    let redirect = loopback_redirect(identity)?;
+    let path = match &redirect {
+        Some((_, _, path)) => path.clone(),
+        None => "/callback".to_string(),
+    };
+    let state = mcp_remote::new_state();
+    let verifier = mcp_remote::new_code_verifier();
+    let listen_port = match identity.callback_port {
+        Some(port) => port,
+        None => match &redirect {
+            Some((_, port, _)) => *port,
+            None => 0,
+        },
+    };
+    let in_use_name = name.clone();
+    let server = oauth_exec::listen_loopback(
+        "127.0.0.1",
+        listen_port,
+        Some(Box::new(move |port: i64| {
+            format!(
+                "Port {} for the {} sign-in callback is in use",
+                port, in_use_name
+            )
+        })),
+    )?;
+    let port = server.port;
+    if let Some((_, redirect_port, _)) = &redirect {
+        if *redirect_port != port {
+            oauth_exec::close_loopback(&server);
+            return Err(format!(
+                "The {} sign-in callback listens on {}, not {}",
+                name, port, redirect_port
+            ));
+        }
+    }
+    let redirect_uri = match &identity.redirect_uri {
+        Some(uri) => uri.clone(),
+        None => format!("http://127.0.0.1:{}{}", port, path),
+    };
+    let endpoint = metadata
+        .authorization_endpoint
+        .clone()
+        .unwrap_or_default();
+    let url = mcp_remote::authorization_url(
+        &endpoint,
+        &identity.client_id,
+        &redirect_uri,
+        Some(
+            identity
+                .scope
+                .clone()
+                .unwrap_or_else(|| default_scope.to_string()),
+        ),
+        &state,
+        &verifier,
+        None,
+    );
+    // Google issues a refresh token only with access_type.
+    let url = match mcp_remote::prepare_authorization_url(&identity.issuer, &url) {
+        Ok(url) => url,
+        Err(_) => url,
+    };
+
+    let received: Rc<RefCell<Received>> = Rc::new(RefCell::new(None));
+    let server = Rc::new(RefCell::new(Some(server)));
+    let identity_rc = Rc::new(identity.clone());
+    let metadata_rc = Rc::new(metadata);
+
+    // handle: one loopback callback request.
+    let handle = {
+        let received = received.clone();
+        let path = path.clone();
+        let state = state.clone();
+        let name = name.clone();
+        move |request: oauth_exec::CallbackRequest| {
+            if request.path != path {
+                (request.respond)(
+                    404,
+                    "text/plain".to_string(),
+                    "Not found".to_string(),
+                );
+                return;
+            }
+            let params = &request.params;
+            let param = |key: &str| -> Option<String> {
+                params
+                    .iter()
+                    .find(|(k, _)| k == key)
+                    .map(|(_, v)| v.clone())
+            };
+            // Prefetches/reloads without OAuth parameters keep
+            // waiting.
+            if param("state").is_none()
+                && param("code").is_none()
+                && param("error").is_none()
+            {
+                (request.respond)(
+                    400,
+                    "text/html".to_string(),
+                    oauth_exec::page_error(
+                        Some(&name),
+                        "Missing authorization code",
+                    ),
+                );
+                return;
+            }
+            if param("state") != Some(state.clone()) {
+                (request.respond)(
+                    400,
+                    "text/html".to_string(),
+                    oauth_exec::page_error(
+                        Some(&name),
+                        "This link belongs to a different sign-in",
+                    ),
+                );
+                return;
+            }
+            let error = match param("error_description") {
+                Some(error) => Some(error),
+                None => param("error"),
+            };
+            match error {
+                Some(error) => {
+                    let cancelled = param("error") == Some("access_denied".to_string());
+                    if received.borrow().is_none() {
+                        *received.borrow_mut() = Some(Err(error.clone()));
+                    }
+                    (request.respond)(
+                        400,
+                        "text/html".to_string(),
+                        if cancelled {
+                            oauth_exec::page_cancelled(Some(&name))
+                        } else {
+                            oauth_exec::page_error(Some(&name), &error)
+                        },
+                    );
+                }
+                None => match param("code") {
+                    None => {
+                        if received.borrow().is_none() {
+                            *received.borrow_mut() = Some(Err(
+                                "Missing authorization code".to_string(),
+                            ));
+                        }
+                        (request.respond)(
+                            400,
+                            "text/html".to_string(),
+                            oauth_exec::page_error(
+                                Some(&name),
+                                "Missing authorization code",
+                            ),
+                        );
+                    }
+                    Some(code) if code.is_empty() => {
+                        if received.borrow().is_none() {
+                            *received.borrow_mut() = Some(Err(
+                                "Missing authorization code".to_string(),
+                            ));
+                        }
+                        (request.respond)(
+                            400,
+                            "text/html".to_string(),
+                            oauth_exec::page_error(
+                                Some(&name),
+                                "Missing authorization code",
+                            ),
+                        );
+                    }
+                    Some(code) => {
+                        if received.borrow().is_some() {
+                            (request.respond)(
+                                409,
+                                "text/plain".to_string(),
+                                "OAuth callback already received".to_string(),
+                            );
+                        } else {
+                            // RT-TODO: CallbackRequest.respond shape:
+                            // assumed Rc<dyn Fn(i64, String, String)>
+                            // so it can be stored until poll settles.
+                            *received.borrow_mut() = Some(Ok((
+                                code,
+                                param("iss"),
+                                Some(request.respond.clone()),
+                            )));
+                        }
+                    }
+                },
+            }
+        }
+    };
+    let handle = Rc::new(handle);
+
+    // exchange: code (+ iss) for a credential.
+    let exchange = {
+        let env = env.clone();
+        let identity = identity_rc.clone();
+        let metadata = metadata_rc.clone();
+        let redirect_uri = redirect_uri.clone();
+        let verifier = verifier.clone();
+        move |code: &str,
+              iss: &Option<String>|
+              -> Result<(Option<String>, CredentialValue), String> {
+            let issuer_ok = match iss {
+                Some(iss) => {
+                    strip_trailing_slashes(iss)
+                        == strip_trailing_slashes(
+                            metadata
+                                .issuer
+                                .as_deref()
+                                .unwrap_or(&identity.issuer),
+                        )
+                }
+                None => true,
+            };
+            if !issuer_ok {
+                return Err(
+                    "Authorization response issuer mismatch".to_string()
+                );
+            }
+            let url = metadata.token_endpoint.clone().unwrap_or_default();
+            let fields = vec![
+                ("grant_type".to_string(), "authorization_code".to_string()),
+                ("code".to_string(), code.to_string()),
+                ("redirect_uri".to_string(), redirect_uri.clone()),
+                ("code_verifier".to_string(), verifier.clone()),
+            ];
+            match post_token(&env, &url, &metadata, &identity, &fields) {
+                Err(error) => Err(error),
+                Ok(response)
+                    if response.status >= 200 && response.status < 300 =>
+                {
+                    match decode_tokens(&response.body) {
+                        Err(error) => Err(error),
+                        Ok(tokens) => Ok((
+                            None,
+                            to_credential(
+                                (env.now_ms)(),
+                                &identity,
+                                &tokens,
+                                None,
+                            ),
+                        )),
+                    }
+                }
+                Ok(response) => Err(
+                    mcp_remote::parse_oauth_error(&response.body).message
+                ),
+            }
+        }
+    };
+
+    let poll = {
+        let received = received.clone();
+        let server = server.clone();
+        let handle = handle.clone();
+        let name = name.clone();
+        move || -> Option<oauth_exec::Outcome> {
+            // drain every queued callback request
+            loop {
+                let request = {
+                    let server_ref = server.borrow();
+                    match server_ref.as_ref() {
+                        Some(server) => oauth_exec::poll_loopback(server),
+                        None => None,
+                    }
+                };
+                match request {
+                    Some(request) => handle(request),
+                    None => break,
+                }
+            }
+            let current = received.borrow().clone();
+            match current {
+                None => None,
+                Some(Err(message)) => {
+                    if let Some(server) = server.borrow().as_ref() {
+                        oauth_exec::close_loopback(server);
+                    }
+                    Some(oauth_exec::Outcome::Failed(message))
+                }
+                Some(Ok((code, iss, respond))) => {
+                    match exchange(&code, &iss) {
+                        Ok((label, value)) => {
+                            if let Some(respond) = &respond {
+                                respond(
+                                    200,
+                                    "text/html".to_string(),
+                                    oauth_exec::page_success(Some(&name)),
+                                );
+                            }
+                            if let Some(server) = server.borrow().as_ref() {
+                                oauth_exec::close_loopback(server);
+                            }
+                            Some(oauth_exec::Outcome::Settled(label, value))
+                        }
+                        Err(message) => {
+                            if let Some(respond) = &respond {
+                                respond(
+                                    400,
+                                    "text/html".to_string(),
+                                    oauth_exec::page_error(
+                                        Some(&name),
+                                        &message,
+                                    ),
+                                );
+                            }
+                            if let Some(server) = server.borrow().as_ref() {
+                                oauth_exec::close_loopback(server);
+                            }
+                            Some(oauth_exec::Outcome::Failed(message))
+                        }
+                    }
+                }
+            }
+        }
+    };
+
+    let submit = {
+        let received = received.clone();
+        let state = state.clone();
+        move |text: &str| -> Result<(), String> {
+            // RT-TODO: oauth_exec::pasted result shape: OCaml
+            // polymorphic variants `Provider_error (params, error)
+            // / `Code (params, code), assumed enum Pasted here.
+            match oauth_exec::pasted(&state, text) {
+                Err(error) => Err(error),
+                Ok(oauth_exec::Pasted::Provider_error(params, error)) => {
+                    if received.borrow().is_none() {
+                        let detail = match params
+                            .iter()
+                            .find(|(k, _)| k == "error_description")
+                            .map(|(_, v)| v.clone())
+                        {
+                            Some(value) => Some(value),
+                            None => params
+                                .iter()
+                                .find(|(k, _)| k == "error")
+                                .map(|(_, v)| v.clone()),
+                        };
+                        *received.borrow_mut() =
+                            Some(Err(detail.unwrap_or(error)));
+                    }
+                    Ok(())
+                }
+                Ok(oauth_exec::Pasted::Code(params, code)) => {
+                    if received.borrow().is_none() {
+                        let iss = params
+                            .iter()
+                            .find(|(k, _)| k == "iss")
+                            .map(|(_, v)| v.clone());
+                        *received.borrow_mut() =
+                            Some(Ok((code, iss, None)));
+                    }
+                    Ok(())
+                }
+            }
+        }
+    };
+
+    let cancel = {
+        let server = server.clone();
+        move || {
+            if let Some(server) = server.borrow().as_ref() {
+                oauth_exec::close_loopback(server);
+            }
+        }
+    };
+
+    let _ = id;
+    // RT-TODO: oauth_exec::authorization argument order for the
+    // OCaml optional/labelled args (?notice ?paste ?expires_at
+    // ~url ~instructions ~poll ?submit ?cancel ()): assumed
+    // positional in declaration order.
+    Ok(oauth_exec::authorization(
+        None,
+        true,
+        None,
+        url,
+        format!(
+            "Sign in to {} in your browser. This window will close automatically. If the browser shows an error instead, cancel here and contact your administrator.",
+            name
+        ),
+        Box::new(poll),
+        Some(Box::new(submit)),
+        Box::new(cancel),
+    ))
+}

@@ -1,0 +1,819 @@
+// Ported from lib/mcp_remote.ml (ococ 0.1.249), part 4:
+// server-initiated request answering, streaming engine,
+// incremental reader, request / request_input.
+
+use super::*;
+use std::sync::{Arc, OnceLock};
+
+use crate::json::Json;
+
+// Answer server-initiated requests that arrive in a response or
+// notification stream (ping, roots/list, elicitation/create);
+// elicitation asks on its own thread so the stream keeps
+// flowing. List-changed, subscriptions-acknowledged and
+// elicitation-complete notifications reach their callbacks.
+// OCaml: let events_relist_hook : (client -> unit) ref = ref (fun _ -> ())
+// installed at module load in part 6 (events_list hook).
+pub static EVENTS_RELIST_HOOK: OnceLock<
+    std::sync::Mutex<Arc<dyn Fn(&Arc<Client>) + Send + Sync>>,
+> = OnceLock::new();
+
+pub fn events_relist_hook() -> Arc<dyn Fn(&Arc<Client>) + Send + Sync> {
+    EVENTS_RELIST_HOOK
+        .get_or_init(|| std::sync::Mutex::new(Arc::new(|_| {})))
+        .lock()
+        .unwrap()
+        .clone()
+}
+
+pub fn set_events_relist_hook(hook: Arc<dyn Fn(&Arc<Client>) + Send + Sync>) {
+    *EVENTS_RELIST_HOOK
+        .get_or_init(|| std::sync::Mutex::new(Arc::new(|_| {})))
+        .lock()
+        .unwrap() = hook;
+}
+
+pub fn answer_server_request(client: &Arc<Client>, timeout_ms: i64, message: &Json) {
+    let post_json = |value: &Json| {
+        let _ = post(client, timeout_ms, &crate::json::to_string(value));
+    };
+    let reply = |id: &Json, result: Json| {
+        post_json(&Json::Object(vec![
+            ("jsonrpc".to_string(), Json::String("2.0".to_string())),
+            ("id".to_string(), id.clone()),
+            ("result".to_string(), result),
+        ]));
+    };
+    let reply_error = |id: &Json, message: &str| {
+        post_json(&Json::Object(vec![
+            ("jsonrpc".to_string(), Json::String("2.0".to_string())),
+            ("id".to_string(), id.clone()),
+            (
+                "error".to_string(),
+                Json::Object(vec![
+                    ("code".to_string(), Json::Number("-32601".to_string())),
+                    ("message".to_string(), Json::String(message.to_string())),
+                ]),
+            ),
+        ]));
+    };
+    let fields = match message {
+        Json::Object(fields) => fields,
+        _ => return,
+    };
+    let id = assoc(fields, "id");
+    let method = match assoc(fields, "method") {
+        Some(Json::String(method)) => Some(method.as_str()),
+        _ => None,
+    };
+    match (id, method) {
+        (Some(id), Some("ping")) => reply(id, Json::Object(Vec::new())),
+        (Some(id), Some("roots/list")) => {
+            if client.roots {
+                reply(
+                    id,
+                    Json::Object(vec![(
+                        "roots".to_string(),
+                        Json::Array(vec![Json::Object(vec![(
+                            "uri".to_string(),
+                            Json::String(crate::mcp::file_uri(&client.directory)),
+                        )])]),
+                    )]),
+                );
+            } else {
+                reply_error(id, "Method not found: roots/list");
+            }
+        }
+        (Some(id), Some("elicitation/create")) => {
+            match client.elicitation.get() {
+                Some(handler) => {
+                    let params = assoc(fields, "params")
+                        .cloned()
+                        .unwrap_or_else(|| Json::Object(Vec::new()));
+                    let client = Arc::clone(client);
+                    let id = id.clone();
+                    std::thread::spawn(move || {
+                        // OCaml try ... with exn -> error reply with
+                        // Printexc.to_string exn.
+                        let server = client.name.clone();
+                        let result = std::panic::catch_unwind(
+                            std::panic::AssertUnwindSafe(|| {
+                                crate::mcp::handle_elicitation(
+                                    &server, &handler, &params,
+                                )
+                            }),
+                        );
+                        match result {
+                            Ok(result) => {
+                                let _ = post(
+                                    &client,
+                                    timeout_ms,
+                                    &crate::json::to_string(&Json::Object(vec![
+                                        (
+                                            "jsonrpc".to_string(),
+                                            Json::String("2.0".to_string()),
+                                        ),
+                                        ("id".to_string(), id),
+                                        ("result".to_string(), result),
+                                    ])),
+                                );
+                            }
+                            Err(payload) => {
+                                // RT-TODO: Printexc.to_string equivalent
+                                // for the panic payload.
+                                let message = payload
+                                    .downcast_ref::<&str>()
+                                    .map(|s| s.to_string())
+                                    .or_else(|| {
+                                        payload
+                                            .downcast_ref::<String>()
+                                            .cloned()
+                                    })
+                                    .unwrap_or_else(|| "exception".to_string());
+                                let _ = post(
+                                    &client,
+                                    timeout_ms,
+                                    &crate::json::to_string(&Json::Object(vec![
+                                        (
+                                            "jsonrpc".to_string(),
+                                            Json::String("2.0".to_string()),
+                                        ),
+                                        ("id".to_string(), id),
+                                        (
+                                            "error".to_string(),
+                                            Json::Object(vec![
+                                                (
+                                                    "code".to_string(),
+                                                    Json::Number(
+                                                        "-32603".to_string(),
+                                                    ),
+                                                ),
+                                                (
+                                                    "message".to_string(),
+                                                    Json::String(message),
+                                                ),
+                                            ]),
+                                        ),
+                                    ])),
+                                );
+                            }
+                        }
+                    });
+                }
+                None => reply_error(id, "Method not found: elicitation/create"),
+            }
+        }
+        (Some(id), Some(method_name)) => {
+            reply_error(id, &format!("Method not found: {}", method_name));
+        }
+        (None, Some("notifications/elicitation/complete")) => {
+            if let (Some(handler), Some(Json::Object(params))) =
+                (client.elicitation.get(), assoc(fields, "params"))
+            {
+                if let Some(elicitation_id) =
+                    crate::mcp::string_field(params, "elicitationId")
+                {
+                    (handler.complete)(&client.name, &elicitation_id);
+                }
+            }
+        }
+        (None, Some("notifications/events/list_changed")) => {
+            let client = Arc::clone(client);
+            std::thread::spawn(move || {
+                if client.declare_events.get() && client.modern.get() {
+                    events_relist_hook()(&client);
+                }
+            });
+        }
+        (None, Some(method_name))
+            if method_name.len() > 21
+                && method_name.starts_with("notifications/events/") =>
+        {
+            let params = assoc(fields, "params")
+                .cloned()
+                .unwrap_or_else(|| Json::Object(Vec::new()));
+            // RT-TODO: crate::mcp::decode_event_notification and
+            // EventStream field shapes assumed.
+            match crate::mcp::decode_event_notification(method_name, &params) {
+                Some((
+                    subscription,
+                    crate::mcp::EventNotification::Message { message, heartbeat },
+                )) => {
+                    if let Ok(id) = subscription.parse::<i64>() {
+                        if let Some(stream) =
+                            client.event_streams.with(|m| m.get(&id).cloned())
+                        {
+                            if let Some(heartbeat) = heartbeat {
+                                stream.silence_ms.set(heartbeat * 3);
+                            }
+                            crate::mcp::deliver_event(&stream, message);
+                        }
+                    }
+                }
+                Some((
+                    subscription,
+                    crate::mcp::EventNotification::Terminated(error),
+                )) => {
+                    if let Ok(id) = subscription.parse::<i64>() {
+                        if let Some(stream) =
+                            client.event_streams.with(|m| m.get(&id).cloned())
+                        {
+                            stream.terminated.set(Some(error));
+                            stream.last_heard.set(now_secs());
+                            crate::mcp::poke_event_stream(&stream);
+                        }
+                    }
+                }
+                None => {}
+            }
+        }
+        (None, Some("notifications/subscriptions/acknowledged")) => {
+            client.listen_backoff_ms.set(1_000);
+        }
+        (None, Some("notifications/tools/list_changed")) => {
+            if let Some(callback) = client.on_tools_changed.get() {
+                std::thread::spawn(move || callback());
+            }
+        }
+        (None, Some("notifications/prompts/list_changed")) => {
+            if let Some(callback) = client.on_prompts_changed.get() {
+                std::thread::spawn(move || callback());
+            }
+        }
+        (None, Some("notifications/resources/list_changed")) => {
+            if let Some(callback) = client.on_resources_changed.get() {
+                std::thread::spawn(move || callback());
+            }
+        }
+        _ => {}
+    }
+}
+
+// ---------- streaming engine ----------
+
+// RT-STUB: Platform.Process.kill pid Kill (no std equivalent)
+pub fn platform_process_kill(_pid: i64) {
+    panic!("RT-STUB: Platform.Process.kill")
+}
+
+// RT-STUB: Unix.waitpid [] pid (no std equivalent for a bare pid)
+pub fn unix_waitpid(_pid: i64) {
+    panic!("RT-STUB: Unix.waitpid")
+}
+
+// RT-STUB: Unix.close fd (raw fd, no std equivalent)
+pub fn unix_close(_fd: i64) {
+    panic!("RT-STUB: Unix.close")
+}
+
+// RT-STUB: Unix.read fd buf 0 len (raw fd, no std equivalent)
+pub fn unix_read(_fd: i64, _buf: &mut [u8]) -> Result<usize, String> {
+    panic!("RT-STUB: Unix.read")
+}
+
+// RT-STUB: Platform.Process.select [fd] [] [] timeout (no std equivalent)
+pub fn platform_process_select_readable(
+    _fd: i64,
+    _timeout_secs: f64,
+) -> Result<bool, String> {
+    panic!("RT-STUB: Platform.Process.select")
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Stream {
+    pub pid: i64,
+    pub out: i64, // Unix.file_descr
+}
+
+// Spawn the HTTP engine for a request whose response is read
+// incrementally: headers on stdin/config pipe (token never in
+// argv), body on stdin for POST.
+// RT-TODO: crate::http_engine::spawn options/spawned shapes assumed.
+pub fn spawn_stream(
+    extra_headers: &[(String, String)],
+    client: &Client,
+    method_name: &str,
+    body: &str,
+) -> Result<Stream, McpRemoteError> {
+    let mut headers = request_headers(client);
+    headers.extend(extra_headers.iter().cloned());
+    let curl_argv = {
+        let method_name = method_name.to_string();
+        let url = client_url(client);
+        move |config: &str| {
+            let mut argv = vec![
+                "curl".to_string(),
+                "-sS".to_string(),
+                "-N".to_string(),
+                "--no-buffer".to_string(),
+                "-i".to_string(),
+                "-X".to_string(),
+                method_name.clone(),
+                "-K".to_string(),
+                config.to_string(),
+            ];
+            if method_name == "POST" {
+                argv.push("--data-binary".to_string());
+                argv.push("@-".to_string());
+            }
+            argv.push(url.clone());
+            argv
+        }
+    };
+    match crate::http_engine::spawn(crate::http_engine::SpawnOptions {
+        method_: method_name.to_string(),
+        url: client_url(client),
+        headers,
+        body: Some(body.to_string()),
+        redirects: 0,
+        curl_argv: Box::new(curl_argv),
+        ..Default::default()
+    }) {
+        Err(message) => Err(McpRemoteError::Transport(message)),
+        Ok(spawned) => {
+            // stderr is discarded on the streaming path (was /dev/null):
+            // close our end; the child's writes go to the unlinked temp
+            // file and are never read back.
+            unix_close(spawned.err_fd);
+            Ok(Stream {
+                pid: spawned.pid,
+                out: spawned.out,
+            })
+        }
+    }
+}
+
+pub fn kill_stream(stream: &Stream) {
+    let _ = std::panic::catch_unwind(|| platform_process_kill(stream.pid));
+    let _ = std::panic::catch_unwind(|| unix_waitpid(stream.pid));
+    let _ = std::panic::catch_unwind(|| unix_close(stream.out));
+}
+
+// Incremental HTTP response reader over an engine stream: interim
+// 1xx blocks skipped, then SSE events or a whole JSON body.
+pub struct Reader {
+    pub stream: Stream,
+    pub buffer: String,
+    pub headers: Option<(i64, Vec<(String, String)>)>,
+    pub eof: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReaderFill {
+    Eof,
+    Timeout,
+    Data,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReaderError {
+    Timeout,
+    Eof,
+}
+
+pub fn reader_fill(reader: &mut Reader, deadline: f64) -> ReaderFill {
+    if reader.eof {
+        return ReaderFill::Eof;
+    }
+    let remaining = deadline - now_secs();
+    if remaining <= 0.0 {
+        return ReaderFill::Timeout;
+    }
+    match platform_process_select_readable(reader.stream.out, remaining) {
+        Ok(false) => ReaderFill::Timeout,
+        _ => {
+            let mut chunk = [0u8; 8192];
+            match unix_read(reader.stream.out, &mut chunk) {
+                Ok(0) => {
+                    reader.eof = true;
+                    ReaderFill::Eof
+                }
+                Ok(count) => {
+                    reader
+                        .buffer
+                        .push_str(&String::from_utf8_lossy(&chunk[..count]));
+                    ReaderFill::Data
+                }
+                Err(_) => {
+                    reader.eof = true;
+                    ReaderFill::Eof
+                }
+            }
+        }
+    }
+}
+
+pub fn header_block(buffer: &str) -> Option<(i64, Vec<(String, String)>, String)> {
+    let (index, sep) = header_block_end(buffer)?;
+    let head = &buffer[..index];
+    let rest = &buffer[index + sep..];
+    let lines: Vec<&str> = head.split('\n').map(|line| line.trim()).collect();
+    let (status_line, header_lines) = lines.split_first()?;
+    let code = status_line
+        .split(' ')
+        .nth(1)
+        .and_then(|code| code.parse::<i64>().ok())?;
+    let headers = header_lines
+        .iter()
+        .filter_map(|line| {
+            line.find(':').map(|i| {
+                (
+                    line[..i].trim().to_ascii_lowercase(),
+                    line[i + 1..].trim().to_string(),
+                )
+            })
+        })
+        .collect();
+    Some((code, headers, rest.to_string()))
+}
+
+// Wait for the response head.
+pub fn reader_head(
+    reader: &mut Reader,
+    deadline: f64,
+) -> Result<(i64, Vec<(String, String)>), ReaderError> {
+    loop {
+        if let Some(head) = &reader.headers {
+            return Ok(head.clone());
+        }
+        match header_block(&reader.buffer.clone()) {
+            Some((code, _headers, rest)) if (100..200).contains(&code) => {
+                reader.buffer = rest;
+            }
+            Some((code, headers, rest)) => {
+                reader.buffer = rest;
+                reader.headers = Some((code, headers.clone()));
+                return Ok((code, headers));
+            }
+            None => match reader_fill(reader, deadline) {
+                ReaderFill::Data => continue,
+                ReaderFill::Timeout => return Err(ReaderError::Timeout),
+                ReaderFill::Eof => return Err(ReaderError::Eof),
+            },
+        }
+    }
+}
+
+// Next SSE event payload, or the rest of a JSON body at EOF.
+pub fn reader_event(
+    reader: &mut Reader,
+    deadline: f64,
+) -> Result<Option<String>, ReaderError> {
+    loop {
+        let buffer = reader.buffer.clone();
+        // First blank-line terminator, "\n\n" or "\r\n\r\n"
+        // (checked in the OCaml order at each position).
+        let mut found: Option<(usize, usize)> = None;
+        let bytes = buffer.as_bytes();
+        let mut i = 0usize;
+        while i < buffer.len() {
+            if i + 1 < buffer.len() && &bytes[i..i + 2] == b"\n\n" {
+                found = Some((i, 2));
+                break;
+            }
+            if i + 3 < buffer.len() && &bytes[i..i + 4] == b"\r\n\r\n" {
+                found = Some((i, 4));
+                break;
+            }
+            i += 1;
+        }
+        match found {
+            Some((index, sep)) => {
+                let block = &buffer[..index];
+                reader.buffer = buffer[index + sep..].to_string();
+                let data = block
+                    .split('\n')
+                    .filter_map(|line| {
+                        let line = line.trim();
+                        if line.starts_with("data:") {
+                            Some(line[5..].trim().to_string())
+                        } else {
+                            None
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                if data.is_empty() {
+                    continue;
+                }
+                return Ok(Some(data));
+            }
+            None => match reader_fill(reader, deadline) {
+                ReaderFill::Data => continue,
+                ReaderFill::Timeout => return Err(ReaderError::Timeout),
+                ReaderFill::Eof => {
+                    let rest = reader.buffer.trim().to_string();
+                    reader.buffer = String::new();
+                    if rest.is_empty() {
+                        return Ok(None);
+                    }
+                    // A trailing event without its blank line, or a JSON
+                    // body: strip SSE data: prefixes when present.
+                    let data = rest
+                        .split('\n')
+                        .map(|line| {
+                            let line = line.trim();
+                            if line.starts_with("data:") {
+                                line[5..].trim().to_string()
+                            } else {
+                                line.to_string()
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    return Ok(Some(data));
+                }
+            },
+        }
+    }
+}
+
+pub fn rpc_error_of(fields: &[(String, Json)]) -> Option<McpRemoteError> {
+    match assoc(fields, "error") {
+        Some(Json::Object(error)) => {
+            let message = match string_field(error, "message") {
+                Some(text) => text,
+                None => crate::json::to_string(&Json::Object(error.clone())),
+            };
+            Some(match assoc(error, "code") {
+                Some(value) => match crate::json::as_int(value) {
+                    Some(code) => McpRemoteError::RpcCode { code, message },
+                    None => McpRemoteError::Rpc(message),
+                },
+                None => McpRemoteError::Rpc(message),
+            })
+        }
+        _ => None,
+    }
+}
+
+// One request, streamed: server-initiated requests and
+// notifications in the response are dispatched as they arrive,
+// so an elicitation can be answered while the server holds the
+// response open. A 401 refreshes once and retries.
+pub fn request(
+    headers: &[(String, String)],
+    client: &Arc<Client>,
+    timeout_ms: i64,
+    method_name: &str,
+    params: &Json,
+) -> Result<Json, McpRemoteError> {
+    if client.session_reported.get() && method_name != "server/discover" {
+        return Err(McpRemoteError::RequestInterrupted {
+            server: client.name.clone(),
+        });
+    }
+    let id = client.next_id.with_mut(|next| {
+        let id = *next;
+        *next = id + 1;
+        id
+    });
+    let params = if client.modern.get() || method_name == "server/discover" {
+        with_envelope(client, params)
+    } else {
+        params.clone()
+    };
+    let body = crate::json::to_string(&Json::Object(vec![
+        ("jsonrpc".to_string(), Json::String("2.0".to_string())),
+        ("id".to_string(), Json::Number(id.to_string())),
+        ("method".to_string(), Json::String(method_name.to_string())),
+        ("params".to_string(), params),
+    ]));
+    let deadline = now_secs() + timeout_ms as f64 / 1000.0;
+    let mut headers = headers.to_vec();
+    if method_name == "server/discover" {
+        headers.push((
+            "mcp-protocol-version".to_string(),
+            crate::mcp::modern_protocol_version.to_string(),
+        ));
+    }
+    let mut refreshed = false;
+    loop {
+        let stream = spawn_stream(&headers, client, "POST", &body)?;
+        let mut reader = Reader {
+            stream,
+            buffer: String::new(),
+            headers: None,
+            eof: false,
+        };
+        let (status, response_headers) = match reader_head(&mut reader, deadline) {
+            Err(ReaderError::Timeout) => {
+                kill_stream(&stream);
+                return Err(McpRemoteError::Transport(
+                    "Request timed out".to_string(),
+                ));
+            }
+            Err(ReaderError::Eof) => {
+                kill_stream(&stream);
+                return Err(McpRemoteError::Transport(format!(
+                    "MCP server {} returned no response to {}",
+                    client.name, method_name
+                )));
+            }
+            Ok(head) => head,
+        };
+        capture_session(
+            client,
+            &HttpResponse {
+                status,
+                headers: response_headers.clone(),
+                body: String::new(),
+            },
+        );
+        if status == 401 && !refreshed {
+            kill_stream(&stream);
+            let challenge = challenge_of_headers(&response_headers);
+            match (client.provider.on_unauthorized)(&challenge) {
+                Err(_) => {
+                    return Err(classify_failure(
+                        client,
+                        &HttpResponse {
+                            status,
+                            headers: response_headers,
+                            body: String::new(),
+                        },
+                    ));
+                }
+                Ok(()) => {
+                    refreshed = true;
+                    continue;
+                }
+            }
+        }
+        if status >= 400 {
+            // Drain the error body for classification.
+            let mut collected: Vec<String> = Vec::new();
+            while let Ok(Some(data)) = reader_event(&mut reader, deadline) {
+                collected.push(data);
+            }
+            kill_stream(&stream);
+            return Err(classify_failure(
+                client,
+                &HttpResponse {
+                    status,
+                    headers: response_headers,
+                    body: collected.join("\n"),
+                },
+            ));
+        }
+        loop {
+            match reader_event(&mut reader, deadline) {
+                Err(ReaderError::Timeout) => {
+                    kill_stream(&stream);
+                    return Err(McpRemoteError::Transport(
+                        "Request timed out".to_string(),
+                    ));
+                }
+                Err(ReaderError::Eof) => {
+                    // OCaml reader_event only errors Timeout here;
+                    // EOF is Ok None below.
+                    kill_stream(&stream);
+                    return Err(McpRemoteError::Transport(
+                        "Request timed out".to_string(),
+                    ));
+                }
+                Ok(None) => {
+                    kill_stream(&stream);
+                    if client.session_reported.get() {
+                        return Err(McpRemoteError::RequestInterrupted {
+                            server: client.name.clone(),
+                        });
+                    }
+                    return Err(McpRemoteError::ReplyLost {
+                        server: client.name.clone(),
+                    });
+                }
+                Ok(Some(data)) => match crate::json::parse(&data) {
+                    Ok(message @ Json::Object(_)) => {
+                        let fields = fields_of(&message).unwrap();
+                        let is_reply = match assoc(fields, "id") {
+                            Some(value) => {
+                                crate::json::as_int(value) == Some(id)
+                                    && assoc(fields, "method").is_none()
+                            }
+                            None => false,
+                        };
+                        if is_reply {
+                            kill_stream(&stream);
+                            return match rpc_error_of(fields) {
+                                Some(error) => Err(error),
+                                None => Ok(assoc(fields, "result")
+                                    .cloned()
+                                    .unwrap_or(Json::Null)),
+                            };
+                        }
+                        if assoc(fields, "method").is_some() {
+                            answer_server_request(client, timeout_ms, &message);
+                        }
+                    }
+                    _ => {}
+                },
+            }
+        }
+    }
+}
+
+// A modern request that can come back asking for input: answer
+// inputRequests and retry with inputResponses + requestState,
+// as in Mcp.request_input.
+pub fn request_input(
+    elicitation: Option<Arc<crate::mcp::ElicitationHandler>>,
+    client: &Arc<Client>,
+    timeout_ms: i64,
+    method_name: &str,
+    params: &Json,
+) -> Result<Json, McpRemoteError> {
+    let mut params = params.clone();
+    loop {
+        let result = request(&[], client, timeout_ms, method_name, &params)?;
+        let fields = match &result {
+            Json::Object(fields) => fields.clone(),
+            _ => return Ok(result),
+        };
+        if crate::mcp::string_field(&fields, "resultType").as_deref()
+            != Some("input_required")
+        {
+            return Ok(result);
+        }
+        let requests = match assoc(&fields, "inputRequests") {
+            Some(Json::Object(requests)) => requests.clone(),
+            _ => Vec::new(),
+        };
+        let mut responses: Vec<(String, Json)> = Vec::new();
+        for (key, request) in &requests {
+            let answer = match request {
+                Json::Object(request_fields) => {
+                    let request_params = assoc(request_fields, "params")
+                        .cloned()
+                        .unwrap_or_else(|| Json::Object(Vec::new()));
+                    match crate::mcp::string_field(request_fields, "method")
+                        .as_deref()
+                    {
+                        Some("elicitation/create") => {
+                            let handler = match &elicitation {
+                                Some(handler) => Some(Arc::clone(handler)),
+                                None => client.elicitation.get(),
+                            };
+                            match handler {
+                                Some(handler) => Ok((
+                                    key.clone(),
+                                    crate::mcp::handle_elicitation(
+                                        &client.name,
+                                        &handler,
+                                        &request_params,
+                                    ),
+                                )),
+                                None => Err(McpRemoteError::Rpc(
+                                    "Method not found: elicitation/create"
+                                        .to_string(),
+                                )),
+                            }
+                        }
+                        Some("roots/list") => {
+                            if client.roots {
+                                Ok((
+                                    key.clone(),
+                                    Json::Object(vec![(
+                                        "roots".to_string(),
+                                        Json::Array(vec![Json::Object(vec![(
+                                            "uri".to_string(),
+                                            Json::String(crate::mcp::file_uri(
+                                                &client.directory,
+                                            )),
+                                        )])]),
+                                    )]),
+                                ))
+                            } else {
+                                Err(McpRemoteError::Rpc(
+                                    "Method not found: roots/list".to_string(),
+                                ))
+                            }
+                        }
+                        Some(other) => Err(McpRemoteError::Rpc(format!(
+                            "Method not found: {}",
+                            other
+                        ))),
+                        None => Err(McpRemoteError::Rpc(
+                            "Method not found".to_string(),
+                        )),
+                    }
+                }
+                _ => Err(McpRemoteError::Rpc("Method not found".to_string())),
+            };
+            responses.push(answer?);
+        }
+        let base = match &params {
+            Json::Object(fields) => fields.clone(),
+            _ => Vec::new(),
+        };
+        let mut retry: Vec<(String, Json)> = base
+            .into_iter()
+            .filter(|(key, _)| key != "inputResponses" && key != "requestState")
+            .collect();
+        retry.push(("inputResponses".to_string(), Json::Object(responses)));
+        if let Some(state) = assoc(&fields, "requestState") {
+            retry.push(("requestState".to_string(), state.clone()));
+        }
+        params = Json::Object(retry);
+    }
+}

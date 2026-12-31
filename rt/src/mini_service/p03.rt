@@ -1,0 +1,611 @@
+// Ported from lib/mini_service.ml (ococ 0.1.249).
+// Part p03 of crate::mini_service; split at declaration boundaries.
+// RT-TODO: unannotated OCaml parameter/return types are generics or omitted for the compile phase.
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+/* RunCommandMenuBody entries: Session, Agent, System groups; the
+   subagent/queued rows appear only with live items, variant.list
+   only with variants. */
+pub fn command_panel_entries<T0, T1, T2, T3, T4>(subagents: T0, queued_count: i64, queued_keywords: T1,
+    variants: T2, variant_cycle: T3, clear_shortcut: T4) {
+
+{ let session = super::vec_concat(super::vec_concat(vec![super::panel_entry(/*category=*/"Session",
+                        /*display=*/"Open editor", /*value=*/"", /*footer=*/"/editor", /*keywords=*/"editor compose draft external editor",
+                        /*action=*/"editor"), super::panel_entry(/*category=*/"Session", /*display=*/"Show status",
+                        /*value=*/"", /*keywords=*/"status activity model context usage footer",
+                        /*action=*/"status")], (match subagents { Some((footer, keywords)) => { vec![super::panel_entry(/*category=*/"Session",
+                                /*display=*/"View subagents", /*value=*/"", /*footer=*/footer, /*keywords=*/keywords,
+                                /*action=*/"subagent")] }, None => { Vec::new() } })), vec![super::panel_entry(/*category=*/"Session",
+                    /*display=*/"Compact session", /*value=*/"compact", /*footer=*/"/compact", /*keywords=*/"compact session context",
+                    /*action=*/"slash"), super::panel_entry(/*category=*/"Session", /*display=*/"New session",
+                    /*value=*/"new", /*footer=*/"/new", /*keywords=*/"new session clear", /*action=*/"slash")]);
+        { let agent = super::vec_concat(super::vec_concat(super::vec_concat(vec![super::panel_entry(/*category=*/"Agent",
+                                /*display=*/"Switch agent", /*value=*/"", /*action=*/"agent"), super::panel_entry(/*category=*/"Agent",
+                                /*display=*/"Switch model", /*value=*/"", /*action=*/"model")], (if (queued_count > 0) { vec![super::panel_entry(/*category=*/"Agent",
+                                /*display=*/"View pending prompts", /*value=*/"", /*footer=*/(super::str_concat(&queued_count.to_string(),
+                                &" pending")), /*keywords=*/queued_keywords, /*action=*/"queued")] } else { Vec::new() })),
+                    vec![super::panel_entry(/*category=*/"Agent", /*display=*/"Variant cycle",
+                            /*value=*/"", /*footer=*/variant_cycle, /*keywords=*/"variant cycle",
+                            /*action=*/"variant.cycle")]), if (variants != Vec::new()) { vec![super::panel_entry(/*category=*/"Agent",
+                            /*display=*/"Switch model variant", /*value=*/"", /*keywords=*/(super::str_concat(&"variant variants ",
+                                &variants.join(&" "))), /*action=*/"variant.list")] } else { Vec::new() });
+            super::vec_concat(super::vec_concat(session, agent), vec![super::panel_entry(/*category=*/"System",
+                        /*display=*/"Clear screen", /*value=*/"", /*footer=*/clear_shortcut, /*keywords=*/"clear screen cls redraw",
+                        /*action=*/"clear"), super::panel_entry(/*category=*/"System", /*display=*/"Settings",
+                        /*value=*/"", /*footer=*/"/settings", /*keywords=*/"/settings settings preferences configuration",
+                        /*action=*/"settings"), super::panel_entry(/*category=*/"System", /*display=*/"Exit",
+                        /*value=*/"", /*footer=*/"/exit", /*keywords=*/"/exit exit", /*action=*/"exit")]) } }
+}
+
+/* verbosity.ts presets over the five transcript knobs */
+#[derive(Clone)]
+pub enum Verbosity {
+Quiet,
+Default_verbosity,
+Everything,
+Custom_verbosity,
+}
+
+pub fn verbosity_label<T0>(__arg: T0) {
+match __arg { Verbosity::Quiet => { "Quiet" }, Verbosity::Default_verbosity => { "Default" },
+        Verbosity::Everything => { "Everything" }, Verbosity::Custom_verbosity => { "Custom" } }
+}
+
+pub fn verbosity_knobs(options: crate::mini::Options) {
+
+vec![options.thinking_show, options.tools_show, options.shell_output_show, options.turn_summary_show,
+        options.footer_show]
+}
+
+pub fn verbosity_preset<T0>(__arg: T0) {
+match __arg { Verbosity::Quiet => { vec![false, false, false, false, false] }, Verbosity::Default_verbosity => { vec![true,
+                false, false, true, true] }, Verbosity::Everything => { vec![true, true,
+                true, true, true] }, Verbosity::Custom_verbosity => { Vec::new() } }
+}
+
+pub fn match_verbosity<T0>(options: T0) {
+
+{ let knobs = verbosity_knobs(options); match vec![Verbosity::Quiet, Verbosity::Default_verbosity,
+            Verbosity::Everything].iter().cloned().find(|__x| ((|level: i64| {  (verbosity_preset(level) == knobs) }))(__x.clone())) { Some(level) => { level },
+            None => { Verbosity::Custom_verbosity } } }
+}
+
+pub fn apply_verbosity<T0>(options: T0, level: i64) {
+
+match verbosity_preset(level) { [thinking, tools, shell, summary, footer] => { /*RT-TODO: record type*/ crate::mini::Record { thinking_show: thinking,
+                tools_show: tools, shell_output_show: shell, turn_summary_show: summary, footer_show: footer,
+                ..options.clone() } }, _ => { options } }
+}
+
+/* cycleMiniVerbosity: custom starts from the nearest preset,
+   clamped at both ends; verbosityChange is None when the cycle
+   lands back on the matched level. */
+pub fn cycle_verbosity<T0, T1>(options: T0, direction: T1) {
+
+{ let levels = vec![Verbosity::Quiet, Verbosity::Default_verbosity, Verbosity::Everything];
+        { let current = match_verbosity(options); { let index = match current { Verbosity::Custom_verbosity => { { let knobs = verbosity_knobs(options);
+                            { let distance = |level: i64| {  super::list_fold_left2((|acc, a, b| {  if (a == b) { acc } else { (acc + 1) } }),
+                                0, &knobs, &(verbosity_preset(level))) }; { let best = (levels.iter().cloned().enumerate().map(|(__i,
+                                __x)| ((|i: i64, level: i64| {  (i, level) }))(__i as i64, __x)).collect::<Vec<_>>()).iter().cloned().fold((0,
+                                max_int), |__acc, __x| ((|(best_index, best_distance), (index, level)| {  { let d = distance(level);
+                                if (d < best_distance) { (index, d) } else { (best_index, best_distance) } } }))(__acc,
+                                __x)); (best).0 } } } }, _ => { { fn find<T0>(i: i64, __arg: T0) {  match __arg { [] => { 0 },
+                                [level, _ @ ..] /*RT-TODO: cons pattern rest is slice*/ if (level == current) => { i },
+                                [_, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { find(((i + 1)),
+                                rest) } } } /*RT-TODO: recursive local fn captures*/ find(0, levels) } } };
+                { let next = (index + direction); if (next < 0) { Verbosity::Quiet } else { if (next >= (levels.len() as i64)) { Verbosity::Everything } else { levels[next as usize].clone() } } } } } }
+}
+
+pub fn verbosity_change<T0, T1>(options: T0, direction: T1) {
+
+{ let value = cycle_verbosity(options, direction); if (match_verbosity(options) == value) { None } else { Some(value) } }
+}
+
+/* RunSettingsBody entries; [work_spinner] is the configured
+   spinner id (footer drops the block- prefix, dashes to spaces).
+   Saving state is the caller's (the change applies locally). */
+pub fn settings_panel_entries(options: crate::mini::Options) {
+
+{ let show = |value| {  if value { "show" } else { "hide" } }; { let entry = |category, display,
+            footer, keywords, key: String| {  super::panel_entry(/*category=*/category, /*display=*/display,
+                    /*value=*/key, /*footer=*/footer, /*footer_tone=*/super::FooterTone::Tone_selection,
+                    /*keywords=*/keywords, /*action=*/(super::str_concat(&"setting:", &key))) };
+            vec![entry("Transcript", "Verbosity", (verbosity_label((match_verbosity(options)))),
+                    (super::str_concat(&"verbosity quiet default everything custom noise ", &verbosity_label((match_verbosity(options))))),
+                    "verbosity"), entry("Transcript", "Thinking", (show(options.thinking_show)),
+                    (super::str_concat(&"thinking reasoning ", &show(options.thinking_show))),
+                    "thinking"), entry("Transcript", "Tools", (show(options.tools_show)), (super::str_concat(&"tools files skills activity work steps intermediate ",
+                            &show(options.tools_show))), "tools"), entry("Transcript", "Shell", (show(options.shell_output_show)),
+                    (super::str_concat(&"shell tool command output ", &show(options.shell_output_show))),
+                    "shell_output"), entry("Transcript", "Turn summary", (show(options.turn_summary_show)),
+                    (super::str_concat(&"turn summary agent model duration ", &show(options.turn_summary_show))),
+                    "turn_summary"), entry("Terminal", "Footer details", (show(options.footer_show)),
+                    (super::str_concat(&"footer status activity model context usage ", &show(options.footer_show))),
+                    "footer"), entry("Terminal", "Splash", (show(options.splash_show)), (super::str_concat(&"splash entry exit banner ",
+                            &show(options.splash_show))), "splash"), entry("Terminal", "Monochrome UI",
+                    (if options.mono { "on" } else { "off" }), (super::str_concat(&"mono monochrome ascii legacy compat terminal ",
+                            &if options.mono { "on" } else { "off" })), "mono"), entry("Terminal",
+                    "Work spinner", ({ let spinner = options.work_spinner; { let name = /* footer.command.tsx / footers/mod.rs:
+          work_spinner.replace("block-", "").replaceAll("-", " ")
+          -- the first "block-" anywhere goes, not only a prefix,
+          and a bare "block-" leaves the empty footer */ { let needle = "block-";
+                                { let nlen = (needle.len() as i64); { fn find(i: i64) {  if ((i + nlen) > (spinner.len() as i64)) { None } else { if (spinner[(i as usize)..((i + nlen) as usize)].to_string() == needle) { Some(i) } else { find(((i + 1))) } } } /*RT-TODO: recursive local fn captures*/ match find(0) { None => { spinner },
+                                Some(i) => { super::str_concat(&spinner[(0 as usize)..((0 + i) as usize)].to_string(),
+                                &spinner[(((i + nlen)) as usize)..((((i + nlen)) + ((((spinner.len() as i64) - i) - nlen))) as usize)].to_string()) } } } } };
+                                name.bytes().map((|c| {  if (c == b'-') { b' ' } else { c } })).collect::<Vec<u8>>().into_iter().map(|__c| __c as char).collect::<String>() } }),
+                    (super::str_concat(&"work spinner animation ", &options.work_spinner)), "work_spinner")] } }
+}
+
+/* applyMiniSettingChange for one settings row; direction only
+   matters for verbosity/work_spinner (left/right), the show/hide
+   rows toggle, mono flips. [spinners] is the spinner id list. */
+pub fn apply_setting<T0>(options: crate::mini::Options, key: String, direction: T0) {
+
+match key { "verbosity" => { (match verbosity_change(options, direction) { Some(level) => { apply_verbosity(options,
+                            level) }, None => { options } }) }, "work_spinner" => { { let spinners = crate::mini::work_spinners;
+                { let count = (spinners.len() as i64); { fn find<T0>(index: i64, __arg: T0) {  match __arg { [] => { 0 },
+                                [name, _ @ ..] /*RT-TODO: cons pattern rest is slice*/ if (name == options.work_spinner) => { index },
+                                [_, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { find(((index + 1)),
+                                rest) } } } /*RT-TODO: recursive local fn captures*/ { let index = find(0,
+                                spinners); /*RT-TODO: record type*/ crate::mini::Record { work_spinner: spinners[((((index + direction) + count))(mod_,
+                                count)) as usize].clone(), ..options.clone() } } } } } }, "mono" => { /*RT-TODO: record type*/ crate::mini::Record { mono: (!options.mono),
+                ..options.clone() } }, "thinking" => { /*RT-TODO: record type*/ crate::mini::Record { thinking_show: (!options.thinking_show),
+                ..options.clone() } }, "tools" => { /*RT-TODO: record type*/ crate::mini::Record { tools_show: (!options.tools_show),
+                ..options.clone() } }, "shell_output" => { /*RT-TODO: record type*/ crate::mini::Record { shell_output_show: (!options.shell_output_show),
+                ..options.clone() } }, "turn_summary" => { /*RT-TODO: record type*/ crate::mini::Record { turn_summary_show: (!options.turn_summary_show),
+                ..options.clone() } }, "footer" => { /*RT-TODO: record type*/ crate::mini::Record { footer_show: (!options.footer_show),
+                ..options.clone() } }, "splash" => { /*RT-TODO: record type*/ crate::mini::Record { splash_show: (!options.splash_show),
+                ..options.clone() } }, _ => { options } }
+}
+
+/* RunQueuedPromptSelectBody entries */
+pub fn queued_panel_entries(queued: Vec<super::QueuedPrompt>) {
+
+queued.iter().cloned().map((|prompt: super::Prompt| {  super::panel_entry(/*display=*/(prompt.text.bytes().map((|c| {  if (c == b'\n') { b' ' } else { c } })).collect::<Vec<u8>>().into_iter().map(|__c| __c as char).collect::<String>()),
+                    /*value=*/prompt.message_id, /*footer=*/(match prompt.delivery { super::Delivery::Queue => { "queued" },
+                            super::Delivery::Steer => { "steering" } }), /*keywords=*/prompt.text,
+                    /*action=*/"queued.select") })).collect::<Vec<_>>()
+}
+
+/* ---------- subagent tabs (types.ts FooterSubagentTab,
+   footer.command.tsx RunSubagentSelectBody, footer.subagent.tsx
+   inspector header) ---------- */
+#[derive(Clone)]
+pub enum SubagentStatus {
+Subagent_running,
+Subagent_completed,
+Subagent_cancelled,
+Subagent_error,
+}
+
+#[derive(Clone)]
+pub struct SubagentTab {
+pub tab_session_id: String,
+pub tab_label: String,
+/* Locale.titlecase(agent), else "Subagent" */
+pub tab_description: String,
+pub tab_status: SubagentStatus,
+pub tab_title: Option<String>,
+}
+
+pub fn subagent_status_of_string<T0>(__arg: T0) {
+match __arg { "completed" => { SubagentStatus::Subagent_completed }, "cancelled" => { SubagentStatus::Subagent_cancelled },
+        "error" => { SubagentStatus::Subagent_error }, _ => { SubagentStatus::Subagent_running } }
+}
+
+pub fn subagent_status_name<T0>(__arg: T0) {
+match __arg { SubagentStatus::Subagent_running => { "running" }, SubagentStatus::Subagent_completed => { "completed" },
+        SubagentStatus::Subagent_cancelled => { "cancelled" }, SubagentStatus::Subagent_error => { "error" } }
+}
+
+/* footer.command.tsx subagentStatusLabel */
+pub fn subagent_status_label<T0>(__arg: T0) {
+match __arg { SubagentStatus::Subagent_completed => { "done" }, SubagentStatus::Subagent_cancelled => { "cancelled" },
+        SubagentStatus::Subagent_error => { "error" }, SubagentStatus::Subagent_running => { "running" } }
+}
+
+/* footer.subagent.tsx statusIcon (running shows the spinner) */
+pub fn subagent_status_icon<T0, T1>(mono: T0, __arg: T1) {
+
+match __arg { SubagentStatus::Subagent_completed => { if mono { "*" } else { "\u{25cf}" } },
+        SubagentStatus::Subagent_cancelled => { if mono { "-" } else { "\u{25cb}" } }, SubagentStatus::Subagent_error => { if mono { "!" } else { "\u{25cd}" } },
+        SubagentStatus::Subagent_running => { if mono { "." } else { "\u{25d4}" } } }
+}
+
+/* RunSubagentSelectBody / inspector title: description, else
+   session title, else the agent label; the label rides as the
+   description/subtitle only when it is not already the title.
+   The tab description the tracker publishes already folds the
+   title in (description || title || ""), so an empty one falls
+   through to the title here exactly like the components. */
+pub fn subagent_tab_title<T0>(tab: T0) {
+
+if (tab.tab_description != "") { tab.tab_description } else { match tab.tab_title { Some(title) if (title != "") => { title },
+            _ => { tab.tab_label } } }
+}
+
+pub fn subagent_tab_subtitle<T0>(tab: T0) {
+
+if (subagent_tab_title(tab) == tab.tab_label) { None } else { Some(tab.tab_label) }
+}
+
+/* RunSubagentSelectBody entries: active (running) or inactive
+   tabs, tab toggles; footer tone running/error/success, a
+   cancelled tab carries no tone. */
+pub fn subagent_panel_entries<T0, T1>(active: bool, current: T0, tabs: T1) {
+
+tabs.iter().cloned().filter(|__x| ((|tab| {  if active { (tab.tab_status == SubagentStatus::Subagent_running) } else { (tab.tab_status != SubagentStatus::Subagent_running) } }))(__x.clone())).collect::<Vec<_>>().iter().cloned().map((|tab| {  { let title = subagent_tab_title(tab);
+                    super::panel_entry(/*display=*/title, /*value=*/tab.tab_session_id, /*description=*/(subagent_tab_subtitle(tab)),
+                        /*footer=*/(subagent_status_label(tab.tab_status)), /*footer_tone=*/(match tab.tab_status { SubagentStatus::Subagent_running => { Some(super::FooterTone::Tone_running) },
+                                SubagentStatus::Subagent_error => { Some(super::FooterTone::Tone_error) },
+                                SubagentStatus::Subagent_completed => { Some(super::FooterTone::Tone_success) },
+                                SubagentStatus::Subagent_cancelled => { None } }), /*current=*/((current == Some(tab.tab_session_id))),
+                        /*keywords=*/(super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&tab.tab_label,
+                                &" "), &tab.tab_description), &" "), &tab.tab_title.unwrap_or("")),
+                                &" "), &subagent_status_name(tab.tab_status))), /*action=*/"subagent.select") } })).collect::<Vec<_>>()
+}
+
+/* RunCommandMenuBody View subagents row: footer counts active
+   tabs, else the recent total; keywords carry every tab's
+   label/description/title. None when there are no tabs. */
+pub fn subagent_command_row<T0>(tabs: T0) {
+
+match tabs { [] => { None }, _ => { { let active = ((tabs.iter().cloned().filter(|__x| ((|tab| {  (tab.tab_status == SubagentStatus::Subagent_running) }))(__x.clone())).collect::<Vec<_>>()).len() as i64);
+                { let footer = if (active > 0) { super::str_concat(&active.to_string(), &" active") } else { super::str_concat(&((tabs.len() as i64)).to_string(),
+                            &" recent") }; { let keywords = (tabs.iter().cloned().map((|tab| {  super::str_concat(&super::str_concat(&super::str_concat(&super::str_concat(&tab.tab_label,
+                                &" "), &tab.tab_description), &" "), &tab.tab_title.unwrap_or("")) })).collect::<Vec<_>>()).join(&" ");
+                        Some((footer, keywords)) } } } } }
+}
+
+pub fn subagent_running_count<T0>(tabs: T0) {
+
+((tabs.iter().cloned().filter(|__x| ((|tab| {  (tab.tab_status == SubagentStatus::Subagent_running) }))(__x.clone())).collect::<Vec<_>>()).len() as i64)
+}
+
+/* footer.command.tsx match(): trimmed empty query keeps order,
+   otherwise fuzzysort over display/category/description/keywords */
+pub fn match_panel<T0>(query: String, entries: T0) {
+
+{ let text = super::trim(query); if (text == "") { entries } else { { let arr = entries; crate::fuzzy::go(/*keys=*/(|entry| {  vec![Some(entry.item.display),
+                                Some(entry.item.category), entry.item.description, Some(entry.item.keywords)] }),
+                    /*score_fn=*/(|_scores, combined, _index| {  combined }), text, entries).iter().cloned().map((|i: i64| {  arr[i as usize] })).collect::<Vec<_>>() } } }
+}
+
+/* ---------- footer menu / panel rendering (footer.menu.tsx) ---------- */
+/* footerMenuText: truncateWidth, three dots in mono */
+pub fn footer_menu_text<T0>(mono: T0, text: String, width: i64) {
+
+if (crate::tui_util::string_width(text) <= width) { text } else { if mono { { let suffix = std::iter::repeat(b'.' as char).take((std::cmp::min(3,
+                            (std::cmp::max(0, width)))) as usize).collect::<String>(); super::str_concat(&crate::tui_util::take_width(text,
+                        ((width - (suffix.len() as i64)))), &suffix) } } else { crate::tui_util::truncate_width(text,
+                width) } }
+}
+
+#[derive(Clone)]
+pub enum MenuTone {
+Menu_header,
+Menu_active,
+Menu_normal,
+Menu_empty,
+Menu_title,
+Menu_search,
+Menu_border,
+}
+
+/* footer.menu.tsx groupedRows / footers/menu.rs grouped_rows:
+   a category change inserts a spacer (except before the first
+   row) and a header; an empty category never starts a group.
+   In a compact panel (short terminal, footers/panel.rs passes
+   layout.compact as the menu look) neither spacer nor header
+   rows are inserted, though the category still tracks. */
+/*RT-TODO: optional/default args: callers pass Option*/ pub fn menu_grouped_rows<T0, T1>(compact: Option<T0>,
+    items: T1) {
+let compact = compact.unwrap_or(false);
+{ fn build<T0, T1, T2>(category: T0, acc: T1, index: i64, __arg: T2) {  match __arg { [] => { { let mut __v = acc.clone();
+                        __v.reverse(); __v } }, [item, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { { let (acc,
+                            category) = if ((item.category != "") && (item.category != category)) { { let acc = if ((acc != Vec::new()) && (!compact)) { { let mut __v = vec!["Spacer" /*RT-TODO: polymorphic variant*/];
+                                __v.extend(acc); __v } } else { acc }; { let acc = if compact { acc } else { { let mut __v = vec![("Header",
+                                item.category) /*RT-TODO: polymorphic variant*/]; __v.extend(acc);
+                                __v } }; (acc, item.category) } } } else { (acc, category) }; build(category,
+                            ({ let mut __v = vec![("Item", (index, item)) /*RT-TODO: polymorphic variant*/];
+                                __v.extend(acc); __v }), ((index + 1)), rest) } } } } /*RT-TODO: recursive local fn captures*/ build("",
+            Vec::new(), 0, items) }
+}
+
+/* footer.menu.tsx groupOffset effect / footers/menu.rs Groups:
+   the grouped window is stateful. A one-row move steps it with
+   the moveSelectionOffset margin (up to two rows kept between
+   the selection and the window edge, in grouped-row space,
+   headers/spacers included); any other selection change only
+   reveals the selected row. [group_previous] is the last
+   selected item index the effect saw. */
+#[derive(Clone)]
+pub struct GroupState {
+pub group_offset: i64,
+pub group_previous: Option<i64>,
+}
+
+pub fn empty_group_state() {
+GroupState { group_offset: 0, group_previous: None }
+}
+
+/*RT-TODO: optional/default args: callers pass Option*/ pub fn group_follow<T0, T1, T2>(compact: Option<T0>,
+    limit: i64, items: T1, selected: bool, state: T2) {
+let compact = compact.unwrap_or(false);
+{ let limit = std::cmp::max(1, limit); { let rows = menu_grouped_rows(/*compact=*/compact,
+                items); { let count = (rows.len() as i64); { fn find<T0>(index: i64, __arg: T0) {  match __arg { [] => { None },
+                            [("Item", (item_index, _)), _ @ ..] /*RT-TODO: cons pattern rest is slice*/ if (item_index == selected) => { Some(index) },
+                            [_, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { find(((index + 1)),
+                                rest) } } } /*RT-TODO: recursive local fn captures*/ match find(0,
+                        rows) { None => { GroupState { group_offset: 0, group_previous: Some(selected) } },
+                        Some(row) => { { let max_offset = std::cmp::max(0, ((count - limit))); { let offset = std::cmp::max(0,
+                                (std::cmp::min(max_offset, state.group_offset))); { let step = match state.group_previous { Some(previous) if (selected == (previous + 1)) => { Some(1) },
+                                Some(previous) if ((previous > 0) && (selected == (previous - 1))) => { Some(((-1))) },
+                                _ => { None } }; { let group_offset = match step { Some(dir) => { { let margin = std::cmp::max(0,
+                                (std::cmp::min(2, ((((limit - 1)) / 2))))); if ((dir < 0) && (row < (offset + margin))) { std::cmp::max(0,
+                                (std::cmp::min(max_offset, ((row - margin))))) } else { if ((dir > 0) && (row > (((offset + limit) - margin) - 1))) { std::cmp::min(max_offset,
+                                ((((row - limit) + margin) + 1))) } else { offset } } } }, None => { if (row < offset) { std::cmp::min(max_offset,
+                                row) } else { if (row >= (offset + limit)) { std::cmp::min(max_offset,
+                                (((row - limit) + 1))) } else { offset } } } }; GroupState { group_offset,
+                                group_previous: Some(selected) } } } } } } } } } } }
+}
+
+/* RunFooterMenu rows (border=false): grouped headers/spacers
+   when [grouped], description column aligned past the widest
+   described display, footer right-aligned when it fits. Rows
+   are (tone, plain line) padded to [width]; the caller styles.
+   [rows] is the window height; the grouped window starts at
+   [group_start] (the groupOffset effect's state) when given,
+   else reveals the selected item from [offset]. */
+/*RT-TODO: optional/default args: callers pass Option*/ pub fn menu_lines<T0, T1, T2, T3, T4, T5, T6, T7>(group_start: Option<T0>,
+    compact: Option<T1>, pad: Option<T2>, width: i64, mono: T3, grouped: T4, empty: T5, selected: bool,
+    offset: i64, rows: T6, items: T7) {
+let compact = compact.unwrap_or(false);
+{ let pad = /* prompt/menu.rs show: the completion menu pads 2 (1 below 40
+     columns) even in mono; footers/panel.rs paint passes its own
+     pad as the menu look's, which is 1 in mono at any width, so
+     a panel's rows line up with its header/search indent */ pad.unwrap_or((if (width < super::footer_compact_width) { 1 } else { 2 }));
+        { let available = std::cmp::max(0, ((width - ((pad * 2))))); { let indent = std::iter::repeat(b' ' as char).take(pad as usize).collect::<String>();
+                { let line = |tone, text: String| {  (tone, crate::mini::pad(width, (super::str_concat(&indent,
+                                &footer_menu_text(/*mono=*/mono, text, available))))) };
+                    if (items == Vec::new()) { super::vec_concat(vec![line(MenuTone::Menu_empty,
+                                empty)], (0..(std::cmp::max(0, ((rows - 1))))).map(|__i| ((|_| {  (MenuTone::Menu_normal,
+                                crate::mini::pad(width, "")) }))(__i)).collect::<Vec<_>>()) } else { { let description_column = { let widest = /* footers/menu.rs paint: the column is the widest
+         described display + 2 whenever any item carries a
+         description, even an empty display (column 2); no
+         described item at all leaves it 0 */ items.iter().cloned().fold(None,
+                                |__acc, __x| ((|acc, item: super::MenuItem| {  match item.description { Some(_) => { Some((std::cmp::max((acc.unwrap_or(0)),
+                                (crate::tui_util::string_width(item.display))))) }, None => { acc } } }))(__acc,
+                                __x)); match widest { None => { 0 }, Some(widest) => { (widest + 2) } } };
+                            { let item_line = |index: i64, item: super::MenuItem| {  { let active = (index == selected);
+                                { let footer = match item.footer { None => { None }, Some(footer) => { { let title = crate::tui_util::string_width(item.display);
+                                { let primary = /* footer.menu.tsx: primary only with a footerTone,
+               and not for the current row's selection tone; a
+               toneless footer ("/editor", "Free", provider name)
+               needs the full title width to show */ match item.footer_tone { None => { false },
+                                Some(super::FooterTone::Tone_selection) if item.current => { false },
+                                Some(_) => { true } }; { let head = if primary { std::cmp::min(8,
+                                title) } else { title }; if (((head + 1) + crate::tui_util::string_width(footer)) <= available) { Some(footer) } else { None } } } } } };
+                                { let footer_width = match footer { Some(footer) => { (crate::tui_util::string_width(footer) + 1) },
+                                None => { 0 } }; { let display = footer_menu_text(/*mono=*/mono,
+                                item.display, ((available - footer_width))); { let description = match item.description { None => { None },
+                                Some(description) => { { let remaining = ((available - description_column) - footer_width);
+                                if (remaining < std::cmp::min(12, (crate::tui_util::string_width(description)))) { None } else { Some((footer_menu_text(/*mono=*/mono,
+                                description, remaining))) } } } }; { let left = super::str_concat(&display,
+                                &match description { None => { "" }, Some(description) => { super::str_concat(&std::iter::repeat(b' ' as char).take((std::cmp::max(1,
+                                ((description_column - crate::tui_util::string_width(item.display))))) as usize).collect::<String>(),
+                                &description) } }); { let text = match footer { None => { left },
+                                Some(footer) => { { let gap = ((available - crate::tui_util::string_width(left)) - crate::tui_util::string_width(footer));
+                                if (gap < 1) { super::str_concat(&super::str_concat(&footer_menu_text(/*mono=*/mono,
+                                left, ((available - footer_width))), &" "), &footer) } else { super::str_concat(&super::str_concat(&left,
+                                &std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>()),
+                                &footer) } } } }; ((if active { MenuTone::Menu_active } else { MenuTone::Menu_normal }),
+                                crate::mini::pad(width, (super::str_concat(&indent, &text)))) } } } } } } } };
+                                { let all_rows = if (!grouped) { items.iter().cloned().enumerate().map(|(__i,
+                                __x)| ((|index: i64, item| {  ("Item", (index, item)) /*RT-TODO: polymorphic variant*/ }))(__i as i64,
+                                __x)).collect::<Vec<_>>() } else { menu_grouped_rows(/*compact=*/compact,
+                                items) }; { let start = if grouped { { let selected_row = { fn find<T0>(index: i64,
+                                __arg: T0) {  match __arg { [] => { 0 }, [("Item", (item_index, _)),
+                                _ @ ..] /*RT-TODO: cons pattern rest is slice*/ if (item_index == selected) => { index },
+                                [_, rest @ ..] /*RT-TODO: cons pattern rest is slice*/ => { find(((index + 1)),
+                                rest) } } } /*RT-TODO: recursive local fn captures*/ find(0, all_rows) };
+                                { let max_start = std::cmp::max(0, (((all_rows.len() as i64) - rows)));
+                                { let base = /* the groupOffset state already stepped with the margin;
+           only clamp it to this window and keep the selection
+           visible when the window shrank below the follow limit */ group_start.unwrap_or(offset);
+                                { let base = std::cmp::max(0, (std::cmp::min(max_start, base)));
+                                if (selected_row < base) { std::cmp::min(max_start, selected_row) } else { if (selected_row >= (base + rows)) { std::cmp::min(max_start,
+                                (((selected_row - rows) + 1))) } else { base } } } } } } } else { { let max_start = /* ungrouped: the offset was stepped against the full
+           panel limit, so in a short terminal (rows shrunk by
+           panel_layout) it can leave the selection below the
+           window; clamp/reveal like the grouped branch */ std::cmp::max(0,
+                                (((all_rows.len() as i64) - rows))); { let base = std::cmp::max(0,
+                                (std::cmp::min(max_start, offset))); if (selected < base) { std::cmp::min(max_start,
+                                selected) } else { if (selected >= (base + rows)) { std::cmp::min(max_start,
+                                (((selected - rows) + 1))) } else { base } } } } }; { let visible = all_rows.iter().cloned().enumerate().filter(|(__i,
+                                __x)| ((|i: i64, _| {  ((i >= start) && (i < (start + rows))) }))(*__i as i64,
+                                __x.clone())).map(|(_, __x)| __x).collect::<Vec<_>>().iter().cloned().map((|__arg| match __arg { "Spacer" => { (MenuTone::Menu_normal,
+                                crate::mini::pad(width, "")) }, ("Header", label) => { line(MenuTone::Menu_header,
+                                label) }, ("Item", (index, item)) => { item_line(index, item) } })).collect::<Vec<_>>();
+                                super::vec_concat(visible, (0..(std::cmp::max(0, ((rows - (visible.len() as i64)))))).map(|__i| ((|_| {  (MenuTone::Menu_normal,
+                                crate::mini::pad(width, "")) }))(__i)).collect::<Vec<_>>()) } } } } } } } } } }
+}
+
+/* PanelShell: blank, title+count+hint/esc header, blank, search
+   input, blank, menu rows, half-block bottom border (omitted in
+   compact/mono). The search field shows the query or the
+   placeholder; the caller parks the cursor on it. */
+/*RT-TODO: optional/default args: callers pass Option*/ pub fn panel_lines<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(group_start: Option<T0>,
+    background: Option<T1>, width: i64, height: i64, mono: T2, title: String, count_visible: T3,
+    query: String, count: i64, total: T4, placeholder: T5, hint: T6, grouped: T7, empty: T8, selected: bool,
+    offset: i64, limit: Option<i64>, rows: Option<T9>, entries: T10) {
+let background = background.unwrap_or(true); let limit = limit.unwrap_or(super::panel_list_rows);
+    
+{ let (compact, frame, limit) = super::panel_layout(/*height=*/height, /*limit=*/limit); { let rows = /* footers/panel.rs paint: fixed panels take layout.limit rows
+     and non-fixed take Selection::rows(len, layout.limit), so
+     the menu window never exceeds the layout limit a short
+     terminal shrinks it to, whatever rows the caller asks for */ std::cmp::min(limit,
+                (rows.unwrap_or(limit))); { let pad = if ((width < super::footer_compact_width) || mono) { 1 } else { 2 };
+                { let indent = std::iter::repeat(b' ' as char).take(pad as usize).collect::<String>();
+                    { let count_label = if (super::trim(query) == "") { total.to_string() } else { super::str_concat(&super::str_concat(&count.to_string(),
+                                &"/"), &total.to_string()) }; { let header_width = std::cmp::max(0,
+                                (((width - ((pad * 2))) - 4))); { let show_count = (count_visible && (((crate::tui_util::string_width(title) + crate::tui_util::string_width(count_label)) + 1) <= header_width));
+                                { let left = super::str_concat(&footer_menu_text(/*mono=*/mono,
+                                title, header_width), &if show_count { super::str_concat(&" ",
+                                &count_label) } else { "" }); { let right = { let hint_text = /* footers/panel.rs paint(): the hint filter reads the full
+       title width (plus the shown count), not the fitted title
+       in [left], so a title wider than the room drops the hint
+       even though its fitted form would leave space */ match hint { Some(hint) if ((((crate::tui_util::string_width(title) + (if show_count { (crate::tui_util::string_width(count_label) + 1) } else { 0 })) + crate::tui_util::string_width(hint)) + 3) <= header_width) => { super::str_concat(&hint,
+                                &(if mono { " - " } else { " · " })) }, _ => { "" } }; super::str_concat(&hint_text,
+                                &"esc") }; { let header = { let gap = (((width - ((pad * 2))) - crate::tui_util::string_width(left)) - crate::tui_util::string_width(right));
+                                crate::mini::pad(width, (super::str_concat(&super::str_concat(&super::str_concat(&indent,
+                                &left), &std::iter::repeat(b' ' as char).take((std::cmp::max(1, gap)) as usize).collect::<String>()),
+                                &right))) }; { let search = crate::mini::pad(width, (super::str_concat(&indent,
+                                &if (query == "") { placeholder } else { query }))); { let blank = crate::mini::pad(width,
+                                ""); { let menu = menu_lines(/*group_start=*//* compact panels suppress the group headers/spacers, so the
+       grouped window offset (counted with them) does not apply;
+       the selection offset is already in item-row space */ (if compact { None } else { group_start }),
+                                /*compact=*/compact, /*pad=*/pad, /*width=*/width, /*mono=*/mono,
+                                /*grouped=*/grouped, /*empty=*/empty, /*selected=*/selected, /*offset=*/offset,
+                                /*rows=*/rows, (entries.iter().cloned().map((|entry| {  entry.item })).collect::<Vec<_>>()));
+                                { let top = if compact { vec![(MenuTone::Menu_title, header),
+                                (MenuTone::Menu_search, search)] } else { vec![(MenuTone::Menu_normal,
+                                blank), (MenuTone::Menu_title, header), (MenuTone::Menu_normal,
+                                blank), (MenuTone::Menu_search, search), (MenuTone::Menu_normal,
+                                blank)] }; { let bottom = if /* footers/panel.rs: the bottom row is the half-block only
+       for a background panel (the model panel has none); mono
+       and background-less panels keep a blank row */ compact { Vec::new() } else { if (mono || (!background)) { vec![(MenuTone::Menu_normal,
+                                blank)] } else { vec![(MenuTone::Menu_border, ((0..width).map(|__i| ((|_| {  "\u{2580}" }))(__i)).collect::<Vec<_>>()).join(&""))] } };
+                                { { let _ = frame; }; (super::vec_concat(super::vec_concat(top,
+                                menu), bottom), limit, if compact { 1 } else { 3 }) } } } } } } } } } } } } } } } }
+}
+
+/* ---------- theme application (mini/theme.ts map) ---------- */
+#[derive(Clone)]
+pub struct MiniTheme {
+pub background: crate::tui_theme::Color,
+/* footer */
+pub action_secondary_text: crate::tui_theme::Color,
+pub action_focused_bg: crate::tui_theme::Color,
+pub action_focused_text: crate::tui_theme::Color,
+pub formfield_text: crate::tui_theme::Color,
+pub formfield_focused_bg: crate::tui_theme::Color,
+pub formfield_focused_text: crate::tui_theme::Color,
+pub selection: crate::tui_theme::Color,
+pub running: crate::tui_theme::Color,
+pub question: crate::tui_theme::Color,
+pub permission_color: crate::tui_theme::Color,
+pub success: crate::tui_theme::Color,
+pub link: crate::tui_theme::Color,
+pub categorical: Vec<crate::tui_theme::Color>,
+pub warning: crate::tui_theme::Color,
+pub error_color: crate::tui_theme::Color,
+pub muted: crate::tui_theme::Color,
+pub text: crate::tui_theme::Color,
+pub shade: crate::tui_theme::Color,
+pub surface: crate::tui_theme::Color,
+pub pane: crate::tui_theme::Color,
+pub border: crate::tui_theme::Color,
+pub line: crate::tui_theme::Color,
+/* scrollback entries */
+pub entry_system: crate::tui_theme::Color,
+pub entry_user: crate::tui_theme::Color,
+pub entry_assistant: crate::tui_theme::Color,
+pub entry_reasoning: crate::tui_theme::Color,
+pub entry_tool: crate::tui_theme::Color,
+pub entry_error: crate::tui_theme::Color,
+/* splash */
+pub splash_left: crate::tui_theme::Color,
+pub splash_right: crate::tui_theme::Color,
+pub splash_left_shadow: crate::tui_theme::Color,
+}
+
+/* theme.ts map(): footer/entry/splash tones from resolved tokens.
+   Scrollback colors are quantized to the terminal palette in the
+   original; here the exact token colors are kept and quantization
+   stays a terminal-layer concern. */
+pub fn theme_of_tui(theme: crate::tui_theme::TuiTheme) {
+
+{ let focused = |stateful| {  crate::tui_theme::stateful_get(stateful, crate::tui_theme::Focused) };
+        { let base = |stateful| {  crate::tui_theme::stateful_get(stateful, crate::tui_theme::Base) };
+            { let categorical = theme.categorical.iter().cloned().fold(Vec::new(), |__acc, __x| ((|acc,
+                            scale| {  { let color = crate::tui_theme::hue_get(scale, 400); if acc.contains(&color) { acc } else { super::vec_concat(acc,
+                                vec![color]) } } }))(__acc, __x)); MiniTheme { background: theme.background_base,
+                    action_secondary_text: base(theme.text_action_secondary), action_focused_bg: focused(theme.background_action_primary),
+                    action_focused_text: focused(theme.text_action_primary), formfield_text: base(theme.text_formfield),
+                    formfield_focused_bg: focused(theme.background_formfield), formfield_focused_text: focused(theme.text_formfield),
+                    selection: theme.text_selection, running: crate::tui_theme::hue_get(theme.hue.interactive,
+                        400), question: crate::tui_theme::hue_get(theme.hue.accent, 400), permission_color: crate::tui_theme::hue_get(theme.hue.accent,
+                        400), success: theme.text_feedback_success.base, link: theme.markdown.link,
+                    categorical, warning: theme.text_feedback_warning.base, error_color: theme.text_feedback_error.base,
+                    muted: theme.text_muted, text: theme.text_base, shade: theme.background_raised_base,
+                    surface: theme.background_raised_base, pane: theme.background_raised_high, border: theme.border_base,
+                    line: theme.background_raised_high, entry_system: theme.text_muted, entry_user: theme.text_base,
+                    entry_assistant: theme.markdown.text, entry_reasoning: theme.text_muted, entry_tool: theme.text_muted,
+                    entry_error: theme.text_feedback_error.base, splash_left: theme.text_muted, splash_right: theme.text_base,
+                    splash_left_shadow: theme.background_raised_base } } } }
+}
+
+/* theme.ts monoTheme: foreground/background only. */
+pub fn mono_theme<T0>(mode: T0) {
+
+{ let (foreground, background) = match mode { crate::tui_theme::Light => { (crate::tui_theme::rgb(0,
+                        0, 0), crate::tui_theme::rgb(255, 255, 255)) }, crate::tui_theme::Dark => { (crate::tui_theme::rgb(255,
+                        255, 255), crate::tui_theme::rgb(0, 0, 0)) } }; MiniTheme { background,
+            action_secondary_text: foreground, action_focused_bg: background, action_focused_text: foreground,
+            formfield_text: foreground, formfield_focused_bg: background, formfield_focused_text: foreground,
+            selection: foreground, running: foreground, question: foreground, permission_color: foreground,
+            success: foreground, link: foreground, categorical: vec![foreground], warning: foreground,
+            error_color: foreground, muted: foreground, text: foreground, shade: background, surface: background,
+            pane: background, border: foreground, line: background, entry_system: foreground, entry_user: foreground,
+            entry_assistant: foreground, entry_reasoning: foreground, entry_tool: foreground, entry_error: foreground,
+            splash_left: foreground, splash_right: foreground, splash_left_shadow: background } }
+}
+
+pub fn default_theme() {
+theme_of_tui(crate::tui_theme::default)
+}
+
+pub fn entry_color<T0, T1>(theme: T0, __arg: T1) {
+
+match __arg { crate::mini::User => { theme.entry_user }, crate::mini::Assistant => { theme.entry_assistant },
+        crate::mini::Reasoning => { theme.entry_reasoning }, crate::mini::Tool => { theme.entry_tool },
+        crate::mini::System | crate::mini::Summary => { theme.entry_system }, crate::mini::Error_entry => { theme.entry_error } }
+}
+
+/* Color application helpers over the plain-text mini rendering:
+   entry lines in their tone, menu rows with the focused action
+   colors (footer.menu.tsx), statusline muted with the running /
+   permission / error accents. [enabled:false] returns plain text. */
+/*RT-TODO: optional/default args: callers pass Option*/ pub fn paint_entry<T0, T1>(enabled: Option<bool>,
+    theme: T0, entry: crate::mini::Entry, line: T1) {
+let enabled = enabled.unwrap_or(true);
+{ let failed = /* scrollback.shared.ts entryLook: error entries and failed
+     tool commits (entryFailed) are feedback.error + BOLD */ crate::mini::entry_failed(entry);
+        crate::tui_theme::style(/*enabled=*/enabled, /*fg=*/(if failed { theme.entry_error } else { entry_color(theme,
+                        entry.kind) }), /*bold=*/((failed || (entry.kind == crate::mini::Error_entry))),
+            line) }
+}
+
+/*RT-TODO: optional/default args: callers pass Option*/ pub fn paint_menu_item<T0, T1>(enabled: Option<bool>,
+    theme: T0, selected: bool, line: T1) {
+let enabled = enabled.unwrap_or(true);
+if selected { crate::tui_theme::style(/*enabled=*/enabled, /*fg=*/theme.action_focused_text, /*bg=*/theme.action_focused_bg,
+            /*bold=*/true, line) } else { crate::tui_theme::style(/*enabled=*/enabled, /*fg=*/theme.formfield_text,
+            line) }
+}
+
+/*RT-TODO: optional/default args: callers pass Option*/ pub fn paint_status<T0, T1, T2>(enabled: Option<bool>,
+    theme: T0, view: T1, line: T2) {
+let enabled = enabled.unwrap_or(true);
+{ let fg = match view { super::FooterView::Permission_view(_) => { theme.permission_color }, super::FooterView::Form_view(_) => { theme.question },
+            super::FooterView::Prompt_view => { theme.muted } }; crate::tui_theme::style(/*enabled=*/enabled,
+            /*fg=*/fg, line) }
+}
+
+/*RT-TODO: optional/default args: callers pass Option*/ pub fn paint_prompt_rail<T0, T1>(enabled: Option<bool>,
+    theme: T0, rail: T1) {
+let enabled = enabled.unwrap_or(true);
+crate::tui_theme::style(/*enabled=*/enabled, /*fg=*/theme.border, rail)
+}

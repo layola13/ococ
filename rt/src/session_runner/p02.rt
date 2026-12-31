@@ -1,0 +1,498 @@
+// Ported from lib/session_runner.ml (ococ 0.1.249), part 2:
+// prompt admission, promotion planning, active ownership,
+// retry policy (first half).
+
+use super::*;
+use std::sync::atomic::Ordering;
+
+// ---------- prompt admission (session/inbox.ts) ----------
+
+pub fn session_not_found(session_id: &str) -> String {
+    format!("Session not found: {}", session_id)
+}
+
+pub fn find_inbox(runner: &SessionRunner, id: &str) -> Option<InboxItem> {
+    runner
+        .inbox
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|item| item.id == id)
+        .cloned()
+}
+
+pub fn find_history_owner(
+    runner: &SessionRunner,
+    id: &str,
+) -> Option<(String, crate::message::Message)> {
+    crate::session_store::find_message_owner(&runner.store, id)
+}
+
+// Admission is idempotent by message id: the first admission
+// wins, and the same id under another session conflicts with the
+// original wording. Default delivery is steer.
+pub fn admit(
+    runner: &SessionRunner,
+    session_id: &str,
+    id: Option<&str>,
+    delivery: Option<Delivery>,
+    text: &str,
+) -> Result<InboxItem, String> {
+    let delivery = delivery.unwrap_or(Delivery::Steer);
+    match crate::session_store::get(&runner.store, session_id) {
+        None => Err(session_not_found(session_id)),
+        Some(_) => {
+            let existing: Option<(String, InboxItem)> = match id {
+                None => None,
+                Some(id) => match find_inbox(runner, id) {
+                    Some(item) => Some((item.session_id.clone(), item)),
+                    None => match find_history_owner(runner, id) {
+                        Some((
+                            owner,
+                            crate::message::Message::User { base, text, .. },
+                        )) => Some((
+                            owner.clone(),
+                            InboxItem {
+                                id: id.to_string(),
+                                session_id: owner,
+                                text,
+                                delivery,
+                                seq: 0,
+                                time_created: base.time_created,
+                            },
+                        )),
+                        _ => None,
+                    },
+                },
+            };
+            match existing {
+                Some((owner, _)) if owner != session_id => Err(format!(
+                    "Prompt message ID conflicts with an existing durable record: {}",
+                    id.unwrap()
+                )),
+                Some((_, item)) => Ok(item),
+                None => {
+                    let seq = {
+                        let mut next = runner.next_seq.lock().unwrap();
+                        let seq = *next;
+                        *next += 1;
+                        seq
+                    };
+                    let item = InboxItem {
+                        id: match id {
+                            Some(id) => id.to_string(),
+                            None => crate::message::create_id(),
+                        },
+                        session_id: session_id.to_string(),
+                        text: text.to_string(),
+                        delivery,
+                        seq,
+                        time_created: crate::message::now_ms(),
+                    };
+                    runner.inbox.lock().unwrap().push(item.clone());
+                    (runner.on_event)(&Event::PromptAdmitted(item.clone()));
+                    Ok(item)
+                }
+            }
+        }
+    }
+}
+
+pub fn pending(runner: &SessionRunner, session_id: &str) -> Vec<InboxItem> {
+    runner
+        .inbox
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|item| item.session_id == session_id)
+        .cloned()
+        .collect()
+}
+
+pub fn set_delivery(
+    runner: &SessionRunner,
+    session_id: &str,
+    id: &str,
+    delivery: Delivery,
+) -> bool {
+    let mut inbox = runner.inbox.lock().unwrap();
+    match inbox
+        .iter_mut()
+        .find(|item| item.id == id && item.session_id == session_id)
+    {
+        Some(item) => {
+            item.delivery = delivery;
+            true
+        }
+        None => false,
+    }
+}
+
+pub fn steer(runner: &SessionRunner, session_id: &str, id: &str) -> bool {
+    set_delivery(runner, session_id, id, Delivery::Steer)
+}
+
+pub fn queue(runner: &SessionRunner, session_id: &str, id: &str) -> bool {
+    set_delivery(runner, session_id, id, Delivery::Queue)
+}
+
+// Promotion plan for one boundary (inbox.ts plan): steered
+// prompts go first, in admission order; with no steers, one
+// queued prompt at the head goes when the boundary may reach
+// queued input.
+pub fn promotable(
+    runner: &SessionRunner,
+    session_id: &str,
+    reach_queue: bool,
+) -> Vec<InboxItem> {
+    let items = pending(runner, session_id);
+    let steers: Vec<InboxItem> = items
+        .iter()
+        .filter(|item| item.delivery == Delivery::Steer)
+        .cloned()
+        .collect();
+    if !steers.is_empty() {
+        steers
+    } else if reach_queue {
+        match items.iter().find(|item| item.delivery == Delivery::Queue) {
+            Some(item) => vec![item.clone()],
+            None => Vec::new(),
+        }
+    } else {
+        Vec::new()
+    }
+}
+
+// Boundary planning (session/inbox.ts plan + runner/index.ts
+// reach): pure decisions over pending inbox rows. Prompts are
+// user/synthetic; controls are compaction/move. A move changes
+// the context's Location: never pull compaction across it.
+// Within that boundary, compact before promoting even earlier
+// steers so their text stays verbatim after the checkpoint.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InboxKind {
+    User,
+    Synthetic,
+    Compaction,
+    Move,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlanItem {
+    pub plan_id: String,
+    pub kind: InboxKind,
+    pub delivery: Delivery,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    SteerReach,
+    ControlReach,
+    InputReach,
+}
+
+pub fn reach_to_string(reach: Reach) -> &'static str {
+    match reach {
+        Reach::SteerReach => "steer",
+        Reach::ControlReach => "control",
+        Reach::InputReach => "input",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Boundary {
+    Empty,
+    Parked,
+    Promote(Vec<PlanItem>),
+    Control(PlanItem),
+}
+
+pub fn is_prompt(item: &PlanItem) -> bool {
+    item.kind == InboxKind::User || item.kind == InboxKind::Synthetic
+}
+
+pub fn is_control(item: &PlanItem) -> bool {
+    !is_prompt(item)
+}
+
+pub fn plan(pending: &[PlanItem], reach: Reach) -> Boundary {
+    let steers: Vec<&PlanItem> = pending
+        .iter()
+        .filter(|item| item.delivery == Delivery::Steer)
+        .collect();
+    let mut prompts: Vec<PlanItem> = Vec::new();
+    for item in &steers {
+        if is_prompt(item) {
+            prompts.push((*item).clone());
+        } else {
+            break;
+        }
+    }
+    let control = steers.iter().find(|item| is_control(item));
+    match control {
+        Some(control) if prompts.is_empty() || control.kind == InboxKind::Compaction => {
+            Boundary::Control((*control).clone())
+        }
+        _ => {
+            if !prompts.is_empty() {
+                Boundary::Promote(prompts)
+            } else {
+                match pending.iter().find(|item| item.delivery == Delivery::Queue) {
+                    None => Boundary::Empty,
+                    Some(queued) => {
+                        if is_prompt(queued) {
+                            if reach == Reach::InputReach {
+                                Boundary::Promote(vec![queued.clone()])
+                            } else {
+                                Boundary::Parked
+                            }
+                        } else if reach == Reach::SteerReach {
+                            Boundary::Parked
+                        } else {
+                            Boundary::Control(queued.clone())
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Position {
+    Fresh(bool), // forced
+    BetweenTurns,
+    Continue(i64),
+}
+
+// OCaml type promotable (shadows the promotable fn in OCaml too;
+// here the type is PromotableKind to keep both names usable).
+// RT-TODO: rename back if Rattle allows type/fn name sharing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PromotableKind {
+    PromotableInput,
+    PromotableSteer,
+}
+
+pub fn reach_of(position: Position, entering: bool, promotable: PromotableKind) -> Reach {
+    match position {
+        Position::Continue(_) => {
+            if entering {
+                Reach::ControlReach
+            } else {
+                Reach::SteerReach
+            }
+        }
+        Position::Fresh(_) | Position::BetweenTurns => {
+            if promotable == PromotableKind::PromotableSteer {
+                Reach::ControlReach
+            } else {
+                Reach::InputReach
+            }
+        }
+    }
+}
+
+// ---------- active ownership / interrupt ----------
+
+pub fn is_active(runner: &SessionRunner, session_id: &str) -> bool {
+    runner.active.lock().unwrap().contains_key(session_id)
+}
+
+// Idle interruption is a no-op returning false; interrupting an
+// active run is accepted once and settles at the next boundary.
+pub fn interrupt(runner: &SessionRunner, session_id: &str) -> bool {
+    let active = runner.active.lock().unwrap();
+    match active.get(session_id) {
+        None => false,
+        Some(flag) => {
+            if flag.load(Ordering::SeqCst) {
+                false
+            } else {
+                flag.store(true, Ordering::SeqCst);
+                true
+            }
+        }
+    }
+}
+
+pub fn interrupted(runner: &SessionRunner, session_id: &str) -> bool {
+    match runner.active.lock().unwrap().get(session_id) {
+        Some(flag) => flag.load(Ordering::SeqCst),
+        None => false,
+    }
+}
+
+// ---------- retry policy (model-retry.ts) ----------
+
+pub const RETRY_AFTER_MAX_MS: i64 = 15 * 60 * 1000;
+pub const MAX_RETRIES: i64 = 10;
+pub const MAX_TIMEOUT_RETRIES: i64 = 3;
+pub const UNREACHABLE_WINDOW_MS: i64 = 60 * 60 * 1000;
+pub const UNREACHABLE_GAP_MAX_MS: i64 = 30_000;
+
+pub fn unreachable_codes() -> Vec<&'static str> {
+    vec!["ENOTFOUND", "EAI_AGAIN", "ENETUNREACH", "EHOSTUNREACH", "ENETDOWN"]
+}
+
+// The main path spells a network failure "provider.transport"
+// (to-session-error) while one-shot transport mapping keeps
+// "network": one class for retry judgement.
+pub fn is_network_class(type_: &str) -> bool {
+    type_ == "network" || type_ == "provider.transport"
+}
+
+pub fn is_unreachable(error: &ProviderError) -> bool {
+    is_network_class(&error.error.type_)
+        && match &error.code {
+            Some(code) => unreachable_codes().contains(&code.as_str()),
+            None => false,
+        }
+}
+
+pub fn contains_ci(haystack: &str, needle: &str) -> bool {
+    let haystack = haystack.to_ascii_lowercase();
+    let needle = needle.to_ascii_lowercase();
+    needle.is_empty() || haystack.contains(&needle)
+}
+
+pub fn is_certificate_failure(error: &ProviderError) -> bool {
+    is_network_class(&error.error.type_)
+        && [
+            "ERR_CERT_",
+            "ERR_TLS_CERT_",
+            "DEPTH_ZERO_SELF_SIGNED_CERT",
+            "SELF_SIGNED_CERT_IN_CHAIN",
+            "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+            "UNABLE_TO_GET_ISSUER_CERT",
+            "CERT_HAS_EXPIRED",
+            "CERT_NOT_YET_VALID",
+            "CERT_SIGNATURE_FAILURE",
+            "CERT_REVOKED",
+            "HOSTNAME_MISMATCH",
+            "UNKNOWN_CA",
+            "certificate verify failed",
+            "certificate chain verification failed",
+            "certificate does not match host",
+            "self-signed certificate",
+            "self signed certificate",
+        ]
+        .iter()
+        .any(|needle| {
+            contains_ci(
+                &format!(
+                    "{} {}",
+                    error.code.as_deref().unwrap_or(""),
+                    error.error.message
+                ),
+                needle,
+            )
+        })
+}
+
+// Exponential from 2s capped at 10s per gap; a provider
+// retry-after raises the gap, bounded to 15 minutes.
+// model-retry.ts schedule is jittered (x[0.8,1.2]) BEFORE the
+// retry-after max, so retry-after stays a hard floor; the
+// result is ceiled. [jitter] is injectable for tests.
+// OCaml: 0.8 +. Random.float 0.4. std has no Random; a
+// time/pid-seeded xorshift stands in.
+// RT-TODO: replace with the port's Random equivalent if one lands.
+pub fn default_jitter() -> f64 {
+    use std::sync::atomic::AtomicU64;
+    static STATE: AtomicU64 = AtomicU64::new(0);
+    let mut state = STATE.load(Ordering::SeqCst);
+    if state == 0 {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0x9e3779b97f4a7c15);
+        state = nanos ^ ((std::process::id() as u64) << 32) | 1;
+    }
+    // xorshift64*
+    state ^= state >> 12;
+    state ^= state << 25;
+    state ^= state >> 27;
+    STATE.store(state, Ordering::SeqCst);
+    let value = state.wrapping_mul(0x2545f4914f6cdd1d);
+    let unit = (value >> 11) as f64 / (1u64 << 53) as f64;
+    0.8 + unit * 0.4
+}
+
+pub fn retry_delay_ms(
+    jitter: Option<&dyn Fn() -> f64>,
+    retry_index: i64,
+    error: &ProviderError,
+) -> i64 {
+    let base: i64 = if retry_index >= 3 {
+        10_000
+    } else {
+        2000 << retry_index
+    };
+    let jitter_value = match jitter {
+        Some(jitter) => jitter(),
+        None => default_jitter(),
+    };
+    let jittered = (base as f64 * jitter_value).ceil() as i64;
+    // model-retry.ts retryAfter: only RateLimit / Provider reasons
+    // raise the gap; a quota refusal keeps the plain backoff.
+    match (error.error.type_.as_str(), error.error.retryAfterMs) {
+        (
+            "rate-limit" | "provider.rate-limit" | "internal" | "provider.internal",
+            Some(retry_after),
+        ) => jittered.max(retry_after.min(RETRY_AFTER_MAX_MS)),
+        _ => jittered,
+    }
+}
+
+pub struct RetryState {
+    pub general: i64,
+    pub timeouts: i64,
+    pub unreachable_waited_ms: i64,
+    // Wall-clock start of the unreachable window (first proposed
+    // unreachable failure) and its gap count; the window is
+    // Schedule.during(1h) from that instant, attempt time and
+    // hook-rewritten delays included.
+    pub unreachable_started_ms: Option<i64>,
+    pub unreachable_count: i64,
+    pub jitter: Box<dyn Fn() -> f64 + Send + Sync>,
+    pub now_ms: Box<dyn Fn() -> i64 + Send + Sync>,
+}
+
+pub fn fresh_retry_state(
+    jitter: Option<Box<dyn Fn() -> f64 + Send + Sync>>,
+    now_ms: Option<Box<dyn Fn() -> i64 + Send + Sync>>,
+) -> RetryState {
+    RetryState {
+        general: 0,
+        timeouts: 0,
+        unreachable_waited_ms: 0,
+        unreachable_started_ms: None,
+        unreachable_count: 0,
+        jitter: jitter.unwrap_or_else(|| Box::new(default_jitter)),
+        now_ms: now_ms.unwrap_or_else(|| Box::new(|| crate::message::now_ms())),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RetryPolicyDecision {
+    pub delay_ms: i64,
+    pub retry: bool,
+}
+
+// Unreachable gaps: exponential from 2s capped at 30s per gap
+// (model-retry.ts unreachableSchedule), jittered then re-capped
+// at 30s (jitter scales the capped gap by up to 1.2).
+pub fn unreachable_delay_ms(jitter: Option<&dyn Fn() -> f64>, count: i64) -> i64 {
+    let base: i64 = if count >= 4 {
+        UNREACHABLE_GAP_MAX_MS
+    } else {
+        2000 << count
+    };
+    let jitter_value = match jitter {
+        Some(jitter) => jitter(),
+        None => default_jitter(),
+    };
+    UNREACHABLE_GAP_MAX_MS.min((base as f64 * jitter_value).ceil() as i64)
+}

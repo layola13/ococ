@@ -1,0 +1,497 @@
+// Ported from lib/wellknown.ml (ococ 0.1.249).
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+pub type RtAny = String;
+
+/* WellKnown sources (core/src/wellknown.ts): manifests at
+   <origin>/.well-known/opencode carrying an auth command, embedded
+   config and a remote config URL with {env:NAME} substitution.
+   Sources persist in one KV value; entries skip unreachable
+   sources, keeping the last manifest so remote config still loads
+   after a restart. HTTP, KV and the Updated publish are injected;
+   the 15 second request timeout belongs to the transport. */
+
+pub struct Auth {
+    pub command: Vec<String>,
+    pub env: String,
+}
+
+pub struct RemoteConfig {
+    pub url: String,
+    pub headers: (String * String) Option<list>,
+}
+
+// RT-TODO: compile-loop fix: object
+pub struct Manifest {
+    pub auth: Option<auth>,
+    pub config: Json.Option<t>,
+    // RT-TODO field: /* object
+    // RT-TODO field: None covers absent and null */
+  remote_config : remote_config option
+}
+
+pub struct Entry {
+    pub origin: String,
+    pub integration_id: String,
+    pub manifest: manifest,
+}
+
+/* GET returning (status, body); Error is the transport failure. */
+pub struct Http {
+    pub get: url:String ->
+    headers:(String * String) list ->
+    (i64 * String, String) result,
+}
+
+pub struct Kv {
+    pub get: String -> Json.Option<t>,
+    pub set: String -> Json -> (),
+    pub remove: String -> (),
+}
+
+pub fn sources_key() -> RtAny {
+     "wellknown:sources"
+}
+
+pub fn manifest_key(origin: RtAny) -> RtAny {
+     "wellknown:manifest:" + origin
+}
+
+pub fn config_key(origin: RtAny) -> RtAny {
+     "wellknown:config:" + origin
+}
+
+pub fn updated_event() -> RtAny {
+     "wellknown.updated"
+}
+
+pub fn strip_trailing_slashes(value: RtAny) -> RtAny {
+      let len = ref (rt_string_length value) ;
+      while *len > 0 && value[*len - 1] = '/' do
+        decr len
+      done;
+      rt_string_sub value 0 *len
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, match arms/application
+pub fn strings_of_json() -> RtAny {
+     function
+      | Json.Array items ->
+          rt_list_fold_right
+            (fun item acc ->
+              match (item, acc) with
+              | Json.String value, Some rest -> Some (value :: rest)
+              | _ -> None)
+            items (Some [])
+      | _ -> None
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, match arms/application
+pub fn manifest_of_json() -> RtAny {
+     function
+      | Json.Object fields ->
+          let auth =
+            match rt_list_assoc_opt "auth" fields with
+            | None -> Some None
+            | Some (Json.Object auth_fields) -> (
+                match
+                  ( rt_option_bind
+                      (rt_list_assoc_opt "command" auth_fields)
+                      strings_of_json,
+                    rt_option_bind (rt_list_assoc_opt "env" auth_fields) crate::json::as_string
+                  )
+                with
+                | Some command, Some env -> Some (Some { command; env })
+                | _ -> None)
+            | Some _ -> None
+          ;
+          let config =
+            match rt_list_assoc_opt "config" fields with
+            | None | Some Json.Null -> Some None
+            | Some (Json.Object _ as value) -> Some (Some value)
+            | Some _ -> None
+          ;
+          let remote_config =
+            match rt_list_assoc_opt "remote_config" fields with
+            | None -> Some None
+            | Some (Json.Object remote_fields) -> (
+                match
+                  rt_option_bind (rt_list_assoc_opt "url" remote_fields) crate::json::as_string
+                with
+                | None -> None
+                | Some url ->
+                    let headers =
+                      match rt_list_assoc_opt "headers" remote_fields with
+                      | None -> Some None
+                      | Some (Json.Object pairs) ->
+                          rt_list_fold_right
+                            (fun (key, value) acc ->
+                              match (crate::json::as_string value, acc) with
+                              | Some value, Some rest -> Some ((key, value) :: rest)
+                              | _ -> None)
+                            pairs (Some [])
+                          |> rt_option_map rt_option_some
+                      | Some _ -> None
+                    ;
+                    rt_option_map
+                      (fun headers -> Some { url; headers })
+                      headers)
+            | Some _ -> None
+          ;
+          (match (auth, config, remote_config) with
+          | Some auth, Some config, Some remote_config ->
+              Some { auth; config; remote_config }
+          | _ -> None)
+      | _ -> None
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, list append, match arms/application
+pub fn manifest_to_json(manifest: RtAny) -> RtAny {
+      Json.Object
+        ((match manifest.auth with
+          | None -> []
+          | Some auth ->
+              [
+                ( "auth",
+                  Json.Object
+                    [
+                      ( "command",
+                        Json.Array
+                          (rt_list_map (fun item -> Json.String item) auth.command) );
+                      ("env", Json.String auth.env);
+                    ] );
+              ])
+        @ (match manifest.config with
+          | None -> []
+          | Some config -> [ ("config", config) ])
+        @
+        match manifest.remote_config with
+        | None -> []
+        | Some remote ->
+            [
+              ( "remote_config",
+                Json.Object
+                  (( "url", Json.String remote.url)
+                  ::
+                  (match remote.headers with
+                  | None -> []
+                  | Some headers ->
+                      [
+                        ( "headers",
+                          Json.Object
+                            (rt_list_map
+                               (fun (key, value) -> (key, Json.String value))
+                               headers) );
+                      ])) );
+            ])
+}
+
+/* HttpClient.filterStatusOk + schemaBodyJson, with the original
+   error wording. */
+// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, match arms/application
+pub fn fetch_json(http: RtAny, url: RtAny, headers: RtAny, what: RtAny) -> RtAny {
+      /* wellknown.ts mapError keeps only "Failed to load <what> from
+         <url>"; the cause is attached, never appended to the message */
+      let failed = Error (format! "Failed to load %s from %s" what url) ;
+      /* The original HttpClient carries the app User-Agent
+         (opencode/latest/2.6.6/cli) unless the manifest overrides it. */
+      let headers =
+        if
+          rt_list_exists
+            (fun (name, _) -> rt_string_lowercase_ascii name = "user-agent")
+            headers
+        then headers
+        else ("user-agent", "opencode/latest/2.6.6/cli") :: headers
+      ;
+      match (http : http).get ~url ~headers with
+      | Error _cause -> failed
+      | Ok (status, _) when status < 200 || status >= 300 -> failed
+      | Ok (_, body) -> (
+          match crate::json::parse body with
+          | Ok value -> Ok value
+          | Error _error -> failed)
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn inspect(http: RtAny, origin: RtAny) -> RtAny {
+      let url = strip_trailing_slashes origin + "/.well-known/opencode" ;
+      match
+        fetch_json http ~url headers: [ ("accept", "application/json") ]
+          what: "wellknown manifest"
+      with
+      | Error _ as error -> error
+      | Ok value -> (
+          match manifest_of_json value with
+          | Some manifest -> Ok manifest
+          | None ->
+              Error
+                (format! "Failed to load wellknown manifest from %s" url))
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn substitute(variables: RtAny, value: RtAny) -> RtAny {
+      let buf = rt_buffer_create (rt_string_length value) ;
+      let len = rt_string_length value ;
+      let go at =
+        if at < len then
+          if
+            at + 5 < len
+            && rt_string_sub value at 5 = "{env:"
+          then
+            match rt_string_index_from_opt value (at + 5) '}' with
+            | Some close when close > at + 5 ->
+                let name = rt_string_sub value (at + 5) (close - at - 5) ;
+                let replacement =
+                  match rt_list_assoc_opt name variables with
+                  | Some value -> value
+                  | None -> rt_option_value (rt_sys_getenv_opt name) default: ""
+                ;
+                rt_buffer_add_string buf replacement;
+                go (close + 1)
+            | _ ->
+                rt_buffer_add_char buf value[at];
+                go (at + 1)
+          else {
+            rt_buffer_add_char buf value[at];
+            go (at + 1)
+          }
+      ;
+      go 0;
+      rt_buffer_contents buf
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, list append, match arms/application
+pub fn resolve_entry(http: RtAny, entry: RtAny, variables: RtAny) -> RtAny {
+      let configs =
+        match entry.manifest.config with Some config -> [ config ] | None -> []
+      ;
+      match entry.manifest.remote_config with
+      | None -> Ok configs
+      | Some remote ->
+          let url = substitute variables remote.url ;
+          let headers =
+            ("accept", "application/json")
+            :: rt_list_map
+                 (fun (key, value) -> (key, substitute variables value))
+                 (rt_option_value remote.headers default: [])
+          ;
+          (match
+             fetch_json http ~url ~headers what: "wellknown remote config"
+           with
+          | Error _ as error -> error
+          | Ok (Json.Object _ as remote_json) -> (
+              match crate::json::find "config" remote_json with
+              | Some (Json.Object _ as config) -> Ok (configs @ [ config ])
+              | _ -> Ok (configs @ [ remote_json ]))
+          | Ok _ ->
+              Error
+                (format! "Failed to load wellknown remote config from %s"
+                   url))
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn resolve(http: RtAny, origin: RtAny, arg2: RtAny /* pattern: variables = [] */, _unit: ()) -> RtAny {
+      match inspect http origin with
+      | Error _ as error -> error
+      | Ok manifest ->
+          resolve_entry http
+            {
+              origin;
+              integration_id = strip_trailing_slashes origin;
+              manifest;
+            }
+            variables
+}
+
+/* ---------- service ---------- */
+
+pub struct Service {
+    pub http: http,
+    pub kv: kv,
+    pub publish: () -> (),
+    pub cache: (String, entry) Hashtbl,
+    pub lock: Mutex,
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn make_service(http: RtAny, kv: RtAny, publish: RtAny) -> RtAny {
+      { http; kv; publish; cache = rt_hashtbl_create 8; lock = rt_mutex_create () }
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments
+pub fn with_lock(service: RtAny, run: RtAny) -> RtAny {
+      rt_mutex_lock service.lock;
+      crate::fun::protect finally: (fun () -> rt_mutex_unlock service.lock) run
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn read_origins(service: RtAny) -> RtAny {
+      match service.kv.get sources_key with
+      | Some value -> rt_option_value (strings_of_json value) default: []
+      | None -> []
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn load_entry(service: RtAny, origin: RtAny) -> RtAny {
+      match inspect service.http origin with
+      | Ok manifest ->
+          service.kv.set (manifest_key origin) (manifest_to_json manifest);
+          Ok { origin; integration_id = origin; manifest }
+      | Error error -> (
+          /* An unreachable source keeps its last manifest so its remote
+             config still loads after a restart. */
+          match
+            rt_option_bind (service.kv.get (manifest_key origin)) manifest_of_json
+          with
+          | Some manifest -> Ok { origin; integration_id = origin; manifest }
+          | None -> Error error)
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn load_source(service: RtAny, origin: RtAny) -> RtAny {
+      match load_entry service origin with Ok entry -> Some entry | Error _ -> None
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn entries(service: RtAny) -> RtAny {
+      let origins = read_origins service ;
+      let loaded =
+        rt_list_filter_map
+          (fun origin ->
+            match rt_hashtbl_find_opt service.cache origin with
+            | Some entry -> Some entry
+            | None -> load_source service origin)
+          origins
+      ;
+      rt_hashtbl_clear service.cache;
+      rt_list_iter
+        (fun entry -> rt_hashtbl_replace service.cache entry.origin entry)
+        loaded;
+      loaded
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern
+pub fn snapshot(service: RtAny) -> RtAny {
+      rt_hashtbl_fold (fun _ entry acc -> entry :: acc) service.cache []
+      |> rt_list_sort (fun a b -> rt_string_compare a.origin b.origin)
+}
+
+pub fn entry_equal(a: RtAny, b: RtAny) -> RtAny {
+      a.origin = b.origin
+      && crate::json::equal (manifest_to_json a.manifest) (manifest_to_json b.manifest)
+}
+
+// RT-TODO: compile-loop fix: closure
+pub fn refresh(service: RtAny) -> RtAny {
+      with_lock service (fun () ->
+          let origins = read_origins service ;
+          if origins = [] then false
+          else
+            let loaded = rt_list_filter_map (load_source service) origins ;
+            let current = snapshot service ;
+            let changed =
+              rt_list_length current != rt_list_length loaded
+              || not (rt_list_for_all2 entry_equal current loaded)
+            ;
+            if not changed then false
+            else {
+              rt_hashtbl_clear service.cache;
+              rt_list_iter
+                (fun entry -> rt_hashtbl_replace service.cache entry.origin entry)
+                loaded;
+              service.publish ();
+              true
+            })
+}
+
+// RT-TODO: compile-loop fix: closure, list append, match arms/application
+pub fn add(service: RtAny, value: RtAny) -> RtAny {
+      with_lock service (fun () ->
+          let origin = strip_trailing_slashes value ;
+          match load_entry service origin with
+          | Error _ as error -> error
+          | Ok entry ->
+              if entry.manifest.auth = None then
+                Error (format! "No authentication method found at %s" origin)
+              else {
+                let origins = read_origins service ;
+                let origins =
+                  if rt_list_mem origin origins then origins else origins @ [ origin ]
+                ;
+                service.kv.set sources_key
+                  (Json.Array (rt_list_map (fun item -> Json.String item) origins));
+                rt_hashtbl_replace service.cache origin entry;
+                service.publish ();
+                Ok entry
+              })
+}
+
+// RT-TODO: compile-loop fix: closure
+pub fn remove(service: RtAny, value: RtAny) -> RtAny {
+      with_lock service (fun () ->
+          let origin = strip_trailing_slashes value ;
+          let origins = read_origins service ;
+          service.kv.set sources_key
+            (Json.Array
+               (rt_list_map
+                  (fun item -> Json.String item)
+                  (rt_list_filter (fun item -> item != origin) origins)));
+          service.kv.remove (manifest_key origin);
+          service.kv.remove (config_key origin);
+          rt_hashtbl_remove service.cache origin;
+          service.publish ())
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn resolve_service(service: RtAny, entry: RtAny, variables: RtAny) -> RtAny {
+      match resolve_entry service.http entry variables with
+      | Error _ as error -> error
+      | Ok configs ->
+          service.kv.set (config_key entry.origin) (Json.Array configs);
+          Ok configs
+}
+
+// RT-TODO: compile-loop fix: function pattern match, match arms/application
+pub fn cached(service: RtAny, origin: RtAny) -> RtAny {
+      match service.kv.get (config_key origin) with
+      | Some (Json.Array items)
+        when rt_list_for_all (function Json.Object _ -> true | _ -> false) items ->
+          items
+      | _ -> []
+}
+
+pub fn clear_cached(service: RtAny, origin: RtAny) -> RtAny {
+     service.kv.remove (config_key origin)
+}
+
+pub fn origins(service: RtAny) -> RtAny {
+     read_origins service
+}
+
+/* wellknown/plugin.ts: the integration is named by the origin's
+   hostname (new URL(origin).hostname). */
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn hostname_of_origin(origin: RtAny) -> RtAny {
+      let rest =
+        match rt_string_index_opt origin ':' with
+        | Some colon
+          when colon + 2 < rt_string_length origin
+               && rt_string_sub origin (colon + 1) 2 = "//" ->
+            rt_string_sub origin (colon + 3) (rt_string_length origin - colon - 3)
+        | _ -> origin
+      ;
+      let stop =
+        rt_list_fold_left
+          (fun acc char ->
+            match (rt_string_index_opt rest char, acc) with
+            | Some index, Some current -> Some (min index current)
+            | Some index, None -> Some index
+            | None, current -> current)
+          None [ '/'; ':'; '?'; '#' ]
+      ;
+      let host =
+        match stop with
+        | Some index -> rt_string_sub rest 0 index
+        | None -> rest
+      ;
+      if host = "" then origin else host
+}

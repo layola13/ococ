@@ -1,0 +1,692 @@
+// Ported from lib/push_sender.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+/* push/sender.ts + push/watcher.ts: sealed notification delivery
+   and the event watcher that decides what to notify.
+
+   The sender is written over injected targets/kv/post so the
+   server layer supplies devices, bells, settings, durable kv and
+   the https POST; the watcher is a state machine over injected
+   session lookup + send/clear. Message shaping (body cap, the
+   2600-byte truncation ladder), level resolution, sent records,
+   retry/remove-gone delivery and clear semantics follow the
+   original exactly. */
+pub fn max_message_bytes() {
+2600
+}
+pub fn max_body_chars() {
+200
+}
+pub fn attempts() {
+3
+}
+pub fn viewed_after_ms() {
+5000
+}
+pub type Notification = {
+  id : String;
+  type_ : String; /* turn | form | permission | plugin */
+  session_id : String;
+  directory : String;
+  time : i64;
+  title : String;
+  body : String;
+  data : crate::json::Json;
+  attention : bool;
+}
+
+/* JS [...text] code-point slices. */;
+pub fn codepoint_strings(s: _) {
+list_map snd (crate::tui_util::codepoints s)
+}
+pub fn take_codepoints(n: _, s: _) {
+let parts = codepoint_strings s;
+  if list_length parts <= n { s
+  } else { string_concat "" (list_filteri (|i _| i < n) parts)
+}
+pub fn last_codepoints(n: _, s: _) {
+let parts = codepoint_strings s;
+  let len = list_length parts;
+  if len <= n { s
+  } else {
+    string_concat "" (list_filteri (|i _| i >= len - n) parts)
+}
+pub fn capped_body(body: _) {
+if list_length (codepoint_strings body) > max_body_chars {
+    take_codepoints (max_body_chars - 1) body + "…"
+  } else { body
+}
+pub fn json_bytes(value: _) {
+string_length (crate::json::to_string value)
+}
+pub fn fields_of() {
+match _arg { /* RT-TODO: function arms/close */ crate::json::Object fields => fields | _ => Vec::new()
+}
+pub fn set_field(fields: _, name: _, value: _) {
+if list_mem_assoc name fields {
+    list_map (|(k, v)| if k = name { (k, value) } else { (k, v)) fields
+  } else { fields + [ (name, value) ]
+}
+pub fn drop_field(fields: _, name: _) {
+list_remove_assoc name fields
+
+/* sender.ts shorten: drop code points from the end until the JSON
+   saving covers [needed] plus the ellipsis; undefined when nothing
+   is left. */
+}
+pub fn shorten(text: _, needed: _) {
+let mut parts = (codepoint_strings text);
+  let mut dropped = 0;
+  while parts != Vec::new() && dropped < needed + 3 {
+    match list_rev parts { /* RT-TODO: match arms/close */
+    last  /* RT-TODO: cons */ +  rest =>         dropped =
+          dropped + (json_bytes (crate::json::String last) - 2);
+        parts = list_rev rest
+    Vec::new() => ()
+  };
+  if parts = Vec::new() { None } else { Some (string_concat "" parts + "…")
+
+/* The truncation ladder over the data object; returns the message
+   JSON text. Mirrors sender.ts message(). */
+}
+pub fn message_json(directory: _, true: _, notification: _) /* RT-TODO: labelled/optional params */ {
+let mut data = (fields_of notification.data);
+  let build () =
+    crate::json::Object
+      ([
+         ("v", crate::json::Number "1");
+         ("type", crate::json::String notification.type_);
+         ("id", crate::json::String notification.id);
+         ("time", crate::json::Number (string_of_int notification.time));
+         ("sessionID", crate::json::String notification.session_id);
+       ]
+      + (if directory { [ ("directory", crate::json::String notification.directory) ]
+         } else { Vec::new())
+      + (if notification.attention { [ ("attention", crate::json::Bool true) ]
+         } else { Vec::new())
+      + [
+          ("title", crate::json::String notification.title);
+          ("body", crate::json::String (capped_body notification.body));
+          ("data", crate::json::Object data);
+        ]);
+  let fits () = json_bytes (build ()) <= max_message_bytes;
+  let over () = json_bytes (build ()) - max_message_bytes;
+  let cut () = data = set_field data "truncated" (crate::json::Bool true);
+  if fits () { crate::json::to_string (build ())
+  } else { {
+    /* 1. inlineReply, 2. text */
+    list_iter
+      (|name|         if not (fits ()) && list_mem_assoc name data { {
+          data = drop_field data name;
+          cut ()
+        })
+      [ "inlineReply"; "text" ];
+    /* 3. error.message */
+    if not (fits ()) { {
+      match list_assoc_opt "error" data { /* RT-TODO: match arms/close */
+      Some (crate::json::Object error_fields) => (
+          match list_assoc_opt "message" error_fields { /* RT-TODO: match arms/close */
+          Some (crate::json::String text) => (
+              match shorten text (over ()) { /* RT-TODO: match arms/close */
+              Some short =>                   data =
+                    set_field data "error"
+                      (crate::json::Object
+                         (set_field error_fields "message" (crate::json::String short)));
+                  cut ()
+              None => ())
+          _ => ())
+      _ => ()
+    };
+    /* 4. resources: keep in order while they fit; the first that
+       does not is shortened if that fits, the rest dropped. */
+    if not (fits ()) { {
+      match list_assoc_opt "resources" data { /* RT-TODO: match arms/close */
+      Some (crate::json::Array resources) =>           let total = list_length resources;
+          let cut_to kept =
+            let fields =
+              set_field data "resources" (crate::json::Array kept);
+            let fields =
+              if list_length kept < total {
+                set_field fields "resourceCount" (crate::json::Number (string_of_int total))
+              } else { fields;
+            set_field fields "truncated" (crate::json::Bool true);
+          let over_with kept =
+            let saved = data;
+            data = cut_to kept;
+            let value = over ();
+            data = saved;
+            value;
+          let /* RT-TODO: local rec fn */ go kept = match _arg { /* RT-TODO: function arms/close */
+            Vec::new() => data = cut_to kept
+            crate::json::String item  /* RT-TODO: cons */ +  rest =>                 let bytes = over_with (kept + [ crate::json::String item ]);
+                if bytes > 0 {
+                  match shorten item bytes { /* RT-TODO: match arms/close */
+                  Some short =>                       data = cut_to (kept + [ crate::json::String short ])
+                  None => data = cut_to kept
+                } else { go (kept + [ crate::json::String item ]) rest
+            item  /* RT-TODO: cons */ +  rest => go (kept + [ item ]) rest;
+          go Vec::new() resources
+      _ => ()
+    };
+    /* 5. option descriptions of the first field, 6. its description */
+    let first_field () =
+      match list_assoc_opt "fields" data { /* RT-TODO: match arms/close */
+      Some (crate::json::Array (crate::json::Object field  /* RT-TODO: cons */ +  _)) => Some field
+      _ => None;
+    let replace_first_field field =
+      match list_assoc_opt "fields" data { /* RT-TODO: match arms/close */
+      Some (crate::json::Array (_  /* RT-TODO: cons */ +  rest)) =>           data =
+            set_field data "fields" (crate::json::Array (crate::json::Object field  /* RT-TODO: cons */ +  rest))
+      _ => ();
+    if not (fits ()) { {
+      match first_field () { /* RT-TODO: match arms/close */
+      Some field => (
+          match list_assoc_opt "options" field { /* RT-TODO: match arms/close */
+          Some (crate::json::Array options)
+            when list_exists
+                   (match _arg { /* RT-TODO: function arms/close */
+                     crate::json::Object option =>                          list_mem_assoc "description" option
+                     _ => false)
+                   options =>               let stripped =
+                list_map
+                  (match _arg { /* RT-TODO: function arms/close */
+                    crate::json::Object option =>                         crate::json::Object
+                          (list_filter
+                             (|(name, _)|                                name = "label" || name = "value")
+                             option)
+                    other => other)
+                  options;
+              replace_first_field
+                (set_field field "options" (crate::json::Array stripped));
+              cut ()
+          _ => ())
+      None => ()
+    };
+    if not (fits ()) { {
+      match first_field () { /* RT-TODO: match arms/close */
+      Some field => (
+          match list_assoc_opt "description" field { /* RT-TODO: match arms/close */
+          Some (crate::json::String text) => (
+              match shorten text (over ()) { /* RT-TODO: match arms/close */
+              Some short =>                   replace_first_field
+                    (set_field field "description" (crate::json::String short));
+                  cut ()
+              None => ())
+          _ => ())
+      None => ()
+    };
+    if fits () { crate::json::to_string (build ())
+    } else { {
+      /* Final fallback: keep only the identifying data, drop the
+         directory. */
+      let keep =
+        [
+          "requestID"; "formID"; "replySessionID"; "kind"; "fieldCount";
+          "decisions"; "outcome"; "messageID"; "idleMessageID"; "background";
+        ];
+      data =
+        list_filter (|(name, _)| list_mem name keep) data
+        + [ ("truncated", crate::json::Bool true) ];
+      crate::json::to_string
+        (crate::json::Object
+           ([
+              ("v", crate::json::Number "1");
+              ("type", crate::json::String notification.type_);
+              ("id", crate::json::String notification.id);
+              ("time", crate::json::Number (string_of_int notification.time));
+              ("sessionID", crate::json::String notification.session_id);
+            ]
+           + (if notification.attention { [ ("attention", crate::json::Bool true) ]
+              } else { Vec::new())
+           + [
+               ("title", crate::json::String notification.title);
+               ("body", crate::json::String (capped_body notification.body));
+               ("data", crate::json::Object data);
+             ]))
+    }
+  }
+}
+pub struct Target {
+    pub device_id: String,
+    pub callback_url: String,
+    pub secret: String,
+    /* RT-TODO: field /* base64 */
+  level : string */
+    /* RT-TODO: field /* none | attention | all */
+  paused : bool */
+}
+pub struct Env {
+    pub paused: () -> bool,
+    /* RT-TODO: field /* global settings paused */
+  targets : session_id:string -> target list */
+    pub device: String -> Option<target>,
+    pub kv_get: String -> crate::json::Option<t>,
+    pub kv_set: String -> crate::json::Json -> (),
+    pub kv_remove: String -> (),
+    pub kv_scan: String -> (String , crate::json::Json) list,
+    /* RT-TODO: field /* POST the sealed box; Ok status, Error transport failure. */
+  post : url:string -> body:string -> (int, string) res */
+    pub remove_gone: device_id:String -> callback_url:String -> (),
+    pub sleep_ms: i64 -> (),
+}
+pub fn sent_key(id: _) {
+"push:sent:" + id
+
+/* deliver(): seal per device, POST {box} / {box,silent:true},
+   404/410 removes the gone device, <300 ok, other <500 stops,
+   5xx/transport retries up to [attempts] with 1s between. */
+}
+pub fn deliver(env: _, silent: _, id: _, message: _, target: _) /* RT-TODO: labelled/optional params */ {
+match crate::push_crypto::seal ~secret:target.secret ~id:target.device_id message { /* RT-TODO: match arms/close */
+  None => ()
+  Some box =>       let body =
+        crate::json::to_string
+          (crate::json::Object
+             ([ ("box", crate::json::String box) ]
+             + if silent { [ ("silent", crate::json::Bool true) ] } else { Vec::new()));
+      let _ = id;
+      let /* RT-TODO: local rec fn */ attempt n =
+        match env.post ~url:target.callback_url ~body { /* RT-TODO: match arms/close */
+        Ok status when status = 404 || status = 410 =>             env.remove_gone ~device_id:target.device_id
+              ~callback_url:target.callback_url
+        Ok status when status < 300 => ()
+        Ok status when status < 500 => ()
+        _ =>             if n < attempts { {
+              env.sleep_ms 1000;
+              attempt (n + 1)
+            };
+      attempt 1
+}
+pub fn send(env: _, notification: _) {
+if env.paused () { ()
+  } else {
+    let targets =
+      env.targets ~session_id:notification.session_id
+      > list_filter (|(target : target)| not target.paused)
+      > list_filter (|(target : target)|              match target.level { /* RT-TODO: match arms/close */
+             "none" => false
+             "attention" => notification.attention
+             _ => true);
+    if targets = Vec::new() { ()
+    } else { {
+      /* Record before pushing so a clear during flight reaches
+         these phones; union with any previous record. */
+      let previous =
+        match env.kv_get (sent_key notification.id) { /* RT-TODO: match arms/close */
+        Some (crate::json::Object fields) => (
+            match list_assoc_opt "devices" fields { /* RT-TODO: match arms/close */
+            Some (crate::json::Array items) =>                 list_filter_map crate::json::as_string items
+            _ => Vec::new())
+        _ => Vec::new();
+      let devices =
+        previous
+        + list_filter_map
+            (|(target : target)|               if list_mem target.device_id previous { None
+              } else { Some target.device_id)
+            targets;
+      env.kv_set (sent_key notification.id)
+        (crate::json::Object
+           [
+             ("sessionID", crate::json::String notification.session_id);
+             ( "devices",
+               crate::json::Array (list_map (|id| crate::json::String id) devices) );
+           ]);
+      let message = message_json notification;
+      list_iter
+        (deliver env ~silent:false ~id:notification.id ~message)
+        targets
+    }
+}
+pub fn clear(env: _, ids: _, time: _) /* RT-TODO: labelled/optional params */ {
+list_iter
+    (|id|       match env.kv_get (sent_key id) { /* RT-TODO: match arms/close */
+      None => ()
+      Some (crate::json::Object fields) =>           env.kv_remove (sent_key id);
+          let devices =
+            match list_assoc_opt "devices" fields { /* RT-TODO: match arms/close */
+            Some (crate::json::Array items) => list_filter_map crate::json::as_string items
+            _ => Vec::new();
+          let message =
+            crate::json::to_string
+              (crate::json::Object
+                 [
+                   ("v", crate::json::Number "1");
+                   ("type", crate::json::String "clear");
+                   ("ids", crate::json::Array [ crate::json::String id ]);
+                   ("time", crate::json::Number (string_of_int time));
+                 ]);
+          list_iter
+            (|device_id|               match env.device device_id { /* RT-TODO: match arms/close */
+              Some target =>                   deliver env ~silent:true ~id ~message target
+              None => ())
+            devices
+      Some _ => env.kv_remove (sent_key id))
+    ids
+}
+pub fn clear_session(env: _, session_id: _, time: _) /* RT-TODO: labelled/optional params */ {
+let ids =
+    env.kv_scan "push:sent:"
+    > list_filter_map (|(key, value)|            match value { /* RT-TODO: match arms/close */
+           crate::json::Object fields
+             when list_assoc_opt "sessionID" fields
+                  = Some (crate::json::String session_id) =>                Some
+                 (string_sub key 10 (string_length key - 10))
+           _ => None);
+  clear env ~ids ~time
+
+/* ---------- watcher.ts ---------- */
+}
+pub struct SessionInfo {
+    pub id: String,
+    pub parent_id: Option<String>,
+    pub title: String,
+    pub directory: String,
+    pub last_text: Option<String>,
+    pub last_message_id: Option<String>,
+    /* RT-TODO: field /* (kind, count) of running background jobs */
+  background : (string * int) list */
+    pub subagent_running: bool,
+}
+pub struct WatcherEnv {
+    pub has_devices: () -> bool,
+    pub lookup: String -> Option<session_info>,
+    pub send: notification -> (),
+    pub clear: ids:Vec<String> -> time:i64 -> (),
+    /* RT-TODO: field /* push/send plugin hook: may edit title/body/attention/data or
+     skip. None = no hook registered (inline send). */
+  hook :
+    (notification -> (notification option, str */
+    pub now_ms: () -> i64,
+}
+pub struct Watcher {
+    pub env: watcher_env,
+    pub stepped: std::collections::HashMap<String, ()>,
+    pub asking: (String, Vec<String>) hashtbl_t,
+    pub idle_at: std::collections::HashMap<String, i64>,
+    pub cleared_during_hook: std::collections::HashMap<String, ()>,
+}
+pub fn make_watcher(env: _) {
+{
+    env;
+    stepped = hashtbl_create 8;
+    asking = hashtbl_create 8;
+    idle_at = hashtbl_create 8;
+    cleared_during_hook = hashtbl_create 8;
+  }
+}
+pub fn top_level(watcher: _, session_id: _) {
+let /* RT-TODO: local rec fn */ go id seen =
+    if list_mem id seen { watcher.env.lookup id
+    } else {
+      match watcher.env.lookup id { /* RT-TODO: match arms/close */
+      None => None
+      Some info => (
+          match info.parent_id { /* RT-TODO: match arms/close */
+          None => Some info
+          Some parent => go parent (id  /* RT-TODO: cons */ +  seen));
+  go session_id Vec::new()
+
+/* Hook path: a clear landing while the hook runs suppresses the
+   send; hook failure is logged upstream and never fatal. */
+}
+pub fn notify(watcher: _, notification: _) {
+match watcher.env.hook { /* RT-TODO: match arms/close */
+  None => watcher.env.send notification
+  Some hook => (
+      hashtbl_remove watcher.cleared_during_hook notification.id;
+      match hook notification { /* RT-TODO: match arms/close */
+      Ok (Some edited) =>           if hashtbl_mem watcher.cleared_during_hook notification.id {
+            hashtbl_remove watcher.cleared_during_hook notification.id
+          } else { watcher.env.send edited
+      Ok None => ()
+      Err _ => ())
+}
+pub fn clear_ids(watcher: _, ids: _, time: _) /* RT-TODO: labelled/optional params */ {
+list_iter
+    (|id| hashtbl_replace watcher.cleared_during_hook id ())
+    ids;
+  watcher.env.clear ~ids ~time
+}
+pub fn clear_asking(watcher: _, session_id: _, time: _) /* RT-TODO: labelled/optional params */ {
+match hashtbl_find_opt watcher.asking session_id { /* RT-TODO: match arms/close */
+  Some (_  /* RT-TODO: cons */ +  _ as ids) =>       hashtbl_remove watcher.asking session_id;
+      clear_ids watcher ~ids ~time
+  _ => ()
+}
+pub enum Event {
+    Step_started({ session_id : String }),
+    Execution_succeeded({ session_id : String; idle_message_id : Option<String> }),
+    Execution_failed({
+      session_id : String;
+      idle_message_id : Option<String>;
+      error : crate::json::Option<t>;
+    }),
+    Execution_interrupted({ session_id : String }),
+    Form_created({
+      form_id : String;
+      session_id : String;
+      title : String;
+      fields : crate::json::Vec<t>;
+      metadata : crate::json::Option<t>;
+    }),
+    Form_replied({ form_id : String }),
+    Form_cancelled({ form_id : String }),
+    Permission_asked({
+      request_id : String;
+      session_id : String;
+      action : String;
+      resources : crate::json::Vec<t>;
+      save : Vec<String>;
+      message : Option<String>;
+      source : crate::json::Option<t>;
+    }),
+    Permission_replied({ request_id : String; session_id : String }),
+    Inbox_user_enqueued({ session_id : String }),
+    Session_viewed({ session_id : String; created : i64 }),
+    Session_deleted({ session_id : String }),
+    Session_archived({ session_id : String }),
+    Session_idle({ session_id : String; time : i64 }),
+}
+pub fn string_field(fields: _, name: _) {
+match list_assoc_opt name fields { /* RT-TODO: match arms/close */
+  Some (crate::json::String value) => Some value
+  _ => None
+}
+pub fn finished_turn(watcher: _, session_id: _, outcome: _, idle_message_id: _, error: _) /* RT-TODO: labelled/optional params */ {
+if not (watcher.env.has_devices ()) { ()
+  } else {
+    match top_level watcher session_id { /* RT-TODO: match arms/close */
+    None => ()
+    Some top when top.id != session_id => ()
+    Some top =>         if outcome = "succeeded" && top.subagent_running { ()
+        } else {
+          let time = watcher.env.now_ms ();
+          hashtbl_replace watcher.idle_at session_id time;
+          let data =
+            [ ("outcome", crate::json::String outcome) ]
+            + (match top.last_message_id { /* RT-TODO: match arms/close */
+               Some id => [ ("messageID", crate::json::String id) ]
+               None => Vec::new())
+            + (match idle_message_id { /* RT-TODO: match arms/close */
+               Some id => [ ("idleMessageID", crate::json::String id) ]
+               None => Vec::new())
+            + (match top.last_text { /* RT-TODO: match arms/close */
+               Some text =>                    let trimmed = string_trim text;
+                   if trimmed = "" { Vec::new()
+                   } else { [ ("text", crate::json::String (last_codepoints 500 trimmed)) ]
+               None => Vec::new())
+            + (match error { /* RT-TODO: match arms/close */
+               Some error => [ ("error", error) ]
+               None => Vec::new())
+            +             if top.background = Vec::new() { Vec::new()
+            } else {
+              [
+                ( "background",
+                  crate::json::Object
+                    (list_map
+                       (|(kind, count)| (kind, crate::json::Number (string_of_int count)))
+                       top.background) );
+              ];
+          notify watcher
+            {
+              id = session_id;
+              type_ = "turn";
+              session_id;
+              directory = top.directory;
+              time;
+              title = (if top.title = "" { "OpenCode" } else { top.title);
+              body = (if outcome = "succeeded" { "Finished" } else { "Failed");
+              data = crate::json::Object data;
+              attention = false;
+            }
+}
+pub fn watch(watcher: _, event: _) {
+let time = watcher.env.now_ms ();
+  match event { /* RT-TODO: match arms/close */
+  Step_started { session_id } =>       hashtbl_replace watcher.stepped session_id ()
+  Session_idle { session_id; time: idle } =>       hashtbl_replace watcher.idle_at session_id idle
+  Execution_interrupted { session_id } =>       hashtbl_remove watcher.stepped session_id;
+      clear_asking watcher ~session_id ~time
+  Execution_succeeded { session_id; idle_message_id } =>       let stepped = hashtbl_mem watcher.stepped session_id;
+      hashtbl_remove watcher.stepped session_id;
+      clear_asking watcher ~session_id ~time;
+      if stepped {
+        finished_turn watcher ~session_id ~outcome:"succeeded"
+          ~idle_message_id ~error:None
+  Execution_failed { session_id; idle_message_id; error } =>       let stepped = hashtbl_mem watcher.stepped session_id;
+      hashtbl_remove watcher.stepped session_id;
+      clear_asking watcher ~session_id ~time;
+      if stepped {
+        finished_turn watcher ~session_id ~outcome:"failed"
+          ~idle_message_id ~error
+  Form_created { form_id; session_id; title; fields; metadata } => (
+      let metadata_fields = option_value (option_map fields_of metadata) ~default:Vec::new();
+      if string_field metadata_fields "kind" != Some "question" { ()
+      } else {
+        match top_level watcher session_id { /* RT-TODO: match arms/close */
+        None => ()
+        Some top =>             let first =
+              match fields { /* RT-TODO: match arms/close */ crate::json::Object field  /* RT-TODO: cons */ +  _ => field | _ => Vec::new();
+            let body =
+              match string_field first "description" { /* RT-TODO: match arms/close */
+              Some text when text != "" => text
+              _ => (
+                  match string_field first "title" { /* RT-TODO: match arms/close */
+                  Some text when text != "" => text
+                  _ => title);
+            let first_json =
+              let keep =
+                [ "key"; "type"; "title"; "description"; "custom"; "options" ];
+              let field =
+                list_filter (|(name, _)| list_mem name keep) first;
+              let field =
+                match list_assoc_opt "options" field { /* RT-TODO: match arms/close */
+                Some (crate::json::Array options) =>                     set_field field "options"
+                      (crate::json::Array
+                         (list_map
+                            (match _arg { /* RT-TODO: function arms/close */
+                              crate::json::Object option =>                                   let label = string_field option "label";
+                                  let value = string_field option "value";
+                                  if label = value {
+                                    crate::json::Object (drop_field option "value")
+                                  } else { crate::json::Object option
+                              other => other)
+                            options))
+                _ => field;
+              crate::json::Object field;
+            let inline_reply =
+              list_length fields = 1
+              && string_field first "type" = Some "choices";
+            let source =
+              match list_assoc_opt "source" metadata_fields { /* RT-TODO: match arms/close */
+              Some (crate::json::Object source)
+                when string_field source "type" = Some "tool" =>                   Some (crate::json::Object source)
+              _ => None;
+            notify watcher
+              {
+                id = form_id;
+                type_ = "form";
+                session_id = top.id;
+                directory = top.directory;
+                time;
+                title = (if top.title = "" { "OpenCode" } else { top.title);
+                body;
+                data =
+                  crate::json::Object
+                    ([
+                       ("formID", crate::json::String form_id);
+                       ("replySessionID", crate::json::String session_id);
+                       ("kind", crate::json::String "question");
+                       ("fieldCount", crate::json::Number (string_of_int (list_length fields)));
+                       ("fields", crate::json::Array [ first_json ]);
+                     ]
+                    + (if inline_reply { [ ("inlineReply", crate::json::Bool true) ]
+                       } else { Vec::new())
+                    + (match source { /* RT-TODO: match arms/close */
+                       Some source => [ ("source", source) ]
+                       None => Vec::new()));
+                attention = true;
+              })
+  Form_replied { form_id } | Form_cancelled { form_id } =>       clear_ids watcher ~ids:[ form_id ] ~time
+  Permission_asked
+      { request_id; session_id; action; resources; save; message; source } => (
+      let asking =
+        option_value (hashtbl_find_opt watcher.asking session_id) ~default:Vec::new();
+      hashtbl_replace watcher.asking session_id (asking + [ request_id ]);
+      match top_level watcher session_id { /* RT-TODO: match arms/close */
+      None => ()
+      Some top =>           notify watcher
+            {
+              id = request_id;
+              type_ = "permission";
+              session_id = top.id;
+              directory = top.directory;
+              time;
+              title = (if top.title = "" { "OpenCode" } else { top.title);
+              body = "Needs permission: " + action;
+              data =
+                crate::json::Object
+                  ([
+                     ("requestID", crate::json::String request_id);
+                     ("replySessionID", crate::json::String session_id);
+                     ("action", crate::json::String action);
+                     ("resources", crate::json::Array resources);
+                   ]
+                  + (if save = Vec::new() { Vec::new()
+                     } else {
+                       [
+                         ( "save",
+                           crate::json::Array
+                             (list_map (|s| crate::json::String s) save) );
+                       ])
+                  + [
+                      ( "decisions",
+                        crate::json::Array
+                          (list_map
+                             (|s| crate::json::String s)
+                             (if save = Vec::new() { [ "once"; "reject" ]
+                              } else { [ "once"; "always"; "reject" ])) );
+                    ]
+                  + (match message { /* RT-TODO: match arms/close */
+                     Some message => [ ("message", crate::json::String message) ]
+                     None => Vec::new())
+                  + (match source { /* RT-TODO: match arms/close */
+                     Some source => [ ("source", source) ]
+                     None => Vec::new()));
+              attention = true;
+            })
+  Permission_replied { request_id; session_id } =>       (match hashtbl_find_opt watcher.asking session_id { /* RT-TODO: match arms/close */
+       Some ids =>            hashtbl_replace watcher.asking session_id
+             (list_filter (|id| id != request_id) ids)
+       None => ());
+      clear_ids watcher ~ids:[ request_id ] ~time
+  Inbox_user_enqueued { session_id } =>       clear_ids watcher ~ids:[ session_id ] ~time
+  Session_viewed { session_id; created } => (
+      match hashtbl_find_opt watcher.idle_at session_id { /* RT-TODO: match arms/close */
+      Some idle when created - idle >= viewed_after_ms =>           clear_ids watcher ~ids:[ session_id ] ~time:created
+      _ => ())
+  Session_deleted { session_id } =>       hashtbl_remove watcher.stepped session_id;
+      hashtbl_remove watcher.asking session_id;
+      hashtbl_remove watcher.idle_at session_id;
+      clear_ids watcher ~ids:[ session_id ] ~time
+  Session_archived { session_id } =>       clear_ids watcher ~ids:[ session_id ] ~time
+}

@@ -1,0 +1,861 @@
+// Ported from lib/mini.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+pub fn step(state: _, key: _) {
+    match key {
+        Eof => (state, Exit),
+        Paste(text) => if (text == "") {
+            ((paste_clipboard)(state), Continue)
+        } else {
+            ((paste_text)(state, text), Continue)
+        },
+        /* bracketed paste inserts whole, never submits per line;
+         attachment paths become chips, empty paste reads the
+         clipboard (footer.prompt.tsx onPaste)  */
+        Tab => (state, Continue),
+        Page_up | Page_down => (state, Continue),
+        Ctrl_x => (state, Continue),
+        Ctrl_a => ({ cursor: 0, ..state.clone() }, Continue),
+        Ctrl_e => ({ cursor: ((codepoints)(state.input).len() as i64), ..state.clone() }, Continue),
+        Ctrl_k => {
+            let chars = (codepoints)(state.input);
+            {
+                let kept = chars.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i < state.cursor))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>();
+                ({ input: kept.join(&""), ..state.clone() }, Continue)
+            }
+        },
+        Ctrl_u => {
+            let chars = (codepoints)(state.input);
+            {
+                let kept = chars.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i >= state.cursor))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>();
+                ({ input: kept.join(&""), cursor: 0, ..state.clone() }, Continue)
+            }
+        },
+        Ctrl_w => ((delete_word_before)(state), Continue),
+        Word_left => {
+            let chars = (codepoints)(state.input);
+            {
+                let before = chars.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i < state.cursor))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>();
+                {
+                    fn skip_spaces(i: _) {
+                        if ((i > 0) && (before[((i - 1)) as usize].clone() == " ")) {
+                            (skip_spaces)((i - 1))
+                        } else {
+                            i
+                        }
+                    }
+                    {
+                        fn skip_word(i: _) {
+                            if ((i > 0) && (before[((i - 1)) as usize].clone() != " ")) {
+                                (skip_word)((i - 1))
+                            } else {
+                                i
+                            }
+                        }
+                        ({ cursor: (skip_word)((skip_spaces)(state.cursor)), ..state.clone() }, Continue)
+                    }
+                }
+            }
+        },
+        Word_right => {
+            let chars = (codepoints)(state.input);
+            {
+                let len = (chars.len() as i64);
+                {
+                    fn skip_spaces(i: _) {
+                        if ((i < len) && (chars[(i) as usize].clone() == " ")) {
+                            (skip_spaces)((i + 1))
+                        } else {
+                            i
+                        }
+                    }
+                    {
+                        fn skip_word(i: _) {
+                            if ((i < len) && (chars[(i) as usize].clone() != " ")) {
+                                (skip_word)((i + 1))
+                            } else {
+                                i
+                            }
+                        }
+                        ({ cursor: (skip_word)((skip_spaces)(state.cursor)), ..state.clone() }, Continue)
+                    }
+                }
+            }
+        },
+        Ctrl_c => (request_exit)(state),
+        Ctrl_d => if ((state.input != "") && (state.cursor < ((codepoints)(state.input).len() as i64))) {
+            {
+                let chars = (codepoints)(state.input);
+                {
+                    let kept = chars.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i != state.cursor))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>();
+                    ({ input: kept.join(&""), ..state.clone() }, Continue)
+                }
+            }
+        } else {
+            (state, Continue)
+        },
+        Ctrl_l => (state, Clear_screen),
+        Ctrl_p => (state, Command_palette),
+        Ctrl_t => (state, Variant_cycle),
+        Shift_tab => (state, Agent_cycle),
+        Escape => if (state.mode == Shell) {
+            ({ mode: Normal, exit_armed: false, ..state.clone() }, Continue)
+        } else {
+            if (state.phase == Running) {
+                if state.interrupt_armed {
+                    ({ interrupt_armed: false, notice: "interrupting", ..state.clone() }, Interrupt)
+                } else {
+                    ({ interrupt_armed: true, ..state.clone() }, Continue)
+                }
+            } else {
+                ({ interrupt_armed: false, exit_armed: false, ..state.clone() }, Continue)
+            }
+        },
+        // idle escape clears armed interrupt/exit hints
+        Alt_escape => if ((state.mode == Shell) || (state.phase != Running)) {
+            (state, Continue)
+        } else {
+            if (state.interrupt_armed || crate::image_web_preview::is_web_container(())) {
+                ({ interrupt_armed: false, notice: "interrupting", ..state.clone() }, Interrupt)
+            } else {
+                ({ interrupt_armed: true, ..state.clone() }, Continue)
+            }
+        },
+        /* Same deviation as the main TUI (Tui_live): Alt+Escape
+         is unbound, so while running it is one interrupt
+         press; in a web container it is two coalesced esc
+         presses and interrupts at once. Idle/shell: inert,
+         plain esc keeps its meanings there.  */
+        Enter => (submit)(state),
+        Newline => ((insert_at_cursor)(state, "\n"), Continue),
+        Backspace => if ((state.mode == Shell) && (state.cursor == 0)) {
+            ({ mode: Normal, ..state.clone() }, Continue)
+        } else {
+            if (state.cursor == 0) {
+                (state, Continue)
+            } else {
+                {
+                    let chars = (codepoints)(state.input);
+                    {
+                        let kept = chars.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i != (state.cursor - 1)))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>();
+                        ({ input: kept.join(&""), cursor: (state.cursor - 1), ..state.clone() }, Continue)
+                    }
+                }
+            }
+        },
+        Delete => {
+            let chars = (codepoints)(state.input);
+            if (state.cursor >= (chars.len() as i64)) {
+                (state, Continue)
+            } else {
+                {
+                    let kept = chars.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i != state.cursor))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>();
+                    ({ input: kept.join(&""), ..state.clone() }, Continue)
+                }
+            }
+        },
+        Left => ({ cursor: std::cmp::max(0, (state.cursor - 1)), ..state.clone() }, Continue),
+        Right => ({ cursor: std::cmp::min(((codepoints)(state.input).len() as i64), (state.cursor + 1)), ..state.clone() }, Continue),
+        Home => ({ cursor: 0, ..state.clone() }, Continue),
+        End => ({ cursor: ((codepoints)(state.input).len() as i64), ..state.clone() }, Continue),
+        Up => if ((state.cursor != 0) || (state.history == Vec::new())) {
+            ((move_line)(state, true), Continue)
+        } else {
+            if (state.history_index == Some(0)) {
+                (state, Continue)
+            } else {
+                {
+                    /* prompt.history.previous: only from cursor offset 0;
+         otherwise move up a line, then to the start. At the
+         oldest entry the step does not apply (history.rs step:
+         up at index 0 is None), so an edited recall stays.
+         A successful step restores the entry whole
+         (footer.prompt.tsx move + restore(value)): shell mode
+         and file/agent/skill parts, not text alone; the first
+         step stashes the live draft's parts beside its text.  */
+                    let index = match state.history_index {
+                        None => ((state.history.len() as i64) - 1),
+                        Some(i) => std::cmp::max(0, (i - 1)),
+                    };
+                    {
+                        let (draft, draft_parts) = match state.history_index {
+                            None => (state.input, HistoryParts { shell: (state.mode == Shell), attachments: state.attachments, mentions: state.draft_mentions }),
+                            Some(_) => (state.history_draft, state.history_draft_parts),
+                        };
+                        {
+                            let parts = state.history_parts_list.get((index) as usize).cloned().unwrap_or(empty_history_parts);
+                            ({ input: state.history[(index) as usize].clone(), attachments: parts.attachments, draft_mentions: parts.mentions, mode: if parts.shell {
+                                Shell
+                            } else {
+                                Normal
+                            }, cursor: 0, history_index: Some(index), history_draft: draft, history_draft_parts: draft_parts, ..state.clone() }, Continue)
+                        }
+                    }
+                }
+            }
+        },
+        Down => {
+            let len = ((codepoints)(state.input).len() as i64);
+            if (state.cursor != len) {
+                ((move_line)(state, false), Continue)
+            } else {
+                match state.history_index {
+                    None => (state, Continue),
+                    Some(i) if ((i + 1) >= (state.history.len() as i64)) => {
+                        // stepping past the newest restores the stash whole
+                        let parts = state.history_draft_parts;
+                        ({ input: state.history_draft, attachments: parts.attachments, draft_mentions: parts.mentions, mode: if parts.shell {
+                            Shell
+                        } else {
+                            Normal
+                        }, cursor: ((codepoints)(state.history_draft).len() as i64), history_index: None, ..state.clone() }, Continue)
+                    },
+                    Some(i) => {
+                        let text = state.history[((i + 1)) as usize].clone();
+                        {
+                            let parts = state.history_parts_list.get(((i + 1)) as usize).cloned().unwrap_or(empty_history_parts);
+                            ({ input: text, attachments: parts.attachments, draft_mentions: parts.mentions, mode: if parts.shell {
+                                Shell
+                            } else {
+                                Normal
+                            }, cursor: ((codepoints)(text).len() as i64), history_index: Some((i + 1)), ..state.clone() }, Continue)
+                        }
+                    },
+                }
+            }
+        },
+        Char("!") if ((state.mode == Normal) && (state.cursor == 0)) => ({ mode: Shell, ..state.clone() }, Continue),
+        Char(text) => ((insert_at_cursor)(state, text), Continue),
+        Other | Ctrl_f | Ctrl_n | Ctrl_space | Wheel_up | Wheel_down | Focus_in | Focus_out | Mouse(_) | Shift_up | Shift_down | Shift_left | Shift_right | Function_key(_) => (state, Continue),
+    }
+}
+
+// --- terminal loop ---
+pub fn terminal_size() {
+    crate::tui::terminal_size
+}
+
+/* --- terminal default-color probe (OSC 10/11) ---
+   Generic capability for plugin frontends that blend against
+   the real terminal fg/bg. Bounded: one query, short deadline,
+   [None] for terminals that do not answer (callers fall back,
+   never guess). Reply shape: ESC ] 10 ; rgb:RRRR/GGGG/BBBB
+   terminated by BEL or ST; components are 1-4 hex digits
+   scaled to 8 bits.  */
+pub fn parse_osc_color_reply(text: _) {
+    {
+        fn find_sub(needle: _) {
+            {
+                let n = (needle.len() as i64);
+                let h = (text.len() as i64);
+                {
+                    fn go(i: _) {
+                        if ((i + n) > h) {
+                            None
+                        } else {
+                            if (text[(i) as usize..((i) + (n)) as usize].to_string() == needle) {
+                                Some(i)
+                            } else {
+                                (go)((i + 1))
+                            }
+                        }
+                    }
+                    (go)(0)
+                }
+            }
+        }
+        {
+            fn component(hex: _) {
+                match (int_of_string_opt)(format!("{}{}", "0x", hex)) {
+                    None => None,
+                    Some(value) => {
+                        let digits = (hex.len() as i64);
+                        if ((digits == 0) || (digits > 4)) {
+                            None
+                        } else {
+                            {
+                                let maxv = ((1 << (4 * digits)) - 1);
+                                Some(((value * 255) / maxv))
+                            }
+                        }
+                    },
+                }
+            }
+            {
+                fn slot(code: _) {
+                    match (find_sub)(format!("]{};rgb:", code)) {
+                        None => None,
+                        Some(at) => {
+                            let rest = text[((at + 8)) as usize..(((at + 8)) + ((((text.len() as i64) - at) - 8))) as usize].to_string();
+                            {
+                                let stop = {
+                                    fn go(i: _) {
+                                        if (i >= (rest.len() as i64)) {
+                                            i
+                                        } else {
+                                            match rest[(i) as usize] {
+                                                b'0'..=b'9' | b'a'..=b'f' | b'A'..=b'F' | b'/' => (go)((i + 1)),
+                                                _ => i,
+                                            }
+                                        }
+                                    }
+                                    (go)(0)
+                                };
+                                match rest[(0) as usize..((0) + (stop)) as usize].to_string().split(b'/' as char).map(|x| x.to_string()).collect::<Vec<_>>() {
+                                    [r, g, b] => match ((component)(r), (component)(g), (component)(b)) {
+                                        (Some(r), Some(g), Some(b)) => Some(r, g, b),
+                                        _ => None,
+                                    },
+                                    _ => None,
+                                }
+                            }
+                        },
+                    }
+                }
+                ((slot)(10), (slot)(11))
+            }
+        }
+    }
+}
+
+/* Query on [fd] (already raw, echo off). Non-tty or no answer
+   within [timeout] seconds yields [(None, None)]. Any stray
+   bytes read are consumed here; late replies are swallowed by
+   the input decoder's OSC handling.  */
+pub fn probe_terminal_colors(fd: _, timeout: _) {
+    let timeout = timeout.unwrap_or(0.15);
+    if (!stub_unix_isatty(fd)) {
+        (None, None)
+    } else {
+        /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({
+            let query = "\u{1b}]10;?\u{1b}\\\u{1b}]11;?\u{1b}\\";
+            {
+                let bytes = query.as_bytes().to_vec();
+                {
+                    { let _ = stub_unix_write(crate::unix::stdout, bytes, 0, (bytes.len() as i64)); };
+                    {
+                        let deadline = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) + timeout);
+                        {
+                            let mut buf = String::with_capacity((128) as usize);
+                            {
+                                let mut chunk = vec![0u8; (256) as usize];
+                                {
+                                    fn loop_(_unit: ()) {
+                                        {
+                                            let (fg, bg) = (parse_osc_color_reply)(buf.clone());
+                                            if ((fg != None) && (bg != None)) {
+                                                (fg, bg)
+                                            } else {
+                                                {
+                                                    let wait = (deadline - std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0));
+                                                    if (wait <= 0.0) {
+                                                        (fg, bg)
+                                                    } else {
+                                                        match crate::platform::process::select(vec![fd], Vec::new(), Vec::new(), wait) {
+                                                            ([], _, _) => (fg, bg),
+                                                            _ => {
+                                                                let got = stub_unix_read(fd, chunk, 0, (chunk.len() as i64));
+                                                                if (got == 0) {
+                                                                    (fg, bg)
+                                                                } else {
+                                                                    {
+                                                                        { buf.push_str(&String::from_utf8_lossy(&chunk[(0) as usize..((0) + (got)) as usize])); };
+                                                                        (loop_)(())
+                                                                    }
+                                                                }
+                                                            },
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    (loop_)(())
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }) })() {
+            Ok(__v) => __v,
+            Err(__exn) => match __exn {
+                crate::unix::Unix_error(_) => (None, None),
+            },
+        }
+    }
+}
+
+/* Tokens occupying the context window after the most recent
+   completed step (last assistant usage, not the session
+   cumulative total): input + cache + output of that step.  */
+pub fn last_context_used(messages: _) {
+    messages.iter().cloned().fold(0, |acc, x| (|acc, message| match message {
+        crate::message::Message::Assistant(/* RT-TODO: record pattern type */ { tokens: Some(t), _ }) => ((((t.input + t.cache_read) + t.cache_write) + t.output) as i64),
+        _ => acc,
+    })(acc, x))
+}
+
+/* --- input decoding ---
+   Streaming decoder: bytes may arrive in any chunking (fast
+   typing, bracketed paste split across reads, CSI sequences with
+   modifiers). [feed_decoder] returns every complete key and
+   keeps an incomplete tail buffered; [flush_decoder] resolves a
+   lone ESC / partial sequence after a short idle timeout so the
+   esc key itself never waits for a following byte forever.
+   Unknown CSI/SS3/alt sequences decode to Other and are consumed
+   whole: no residual parameter bytes fall into the input.  */
+#[derive(Clone, Debug, PartialEq)]
+pub struct Decoder {
+    pub pending: String,
+}
+
+pub fn create_decoder(_unit: ()) {
+    Decoder { pending: "" }
+}
+
+pub fn ctrl_key_of_letter(__arg: _) {
+    match __arg {
+        b'a' => Ctrl_a,
+        b'c' => Ctrl_c,
+        b'd' => Ctrl_d,
+        b'e' => Ctrl_e,
+        b'f' => Ctrl_f,
+        b'n' => Ctrl_n,
+        b'k' => Ctrl_k,
+        b'l' => Ctrl_l,
+        b'p' => Ctrl_p,
+        b't' => Ctrl_t,
+        b'u' => Ctrl_u,
+        b'w' => Ctrl_w,
+        b'x' => Ctrl_x,
+        _ => Other,
+    }
+}
+
+pub fn key_of_control(code: _) {
+    match code {
+        1 => Ctrl_a,
+        3 => Ctrl_c,
+        4 => Ctrl_d,
+        0 => Ctrl_space,
+        5 => Ctrl_e,
+        6 => Ctrl_f,
+        14 => Ctrl_n,
+        9 => Tab,
+        10 => Newline,
+        // ctrl+j
+        11 => Ctrl_k,
+        12 => Ctrl_l,
+        13 => Enter,
+        16 => Ctrl_p,
+        20 => Ctrl_t,
+        21 => Ctrl_u,
+        23 => Ctrl_w,
+        24 => Ctrl_x,
+        8 | 127 => Backspace,
+        _ => Other,
+    }
+}
+
+pub fn csi_key(params: _, final: _) {
+    {
+        let nums = params.split(b';' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().map(|part| if (part == "") {
+            1
+        } else {
+            (int_of_string_opt)(part).unwrap_or(0)
+        }).collect::<Vec<_>>();
+        {
+            let first = match nums {
+                /* RT-TODO: cons pattern head/tail */ [n, ..] /* tail: _ */ => n,
+                [] => 1,
+            };
+            {
+                let modifier = match nums {
+                    /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [m, ..] /* tail: _ */ */ => m,
+                    _ => 1,
+                };
+                {
+                    let ctrl = (((modifier - 1) & 4) != 0);
+                    {
+                        let shift = (((modifier - 1) & 1) != 0);
+                        match final {
+                            b'I' if (params == "") => Focus_in,
+                            b'O' if (params == "") => Focus_out,
+                            b'A' => if shift {
+                                Shift_up
+                            } else {
+                                Up
+                            },
+                            b'B' => if shift {
+                                Shift_down
+                            } else {
+                                Down
+                            },
+                            b'C' => if ctrl {
+                                Word_right
+                            } else {
+                                if shift {
+                                    Shift_right
+                                } else {
+                                    Right
+                                }
+                            },
+                            b'D' => if ctrl {
+                                Word_left
+                            } else {
+                                if shift {
+                                    Shift_left
+                                } else {
+                                    Left
+                                }
+                            },
+                            b'H' => Home,
+                            b'F' => End,
+                            b'Z' => Shift_tab,
+                            b'~' => match first {
+                                11 | 12 | 13 | 14 | 15 | 17 | 18 | 19 | 20 | 21 | 23 | 24 => Function_key(match first {
+                                    11 => 1,
+                                    12 => 2,
+                                    13 => 3,
+                                    14 => 4,
+                                    15 => 5,
+                                    17 => 6,
+                                    18 => 7,
+                                    19 => 8,
+                                    20 => 9,
+                                    21 => 10,
+                                    23 => 11,
+                                    _ => 12,
+                                }),
+                                1 | 7 => Home,
+                                2 => Other,
+                                // insert
+                                3 => Delete,
+                                4 | 8 => End,
+                                5 => Page_up,
+                                6 => Page_down,
+                                27 => {
+                                    // modifyOtherKeys: ESC[27;mod;code~
+                                    let code = match nums {
+                                        /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [_, ..] /* tail: /* RT-TODO: cons pattern head/tail */ [c, ..] /* tail: _ */ */ */ => c,
+                                        _ => 0,
+                                    };
+                                    if ((ctrl && (code >= 97)) && (code <= 122)) {
+                                        (ctrl_key_of_letter)((code as u8))
+                                    } else {
+                                        if (code == 13) {
+                                            if shift {
+                                                Newline
+                                            } else {
+                                                Enter
+                                            }
+                                        } else {
+                                            Other
+                                        }
+                                    }
+                                },
+                                _ => Other,
+                            },
+                            b'u' => if (ctrl && (first == 32)) {
+                                Ctrl_space
+                            } else {
+                                if ((ctrl && (first >= 97)) && (first <= 122)) {
+                                    (ctrl_key_of_letter)((first as u8))
+                                } else {
+                                    if (first == 13) {
+                                        if shift {
+                                            Newline
+                                        } else {
+                                            Enter
+                                        }
+                                    } else {
+                                        if (first == 9) {
+                                            if shift {
+                                                Shift_tab
+                                            } else {
+                                                Tab
+                                            }
+                                        } else {
+                                            if (first == 27) {
+                                                Escape
+                                            } else {
+                                                if (first == 127) {
+                                                    Backspace
+                                                } else {
+                                                    if ((first >= 32) && (first < 127)) {
+                                                        Char(std::iter::repeat((first as u8) as char).take((1) as usize).collect::<String>())
+                                                    } else {
+                                                        Other
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            // kitty keyboard: ESC[code;mod u
+                            _ => Other,
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Parse one key from the head of [s]. [None] = need more bytes.
+pub fn parse_key(s: _) {
+    {
+        let n = (s.len() as i64);
+        if (n == 0) {
+            None
+        } else {
+            {
+                let c = s[(0) as usize];
+                if (c == '\u{1b}') {
+                    if (n == 1) {
+                        None
+                    } else {
+                        if (s[(1) as usize] == b'[') {
+                            if ((n >= 6) && (s[(0) as usize..((0) + (6)) as usize].to_string() == "\u{1b}[200~")) {
+                                {
+                                    // bracketed paste: whole segment, no per-line submit
+                                    let close = "\u{1b}[201~";
+                                    {
+                                        fn find(i: _) {
+                                            if ((i + 6) > n) {
+                                                None
+                                            } else {
+                                                if (s[(i) as usize..((i) + (6)) as usize].to_string() == close) {
+                                                    Some(i)
+                                                } else {
+                                                    (find)((i + 1))
+                                                }
+                                            }
+                                        }
+                                        match (find)(6) {
+                                            None => None,
+                                            Some(i) => Some(Paste(s[(6) as usize..((6) + ((i - 6))) as usize].to_string()), (i + 6)),
+                                        }
+                                    }
+                                }
+                            } else {
+                                if ((n >= 3) && (s[(2) as usize] == b'<')) {
+                                    {
+                                        // SGR mouse: ESC[<button;x;yM/m; wheel = 64/65
+                                        fn scan(i: _) {
+                                            if (i >= n) {
+                                                None
+                                            } else {
+                                                if ((s[(i) as usize] == b'M') || (s[(i) as usize] == b'm')) {
+                                                    {
+                                                        let nums = s[(3) as usize..((3) + ((i - 3))) as usize].to_string().split(b';' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().map(int_of_string_opt).collect::<Vec<_>>();
+                                                        {
+                                                            let button = match nums {
+                                                                /* RT-TODO: cons pattern head/tail */ [b, ..] /* tail: _ */ => b,
+                                                                [] => None,
+                                                            };
+                                                            Some(match (button, nums) {
+                                                                (Some(64), _) => Wheel_up,
+                                                                (Some(65), _) => Wheel_down,
+                                                                (Some(b), [_, Some(x), Some(y)]) => Mouse(b, x, y, (s[(i) as usize] == b'M')),
+                                                                _ => Other,
+                                                            }, (i + 1))
+                                                        }
+                                                    }
+                                                } else {
+                                                    (scan)((i + 1))
+                                                }
+                                            }
+                                        }
+                                        (scan)(3)
+                                    }
+                                } else {
+                                    {
+                                        fn scan(i: _) {
+                                            if (i >= n) {
+                                                None
+                                            } else {
+                                                {
+                                                    let code = (s[(i) as usize] as i64);
+                                                    if ((code >= 0x40) && (code <= 0x7e)) {
+                                                        Some((csi_key)(s[(2) as usize..((2) + ((i - 2))) as usize].to_string(), s[(i) as usize]), (i + 1))
+                                                    } else {
+                                                        if ((code >= 0x20) && (code <= 0x3f)) {
+                                                            (scan)((i + 1))
+                                                        } else {
+                                                            Some(Other, i)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        (scan)(2)
+                                    }
+                                }
+                            }
+                        } else {
+                            if (s[(1) as usize] == b']') {
+                                {
+                                    /* OSC reply (e.g. late OSC 10/11 palette answer): swallow
+           through BEL or ST so it never reaches the composer  */
+                                    fn find(i: _) {
+                                        if (i >= n) {
+                                            None
+                                        } else {
+                                            if (s[(i) as usize] == '\u{7}') {
+                                                Some(Other, (i + 1))
+                                            } else {
+                                                if (((s[(i) as usize] == '\u{1b}') && ((i + 1) < n)) && (s[((i + 1)) as usize] == b'\\')) {
+                                                    Some(Other, (i + 2))
+                                                } else {
+                                                    (find)((i + 1))
+                                                }
+                                            }
+                                        }
+                                    }
+                                    (find)(2)
+                                }
+                            } else {
+                                if (s[(1) as usize] == b'O') {
+                                    if (n < 3) {
+                                        None
+                                    } else {
+                                        Some(match s[(2) as usize] {
+                                            b'A' => Up,
+                                            b'B' => Down,
+                                            b'C' => Right,
+                                            b'D' => Left,
+                                            b'H' => Home,
+                                            b'F' => End,
+                                            b'P' => Function_key(1),
+                                            b'Q' => Function_key(2),
+                                            b'R' => Function_key(3),
+                                            b'S' => Function_key(4),
+                                            _ => Other,
+                                        }, 3)
+                                    }
+                                } else {
+                                    if ((s[(1) as usize] == b'\r') || (s[(1) as usize] == b'\n')) {
+                                        Some(Newline, 2)
+                                    } else {
+                                        if (s[(1) as usize] == '\u{1b}') {
+                                            Some(Alt_escape, 2)
+                                        } else {
+                                            Some(Other, 2)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if (((c == b'\r') && (n >= 2)) && (s[(1) as usize] == b'\n')) {
+                        Some(Enter, 2)
+                    } else {
+                        if (((c as i64) < 0x20) || (c == '\u{7f}')) {
+                            Some((key_of_control)((c as i64)), 1)
+                        } else {
+                            if ((c as i64) < 0x80) {
+                                Some(Char(std::iter::repeat(c as char).take((1) as usize).collect::<String>()), 1)
+                            } else {
+                                {
+                                    // alt+escape: one event
+                                    // alt+key: consumed, nothing inserted
+                                    /* Cooked-console Enter flushes as CRLF in one read
+         (Windows run 52080689112): one Enter key, not Enter
+         plus a queued Newline. Bracketed paste above keeps
+         its CRLF as text; CR CR stays two Enters.  */
+                                    let need = if ((c as i64) < 0xE0) {
+                                        2
+                                    } else {
+                                        if ((c as i64) < 0xF0) {
+                                            3
+                                        } else {
+                                            4
+                                        }
+                                    };
+                                    if (n < need) {
+                                        {
+                                            // incomplete only if the tail could still complete it
+                                            fn cont(i: _) {
+                                                ((i >= n) || ((((s[(i) as usize] as i64) & 0xC0) == 0x80) && (cont)((i + 1))))
+                                            }
+                                            if (cont)(1) {
+                                                None
+                                            } else {
+                                                Some(Char("�"), 1)
+                                            }
+                                        }
+                                    } else {
+                                        Some(Char(s[(0) as usize..((0) + (need)) as usize].to_string()), need)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn feed_decoder(decoder: _, chunk: _) {
+    {
+        { decoder.pending = format!("{}{}", decoder.pending, chunk); };
+        {
+            fn go(acc: _) {
+                match (parse_key)(decoder.pending) {
+                    None => { let mut v = acc.clone(); v.reverse(); v },
+                    Some(key, consumed) => {
+                        { decoder.pending = decoder.pending[(consumed) as usize..((consumed) + (((decoder.pending.len() as i64) - consumed))) as usize].to_string(); };
+                        (go)({ let mut v = vec![key]; v.extend(acc); v })
+                    },
+                }
+            }
+            (go)(Vec::new())
+        }
+    }
+}
+
+pub fn flush_decoder(decoder: _) {
+    {
+        let pending = decoder.pending;
+        {
+            { decoder.pending = ""; };
+            if (pending == "") {
+                Vec::new()
+            } else {
+                if (pending == "\u{1b}") {
+                    vec![Escape]
+                } else {
+                    if (((pending.len() as i64) >= 6) && (pending[(0) as usize..((0) + (6)) as usize].to_string() == "\u{1b}[200~")) {
+                        vec![Paste(pending[(6) as usize..((6) + (((pending.len() as i64) - 6))) as usize].to_string())]
+                    } else {
+                        vec![Other]
+                    }
+                }
+            }
+        }
+    }
+}
+
+// unterminated paste at EOF/timeout: insert what arrived
+pub fn decode_keys(chunk: _) {
+    {
+        let decoder = (create_decoder)(());
+        {
+            let keys = (feed_decoder)(decoder, chunk);
+            { let mut v = keys.clone(); v.extend((flush_decoder)(decoder)); v }
+        }
+    }
+}
+
+/* One decoder + key queue per process: read_key is only ever
+   driven from the mini main thread.  */
+pub fn input_decoder() {
+    (create_decoder)(())
+}
+
+/* RT-TODO: global ref input_queue; Mutex cell */ pub static input_queue: std::sync::Mutex<_> = std::sync::Mutex::new(Vec::new());

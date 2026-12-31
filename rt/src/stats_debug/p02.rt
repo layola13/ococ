@@ -1,0 +1,620 @@
+// Ported from lib/stats_debug.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+pub fn stats_request_error(url: _) /* RT-TODO: labelled/optional params */ {
+printf_sprintf "Could not reach server at %s" url
+
+/* ---------- debug ---------- */
+
+/* debug paths: key padded to 10, single space, value. */
+}
+pub fn debug_paths_output(paths: _, name: _) {
+match name { /* RT-TODO: match arms/close */
+  Some name => (
+      match crate::platform::Paths.get paths name { /* RT-TODO: match arms/close */
+      Some value => Ok value
+      None =>           Err
+            (printf_sprintf
+               "Invalid value for argument <name>: \"%s\". Expected: \"db\" | \"home\" | \
+                \"data\" | \"config\" | \"cache\" | \"state\" | \"tmp\" | \"bin\" | \"log\" | \
+                \"repos\""
+               name))
+  None =>       Ok
+        (crate::platform::Paths.entries paths
+        > list_map (|(key, value)| printf_sprintf "%s %s" (pad_end key 10) value)
+        > string_concat "\n")
+
+/* debug/redact.ts */
+}
+pub fn secret_name(key: _) {
+let k = lowercase key;
+  let api_key =
+    /* /api.?key/ */
+    let n = string_length k;
+    let /* RT-TODO: local rec fn */ go i =
+      if i + 6 > n { false
+      } } else { if string_sub k i 3 = "api" && string_sub k (i + 4) 3 = "key" { true
+      } } else { if i + 7 <= n && string_sub k i 3 = "api" && string_sub k (i + 4) 3 = "key" { true
+      } else { go (i + 1);
+    contains_sub k "apikey" || go 0;
+  let private_key =
+    contains_sub k "privatekey"
+    || (contains_sub k "private" && contains_sub k "key");
+  api_key || private_key || contains_sub k "secret" || contains_sub k "password"
+  || ends_with k "token" || ends_with k "authorization" || ends_with k "cookie"
+  || contains_sub k "credential"
+}
+pub fn url_has_secret(value: _) {
+/* Returns Some true when the URL must be redacted, Some false when it is a
+     parseable http(s) URL without secrets, None when not http(s). */
+  let lower = lowercase value;
+  if not (starts_with lower "http://" || starts_with lower "https://") { None
+  } else {
+    let rest =
+      let i = string_index value '/';
+      string_sub value (i + 2) (string_length value - i - 2);
+    if rest = "" || contains_sub rest " " { Some true
+    } else {
+      let authority, query =
+        match string_index_opt rest '?' { /* RT-TODO: match arms/close */
+        Some i =>             ( string_sub rest 0 (i),
+              Some (string_sub rest (i + 1) (string_length rest - i - 1)) )
+        None => (rest, None);
+      let authority =
+        match string_index_opt authority '/' { /* RT-TODO: match arms/close */
+        Some i => string_sub authority 0 i
+        None => authority;
+      if authority = "" { Some true
+      } } else { if contains_sub authority "@" { Some true
+      } else {
+        match query { /* RT-TODO: match arms/close */
+        None => Some false
+        Some q =>             let names =
+              string_split_on_char '&' q
+              > list_map (|pair|                      match string_index_opt pair '=' { /* RT-TODO: match arms/close */
+                     Some i => string_sub pair 0 i
+                     None => pair);
+            Some (list_exists secret_name names)
+}
+pub fn redact_config(headers: _, false: _, value: _) /* RT-TODO: labelled/optional params */ {
+match value { /* RT-TODO: match arms/close */
+  crate::json::Array items => crate::json::Array (list_map (redact_config ~headers) items)
+  crate::json::Object fields =>       crate::json::Object
+        (fields
+        > list_map (|(key, item)|                match item { /* RT-TODO: match arms/close */
+               crate::json::String _ when headers || secret_name key =>                    (key, crate::json::String "***")
+               crate::json::String s => (
+                   match url_has_secret s { /* RT-TODO: match arms/close */
+                   Some true => (key, crate::json::String "***")
+                   _ =>                        ( key,
+                         redact_config ~headers:(headers || lowercase key = "headers") item ))
+               _ =>                    ( key,
+                     redact_config ~headers:(headers || lowercase key = "headers") item )))
+  other => other
+
+/* debug config: pretty JSON of redacted config entries. */
+}
+pub fn debug_config_output(entries: _) {
+crate::json::to_string_pretty (redact_config entries)
+
+/* debug agents: sorted by id (localeCompare), pretty. */
+}
+pub fn debug_agents_output(agents: _) {
+let id_of = match _arg { /* RT-TODO: function arms/close */
+    crate::json::Object fields => (
+        match list_assoc_opt "id" fields { /* RT-TODO: match arms/close */ Some (crate::json::String id) => id | _ => "")
+    _ => "";
+  agents
+  > list_sort (|a b| crate::fuzzy::locale_compare (id_of a) (id_of b))
+  > |sorted| crate::json::to_string_pretty (crate::json::Array sorted)
+
+/* debug heap-dump messages and directory resolution. */
+}
+pub fn heap_dump_no_server_error() {
+"No background server is running. Pass --server <url> to capture a server started \
+   another way."
+}
+pub fn heap_dump_unsupported_error(url: _) {
+printf_sprintf
+    "The server at %s does not support heap dumps. Update and restart it first." url
+}
+pub fn heap_dump_ignored_directory_warning() {
+"The server ignored --directory. Update and restart it to choose where snapshots go."
+}
+pub fn heap_dump_directory(cwd: _, directory: _) /* RT-TODO: labelled/optional params */ {
+match directory { /* RT-TODO: match arms/close */
+  None => None
+  Some dir =>       if string_length dir > 0 && dir.[0] = '/' { Some dir
+      } else { Some (crate::platform::Paths.join cwd dir)
+}
+pub fn heap_dump_directory_ignored(directory: _, snapshot_path: _) /* RT-TODO: labelled/optional params */ {
+match directory { /* RT-TODO: match arms/close */
+  None => false
+  Some dir =>       let windows =
+        string_length snapshot_path >= 2
+        && ((snapshot_path.[1] = ':' && snapshot_path.[0] >= 'A' && snapshot_path.[0] <= 'z')
+           || starts_with snapshot_path "\\\\");
+      let sep = if windows { '\\' } else { '/';
+      let basename =
+        match string_rindex_opt snapshot_path sep { /* RT-TODO: match arms/close */
+        Some i => string_sub snapshot_path (i + 1) (string_length snapshot_path - i - 1)
+        None => snapshot_path;
+      let joined =
+        if ends_with dir (string_make 1 sep) { dir + basename
+        } else { dir + string_make 1 sep + basename;
+      joined != snapshot_path
+
+/* ---------- upgrade (services/updater.ts, handlers/upgrade.ts) ---------- */
+}
+pub type Method = Curl | Npm | Pnpm | Bun | Yarn | Vp | Brew | Winget;
+pub fn methods() {
+[ Curl; Npm; Pnpm; Bun; Yarn; Vp; Brew; Winget ]
+}
+pub fn method_name() {
+match _arg { /* RT-TODO: function arms/close */
+  Curl => "curl"
+  Npm => "npm"
+  Pnpm => "pnpm"
+  Bun => "bun"
+  Yarn => "yarn"
+  Vp => "vp"
+  Brew => "brew"
+  Winget => "winget"
+}
+pub fn method_of_string(s: _) {
+list_find_opt (|m| method_name m = s) methods
+}
+pub fn install_name() {
+match _arg { /* RT-TODO: function arms/close */
+  Curl => "The OpenCode installer"
+  Npm => "npm"
+  Pnpm => "pnpm"
+  Bun => "Bun"
+  Yarn => "Yarn"
+  Vp => "Vite+"
+  Brew => "Homebrew"
+  Winget => "WinGet"
+}
+pub type UpgradeError = {
+  title : String;
+  detail : String;
+  command : Option<String>;
+  retry : String;
+}
+
+/* updater-action.ts parseReleaseVersion */;
+pub struct ReleaseVersion {
+    pub major: String,
+    pub core: String,
+    pub prerelease: Vec<String>,
+}
+pub fn is_digits(s: _) {
+s != ""
+  && string_for_all (|c| c >= '0' && c <= '9') s
+}
+pub fn is_ident(s: _) {
+s != ""
+  && string_for_all
+       (|c|          (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+         || c = '-')
+       s
+}
+pub fn parse_release_version(input: _) {
+if string_length input > 256 { None
+  } else {
+    let s = trim input;
+    let s = if starts_with s "v" { string_sub s 1 (string_length s - 1) } else { s;
+    let core_part, rest =
+      match string_index_opt s '-' { /* RT-TODO: match arms/close */
+      Some i => (string_sub s 0 i, Some (string_sub s (i + 1) (string_length s - i - 1)))
+      None => (
+          match string_index_opt s '+' { /* RT-TODO: match arms/close */
+          Some i => (string_sub s 0 i, Some ("+" + string_sub s (i + 1) (string_length s - i - 1)))
+          None => (s, None));
+    let prerelease_part, build_part =
+      match rest { /* RT-TODO: match arms/close */
+      None => (None, None)
+      Some r when starts_with r "+" =>           (None, Some (string_sub r 1 (string_length r - 1)))
+      Some r => (
+          match string_index_opt r '+' { /* RT-TODO: match arms/close */
+          Some i =>               ( Some (string_sub r 0 i),
+                Some (string_sub r (i + 1) (string_length r - i - 1)) )
+          None => (Some r, None));
+    let invalid_component value =
+      (string_length value > 1 && value.[0] = '0')
+      || string_length value > 16
+      || (string_length value = 16 && value > "9007199254740991");
+    match string_split_on_char '.' core_part { /* RT-TODO: match arms/close */
+    [ major; minor; patch ]
+      when is_digits major && is_digits minor && is_digits patch
+           && not (invalid_component major)
+           && not (invalid_component minor)
+           && not (invalid_component patch) =>         let prerelease =
+          match prerelease_part { /* RT-TODO: match arms/close */
+          None => Some Vec::new()
+          Some p =>               let parts = string_split_on_char '.' p;
+              if
+                list_for_all
+                  (|id|                     is_ident id
+                    && not
+                         (string_length id > 1 && id.[0] = '0' && is_digits id))
+                  parts
+              then Some parts
+              } else { None;
+        let build_ok =
+          match build_part { /* RT-TODO: match arms/close */
+          None => true
+          Some b => list_for_all is_ident (string_split_on_char '.' b);
+        (match prerelease { /* RT-TODO: match arms/close */
+         Some prerelease when build_ok =>              Some { major; core: major + "." + minor + "." + patch; prerelease }
+         _ => None)
+    _ => None
+}
+pub fn same_release(a: _, b: _) {
+a.core = b.core
+  && list_length a.prerelease = list_length b.prerelease
+  && list_for_all2
+       (|x y|          x = y
+         || (is_digits x && is_digits y
+            && float_of_string x = float_of_string y))
+       a.prerelease b.prerelease
+}
+pub type Policy = Policy_disable | Policy_notify | Policy_auto;
+pub type UpdateAction = Action_none | Action_notify | Action_auto;
+pub fn update_action(current: _, latest: _, policy: _) /* RT-TODO: labelled/optional params */ {
+if policy = Policy_disable { Action_none
+  } else {
+    match (parse_release_version current, parse_release_version latest) { /* RT-TODO: match arms/close */
+    Some c, Some l when not (same_release c l) => (
+        match policy { /* RT-TODO: match arms/close */
+        Policy_notify => Action_notify
+        Policy_auto => Action_auto
+        Policy_disable => Action_none)
+    _ => Action_none
+}
+pub fn normalize_version(target: _) {
+let s = trim target;
+  if starts_with s "v" { string_sub s 1 (string_length s - 1) } else { s
+
+/* Release lookup URL (updater release()). */
+}
+pub fn release_url(channel: _, artifact: _, method_: _, current: _, brew_core: _) /* RT-TODO: labelled/optional params */ {
+if brew_core { "https://formulae.brew.sh/api/formula/opencode.json"
+  } else {
+    let distribution = if method_ = Some Brew { "homebrew" } else { "npm";
+    printf_sprintf "https://opencode.ai/update/api/%s/%s/%s?current=%s" channel
+      artifact distribution current
+}
+pub fn winget_package() {
+"Anomaly.OpenCode"
+}
+pub fn winget_args() {
+[ "--id"; winget_package; "--exact"; "--source"; "winget";
+    "--accept-source-agreements"; "--disable-interactivity" ]
+
+/* removalCommand; [package] is the installed package name when known. */
+}
+pub fn removal_command(npm: _, npm_prefix_args: _, package: _, method_: _) /* RT-TODO: labelled/optional params */ {
+match method_ { /* RT-TODO: match arms/close */
+  Winget => Some ("winget"  /* RT-TODO: cons */ +  "uninstall"  /* RT-TODO: cons */ +  winget_args)
+  Curl | Brew => None
+  _ => (
+      match package { /* RT-TODO: match arms/close */
+      None => None
+      Some pkg => (
+          match method_ { /* RT-TODO: match arms/close */
+          Npm => Some ([ npm; "uninstall"; "--global" ] + npm_prefix_args + [ pkg ])
+          Pnpm => Some [ "pnpm"; "remove"; "--global"; pkg ]
+          Bun => Some [ "bun"; "remove"; "--global"; pkg ]
+          Yarn => Some [ "yarn"; "global"; "remove"; pkg ]
+          Vp => Some [ "vp"; "uninstall"; "-g"; pkg ]
+          Curl | Brew | Winget => None))
+}
+pub type UpgradeCommand = {
+  command : Vec<String>;
+  display_command : Vec<String>;
+  title : Option<String>;
+  retry : Option<String>;
+}
+
+/* Command construction from updater upgrade(). [package] is the release
+   package (or "opencode" for brew core, winget package for winget);
+   [installed_package] the currently installed one when known. */;
+pub fn upgrade_commands(method_: _, version: _, package: _, installed_package: _, artifact: _, npm: _, npm_prefix_args: _, bash: _, installer: _, cache_dir: _) /* RT-TODO: labelled/optional params */ {
+let target = package + "@" + version;
+  let plain command =
+    { command; display_command: command; title: None; retry: None };
+  match method_ { /* RT-TODO: match arms/close */
+  Bun =>       [ { command:
+            [ "bun"; "install"; "--global"; "--trust"; "--cache-dir"; cache_dir; target ];
+          display_command = [ "bun"; "install"; "--global"; "--trust"; target ];
+          title = None;
+          retry = None } ]
+  Curl =>       [ { command: [ "curl"; "-fsSL"; "-o"; installer; "https://opencode.ai/v2/install" ];
+          display_command = [ "curl"; "-fsSL"; "https://opencode.ai/v2/install" ];
+          title = Some "Could not download the OpenCode installer";
+          retry = Some "Check your network, then run opencode upgrade again." };
+        { command: [ bash; installer; "--version"; version; "--no-modify-path" ];
+          display_command = [ "opencode"; "upgrade"; version; "--method"; "curl" ];
+          title = Some "The OpenCode installer failed";
+          retry = None } ]
+  Brew => [ plain [ "brew"; "upgrade"; package ] ]
+  Winget =>       [ plain
+          ([ "winget"; "upgrade" ] + winget_args
+          + [ "--version"; version; "--silent"; "--accept-package-agreements" ]) ]
+  Npm =>       let force =
+        (artifact = "cli"
+        && not
+             (match installed_package { /* RT-TODO: match arms/close */
+              Some p => ends_with p "/cli-node"
+              None => false))
+        || (match installed_package { /* RT-TODO: match arms/close */ Some p => p != package | None => false);
+      [ plain
+          ([ npm; "install"; "--global" ] + npm_prefix_args
+          + [ "--allow-scripts=" + package ]
+          + (if force { [ "--force" ] } else { Vec::new())
+          + [ target ]) ]
+  Pnpm => [ plain [ "pnpm"; "add"; "--global"; "--allow-build=" + package; target ] ]
+  Yarn => [ plain [ "yarn"; "global"; "add"; target ] ]
+  Vp =>       if match installed_package { /* RT-TODO: match arms/close */ Some p => p != package | None => false {
+        [ plain [ "vp"; "install"; "-g"; "--force"; target ] ]
+      } else { [ plain [ "vp"; "update"; "-g"; target ] ]
+}
+pub fn upgrade_migration_error(method_: _, package: _, version: _, installed_package: _) /* RT-TODO: labelled/optional params */ {
+match (method_, installed_package) { /* RT-TODO: match arms/close */
+  (Pnpm | Yarn), Some installed when installed != package =>       Some
+        (printf_sprintf "Reinstall %s@%s with %s to migrate from %s." package version
+           (method_name method_) installed)
+  _ => None
+}
+pub fn managed_error(owner_name: _, owner_command: _, target: _) /* RT-TODO: labelled/optional params */ {
+{
+    title = printf_sprintf "OpenCode is managed by %s" owner_name;
+    detail =
+      printf_sprintf
+        "This copy was installed with %s, which keeps its own record of the installed \
+         version, so OpenCode won't update it directly."
+        owner_name;
+    command = Some (owner_command + target);
+    retry = "Run the command above, then restart OpenCode.";
+  }
+}
+pub fn managed_message(error: _) {
+printf_sprintf "%s. Update it with %s" error.title
+    (match error.command { /* RT-TODO: match arms/close */ Some c => c | None => "")
+}
+pub fn could_not_detect_method_error() {
+"Could not detect the installation method. Pass --method to choose how to upgrade \
+   OpenCode."
+}
+pub fn could_not_detect_method_check_message() {
+"Could not detect the installation method. Update with your package manager or \
+   download the latest release."
+
+/* conciseDetail / resultDetail */
+}
+pub fn strip_vt(s: _) {
+let buf = buffer_create (string_length s);
+  let n = string_length s;
+  let /* RT-TODO: local rec fn */ go i =
+    if i >= n { ()
+    } } else { if s.[i] = '\x1b' && i + 1 < n && s.[i + 1] = '[' { (
+      let mut j = (i + 2);
+      while j < n && not (s.[j] >= '@' && s.[j] <= '~') {
+        j += 1
+      };
+      go (min n (j + 1)))
+    } } else { if s.[i] = '\x1b' && i + 1 < n && s.[i + 1] = ']' { (
+      let mut j = (i + 2);
+      while j < n && s.[j] != '\x07' {
+        j += 1
+      };
+      go (min n (j + 1)))
+    } else { (
+      buffer_add_char buf s.[i];
+      go (i + 1));
+  go 0;
+  buffer_contents buf
+}
+pub fn concise_detail(input: _) {
+let lines =
+    strip_vt input  /* RT-TODO: pipe */  trim  /* RT-TODO: pipe */  replace_all "\r" "\n"  /* RT-TODO: pipe */  split_lines
+    > list_map trim_end
+    > list_filter (|line| trim line != "");
+  let tail =
+    let /* RT-TODO: local rec fn */ drop n = match _arg { /* RT-TODO: function arms/close */
+      Vec::new() => Vec::new()
+      _  /* RT-TODO: cons */ +  rest when n > 0 => drop (n - 1) rest
+      items => items;
+    drop (max 0 (list_length lines - 12)) lines;
+  let tail_text = string_concat "\n" tail;
+  let clipped = string_length tail_text > 2000;
+  let detail =
+    if clipped {
+      "…" + string_sub tail_text (string_length tail_text - 1999) 1999
+    } else { tail_text;
+  if detail = "" { None
+  } } else { if list_length lines <= 12 && not clipped { Some detail
+  } else { Some (detail + "\n\nOutput shortened to the last 12 lines.")
+}
+pub fn result_detail(code: _, stdout: _, stderr: _) /* RT-TODO: labelled/optional params */ {
+match concise_detail stderr { /* RT-TODO: match arms/close */
+  Some d => d
+  None => (
+      match concise_detail stdout { /* RT-TODO: match arms/close */
+      Some d => d
+      None =>           printf_sprintf "The command exited with code %d without any error output." code)
+
+/* handlers/upgrade.ts formatUpgradeError */
+}
+pub fn wrap_text(value: _, width: _) {
+split_lines value
+  > list_concat_map (|source|          if utf8_len source <= width { [ source ]
+         } else {
+           let words =
+             string_split_on_char ' ' source
+             > list_concat_map (string_split_on_char '\t')
+             > list_filter (|w| w != "");
+           let /* RT-TODO: local rec fn */ go acc current = match _arg { /* RT-TODO: function arms/close */
+             Vec::new() => list_rev (if current = "" { acc } else { current  /* RT-TODO: cons */ +  acc)
+             word  /* RT-TODO: cons */ +  rest =>                  if current = "" { go acc word rest
+                 } } else { if utf8_len current + utf8_len word + 1 > width {
+                   go (current  /* RT-TODO: cons */ +  acc) word rest
+                 } else { go acc (current + " " + word) rest;
+           go Vec::new() "" words)
+}
+pub fn format_upgrade_error(width: _, error: _) /* RT-TODO: labelled/optional params */ {
+let clean value = strip_vt value  /* RT-TODO: pipe */  replace_all "\r" ""  /* RT-TODO: pipe */  trim;
+  let line value =
+    clean value  /* RT-TODO: pipe */  string_split_on_char ' '
+    > list_concat_map (string_split_on_char '\t')
+    > list_concat_map (string_split_on_char '\n')
+    > list_filter (|w| w != "")
+    > string_concat " ";
+  let field label value =
+    let prefix = pad_end label 9;
+    let field_width = max 24 (min 61 (width - string_length prefix - 10));
+    wrap_text value field_width
+    > list_mapi (|index l|            (if index = 0 { prefix } else { string_make (string_length prefix) ' ') + l)
+    > string_concat "\n";
+  let detail = wrap_text (clean error.detail) (max 24 (width - 7))  /* RT-TODO: pipe */  string_concat "\n";
+  [ line error.title; ""; detail ]
+  + (match error.command { /* RT-TODO: match arms/close */
+     Some command => [ ""; field "Command" (line command) ]
+     None => Vec::new())
+  + [ field "Retry" (line error.retry) ]
+  > string_concat "\n"
+
+/* Handler message sequence (clack intro/log/outro text). */
+}
+pub enum UpgradePlan {
+    Upgrade_error(String),
+    Upgrade_skipped(Vec<String>),
+    Upgrade_run({ lines : Vec<String>; method_ : method_; version : String }),
+}
+pub fn plan_upgrade(current: _, requested_method: _, detected_method: _, managed: _, target: _, latest: _) /* RT-TODO: labelled/optional params */ {
+match (match requested_method { /* RT-TODO: match arms/close */ Some m => Some m | None => detected_method) with
+  None =>       Upgrade_error
+        (match managed { /* RT-TODO: match arms/close */
+         Some error => format_upgrade_error ~width:80 error
+         None => could_not_detect_method_error)
+  Some method_ =>       let target = match target { /* RT-TODO: match arms/close */ Some t => t | None => latest;
+      let version = normalize_version target;
+      let using = printf_sprintf "Using method: %s" (method_name method_);
+      if version = current {
+        Upgrade_skipped
+          [ "Upgrade"; using;
+            printf_sprintf "OpenCode upgrade skipped: %s is already installed" version;
+            "Done" ]
+      } else {
+        Upgrade_run
+          {
+            lines =
+              [ "Upgrade"; using;
+                printf_sprintf "From %s → %s" current version;
+                "Upgrading..." ];
+            method_;
+            version;
+          }
+}
+pub fn upgrade_complete_lines() {
+[ "Upgrade complete"; "Done" ]
+}
+pub fn upgrade_failed_lines() {
+[ "Upgrade failed" ]
+
+/* ---------- uninstall (handlers/uninstall.ts) ---------- */
+}
+pub fn is_service_registration(name: _) {
+starts_with name "service"
+  && ends_with name ".json"
+  &&
+  let middle =
+    string_sub name 7 (string_length name - 7 - 5);
+  middle = "" || starts_with middle "-"
+}
+pub fn clean_shell_config(content: _) {
+let lines = split_lines content;
+  let entry line =
+    let t = trim line;
+    (starts_with t "export PATH=" || starts_with t "fish_add_path ")
+    && contains_sub line ".opencode/bin";
+  lines
+  > list_mapi (|index line| (index, line))
+  > list_filter (|(index, line)|          (not (entry line))
+         && not
+              (trim line = "# opencode"
+              && entry (match list_nth_opt lines (index + 1) { /* RT-TODO: match arms/close */ Some l => l | None => "")))
+  > list_map snd
+  > string_concat "\n"
+}
+pub fn shell_config_candidates(home: _, xdg_config: _, zdotdir: _, shell: _) /* RT-TODO: labelled/optional params */ {
+let join = crate::platform::Paths.join;
+  let join_all = crate::platform::Paths.join_all;
+  let candidates =
+    match shell { /* RT-TODO: match arms/close */
+    "fish" =>         [ join_all home [ ".config"; "fish"; "config.fish" ];
+          join_all xdg_config [ "fish"; "config.fish" ] ]
+    "zsh" =>         [ join zdotdir ".zshrc"; join zdotdir ".zshenv";
+          join_all xdg_config [ "zsh"; ".zshrc" ];
+          join_all xdg_config [ "zsh"; ".zshenv" ] ]
+    "ash" | "sh" => [ join home ".ashrc"; join home ".profile" ]
+    _ =>         [ join home ".bashrc"; join home ".bash_profile"; join home ".profile";
+          join_all xdg_config [ "bash"; ".bashrc" ];
+          join_all xdg_config [ "bash"; ".bash_profile" ] ];
+  list_sort_uniq string_compare candidates
+  > |sorted|   /* JS Set keeps first-seen order; restore it. */
+  list_filter (|c| list_mem c sorted) candidates
+  > list_fold_left
+       (|acc c| if list_mem c acc { acc } else { acc + [ c ])
+       Vec::new()
+}
+pub type UninstallPlanInput = {
+  method_ : Option<method_>;
+  cache : String;
+  cache_exists : bool;
+  state : String;
+  services : Vec<String>;
+  shell_files : Vec<String>;
+  removal : Vec<String> option;
+  exec_path : String;
+}
+
+/* Lines printed before the dry-run/confirm branch. */;
+pub fn uninstall_plan_lines(input: _) {
+[ "Uninstall OpenCode";
+    printf_sprintf "Installation method: %s"
+      (match input.method_ { /* RT-TODO: match arms/close */ Some m => method_name m | None => "unknown");
+    "The following global files will be removed (shared by OpenCode versions and \
+     channels):" ]
+  + (if input.cache_exists { [ "  Cache: " + input.cache ] } else { Vec::new())
+  + (input.services
+    > list_map (|name|            "  Stop background service and persistent terminals: "
+           + crate::platform::Paths.join input.state name))
+  + (input.shell_files  /* RT-TODO: pipe */  list_map (|file| "  Shell PATH: " + file))
+  + (match input.removal { /* RT-TODO: match arms/close */
+     Some command => [ "  Package: " + string_concat " " command ]
+     None => Vec::new())
+  + (if input.method_ = Some Curl {
+       [ "  Binary (manual removal): " + input.exec_path ]
+     } else { Vec::new())
+  + if input.method_ = None {
+      [ "Could not detect the installation method. Remove the installation manually \
+         after cleanup." ]
+    } else { Vec::new()
+}
+pub fn uninstall_dry_run_lines() {
+[ "Dry run - no changes made"; "Done" ]
+}
+pub fn uninstall_cancelled_lines() {
+[ "Cancelled" ]
+}
+pub fn uninstall_confirm_message() {
+"Are you sure you want to uninstall?"
+}
+pub fn uninstall_noninteractive_error() {
+"Use --force to uninstall without an interactive terminal, or --dry-run to preview."
+}
+pub fn uninstall_binary_removal_lines(exec_path: _) {
+[ "To finish removing the binary, run:";
+    printf_sprintf "  rm '%s'" (replace_all "'" "'\\''" exec_path) ]
+}

@@ -1,0 +1,964 @@
+// Ported from lib/tui_app.ml (ococ 0.1.249)
+// Part p34 of tui_app: source lines 27001-27861.
+// RT-TODO: fragment of a larger declaration (step_term_event or a
+// rendering fn); stitch with neighbouring parts in compile phase.
+// Labelled args positional with /*label=*/ markers; record type
+// names guessed from the update base; variant tuple payloads
+// flattened; OCaml == is physical equality, printed as ==; Vec
+// patterns use slice shape; string patterns match String (as_str
+// in compile phase); top-level signatures approximate.
+/* ui/dialog.tsx backdrop dismiss flag, captured at
+mouseDown before the press clears the selection: a live
+selection or a press inside the dialog/panel content
+keeps the matching outside mouseUp from closing it */
+   let state = match kind {
+       Press(Left) if state.dialog != None || state.panel != None => {
+           let w = width(state);
+           let h = height(state);
+           let inside = match (state.dialog, state.panel) {
+               (Some((_, dialog)), _) => {
+                   crate::tui_dialog::inside_box(
+                       /*width=*/ w,
+                       /*height=*/ h,
+                       dialog,
+                       /*x=*/ x,
+                       /*y=*/ y,
+                   )
+               }
+               (None, Some((Diff, _))) => true,
+               (None, Some((_, panel))) => {
+                   let bw = crate::tui_pixel::box_width(/*width=*/ w, panel.size);
+                   let box_x = std::cmp::max(0, ((w - bw) / 2));
+                   let box_y = ((((h) as f64 / 4.0)).ceil()) as i64;
+                   x >= box_x
+                       && x < box_x + bw
+                       && y >= box_y
+                       && y < box_y + 3 + (panel.lines).len() as i64 + 3
+               }
+               (None, None) => false,
+           };
+           State { dialog_dismiss_blocked: state.text_selection != None || inside, ..state.clone() }
+       }
+       _ => state,
+   };
+   let state = match kind {
+       Press(Left) => {
+/* multi-click (opentui): press 2 in the transcript
+      selects the word, press 3 the line, within 500ms
+      near the same cell; the span then drag-extends by
+      word/line. Presses elsewhere reset the history
+      (clearSelection resets multi-click). */
+           let layout = layout_of(/*width=*/ width(state), state);
+           let strip = if layout.tabs_horizontal { 1 } else { 0 };
+           let (_, view, _, _) = transcript_metrics(state);
+           let in_transcript = state.dialog == None
+               && state.panel == None
+               && state.connect_view == None
+               && x >= layout.tabs_width
+               && x < layout.tabs_width + layout.content_width
+               && y >= strip
+               && y < strip + view;
+/* diff viewer and dialogs are selectable surfaces
+      too (dialog.tsx: a selection release copies and
+      must not dismiss); clip is the full width there */
+           let on_diff = (match state.panel { Some((Diff, _)) => true, _ => false })
+               && state.connect_view == None
+               && !(state.terminal_active);
+           let on_dialog = state.panel == None
+               && state.dialog != None
+               && state.connect_view == None
+               && !(state.terminal_active);
+           let clip = if in_transcript {
+               Some((layout.tabs_width, layout.tabs_width + layout.content_width))
+           } else if on_diff && diff_docked_at(/*width=*/ width(state), state) {
+               Some((layout.tabs_width + layout.content_width, width(state)))
+           } else if on_diff || on_dialog {
+               Some((0, width(state)))
+           } else {
+               None
+           };
+           if clip == None {
+               State {
+                   mouse_press: Some((x, y)),
+                   text_selection: None,
+                   click_history: None,
+                   sel_behavior: Cell,
+                   sel_anchor_span: None,
+                   sel_clip: None,
+                   sel_autoscroll: None,
+                   ..state.clone()
+               }
+           } else {
+               let (clip_lo, clip_hi) = (clip).unwrap();
+               let count = match state.click_history {
+                   Some((at, px, py, n)) if now - at <= 0.5 && ((x - px)).abs() <= 2 && ((y - py)).abs() <= 1 => {
+                       if n >= 3 { 1 } else { n + 1 }
+                   }
+                   _ => 1,
+               };
+               let behavior = match count { 2 => Word, 3 => Line, _ => Cell };
+               let span = match behavior {
+                   Cell => None,
+                   behavior @ (Word | Line) => {
+                       let lines = render_lines(
+                       /*color=*/ false,
+                       /*width=*/ width(state),
+                       /*height=*/ height(state),
+                       state,
+                       );
+                       if behavior == Word {
+                       word_span_at(/*clip_lo=*/ clip_lo, /*clip_hi=*/ clip_hi, lines, x, y)
+                       } else {
+                       line_span_at(/*clip_lo=*/ clip_lo, /*clip_hi=*/ clip_hi, lines, y)
+                       }
+                   }
+               };
+               State {
+                   mouse_press: Some((x, y)),
+                   click_history: Some((now, x, y, count)),
+                   sel_behavior: behavior,
+                   sel_anchor_span: span,
+                   sel_clip: clip,
+                   sel_autoscroll: None,
+                   text_selection: span,
+                   text_selecting: span != None,
+                   ..state.clone()
+               }
+           }
+       }
+       _ => state,
+   };
+   let state = if kind == Drag && state.tab_dragging == None {
+       let layout = layout_of(/*width=*/ width(state), state);
+       let over_tabs = if layout.tabs_horizontal { y == 0 } else { x < layout.tabs_width };
+       if over_tabs {
+           state
+/* strip onMouseOut: releaseCloseHold */
+       } else {
+           State { tab_hovered: None, tab_close_hold: None, ..state.clone() }
+       }
+   } else {
+       state
+   };
+/* onMouseUp semantics with a small movement tolerance:
+a real trackpad click often releases a cell or two from
+the press cell, and requiring the exact cell made card
+and link clicks silently do nothing */
+   let plain_click = kind == Release
+       && match state.mouse_press {
+           Some((px, py)) => ((x - px)).abs() <= 2 && ((y - py)).abs() <= 1,
+           None => false,
+       };
+   let press_cell = state.mouse_press;
+/* the press anchor dies with the release; leaving it set
+made later hover motion look like a selection drag */
+   let state = if kind == Release { State { mouse_press: None, ..state.clone() } } else { state };
+   let w = width(state);
+   let h = height(state);
+   let theme = tui(state).theme;
+/* indicator hover tooltip is a no-button hover
+  affordance; indicator_at renders a full plain frame
+  to find the info-bar row, so running it on every
+  selection-drag motion doubled the frame cost
+  (user 2026-12-31 drag-selection lag) */
+   let state = if kind != Drag || state.mouse_press != None {
+       state
+   } else {
+       match indicator_at(state, /*x=*/ x, /*y=*/ y) {
+           Some((e, command)) => {
+               if state.indicator_hovered == Some(e.name) {
+                   state
+               } else {
+                   show_toast(
+                       State { indicator_hovered: Some(e.name), ..state.clone() },
+                       crate::tui_screens::toast_make(
+                       /*variant=*/ crate::tui_screens::Toast_info,
+                       /*duration_ms=*/ 3000,
+                       format!("{}{}",
+                       e.icon,
+                       format!("{}{}",
+                       " ".to_string(),
+                       format!("{}{}",
+                       e.name,
+                       format!("{}{}",
+                       " [".to_string(),
+                       format!("{}{}",
+                       e.state,
+                       format!("{}{}",
+                       "] — ".to_string(),
+                       format!("{}{}",
+                       e.meaning,
+                       format!("{}{}",
+                       "  (click: ".to_string(),
+                       format!("{}{}", command, ")".to_string()),
+                       ),
+                       ),
+                       ),
+                       ),
+                       ),
+                       ),
+                       ),
+                       ),
+                       ),
+                   )
+               }
+           }
+           None => State { indicator_hovered: None, ..state.clone() },
+       }
+   };
+/* transcript scrollbar (opentui ScrollBar: draggable thumb,
+track press jumps): track column at the content column's
+right edge, same geometry as the image overlay. The
+geometry needs transcript_metrics (history chunk pass),
+so compute it only for the events that can use it --
+a thumb drag or a left press -- not per selection
+motion. */
+   let scrollbar = if {
+       !(state.screens.session_scrollbar)
+           || state.dialog != None
+           || state.panel != None
+           || state.connect_view != None
+           || is_home(state)
+           || !(((state.scrollbar_drag != None && kind == Drag) || kind == Press(Left)))
+   } {
+       None
+   } else {
+       let layout = layout_of(/*width=*/ w, state);
+       let (total, view, max_offset, offset) = transcript_metrics(state);
+/* verticalScrollbarOptions visible=showScrollbar: the
+    track shows even when the rows fit (full-height
+    thumb); a track press then moves nothing */
+       let strip = if layout.tabs_horizontal { 1 } else { 0 };
+       let (start, thumb) = crate::tui_pixel::scrollbar_geometry(
+           /*height=*/ view,
+           /*total=*/ total,
+           /*view=*/ view,
+           /*offset=*/ offset,
+       );
+       Some((layout.tabs_width + layout.content_width - 1, strip, view, max_offset, start, thumb))
+   };
+   let scrollbar_to = |state, grab, y| {
+       match scrollbar {
+           None => state,
+           Some((_, strip, view, max_offset, _, thumb)) => {
+               let start = std::cmp::max(0, std::cmp::min((view - thumb), (y - strip - grab)));
+               let offset = if view - thumb <= 0 { max_offset } else { start * max_offset / (view - thumb) };
+               set_transcript_offset(state, offset)
+           }
+       }
+   };
+/* text selection (app.tsx onMouseUp copy-on-select,
+util/selection.ts): drag beyond click tolerance selects
+rendered cells; release copies in select mode, manual
+mode copies on right-click / Ctrl+C. Scrollbar and tab
+drags keep precedence. */
+   let sel_surface = state.connect_view == None
+       && state.dialog != None
+           || (match state.panel { None => true, Some((Diff, _)) => true, Some(_) => false });
+   let sel_ok = sel_surface
+       && state.scrollbar_drag == None
+       && state.tab_dragging == None
+       && state.pane_resizing == None;
+/* Every layout is bounded, so a press in the tab
+strip/rail or the sidebar never starts a selection, and
+the drag endpoint clamps into the surface clip
+(highlight and copy clip to the same bounds as a second
+guard). Diff/dialog surfaces clip to the full width and
+the screen height; the transcript endpoint may run past
+the bottom edge to arm autoscroll. */
+   let sel_layout = layout_of(/*width=*/ w, state);
+   let sel_strip = if sel_layout.tabs_horizontal { 1 } else { 0 };
+   let (sel_lo, sel_hi) = match state.sel_clip {
+       Some((lo, hi)) => (lo, hi - 1),
+       None => (sel_layout.tabs_width, sel_layout.tabs_width + sel_layout.content_width - 1),
+   };
+   let in_transcript = |(px, py)| {
+       px >= sel_lo
+           && px <= sel_hi
+           && state.dialog != None
+               || (match state.panel { Some((Diff, _)) => true, _ => false })
+               || py >= sel_strip
+   };
+   let clamp_sel = |(px, py)| {
+       if state.dialog != None || (match state.panel { Some((Diff, _)) => true, _ => false }) {
+           (
+               std::cmp::max(sel_lo, std::cmp::min(sel_hi, px)),
+               std::cmp::max(0, std::cmp::min((h - 1), py)),
+           )
+       } else {
+           (std::cmp::max(sel_lo, std::cmp::min(sel_hi, px)), std::cmp::max(sel_strip, py))
+       }
+   };
+   let sel_dragging = sel_ok
+       && kind == Drag
+       && match state.mouse_press {
+           Some(anchor @ (px, py)) => {
+               in_transcript(anchor)
+                   && (state.sel_anchor_span != None || ((x - px)).abs() > 2 || ((y - py)).abs() > 1)
+           }
+           None => false,
+       };
+/* pointer beyond the transcript edge while selecting:
+arm autoscroll (tick steps it); back inside disarms */
+   let autoscroll = if {
+       (sel_dragging || (sel_ok && kind == Drag && state.text_selecting))
+           && state.dialog == None
+           && state.panel == None
+   } {
+       let layout = layout_of(/*width=*/ w, state);
+       let strip = if layout.tabs_horizontal { 1 } else { 0 };
+       let view = transcript_view_height(state);
+       if y <= strip {
+           Some((-(1), x, now - 0.05))
+       } else if y >= strip + view {
+           Some((1, x, now - 0.05))
+       } else {
+           None
+       }
+   } else {
+       state.sel_autoscroll
+   };
+   let steer_click_hit = if {
+       plain_click
+           && state.dialog == None
+           && state.panel == None
+           && state.connect_view == None
+           && state.text_selection == None
+           && !(is_home(state))
+   } {
+       let steer = (state.queued).iter().filter(|__x| ((|entry| entry.pending_delivery == Steer && entry.pending_session_id == crate::session::id(tui(state).session)))((*__x).clone())).cloned().collect::<Vec<_>>();
+       if steer == Vec::new() {
+           None
+       } else {
+           let lines = render_lines(/*color=*/ false, /*width=*/ w, /*height=*/ h, state);
+           crate::list::find_opt(
+               |entry| {
+                   let first = match
+                       (entry.pending_text).split((b'\n') as char).map(|__p| __p.to_string()).collect::<Vec<_>>()
+                   {
+                       [] => "".to_string(),
+                       [line, _ @ ..] => (line).trim().to_string(),
+                   };
+                   if first == "".to_string() {
+                       false
+                   } else {
+                       let rows = crate::list::map(
+                       fst,
+                       crate::list::filter(
+                       |(_, line)| {
+                       // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
+                       let contains = |j| {
+                       j + (first).len() as i64 <= (line).len() as i64
+                       && (line)[((j) as usize)..(((j) + ((first).len() as i64)) as usize)].to_string() /* RT-TODO: OCaml byte slice */
+                       == first
+                       || contains((j + 1))
+                       };
+                       contains(0)
+                       },
+                       (lines).iter().enumerate().map(|(__i, __x)| ((|i, line| (i, line)))(__i as i64, __x.clone())).collect::<Vec<_>>(),
+                       ),
+                       );
+                       match (rows).iter().rev().cloned().collect::<Vec<_>>() {
+                       [last, _ @ ..] => {
+                       let span = ((entry.pending_text).split((b'\n') as char).map(|__p| __p.to_string()).collect::<Vec<_>>()).len() as i64;
+                       y >= last && y < last + std::cmp::max(1, span) + 1
+                       }
+                       [] => false,
+                       }
+                   }
+               },
+               steer,
+           )
+       }
+   } else {
+       None
+   };
+/* hover (latest_hovered) and plain-click only: the hit
+  test renders a full plain frame, and a selection
+  drag through the bottom half paid it per motion */
+   let jump_hit = (plain_click || state.mouse_press == None)
+       && state.dialog == None
+       && state.panel == None
+       && state.connect_view == None
+       && !(is_home(state))
+       && away_from_bottom(state)
+       && y > h / 2
+       && jump_latest_at(
+           render_lines(/*color=*/ false, /*width=*/ w, /*height=*/ h, state),
+           /*x=*/ x,
+           /*y=*/ y,
+       );
+   let stuck_hit = state.dialog == None
+       && state.panel == None
+       && state.connect_view == None
+       && !(is_home(state))
+       && let layout = layout_of(/*width=*/ w, state);
+       let strip = if layout.tabs_horizontal { 1 } else { 0 };
+       y == strip
+           && x >= layout.tabs_width
+           && x < layout.tabs_width + layout.content_width
+           && stuck_header_of(state) != None;
+/* group-view.tsx / CompactionMessage / TurnTokenUsage /
+SessionNoticeMessageV2 / ExecuteCallView / InlineTool
+onMouseOver/onMouseOut: the disclosure header (or
+foldable compaction divider, turn-usage summary,
+subagent completion notice, expandable execute call
+row, or onClick InlineTool row -- generic details,
+subagent, execute dialog) under the pointer takes the
+hover color; leaving the row (or the transcript)
+clears it.  The sticky copy on the first line is
+stuck_hovered's. */
+   let transcript_hovered = if kind != Drag || state.mouse_press != None {
+       state.transcript_hovered
+   } else if {
+       state.dialog != None || state.panel != None || state.connect_view != None || is_home(state)
+   } {
+       None
+   } else {
+       let layout = layout_of(/*width=*/ w, state);
+       let strip = if layout.tabs_horizontal { 1 } else { 0 };
+       let (_, view, _, offset) = transcript_metrics(state);
+       if {
+           x < layout.tabs_width
+               || x >= layout.tabs_width + layout.content_width
+               || y < strip
+               || y >= strip + view
+               || (y == strip && stuck_header_of(state) != None)
+       } {
+           None
+       } else {
+           let history_row = offset + (y - strip) - 1;
+           match
+               crate::option::map(
+                   (|span| span.span_key),
+                   crate::list::find_opt(
+                       |span| {
+                       crate::tui_message::is_transcript_hover_key(span.span_key)
+                       && span.span_offset == history_row
+                       || crate::tui_message::is_transcript_hover_range_key(span.span_key)
+                       && span.span_offset <= history_row
+                       && history_row < span.span_offset + span.span_height
+                       },
+                       group_summary_spans_of(state),
+                   ),
+               )
+           {
+               key @ Some(_) => key,
+               None => {
+/* RevertMessage's panel is not a history chunk:
+          its rows follow the history, and the bare
+          "revert" key deepens it (no chunk claims it) */
+                   match revert_row_range_of(state) {
+                       Some((start, len)) if history_row >= start && history_row < start + len => {
+                       Some("revert".to_string())
+                       }
+                       _ => None,
+                   }
+               }
+           }
+       }
+   };
+   let state = if kind == Drag && state.mouse_press == None {
+       State {
+           latest_hovered: jump_hit,
+           stuck_hovered: stuck_hit,
+           transcript_hovered,
+           queued_hovered: state.dialog == None
+               && state.panel == None
+               && state.connect_view == None
+               && queued_dock_at(state, /*x=*/ x, /*y=*/ y),
+           ..state.clone()
+       }
+   } else {
+       state
+   };
+/* session-link.ts onMouseUp: plainClick (press+release
+same cell, no modifiers, no selection) on a session
+link stopPropagation, clears any dialog stack and
+navigates; it wins over the user-message/URL clicks
+below. The transcript is only reachable with no dialog
+or panel open here. */
+   let session_link_hit = let exact_plain = kind == Release
+       && press_cell == Some((x, y))
+       && state.text_selection == None
+       && !((mods).iter().any(|__x| ((|m| m == Ctrl || m == Meta || m == Shift))(__x.clone())));
+   if {
+       exact_plain
+           && state.dialog == None
+           && state.panel == None
+           && state.connect_view == None
+           && !(is_home(state))
+   } {
+       session_link_click(
+           /*plain_click=*/ exact_plain,
+           /*dialog_open=*/ false,
+           session_link_target_at(state, /*x=*/ x, /*y=*/ y),
+       )
+   } else {
+       None
+   };
+/* routes/session UserMessage onMouseUp: a plain click on a
+user message body opens DialogMessage (steer rows keep
+their Pending steer dialog above; a click on a link or
+ending a selection opens nothing here) */
+   let user_click = if {
+       plain_click
+           && state.dialog == None
+           && state.panel == None
+           && state.connect_view == None
+           && state.text_selection == None
+           && !(is_home(state))
+   } {
+       let layout = layout_of(/*width=*/ w, state);
+       let strip = if layout.tabs_horizontal { 1 } else { 0 };
+       let (_, view, _, offset) = transcript_metrics(state);
+       if {
+           x < layout.tabs_width
+               || x >= layout.tabs_width + layout.content_width
+               || y < strip
+               || y >= strip + view
+               || crate::tui_notty::link_at_lines(
+                   render_lines(/*color=*/ false, /*width=*/ w, /*height=*/ h, state),
+                   /*x=*/ x,
+                   /*y=*/ y,
+               )
+                   != None
+       } {
+           None
+       } else {
+           let history_row = offset + (y - strip) - 1;
+           match
+               (message_row_starts_of(state)).iter().find(|__x| ((|(_, start, height)| height > 1 && history_row >= start && history_row < start + height - 1))((*__x).clone())).cloned()
+           {
+               Some((id, _, _)) => {
+                   match message_by_id(state, id) {
+                       Some(crate::message::User(_)) => Some(id),
+                       _ => None,
+                   }
+               }
+               None => None,
+           }
+       }
+   } else {
+       None
+   };
+/* routes/session RevertMessage onMouseUp: a plain click
+on the staged-revert panel clears the revert (the
+session.redo arm: busy rejects with a toast, the
+restored prompt leaves the composer); a click ending
+a selection does nothing */
+   let revert_click = plain_click
+       && state.dialog == None
+       && state.panel == None
+       && state.connect_view == None
+       && state.text_selection == None
+       && !(is_home(state))
+       && let layout = layout_of(/*width=*/ w, state);
+       let strip = if layout.tabs_horizontal { 1 } else { 0 };
+       let (_, view, _, offset) = transcript_metrics(state);
+       x >= layout.tabs_width
+           && x < layout.tabs_width + layout.content_width
+           && y >= strip
+           && y < strip + view
+           && let history_row = offset + (y - strip) - 1;
+           match revert_row_range_of(state) {
+               Some((start, len)) => history_row >= start && history_row < start + len,
+               None => false,
+           };
+   let goal_click = plain_click
+       && state.dialog == None
+       && state.panel == None
+       && state.connect_view == None
+       && state.goal_view != None
+/* the label lives in the prompt footer (bottom rows);
+  a transcript row quoting it must not open the dialog */
+       && y >= h - 3
+       && let label = crate::tui_screens::goal_footer_label((state.goal_view).unwrap().goal_status);
+/* cell columns, not byte offsets: a multibyte prefix
+  (live-counts "↓ 1 shell · ", tabs rail) shifted the
+  old byte-index window right of the visible label and
+  clicks on ◎/goal missed */
+       label_at(
+           render_lines(/*color=*/ false, /*width=*/ w, /*height=*/ h, state),
+           label,
+           /*x=*/ x,
+           /*y=*/ y,
+       );
+   if session_link_hit != None {
+       match session_link_hit {
+           Some((clear_dialogs, session_id)) => {
+               (
+                   (if clear_dialogs { close_dialog(state) } else { state }),
+                   Activate_session(session_id),
+               )
+           }
+           None => (state, Continue),
+       }
+   } else if {
+/* file-path click: exact plain click on a painted path
+  opens its preview, winning over user-message/URL
+  handling below (session links keep precedence) */
+       kind == Release
+           && press_cell == Some((x, y))
+           && state.text_selection == None
+           && !((mods).iter().any(|__x| ((|m| m == Ctrl || m == Meta || m == Shift))(__x.clone())))
+           && state.dialog == None
+           && state.panel == None
+           && state.connect_view == None
+           && !(is_home(state))
+           && file_link_target_at(state, /*x=*/ x, /*y=*/ y) != None
+   } {
+       match file_link_target_at(state, /*x=*/ x, /*y=*/ y) {
+           Some(path) => open_file_preview(state, path),
+           None => (state, Continue),
+       }
+   } else if {
+/* sidebar lock row click (user 2026-12-30): toggles the
+  lock, persisted as sidebarLocked in layout.json */
+       plain_click
+           && state.dialog == None
+           && state.panel == None
+           && state.connect_view == None
+           && !(is_home(state))
+           && state.screens.plugin_panel == None
+           && !(state.terminal_active)
+           && !(diff_panel_open(state))
+           && let layout = layout_of(/*width=*/ w, state);
+           match sidebar_geometry(/*width=*/ w, state, layout) {
+               Some((panel_x, panel_w)) => {
+                   let strip = if layout.tabs_horizontal { 1 } else { 0 };
+                   x >= panel_x
+                       && x < panel_x + panel_w
+                       && y == strip + crate::tui_sidebar::lock_row(/*width=*/ panel_w, state.sidebar)
+               }
+               None => false,
+           }
+   } {
+       let locked = !(state.sidebar.locked);
+       (
+           show_toast(
+               State {
+                   sidebar_floating: (if locked { false } else { state.sidebar_floating }),
+                   sidebar: Sidebar {
+                       locked,
+                       open_: locked || state.sidebar.open_,
+                       visible: true,
+                       ..state.sidebar.clone()
+                   },
+                   layout_sidebar: (if locked { Some("auto".to_string()) } else { state.layout_sidebar }),
+                   ..state.clone()
+               },
+               crate::tui_screens::toast_make(
+                   /*variant=*/ crate::tui_screens::Toast_info,
+                   /*duration_ms=*/ 5000,
+                   if locked {
+                       "Sidebar locked u{2014} it will not auto-hide".to_string()
+                   } else {
+                       "Sidebar unlocked".to_string()
+                   },
+               ),
+           ),
+           Layout_changed(
+               { let mut __v = vec![
+                   ("sidebarLocked".to_string(), crate::json::Json::Bool(locked))];
+                   __v.extend(if locked {
+                       vec![("sidebar".to_string(), crate::json::Json::String("auto".to_string()))]
+                   } else {
+                       Vec::new()
+                   }); __v },
+           ),
+       )
+   } else if {
+/* sidebar.rs overlay on_mouse: a click on the scrim,
+  outside the panel, closes any sidebar shown over the
+  transcript -- a floated one with no layout state
+  recorded, the toggle-opened one as its key would */
+       plain_click
+           && state.dialog == None
+           && state.panel == None
+           && state.connect_view == None
+           && !(is_home(state))
+           && let layout = layout_of(/*width=*/ w, state);
+           layout.sidebar_overlay
+               && !(state.sidebar.locked)
+               && match sidebar_geometry(/*width=*/ w, state, layout) {
+                   Some((panel_x, _)) => x < panel_x,
+                   None => false,
+               }
+   } {
+       if sidebar_floating_shown(state) {
+           (State { sidebar_floating: false, ..state.clone() }, Continue)
+       } else {
+           (
+               State {
+                   layout_sidebar: Some("hide".to_string()),
+                   sidebar: Sidebar { visible: false, open_: false, ..state.sidebar.clone() },
+                   ..state.clone()
+               },
+               Layout_changed(
+                   vec![("sidebar".to_string(), crate::json::Json::String("hide".to_string()))],
+               ),
+           )
+       }
+   } else if {
+/* prompt_footer.rs indicator Click: session.sidebar.toggle
+  with input "float" -- floats the hidden sidebar over
+  the transcript at any width (no layout state
+  recorded), or closes the shown one as the key would.
+  A panel holding the right pane leaves it hidden, as
+  layout clears a float it cannot place. */
+       plain_click
+           && state.dialog == None
+           && state.panel == None
+           && state.connect_view == None
+           && !(is_home(state))
+           && state.screens.plugin_panel == None
+           && !(diff_panel_open(state))
+           && y >= h - 3
+           && (state.live.interrupt_armed_at == None || w >= 80)
+           && let layout = layout_of(/*width=*/ w, state);
+           !(layout.sidebar_overlay)
+               && let live_width = match footer_pill(state) {
+                   Some((label, _)) => crate::tui::text_width(label) + 2,
+                   None => 0,
+               };
+               let label = crate::tui::footer_indicator_visible(
+                   /*hints=*/ setting_bool_of(state, vec!["prompt".to_string(), "hints".to_string()], true),
+                   /*live_width=*/ live_width,
+                   /*cost=*/ (state.sidebar.cost, state.sidebar.subagent_cost),
+                   /*show_cost=*/ setting_bool_of(
+                       state,
+                       vec!["session".to_string(), "footer_cost".to_string()],
+                       false,
+                   ),
+                   /*sidebar_open=*/ sidebar_floating_shown(state)
+                       || !(state.terminal_active)
+                       && sidebar_shown_at(/*width=*/ w, /*tabs_width=*/ layout.tabs_width, state),
+                   /*commands_key=*/ crate::tui_dialog::shortcut_label(
+                       state.screens.keybinds,
+                       "command.palette.show".to_string(),
+                   ),
+                   /*terminal_width=*/ w,
+                   tui(state),
+               );
+               label != "".to_string()
+                   && label_at(
+                       render_lines(/*color=*/ false, /*width=*/ w, /*height=*/ h, state),
+                       label,
+                       /*x=*/ x,
+                       /*y=*/ y,
+                   )
+   } {
+       let layout = layout_of(/*width=*/ w, state);
+       if !(state.terminal_active) && layout.sidebar_width > 0 {
+/* placed docked: float() toggles, persisting hide */
+           dispatch_command(state, "session.sidebar.toggle".to_string())
+       } else {
+           (State { sidebar_floating: true, ..state.clone() }, Continue)
+       }
+   } else if {
+       plain_click
+           && state.dialog == None
+           && state.panel == None
+           && state.connect_view == None
+           && state.tab_menu == None
+           && split_other_hit(state, /*x=*/ x, /*y=*/ y)
+   } {
+       split_focus_other(state)
+   } else if plain_click && jump_hit {
+/* session-jump-to-latest onMouseUp=toBottom */
+       (transcript_last(state), Continue)
+   } else if plain_click && indicator_at(state, /*x=*/ x, /*y=*/ y) != None {
+       match indicator_at(state, /*x=*/ x, /*y=*/ y) {
+           Some((_, command)) => submit_prompt(state, command),
+           None => (state, Continue),
+       }
+   } else if goal_click {
+       (open_goal(state, state.goal_view), Continue)
+   } else if {
+/* prompt footer live pill (footer.tsx onMouseUp /
+  prompt_footer.rs Click): dispatch session.child.first
+  with the pill's tab, opening that tab even over an
+  open picker or a child session. The spinner glyph
+  and its space are part of the pill box, so a click
+  there maps onto the label start. */
+       plain_click
+           && state.dialog == None
+           && state.panel == None
+           && state.connect_view == None
+           && y >= h - 3
+           && match footer_pill(state) {
+               None => false,
+               Some((label, _)) => {
+                   let lines = render_lines(/*color=*/ false, /*width=*/ w, /*height=*/ h, state);
+                   label_at(lines, label, /*x=*/ x, /*y=*/ y)
+                       || label_at(lines, label, /*x=*/ (x + 2), /*y=*/ y)
+               }
+           }
+   } {
+       match footer_pill(state) {
+           Some((_, tab)) => open_subagents_composer(/*tab=*/ tab, state),
+           None => (state, Continue),
+       }
+   } else if {
+/* QueuedPromptDock onMouseUp opens the queued dialog */
+       plain_click
+           && state.dialog == None
+           && state.panel == None
+           && state.connect_view == None
+           && state.text_selection == None
+           && queued_dock_at(state, /*x=*/ x, /*y=*/ y)
+   } {
+       (open_dialog(state, Queued_prompts), Continue)
+   } else if state.reply_menu != None {
+/* cxu message menu: hover highlights, mouseUp runs,
+  backdrop/right press closes */
+       match reply_menu_geometry(state) {
+           None => (State { reply_menu: None, ..state.clone() }, Continue),
+           Some((left, top, menu_width, menu_height, _)) => {
+               let inside = x >= left && x < left + menu_width && y >= top && y < top + menu_height;
+               let index = y - top;
+               match kind {
+                   Drag => {
+                       let selected = if inside { Some(index) } else { None };
+                       match state.reply_menu {
+                       Some((mx, my, text, _)) => {
+                       (
+                       State {
+                       reply_menu: Some((mx, my, text, selected)),
+                       ..state.clone()
+                       },
+                       Continue,
+                       )
+                       }
+                       None => (state, Continue),
+                       }
+                   }
+                   Press(Right) => (State { reply_menu: None, ..state.clone() }, Continue),
+                   Press(Left) if !(inside) => {
+                       (State { reply_menu: None, ..state.clone() }, Continue)
+                   }
+                   Release if inside && plain_click => {
+                       match state.reply_menu {
+                       Some((_, _, text, _)) => {
+                       let state = State { reply_menu: None, ..state.clone() };
+                       if index == 0 {
+                       (
+                       show_toast(
+                       state,
+                       crate::tui_screens::toast_make(
+                       /*variant=*/ crate::tui_screens::Toast_info,
+                       "Copied to clipboard".to_string(),
+                       ),
+                       ),
+                       Copy_selection(text),
+                       )
+                       } else {
+                       (
+                       set_reply_target(
+                       state,
+                       /*author=*/ "Assistant".to_string(),
+                       text,
+                       ),
+                       Continue,
+                       )
+                       }
+                       }
+                       None => (state, Continue),
+                       }
+                   }
+                   _ => (state, Continue),
+               }
+           }
+       }
+   } else if state.tab_menu != None {
+/* TabContextMenu portal: backdrop mouseDown closes,
+  hover highlights actionable rows, mouseUp runs */
+       match tab_menu_geometry(state) {
+           None => (State { tab_menu: None, ..state.clone() }, Continue),
+           Some((left, top, menu_width, menu_height, actions, _)) => {
+               let inside = x >= left && x < left + menu_width && y >= top && y < top + menu_height;
+               let index = y - top;
+               let action = if inside { (actions).get((index) as usize).cloned() } else { None };
+               match kind {
+                   Drag => {
+                       let selected = match action { Some(a) if a.menu_run => Some(index), _ => None };
+                       match state.tab_menu {
+                       Some((mx, my, sid, title, _)) => {
+                       (
+                       State {
+                       tab_menu: Some((mx, my, sid, title, selected)),
+                       ..state.clone()
+                       },
+                       Continue,
+                       )
+                       }
+                       None => (state, Continue),
+                       }
+                   }
+                   Press(Right) => (State { tab_menu: None, ..state.clone() }, Continue),
+                   Press(Left) if !(inside) => {
+                       (State { tab_menu: None, ..state.clone() }, Continue)
+                   }
+                   Release => {
+                       match action {
+                       Some(a) if a.menu_run && plain_click => {
+                       run_tab_menu_action(state, index)
+                       }
+                       _ => (state, Continue),
+                       }
+                   }
+                   _ => (state, Continue),
+               }
+           }
+       }
+   } else if {
+       kind == Press(Middle)
+           && state.dialog == None
+           && state.panel == None
+           && state.connect_view == None
+           && tabs_available(state)
+   } {
+/* session-tabs.tsx onMouseDown button=1: close without
+  selecting (draft slot: close() history return) */
+       let layout = layout_of(/*width=*/ w, state);
+       let target = if layout.tabs_horizontal && y == 0 {
+           (crate::tui_sidebar::tab_at_horizontal(/*hold=*/ Some(tab_close_hold_at(/*width=*/ w, state)), /*previous_start=*/ state.tab_window_start, /*width=*/ w, state.tabs, x)).map(|__x| ((|(_, tab, _)| tab))(__x))
+       } else if layout.tabs_width > 0 && x < layout.tabs_width {
+           (crate::tui_sidebar::tab_at_vertical(/*height=*/ h, /*width=*/ layout.tabs_width, state.tabs, y)).map(|__x| (snd)(__x))
+       } else {
+           None
+       };
+       match target {
+           Some(tab) => {
+               let (tabs, _) = crate::tui_sidebar::close_tab_by_id(state.tabs, tab.session_id);
+               after_tab_close(
+                   State {
+                       tabs,
+                       tab_hovered: None,
+                       tab_dragging: None,
+                       tab_preview: None,
+/* middle-button close releases the close hold */
+                       tab_close_hold: None,
+                       ..state.clone()
+                   },
+                   tab.session_id,
+               )
+           }
+           None => {
+/* a middle press on the strip/add slot still
+       releases the hold (tab/add onMouseDown) */
+               if layout.tabs_horizontal && y == 0 {
+                   (State { tab_close_hold: None, ..state.clone() }, Continue)
+               } else {
+                   (state, Continue)
+               }
+           }
+       }
+   } else if state.pane_resizing != None && (kind == Drag || kind == Release) {
+/* ui/pane-resize.ts drag: rail width from the pointer
+  column, right pane width from the right edge, both
+  clamped by ui/layout.ts. finish(): a release with
+  no move commits the current size (the click alone
+  never resizes) and arms the double-click window;
+  a moved drag clears it. */

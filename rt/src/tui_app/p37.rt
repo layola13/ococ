@@ -1,0 +1,962 @@
+// Ported from lib/tui_app.ml (ococ 0.1.249)
+// Part p37 of tui_app: source lines 29465-30165.
+// RT-TODO: fragment of a larger declaration (step_term_event or a
+// rendering fn); stitch with neighbouring parts in compile phase.
+// Labelled args positional with /*label=*/ markers; record type
+// names guessed from the update base; variant tuple payloads
+// flattened; OCaml == is physical equality, printed as ==; Vec
+// patterns use slice shape; string patterns match String (as_str
+// in compile phase); top-level signatures approximate.
+                  _ => (state, Continue),
+                  }
+                  }
+                  }
+                  }
+                  }
+                  }
+                  _ => (state, Continue),
+                  }
+                  }
+                  (Some((Diff, _)), _) => (state, Continue),
+/* fullscreen diff viewer: no backdrop dismiss;
+plain clicks land here only when they did not form
+a selection (selection release copies above) */
+                  (Some((pkind, panel)), _) => {
+/* backdrop / esc label closes the panel dialog;
+DialogImagePreview is xlarge centered with clickable
+footer previous/next, DialogErrorDetails esc label
+is onBack and its footer actions are clickable */
+                  let bw = crate::tui_pixel::box_width(/*width=*/ w, panel.size);
+                  let box_x = std::cmp::max(0, ((w - bw) / 2));
+                  let box_y = ((((h) as f64 / 4.0)).ceil()) as i64;
+                  let esc_label = y == box_y + 1
+                  && x >= box_x + bw - crate::tui_dialog::dialog_inset - 3
+                  && x < box_x + bw - crate::tui_dialog::dialog_inset;
+                  match kind {
+                  Release if pkind == Image_preview && !(state.media_viewer) => {
+                  match
+                  crate::tui_screens::image_hit(
+                  /*width=*/ w,
+                  /*height=*/ h,
+                  /*count=*/ (state.screens.images).len() as i64,
+                  /*new_designs=*/ new_designs(state),
+                  /*x=*/ x,
+                  /*y=*/ y,
+                  )
+                  {
+                  crate::tui_screens::Image_close => {
+                  (close_image_preview(state), Continue)
+                  }
+                  Image_inside => (state, Continue),
+                  hit @ (Image_prev | Image_next) => {
+                  let direction = if hit == crate::tui_screens::Image_prev {
+                  -(1)
+                  } else {
+                  1
+                  };
+                  (
+                  open_panel(
+                  State {
+                  image_index: crate::tui_screens::image_move(
+                  /*count=*/ (state.screens.images).len() as i64,
+                  state.image_index,
+                  direction,
+                  ),
+                  ..state.clone()
+                  },
+                  Image_preview,
+                  ),
+                  Continue,
+                  )
+                  }
+                  }
+                  }
+                  Release if pkind == Error_details && esc_label => {
+                  if state.mcp_detail != None {
+                  (mcp_detail_back(state), Continue)
+                  } else if state.plugin_detail != None {
+                  (
+                  open_plugins_dialog(
+                  /*selected=*/ state.plugin_selected,
+                  State { plugin_detail: None, ..state.clone() },
+                  ),
+                  Continue,
+                  )
+                  } else {
+                  (close_dialog(state), Error_back)
+                  }
+                  }
+                  Release if pkind == Error_details => {
+/* panel.lines already counts the source row the
+    pixel header carries as its description */
+                  let footer_y = box_y
+                  + 3
+                  + (panel.lines).len() as i64
+                  + 1
+                  + if panel.new_designs { 1 } else { 0 };
+                  let hit = (crate::tui_dialog::footer_cells(/*new_designs=*/ panel.new_designs, /*inset=*/ 0, /*box_width=*/ bw, /*width=*/ w, /*secondary=*/ panel.footer_secondary, panel.footer_actions)).iter().find_map(|__x| ((|(index, row, cx, cw)| if y == footer_y + row && x >= box_x + cx && x < box_x + cx + cw { (panel.footer_actions).get((index) as usize).cloned() } else { None }))(__x.clone()));
+                  match hit {
+                  Some((_, "i" | key @ "c")) => {
+                  step_term_event(
+                  /*now=*/ now,
+                  state,
+                  Key(ASCII(key.as_bytes()[(0) as usize]), Vec::new()),
+                  )
+                  }
+                  Some(_) => (state, Continue),
+                  None => {
+                  if {
+                  x < box_x
+                  || x >= box_x + bw
+                  || y < box_y
+                  || y
+                  >= box_y
+                  + 3
+                  + (panel.lines).len() as i64
+                  + if {
+                  panel.footer_actions == Vec::new()
+                  } {
+                  1
+                  } else {
+                  3
+                  }
+                  && !(state.dialog_dismiss_blocked)
+                  } {
+                  (close_dialog(state), Continue)
+                  } else {
+                  (state, Continue)
+                  }
+                  }
+                  }
+                  }
+                  Release if {
+                  esc_label
+                  || x < box_x
+                  || x >= box_x + bw
+                  || y < box_y
+                  || y
+                  >= box_y
+                  + 3
+                  + (panel.lines).len() as i64
+                  + if panel.footer_actions == Vec::new() {
+                  1
+                  } else {
+                  3
+                  }
+                  && !(state.dialog_dismiss_blocked)
+                  } => {
+                  (close_dialog(state), Continue)
+                  }
+                  _ => (state, Continue),
+                  }
+                  }
+                  (None, Some((dialog_kind, dialog))) => {
+                  let mouse_kind = match kind {
+                  Drag => Some(crate::tui_dialog::Mouse_move),
+                  Press(Left) => Some(crate::tui_dialog::Mouse_down),
+                  Release => Some(crate::tui_dialog::Mouse_up),
+                  Press(Scroll(Down)) => None,
+                  Press(Scroll(Up)) => None,
+                  Press(_) => None,
+                  };
+/* footer hover highlight follows the pointer */
+                  let footer_hover = crate::tui_dialog::footer_action_at(
+                  /*width=*/ w,
+                  /*height=*/ h,
+                  dialog,
+                  /*x=*/ x,
+                  /*y=*/ y,
+                  );
+                  let state = State { footer_hover, ..state.clone() };
+                  match (kind, mouse_kind) {
+                  (Press(Scroll(direction)), _) => {
+/* dialog-select.tsx scrollbox wheel: view scrolls,
+    selection stays */
+                  let (state, delta) = scroll_step(state, direction);
+                  let dialog = crate::tui_dialog::wheel_step(
+                  /*width=*/ w,
+                  /*height=*/ h,
+                  dialog,
+                  delta,
+                  );
+                  (
+                  State { dialog: Some((dialog_kind, dialog)), ..state.clone() },
+                  Continue,
+                  )
+                  }
+                  (_, None) => (state, Continue),
+                  (_, Some(mouse_kind)) => {
+                  let before_selected = dialog.selected;
+                  let (dialog, action) = crate::tui_dialog::mouse_step(
+                  /*width=*/ w,
+                  /*height=*/ h,
+                  dialog,
+                  mouse_kind,
+                  /*x=*/ x,
+                  /*y=*/ y,
+                  );
+                  match action {
+                  crate::tui_dialog::Mouse_continue => {
+/* ui/select.rs row_mouse: hover moves only to a
+        different row and a press moves nothing, so
+        onMove (theme preview, timeline jump, delete
+        disarm in Sessions/Workspaces/Stash) fires
+        only when the hover changed the selection */
+                  let on_move = dialog.move_fired || dialog.selected != before_selected;
+                  let state = if on_move {
+                  dialog_on_move(
+                  State {
+                  dialog: Some((dialog_kind, dialog)),
+                  ..state.clone()
+                  },
+                  dialog_kind,
+                  dialog,
+                  )
+                  } else {
+                  State {
+                  dialog: Some((dialog_kind, dialog)),
+                  ..state.clone()
+                  }
+                  };
+                  let state = if !(on_move) {
+                  state
+                  } else {
+                  match dialog_kind {
+                  Sessions if state.session_to_delete != None => {
+                  rebuild_sessions_dialog(
+                  State {
+                  session_to_delete: None,
+                  ..state.clone()
+                  },
+                  )
+                  }
+                  Workspaces if state.workspace_to_delete != None => {
+                  reopen_dialog(
+                  State {
+                  workspace_to_delete: None,
+                  ..state.clone()
+                  },
+                  Workspaces,
+                  )
+                  }
+                  Stash if state.stash_to_delete != None => {
+                  reopen_dialog(
+                  State {
+                  stash_to_delete: None,
+                  ..state.clone()
+                  },
+                  Stash,
+                  )
+                  }
+                  _ => state,
+                  }
+                  };
+                  (state, Continue)
+                  }
+                  crate::tui_dialog::Mouse_close if {
+                  state.dialog_dismiss_blocked
+                  && !(crate::tui_dialog::close_at(/*width=*/ w, /*height=*/ h, dialog, /*x=*/ x, /*y=*/ y))
+                  } => {
+/* dialog.tsx dismiss flag: press inside / with
+        a live selection, outside release keeps it */
+                  (
+                  State {
+                  dialog: Some((dialog_kind, dialog)),
+                  ..state.clone()
+                  },
+                  Continue,
+                  )
+                  }
+                  crate::tui_dialog::Mouse_close => {
+/* backdrop/esc-label click is dialog.clear():
+        DialogThemeList onCleanup restores the
+        initial theme when unconfirmed, and a
+        Settings-opened picker returns to Settings,
+        exactly like the escape Close path */
+                  if dialog_kind == Themes {
+                  let state = match dialog.current {
+                  Some(initial) => (set_theme(state, initial)).0,
+                  None => state,
+                  };
+                  if state.themes_return_settings {
+                  (
+                  open_dialog(
+                  State {
+                  themes_return_settings: false,
+                  ..state.clone()
+                  },
+                  Settings,
+                  ),
+                  Continue,
+                  )
+                  } else {
+                  (close_dialog(state), Continue)
+                  }
+                  } else {
+                  (close_dialog(state), Continue)
+                  }
+                  }
+                  crate::tui_dialog::Mouse_select(value) => {
+                  select_dialog(
+                  State {
+                  dialog: Some((dialog_kind, dialog)),
+                  ..state.clone()
+                  },
+                  dialog_kind,
+                  value,
+                  )
+                  }
+                  crate::tui_dialog::Mouse_button(_) => {
+/* DialogButtons belong to the plugin dialog;
+        its answer is owned by the wiring wait loop */
+                  (
+                  State {
+                  dialog: Some((dialog_kind, dialog)),
+                  ..state.clone()
+                  },
+                  Continue,
+                  )
+                  }
+                  crate::tui_dialog::Mouse_footer(index) => {
+                  let state = State {
+                  dialog: Some((dialog_kind, dialog)),
+                  ..state.clone()
+                  };
+                  match
+                  if index < 0 {
+                  None
+                  } else {
+                  (dialog.footer_actions).get((index) as usize).cloned()
+                  }
+                  {
+                  Some((title, key)) => {
+/* DialogFooterItem onMouseUp runs the
+            action's onTrigger; footerHints (session
+            scope/switch, open new-worktree) carry no
+            trigger and clicking them does nothing.
+            Actions fire whatever key they are bound
+            to, so synthesize the labelled key. */
+                  let hint = match (dialog_kind, title) {
+                  (Sessions, "all projects" | "current directory" | "switch") => {
+                  true
+                  }
+                  (Open, "new worktree") => true,
+                  _ => false,
+                  };
+                  let event = if hint {
+                  None
+                  } else {
+                  let parts = (key).split((b'+') as char).map(|__p| __p.to_string()).collect::<Vec<_>>();
+                  let mods = (parts).iter().filter_map(|__x| ((|__arg| match __arg { "ctrl" => Some(Ctrl), "alt" => Some(Meta), "shift" => Some(Shift), _ => None }))(__x.clone())).collect::<Vec<_>>();
+                  let base = match
+                  (parts).iter().rev().cloned().collect::<Vec<_>>()
+                  {
+                  [last, _ @ ..] => last,
+                  [] => "".to_string(),
+                  };
+                  let key_event = |k| Some(Key(k, mods));
+                  if (base).len() as i64 == 1 {
+                  key_event(
+                  ASCII(base.as_bytes()[(0) as usize]),
+                  )
+                  } else {
+                  match base {
+                  "enter" | "return" => {
+                  key_event(Enter)
+                  }
+                  "escape" | "esc" => {
+                  key_event(Escape)
+                  }
+                  "tab" => key_event(Tab),
+                  "space" => key_event(ASCII(b' ')),
+                  "backspace" => {
+                  key_event(Backspace)
+                  }
+                  "delete" => key_event(Delete),
+                  "home" => key_event(Home),
+                  "end" => key_event(End),
+                  "pageup" => key_event(Page(Up)),
+                  "pagedown" => {
+                  key_event(Page(Down))
+                  }
+                  "up" => key_event(Arrow(Up)),
+                  "down" => key_event(Arrow(Down)),
+                  "left" => key_event(Arrow(Left)),
+                  "right" => key_event(Arrow(Right)),
+                  _ => None,
+                  }
+                  }
+                  };
+                  match event {
+                  Some(event) => {
+                  step_term_event(
+                  /*now=*/ now,
+                  state,
+                  event,
+                  )
+                  }
+                  None => (state, Continue),
+                  }
+                  }
+                  None => (state, Continue),
+                  }
+                  }
+                  }
+                  }
+                  }
+                  }
+                  (None, None) => {
+                  match kind {
+                  Press(Scroll(direction)) => {
+                  let layout = layout_of(/*width=*/ w, state);
+                  let strip = if layout.tabs_horizontal { 1 } else { 0 };
+                  let sidebar_geom = sidebar_geometry(/*width=*/ w, state, layout);
+/* sidebar.tsx: the wheel reaches only the
+    scrollbox between the title and the footer,
+    whose rows shrink with a wrapped title or the
+    onboarding card */
+                  let sidebar_area = match sidebar_geom {
+                  Some((sidebar_x, sidebar_w)) => {
+                  let (head, body_height) = crate::tui_sidebar::sidebar_scroll_area(
+                  /*terminal_height=*/ h,
+                  /*width=*/ sidebar_w,
+                  /*height=*/ std::cmp::max(1, (h - strip)),
+                  Sidebar {
+                  visible: true,
+                  disabled_sections: state.plugin_disabled,
+                  ..state.sidebar.clone()
+                  },
+                  );
+                  Some((sidebar_x, sidebar_w, head, body_height))
+                  }
+                  None => None,
+                  };
+                  let over_sidebar = match sidebar_area {
+                  Some((sidebar_x, sidebar_w, head, body_height)) => {
+                  x >= sidebar_x
+                  && x < sidebar_x + sidebar_w
+                  && y >= strip + head
+                  && y < strip + head + body_height
+                  }
+                  None => false,
+                  };
+                  let (_, view, _, _) = transcript_metrics(state);
+                  let over_transcript = !(is_home(state))
+                  && x >= layout.tabs_width
+                  && x < layout.tabs_width + layout.content_width
+                  && y >= strip
+                  && y < strip + view;
+/* permission.tsx EditBody scrollbox wheel */
+                  let over_permission = if !(awaiting_visible_permission(state)) || is_home(state) {
+                  false
+                  } else {
+                  let pad = narrow_pad(width(state));
+                  let inner = std::cmp::max(1, (layout.content_width - (2 * pad)));
+                  let metrics = std::cell::RefCell::new((0, 0, 0, 0));
+                  let box_ = crate::tui_live::permission_lines(
+                  /*color=*/ false,
+                  /*waiting=*/ permission_waiting(state),
+                  /*diff_view=*/ diff_view_setting(state),
+                  /*diff_wrap=*/ diff_wrap_of_setting(state),
+                  /*fullscreen_key=*/ permission_fullscreen_key(state),
+                  /*height=*/ h,
+                  /*scroll_metrics=*/ metrics,
+                  /*width=*/ inner,
+                  enrich_permission(state),
+                  );
+                  let (header_len, room, total, _offset) = *metrics.borrow();
+                  let box_top = h - 1 - (box_).len() as i64;
+                  total > room
+                  && room > 0
+                  && x >= layout.tabs_width + pad
+                  && x < layout.tabs_width + pad + inner
+                  && y >= box_top + header_len
+                  && y < box_top + header_len + room
+                  };
+                  if over_permission {
+                  let (state, delta) = scroll_step(state, direction);
+                  (
+                  State {
+                  live: crate::tui_live::permission_scroll_by(
+                  state.live,
+                  delta,
+                  ),
+                  ..state.clone()
+                  },
+                  Continue,
+                  )
+                  } else if over_sidebar {
+/* sidebar.tsx scrollbox wheel */
+                  let (state, delta) = scroll_step(state, direction);
+                  let (sidebar_w, body_height) = match sidebar_area {
+                  Some((_, sidebar_w, _, body_height)) => {
+                  (sidebar_w, body_height)
+                  }
+                  None => (crate::tui_sidebar::sidebar_width, 0),
+                  };
+                  (
+                  State {
+                  sidebar: crate::tui_sidebar::scroll_sidebar(
+                  /*width=*/ sidebar_w,
+                  /*body_height=*/ body_height,
+                  /*delta=*/ delta,
+                  Sidebar {
+                  disabled_sections: state.plugin_disabled,
+                  ..state.sidebar.clone()
+                  },
+                  ),
+                  ..state.clone()
+                  },
+                  Continue,
+                  )
+                  } else if over_transcript {
+/* transcript scrollbox wheel: independent scroll
+      state, unsticks from the bottom. The wheel over
+      the composer/footer/tab strip/home reaches no
+      scrollbox upstream and moves nothing (and must
+      not bank fractional scroll remainder). */
+                  let (state, delta) = scroll_step(state, direction);
+                  (move_transcript(state, delta), Continue)
+                  } else {
+                  (state, Continue)
+                  }
+                  }
+                  _ if plain_click => {
+/* sidebar/mcp.tsx + todo.tsx: header onMouseDown
+    folds (>2 rows, persisted view), MCP row
+    onMouseUp opens DialogMcp initialServer with
+    details on failed */
+                  let sidebar_hit = let layout = layout_of(/*width=*/ w, state);
+                  match sidebar_geometry(/*width=*/ w, state, layout) {
+                  None => crate::tui_sidebar::Hit_none,
+                  Some((sidebar_x, sidebar_w)) => {
+                  let strip = if layout.tabs_horizontal { 1 } else { 0 };
+                  let body_height = std::cmp::max(1, (h - strip));
+                  crate::tui_sidebar::sidebar_hit(
+                  /*terminal_height=*/ h,
+                  /*width=*/ sidebar_w,
+                  /*height=*/ body_height,
+                  Sidebar {
+                  visible: true,
+                  disabled_sections: state.plugin_disabled,
+                  ..state.sidebar.clone()
+                  },
+                  /*x=*/ (x - sidebar_x),
+                  /*y=*/ (y - strip),
+                  )
+                  }
+                  };
+/* sidebar plugin sections (right blank area open
+    to all plugins via sidebar.content slot):
+    clicking a Swarm/Relay header opens its panel.
+    Builtin sidebar hits win first (MCP/todo/location
+    rows are not plugin headers), the section must
+    actually be claimed, and only the sidebar segment
+    of the row is searched -- searching the whole
+    rendered line let transcript text mentioning
+    Swarm/Relay on the same row hijack any sidebar
+    click. */
+/* only when the sidebar claims are actually
+      rendered in that segment: terminal/diff/
+      plugin-panel panes, overlay sidebar, split
+      view, connect/fork/media surfaces and
+      dialog/panel frames render something else
+      on the right, and a row there starting
+      "Swarm ▼" must not open the panel */
+                  let plugin_sidebar_command = if {
+                  sidebar_hit != crate::tui_sidebar::Hit_none
+                  || state.dialog != None
+                  || state.panel != None
+                  || state.connect_view != None
+                  || state.split != None
+                  || state.fork_pending
+                  || state.media_viewer
+                  || (state.terminal_active && !(is_home(state)))
+                  || (state.screens.plugin_panel != None && !(is_home(state)))
+                  || diff_docked_at(/*width=*/ w, state)
+                  } {
+                  None
+                  } else {
+                  let layout = layout_of(/*width=*/ w, state);
+                  if layout.sidebar_overlay {
+                  None
+                  } else {
+                  match sidebar_geometry(/*width=*/ w, state, layout) {
+                  None => None,
+                  Some((sidebar_x, sidebar_w)) => {
+                  if {
+                  x < sidebar_x || x >= sidebar_x + sidebar_w
+                  } {
+                  None
+/* section identity is the header at
+              the start of the claim, as in
+              slot_resolved ordering: a body row
+              merely mentioning Swarm/Relay in
+              another plugin's section must not
+              claim the click for that panel */
+                  } else {
+                  let claimed = |name| {
+                  crate::list::exists(
+                  |(_, path, text)| {
+                  path
+                  == "sidebar.content".to_string()
+                  && let head = crate::tui_util::strip_ansi(
+                  match
+                  (text).find((b'\n') as char).map(|__i| __i as i64)
+                  {
+                  Some(i) => {
+                  (text)[((0) as usize)..(((0) + (i)) as usize)].to_string() /* RT-TODO: OCaml byte slice */
+                  }
+                  None => text,
+                  },
+                  );
+                  let head = if {
+                  (head).starts_with(&("\u{f0}\u{9f}\u{90}\u{9d} ".to_string()))
+                  } {
+                  (head)[((5) as usize)..(((5) + (((head).len() as i64 - 5))) as usize)].to_string() /* RT-TODO: OCaml byte slice */
+                  } else {
+                  head
+                  };
+                  (vec!["▼".to_string(), "▶".to_string()]).iter().any(|__x| ((|mark| (head).starts_with(&((format!("{}{}", name, format!("{}{}", " ".to_string(), mark)))))))(__x.clone()))
+                  },
+                  state.screens.plugin_slot_texts,
+                  )
+                  };
+                  if {
+                  !((claimed("Swarm".to_string()) || claimed("Relay".to_string())))
+                  } {
+                  None
+                  } else {
+                  let lines = render_lines(
+                  /*color=*/ false,
+                  /*width=*/ w,
+                  /*height=*/ h,
+                  state,
+                  );
+                  match
+                  (lines).get((y) as usize).cloned()
+                  {
+                  None => None,
+                  Some(line) => {
+/* sidebar is the rightmost segment */
+                  let segment = crate::tui_util::take_end_width(
+                  crate::tui_util::strip_ansi(
+                  line,
+                  ),
+                  sidebar_w,
+                  );
+/* header row only: a worker/provider
+                     row merely mentioning Swarm/Relay
+                     (worker "Relay-fix") must not
+                     open the panel. Headers render
+                     as "Swarm ▼/▶ ..." / "Relay ▼ ..." */
+                  let trimmed = // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
+                  let drop = |i| {
+                  if {
+                  i < (segment).len() as i64
+                  && segment.as_bytes()[(i) as usize]
+                  == b' '
+                  || segment.as_bytes()[(i) as usize]
+                  == b'\t'
+                  } {
+                  drop((i + 1))
+                  } else {
+                  (segment)[((i) as usize)..(((i) + (((segment).len() as i64 - i))) as usize)].to_string() /* RT-TODO: OCaml byte slice */
+                  }
+                  };
+                  drop(0);
+                  let trimmed = if {
+                  (trimmed).starts_with(&("\u{f0}\u{9f}\u{90}\u{9d} ".to_string()))
+                  } {
+                  (trimmed)[((5) as usize)..(((5) + (((trimmed).len() as i64 - 5))) as usize)].to_string() /* RT-TODO: OCaml byte slice */
+                  } else {
+                  trimmed
+                  };
+                  let header = |name| {
+                  (vec!["▼".to_string(), "▶".to_string()]).iter().any(|__x| ((|mark| (trimmed).starts_with(&((format!("{}{}", name, format!("{}{}", " ".to_string(), mark)))))))(__x.clone()))
+                  };
+                  if {
+                  header("Swarm".to_string())
+                  && claimed(
+                  "Swarm".to_string(),
+                  )
+                  } {
+                  Some(
+                  "plugin.command:swarm".to_string(),
+                  )
+                  } else if {
+                  header("Relay".to_string())
+                  && claimed(
+                  "Relay".to_string(),
+                  )
+                  } {
+                  Some(
+                  "plugin.command:cxu-replay".to_string(),
+                  )
+                  } else {
+                  None
+                  }
+                  }
+                  }
+                  }
+                  }
+                  }
+                  }
+                  }
+                  };
+                  let session_preview_command = if {
+                  is_home(state)
+                  || state.dialog != None
+                  || state.panel != None
+                  || !((state.screens.plugin_slot_texts).iter().any(|__x| ((|(_, path, text)| path == "session.preview".to_string() && (text).trim().to_string() != "".to_string()))(__x.clone())))
+                  } {
+                  None
+                  } else {
+                  let lines = render_lines(
+                  /*color=*/ false,
+                  /*width=*/ w,
+                  /*height=*/ h,
+                  state,
+                  );
+                  match (lines).get((y) as usize).cloned() {
+                  Some(line) if {
+                  crate::string::starts_with(
+                  /*prefix=*/ "\u{f0}\u{9f}\u{90}\u{9d} Swarm".to_string(),
+                  let t = crate::tui_util::strip_ansi(line);
+                  // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
+                  let drop = |i| {
+                  if {
+                  i < (t).len() as i64
+                  && t.as_bytes()[(i) as usize] == b' '
+                  || t.as_bytes()[(i) as usize]
+                  == b'\t'
+                  } {
+                  drop((i + 1))
+                  } else {
+                  (t)[((i) as usize)..(((i) + (((t).len() as i64 - i))) as usize)].to_string() /* RT-TODO: OCaml byte slice */
+                  }
+                  };
+                  drop(0),
+                  )
+                  } => {
+                  Some("plugin.command:swarm".to_string())
+                  }
+                  _ => None,
+                  }
+                  };
+                  match
+                  match session_preview_command {
+                  c @ Some(_) => c,
+                  None => plugin_sidebar_command,
+                  }
+                  {
+                  Some(command) => (state, Command(command)),
+                  None => {
+                  match sidebar_hit {
+                  crate::tui_sidebar::Hit_location => {
+                  dispatch_command(
+                  state,
+                  "workspace.directory".to_string(),
+                  )
+                  }
+                  crate::tui_sidebar::Hit_mcp_header if (state.sidebar.mcp).len() as i64 > 2 => {
+                  let sidebar = crate::tui_sidebar::toggle_mcp(state.sidebar);
+                  (
+                  State { sidebar, ..state.clone() },
+                  Sidebar_mcp_open_changed(sidebar.mcp_open),
+                  )
+                  }
+                  crate::tui_sidebar::Hit_todo_header if (state.sidebar.todos).len() as i64 > 2 => {
+                  let sidebar = crate::tui_sidebar::toggle_todo(state.sidebar);
+                  (
+                  State { sidebar, ..state.clone() },
+                  Sidebar_todo_open_changed(sidebar.todo_open),
+                  )
+                  }
+                  crate::tui_sidebar::Hit_usage_fold => {
+                  let sidebar = crate::tui_sidebar::toggle_usage(state.sidebar);
+                  (
+                  State { sidebar, ..state.clone() },
+                  Sidebar_usage_open_changed(sidebar.usage_open),
+                  )
+                  }
+                  crate::tui_sidebar::Hit_compaction_fold => {
+                  let sidebar = crate::tui_sidebar::toggle_compaction(
+                  state.sidebar,
+                  );
+                  (
+                  State { sidebar, ..state.clone() },
+                  Sidebar_compaction_open_changed(
+                  sidebar.compaction_open,
+                  ),
+                  )
+                  }
+                  crate::tui_sidebar::Hit_compaction_copy(entry) => {
+                  (
+                  State {
+                  sidebar: Sidebar {
+                  compaction_copied: Some(entry.comp_id),
+                  ..state.sidebar.clone()
+                  },
+                  copy_icon_copied: Some((entry.comp_id, now + 2.0)),
+                  text_selection: None,
+                  ..state.clone()
+                  },
+                  Copy_selection(
+                  crate::tui_sidebar::compaction_copy_text(
+                  /*title=*/ state.sidebar.title,
+                  entry,
+                  ),
+                  ),
+                  )
+                  }
+                  crate::tui_sidebar::Hit_compaction_jump(message_id) => {
+                  (jump_to_message(state, message_id), Continue)
+                  }
+                  crate::tui_sidebar::Hit_usage_title => {
+                  (state, Token_price_open(None))
+                  }
+                  crate::tui_sidebar::Hit_usage_model(model) => {
+                  (state, Token_price_open(Some(model)))
+                  }
+                  crate::tui_sidebar::Hit_host_header => {
+                  let sidebar = crate::tui_sidebar::toggle_host(state.sidebar);
+                  (State { sidebar, ..state.clone() }, Continue)
+                  }
+                  crate::tui_sidebar::Hit_mcp_row(name) => {
+/* DialogMcp initialServer=name, details on
+        failed: focus the row in the sorted list */
+                  let focus = |state| {
+                  match state.dialog {
+                  Some((kind, dialog)) => {
+                  let options = crate::tui_dialog::visible_options(
+                  dialog,
+                  );
+                  // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
+                  let go = |i| {
+                  |__arg| match __arg {
+                  [] => dialog.selected,
+                  [item, _ @ ..] if item.value == name => {
+                  i
+                  }
+                  [_, rest @ ..] => {
+                  go((i + 1), rest)
+                  }
+                  }
+                  };
+                  State {
+                  dialog: Some(
+                  (
+                  kind,
+                  Dialog {
+                  selected: go(0, options),
+                  footer_actions: crate::tui_dialogs::mcp_footer_actions(
+                  /*toggle_key=*/ mcp_toggle_key(
+                  state,
+                  ),
+                  state.mcp_servers,
+                  Some(name),
+                  ),
+                  ..dialog.clone()
+                  },
+                  ),
+                  ),
+                  ..state.clone()
+                  }
+                  }
+                  None => state,
+                  }
+                  };
+                  match
+                  (state.mcp_servers).iter().find(|__x| ((|server| server.name == name))((*__x).clone())).cloned()
+                  {
+                  Some(server) if server.status == "failed".to_string() => {
+                  select_dialog(
+                  focus(open_dialog(state, Mcps)),
+                  Mcps,
+                  name,
+                  )
+                  }
+                  Some(_) => {
+                  (
+                  focus(open_dialog(state, Mcps)),
+                  Continue,
+                  )
+                  }
+                  None => {
+                  (open_dialog(state, Mcps), Continue)
+                  }
+                  }
+                  }
+                  _ => {
+/* sidebar/footer.tsx getting-started card: ✕
+    dismisses (persisted), Connect provider row
+    dispatches provider.connect */
+                  let onboarding_click = let layout = layout_of(/*width=*/ w, state);
+                  match
+                  sidebar_geometry(/*width=*/ w, state, layout)
+                  {
+                  None => None,
+                  Some((sidebar_x, sidebar_w)) if !(state.sidebar.onboarding) => {
+                  { let _ = sidebar_x; }
+                  { let _ = sidebar_w; }
+                  None
+                  }
+                  Some((sidebar_x, sidebar_w)) => {
+                  let strip = if layout.tabs_horizontal { 1 } else { 0 };
+                  let body_height = std::cmp::max(1, (h - strip));
+                  let lines = crate::tui_sidebar::render_sidebar(
+                  /*color=*/ false,
+                  /*terminal_height=*/ h,
+                  /*width=*/ sidebar_w,
+                  /*height=*/ body_height,
+                  Sidebar {
+                  visible: true,
+                  disabled_sections: state.plugin_disabled,
+                  ..state.sidebar.clone()
+                  },
+                  );
+                  let find_row = |needle| {
+                  // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
+                  let go = |i| {
+                  |__arg| match __arg {
+                  [] => None,
+                  [line, rest @ ..] => {
+                  // RT-TODO: recursive local fn; closure cannot self-reference in Rattle
+                  let contains = |j| {
+                  j
+                  + (needle).len() as i64
+                  <= (line).len() as i64
+                  && (line)[((j) as usize)..(((j) + ((needle).len() as i64)) as usize)].to_string() /* RT-TODO: OCaml byte slice */
+                  == needle
+                  || contains(
+                  (j + 1),
+                  )
+                  };
+                  if contains(0) {
+                  Some((strip + i))
+                  } else {
+                  go((i + 1), rest)
+                  }
+                  }
+                  }
+                  };
+                  go(0, lines)
+                  };
+/* sidebar/footer.tsx + sidebar_footer.rs card:
+        the dismiss onMouseUp is the ✕ text alone
+        (sidebar padding 2 + card padding 2 in from
+        the right edge), and the connect row is the
+        card body box (past sidebar/card padding,
+        the icon column and its gap, short of the
+        card/sidebar right padding) -- clicks on
+        the surrounding padding hit neither. */
+                  match
+                  find_row(
+                  "Getting started".to_string(),
+                  )
+                  {
+                  Some(row) if y == row && x == sidebar_x + sidebar_w - 5 => {
+                  Some(Dismiss)
+                  }
+                  _ => {

@@ -1,0 +1,922 @@
+// Ported from lib/ai_media_jobs.ml (ococ 0.1.249), part 01.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+/* Ported from opencode packages/ai/test/{transcription,video,
+   promise,media}.test.ts behaviours (read as text only): route
+   capability pre-flight for transcription, OpenAI transcription
+   stream decoding, xAI video request mapping / status / result
+   parsing, and the Promise client's dispose/abort lifecycle.
+   Pure layer; Generate_ops wires the video body + duration and
+   transcription pre-flight into its request paths. */
+
+pub struct AiError {
+    pub tag: String,
+    pub operation: Option<String>,
+    pub message: String,
+}
+
+pub fn unsupported(operation: RtAny, message: RtAny) -> RtAny {
+      Error { tag = "Unsupported"; operation = Some operation; message }
+}
+
+pub fn invalid(message: RtAny) -> RtAny {
+      Error { tag = "InvalidRequest"; operation = None; message }
+}
+
+pub fn contains(haystack: RtAny, needle: RtAny) -> RtAny {
+      let h = rt_string_length haystack and n = rt_string_length needle ;
+      let go i = i + n <= h && (rt_string_sub haystack i n = needle || go (i + 1)) ;
+      n = 0 || go 0
+}
+
+/* ---- transcription pre-flight (transcription.test.ts first case
+   + speaker-count / ElevenLabs rejections) ---- */
+
+pub struct TranscriptionOptions {
+    pub route: String,
+    // RT-TODO field: /* openai-transcription | deepgram-... | ... */
+  model : string
+    pub diarize: bool,
+    pub timestamps: Option<String>,
+    // RT-TODO field: /* "word" | "segment" */
+  prompt : string option
+    pub speakers: Option<i64>,
+    pub start_job: bool,
+    pub audio_kind: String,
+    // RT-TODO field: /* "bytes" | "url" | "ref" */
+  audio_media_type : string option
+    pub http_body: bool,
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn transcription_options(arg0: RtAny /* pattern: diarize = false */, timestamps: RtAny, prompt: RtAny, speakers: RtAny, arg4: RtAny /* pattern: start_job = false */, arg5: RtAny /* pattern: audio_kind = "bytes" */, audio_media_type: RtAny, arg7: RtAny /* pattern: http_body = false */, route: RtAny, model: RtAny, _unit: ()) -> RtAny {
+      {
+        route;
+        model;
+        diarize;
+        timestamps;
+        prompt;
+        speakers;
+        start_job;
+        audio_kind;
+        audio_media_type;
+        http_body;
+      }
+}
+
+pub fn known_audio_types() -> RtAny {
+      [
+        "audio/mpeg"; "audio/mp3"; "audio/wav"; "audio/x-wav"; "audio/ogg";
+        "audio/flac"; "audio/mp4"; "audio/m4a"; "audio/webm"; "audio/aac";
+        "audio/aiff";
+      ]
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn validate_transcription(o: transcription_options) -> ((), ai_error) result {
+      match o.speakers with
+      | Some n when n <= 0 ->
+          invalid "speakers must be a positive count"
+      | _ -> (
+          match o.route with
+          | "openai-transcription" ->
+              let diarize_model = contains o.model "diarize" ;
+              /* Timestamp capabilities (46051850): whisper* and
+                 jeff-asr return segment+word times, diarize models
+                 segment only; anything else returns neither. */
+              let timestamp_granularities =
+                if
+                  (rt_string_length o.model >= 7
+                  && rt_string_sub o.model 0 7 = "whisper")
+                  || o.model = "jeff-asr"
+                then [ "segment"; "word" ]
+                else if diarize_model then [ "segment" ]
+                else []
+              ;
+              if o.diarize && not diarize_model then
+                unsupported "media.diarize"
+                  "this model does not support diarization"
+              else if
+                match o.timestamps with
+                | Some granularity ->
+                    not (rt_list_mem granularity timestamp_granularities)
+                | None -> false
+              then
+                unsupported "media.timestamps"
+                  (format! "%s does not return %s timestamps" o.model
+                     (rt_option_value o.timestamps default: ""))
+              else if o.prompt != None && diarize_model then
+                unsupported "media.prompt"
+                  "the diarization model takes no prompt"
+              else if o.audio_kind = "url" then
+                invalid "OpenAI transcription needs inline audio; download the URL first"
+              else if
+                match o.audio_media_type with
+                | Some t -> not (rt_list_mem (rt_string_lowercase_ascii t) known_audio_types)
+                | None -> false
+              then invalid "unsupported audio media type"
+              else Ok ()
+          | "deepgram-transcription" ->
+              if o.start_job then
+                unsupported "transcription.start"
+                  "Deepgram transcription has no job start"
+              else if o.prompt != None then
+                unsupported "media.prompt" "Deepgram takes no prompt"
+              else if o.http_body then
+                invalid "Deepgram transcription takes no http body"
+              else Ok ()
+          | "google-transcription" ->
+              if not (contains o.model "transcribe") then
+                unsupported "transcription.model"
+                  "this Google model is not a transcription model"
+              else if o.speakers != None then
+                unsupported "media.speakers" "Google takes no speaker count"
+              else Ok ()
+          | "assemblyai-transcription" ->
+              if o.audio_kind = "ref" then
+                invalid "AssemblyAI cannot read another provider's file reference"
+              else Ok ()
+          | "elevenlabs-transcription" ->
+              if o.prompt != None then
+                unsupported "media.prompt" "ElevenLabs takes no prompt"
+              else Ok ()
+          | _ -> Ok ())
+}
+
+/* AssemblyAI has no cancel endpoint. */
+pub fn transcription_cancel(route: RtAny) -> RtAny {
+      if route = "assemblyai-transcription" then
+        unsupported "transcription.cancel"
+          "AssemblyAI has no cancel endpoint"
+      else Ok ()
+}
+
+/* Speaker labels turn on when only an expected count is given. */
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn assemblyai_speaker_labels(diarize: RtAny, speakers: RtAny) -> RtAny {
+      diarize || speakers != None
+}
+
+/* ---- OpenAI transcription stream events ---- */
+
+pub struct Segment {
+    pub text: String,
+    pub start_seconds: f64,
+    pub end_seconds: f64,
+    pub speaker: Option<String>,
+}
+
+pub enum TranscriptionEvent {
+    Text_delta(String),
+    Segment(segment),
+    Finish({
+      text : String;
+      segments : Vec<segment>;
+      duration_seconds : Option<f64>;
+    }),
+    Ignored,
+}
+
+pub fn trim() -> RtAny {
+     rt_string_trim
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn segment_of_json(json: RtAny) -> RtAny {
+      let str k =
+        match crate::json::find k json with Some (Json.String s) -> Some s | _ -> None
+      ;
+      let num k = rt_option_bind (crate::json::find k json) crate::json::as_float ;
+      match (str "text", num "start", num "end") with
+      | Some text, Some start, Some stop ->
+          Some
+            {
+              text = trim text;
+              start_seconds = start;
+              end_seconds = stop;
+              speaker = str "speaker";
+            }
+      | _ -> None
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn decode_transcription_event(frame: String) -> (transcription_event, ai_error) result {
+      if trim frame = "[DONE]" then Ok Ignored
+      else
+        match crate::json::parse frame with
+        | Error _ -> Ok Ignored
+        | Ok json -> (
+            match crate::json::find "type" json with
+            | Some (Json.String "transcript.text.delta") -> (
+                match crate::json::find "delta" json with
+                | Some (Json.String delta) -> Ok (Text_delta delta)
+                | _ -> Ok Ignored)
+            | Some (Json.String "transcript.text.segment") -> (
+                match segment_of_json json with
+                | Some segment -> Ok (Segment segment)
+                | None -> Ok Ignored)
+            | Some (Json.String "transcript.text.done") ->
+                let text =
+                  match crate::json::find "text" json with
+                  | Some (Json.String t) -> t
+                  | _ -> ""
+                ;
+                let duration =
+                  match crate::json::find "usage" json with
+                  | Some usage -> rt_option_bind (crate::json::find "seconds" usage) crate::json::as_float
+                  | None -> None
+                ;
+                Ok (Finish { text; segments = []; duration_seconds = duration })
+            | Some (Json.String "error") ->
+                let message =
+                  match crate::json::find "error" json with
+                  | Some error -> (
+                      match crate::json::find "message" error with
+                      | Some (Json.String m) -> m
+                      | _ -> "transcription stream error")
+                  | None -> "transcription stream error"
+                ;
+                Error { tag = "Provider"; operation = None; message }
+            | _ -> Ok Ignored)
+}
+
+/* Fold a stream: finish carries accumulated segments; ending
+   without transcript.text.done is incomplete. */
+// RT-TODO: compile-loop fix: cons/list pattern, function pattern match, list append, match arms/application
+pub fn collect_transcription(frames: Vec<String>) -> (Vec<transcription_event>, ai_error) result {
+      let go segments events = function
+        | [] ->
+            Error
+              {
+                tag = "Provider";
+                operation = None;
+                message = "transcription stream ended without transcript.text.done";
+              }
+        | frame :: rest -> (
+            match decode_transcription_event frame with
+            | Error _ as e -> e
+            | Ok Ignored -> go segments events rest
+            | Ok (Segment segment as event) ->
+                go (segments @ [ segment ]) (events @ [ event ]) rest
+            | Ok (Finish finish) ->
+                Ok
+                  (events
+                  @ [
+                      Finish
+                        { finish with segments = finish.segments @ segments };
+                    ])
+            | Ok event -> go segments (events @ [ event ]) rest)
+      ;
+      go [] [] frames
+}
+
+/* verbose_json segment list + language/duration (whisper-1). */
+// RT-TODO: compile-loop fix: match arms/application
+pub fn decode_verbose_transcription(json: RtAny) -> RtAny {
+      let segments =
+        match crate::json::find "segments" json with
+        | Some (Json.Array items) -> rt_list_filter_map segment_of_json items
+        | _ -> []
+      ;
+      let language =
+        match crate::json::find "language" json with
+        | Some (Json.String l) -> Some (rt_string_lowercase_ascii l)
+        | _ -> None
+      ;
+      (segments, language)
+}
+
+/* ---- xAI video (video.test.ts) ---- */
+
+pub struct FrameRef {
+    pub url: Option<String>,
+    pub file_id: Option<String>,
+    pub media_type: Option<String>,
+    pub provider: Option<String>,
+}
+
+pub fn frame_url(media_type: RtAny, provider: RtAny, url: RtAny) -> RtAny {
+      { url = Some url; file_id = None; media_type; provider }
+}
+
+pub fn frame_ref(media_type: RtAny, provider: RtAny, file_id: RtAny) -> RtAny {
+      { url = None; file_id = Some file_id; media_type; provider }
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn frame_json(frame: RtAny) -> RtAny {
+      match (frame.file_id, frame.url) with
+      | Some id, _ -> Json.Object [ ("file_id", Json.String id) ]
+      | None, Some url -> Json.Object [ ("url", Json.String url) ]
+      | None, None -> Json.Object []
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn validate_frame(frame: RtAny) -> RtAny {
+      match frame.media_type with
+      | Some t
+        when not
+               (rt_string_length t >= 6 && rt_string_sub (rt_string_lowercase_ascii t) 0 6 = "image/") ->
+          invalid (format! "expected an image, got %s" t)
+      | _ -> Ok ()
+}
+
+pub struct VideoOptions {
+    pub provider: String,
+    pub model: String,
+    pub prompt: String,
+    pub start_frame: Option<frame_ref>,
+    pub end_frame: Option<frame_ref>,
+    pub references: Vec<frame_ref>,
+    pub duration: Option<f64>,
+    pub aspect: Option<String>,
+    pub resolution: Option<String>,
+    pub sound: Option<bool>,
+    pub native: Json.Option<t>,
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn video_options(arg0: RtAny /* pattern: provider = "" */, start_frame: RtAny, end_frame: RtAny, arg3: RtAny /* pattern: references = [] */, duration: RtAny, aspect: RtAny, resolution: RtAny, sound: RtAny, native: RtAny, model: RtAny, prompt: RtAny, _unit: ()) -> RtAny {
+      {
+        provider;
+        model;
+        prompt;
+        start_frame;
+        end_frame;
+        references;
+        duration;
+        aspect;
+        resolution;
+        sound;
+        native;
+      }
+}
+
+/* native.mode edit/extend reroutes and drops the other fields. */
+// RT-TODO: compile-loop fix: match arms/application
+pub fn xai_video_path(native: RtAny) -> RtAny {
+      match rt_option_bind native (crate::json::find "mode") with
+      | Some (Json.String "edit") -> "/videos/edits"
+      | Some (Json.String "extend") -> "/videos/extensions"
+      | _ -> "/videos/generations"
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
+pub fn xai_video_body(o: video_options) -> (Json, ai_error) result {
+      let ( let* ) = crate::result::bind ;
+      let* () =
+        match o.duration with
+        | Some d when not (d > 0. && rt_float_is_finite d) ->
+            invalid "duration must be positive seconds"
+        | _ -> Ok ()
+      ;
+      let* () =
+        match o.start_frame with Some f -> validate_frame f | None -> Ok ()
+      ;
+      let* () =
+        match o.end_frame with Some f -> validate_frame f | None -> Ok ()
+      ;
+      let* () =
+        if
+          rt_list_exists
+            (fun (f : frame_ref) ->
+              match f.media_type with
+              | Some t ->
+                  rt_string_length t >= 6
+                  && rt_string_sub (rt_string_lowercase_ascii t) 0 6 = "video/"
+              | None -> false)
+            o.references
+        then
+          unsupported "video.references" "xAI Video has no reference video input"
+        else Ok ()
+      ;
+      /* native.mode only reroutes (xai-video.ts startPath); the body
+         keeps every common field and native minus mode, video included. */
+      let reference_images, reference_audios =
+        rt_list_partition
+          (fun (f : frame_ref) ->
+            match f.media_type with
+            | Some t ->
+                not
+                  (rt_string_length t >= 6
+                  && rt_string_sub (rt_string_lowercase_ascii t) 0 6 = "audio/")
+            | None -> true)
+          o.references
+      ;
+      let aspect =
+        match (o.aspect, o.start_frame) with
+        | Some "auto", Some _ -> None
+        | other, _ -> other
+      ;
+      let fields =
+        [
+          ("model", Json.String o.model);
+          ("prompt", Json.String o.prompt);
+        ]
+        @ (match o.start_frame with
+           | Some f -> [ ("image", frame_json f) ]
+           | None -> [])
+        @ (match o.end_frame with
+           | Some f -> [ ("last_frame", frame_json f) ]
+           | None -> [])
+        @ (if reference_images = [] then []
+           else
+             [
+               ( "reference_images",
+                 Json.Array (rt_list_map frame_json reference_images) );
+             ])
+        @ (if reference_audios = [] then []
+           else
+             [
+               ( "reference_audios",
+                 Json.Array
+                   (rt_list_map
+                      (fun (f : frame_ref) ->
+                        Json.Object
+                          [
+                            ( "url",
+                              Json.String
+                                (rt_option_value f.url
+                                   default: (rt_option_value f.file_id default: "")) );
+                          ])
+                      reference_audios) );
+             ])
+        @ (match o.duration with
+           | Some d -> [ ("duration", Json.Number (format! "%g" d)) ]
+           | None -> [])
+        @ (match aspect with
+           | Some a -> [ ("aspect_ratio", Json.String a) ]
+           | None -> [])
+        @ (match o.resolution with
+           | Some r -> [ ("resolution", Json.String r) ]
+           | None -> [])
+        @ (match o.sound with
+           | Some s -> [ ("generate_audio", Json.Bool s) ]
+           | None -> [])
+      ;
+      let native_fields =
+        match o.native with
+        | Some (Json.Object fields) ->
+            rt_list_filter (fun (k, _) -> k != "mode") fields
+        | _ -> []
+      ;
+      Ok (crate::provider_media::merge (Json.Object fields) (Json.Object native_fields))
+}
+
+pub struct VideoStatus {
+    pub status: String,
+    // RT-TODO field: /* running | completed | failed | cancelled */
+  progress : float option
+    pub window: Option<i64>,
+    pub total_windows: Option<i64>,
+    pub rendered_seconds: Option<f64>,
+    pub eta_seconds: Option<f64>,
+    pub phase: Option<String>,
+    pub refine_step: Option<i64>,
+    pub refine_total: Option<i64>,
+    pub preview_urls: Vec<String>,
+}
+
+// RT-TODO: compile-loop fix: function pattern match, labelled arguments, match arms/application
+pub fn parse_video_status(json: RtAny) -> RtAny {
+      let str k =
+        match crate::json::find k json with Some (Json.String s) -> Some s | _ -> None
+      ;
+      let num k = rt_option_bind (crate::json::find k json) crate::json::as_float ;
+      let int k = rt_option_map int_of_float (num k) ;
+      let raw = rt_option_value (str "status") default: "" ;
+      let status =
+        match raw with
+        | "done" | "completed" -> "completed"
+        | "failed" | "error" -> "failed"
+        | "cancelled" | "canceled" -> "cancelled"
+        | "expired"
+          when (match str "phase" with
+                | Some phase ->
+                    let phase = rt_string_lowercase_ascii phase ;
+                    phase = "cancelled" || phase = "canceled"
+                | None -> false) ->
+            "cancelled"
+        | _ -> "running"
+      ;
+      {
+        status;
+        progress =
+          (match num "progress" with
+           | Some p when p >= 0. && p <= 100. -> Some (p / 100.)
+           | _ -> None);
+        window = int "window";
+        total_windows = int "total_windows";
+        rendered_seconds = num "rendered_s";
+        eta_seconds = num "eta_s";
+        phase = str "phase";
+        refine_step = int "refine_step";
+        refine_total = int "refine_total";
+        preview_urls =
+          (match crate::json::find "preview_urls" json with
+           | Some (Json.Array items) ->
+               rt_list_filter_map (function Json.String s -> Some s | _ -> None) items
+           | _ -> []);
+      }
+}
+
+/* Finished video as expiring URL + xAI metadata; a read before
+   the job finishes is JobIncomplete, a withheld video is a
+   content-policy failure. */
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn parse_video_result(id: RtAny, model: RtAny, json: RtAny, arg3: RtAny /* pattern: Json.t, ai_error */, result: RtAny) -> RtAny {
+      let status = parse_video_status json ;
+      if status.status != "completed" then
+        Error
+          {
+            tag = "JobIncomplete";
+            operation = None;
+            message =
+              format!
+                "xAI Video generation %s has not finished; await it before \
+                 reading the result"
+                id;
+          }
+      else
+        match Json.find "video" json with
+        | Some video -> (
+            match Json.find "url" video with
+            | Some (Json.String url) ->
+                let duration =
+                  Option.bind (Json.find "duration" video) Json.as_float
+                in
+                let moderation =
+                  match Json.find "respect_moderation" video with
+                  | Some (Json.Bool b) -> Some b
+                  | _ -> None
+                in
+                Ok
+                  (Json.Object
+                     [
+                       ( "videos",
+                         Json.Array
+                           [
+                             Json.Object
+                               ([
+                                  ( "source",
+                                    Json.Object
+                                      [
+                                        ("type", Json.String "url");
+                                        ("url", Json.String url);
+                                        ("mediaType", Json.String "video/mp4");
+                                      ] );
+                                ]
+                               @
+                               match duration with
+                               | Some d ->
+                                   [
+                                     ( "info",
+                                       Json.Object
+                                         [
+                                           ( "durationSeconds",
+                                             Json.Number (Printf.sprintf "%g" d) );
+                                         ] );
+                                   ]
+                               | None -> []);
+                           ] );
+                       ( "native",
+                         Json.Object
+                           [
+                             ( "xai",
+                               Json.Object
+                                 ([
+                                    ("requestId", Json.String id);
+                                    ("model", Json.String model);
+                                  ]
+                                 @
+                                 match moderation with
+                                 | Some b -> [ ("respectModeration", Json.Bool b) ]
+                                 | None -> []) );
+                           ] );
+                     ])
+            | _ ->
+                Error
+                  {
+                    tag = "ContentFilter";
+                    operation = None;
+                    message = "xAI withheld the generated video";
+                  })
+        | None ->
+            Error
+              {
+                tag = "ContentFilter";
+                operation = None;
+                message = "xAI withheld the generated video";
+              }
+}
+
+// RT-TODO: compile-loop fix: closure
+pub fn encode_job_id(id: RtAny) -> RtAny {
+      let buf = rt_buffer_create (rt_string_length id) ;
+      rt_string_iter
+        (fun c ->
+          if
+            (c >= 'A' && c <= 'Z')
+            || (c >= 'a' && c <= 'z')
+            || (c >= '0' && c <= '9')
+            || c = '-' || c = '_' || c = '.' || c = '~'
+          then rt_buffer_add_char buf c
+          else rt_buffer_add_string buf (format! "%%%02X" (rt_char_code c)))
+        id;
+      rt_buffer_contents buf
+}
+
+/* JS encodeURIComponent: A-Za-z0-9 - _ . ! ~ * ' ( ) stay literal.
+   Meta addresses its job/content paths with it (meta-video.ts). */
+// RT-TODO: compile-loop fix: closure
+pub fn encode_uri_component(value: RtAny) -> RtAny {
+      let buf = rt_buffer_create (rt_string_length value) ;
+      rt_string_iter
+        (fun c ->
+          if
+            (c >= 'A' && c <= 'Z')
+            || (c >= 'a' && c <= 'z')
+            || (c >= '0' && c <= '9')
+            || c = '-' || c = '_' || c = '.' || c = '!' || c = '~' || c = '*'
+            || c = '\'' || c = '(' || c = ')'
+          then rt_buffer_add_char buf c
+          else rt_buffer_add_string buf (format! "%%%02X" (rt_char_code c)))
+        value;
+      rt_buffer_contents buf
+}
+
+/* ---- Video protocols: google-interactions-video / seedance-video /
+   minimax-video / openrouter-video (their .test.ts files) ---- */
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn vstr(json: RtAny, key: RtAny) -> RtAny {
+      match crate::json::find key json with Some (Json.String s) -> Some s | _ -> None
+}
+
+pub fn vnum(json: RtAny, key: RtAny) -> RtAny {
+     rt_option_bind (crate::json::find key json) crate::json::as_float
+}
+
+// RT-TODO: compile-loop fix: function pattern match
+pub fn vfields() -> RtAny {
+     function Json.Object fields -> fields | _ -> []
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn native_fields(native: RtAny) -> RtAny {
+     vfields (rt_option_value native default: Json.Null)
+}
+
+/* mergeJsonRecords: nested records merge recursively. */
+// RT-TODO: compile-loop fix: closure, list append, match arms/application
+pub fn merge_json(base: RtAny, overlay: RtAny) -> RtAny {
+      match (base, overlay) with
+      | Json.Object xs, Json.Object ys ->
+          Json.Object
+            (rt_list_fold_left
+               (fun acc (k, v) ->
+                 match rt_list_assoc_opt k acc with
+                 | Some (Json.Object _ as existing) -> (
+                     match v with
+                     | Json.Object _ ->
+                         rt_list_map
+                           (fun (k', v') ->
+                             if k' = k then (k, merge_json existing v)
+                             else (k', v'))
+                           acc
+                     | _ ->
+                         rt_list_map
+                           (fun (k', v') -> if k' = k then (k, v) else (k', v'))
+                           acc)
+                 | Some _ ->
+                     rt_list_map
+                       (fun (k', v') -> if k' = k then (k, v) else (k', v'))
+                       acc
+                 | None -> acc @ [ (k, v) ])
+               xs ys)
+      | _, Json.Object _ -> overlay
+      | _ -> base
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn merge_native_fields(fields: RtAny, native: RtAny) -> RtAny {
+      match merge_json (Json.Object fields) (rt_option_value native default: (Json.Object [])) with
+      | Json.Object merged -> merged
+      | _ -> fields
+}
+
+pub fn num_json(value: RtAny) -> RtAny {
+     Json.Number (format! "%g" value)
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn frame_kind(frame: frame_ref) -> RtAny {
+      let of_type t =
+        let t = rt_string_lowercase_ascii t ;
+        if rt_string_length t >= 6 && rt_string_sub t 0 6 = "video/" then "video"
+        else if rt_string_length t >= 6 && rt_string_sub t 0 6 = "audio/" then "audio"
+        else "image"
+      ;
+      match frame.media_type with
+      | Some t -> of_type t
+      | None -> (
+          match frame.url with
+          | Some url
+            when rt_string_length url > 5 && rt_string_sub url 0 5 = "data:" -> (
+              match rt_string_index_opt url ';' with
+              | Some i -> of_type (rt_string_sub url 5 (i - 5))
+              | None -> "image")
+          | Some url ->
+              let lower = rt_string_lowercase_ascii url ;
+              let has suffix =
+                let n = rt_string_length lower and m = rt_string_length suffix ;
+                n >= m && rt_string_sub lower (n - m) m = suffix
+              ;
+              if has ".mp4" || has ".mov" || has ".webm" then "video"
+              else if has ".mp3" || has ".wav" || has ".m4a" then "audio"
+              else "image"
+          | None -> "image")
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn frame_media_type(frame: frame_ref) -> RtAny {
+      match frame.media_type with
+      | Some _ as t -> t
+      | None -> (
+          match frame.url with
+          | Some url
+            when rt_string_length url > 5 && rt_string_sub url 0 5 = "data:" -> (
+              match rt_string_index_opt url ';' with
+              | Some i -> Some (rt_string_sub url 5 (i - 5))
+              | None -> None)
+          | _ -> None)
+}
+
+pub fn is_data_url(url: RtAny) -> RtAny {
+      rt_string_length url > 5 && rt_string_sub url 0 5 = "data:"
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn data_url_parts(url: RtAny) -> RtAny {
+      match rt_string_index_opt url ',' with
+      | Some i ->
+          let meta = rt_string_sub url 5 (i - 5) ;
+          let mime =
+            match rt_string_index_opt meta ';' with
+            | Some j -> rt_string_sub meta 0 j
+            | None -> meta
+          ;
+          Some (mime, rt_string_sub url (i + 1) (rt_string_length url - i - 1))
+      | None -> None
+}
+
+pub fn is_http_url(url: RtAny) -> RtAny {
+      (rt_string_length url > 7 && rt_string_sub url 0 7 = "http://")
+      || (rt_string_length url > 8 && rt_string_sub url 0 8 = "https://")
+}
+
+/* Google Interactions: background interaction, frames/references as
+   input parts before the text, response_format video sizing. */
+// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, list append, match arms/application
+pub fn google_video_body(o: video_options) -> (Json, ai_error) result {
+      if o.start_frame = None && o.end_frame != None then
+        unsupported "video.end"
+          "Google Interactions Video has no way to send an end frame without a start frame"
+      else
+        /* GoogleInteractions.mediaContent: only a video http(s) URL or a
+           google ref rides as uri; everything else must be inline. */
+        let part (frame : frame_ref) : (crate::json::t, ai_error) result =
+          let kind = frame_kind frame ;
+          let mime =
+            rt_option_value (frame_media_type frame)
+              default: (if kind = "video" then "video/mp4" else "image/png")
+          ;
+          let uri_part uri =
+            Ok
+              (Json.Object
+                 [
+                   ("type", Json.String kind);
+                   ("uri", Json.String uri);
+                   ("mime_type", Json.String mime);
+                 ])
+          ;
+          match (frame.url, frame.file_id, frame.provider) with
+          | Some url, _, _ when is_data_url url -> (
+              match data_url_parts url with
+              | Some (data_mime, data) ->
+                  Ok
+                    (Json.Object
+                       [
+                         ("type", Json.String kind);
+                         ("data", Json.String data);
+                         ( "mime_type",
+                           Json.String
+                             (match frame.media_type with
+                              | Some _ as mime -> rt_option_value mime default: data_mime
+                              | None -> data_mime) );
+                       ])
+              | None ->
+                  invalid
+                    "Google Interactions requires inline media (bytes or                  base64); url sources must be materialized first")
+          | Some url, _, _ when kind = "video" && is_http_url url -> uri_part url
+          | _, Some id, (None | Some "google") -> uri_part id
+          | Some _, _, _ ->
+              invalid
+                "Google Interactions requires inline media (bytes or base64);              url sources must be materialized first"
+          | None, Some id, Some provider ->
+              invalid
+                (format!
+                   "Google Interactions requires inline media (bytes or                 base64); ref sources must be materialized first (%s:%s)"
+                   provider id)
+          | None, None, _ ->
+              invalid
+                "Google Interactions requires inline media (bytes or base64);              ref sources must be materialized first"
+        ;
+        let frames =
+          rt_list_filter_map (fun f -> f) [ o.start_frame; o.end_frame ]
+        ;
+        let parts_result =
+          rt_list_fold_left
+            (fun acc frame ->
+              match (acc, part frame) with
+              | Ok parts, Ok part -> Ok (parts @ [ part ])
+              | Error _ as error, _ -> error
+              | _, (Error _ as error) -> error)
+            (Ok []) (frames @ o.references)
+        ;
+        match parts_result with
+        | Error _ as error -> error
+        | Ok parts ->
+        let input =
+          parts
+          @ [ Json.Object [ ("type", Json.String "text"); ("text", Json.String o.prompt) ] ]
+        ;
+        let native = native_fields o.native ;
+        let native_format = rt_list_assoc_opt "response_format" native ;
+        let format_fields =
+          (match o.aspect with
+           | Some "auto" | None -> []
+           | Some aspect -> [ ("aspect_ratio", Json.String aspect) ])
+          @ (match o.resolution with
+             | Some resolution ->
+                 [ ("resolution", Json.String (rt_string_lowercase_ascii resolution)) ]
+             | None -> [])
+          @ (match o.duration with
+             | Some duration ->
+                 [ ("duration", Json.String (format! "%gs" duration)) ]
+             | None -> [])
+        ;
+        let response_format =
+          match (format_fields, native_format) with
+          | [], None -> []
+          | _, Some overlay ->
+              [
+                ( "response_format",
+                  Json.Object
+                    (merge_native_fields
+                       (("type", Json.String "video") :: format_fields)
+                       (Some overlay)) );
+              ]
+          | _, None ->
+              [
+                ( "response_format",
+                  Json.Object (("type", Json.String "video") :: format_fields) );
+              ]
+        ;
+        let task =
+          if frames != [] && o.references = [] then Some "image_to_video"
+          else if frames = [] && o.references != [] then
+            Some "reference_to_video"
+          else None
+        ;
+        let generation_config =
+          match task with
+          | Some task ->
+              [
+                ( "generation_config",
+                  Json.Object
+                    [
+                      ( "video_config",
+                        Json.Object [ ("task", Json.String task) ] );
+                    ] );
+              ]
+          | None -> []
+        ;
+        let rest =
+          rt_list_filter
+            (fun (k, _) -> k != "response_format")
+            native
+        ;
+        Ok
+          (Json.Object
+             (merge_native_fields
+                ([
+                   ("model", Json.String o.model);
+                   ("input", Json.Array input);
+                   ("background", Json.Bool true);
+                 ]
+                @ response_format @ generation_config)
+                (Some (Json.Object rest))))
+}

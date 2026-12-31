@@ -1,0 +1,45 @@
+// Ported from lib/prompt_guard.ml (ococ 0.1.249)
+/* Prompt rewriting is forbidden (user rule, 2026-12-21):
+   the free-model gateway judges the exact shape of the
+   system prompt and tool descriptions; changing even a
+   little is treated as a violation and returns
+   429 FreeUsageLimitError (measured 2026-12-21: legacy
+   codex-skin prompt state in HOME made 0.1.148-0.1.180
+   free models fail on the user's machine while 0.1.147,
+   which ignored the hook, and a fresh HOME both worked).
+   The session/context hook interface is retained, but any
+   plugin that uses it to rewrite the system prompt or a
+   tool description is rejected with an error. Returning
+   the event unchanged is allowed. */
+
+pub fn error_message() {
+  "session/context hook must not rewrite the system prompt or tool \
+   descriptions: the free-model gateway judges prompt shape and \
+   rejects modified prompts with 429 FreeUsageLimitError"
+
+}
+pub fn validate(system: _, tools: _, edited: _) {
+  let mut edited_system = 
+    match crate::json::find "system" edited {
+    Some (crate::json::Array items) => 
+        list::filter_map
+          (function crate::json::String part -> Some part | _ -> None)
+          items
+        /*RT-TODO: pipe |>*/ option::some
+    _ => None
+  let mut edited_tools = 
+    match crate::json::find "tools" edited {
+    Some (crate::json::Array items) => 
+        list::filter_map
+          (|item|
+            match (crate::json::find "name" item, crate::json::find "description" item) {
+            Some (crate::json::String name), Some (crate::json::String description) => 
+                Some (name, description)
+            _ => None)
+          items
+        /*RT-TODO: pipe |>*/ option::some
+    _ => None
+  if edited_system = Some system && edited_tools = Some tools { Ok ()
+  } else { Error error_message
+
+}

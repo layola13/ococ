@@ -1,0 +1,928 @@
+// Ported from lib/tui_screens.ml (ococ 0.1.249)
+// part 05 of tui_screens
+
+pub fn media_pip_place<T0, T1, T2, T3, T4>(width: T0, height: T1, pip_width: T2, video_height: T3, moved: T4) {
+  let left, top =
+    match moved /*RT-TODO with*/
+    Some place => place
+    None => (width - pip_width - 2, height - video_height - 10)
+  ;
+  ( max 0 (min (width - pip_width) left),
+    max 0 (min (height - video_height - 2) top) )
+
+// seek-bar.tsx TransportControls: the total goes before the bar
+// would shrink below 10 cells (gap 2 viewer / 1 pip)
+}
+
+
+pub fn media_show_total<T0, T1, T2, T3>(bar_width: T0, total: T1, gap: T2, shown: T3) {
+  bar_width >= 10 + (if shown { /*RT-TODO if-then*/ 0 } else { /*RT-TODO else*/ crate::string::length total + gap)
+
+// seek-bar.tsx SeekBar head column
+}
+
+
+pub fn media_seek_head<T0, T1, T2>(width: T0, position: T1, duration: T2) {
+  if duration > 0.0 && width > 1 { /*RT-TODO if-then*/
+    int_of_float
+      (crate::float::round (min duration position / duration * float_of_int (width - 1)))
+  } else { /*RT-TODO else*/ 0
+
+// viewer.tsx KEYS panel content
+}
+
+
+pub fn media_keys_groups() {
+  [
+    ( "Playback",
+      [
+        ("space", "Play or pause");
+        ("⇧← ⇧→", "Seek 5 seconds");
+        (", .", "Step one frame");
+        ("0–9", "Jump to 0–90%");
+        ("↑ ↓", "Volume");
+        ("m", "Mute");
+        ("l", "Loop");
+      ] );
+    ("Navigate", [ ("← →", "Previous or next"); ("p", "Picture-in-picture"); ("esc", (crate::i18n::tr "Close")) ]);
+    ( "View",
+      [
+        ("+ -", "Zoom");
+        ("f", "Fit, fill, actual size");
+        ("r", "Reset zoom");
+        ("⇧← ⇧→", "Pan a zoomed picture");
+        ("drag", "Pan a zoomed picture");
+        ("i", "Details");
+        ("c", "Copy path");
+        ("?", "Keys");
+      ] );
+  ]
+
+
+// tile.tsx posterTime: 10% in, past the opening fade, at most
+// 30 s; a clip under 3 s posters at its start
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn media_poster_time<T0>(duration: T0) {
+  if duration < 3.0 { /*RT-TODO if-then*/ 0.0 } else { /*RT-TODO else*/ min (duration * 0.1) 30.0
+
+// strip.tsx stripTiles: the tile widths a strip shows in
+// [width] cells — all that fit, beside "+N more" while some
+// are hidden (square images, 16:9 videos, cells twice as tall
+// as wide, a one-cell gap after each)
+}
+
+
+pub fn media_strip_tiles<T0, T1, T2>(items: T0, width: T1, height: T2) {
+  let widths =
+    crate::list::map
+      (|item|
+        int_of_float
+          (crate::float::round
+             (float_of_int height
+             * if item.kind = Media_video { /*RT-TODO if-then*/ 32.0 / 9.0 } else { /*RT-TODO else*/ 2.0)))
+      items
+  ;
+  let ends, used =
+    crate::list::fold_left
+      (|ends,, used, tile|
+        let used = used + tile + 1 ;
+        (ends /*RT-TODO append*/ + [ used ], used))
+      (Vec::new(), -1) widths
+  ;
+  if used <= width { /*RT-TODO if-then*/ widths
+  } else { /*RT-TODO else*/
+    let reserve =
+      crate::string::length ("+"  /*RT-TODO concat*/ +  string_of_int (crate::list::length items)  /*RT-TODO concat*/ +  " more") + 3
+    ;
+    let hidden =
+      let /*RT-TODO rec*/ find index = match /*RT-TODO function*/
+        Vec::new() => crate::list::length ends
+        end_ /*RT-TODO cons*/ :: rest =>
+            if end_ + reserve > width { /*RT-TODO if-then*/ index } else { /*RT-TODO else*/ find (index + 1) rest
+      ;
+      find 0 ends
+    ;
+    // at least one shows; a lone tile that does not fit shrinks
+// to the space beside the "+N more" tile
+    let count = max 1 hidden ;
+    let room =
+      max 4 (width - if count < crate::list::length items { /*RT-TODO if-then*/ reserve } else { /*RT-TODO else*/ 0)
+    ;
+    widths
+    |> crate::list::filteri (|index, _| index < count)
+    |> crate::list::map (|tile| min room tile)
+
+// strip.tsx keepMediaItems: [next] reusing the item in
+// [previous] with the same id and file, so a strip keeps its
+// mounted tiles when its items are collected again. Location
+// is not carried by ococ items (the server is this machine).
+}
+
+
+pub fn media_keep_items<T0, T1>(previous: T0, next: T1) {
+  let kept =
+    crate::list::map
+      (|item|
+        match
+          crate::list::find_opt (|old| old.media_id = item.media_id) previous
+        /*RT-TODO with*/
+        | Some old
+          if /*RT-TODO guard*/ (match old.path /*RT-TODO with*/
+                Some path => Some path = item.path
+                None => old.uri = item.uri) ->
+            old
+        _: > item)
+      next
+  ;
+  if
+    crate::list::length kept = crate::list::length previous
+    && crate::list::for_all2 (|a, b| a == b) kept previous
+  { /*RT-TODO if-then*/ previous
+  } else { /*RT-TODO else*/ kept
+
+// media/zoom.ts: zoom 1 fits the whole source in the stage;
+// x/y are the source pixel at the center of the view. The crop
+// is whole source pixels, the rect the cells it covers.
+}
+
+
+pub struct MediaSize {
+    pub media_w: f64,
+    pub media_h: f64,
+}
+
+
+pub struct MediaRegion {
+    pub region_left: f64,
+    pub region_top: f64,
+    pub region_w: f64,
+    pub region_h: f64,
+}
+
+
+pub struct MediaZoomView {
+    pub zoom: f64,
+    pub zoom_x: f64,
+    pub zoom_y: f64,
+}
+
+
+pub struct MediaZoomLayout {
+    pub layout_view: media_zoom_view,
+    pub crop: media_region,
+    pub rect: media_region,
+    pub scale: f64,
+}
+
+
+pub fn media_max_zoom() {
+ 32.
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn media_initial_view<T0>(source: T0) {
+  { zoom:  1.0; zoom_x:  source.media_w / 2.0; zoom_y:  source.media_h / 2.0 }
+}
+
+
+pub fn media_clamp<T0, T1, T2>(value: T0, low: T1, high: T2) {
+ min high (max low value)
+}
+
+
+pub fn media_fit_scale<T0, T1, T2>(source: T0, stage: T1, cell_aspect: T2) {
+  min (stage.media_w / source.media_w)
+    (stage.media_h * cell_aspect / source.media_h)
+}
+
+
+pub fn media_layout_view<T0, T1, T2, T3>(source: T0, stage: T1, cell_aspect: T2, view: T3) {
+  let zoom = media_clamp view.zoom 1.0 media_max_zoom ;
+  let scale = media_fit_scale source stage cell_aspect * zoom ;
+  let exact_w = min source.media_w (stage.media_w / scale) ;
+  let exact_h =
+    min source.media_h (stage.media_h * cell_aspect / scale)
+  ;
+  let x =
+    media_clamp view.zoom_x (exact_w / 2.0) (source.media_w - (exact_w / 2.0))
+  ;
+  let y =
+    media_clamp view.zoom_y (exact_h / 2.0) (source.media_h - (exact_h / 2.0))
+  ;
+  let width = media_clamp (crate::float::round exact_w) 1.0 source.media_w ;
+  let height = media_clamp (crate::float::round exact_h) 1.0 source.media_h ;
+  let crop =
+    {
+      region_left: 
+        media_clamp
+          (crate::float::round (x - (width / 2.0)))
+          0.0 (source.media_w - width);
+      region_top: 
+        media_clamp
+          (crate::float::round (y - (height / 2.0)))
+          0.0 (source.media_h - height);
+      region_w:  width;
+      region_h:  height;
+    }
+  ;
+  // fittedRect: as fit="fit" sizes and centers the crop
+  let aspect = crop.region_w / crop.region_h * cell_aspect ;
+  let rows = min (stage.media_w / aspect) stage.media_h ;
+  let rect_w = max 1.0 (crate::float::round (aspect * rows)) ;
+  let rect_h = max 1.0 (crate::float::round rows) ;
+  let rect =
+    {
+      region_left:  crate::float::floor ((stage.media_w - rect_w) / 2.0);
+      region_top:  crate::float::floor ((stage.media_h - rect_h) / 2.0);
+      region_w:  rect_w;
+      region_h:  rect_h;
+    }
+  ;
+  { layout_view:  { zoom; zoom_x:  x; zoom_y:  y }; crop; rect; scale }
+}
+
+
+pub fn media_source_point<T0, T1, T2, T3>(layout: T0, source: T1, x: T2, y: T3) {
+  let rect = layout.rect and crop = layout.crop ;
+  ( media_clamp
+      (crop.region_left
+      + ((x + 0.5 - rect.region_left) / rect.region_w * crop.region_w))
+      0.0 source.media_w,
+    media_clamp
+      (crop.region_top
+      + ((y + 0.5 - rect.region_top) / rect.region_h * crop.region_h))
+      0.0 source.media_h )
+
+// zoomAt: multiply the zoom, keeping the source pixel under
+// the point (stage cells, default its center) where it is; a
+// product within rounding of 1 snaps to the fit
+}
+
+
+pub fn media_zoom_at<T0, T1, T2, T3, T4, T5>(source: T0, stage: T1, cell_aspect: T2, view: T3, factor: T4, point: T5) {
+  let current = media_layout_view source stage cell_aspect view ;
+  let point_x, point_y =
+    crate::option::value point /*RT-TODO label*/ default: (stage.media_w / 2.0, stage.media_h / 2.0)
+  ;
+  let anchor_x, anchor_y =
+    media_source_point current source /*RT-TODO label*/ x: point_x /*RT-TODO label*/ y: point_y
+  ;
+  let product = current.layout_view.zoom * factor ;
+  let zoom =
+    media_clamp
+      (if abs_float (product - 1.0) < 1e-9 { /*RT-TODO if-then*/ 1.0 } else { /*RT-TODO else*/ product)
+      1.0 media_max_zoom
+  ;
+  let scale = media_fit_scale source stage cell_aspect * zoom ;
+  let x = anchor_x - ((point_x + 0.5 - (stage.media_w / 2.0)) / scale) ;
+  let y =
+    anchor_y
+    - ((point_y + 0.5 - (stage.media_h / 2.0)) * cell_aspect / scale)
+  ;
+  (media_layout_view source stage cell_aspect { zoom; zoom_x:  x; zoom_y:  y })
+    .layout_view
+
+// panBy: move the image by whole cells, as dragging does
+}
+
+
+pub fn media_pan_by<T0, T1, T2, T3, T4, T5>(source: T0, stage: T1, cell_aspect: T2, view: T3, dx: T4, dy: T5) {
+  let current = media_layout_view source stage cell_aspect view ;
+  (media_layout_view source stage cell_aspect
+     {
+       zoom:  current.layout_view.zoom;
+       zoom_x:  current.layout_view.zoom_x - (dx / current.scale);
+       zoom_y: 
+         current.layout_view.zoom_y - (dy * cell_aspect / current.scale);
+     })
+    .layout_view
+
+// fillZoom: the zoom at which the source covers the stage;
+// actualZoom: one source pixel per terminal pixel
+}
+
+
+pub fn media_fill_zoom<T0, T1, T2>(source: T0, stage: T1, cell_aspect: T2) {
+  let columns = stage.media_w / source.media_w ;
+  let rows = stage.media_h * cell_aspect / source.media_h ;
+  media_clamp (max columns rows / min columns rows) 1.0 media_max_zoom
+}
+
+
+pub fn media_actual_zoom<T0, T1, T2, T3>(source: T0, stage: T1, cell_aspect: T2, cell_pixels: T3) {
+  media_clamp
+    (1.0 / cell_pixels / media_fit_scale source stage cell_aspect)
+    1.0 media_max_zoom
+
+// media/file.ts pruneMediaFiles selection: unused past the
+// limit goes, then least recently used until the rest fit in
+// the byte budget; a temporary file past its limit is a
+// leftover. [files] are (name, size, used_ms), newest first
+// after sorting here as the original sorts.
+}
+
+
+pub fn media_file_limits() {
+  (7 * 24 * 60 * 60 * 1000, 2 * 1024 * 1024 * 1024, 24 * 60 * 60 * 1000)
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn media_prune_selection<T0, T1, T2>(arg0: T0 /*RT-TODO pattern ?(limits = media_file_limits)*/, now_ms: T1, files: T2) {
+  let unused_ms, byte_limit, temporary_ms = limits ;
+  let sorted =
+    crate::list::sort (|_,, _,, a, _,, _,, b| compare b a) files
+  ;
+  let total = 0 ;
+  crate::list::filter_map
+    (|name,, size,, used|
+      let temporary =
+        crate::string::length name >= 4
+        && crate::string::sub name (crate::string::length name - 4) 4 = ".tmp"
+      ;
+      if temporary { /*RT-TODO if-then*/
+        if now_ms - used > temporary_ms { /*RT-TODO if-then*/ Some name } else { /*RT-TODO else*/ None
+      } else { /*RT-TODO else*/ if now_ms - used > unused_ms { /*RT-TODO if-then*/ Some name
+      } else { /*RT-TODO else*/ {
+        total:  total + size;
+        if total > byte_limit { /*RT-TODO if-then*/ Some name } else { /*RT-TODO else*/ None
+      })
+    sorted
+
+// seek-bar.tsx createSeekThrottle: at most one seek per
+// interval — 120 ms, or twice the last call's cost — never
+// twice in a row with the same time. Pure state; the caller
+// supplies the clock and runs the returned seek.
+}
+
+
+pub struct MediaSeekThrottle {
+    pub seek_pending: Option<f64>,
+    pub seek_last: Option<f64>,
+    pub seek_next_ms: f64,
+    pub seek_timer: bool,
+}
+
+
+pub fn media_seek_throttle_init() {
+  {
+    seek_pending:  None;
+    seek_last:  None;
+    seek_next_ms:  neg_infinity;
+    seek_timer:  false;
+  }
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn media_seek_interval_ms() {
+ 120.0
+
+// flush: run now (unless a repeat), dropping a pending call.
+// Returns the state and the time to seek to, if any; the
+// caller reports the run's cost via [media_seek_ran].
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn media_seek_flush<T0, T1>(throttle: T0, time: T1) {
+  let throttle = { throttle /*RT-TODO with*/ seek_pending = None; seek_timer:  false } ;
+  if throttle.seek_last = Some time { /*RT-TODO if-then*/ (throttle, None)
+  } else { /*RT-TODO else*/ ({ throttle /*RT-TODO with*/ seek_last = Some time }, Some time)
+}
+
+
+pub fn media_seek_ran<T0, T1, T2>(throttle: T0, started_ms: T1, finished_ms: T2) {
+  {
+    throttle /*RT-TODO with*/
+    seek_next_ms: 
+      started_ms
+      + max media_seek_interval_ms (2.0 * (finished_ms - started_ms));
+  }
+
+// push: seek now if the interval has passed, else schedule;
+// a scheduled call runs with the latest pushed time
+}
+
+
+pub fn media_seek_push<T0, T1, T2>(throttle: T0, now_ms: T1, time: T2) {
+  let throttle = { throttle /*RT-TODO with*/ seek_pending = Some time } ;
+  if throttle.seek_timer { /*RT-TODO if-then*/ (throttle, None, None)
+  } else { /*RT-TODO else*/
+    let wait = throttle.seek_next_ms - now_ms ;
+    if wait <= 0.0 { /*RT-TODO if-then*/
+      let throttle, run = media_seek_flush throttle time ;
+      (throttle, run, None)
+    } else { /*RT-TODO else*/ ({ throttle /*RT-TODO with*/ seek_timer = true }, None, Some wait)
+}
+
+
+pub fn media_seek_timer_fired<T0>(throttle: T0) {
+  match throttle.seek_pending /*RT-TODO with*/
+  Some time => media_seek_flush throttle time
+  None => ({ throttle /*RT-TODO with*/ seek_timer = false }, None)
+}
+
+
+pub fn media_seek_reset<T0>(throttle: T0) {
+ { throttle /*RT-TODO with*/ seek_last = None }
+
+
+// context/media.tsx: the PiP draws below the viewer, both
+// below dialogs (3000); thumbnail frame rates by protocol
+// (block/sixel frames redraw or re-encode every cell); each
+// poster player holds a decoder, so few keep one, and a tile
+// that drops out keeps its player through the grace
+}
+
+
+pub const MEDIA_PIP_Z_INDEX: i64 = 2000; // RT-TODO: value media_pip_z_index
+
+
+pub const MEDIA_VIEWER_Z_INDEX: i64 = 2500; // RT-TODO: value media_viewer_z_index
+
+
+pub const MEDIA_POSTER_LIMIT: i64 = 4; // RT-TODO: value media_poster_limit
+
+
+pub fn media_poster_grace_ms() {
+ 2_000
+} // RT-TODO: value binding, call-site shape
+
+
+pub const MEDIA_HOVER_REST_MS: i64 = 300; // RT-TODO: value media_hover_rest_ms
+
+
+pub fn media_thumbnail_fps() {
+ match /*RT-TODO function*/
+  "kitty" => 15
+  "sixel" => 10
+  _: > 12
+
+// cellAspect: how many times taller than wide a cell is, from
+// the pixel resolution; twice as tall without one. cellPixels:
+// terminal pixels across a cell (blocks draw two; a pixel
+// protocol without a resolution guesses 10).
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn media_cell_geometry<T0, T1, T2, T3>(protocol: T0, resolution: T1, width: T2, height: T3) {
+  let cell_width =
+    match resolution /*RT-TODO with*/
+    Some (pixel_w, pixel_h) if /*RT-TODO guard*/ pixel_w > 0 && pixel_h > 0 && width > 0 =>
+        float_of_int pixel_w / float_of_int width
+    _: > 0.0
+  ;
+  let cell_aspect =
+    match resolution /*RT-TODO with*/
+    Some (_, pixel_h) if /*RT-TODO guard*/ cell_width > 0.0 && height > 0 =>
+        float_of_int pixel_h / float_of_int height / cell_width
+    _: > 2.0
+  ;
+  let cell_pixels =
+    if protocol = "blocks" { /*RT-TODO if-then*/ 2.0
+    } else { /*RT-TODO else*/ if cell_width > 0.0 { /*RT-TODO if-then*/ cell_width
+    } else { /*RT-TODO else*/ 10.0
+  ;
+  (cell_aspect, cell_pixels)
+
+// ---------- DialogShellOutput ----------
+}
+
+
+pub enum ShellStatus {
+    Shell_running,
+    Shell_timeout,
+    Shell_killed,
+    Shell_exited(Option<i64>),
+}
+
+
+pub fn shell_page_bytes() {
+ 64 * 1024
+} // RT-TODO: value binding, call-site shape
+
+
+pub const SHELL_POLL_INTERVAL_MS: i64 = 1000; // RT-TODO: value shell_poll_interval_ms
+
+
+pub fn shell_title() {
+ "Shell output"
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn shell_omitted() {
+ "Earlier output omitted · showing recent output"
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn shell_loading() {
+ "Loading output…"
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn shell_no_output() {
+  "No captured output. Output redirected to files is not shown here."
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn shell_missing() {
+ "Shell output is no longer available."
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn shell_retrying() {
+ "Unable to read shell output. Retrying…"
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn shell_height<T0>(terminal_height: T0) {
+  max 3 (terminal_height * 60 / 100 - 6)
+}
+
+
+pub fn shell_status_label() {
+ match /*RT-TODO function*/
+  Shell_running => (crate::i18n::tr "Running")
+  Shell_timeout => "Timed out"
+  Shell_killed => "Killed"
+  Shell_exited None => "Exited"
+  Shell_exited (Some code) => "Exited · code "  /*RT-TODO concat*/ +  string_of_int code
+
+// stripAnsi + CRLF normalization (text memo): the full
+// strip_ansi_sequences (OSC hyperlinks, DCS/APC strings, C1
+// introducers, charset escapes), not CSI alone
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn shell_text<T0>(output: T0) {
+  crate::tui_input::normalize_newlines (crate::tui_input::strip_ansi output)
+
+// TextBoundary.tail(next, PAGE_BYTES): the budget counts UTF-16
+// units and never splits a character, so a multibyte tail keeps
+// more than PAGE_BYTES bytes and an astral character counts
+// two. Omitted when the head was skipped.
+}
+
+
+pub fn shell_tail<T0>(output: T0) {
+  let n = crate::string::length output ;
+  // (byte offset, UTF-16 units) per character, forward
+  let chars = crate::array::make (n + 1) (0, 0) ;
+  let count = 0 ;
+  let i = 0 ;
+  while i < n { /*RT-TODO do*/
+    let decode = crate::string::get_utf_8_uchar output i ;
+    let step = max 1 (crate::uchar::utf_decode_length decode) ;
+    let units =
+      if
+        crate::uchar::utf_decode_is_valid decode
+        && crate::uchar::to_int (crate::uchar::utf_decode_uchar decode) >= 0x10000
+      { /*RT-TODO if-then*/ 2
+      } else { /*RT-TODO else*/ 1
+    ;
+    chars.(count) = (i, units);
+    count += 1;
+    i:  i + step
+  };
+  let units = 0 ;
+  let first = count ;
+  while first > 0 && units + snd chars.(first - 1) <= shell_page_bytes { /*RT-TODO do*/
+    units:  units + snd chars.(first - 1);
+    first -= 1
+  };
+  if first = 0 { /*RT-TODO if-then*/ (output, false)
+  } else { /*RT-TODO else*/
+    let start = fst chars.(first) ;
+    (crate::string::sub output start (n - start), true)
+}
+
+
+pub enum ShellCopy {
+    Shell_copy_command,
+    Shell_copy_output,
+}
+
+
+pub fn shell_copy_action<T0, T1>(copied: T0, kind: T1) {
+  let name = match kind /*RT-TODO with*/ Shell_copy_command -> "command" | Shell_copy_output -> "output" ;
+  if copied = Some kind { /*RT-TODO if-then*/ ("✓ copied", "")
+  } else { /*RT-TODO else*/ ("copy "  /*RT-TODO concat*/ +  name, match kind /*RT-TODO with*/ Shell_copy_command -> "c" | Shell_copy_output -> "o")
+}
+
+
+pub fn shell_panel<T0, T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(theme: T0, color_enabled: T1, command: T2, status: T3, output: T4, omitted: T5, error: T6, copied: T7, width: T8, max_height: T9, offset: T10) {
+  let body =
+    match output /*RT-TODO with*/
+    None => [ shell_loading ]
+    Some raw =>
+        let text = shell_text raw ;
+        if text = "" { /*RT-TODO if-then*/ [ shell_no_output ]
+        } else { /*RT-TODO else*/
+          text |> crate::string::split_on_char '\n'
+          |> crate::list::concat_map (wrap_words (max 1 (width - 8)))
+  ;
+  let _, shown = scroll_window max_height offset body ;
+  let lines =
+    wrap_words (max 1 (width - 8)) command
+    /*RT-TODO append*/ + (if omitted { /*RT-TODO if-then*/ [ shell_omitted ] } else { /*RT-TODO else*/ Vec::new())
+    /*RT-TODO append*/ + shown
+    /*RT-TODO append*/ + (match error /*RT-TODO with*/ Some message -> [ message ] | None -> Vec::new())
+  ;
+  crate::tui_dialogs::make_panel ?theme ?color_enabled
+    /*RT-TODO label*/ title: (shell_title  /*RT-TODO concat*/ +  "  "  /*RT-TODO concat*/ +  shell_status_label status)
+    /*RT-TODO label*/ size: crate::tui_dialog::xlarge
+    /*RT-TODO label*/ footer_actions: 
+      [
+        ("follow", "end");
+        shell_copy_action copied Shell_copy_command;
+        shell_copy_action copied Shell_copy_output;
+      ]
+    lines
+
+// ---------- DialogErrorDetails ----------
+}
+
+
+pub struct ErrorDetails {
+    pub error_title: String,
+    pub source: Option<String>,
+    pub error: String,
+    pub context: Option<String>,
+    pub diagnostic_ref: Option<String>,
+}
+
+
+pub fn error_details_text<T0>(details: T0) {
+  [ details.error_title ]
+  /*RT-TODO append*/ + (match details.context /*RT-TODO with*/ Some context -> [ context ] | None -> Vec::new())
+  /*RT-TODO append*/ + [ "Error: "  /*RT-TODO concat*/ +  details.error ]
+  /*RT-TODO append*/ + (match details.diagnostic_ref /*RT-TODO with*/
+     Some ref_ => [ "Reference: "  /*RT-TODO concat*/ +  ref_ ]
+     None => Vec::new())
+  |> crate::string::concat "\n"
+}
+
+
+pub fn error_details_prompt<T0>(details: T0) {
+  [
+    "Investigate why this OpenCode component failed in the current project.";
+    error_details_text details;
+  ]
+  /*RT-TODO append*/ + (match details.diagnostic_ref /*RT-TODO with*/
+     Some ref_ =>
+         [
+           "Find the server log entry matching reference "  /*RT-TODO concat*/ +  ref_
+            /*RT-TODO concat*/ +  " and inspect its original cause. If the server logs are not accessible from this session, say so and ask for the matching log entry; do not infer the cause from the reference alone.";
+         ]
+     _: > Vec::new())
+  /*RT-TODO append*/ + [
+      "Inspect the relevant project and global OpenCode configuration, startup or loading behavior, required environment variables or credentials, dependencies, and logs. Identify the root cause and recommend a fix. Do not expose credentials.";
+    ]
+  |> crate::string::concat "\n\n"
+}
+
+
+pub fn error_max_height() {
+ 20
+
+// DialogErrorDetails: same large dialog as the list it came
+// from; source is a muted FilePath line under the header,
+// error scrolls in a maxHeight-20 box, Reference muted below.
+// New designs: primary investigate/copy. Legacy footer:
+// secondary investigate/copy, primary scroll ↑/↓.
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn error_panel<T0, T1, T2, T3, T4, T5, T6, T7>(theme: T0, color_enabled: T1, arg2: T2 /*RT-TODO pattern ?(new_designs = true)*/, arg3: T3 /*RT-TODO pattern ?(size = Tui_dialog.Large)*/, copied: T4, width: T5, offset: T6, details: T7) {
+  let box_width = min (crate::tui_dialog::dialog_width size) (max 1 (width - 2)) ;
+  let inner = max 1 (box_width - (2 * crate::tui_dialog::dialog_inset)) ;
+  let body =
+    details.error |> crate::string::split_on_char '\n'
+    |> crate::list::concat_map (wrap_words inner)
+  ;
+  let _, shown = scroll_window /*RT-TODO label*/ max_height: error_max_height offset body ;
+  let source_lines =
+    match details.source /*RT-TODO with*/
+    // dialogs/error_details.rs view(): a present source
+// draws its (possibly empty) muted line under the
+// header, segment-aware truncation, as the pixel
+// renderer already does
+    Some source => [ truncate_file_path inner source ]
+    None => Vec::new()
+  ;
+  let reference_lines =
+    match details.diagnostic_ref /*RT-TODO with*/
+    Some ref_ => [ "Reference: "  /*RT-TODO concat*/ +  ref_ ]
+    None => Vec::new()
+  ;
+  let lines = source_lines /*RT-TODO append*/ + shown /*RT-TODO append*/ + reference_lines ;
+  let muted_lines =
+    (if source_lines = Vec::new() { /*RT-TODO if-then*/ Vec::new() } else { /*RT-TODO else*/ [ 0 ])
+    /*RT-TODO append*/ + (if reference_lines = Vec::new() { /*RT-TODO if-then*/ Vec::new()
+       } else { /*RT-TODO else*/ [ crate::list::length lines - 1 ])
+  ;
+  let copy_action =
+    if copied { /*RT-TODO if-then*/ ("✓ copied", "") } else { /*RT-TODO else*/ ("copy details", "c")
+  ;
+  let footer_actions, footer_secondary =
+    if new_designs { /*RT-TODO if-then*/ ([ ("investigate", "i"); copy_action ], 0)
+    } else { /*RT-TODO else*/ ([ ("investigate", "i"); copy_action; ("scroll", "↑/↓") ], 2)
+  ;
+  crate::tui_dialogs::make_panel ?theme ?color_enabled /*RT-TODO label*/ title: details.error_title
+    size new_designs muted_lines footer_actions
+    footer_secondary lines
+
+// ---------- DialogGoUpsell (component/dialog-go-upsell.tsx) ----------
+}
+
+
+pub fn go_url() {
+ "https://opencode.ai/go"
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn go_upsell_title() {
+ "Free limit reached"
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn go_upsell_body() {
+  [
+    "You've used today's free messages.";
+    "OpenCode Go gives you reliable access to the best open-source \
+     models for $10/month.";
+  ]
+
+// v2.5.1 binary FreeLimitNotice/DialogGoUpsell reset line:
+// local h:mm AM/PM of now + retryAfterMs
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn format_reset_time<T0>(ms: T0) {
+  let tm = crate::unix::localtime (ms / 1000.0) ;
+  let hour = tm.crate::unix::tm_hour ;
+  let suffix = if hour < 12 { /*RT-TODO if-then*/ "AM" } else { /*RT-TODO else*/ "PM" ;
+  let hour12 = match hour % 12 /*RT-TODO with*/ 0 -> 12 | h -> h ;
+  crate::printf::sprintf "{}:{} {}" hour12 tm.crate::unix::tm_min suffix
+}
+
+
+pub fn go_upsell_body_with_reset<T0>(reset: T0) {
+  match reset /*RT-TODO with*/
+  None => go_upsell_body
+  Some time =>
+      [
+        "You've used today's free messages. Resets at "  /*RT-TODO concat*/ +  time  /*RT-TODO concat*/ +  ".";
+        "OpenCode Go gives you reliable access to the best open-source \
+         models for $10/month.";
+      ]
+
+// ACTIONS order; the dialog opens with subscribe selected
+}
+
+
+pub fn go_upsell_actions() {
+ [ "don't show again"; "dismiss"; "subscribe" ]
+
+// routes/session/index.tsx go-upsell storage {lastSeenAt,
+// dontShow}: offer once per 86_400_000ms, never if dontShow
+} // RT-TODO: value binding, call-site shape
+
+
+pub struct GoUpsellStore {
+    pub last_seen_at: Option<f64>,
+    pub dont_show: bool,
+}
+
+
+pub fn go_upsell_should_show<T0, T1>(now_ms: T0, store: T1) {
+  (!store.dont_show)
+  &&
+  match store.last_seen_at /*RT-TODO with*/
+  None => true
+  Some seen => seen <= 0.0 || now_ms - seen >= 86_400_000.
+// dialogs/go_upsell.rs reads and rewrites the store through
+// local/storage.rs: the file parses as a serde_json Value (a
+// number past the f64 range fails the whole read, so the draft
+// starts from the initial {}) and writes back through
+// jsonc::stringify, whose number_text keeps an i64/u64 integer
+// exact -- a saved 9007199254740993 or u64 maximum does not
+// round through a double -- while every other number reads as
+// its f64 in JS spelling (1e2 and 1.50 write 100 and 1.5, -0
+// writes 0, an integer past u64/i64 writes its double). Object
+// keys keep insertion order (serde preserve_order, no JS
+// array-index reordering), a duplicate keeping its first
+// position and its last value.
+}
+
+
+pub fn go_upsell_number_text<T0>(raw: T0) {
+  let integer =
+    let body =
+      if crate::string::length raw > 0 && raw.[0] = '-' { /*RT-TODO if-then*/
+        crate::string::sub raw 1 (crate::string::length raw - 1)
+      } else { /*RT-TODO else*/ raw
+    ;
+    body != ""
+    && crate::string::for_all (|c| c >= '0' && c <= '9') body
+  ;
+  let raw =
+    if integer { /*RT-TODO if-then*/
+      let sign, body =
+        if crate::string::length raw > 0 && raw.[0] = '-' { /*RT-TODO if-then*/
+          ("-", crate::string::sub raw 1 (crate::string::length raw - 1))
+        } else { /*RT-TODO else*/ ("", raw)
+      ;
+      let /*RT-TODO rec*/ strip text =
+        if crate::string::length text > 1 && text.[0] = '0' { /*RT-TODO if-then*/
+          strip (crate::string::sub text 1 (crate::string::length text - 1))
+        } else { /*RT-TODO else*/ text
+      ;
+      let body = strip body ;
+      if body = "0" { /*RT-TODO if-then*/ "0" } else { /*RT-TODO else*/ sign  /*RT-TODO concat*/ +  body
+    } else { /*RT-TODO else*/ raw
+  ;
+  if integer && raw != "0" { /*RT-TODO if-then*/
+    if crate::int64::of_string_opt raw != None { /*RT-TODO if-then*/ Some raw
+    } else { /*RT-TODO else*/ if
+      raw.[0] != '-'
+      && (crate::string::length raw < 20
+         || (crate::string::length raw = 20 && raw <= "18446744073709551615"))
+    { /*RT-TODO if-then*/ Some raw
+    } else { /*RT-TODO else*/
+      match float_of_string_opt raw /*RT-TODO with*/
+      Some value if /*RT-TODO guard*/ crate::float::is_finite value =>
+          Some (crate::json::js_number_text value)
+      _: > None
+  } else { /*RT-TODO else*/
+    match float_of_string_opt raw /*RT-TODO with*/
+    Some value if /*RT-TODO guard*/ crate::float::is_finite value =>
+        Some (crate::json::js_number_text value)
+    _: > None
+}
+
+
+pub fn go_upsell_normalize_json() {
+ match /*RT-TODO function*/
+  crate::json::number raw =>
+      crate::option::map (|text| crate::json::number text) (go_upsell_number_text raw)
+  crate::json::array items =>
+      let /*RT-TODO rec*/ go acc = match /*RT-TODO function*/
+        Vec::new() => Some (crate::json::array (crate::list::rev acc))
+        item /*RT-TODO cons*/ :: rest => (
+            match go_upsell_normalize_json item /*RT-TODO with*/
+            Some item => go (item /*RT-TODO cons*/ :: acc) rest
+            None => None)
+      ;
+      go Vec::new() items
+  crate::json::object fields =>
+      let /*RT-TODO rec*/ go acc = match /*RT-TODO function*/
+        Vec::new() => Some (crate::json::object acc)
+        (name, item) /*RT-TODO cons*/ :: rest => (
+            match go_upsell_normalize_json item /*RT-TODO with*/
+            None => None
+            Some item =>
+                let acc =
+                  if crate::list::mem_assoc name acc { /*RT-TODO if-then*/
+                    crate::list::map
+                      (|other,, value|
+                        if other = name { /*RT-TODO if-then*/ (other, item)
+                        } else { /*RT-TODO else*/ (other, value))
+                      acc
+                  } else { /*RT-TODO else*/ acc /*RT-TODO append*/ + [ (name, item) ]
+                ;
+                go acc rest)
+      ;
+      go Vec::new() fields
+  value: > Some value
+} // RT-TODO: value binding, call-site shape
+
+
+pub fn go_upsell_store_of_json<T0>(json: T0) {
+  match go_upsell_normalize_json json /*RT-TODO with*/
+  Some (crate::json::object fields) =>
+      {
+        last_seen_at: 
+          (match crate::list::assoc_opt "lastSeenAt" fields /*RT-TODO with*/
+           Some (crate::json::number n) => float_of_string_opt n
+           _: > None);
+        dont_show: 
+          (match crate::list::assoc_opt "dontShow" fields /*RT-TODO with*/
+           Some (crate::json::bool b) => b
+           _: > false);
+      }
+  _: > { last_seen_at:  None; dont_show:  false }
+// dialogs/go_upsell.rs claim writes json!(now as i64): the
+// fractional millisecond truncates toward zero (the caller's
+// clock is fractional), saturating at the i64 ends, NaN as 0 --
+// never rounded up into the next millisecond.
+}
+
+
+pub fn go_upsell_last_seen_text<T0>(now_ms: T0) {
+  if crate::float::is_nan now_ms { /*RT-TODO if-then*/ "0"
+  } else { /*RT-TODO else*/ if now_ms >= 9223372036854775808.0 { /*RT-TODO if-then*/ "9223372036854775807"
+  } else { /*RT-TODO else*/ if now_ms <= -9223372036854775808.0 { /*RT-TODO if-then*/ "-9223372036854775808"
+  } else { /*RT-TODO else*/ crate::printf::sprintf "{}" (crate::float::trunc now_ms)
+}
+

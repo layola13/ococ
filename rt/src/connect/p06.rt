@@ -1,0 +1,370 @@
+// Ported from lib/connect.ml (ococ 0.1.249).
+use super::*;
+//  google-vertex.ts gcloud configuration scan:
+// /^<key>\s*=\s*(\S+)/gm values in order. The key must start a
+// line; the \s* runs may cross lines, so the value can land on
+// a later line than the key.
+pub fn gcloud_ini_values(key: &str, content: &str) -> Vec<String> {
+    {
+        let cps = crate::fuzzy::codepoints(content);
+        {
+            let count = (cps.len() as i64);
+            {
+                let key_cps = crate::fuzzy::codepoints(key);
+                {
+                    let values = std::sync::Mutex::new(Vec::new());
+                    {
+                        let pos = std::sync::Mutex::new(0);
+                        {
+                            while ((*pos.lock().unwrap()) < count) {
+                                {
+                                    let matched_end = if !(js_line_start(cps,
+        (*pos.lock().unwrap()))) {
+                                        None
+                                    } else {
+                                        {
+                                            let cursor =
+        std::sync::Mutex::new((*pos.lock().unwrap()));
+                                            {
+                                                let key_ok = key_cps.iter().cloned().all(|cp| if
+        (((*cursor.lock().unwrap()) < count) && (cps[((*cursor.lock().unwrap())) as usize] == cp)) {
+                                                        {
+                                                            {
+                                                                let mut __g =
+        cursor.lock().unwrap();
+                                                                *__g += 1;
+                                                            };
+                                                            true
+                                                        }
+                                                    } else {
+                                                        false
+                                                    });
+                                                if !(key_ok) {
+                                                    None
+                                                } else {
+                                                    {
+                                                        while (((*cursor.lock().unwrap()) < count)
+        && crate::fuzzy::is_js_whitespace(cps[((*cursor.lock().unwrap())) as usize])) {
+                                                            {
+                                                                let mut __g =
+        cursor.lock().unwrap();
+                                                                *__g += 1;
+                                                            };
+                                                        };
+                                                        if (((*cursor.lock().unwrap()) >= count) ||
+        (cps[((*cursor.lock().unwrap())) as usize] != (b'=' as i64))) {
+                                                            None
+                                                        } else {
+                                                            {
+                                                                {
+                                                                    let mut __g =
+        cursor.lock().unwrap();
+                                                                    *__g += 1;
+                                                                };
+                                                                while (((*cursor.lock().unwrap()) <
+        count) && crate::fuzzy::is_js_whitespace(cps[((*cursor.lock().unwrap())) as usize])) {
+                                                                    {
+                                                                        let mut __g =
+        cursor.lock().unwrap();
+                                                                        *__g += 1;
+                                                                    };
+                                                                };
+                                                                {
+                                                                    let start =
+        (*cursor.lock().unwrap());
+                                                                    {
+                                                                        while
+        (((*cursor.lock().unwrap()) < count) &&
+        !(crate::fuzzy::is_js_whitespace(cps[((*cursor.lock().unwrap())) as usize]))) {
+                                                                            {
+                                                                                let mut __g =
+        cursor.lock().unwrap();
+                                                                                *__g += 1;
+                                                                            };
+                                                                        };
+                                                                        if
+        ((*cursor.lock().unwrap()) == start) {
+                                                                            None
+                                                                        } else {
+                                                                           
+        Some((string_of_cps(cps, start, ((*cursor.lock().unwrap()) - start)),
+        (*cursor.lock().unwrap())))
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    };
+                                    match matched_end {
+                                        Some((value, stop)) => {
+                                            {
+                                                *values.lock().unwrap() = {
+                                                    let mut __v = vec![value];
+                                                    __v.extend((*values.lock().unwrap()));
+                                                    __v
+                                                };
+                                            };
+                                            {
+                                                *pos.lock().unwrap() = stop;
+                                            }
+                                        },
+                                        None => {
+                                            let mut __g = pos.lock().unwrap();
+                                            *__g += 1;
+                                        }
+                                    }
+                                };
+                            };
+                            {
+                                let mut __v = (*values.lock().unwrap());
+                                __v.reverse();
+                                __v
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+//  google-vertex.ts resolveProject / resolveLocation: the
+// configured setting wins by ?? (a present non-string blocks
+// the environment and then fails the typeof check; null or
+// absent falls through), then the first environment name that
+// is set at all, even to "".
+pub fn vertex_resolve(config: Option<String>, getenv: fn(&str) -> Option<String>, names:
+    Vec<String>) -> Option<String> {
+    match config {
+        Some(crate::json::Json::String(value)) => Some(value),
+        Some(crate::json::Json::Null) | None => names.iter().cloned().find_map(getenv),
+        Some(_) => None
+    }
+}
+
+//  google-vertex.ts projects / locations: the resolved project,
+// each gcloud configuration's first project= (in configuration
+// order), then the ADC quota project, deduped with empties
+// dropped; locations lead with the resolved location (or
+// "global"), then global/us/eu and every region= in order,
+// deduped with no empty drop -- an empty resolved location
+// stays first and becomes the form default.
+pub fn vertex_discovery(config_project: Option<crate::json::Json>, config_location:
+    Option<crate::json::Json>, getenv: fn(&str) -> Option<String>, config_contents: Vec<String> /*
+    RT-TODO: elem */, adc_quota_project: String /* RT-TODO: param type */) -> (String, String) {
+    {
+        let project = vertex_resolve(config_project, getenv, vec!["GOOGLE_VERTEX_PROJECT",
+                "GOOGLE_CLOUD_PROJECT",
+                "GCP_PROJECT",
+                "GCLOUD_PROJECT"]);
+        {
+            let location = vertex_resolve(config_location, getenv, vec!["GOOGLE_VERTEX_LOCATION",
+                    "GOOGLE_CLOUD_LOCATION",
+                    "VERTEX_LOCATION"]);
+            {
+                let projects = dedup_preserving({
+                        let mut __v = match project {
+                            Some(value) => vec![value],
+                            None => Vec::new()
+                        };
+                        __v.extend({
+                                let mut __v = config_contents.iter().cloned().filter_map(|content| match (gcloud_ini_values("project", content)).as_slice() {
+                                        [first,
+                                            ..] => Some(first),
+                                        [] => None
+                                    }).collect::<Vec<_>>();
+                                __v.extend(match adc_quota_project {
+                                        Some(value) => vec![value],
+                                        None => Vec::new()
+                                    });
+                                __v
+                            });
+                        __v
+                    }).iter().cloned().filter(|__x| (|value| (value != ""))(__x.clone())).collect::<Vec<_>>();
+                {
+                    let locations = dedup_preserving({
+                            let mut __v = vec![match location {
+                                    Some(value) => value,
+                                    None => "global"
+                                }];
+                            __v.extend({
+                                    let mut __v = vec!["global"];
+                                    __v.extend({
+                                            let mut __v = vec!["us"];
+                                            __v.extend({
+                                                    let mut __v = vec!["eu"];
+                                                    __v.extend(config_contents.iter().cloned().flat_map(|__x| gcloud_ini_values("region", __x)).collect::<Vec<_>>());
+                                                    __v
+                                                });
+                                            __v
+                                        });
+                                    __v
+                                });
+                            __v
+                        });
+                    (projects, locations)
+                }
+            }
+        }
+    }
+}
+
+//  google-vertex.ts decodeADCFile: quota_project_id only when
+// the ADC file is a JSON object naming it as a string; any
+// other shape (including a non-string quota_project_id, which
+// fails the schema) reads as absent.
+pub fn adc_quota_project(__arg: Option<f64>) -> Option<String> {
+    match __arg {
+        None => None,
+        Some(content) => match crate::json::parse_strict(content) {
+            Ok(json) => match crate::json::find("quota_project_id", json) {
+                Some(crate::json::Json::String(value)) => Some(value),
+                Some(_) | None => None
+            },
+            Err(_) => None
+        }
+    }
+}
+
+//  google-vertex.ts gcloud directory, same lookup as gcloud
+// itself: CLOUDSDK_CONFIG when set non-empty ("~" and "~/..."
+// resolve against home), else %APPDATA%\gcloud on Windows when
+// APPDATA is set non-empty, else ~/.config/gcloud.
+pub fn gcloud_dir(getenv: fn(&str) -> Option<String>, home: &str, is_windows: bool) ->
+    Option<String> {
+    match getenv("CLOUDSDK_CONFIG") {
+        Some("~") => home,
+        Some(value) if (((value.len() as i64) > 2) && (value[(0) as usize..((0) + (2)) as usize].to_string() == "~/")) => format!("{}/{}", home, value[(2) as usize..((2) + (((value.len() as i64) - 2))) as usize].to_string()),
+        Some(value) if (value != "") => value,
+        _ => match (is_windows, getenv("APPDATA")) {
+            (true, Some(appdata)) if (appdata != "") => format!("{}/{}", appdata, "gcloud"),
+            _ => format!("{}/{}", format!("{}/{}", home, ".config"), "gcloud")
+        }
+    }
+}
+
+//  google-vertex.ts configuration order: config_* entries only,
+// the active configuration first (active_config trimmed, empty
+// or unreadable meaning "default"), the rest localeCompare.
+pub fn gcloud_config_names(active_config: Option<String>, names: Vec<String>) -> Vec<String> {
+    {
+        let active = format!("{}{}", "config_", match active_config {
+                Some(content) => {
+                    let name = crate::fuzzy::trim_js(content);
+                    if (name == "") {
+                        "default"
+                    } else {
+                        name
+                    }
+                },
+                None => "default"
+            });
+        {
+            let mut __v = names.iter().cloned().filter(|__x| (|__x| __x.starts_with("config_"))(__x.clone())).collect::<Vec<_>>();
+            __v.sort_by(|__a, __b| (|a, b| (|order| if (order != 0) {
+                            order
+                        } else {
+                            crate::fuzzy::locale_compare(a, b)
+                        })(compare((b == active), (a == active))))(__a.clone(),
+        __b.clone()).cmp(&0));
+            __v
+        }
+    }
+}
+
+pub fn vertex_adc_form(projects: Vec<String>, locations: Vec<String>) ->
+    Vec<crate::auth_login::FormField> {
+    {
+        let project_default = match (projects).as_slice() {
+            [first,
+                ..] => Some(crate::json::Json::String(first)),
+            [] => None
+        };
+        {
+            let location_default = match (locations).as_slice() {
+                [first,
+                    ..] => first,
+                [] => "global"
+            };
+            vec![crate::auth_login::form_field(true, "Google Cloud project", match
+        (projects).as_slice() {
+                        [] => "No projects found in your gcloud configuration.",
+                        [_] => "Found 1 project in your gcloud configuration.",
+                        _ => format!("Found {:} projects in your gcloud configuration.",
+        (projects.len() as i64))
+                    }, 1, "\\S", "Project ID", true, projects.iter().cloned().map(|project| (project, project)).collect::<Vec<_>>(), true, project_default, "project", "string"),
+                crate::auth_login::form_field(true, "Location", "global serves the most models. Use us, eu, or a single region for data residency or regional quota.", 1, "\\S", "Location", true, locations.iter().cloned().map(|location| (location, location)).collect::<Vec<_>>(), true, crate::json::Json::String(location_default), "location", "string")]
+        }
+    }
+}
+
+pub fn builtin_integrations(connections_of: fn(&str) -> Vec<crate::auth_models::Connection>) ->
+    Vec<Integration> {
+    {
+        let console = integration(console_integration_id, console_integration_name,
+        vec![crate::auth_login::OAuth_method {
+                    id: console_method_id,
+                    label: console_method_label,
+                    form: Some(vec![crate::auth_login::form_field(true, crate::json::Json::String(console_default_server), "uri", "server", "string")])
+                },
+                crate::auth_login::Key_method {
+                    label: Some(console_key_label),
+                    form: None
+                },
+                crate::auth_login::Env_method {
+                    names: console_env
+                }], connections_of(console_integration_id));
+        {
+            let google_ai_plan = integration(google_ai_plan_id, google_ai_plan_name,
+        vec![crate::auth_login::OAuth_method {
+                        id: google_ai_plan_method_id,
+                        label: google_ai_plan_label,
+                        form: None
+                    }], connections_of(google_ai_plan_id));
+            {
+                let from_plugins = crate::provider_plugins::all.iter().cloned().map(|plugin| {
+                        let methods = plugin.methods.iter().cloned().map(|method_| match
+        method_.kind {
+                                crate::provider_plugins::Env => crate::auth_login::Env_method {
+                                    names: method_.env_names
+                                },
+                                crate::provider_plugins::Key => crate::auth_login::Key_method {
+                                    label: method_.label,
+                                    form: match (method_.form).as_slice() {
+                                        [] => oauth_form(plugin.integration_id, "key"),
+                                        fields => Some(fields.iter().cloned().map(|field| crate::auth_login::form_field(field.title, field.required, field.key, "string")).collect::<Vec<_>>())
+                                    }
+                                },
+                                crate::provider_plugins::Oauth => crate::auth_login::OAuth_method {
+                                    id: method_.method_id.unwrap_or("browser"),
+                                    label: method_.label.unwrap_or(""),
+                                    form: oauth_form(plugin.integration_id, method_.method_id.unwrap_or("browser"))
+                                },
+                                crate::provider_plugins::External =>
+        crate::auth_login::External_method {
+                                    id: method_.method_id.unwrap_or(""),
+                                    label: method_.label.unwrap_or(""),
+                                    form: None
+                                }
+                            }).collect::<Vec<_>>();
+                        integration(plugin.integration_id, plugin.integration_id, methods,
+        connections_of(plugin.integration_id))
+                    }).collect::<Vec<_>>();
+                {
+                    let mut __v = vec![console];
+                    __v.extend({
+                            let mut __v = vec![google_ai_plan];
+                            __v.extend(from_plugins);
+                            __v
+                        });
+                    __v
+                }
+            }
+        }
+    }
+}
+

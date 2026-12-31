@@ -1,0 +1,844 @@
+// Ported from lib/tui_app.ml (ococ 0.1.249)
+// Source lines 21060-22017.
+
+// RT-TODO summary for this part (in-site markers also present):
+// RT-TODO: list-pattern-slice x4 at source lines 21606,21628,21692,21798
+// RT-TODO: poly-variant-home x5 at source lines 0,0,0,0,0
+// RT-TODO: recursive-closure x3 at source lines 21606,21628,21692
+// RT-TODO: unknown-record-type x2 at source lines 21715,21762
+
+pub fn form_lines(color: Option<super::RtUnknown>, height: Option<i64>, width: i64, state: super::State, view: crate::form_present::View) -> super::RtUnknown {
+    let theme = super::tui(state).theme;
+    let color = color.clone().unwrap_or(super::tui(state).color_enabled);
+    let raised = theme.background_raised_base;
+    let styled = |fg, bg, bold, text| crate::tui_theme::style(color, fg, bg, bold, text);
+    let base = theme.text_base;
+    let muted = theme.text_muted;
+    let ff = theme.text_formfield;
+    // segments are (text, fg, bold)
+    let row = |segments| {
+        let visible = segments.clone()
+        .into_iter().fold(1, |acc, (t, _, _)| acc + crate::tui::text_width(t));
+        format!("{}{}{}", styled(theme.background_action_primary.focused, raised, "┃".to_string()), segments.clone()
+            .into_iter().map(|(text, fg, bold)| styled(fg, raised, bold, text))
+                .collect::<Vec<_>>().join(""), styled(raised, std::iter::repeat(b' ' as char).take((0).max(width - visible) as usize).collect::<String>()))
+    };
+    let seg = |bold, text, fg| (text, fg, bold);
+    let blank = row(vec![]);
+    // form.tsx fields(): tabs/review/count run over the active
+    //     fields only (when-hidden fields leave no tab)
+    let fields = crate::form_present::active_fields(view);
+    let count = (fields.len() as i64);
+    let truncate_label = crate::form_present::truncate_label;
+    let origin = match state.form_owner { Some(owner) => super::ask_origin(state, owner), None => None };
+    // form.rs title_row always renders, origin under it when the
+    //     asker sits below the viewed session; "1 of N" rides the
+    //     title row's right end while more forms wait in the viewed
+    //     session's subtree (context.waiting)
+    let waiting = crate::form_present::waiting_label(
+        crate::form_present::waiting_count(
+        super::subagent_subtree_ids(state, crate::session::id(super::tui(state).session)),
+    ),
+    );
+    let title_row = super::rt_append(vec![
+        row(
+            match waiting {
+            None =>
+                vec![
+                    seg("  ".to_string(), muted),
+                    seg(crate::tui::truncate((1).max(width - 4), view.view_title), muted),
+                ],
+            Some(label) => {
+                let title = crate::tui::truncate((1).max(width - 5 - crate::tui::text_width(label)), view.view_title);
+                let gap = (1).max(width - 4 - crate::tui::text_width(title) - crate::tui::text_width(label));
+                vec![
+                    seg("  ".to_string(), muted),
+                    seg(title, muted),
+                    seg(std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(), muted),
+                    seg(label, muted),
+                ]
+            }
+        },
+        ),
+    ], super::rt_append(match origin {
+        Some(origin) =>
+            vec![
+                row(vec![seg("    ".to_string(), muted), seg(crate::tui::truncate((1).max(width - 6), origin), muted)]),
+            ],
+        None => vec![],
+    }, match view.view_message {
+        // form.rs view(): metadata.message under the title, in
+        //       text.base; a present-but-empty message still takes its
+        //       row (the Rust Option, not the TS falsy check)
+        Some(message) => vec![row(vec![seg("  ".to_string(), base), seg(crate::tui::truncate((1).max(width - 4), message), base)])],
+        _ => vec![],
+    }));
+    let tabs_row = if crate::form_present::single(view) {
+        vec![]
+    } else {
+        let labels =
+            super::rt_append(fields.clone()
+        .into_iter().map(|field| truncate_label(24, crate::form_present::field_label(field)))
+            .collect::<Vec<_>>(), vec!["Submit".to_string()]);
+        // form.rs tabbed(): each truncated label + 3, Submit + 3,
+        //         against the app width - 8; the box width here is the
+        //         session column, close enough at the same threshold
+        let total =
+            labels.clone()
+                .into_iter().enumerate().filter(|(__rt_i, __rt_x)| (|i, _| i < count)(*__rt_i as i64, __rt_x.clone()))
+                    .map(|(_, __rt_x)| __rt_x).collect::<Vec<_>>()
+                        .into_iter().fold(0, |acc, l| acc + crate::form_present::label_char_count(l) + 3) + ("Submit".len() as i64) + 3;
+        if total <= width - 8 {
+            vec![
+                row(
+                    super::rt_cons(seg("  ".to_string(), muted), (labels.clone()
+                            .into_iter().enumerate()
+                                .map(|(i, label)| { let i = i as i64; vec![
+                        seg(i == view.tab, label, if i == view.tab { base } else { muted }),
+                        seg("  ".to_string(), muted),
+                    ] })
+                                    .collect::<Vec<_>>())
+                                        .into_iter().flatten()
+                                            .collect::<Vec<_>>()),
+                ),
+            ]
+        } else {
+            vec![
+                row(
+                    vec![
+                    seg("  ".to_string(), muted),
+                    seg(
+                        format!("{}{}", if crate::form_present::confirm(view) {
+                        "Review".to_string()
+                    } else {
+                        format!("Field {} of {}", (view.tab).min((0).max(count - 1)) + 1, count)
+                    }, if count == 0 {
+                        "".to_string()
+                    } else {
+                        format!("   · {}/{} completed", crate::form_present::answered_count(view), count)
+                    }),
+                        muted,
+                    ),
+                ],
+                ),
+            ]
+        }
+    };
+    let body = if crate::form_present::confirm(view) {
+        let wrap_segments = |segments| {
+            let room = (1).max(width - 3);
+            let rows = super::rt_ref(Vec::new());
+            let current = super::rt_ref(Vec::new());
+            let used = super::rt_ref(0);
+            let flush = |_| {
+                *rows.lock().unwrap() = super::rt_cons(current.lock().unwrap().clone().clone()
+        .into_iter().rev().collect::<Vec<_>>(), rows.lock().unwrap().clone());
+                *current.lock().unwrap() = vec![];
+                *used.lock().unwrap() = 0
+            };
+            for __rt_item in segments.clone() { (|(text, fg)| for __rt_item in crate::tui_util::graphemes(text) { (|grapheme| if grapheme == "\n" {
+                        flush()
+                    } else {
+                        let w = (1).max(crate::tui_util::grapheme_width(grapheme));
+                        if used.lock().unwrap().clone() > 0 && used.lock().unwrap().clone() + w > room {
+                            flush();
+                            *current.lock().unwrap() = super::rt_cons((grapheme, fg), current.lock().unwrap().clone());
+                            *used.lock().unwrap() = used.lock().unwrap().clone() + w
+                        }
+                    })(__rt_item); })(__rt_item); }
+            if current.lock().unwrap().clone() != vec![] || rows.lock().unwrap().clone() == vec![] {
+                flush();
+                rows.lock().unwrap().clone().clone()
+            .into_iter().rev().collect::<Vec<_>>()
+                .into_iter().map(|pieces| row(
+                        super::rt_cons(seg("  ".to_string(), muted), pieces.clone()
+                    .into_iter().map(|(text, fg)| seg(text, fg))
+                        .collect::<Vec<_>>()),
+                    ))
+                            .collect::<Vec<_>>()
+            }
+        };
+        let rows = fields.clone()
+                                .into_iter().flat_map(|field: crate::form_present::Field| wrap_segments(
+                vec![
+                (format!("{}{}", truncate_label(40, crate::form_present::field_label(field)), ": "), muted),
+                (
+                    crate::form_present::display_value(view, field),
+                    if field.type_ == "external" {
+                        if crate::form_present::answer_of(view, field.key) == Some(crate::json::Json::Bool(true)) {
+                            theme.text_feedback_success.base
+                        } else {
+                            theme.text_feedback_error.base
+                        }
+                    } else if crate::form_present::validate_field(view, field) != None {
+                        theme.text_feedback_error.base
+                    } else if crate::form_present::answer_of(view, field.key) == None { muted } else { base },
+                ),
+            ],
+            ))
+                                    .collect::<Vec<_>>();
+        match height {
+            None => rows,
+            Some(height) => {
+                let estimate = crate::form_present::review_lines(state.live.app.width, view);
+                let box_ = (estimate).min(crate::form_present::review_max_height(height));
+                let scroll = (0).max((view.review_scroll).min((0).max((rows.len() as i64) - box_)));
+                let window =
+                    rows.clone()
+                                        .into_iter()
+                                            .enumerate()
+                                                .filter(|(__rt_i, __rt_x)| (|i, _| i >= scroll && i < scroll + box_)(*__rt_i as i64, __rt_x.clone()))
+                                                    .map(|(_, __rt_x)| __rt_x).collect::<Vec<_>>();
+                super::rt_append(window, (0..(0).max(box_ - (window.len() as i64))).map(|_| blank).collect::<Vec<_>>())
+            }
+        }
+    } else {
+        match crate::form_present::current_field(view) {
+            None => vec![],
+            Some(field) => {
+                let heading = vec![
+                    row(
+                        vec![
+                        seg("  ".to_string(), base),
+                        seg(
+                            crate::tui::truncate(
+                            (1).max(width - 4),
+                            match field.description {
+                            Some(description) => description,
+                            None => crate::form_present::field_label(field),
+                        },
+                        ),
+                            base,
+                        ),
+                    ],
+                    ),
+                ];
+                if field.type_ == "external" {
+                    let external_rows = super::rt_append(match field.title {
+                        Some(title) =>
+                            vec![
+                                row(
+                                    vec![
+                                    seg("  ".to_string(), base),
+                                    seg(crate::tui::truncate((1).max(width - 4), title), base),
+                                ],
+                                ),
+                            ],
+                        _ => vec![],
+                    }, super::rt_append(match field.description {
+                        Some(description) =>
+                            vec![
+                                row(
+                                    vec![
+                                    seg("  ".to_string(), muted),
+                                    seg(crate::tui::truncate((1).max(width - 4), description), muted),
+                                ],
+                                ),
+                            ],
+                        _ => vec![],
+                    }, vec![
+                        row(
+                            vec![
+                            seg("  ".to_string(), base),
+                            seg(
+                                crate::tui::truncate((1).max(width - 4), field.url.clone().unwrap_or("".to_string())),
+                                theme.text_action_primary.base,
+                            ),
+                        ],
+                        ),
+                        row(
+                            vec![
+                            seg("  ".to_string(), base),
+                            seg(
+                                if crate::form_present::answer_of(view, field.key) == Some(crate::json::Json::Bool(true)) {
+                                "✓ Acknowledged".to_string()
+                            } else if view.external_ready.contains(&field.key) {
+                                "Complete the external action, then press enter to confirm.".to_string()
+                            } else {
+                                "Open or copy the URL, complete the external action, then confirm.".to_string()
+                            },
+                                if crate::form_present::answer_of(view, field.key) == Some(crate::json::Json::Bool(true)) {
+                                theme.text_feedback_success.base
+                            } else {
+                                muted
+                            },
+                            ),
+                        ],
+                        ),
+                    ]));
+                    external_rows.clone().into_iter().enumerate().map(|(i, line)| { let i = i as i64; if i == 0 { vec![line] } else { vec![blank, line] } }).collect::<Vec<_>>().into_iter().flatten().collect::<Vec<_>>()
+                } else if crate::form_present::textual(field) {
+                    super::rt_append(heading, super::rt_append(vec![blank], if view.text == "" {
+                        vec![
+                            row(vec![seg("   ".to_string(), base), seg(crate::form_present::placeholder(field), muted)]),
+                        ]
+                    } else {
+                        view.text.split(b'\n' as char).map(|__p| __p.to_string()).collect::<Vec<_>>().into_iter().map(|line| row(vec![seg("   ".to_string(), base), seg(line, base)])).collect::<Vec<_>>()
+                    }))
+                } else {
+                    let rows = crate::form_present::rows_of(view, field);
+                    let answer = crate::form_present::answer_of(view, field.key);
+                    let picked = |value| match answer {
+                            Some(crate::json::Json::Array(values)) => values.contains(&value),
+                            Some(other) => other == value,
+                            None => false,
+                        };
+                    let multi = field.type_ == "multiselect";
+                    let option_row = |custom, i, label, description, is_picked| {
+                        let active = i == view.selected;
+                        let checkbox = if multi {
+                            vec![
+                                seg(
+                                    if is_picked { "[✓] ".to_string() } else { "[ ] ".to_string() },
+                                    if active { ff.focused } else { if is_picked { ff.selected } else { muted } },
+                                ),
+                            ]
+                        } else {
+                            vec![]
+                        };
+                        super::rt_cons(row(
+                            super::rt_append(vec![
+                            seg("  ".to_string(), base),
+                            seg(format!("{}. ", i + 1), if active { ff.focused } else { muted }),
+                        ], super::rt_append(checkbox, super::rt_append(vec![
+                            seg(
+                                crate::tui::truncate((1).max(width - 12), label),
+                                if active { ff.focused } else { ff.base },
+                            ),
+                        ], if !multi && is_picked {
+                            vec![seg(if custom { "✓".to_string() } else { " ✓".to_string() }, ff.selected)]
+                        } else {
+                            vec![]
+                        }))),
+                        ), match description {
+                            Some(description) =>
+                                vec![
+                                    row(
+                                        vec![
+                                        seg(if multi { "         ".to_string() } else { "     ".to_string() }, muted),
+                                        seg(crate::tui::truncate((1).max(width - 14), description), muted),
+                                    ],
+                                    ),
+                                ],
+                            _ => vec![],
+                        })
+                    };
+                    let option_rows =
+                        rows.clone().into_iter().enumerate().map(|(i, x)| { let i = i as i64; option_row(i, label, description, picked(value)) }).collect::<Vec<_>>().into_iter().flatten().collect::<Vec<_>>();
+                    let custom_rows = if crate::form_present::has_custom(field) {
+                        let input = crate::form_present::custom_input(view, field);
+                        option_row(
+                            true,
+                            (rows.len() as i64),
+                            if input == "" { crate::i18n::tr("Type your own answer".to_string()) } else { input },
+                            None,
+                            if view.editing && !multi {
+                            false
+                        } else {
+                            crate::form_present::custom_picked(view, field)
+                                || multi && view.editing && view.selected == (rows.len() as i64)
+                        },
+                        )
+                    } else {
+                        vec![]
+                    };
+                    super::rt_append(heading, super::rt_append(vec![blank], super::rt_append(option_rows, custom_rows)))
+                }
+            }
+        }
+    };
+    let footer = {
+    // form.tsx footer hints: key in text.base, label muted
+    let hint = |key, label| vec![seg(key, base), seg(format!("{}{}{}", " ", label, "  "), muted)];
+    let textual =
+        match crate::form_present::current_field(view) { Some(field) => crate::form_present::textual(field), None => false };
+    let review_overflows = crate::form_present::confirm(view)
+        && (match height {
+        Some(height) => crate::form_present::review_lines(state.live.app.width, view) > crate::form_present::review_max_height(height),
+        None => false,
+    });
+    let hints = super::rt_append(if crate::form_present::single(view) { vec![] } else { hint("⇆".to_string(), "tab".to_string()) }, super::rt_append(if !crate::form_present::confirm(view) && !textual && crate::form_present::external_field(view) == None
+        && !view.editing {
+        hint("↑↓".to_string(), "select".to_string())
+    } else {
+        vec![]
+    }, super::rt_append(if review_overflows { hint("↑↓".to_string(), "scroll".to_string()) } else { vec![] }, super::rt_append(hint("enter".to_string(), crate::form_present::action_label(view)), super::rt_append(if crate::form_present::external_field(view) != None { hint("c".to_string(), "copy".to_string()) } else { vec![] }, super::rt_append(hint("esc".to_string(), if view.editing && !textual { "close".to_string() } else { "dismiss".to_string() }), match origin { Some(_) => vec![seg("view".to_string(), base), seg("  ".to_string(), muted)], None => vec![] }))))));
+    let left_width = hints.clone()
+        .into_iter().fold(2, |acc, (t, _, _)| acc + crate::tui::text_width(t));
+    let error = view.error;
+    let gap = (1).max(width - 1 - left_width - crate::tui::text_width(error) - 3);
+    row(
+        super::rt_cons(seg("  ".to_string(), muted), super::rt_append(hints, vec![
+        seg(std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(), muted),
+        seg(error, theme.text_feedback_error.base),
+    ])),
+    )
+};
+    // form.tsx box gap=1 paddingTop/Bottom=1: blank between title,
+    //     tabs and body sections
+    let section = |rows| if rows == vec![] { vec![] } else { super::rt_append(rows, vec![blank]) };
+    super::rt_append(vec![blank], super::rt_append(section(title_row), super::rt_append(section(tabs_row), super::rt_append(body, vec![blank, footer, blank]))))
+}
+
+// Clamp the review scroll offset to the scrollbox content
+//   end at the form's painted geometry (home overlay inner is
+//   width - 4; the session column is content_width less both
+//   pads), so keyboard/wheel overshoot is not remembered.
+pub fn clamp_form_review_scroll(state: super::State, view: super::RtUnknown) -> super::RtUnknown {
+    let w = super::width(state);
+    let h = super::height(state);
+    let inner = if super::is_home(state) {
+        (1).max(w - 4)
+    } else {
+        let layout = super::layout_of(w, state);
+        (1).max(layout.content_width - 2 * super::narrow_pad(w))
+    };
+    crate::form_present::clamp_review_scroll(w, inner, h, view)
+}
+
+// form.tsx mouse geometry, mirroring form_lines row order:
+//   blank, title?, tabs?, body, blank, footer, blank. The form
+//   replaces the prompt at the bottom of the session column
+//   (content_lines_inner bottom + trailing pad row), inside the
+//   session padding and right of any vertical tab strip.
+pub fn form_mouse_step_action(state: super::State, kind: super::RtUnknown, x: i64, y: i64) -> (super::State, Option<super::RtUnknown>, Option<super::RtUnknown>) {
+    match super::visible_form(state) {
+        None => (state, None, None),
+        Some(view) => {
+            let w = super::width(state);
+            let h = super::height(state);
+            let layout = super::layout_of(w, state);
+            let strip = if layout.tabs_horizontal { 1 } else { 0 };
+            // home overlay padding is a fixed 2 (routes/home.tsx)
+            let pad = if super::is_home(state) { 2 } else { super::narrow_pad(super::width(state)) };
+            let inner = (1).max(layout.content_width - 2 * pad);
+            let form_len = (super::form_lines(false, h, inner, state, view).len() as i64);
+            let form_top = strip + h - strip - 1 - form_len;
+            let row = y - form_top;
+            let col = x - layout.tabs_width - pad;
+            if row < 0 || row >= form_len || col < 0 || col >= inner {
+                (state, None, None)
+            } else {
+                // form_lines: blank, title, origin?, blank, (tabs,
+                //           blank)?, body, blank, footer, blank
+                let origin = match state.form_owner { Some(owner) => super::ask_origin(state, owner), None => None };
+                let title_rows =
+                    2 + (if origin != None { 1 } else { 0 }) + (match view.view_message { Some(_) => 1, None => 0 });
+                let tabs_row = 1 + title_rows;
+                let has_tabs = !crate::form_present::single(view);
+                let body_top = tabs_row + (if has_tabs { 2 } else { 0 });
+                let truncate_label = crate::form_present::truncate_label;
+                // tab labels: row prefix is border + two spaces, each
+                //           label truncated to 24 plus two trailing spaces; the
+                //           compact Field x of N row is not clickable in the
+                //           original either (tabbed() false)
+                let tab_at = |_| if !has_tabs || row != tabs_row {
+                        None
+                    } else {
+                        let active = crate::form_present::active_fields(view);
+                        let labels =
+                            super::rt_append(active.clone()
+        .into_iter().map(|field| truncate_label(24, crate::form_present::field_label(field)))
+            .collect::<Vec<_>>(), vec!["Submit".to_string()]);
+                        let count = (active.len() as i64);
+                        let total =
+                            labels.clone()
+                .into_iter().enumerate().filter(|(__rt_i, __rt_x)| (|i, _| i < count)(*__rt_i as i64, __rt_x.clone()))
+                    .map(|(_, __rt_x)| __rt_x).collect::<Vec<_>>()
+                        .into_iter().fold(0, |acc, l| acc + crate::form_present::label_char_count(l) + 3) + ("Submit".len() as i64) + 3;
+                        if total > inner - 8 {
+                            None
+                        } else {
+                            // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
+                            let go = |index, start| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                                    [] => None,
+                                    [label, rest @ ..] => {
+                                        let stop = start + crate::tui::text_width(label) + 2;
+                                        if col >= start && col < stop { Some(index) } else { go(index + 1, stop, rest) }
+                                    }
+                                };
+                            go(0, 3, labels)
+                        }
+                    };
+                // option rows: heading (description ?? label) then one
+                //           row per option plus its description row, then the
+                //           custom row
+                let option_at = |_| if crate::form_present::confirm(view) {
+                        None
+                    } else {
+                        match crate::form_present::current_field(view) {
+                            None => None,
+                            Some(field) =>
+                                if crate::form_present::textual(field) {
+                                    None
+                                } else {
+                                    let heading = 2;
+                                    let rows = crate::form_present::rows_of(view, field);
+                                    // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
+                                    let go = |index, at| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                                            [] =>
+                                                if crate::form_present::has_custom(field) && row == body_top + heading + at {
+                                                    Some((rows.len() as i64))
+                                                } else {
+                                                    None
+                                                },
+                                            [(_, _, description), rest @ ..] => {
+                                                let span = 1 + (match description { Some(_) => 1, None => 0 });
+                                                if row >= body_top + heading + at && row < body_top + heading + at + span {
+                                                    Some(index)
+                                                } else {
+                                                    go(index + 1, at + span, rest)
+                                                }
+                                            }
+                                        };
+                                    go(0, 0, rows)
+                                },
+                        }
+                    };
+                // footer hints (form.rs footer): enter submits only on
+                //           the review tab, esc dismisses (cancels even while the
+                //           label reads close), view jumps to the asker
+                let footer_at = |_| if row != form_len - 2 {
+                        None
+                    } else {
+                        let textual = match crate::form_present::current_field(view) {
+                            Some(field) => crate::form_present::textual(field),
+                            None => false,
+                        };
+                        let hints = super::rt_append(if crate::form_present::single(view) {
+                            vec![]
+                        } else {
+                            vec![("tab".to_string(), "⇆ tab  ".to_string())]
+                        }, super::rt_append(if !crate::form_present::confirm(view) && !textual
+                            && crate::form_present::external_field(view) == None
+                            && !view.editing {
+                            vec![("select".to_string(), "↑↓ select  ".to_string())]
+                        } else {
+                            vec![]
+                        }, super::rt_append(if crate::form_present::confirm(view)
+                            && crate::form_present::review_lines(w, view) > crate::form_present::review_max_height(h) {
+                            vec![("scroll".to_string(), "↑↓ scroll  ".to_string())]
+                        } else {
+                            vec![]
+                        }, super::rt_append(vec![
+                            (
+                                "enter".to_string(),
+                                format!("{}{}{}", "enter ", crate::form_present::action_label(view), "  "),
+                            ),
+                        ], super::rt_append(if crate::form_present::external_field(view) != None {
+                            vec![("copy".to_string(), "c copy  ".to_string())]
+                        } else {
+                            vec![]
+                        }, super::rt_append(vec![
+                            (
+                                "esc".to_string(),
+                                format!("{}{}{}", "esc ", if view.editing && !textual { "close".to_string() } else { "dismiss".to_string() }, "  "),
+                            ),
+                        ], match origin { Some(_) => vec![("view".to_string(), "view  ".to_string())], None => vec![] }))))));
+                        // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
+                        let go = |start| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                                [] => None,
+                                [(name, text), rest @ ..] => {
+                                    let stop = start + crate::tui::text_width(text);
+                                    if col >= start && col < stop { Some(name) } else { go(stop, rest) }
+                                }
+                            };
+                        go(3, hints)
+                    };
+                let apply = |view, outcome| (super::State { form_prompt: Some(view), ..state }, outcome, None);
+                match kind {
+                    super::Poly::Drag | super::Poly::Press(crate::notty::Direction::Left) =>
+                        match option_at() {
+                            Some(index) => apply(crate::form_present::select_option(view, index), None),
+                            None => (state, None, None),
+                        },
+                    super::Poly::Press(super::Poly::Scroll(direction)) =>
+                        if crate::form_present::confirm(view) {
+                            let delta =
+                                match direction { crate::notty::Direction::Down => 1, crate::notty::Direction::Up => -1 };
+                            apply(
+                                super::clamp_form_review_scroll(
+                                state,
+                                super::RtUnknown /* RT-TODO: record type */ {
+                                review_scroll: (0).max(view.review_scroll + delta),
+                                ..view
+                            },
+                            ),
+                                None,
+                            )
+                        } else {
+                            (state, None, None)
+                        },
+                    super::Poly::Release =>
+                        match footer_at() {
+                            Some("enter") =>
+                                if crate::form_present::confirm(view) || crate::form_present::external_field(view) != None {
+                                    let (view, outcome) =
+                                        crate::form_present::step_view(view, crate::form_present::Enter_key);
+                                    apply(view, outcome)
+                                } else {
+                                    (state, None, None)
+                                },
+                            Some("copy") => {
+                                let (view, outcome) =
+                                    crate::form_present::step_view(view, crate::form_present::Char_key("c".to_string()));
+                                apply(view, outcome)
+                            }
+                            Some("esc") => (state, Some(crate::form_present::Cancelled), None),
+                            Some("view") =>
+                                match state.form_owner {
+                                    Some(owner) => (state, None, Some(super::Action::Activate_session(owner))),
+                                    None => (state, None, None),
+                                },
+                            _ =>
+                                match match crate::form_present::external_field(view) {
+                                    Some(field) if !crate::form_present::confirm(view)
+                                        && row == body_top + (if field.title != None { 1 } else { 0 }) + (if field.description != None { 1 } else { 0 }) => Some(field),
+                                    _ => None,
+                                } {
+                                    Some(field) =>
+                                        apply(
+                                            super::RtUnknown /* RT-TODO: record type */ {
+                                            error: "".to_string(),
+                                            effect: Some(
+                                                super::Poly::Open_external(field.url.clone().unwrap_or("".to_string())),
+                                            ),
+                                            ..view
+                                        },
+                                            None,
+                                        ),
+                                    None =>
+                                        match tab_at() {
+                                            Some(tab) => apply(crate::form_present::select_tab(view, tab), None),
+                                            None =>
+                                                match option_at() {
+                                                    Some(index) => {
+                                                        let view = crate::form_present::select_option(view, index);
+                                                        let (view, outcome) = crate::form_present::confirm_option(view);
+                                                        apply(view, outcome)
+                                                    }
+                                                    None => (state, None, None),
+                                                },
+                                        },
+                                },
+                        },
+                    _ => (state, None, None),
+                }
+            }
+        }
+    }
+}
+
+pub fn form_mouse_step(state: super::State, kind: super::RtUnknown, x: i64, y: i64) -> (super::State, super::RtUnknown) {
+    let (state, outcome, _action) = super::form_mouse_step_action(state, kind, x, y);
+    (state, outcome)
+}
+
+// QueuedPromptDock (routes/session/index.tsx): above the
+//   composer, left border, raised background, "N queued \u{00b7}
+//   next" truncated to one row, marginBottom 1. Steer pending
+//   rows render in the transcript instead (UserMessage with
+//   border.base while delivery is pending).
+pub fn queued_dock_lines(color: Option<super::RtUnknown>, width: i64, state: super::State) -> Vec<super::RtUnknown> {
+    // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match super::queued_for_current(state).as_slice() {
+        [] => vec![],
+        queued => {
+            let theme = super::tui(state).theme;
+            let count = (queued.len() as i64);
+            let next =
+                String::from_utf8(queued[0].clone().1.clone().pending_text.bytes()
+        .map(|c| if c == b'\n' { b' ' } else { c }).collect::<Vec<u8>>()).unwrap();
+            let label = format!("{} queued", count);
+            let inner = (1).max(width - 1 - 4);
+            // QueuedPromptDock: the " · next" suffix only shows for a
+            //         non-empty next text; the row text truncates with an
+            //         ellipsis (wrapMode none + truncate), the label span
+            //         keeping text.base where it survives the cut
+            let visible = crate::tui_util::truncate_width(
+                if next == "" { label } else { format!("{}{}{}", label, " · ", next) },
+                inner,
+            );
+            let label_shown =
+                if crate::tui::text_width(visible) <= crate::tui::text_width(label) { visible } else { label };
+            let rendered = format!("{}{}", super::styled(color, state, theme.text_base, label_shown), super::styled(
+                color,
+                state,
+                theme.text_muted,
+                visible[(label_shown.len() as i64) as usize..((label_shown.len() as i64) + (visible.len() as i64) - (label_shown.len() as i64)) as usize].to_string(),
+            ));
+            // QueuedPromptDock: hover deepens the raised background
+            //         (theme.decrease), onMouseUp opens the queued dialog
+            let bg = if state.queued_hovered {
+                crate::tui_theme::decrease(theme, theme.background_raised_base, 1)
+            } else {
+                theme.background_raised_base
+            };
+            let border_row = format!("{}{}", super::styled(color, state, theme.border_base, "┃".to_string()), super::styled(
+                color,
+                state,
+                bg,
+                std::iter::repeat(b' ' as char).take((0).max(width - 1) as usize).collect::<String>(),
+            ));
+            vec![
+                border_row,
+                format!("{}{}", super::styled(color, state, theme.border_base, "┃".to_string()), super::styled(
+                    color,
+                    state,
+                    bg,
+                    format!("{}{}{}{}", "  ", rendered, std::iter::repeat(b' ' as char).take((0).max(inner - crate::tui::text_width(visible)) as usize).collect::<String>(), "  "),
+                )),
+                border_row,
+                crate::tui::pad(width, "".to_string()),
+            ]
+        }
+    }
+}
+
+// routes/session/location-missing.tsx SessionLocationUnavailable
+//   over permission.tsx SessionQuestion: content gap 1, padding
+//   1/3/1/1 (header and body each paddingLeft 1 more, so the
+//   directory and the choose line start under the triangle, not
+//   under the title), body gap 1 with word wrap; the actions
+//   footer padding 1/3/1/2 on the decreased surface, the single
+//   option padded 1/1 on the focused action background, hints
+//   right -- under terminal width 80 the footer stacks (column,
+//   gap 1) instead.
+pub fn location_missing_lines(color: Option<super::RtUnknown>, terminal_width: Option<i64>, width: i64, state: super::State, directory: String) -> super::RtUnknown {
+    let theme = super::tui(state).theme;
+    let raised = theme.background_raised_base;
+    let actions_bg = crate::tui_theme::decrease(theme, raised, 1);
+    let row = |bg, segments| {
+        let visible = segments.clone()
+        .into_iter().fold(1, |acc, (t, _)| acc + crate::tui::text_width(t));
+        format!("{}{}{}", super::styled(color, state, theme.background_action_primary.focused, bg, "┃".to_string()), segments.clone()
+            .into_iter().map(|(text, fg)| super::styled(color, state, fg, bg, text))
+                .collect::<Vec<_>>().join(""), super::styled(
+            color,
+            state,
+            bg,
+            std::iter::repeat(b' ' as char).take((0).max(width - visible) as usize).collect::<String>(),
+        ))
+    };
+    let base = theme.text_base;
+    let muted = theme.text_muted;
+    let shown = crate::tui_util::truncate_middle(crate::tui_util::abbreviate_home(state.screens.home, directory), 72);
+    // body text width: border + content/body paddingLeft + the
+    //     content paddingRight 3
+    let body_width = (1).max(width - 6);
+    let wrapped = |fg, text| crate::tui_util::wrap_rows(body_width, text)
+        .into_iter().map(|(start, stop)| row(vec![("  ".to_string(), fg), (text[start as usize..(start + stop - start) as usize].to_string(), fg)]))
+            .collect::<Vec<_>>();
+    let narrow = terminal_width.clone().unwrap_or(width) < 80;
+    let option_label = crate::i18n::tr("Choose directory".to_string());
+    let option = super::styled(
+        color,
+        state,
+        theme.text_action_primary.focused,
+        theme.background_action_primary.focused,
+        format!("{}{}{}", " ", option_label, " "),
+    );
+    let option_visible = crate::tui::text_width(option_label) + 2;
+    let hint_visible = "enter confirm".to_string();
+    let hint =
+        format!("{}{}", super::styled(color, state, base, actions_bg, "enter ".to_string()), super::styled(color, state, muted, actions_bg, "confirm".to_string()));
+    let actions_row = |segments, visible| format!("{}{}{}", super::styled(color, state, theme.background_action_primary.focused, actions_bg, "┃".to_string()), segments.join(""), super::styled(
+            color,
+            state,
+            actions_bg,
+            std::iter::repeat(b' ' as char).take((0).max(width - visible) as usize).collect::<String>(),
+        ));
+    let footer = if narrow {
+        vec![
+            row(actions_bg, vec![]),
+            actions_row(vec![super::styled(color, state, actions_bg, "  ".to_string()), option], 1 + 2 + option_visible),
+            row(actions_bg, vec![]),
+            actions_row(
+                vec![super::styled(color, state, actions_bg, "  ".to_string()), hint],
+                1 + 2 + (hint_visible.len() as i64),
+            ),
+            row(actions_bg, vec![]),
+        ]
+    } else {
+        let gap = (1).max(width - 1 - 2 - option_visible - (hint_visible.len() as i64) - 3);
+        vec![
+            row(actions_bg, vec![]),
+            actions_row(
+                vec![
+                super::styled(color, state, actions_bg, "  ".to_string()),
+                option,
+                super::styled(
+                    color,
+                    state,
+                    actions_bg,
+                    std::iter::repeat(b' ' as char).take(gap as usize).collect::<String>(),
+                ),
+                hint,
+            ],
+                1 + 2 + option_visible + gap + (hint_visible.len() as i64),
+            ),
+            row(actions_bg, vec![]),
+        ]
+    };
+    super::rt_append(vec![row(vec![])], super::rt_append(vec![
+        row(
+            vec![
+            ("  ".to_string(), base),
+            ("△ ".to_string(), theme.text_feedback_warning.base),
+            ("Session location unavailable".to_string(), base),
+        ],
+        ),
+    ], super::rt_append(vec![row(vec![])], super::rt_append(wrapped(muted, shown), super::rt_append(vec![row(vec![])], super::rt_append(wrapped(base, "Choose another directory to continue this session.".to_string()), super::rt_append(vec![row(vec![])], footer)))))))
+}
+
+pub fn compaction_queued_lines(color: Option<super::RtUnknown>, width: i64, state: super::State) -> Vec<super::RtUnknown> {
+    if !super::compaction_queued_visible(state) {
+        vec![]
+    } else {
+        let theme = super::tui(state).theme;
+        // Animated spinner: a static queued divider for the whole
+        //       summary call read as a frozen UI.
+        let label = format!("{}{}{}", " ", crate::tui_message::spinner_frame(state.live.frame), " Compaction queued ");
+        let label_w = crate::tui::text_width(label);
+        let side = (0).max((width - label_w) / 2);
+        let right = (0).max(width - label_w - side);
+        let rule = |n| (0..n)
+        .map(|_| "─").collect::<Vec<_>>().join("");
+        vec![
+            "".to_string(),
+            format!("{}{}{}", super::styled(color, state, theme.border_base, rule(side)), super::styled(color, state, theme.text_muted, label), super::styled(color, state, theme.border_base, rule(right))),
+        ]
+    }
+}
+
+pub fn steer_pending_lines(color: Option<super::RtUnknown>, width: i64, state: super::State) -> Vec<super::RtUnknown> {
+    let entries =
+        super::pending_for_current(state).into_iter()
+            .filter(|(_, entry)| entry.pending_delivery == super::Delivery::Steer).collect::<Vec<_>>();
+    if entries == vec![] {
+        vec![]
+    } else {
+        // blank row between the streaming text and the pending
+        //       steer block (routes/session pending prompt margin)
+        super::rt_cons(crate::tui::pad(width, "".to_string()), entries.clone()
+        .into_iter().flat_map(|(_, entry)| crate::tui_message::message_lines(
+                color.clone().unwrap_or(super::tui(state).color_enabled),
+                super::tui(state).theme,
+                super::tui(state).agent_colors,
+                super::tui(state).session.agent.clone().unwrap_or("build".to_string()),
+                super::tui(state).new_designs,
+                true,
+                width,
+                crate::message::user(
+                entry.pending_id,
+                entry.pending_admitted_at,
+                Some(crate::prompt_attach::files_json(entry.pending_files)),
+                entry.pending_text,
+            ),
+            ))
+            .collect::<Vec<_>>())
+    }
+}

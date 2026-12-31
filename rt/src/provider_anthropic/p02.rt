@@ -1,0 +1,708 @@
+pub fn cache_placement(request: _, __arg1: _ /*RT-TODO: pattern :*/, __arg2: _ /*RT-TODO: pattern Cache.manual*/) {
+  let mut system_parts = list::filter (|s| s != "") request.system;
+  cache::manual_of_applied
+    (cache::apply
+       (cache::with_manual
+          {
+            cache::tools =
+              list::map
+                (fun (tool : tool) ->
+                  cache::Tool { name = tool.name; cache = None })
+                request.tools;
+            system = list::map (|_| abstract_part "text") system_parts;
+            messages = list::map abstract_message request.messages;
+            cache = policy_of_request request;
+            explicit = explicit_of_request request;
+          }
+          request.cache_manual))
+
+/* Spend the 4-breakpoint budget in invalidation order
+   tools -> system -> messages (fromRequest). */
+}
+pub fn cache_markers(request: _) {
+  let mut placed = cache_placement request;
+  let mut breakpoints = cache::new_breakpoints ();
+  let mut tool_markers = 
+    list::mapi
+      (fun index _ ->
+        cache::cache_control breakpoints (list::assoc_opt index placed.tool_hints))
+      request.tools
+  let mut system_parts = list::filter (|s| s != "") request.system;
+  let mut system_markers = 
+    list::mapi
+      (fun index _ ->
+        cache::cache_control breakpoints (list::assoc_opt index placed.system_hints))
+      system_parts
+  let mut message_markers = 
+    list::mapi
+      (fun message_index message ->
+        let mut kinds = 
+          (abstract_message message).cache::content
+          /*RT-TODO: pipe |>*/ list::map (fun (part : cache::part) -> part.kind)
+        list::mapi
+          (fun part_index kind ->
+            if kind = "reasoning" { None
+            } else {
+              cache::cache_control breakpoints
+                (list::assoc_opt (message_index, part_index) placed.message_hints))
+          kinds)
+      request.messages
+  (tool_markers, system_markers, message_markers)
+
+/* claude-model.ts supportsThinkingBlockBinding:
+   capabilities.reasoning.blockBinding ?? claudeAtLeast(id, 5, 1)
+   (snapshot dates are not minor versions). */
+}
+pub fn supports_thinking_block_binding(capability: Option<_>, model: _) {
+  match capability {
+  Some value => value
+  None => (
+      match crate::effort_updates::claude_version model {
+      Some (_, major, minor) => major > 5 || (major = 5 && minor >= 1)
+      None => false)
+
+}
+pub fn thinking_binding_beta() {
+    "thinking-binding-controls-2026-08-01"
+
+/* applyThinkingBindingDefault + fitThinking (anthropic-messages.ts):
+   explicit native thinking is preserved, gaining the drop_block
+   default binding on supported models unless thinking is off
+   (disabled / between_tools). */
+}
+pub fn thinking_json(request: _, max_tokens: _) {
+  let mut base = 
+    match request.native_thinking {
+    Some _ as native => native
+    None => (
+        match request.thinking {
+        None => None
+        Some Adaptive => Some (obj [ ("type", str "adaptive") ])
+        Some Disabled => Some (obj [ ("type", str "disabled") ])
+        Some (Enabled budget) => 
+            Some
+              (obj
+                 [
+                   ("type", str "enabled");
+                   ( "budget_tokens",
+                     crate::message::Int (fit_thinking_budget budget max_tokens) );
+                 ]))
+  let mut base = 
+    match base {
+    Some (crate::message::Object fields)
+      when string_field "type" (crate::message::Object fields) = Some "enabled" -> (
+        match int_field "budget_tokens" (crate::message::Object fields) {
+        Some budget => 
+            Some
+              (obj
+                 (list::map
+                    (fun (name, value) ->
+                      if name = "budget_tokens" {
+                        (name, crate::message::Int (fit_thinking_budget budget max_tokens))
+                      } else { (name, value))
+                    fields))
+        None => base)
+    other => other
+  let mut is_off = 
+    match base {
+    Some json => 
+        list::mem (string_field "type" json) [ Some "disabled"; Some "between_tools" ]
+    None => false
+  if
+    is_off
+    || not
+         (supports_thinking_block_binding
+            /*?*/capability: request.block_binding_capability request.model)
+  { base
+  } else {
+    let mut fields = 
+      match base {
+      Some (crate::message::Object fields) => fields
+      _ => [ ("type", str "adaptive") ]
+    let mut binding = 
+      match list::assoc_opt "block_binding" fields {
+      Some (crate::message::Object existing) => 
+          obj
+            (list::filter
+               (fun (name, _) -> name != "prefix_mismatch_behavior")
+               existing
+            /*RT-TODO: list append @*/ + [
+                ( "prefix_mismatch_behavior",
+                  option::value
+                    (list::assoc_opt "prefix_mismatch_behavior" existing)
+                    /*~*/default: (str "drop_block") );
+              ])
+      _ => 
+          obj [ ("prefix_mismatch_behavior", str "drop_block") ]
+    Some
+      (obj
+         (list::filter (fun (name, _) -> name != "block_binding") fields
+         /*RT-TODO: list append @*/ + [ ("block_binding", binding) ]))
+
+/* requiredBetaHeaders (anthropic-messages.ts): interleaved always;
+   compact when context_management edits or a compaction block is
+   replayed; mid-conversation output config; inline tools; speed;
+   thinking binding. Existing caller betas stay first, deduped. */
+}
+pub fn required_betas(existing: Option<_>, body: _) {
+  let mut betas = ref [ "interleaved-thinking-2025-05-14" ];
+  let mut messages = 
+    match field "messages" body {
+    Some (crate::message::Array messages) => messages
+    _ => []
+  let has_block = |type_| {  };
+    list::exists
+      (match __arg { // RT-TODO: function
+        crate::message::Object fields => (
+            match list::assoc_opt "content" fields {
+            Some (crate::message::Array blocks) => 
+                list::exists
+                  (match __arg { // RT-TODO: function
+                    crate::message::Object block => 
+                        string_field "type" (crate::message::Object block) = Some type_
+                    _ => false)
+                  blocks
+            _ => false)
+        _ => false)
+      messages
+  let mut requests_compaction = 
+    match field "context_management" body {
+    Some management => (
+        match field "edits" management {
+        | Some (crate::message::Array (_ /*RT-TODO: cons ::*/ , _)) => true
+        _ => false)
+    None => false
+  if requests_compaction || has_block "compaction" {
+    betas = *betas /*RT-TODO: list append @*/ + [ "compact-2026-01-12" ];
+  if
+    list::exists
+      (match __arg { // RT-TODO: function
+        crate::message::Object fields => 
+            list::assoc_opt "role" fields = Some (str "system")
+            && list::mem_assoc "output_config" fields
+        _ => false)
+      messages
+  { betas = *betas /*RT-TODO: list append @*/ + [ "mid-conversation-output-config-2026-07-01" ];
+  if
+    list::exists
+      (match __arg { // RT-TODO: function
+        crate::message::Object fields => 
+            list::assoc_opt "role" fields = Some (str "system")
+            && (match list::assoc_opt "content" fields {
+                Some (crate::message::Array blocks) => 
+                    list::exists
+                      (match __arg { // RT-TODO: function
+                        crate::message::Object block => 
+                            list::mem
+                              (string_field "type" (crate::message::Object block))
+                              [ Some "tool_addition"; Some "tool_removal" ]
+                        _ => false)
+                      blocks
+                _ => false)
+        _ => false)
+      messages
+  {
+    betas = *betas /*RT-TODO: list append @*/ + [ "inline-tools-2026-09-15" ];
+  if field "speed" body != None {
+    betas = *betas /*RT-TODO: list append @*/ + [ "fast-mode-2026-02-01" ];
+  (match field "thinking" body {
+  Some thinking
+    when not
+           (list::mem (string_field "type" thinking)
+              [ Some "disabled"; Some "between_tools" ])
+         && field "block_binding" thinking != None ->
+      betas = *betas /*RT-TODO: list append @*/ + [ thinking_binding_beta ]
+  _ => ());
+  let mut existing = 
+    match existing {
+    None => []
+    Some header => 
+        String::split_on_char b',' header
+        /*RT-TODO: pipe |>*/ list::map String::trim
+        /*RT-TODO: pipe |>*/ list::filter (|s| s != "")
+  let mut seen = ref [];
+  list::filter
+    (|beta|
+      if list::mem beta *seen { false
+      } else { (
+        seen = beta /*RT-TODO: cons ::*/ , *seen;
+        true))
+    (existing /*RT-TODO: list append @*/ + *betas)
+  /*RT-TODO: pipe |>*/ String::concat ","
+
+}
+pub fn body(request: _) {
+  let mut max_tokens = option::value request.max_tokens /*~*/default: default_max_tokens;
+  let tool_markers = |__arg0, __arg1, message_markers| { cache_markers request in };
+  let mut fields = [ ("model", str request.model) ];
+  let mut system_parts = list::filter (|s| s != "") request.system;
+  let mut fields = 
+    if system_parts = [] { fields
+    } else {
+      fields
+      /*RT-TODO: list append @*/ + [
+          ( "system",
+            crate::message::Array
+              (list::mapi
+                 (fun i text ->
+                   let mut block = text_block text;
+                   match list::nth_opt system_markers i {
+                   Some (Some marker) => (
+                       match block {
+                       crate::message::Object fields => 
+                           crate::message::Object
+                             (fields /*RT-TODO: list append @*/ + [ ("cache_control", marker) ])
+                       other => other)
+                   _ => block)
+                 system_parts) );
+        ]
+  /* anthropic-messages.ts lowerMessages: system/tool updates
+     are held until they can release natively (supported model
+     and last non-system turn is user/tool-result or a paused
+     server-tool assistant) before the next assistant or at the
+     end; otherwise they append wrapped to the user turn. */
+  let mut supports_native = 
+    match request.system_updates {
+    Some value => value
+    None => (
+        let mut model = String::lowercase_ascii request.model;
+        let contains = |needle| {  };
+          let mut lh = String::length model and ln = String::length needle;
+          let go = |i| {  };
+            i + ln <= lh && (String::sub model i ln = needle || go (i + 1))
+          go 0
+        contains "claude-opus-4-8" || contains "claude-opus-4.8"
+        || contains "claude-5" || contains "-5-" || contains "opus-5"
+        || contains "sonnet-5" || contains "haiku-5" || contains "fable-5")
+  let mut messages = 
+    let mut out = ref [];
+    let mut held = ref [];
+    let accepts_native = || {  };
+      match
+        list::find_opt
+          (match __arg { // RT-TODO: function
+            crate::message::Object fields => 
+                list::assoc_opt "role" fields != Some (str "system")
+            _ => false)
+          (list::rev *out)
+      { // RT-TODO: with
+      Some (crate::message::Object fields) => 
+          list::assoc_opt "role" fields = Some (str "user")
+          || (list::assoc_opt "role" fields = Some (str "assistant")
+              &&
+              match list::assoc_opt "content" fields {
+              Some (crate::message::Array blocks) => (
+                  match list::rev blocks {
+                  | crate::message::Object last /*RT-TODO: cons ::*/ , _ ->
+                      string_field "type" (crate::message::Object last)
+                      = Some "server_tool_use"
+                  _ => false)
+              _ => false)
+      _ => false
+    let append_wrapped = |text| {  };
+      let mut block = text_block (crate::provider_openai::wrap_system_update text);
+      match list::rev *out {
+      crate::message::Object fields /*RT-TODO: cons ::*/ , rest
+        when list::assoc_opt "role" fields = Some (str "user") ->
+          let mut content = 
+            match list::assoc_opt "content" fields {
+            Some (crate::message::Array blocks) => blocks /*RT-TODO: list append @*/ + [ block ]
+            _ => [ block ]
+          out =
+            list::rev rest
+            /*RT-TODO: list append @*/ + [
+                obj
+                  [
+                    ("role", str "user");
+                    ("content", crate::message::Array content);
+                  ];
+              ]
+      _ => 
+          out =
+            *out
+            /*RT-TODO: list append @*/ + [
+                obj
+                  [
+                    ("role", str "user");
+                    ("content", crate::message::Array [ block ]);
+                  ];
+              ]
+    let release_held = || {  };
+      let mut pending = list::rev *held;
+      held = [];
+      list::iter
+        (|message|
+          match message {
+          System_update text => 
+              if supports_native && accepts_native () {
+                out = *out /*RT-TODO: list append @*/ + [ lower_message /*~*/provider: request.provider message ]
+              } else { append_wrapped text
+          Tools_update { text; _ } => 
+              if supports_native && accepts_native () {
+                out = *out /*RT-TODO: list append @*/ + [ lower_message /*~*/provider: request.provider message ]
+              } else {
+                option::iter append_wrapped text
+          _ => ())
+        pending
+    list::iteri
+      (fun index message ->
+        match message {
+        System_update _ | Tools_update _ => held = message /*RT-TODO: cons ::*/ , *held
+        Assistant _ | Assistant_content _ | Assistant_hosted _
+        Assistant_compaction _ => 
+            release_held ();
+            out =
+              *out
+              /*RT-TODO: list append @*/ + [
+                  lower_message_cached /*~*/provider: request.provider
+                    (|part|
+                      match list::nth_opt message_markers index {
+                      Some markers => 
+                          option::join (list::nth_opt markers part)
+                      None => None)
+                    message;
+                ]
+        _ => 
+            out =
+              *out
+              /*RT-TODO: list append @*/ + [
+                  lower_message_cached /*~*/provider: request.provider
+                    (|part|
+                      match list::nth_opt message_markers index {
+                      Some markers => 
+                          option::join (list::nth_opt markers part)
+                      None => None)
+                    message;
+                ])
+      request.messages;
+    release_held ();
+    *out
+  let mut fields = fields /*RT-TODO: list append @*/ + [ ("messages", crate::message::Array messages) ];
+  let mut fields = 
+    if request.tools = [] { fields
+    } else {
+      fields
+      /*RT-TODO: list append @*/ + [
+          ( "tools",
+            crate::message::Array
+              (list::mapi
+                 (fun i (tool : tool) ->
+                   let mut fields = 
+                     [
+                       ("name", str tool.name);
+                       ("description", str tool.description);
+                       ("input_schema", tool.input_schema);
+                     ]
+                   let mut fields = 
+                     match list::nth_opt tool_markers i {
+                     Some (Some marker) => 
+                         fields /*RT-TODO: list append @*/ + [ ("cache_control", marker) ]
+                     _ => fields
+                   obj fields)
+                 request.tools) );
+        ]
+  let mut adds_tools = 
+    list::exists
+      (function Tools_update { add = _ /*RT-TODO: cons ::*/ , _; _ } -> true | _ -> false)
+      request.messages
+  let mut fields = 
+    match (request.tools, request.tool_choice) {
+    [], _ if *adds_tools => fields
+    _, None => fields
+    _, Some choice => 
+        let mut value = 
+          match choice {
+          Auto => obj [ ("type", str "auto") ]
+          Any => obj [ ("type", str "any") ]
+          None_choice => obj [ ("type", str "none") ]
+          Tool name => obj [ ("type", str "tool"); ("name", str name) ]
+        fields /*RT-TODO: list append @*/ + [ ("tool_choice", value) ]
+  let mut fields = 
+    fields
+    /*RT-TODO: list append @*/ + [
+        ("stream", crate::message::Bool true);
+        ("max_tokens", crate::message::Int max_tokens);
+      ]
+  let opt = |name, value, fields| {  };
+    crate::provider_openai::opt_field name value fields
+  let mut fields = 
+    opt "temperature"
+      (option::map (|f| crate::message::Float f) request.temperature)
+      fields
+  let mut fields = 
+    opt "top_p" (option::map (|f| crate::message::Float f) request.top_p) fields
+  let mut fields = 
+    opt "top_k" (option::map (|i| crate::message::Int i) request.top_k) fields
+  let mut fields = 
+    opt "stop_sequences"
+      (option::map
+         (|stops| crate::message::Array (list::map str stops))
+         request.stop_sequences)
+      fields
+  let mut fields = 
+    match thinking_json request max_tokens {
+    None => fields
+    Some thinking => fields /*RT-TODO: list append @*/ + [ ("thinking", thinking) ]
+  let mut fields = 
+    opt "context_management"
+      (option::map
+         (|management|
+           /* ContextManagement schema: compact_20260112 edits,
+              trigger >= 50000, pauseAfterCompaction renames,
+              unknown fields drop. */
+           let mut edits = 
+             match field "edits" management {
+             Some (crate::message::Array edits) => 
+                 list::map
+                   (|edit|
+                     if string_field "type" edit != Some "compact_20260112"
+                     {
+                       return Err(String::from
+                         "Anthropic contextManagement edit type must be \
+                          compact_20260112";
+                     (match field "trigger" edit {
+                      Some trigger => 
+                          if string_field "type" trigger
+                             != Some "input_tokens"
+                          {
+                            return Err(String::from
+                              "Anthropic contextManagement trigger type \
+                               must be input_tokens";
+                          (match int_field "value" trigger {
+                           Some value if value >= 50_000 => ()
+                           _ => 
+                               return Err(String::from
+                                 "Anthropic contextManagement trigger \
+                                  value must be at least 50000")
+                      None => ());
+                     obj
+                       ([ ("type", str "compact_20260112") ]
+                       /*RT-TODO: list append @*/ + opt_field "trigger" (field "trigger" edit) []
+                       /*RT-TODO: list append @*/ + opt_field "pause_after_compaction"
+                           (match field "pauseAfterCompaction" edit {
+                            Some _ as value => value
+                            None => field "pause_after_compaction" edit)
+                           []
+                       /*RT-TODO: list append @*/ + opt_field "instructions"
+                           (field "instructions" edit) []))
+                   edits
+             _ => 
+                 return Err(String::from "Anthropic contextManagement requires edits"
+           obj [ ("edits", crate::message::Array edits) ])
+         request.native_context_management)
+      fields
+  let mut fields = 
+    opt "output_config"
+      (if request.output_effort = None && request.output_format = None
+       { None
+       } else {
+         Some
+           (obj
+              (opt_field "effort"
+                 (option::map str request.output_effort) []
+              /*RT-TODO: list append @*/ + opt_field "format" request.output_format [])))
+      fields
+  let mut fields = opt "cache_control" request.cache_control fields;
+  let mut fields = opt "container" request.container fields;
+  let mut fields = 
+    opt "inference_geo" (option::map str request.inference_geo) fields
+  let mut fields = opt "metadata" request.metadata fields;
+  let mut fields = 
+    opt "service_tier" (option::map str request.service_tier) fields
+  let mut fields = opt "speed" (option::map str request.speed) fields;
+  obj fields
+
+/* --- finish / usage mapping --- */
+
+}
+pub fn map_finish_reason() {
+    function
+  Some ("end_turn" | "stop_sequence" | "pause_turn") => crate::turn::Stop
+  Some ("max_tokens" | "model_context_window_exceeded") => crate::turn::Length
+  Some "tool_use" => crate::turn::Tool_calls
+  Some "refusal" => crate::turn::Content_filter
+  _ => crate::turn::Unknown
+
+}
+pub fn sum_tokens() {
+    crate::provider_openai::sum_tokens
+
+}
+pub fn map_usage(usage_json: _) {
+  match usage_json {
+  None => None
+  Some usage => 
+      let mut iterations = 
+        match field "iterations" usage {
+        | Some (crate::message::Array (_ /*RT-TODO: cons ::*/ , _ as items)) => items
+        _ => [ usage ]
+      let sum = |name| {  };
+        sum_tokens (list::map (float_field name) iterations)
+      let mut non_cached = sum "input_tokens";
+      let mut cache_read = sum "cache_read_input_tokens";
+      let mut cache_write = sum "cache_creation_input_tokens";
+      let mut input = sum_tokens [ non_cached; cache_read; cache_write ];
+      let mut output = sum "output_tokens";
+      let mut reasoning = 
+        sum_tokens
+          (list::map
+             (|item|
+               match field "output_tokens_details" item {
+               Some details => float_field "thinking_tokens" details
+               None => None)
+             iterations)
+      let cost_usd = |__arg0, cost_source| {  };
+        crate::turn::reported_billing /*~*/cost: (float_field "cost" usage)
+          /*~*/copilot_nano_aiu: 
+            (option::bind (field "copilot_usage" usage)
+               (float_field "total_nano_aiu"))
+      let mut context_tokens = 
+        match
+          list::find_opt
+            (|item|
+              list::mem (string_field "type" item)
+                [ Some "message"; Some "fallback_message" ])
+            (list::rev iterations)
+        { // RT-TODO: with
+        Some item => 
+            sum_tokens
+              [
+                float_field "input_tokens" item;
+                float_field "cache_read_input_tokens" item;
+                float_field "cache_creation_input_tokens" item;
+              ]
+        None => None
+      Some
+        ({
+           contextTokens = context_tokens;
+          inputTokens = input;
+          outputTokens = output;
+          nonCachedInputTokens = non_cached;
+          cacheReadInputTokens = cache_read;
+          cacheWriteInputTokens = cache_write;
+          reasoningTokens = reasoning;
+          totalTokens = sum_tokens [ input; output ];
+           cost_usd;
+           cost_source;
+         }
+          : crate::turn::usage)
+
+}
+pub fn merge_usage(left: Turn.usage option, right: Turn.usage option) {
+  match (left, right) {
+  None, r => r
+  l, None => l
+  Some l, Some r => 
+      let pick = |a, b| { match b with Some _ -> b | None -> a in };
+      let mut non_cached = pick l.nonCachedInputTokens r.nonCachedInputTokens;
+      let mut cache_read = pick l.cacheReadInputTokens r.cacheReadInputTokens;
+      let mut cache_write = 
+        pick l.cacheWriteInputTokens r.cacheWriteInputTokens
+      let mut input = sum_tokens [ non_cached; cache_read; cache_write ];
+      let mut output = pick l.outputTokens r.outputTokens;
+      Some
+        ({
+           inputTokens = input;
+           outputTokens = output;
+           contextTokens = pick l.contextTokens r.contextTokens;
+          nonCachedInputTokens = non_cached;
+          cacheReadInputTokens = cache_read;
+          cacheWriteInputTokens = cache_write;
+          reasoningTokens = pick l.reasoningTokens r.reasoningTokens;
+          totalTokens = sum_tokens [ input; output ];
+          cost_usd = pick l.cost_usd r.cost_usd;
+           cost_source = pick l.cost_source r.cost_source;
+         }
+          : crate::turn::usage)
+
+/* --- stream parser --- */
+
+}
+pub enum BlockKind {
+    Text_block,
+    Thinking_block,
+    Tool_block,
+    Compaction_block,
+    Other_block,
+    
+}
+pub struct ToolState {
+    pub id: String,
+    pub name: String,
+    pub provider_executed: bool,
+    pub input: buffer::t,
+}
+
+pub struct Parser {
+    pub metadata_key: String,
+    pub include_raw: bool,
+    pub compactions: (i64, Option<String>) hashtbl::t,
+    pub blocks: (i64, block_kind) hashtbl::t,
+    pub tools: (i64, tool_state) hashtbl::t,
+    pub signatures: (i64, String * bool) hashtbl::t,
+    pub usage: crate::turn::usage option,
+    pub pending_finish: crate::turn::finish_details option,
+    pub finished: bool,
+}
+
+pub fn create_parser((metadata_key: Option<_>) {
+    "anthropic") ?(include_raw = false) () =
+  {
+    metadata_key;
+    include_raw;
+    compactions = hashtbl::create 4;
+    blocks = hashtbl::create 4;
+    tools = hashtbl::create 4;
+    signatures = hashtbl::create 4;
+    usage = None;
+    pending_finish = None;
+    finished = false;
+  }
+
+}
+pub fn native_signature(parser: _, signature: _) {
+  Some
+    [
+      ( parser.metadata_key,
+        obj [ ("signature", str signature) ] );
+    ]
+
+}
+pub fn native_redacted(parser: _, data: _) {
+  Some [ (parser.metadata_key, obj [ ("redactedData", str data) ]) ]
+
+}
+pub fn error_of_event(raw: Option<_>, json: _) {
+  let mut error_json = 
+    option::value (field "error" json) /*~*/default: (crate::message::Object [])
+  /* error-retention.test.ts: a malformed error frame (message not
+     a string) is InvalidOutput, raw body retained. */
+  if
+    match field "message" error_json {
+    Some (crate::message::String _) | None => false
+    Some _ => true
+  {
+    {
+      crate::provider_openai::message = "Invalid anthropic/messages stream event";
+      problem = "invalid-output";
+      status = None;
+      code = None;
+      retry_after_ms = None;
+      body = raw;
+      http = None;
+      cause = Some "error.message: expected string";
+    }
+  } else {
+  let mut non_empty = function Some "" -> None | other -> other;
+  let mut type_ = non_empty (string_field "type" error_json);
+  let mut message = non_empty (string_field "message" error_json);
+  let mut text = 
+    match (type_, message) {
+    Some t, Some m => t + ": " + m
+    None, Some m => m
+    Some t, None => t
+    None, None => "Anthropic Messages stream error"
+  crate::provider_openai::classify /*~*/message: text /*?*/code: type_
+    /*~*/raw_body: (option::value raw /*~*/default: (crate::provider_openai::json_to_string json)) ()
+
+}

@@ -1,0 +1,382 @@
+// Ported from lib/media_lowering.ml (ococ 0.1.249).
+// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
+// transliteration. RT-TODO marks signature types (RtTodo), record-literal
+// struct names, labelled/optional args, multiline application and brace
+// placement for the compile/fix loop. Strings/SQL preserved verbatim.
+use super::*;
+
+// ---------- unsupportedParts ----------
+
+pub fn mime_to_modality(mime: &str) { // RT-TODO: signature types for mime_to_modality
+      let starts = |prefix|
+        rt_string_length(mime) >= rt_string_length(prefix)
+        && rt_string_sub(mime, 0, (rt_string_length(prefix))) == prefix
+    ;
+      if starts("image/") { Some("image")
+      } else { if starts("audio/") { Some("audio")
+      } else { if starts("video/") { Some("video")
+      } else { if mime == "application/pdf" { Some("pdf")
+      } else { None
+      } /*close-if*/
+}
+
+pub static xai_image_mimes = vec![ "image/png", "image/jpeg", "image/webp" ]; // RT-TODO: lazy static init
+pub static audio_apis = vec![ "generate-content", "interactions", "responses" ]; // RT-TODO: lazy static init
+pub static video_apis = vec![ "generate-content", "interactions" ]; // RT-TODO: lazy static init
+
+pub enum MediaUpdate {
+    Keep,
+    Replace_text(String),
+    Repair_mime(String),
+}
+
+//* unsupportedMedia: [inline] is the base64 payload when the
+//    media is inline; [data] decodes it for the PDF check. 
+pub fn unsupported_media(mime: &str, name: &str, inline: RtTodo, capabilities_input: RtTodo, provider: &str, api: &str) { // RT-TODO: signature types for unsupported_media
+      let declared = crate::mime::essence(mime);
+      match mime_to_modality(declared) {
+      None => { Keep
+      } /*close-arm*/
+      Some(modality) => { 
+          let label =
+            match name {
+            Some(name) => { format!("%S", name)
+            } /*close-arm*/
+            None => { modality
+            } /*close-arm*/
+            } /*close-match*/
+    ;
+          let mime = Box::new(declared);
+          let early = Box::new(None);
+          if modality == "image" && inline != None /*record*/ { {
+            let data = rt_option_get(inline);
+            if !(crate::mime::is_valid_base64(data)) {
+              *early = 
+                Some
+                  (Replace_text
+                     (format!
+                        "ERROR: Cannot read %s (the image data is empty or not \
+                     valid base64). Inform the user."
+                        label))
+            } else {
+              match crate::mime::detect_media_from_base64(data) {
+              Some(detected)
+                when not
+                       (rt_string_length(detected) >= 6
+                        && rt_string_sub(detected, 0, 6) == "image/") ->
+                  *early = 
+                    Some
+                      (Replace_text
+                         (format!
+                            "ERROR: Cannot read %s (unsupported image format: \
+                         %s). Inform the user."
+                            label(detected)))
+              } /*close-arm*/
+              Some(detected) => { *mime = detected
+              } /*close-arm*/
+              None => { ()
+              } /*close-arm*/
+              } /*close-match*/
+            } /*close-if*/
+          };
+          match (*early) {
+          Some(update) => { update
+          } /*close-arm*/
+          None => { 
+              let apis =
+                if modality == "audio" { Some(audio_apis)
+                } else /*record*/ { if modality == "video" { Some(video_apis)
+                } else { None
+                } /*close-if*/
+    ;
+              let unsupported =
+                if
+                  (not
+                     (rt_list_exists
+                        (|item|
+                          rt_string_length(item) >= rt_string_length(modality)
+                          && rt_string_sub(item, 0, (rt_string_length(modality))) == modality)
+                        capabilities_input))
+                  ||
+                  match (apis, api) {
+                  Some(apis), Some(api) => { !(rt_list_mem(api, apis))
+                  } /*close-arm*/
+                  _ => { false
+                  } /*close-arm*/
+                  } /*close-match*/
+                { Some(modality)
+                } else { if
+     provider: Some("xai")
+                  && modality == "image"
+                  && !(rt_list_mem((*mime), xai_image_mimes))
+                { Some (*mime)
+                } else { None
+    ;
+              match unsupported {
+              Some(unsupported) => { 
+                  Replace_text
+                    (format!
+                       "ERROR: Cannot read %s (this model does not support %s \
+                    input). Inform the user."
+                       label(unsupported))
+              } /*close-arm*/
+              None => { 
+                  if
+     modality: "pdf"
+                    &&
+                    match inline {
+                    Some(data) => { crate::pdf::needs_password((crate::mime::base64_decode(data)))
+                    } /*close-arm*/
+                    None => { false
+                    } /*close-arm*/
+                    } /*close-match*/
+                  {
+                    Replace_text
+                      (format!
+                         "ERROR: Cannot read %s (the PDF is password \
+                      protected). Inform the user and ask for a copy \
+                      without a password."
+                         (match name {
+                          Some(name) => { format!("%S", name)
+                          } /*close-arm*/
+                          None => { "pdf"))
+                  } else { if (*mime) != declared { Repair_mime((*mime))
+                  } else { Keep
+                         } /*close-arm*/
+                         } /*close-match*/
+              } /*close-arm*/
+              } /*close-match*/
+          } /*close-arm*/
+          } /*close-match*/
+          } /*close-if*/
+      } /*close-arm*/
+      } /*close-match*/
+}
+
+pub fn inline_base64(asset: RtTodo) { // RT-TODO: signature types for inline_base64
+      match crate::ai_core::media::inline(asset) {
+      Some(_, base64, _) => { Some(base64)
+      } /*close-arm*/
+      None => { None
+      } /*close-arm*/
+      } /*close-match*/
+}
+
+pub fn repair_asset(asset: RtTodo, mime: &str) { // RT-TODO: signature types for repair_asset
+      match asset.crate::ai_core::media::source {
+      crate::ai_core::media::Base64(r) => { crate::ai_core::media::base64(r.data, mime)
+      } /*close-arm*/
+      crate::ai_core::media::Bytes(r) => { crate::ai_core::media::bytes /*media_type*/ mime(r.data)
+      } /*close-arm*/
+      crate::ai_core::media::Url(_) | crate::ai_core::media::Ref(_) => { asset
+      } /*close-arm*/
+      } /*close-match*/
+}
+
+//* unsupportedParts over canonical parts.
+pub fn unsupported_parts_parts(capabilities_input: RtTodo, provider: &str, api: &str, parts: Vec<RtTodo>) { // RT-TODO: signature types for unsupported_parts_parts
+      rt_list_map
+        (match __arg { /*function*/
+          Text(_) as part => { part
+          } /*close-arm*/
+          Media /*record*/ /*record pat*/ { asset, filename, native } => { (
+              match
+                unsupported_media /*mime*/ asset.media_type /*name*/ filename
+                  /*inline*/ (inline_base64(asset)) capabilities_input provider
+                  api
+              with
+              } /*close-arm*/
+              Keep => { Media /*record*/ { asset, filename, native }
+              } /*close-arm*/
+              Replace_text(text) => { Text(text)
+              } /*close-arm*/
+              Repair_mime(mime) => { 
+                  Media /*record*/ { asset: repair_asset(asset, mime), filename, native }))
+        } /*close-arm*/
+        } /*close-function*/
+        parts
+}
+
+//* unsupportedParts over tool result content.
+pub fn unsupported_tool_content(capabilities_input: RtTodo, provider: &str, api: &str, content: RtTodo) { // RT-TODO: signature types for unsupported_tool_content
+      rt_list_map
+        (match __arg { /*function*/
+          crate::message::Message::ToolText(_) as item => { item
+          } /*close-arm*/
+          crate::message::Message::ToolFile /*record*/ /*record pat*/ { uri, mime, name } => /*record*/ { (
+              let base64 =
+                let lower = rt_string_lowercase_ascii(uri);
+                if
+                  rt_string_length(lower) >= 5
+                  && rt_string_sub(lower, 0, 5) == "data:"
+                  &&
+                  match rt_string_index_opt(uri, b',') {
+                  Some(comma) => { 
+                      let header = rt_string_sub(lower, 5, (comma - 5));
+                      rt_string_length(header) >= 7
+                      && rt_string_sub(header, (rt_string_length(header) - 7), 7)
+                         == ";base64"
+                  } /*close-arm*/
+                  None => { false
+                  } /*close-arm*/
+                  } /*close-match*/
+                {
+                  let comma = rt_option_get((rt_string_index_opt(uri, b',')));
+                  Some (rt_string_sub(uri, (comma + 1), (rt_string_length(uri) - comma - 1)))
+                } else { None
+    ;
+              match
+                unsupported_media(mime, name) /*inline*/ base64
+                  capabilities_input provider api
+              /*with*/ ..
+              } /*close-arm*/
+              Keep => { crate::message::Message::ToolFile { uri, mime, name }
+              } /*close-arm*/
+              Replace_text(text) => { crate::message::Message::ToolText { text }
+              } /*close-arm*/
+              Repair_mime(mime) => { (
+                  match base64 {
+                  None => { crate::message::Message::ToolFile { uri, mime, name }
+                  } /*close-arm*/
+                  Some(data) => { 
+                      crate::message::Message::ToolFile
+                        {
+     uri: format!("data:%s;base64,%s", mime, data),
+                          mime,
+                          name,
+                        })))
+                  } /*close-arm*/
+                  } /*close-match*/
+        } /*close-arm*/
+        } /*close-function*/
+        content
+}
+
+//* unsupportedParts over session history, before boundMedia:
+//    user attachments the model cannot take become the error text
+//    in place of the attachment; a repaired MIME rewrites the
+//    attachment; tool files likewise. Text/directory attachments
+//    are not media parts and pass through. 
+pub fn unsupported_history(capabilities_input: RtTodo, provider: &str, api: &str, history: Vec<RtTodo>) { // RT-TODO: signature types for unsupported_history
+      rt_list_map
+        (match __arg /*record*/ { /*function*/
+          crate::message::Message::User(user) => { 
+              let files =
+                rt_option_value(user.files) /*default*/ Vec::new()
+                 /*|>*/  rt_list_concat_map (|json|
+                       match attachment_of_json(json) {
+                       Some(file)
+                         when is_media_attachment(file)
+                              && transcription_part(file) == None -> (
+                           match
+                             unsupported_media /*mime*/ file.mime /*name*/ file.name
+                               /*inline*/ (Some(file).data) capabilities_input
+                               provider api
+                           /*with*/ ..
+                           } /*close-arm*/
+                           Keep => { vec![ json ]
+                           } /*close-arm*/
+                           Repair_mime(mime) => { (
+                               match json {
+                               crate::message::Message::Object(fields) => { 
+                                   vec![
+                                     crate::message::Message::Object
+                                       (rt_list_map
+                                          (|(key, value)|
+                                            if key == "mime" {
+                                              (key, crate::message::Message::String(mime))
+                                            } else { (key, value))
+                                            } /*close-if*/
+                                          fields),
+                                   ]
+                               } /*close-arm*/
+                               other => { vec![ other ])
+                               } /*close-arm*/
+                               } /*close-match*/
+                           } /*close-arm*/
+                           Replace_text(_) => { Vec::new())
+                       } /*close-arm*/
+                       _ => { vec![ json ])
+                       } /*close-arm*/
+                       } /*close-match*/
+    ;
+              let error_texts =
+                rt_option_value(user.files) /*default*/ Vec::new()
+                 /*|>*/  rt_list_filter_map (|json|
+                       match attachment_of_json(json) {
+                       Some(file)
+                         when is_media_attachment(file)
+                              && transcription_part(file) == None -> (
+                           match
+                             unsupported_media /*mime*/ file.mime /*name*/ file.name
+                               /*inline*/ (Some(file).data) capabilities_input
+                               provider api
+                           /*with*/ ..
+                           } /*close-arm*/
+                           Replace_text(text) => { Some(text)
+                           } /*close-arm*/
+                           _ => { None)
+                       } /*close-arm*/
+                       _ => { None)
+                       } /*close-arm*/
+                       } /*close-match*/
+    ;
+              // The error replaces the media part in sequence, after
+//             the prompt text; text parts concatenate. 
+              let text = user.text + /*^*/ rt_string_concat("", error_texts)
+    ;
+              crate::message::Message::User
+                /*record*/ {
+                  user /*with*/ ..
+                  text, files: (if files == Vec::new() { None } else { Some(files)),
+                  } /*close-if*/
+                }
+          } /*close-arm*/
+          crate::message::Message::Assistant(assistant) => /*record*/ { 
+              crate::message::Message::Assistant
+                {
+                  assistant /*with*/ ..
+     content:
+                    rt_list_map
+                      (match __arg { /*function*/
+                        crate::message::Message::Tool(tool) => { (
+                            let state =
+                              match tool.state {
+                              crate::message::Message::Completed(completed) => { 
+                                  crate::message::Message::Completed
+                                    {
+                                      completed /*with*/ ..
+     content:
+                                        unsupported_tool_content
+                                          capabilities_input provider api
+                                          completed.content,
+                                    }
+                              } /*close-arm*/
+                              crate::message::Message::Err(error) => { 
+                                  crate::message::Message::Error
+                                    {
+                                      error /*with*/ ..
+     content:
+                                        rt_option_map
+                                          (unsupported_tool_content
+                                             capabilities_input provider api)
+                                          error.content,
+                                    }
+                              } /*close-arm*/
+                              other => { other
+                              } /*close-arm*/
+                              } /*close-match*/
+    ;
+                            crate::message::Message::Tool { tool /*with*/ .. state })
+                        } /*close-arm*/
+                        other => { other)
+                      } /*close-arm*/
+                      } /*close-function*/
+                      assistant.content,
+                }
+          } /*close-arm*/
+          other => { other)
+        } /*close-arm*/
+        } /*close-function*/
+        history
+}

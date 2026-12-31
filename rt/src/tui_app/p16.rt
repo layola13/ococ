@@ -1,0 +1,685 @@
+// Ported from lib/tui_app.ml (ococ 0.1.249)
+// Source lines 12203-12871.
+
+pub fn session_gallery(state: super::State) -> Vec<crate::tui_screens::MediaItem> {
+    if !super::rich_media(state) {
+        vec![]
+    } else {
+        let session = super::tui(state).session;
+        let directory = session.location.directory;
+        let queued_ids = state.queued.clone()
+        .into_iter().map(|p| p.pending_id).collect::<Vec<_>>();
+        let revert_id = session.revert.clone()
+            .map(|r| r.messageID);
+        crate::session::history(session)
+                .into_iter().filter(|__rt_x| { let message = __rt_x.clone(); !queued_ids.contains(&crate::message::id(message))
+                && (match revert_id { None => true, Some(revert) => crate::message::id(message) < revert }) })
+                    .collect::<Vec<_>>().into_iter().flat_map(|__rt_arg| match __rt_arg {
+            crate::message::User { base, files: Some(files), .. } => {
+                // deduplicateVisibleImages + item(): other kinds out
+                let seen = super::rt_ref(Vec::new());
+                files.clone()
+                        .into_iter().enumerate().map(|(index, file)| { let index = index as i64; (index, file) })
+                            .collect::<Vec<_>>().into_iter().filter_map(|(index, file)| match file {
+                        crate::message::Object(fields) => {
+                            let mime = super::json_string(fields, "mime".to_string()).unwrap_or("".to_string());
+                            let name = super::json_string(fields, "name".to_string());
+                            let mention = super::json_mention(fields);
+                            let uri_field = super::json_string(fields, "uri".to_string());
+                            let data_field = super::json_string(fields, "data".to_string());
+                            // "uri" in file ? file.uri : a data: URI of
+                            //                           file.data (undefined when neither)
+                            let uri = match uri_field {
+                                Some(uri) => uri,
+                                None => format!("{}{}{}{}", "data:", mime, ";base64,", data_field.clone().unwrap_or("undefined".to_string())),
+                            };
+                            let source = match fields.iter()
+                                .find(|(__k, _)| *__k == "source")
+                                    .map(|(_, __v)| __v.clone()) {
+                                Some(crate::message::Object(source)) if super::json_string(source, "type".to_string()) == Some("uri".to_string()) =>
+                                    match super::json_string(source, "uri".to_string()) {
+                                        Some(uri) if super::starts_with("file:".to_string(), uri.to_ascii_lowercase()) => Some(uri),
+                                        _ => None,
+                                    },
+                                _ => None,
+                            };
+                            let source_type = match fields.iter()
+                                        .find(|(__k, _)| *__k == "source")
+                                            .map(|(_, __v)| __v.clone()) {
+                                Some(crate::message::Object(source)) => super::json_string(source, "type".to_string()),
+                                _ => None,
+                            };
+                            let duplicate = super::starts_with("image/".to_string(), mime) && source_type == Some("inline".to_string())
+                                && (match mention { Some(text) => text != "", None => false })
+                                && ({
+                            // deduplicateVisibleImages: same mime,
+                            //                             name, description and mention text,
+                            //                             same payload (uri or raw data) once;
+                            //                             an empty mention text does not dedup
+                            let key = (
+                                mime,
+                                name,
+                                super::json_string(fields, "description".to_string()),
+                                mention,
+                                match uri_field {
+                                    Some(uri) => uri,
+                                    None => data_field.clone().unwrap_or("undefined".to_string()),
+                                },
+                            );
+                            if seen.lock().unwrap().clone().contains(&key) {
+                                true
+                            } else {
+                                *seen.lock().unwrap() = super::rt_cons(key, seen.lock().unwrap().clone());
+                                false
+                            }
+                        });
+                            if duplicate {
+                                None
+                            } else {
+                                let kind = crate::tui_screens::media_kind_of(mime, name, ());
+                                if kind == crate::tui_screens::Media_other {
+                                    None
+                                } else {
+                                    Some(
+                                        crate::tui_screens::media_make(
+                                        format!("{}:file:{}", base.id, index),
+                                        kind,
+                                        mime,
+                                        name,
+                                        source,
+                                        mention,
+                                        uri,
+                                    ),
+                                    )
+                                }
+                            }
+                        }
+                        _ => None,
+                    })
+                                                .collect::<Vec<_>>()
+            }
+            crate::message::Assistant { base, content, time_completed, .. } => {
+                let named = super::rt_ref(Vec::new());
+                let text_index = super::rt_ref(-1);
+                content.clone()
+                                                    .into_iter().flat_map(|__rt_arg| match __rt_arg {
+                    crate::message::Text { text, .. } => {
+                        *(text_index).lock().unwrap() += 1;
+                        if time_completed == None {
+                            vec![]
+                        } else {
+                            super::mentioned_videos(directory, text).into_iter().enumerate().map(|(index, x)| { let index = index as i64; (index, file, mime) }).collect::<Vec<_>>().into_iter().filter_map(|(index, file, mime)| if named.lock().unwrap().clone().contains(&file) {
+                                    None
+                                } else {
+                                    *named.lock().unwrap() = super::rt_cons(file, named.lock().unwrap().clone());
+                                    if !std::path::Path::new(file).exists() {
+                                        None
+                                    } else {
+                                        Some(
+                                            crate::tui_screens::media_make(
+                                            format!("{}:text:{}:{}", base.id, text_index.lock().unwrap().clone(), index),
+                                            crate::tui_screens::Media_video,
+                                            mime,
+                                            crate::tui_screens::media_basename(file),
+                                            crate::tui_screens::media_file_url(file),
+                                        ),
+                                        )
+                                    }
+                                }).collect::<Vec<_>>()
+                        }
+                    }
+                    crate::message::Tool { id, state: tool_state, .. } => {
+                        // toolDisplayContent: completed and error
+                        //                         states carry content; an emptied data:
+                        //                         uri (payload dropped) is skipped
+                        let contents = match tool_state {
+                            crate::message::Completed { content, .. } => content,
+                            crate::message::Error { content: Some(content), .. } => content,
+                            _ => vec![],
+                        };
+                        contents.clone().into_iter().enumerate().map(|(index, content)| { let index = index as i64; (index, content) }).collect::<Vec<_>>().into_iter().filter_map(|__rt_arg| match __rt_arg {
+                            (index, crate::message::ToolFile { uri, mime, name }) if super::starts_with("data:".to_string(), uri) && !uri.ends_with(",")
+                                || crate::tui_screens::media_hash_of_uri(uri) != None => {
+                                let kind = crate::tui_screens::media_kind_of(mime, name, ());
+                                if kind == crate::tui_screens::Media_other {
+                                    None
+                                } else {
+                                    Some(
+                                        crate::tui_screens::media_make(
+                                        format!("{}:tool:{}:{}", base.id, id, index),
+                                        kind,
+                                        mime,
+                                        name,
+                                        Some(name),
+                                        uri,
+                                    ),
+                                    )
+                                }
+                            }
+                            _ => None,
+                        }).collect::<Vec<_>>()
+                    }
+                    _ => vec![],
+                }).collect::<Vec<_>>()
+            }
+            crate::message::Synthetic { base, text, .. } => {
+                // finished image-generation notice: "Saved image:
+                //                <abs path> (<model>)."
+                let metadata = base.metadata;
+                let field = |key| metadata.clone().and_then(|fields| match fields.iter().find(|(__k, _)| *__k == key).map(|(_, __v)| __v.clone()) {
+                            Some(crate::message::String(value)) => Some(value),
+                            _ => None,
+                        });
+                if field("source".to_string()) != Some("experimental_image_generate".to_string())
+                    || field("state".to_string()) != Some("completed".to_string()) {
+                    vec![]
+                } else {
+                    // /Saved image: (.+) \([^()\r\n]+\)\./, greedy:
+                    //                  the last " (<model>)." on the line ends the path,
+                    //                  which must be a POSIX or Windows absolute path
+                    let prefix = "Saved image: ".to_string();
+                    let saved_image_file = {
+                    let n = (text.len() as i64);
+                    // RT-TODO: recursive local fn occurrence as closure; recursion needs a fn item or fixpoint in compile phase
+                    let occurrence = |i| if i + (prefix.len() as i64) > n {
+                            None
+                        } else if text[i as usize..(i + (prefix.len() as i64)) as usize].to_string() != prefix {
+                            occurrence(i + 1)
+                        } else {
+                            let start = i + (prefix.len() as i64);
+                            let line_end = {
+                            // RT-TODO: recursive local fn go as closure; recursion needs a fn item or fixpoint in compile phase
+                            let go = |j| if j >= n || text.as_bytes()[j as usize] == b'\n' || text.as_bytes()[j as usize] == b'\r' {
+                                    j
+                                } else {
+                                    go(j + 1)
+                                };
+                            go(start)
+                        };
+                            // RT-TODO: recursive local fn split as closure; recursion needs a fn item or fixpoint in compile phase
+                            let split = |j| if j <= start {
+                                    occurrence(i + 1)
+                                } else if text.as_bytes()[j as usize] == b' ' && j + 1 < line_end
+                                    && text.as_bytes()[j + 1 as usize] == b'(' {
+                                    // RT-TODO: recursive local fn close as closure; recursion needs a fn item or fixpoint in compile phase
+                                    let close = |k| if k >= line_end {
+                                            None
+                                        } else if text.as_bytes()[k as usize] == b')' {
+                                            Some(k)
+                                        } else if text.as_bytes()[k as usize] == b'(' { None } else { close(k + 1) };
+                                    match close(j + 2) {
+                                        Some(k) if k > j + 2 && k + 1 < n && text.as_bytes()[k + 1 as usize] == b'.' => Some(text[start as usize..(start + j - start) as usize].to_string()),
+                                        _ => split(j - 1),
+                                    }
+                                } else {
+                                    split(j - 1)
+                                };
+                            split(line_end - 1)
+                        };
+                    occurrence(0)
+                };
+                    match saved_image_file {
+                        Some(file) if (file.len() as i64) >= 1 && file[0 as usize] == b'/'
+                            || (file.len() as i64) >= 3
+                            && (file[0 as usize] >= b'a' && file[0 as usize] <= b'z'
+                            || file[0 as usize] >= b'A' && file[0 as usize] <= b'Z')
+                            && file[1 as usize] == b':'
+                            && (file[2 as usize] == b'\\' || file[2 as usize] == b'/') =>
+                            vec![
+                                crate::tui_screens::media_make(
+                                    format!("{}{}", base.id, ":generated"),
+                                    crate::tui_screens::Media_image,
+                                    crate::tui_screens::media_mime_of_name(file).unwrap_or("image/png".to_string()),
+                                    crate::tui_screens::media_basename(file),
+                                    crate::tui_screens::media_file_url(file),
+                                ),
+                            ],
+                        _ => vec![],
+                    }
+                }
+            }
+            _ => vec![],
+        }).collect::<Vec<_>>()
+    }
+}
+
+// RT-TODO: top-level side effect; host must call this init fn.
+pub fn rt_init_p16() {
+    *super::session_gallery_nonempty_hook.lock().unwrap() = |state| super::session_gallery(state) != vec![];
+}
+
+// RT-TODO: optional-arg defaults not expressible; caller passes explicitly:
+//   ?playing = true
+//   ?position = 0.0
+//   ?muted = false
+//   ?volume = 1.0
+//   ?loop = false
+pub fn open_media_viewer(state: super::State, items: Vec<crate::tui_screens::MediaItem>, index: i64, playing: bool, position: f64, muted: bool, volume: f64, loop_: bool) -> (super::State, super::Action) {
+    // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match items.clone().as_slice() {
+        [] => (state, super::Action::Continue),
+        _ =>
+            (
+                super::open_panel(
+                    super::State {
+                    media_items: items,
+                    media_viewer: true,
+                    media_info: false,
+                    media_keys: false,
+                    media_keys_scroll: 0,
+                    media_osd: None,
+                    media_playing: playing,
+                    media_position: position,
+                    media_duration: 0.0,
+                    media_muted: muted,
+                    media_volume: volume,
+                    media_loop: loop_,
+                    media_zoom: 1.0,
+                    image_index: crate::tui_screens::image_clamp_index((items.len() as i64), index),
+                    image_failed: false,
+                    ..super::close_dialog(state)
+                },
+                    super::PanelKind::Image_preview,
+                ),
+                super::Action::Continue,
+            ),
+    }
+}
+
+// dialog.clear() before openViewer; the pip keeps playing
+//         underneath in the original and pauses while covered
+pub fn open_prompt_images_at(state: super::State, index: i64) -> (super::State, super::Action) {
+    if super::rich_media(state) {
+        super::open_media_viewer(state, super::draft_media(state), index, ())
+    } else {
+        // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match super::draft_images(state).as_slice() {
+            [] => (state, super::Action::Continue),
+            images => {
+                let files = images.clone()
+        .into_iter().filter_map(|item: crate::tui_screens::ImageItem| if (item.uri.len() as i64) > 7 && item.uri[0 as usize..(0 + 7) as usize].to_string() == "file://" {
+                        Some(item.uri[7 as usize..(7 + (item.uri.len() as i64) - 7) as usize].to_string())
+                    } else {
+                        None
+                    })
+            .collect::<Vec<_>>();
+                let url = crate::file_preview::web_gallery_url(files);
+                let state = match url {
+                    Some(url) =>
+                        super::show_toast(
+                            state,
+                            crate::tui_screens::toast_make(
+                            crate::tui_screens::Toast_info,
+                            format!("{}{}", "Image preview: ", url),
+                        ),
+                        ),
+                    None => state,
+                };
+                (
+                    super::open_panel(
+                        super::State {
+                        screens: crate::tui_screens::Data { images: images, ..state.screens },
+                        media_viewer: false,
+                        image_index: crate::tui_screens::image_clamp_index((images.len() as i64), index),
+                        image_failed: false,
+                        image_preview_url: url,
+                        ..state
+                    },
+                        super::PanelKind::Image_preview,
+                    ),
+                    super::Action::Continue,
+                )
+            }
+        }
+    }
+}
+
+pub fn open_prompt_images(state: super::State) -> (super::State, super::Action) {
+    super::open_prompt_images_at(state, 0)
+}
+
+// prompt/attach.rs Previews: the draft's media strip above the
+//   textarea, inside the prompt box. Height is
+//   clamp(terminal_height / 4, 4, 8) plus one padding row under
+//   the tiles. Legacy shows the first three data:image tiles
+//   (width height * 2, gap 1) beside a width-8 "+N more" tile,
+//   and only when prompt.image_preview is explicitly on
+//   (unwrap_or(false)); rich media shows draftMedia tiles sized
+//   by stripTiles beside a "+N more" tile of label width + 2,
+//   unless prompt.image_preview is explicitly off
+//   (!= Some(false)). A tile click opens the viewer/preview at
+//   that index; "+N more" opens the first hidden item.
+pub struct DraftStripTile {
+    pub strip_x: i64,
+    pub strip_width: i64,
+    pub strip_index: i64,
+    pub strip_more: Option<String>,
+}
+
+pub struct DraftStrip {
+    pub strip_height: i64,
+    pub strip_tiles: Vec<super::DraftStripTile>,
+}
+
+pub fn draft_strip_height(terminal_height: i64) -> i64 {
+    (4).max((8).min(terminal_height / 4))
+}
+
+pub fn draft_strip_enabled(state: super::State) -> bool {
+    let stored = match crate::tui_dialogs::settings
+        .into_iter().find(|setting: crate::tui_dialogs::Setting| setting.path == vec!["prompt".to_string(), "image_preview".to_string()]) {
+        Some(setting) => match state.settings_stored(setting) { Some(crate::tui_dialogs::SBool(value)) => Some(value), _ => None },
+        None => None,
+    };
+    if super::rich_media(state) { stored != Some(false) } else { stored == Some(true) }
+}
+
+pub fn draft_strip(state: super::State, width: i64, terminal_height: i64) -> super::DraftStrip {
+    if state.input.files == vec![] || width <= 0 || !super::draft_strip_enabled(state) {
+        None
+    } else {
+        let height = super::draft_strip_height(terminal_height);
+        let tiles_of = |widths, count, total, more_width| {
+            let (tiles, x) = widths.clone()
+        .into_iter().enumerate().map(|(index, tile_width)| { let index = index as i64; (index, tile_width) })
+            .collect::<Vec<_>>().into_iter().fold((vec![], 0), |(tiles, x), (index, tile_width)| (
+                    super::rt_cons(super::DraftStrip { strip_x: x, strip_width: tile_width, strip_index: index, strip_more: None }, tiles),
+                    x + tile_width + 1,
+                ));
+            let tiles = tiles.clone()
+                .into_iter().rev().collect::<Vec<_>>();
+            if count >= total {
+                tiles
+            } else {
+                super::rt_append(tiles, vec![
+                    super::DraftStrip {
+                        strip_x: x,
+                        strip_width: more_width,
+                        strip_index: count,
+                        strip_more: Some(format!("+{} more", total - count)),
+                    },
+                ])
+            }
+        };
+        if super::rich_media(state) {
+            let items = super::draft_media(state);
+            // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match items.clone().as_slice() {
+                [] => None,
+                _ => {
+                    let widths = crate::tui_screens::media_strip_tiles(items, width, height);
+                    let count = (widths.len() as i64);
+                    let total = (items.len() as i64);
+                    let more_width = (format!("+{} more", total - count).len() as i64) + 2;
+                    Some(
+                        super::DraftStrip { strip_height: height, strip_tiles: tiles_of(widths, count, total, more_width) },
+                    )
+                }
+            }
+        } else {
+            let images = super::draft_images(state);
+            // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match images.clone().as_slice() {
+                [] => None,
+                _ => {
+                    let total = (images.len() as i64);
+                    let count = (3).min(total);
+                    let more_width = if total > count { 8 } else { 0 };
+                    let gaps = count - 1 + (if total > count { 1 } else { 0 });
+                    let tile_width = (height * 2).min((1).max((width - gaps - more_width) / count));
+                    Some(
+                        super::DraftStrip {
+                        strip_height: height,
+                        strip_tiles: tiles_of((0..count)
+                    .map(|_| tile_width).collect::<Vec<_>>(), count, total, more_width),
+                    },
+                    )
+                }
+            }
+        }
+    }
+}
+
+pub fn draft_strip_rows(state: super::State, width: i64, terminal_height: i64) -> i64 {
+    match super::draft_strip(state, width, terminal_height) { Some(strip) => strip.strip_height + 1, None => 0 }
+}
+
+pub fn open_session_media(state: super::State) -> (super::State, super::Action) {
+    let (items, index) = crate::tui_screens::media_viewer_items(super::session_gallery(state));
+    super::open_media_viewer(state, items, index, ())
+}
+
+// viewer.tsx pip(): only a playable video moves to pip,
+//   carrying time/playing/muted/volume/loop
+pub fn media_to_pip(state: super::State) -> (super::State, super::Action) {
+    match state.media_items.get(state.image_index as usize).cloned() {
+        Some(item) if crate::tui_screens::media_is_playable(item) =>
+            (
+                super::State {
+                    media_viewer: false,
+                    pip_item: Some(item),
+                    pip_playing: state.media_playing,
+                    pip_position: state.media_position,
+                    pip_duration: state.media_duration,
+                    pip_muted: state.media_muted,
+                    pip_volume: state.media_volume,
+                    pip_loop: state.media_loop,
+                    pip_moved: None,
+                    ..super::close_dialog(state)
+                },
+                super::Action::Continue,
+            ),
+        _ => (state, super::Action::Continue),
+    }
+}
+
+// pip.tsx expand(): closePip + openViewer([item], 0, playback)
+pub fn pip_expand(state: super::State) -> (super::State, super::Action) {
+    match state.pip_item {
+        None => (state, super::Action::Continue),
+        Some(item) => {
+            let state = super::State { pip_item: None, ..state };
+            super::open_media_viewer(
+                state,
+                vec![item],
+                0,
+                state.pip_playing,
+                state.pip_position,
+                state.pip_muted,
+                state.pip_volume,
+                state.pip_loop,
+                (),
+            )
+        }
+    }
+}
+
+// local.tsx model.cycle / cycleFavorite: walk the recent /
+//   favorite preference order, wrapping; unknown current starts
+//   at an end. The recent cycle alone needs a current selection
+//   first (local.tsx cycle: `if (!current) return`;
+//   dialogs/local.rs cycle likewise), while cycleFavorite picks
+//   an end with no selection at all.
+//   local.rs cycle/cycle_favorite walk the decoded preference
+//   list itself, filtered to catalog-valid models: decode keeps
+//   duplicate entries, so a model listed twice in model.json
+//   occupies two cycle positions (forward from it lands on its
+//   own second copy), and the current position is its first
+//   occurrence. The entry ranks cannot carry that, so the
+//   decoded lists stand in when present; a hand-built state
+//   without them falls back to the ranks.
+pub fn cycle_model(state: super::State, favorite: bool, direction: i64) -> (super::State, super::Action) {
+    if !favorite && super::tui(state).model == "" {
+        (state, super::Action::Continue)
+    } else {
+        let ranked = match state.model_pref_lists {
+            Some((favorites, recents)) => if favorite { favorites } else { recents }
+        .into_iter().filter_map(|(provider_id, model_id)| state.models.clone()
+            .into_iter().find(|m: crate::tui_dialog::ModelEntry| m.provider_id == provider_id && m.model_id == model_id))
+                .collect::<Vec<_>>(),
+            None =>
+                { let mut __rt_v = state.models.clone()
+                    .into_iter().filter_map(|m: crate::tui_dialog::ModelEntry| {
+                    let rank = if favorite { m.favorite_rank } else { m.recent_rank };
+                    rank.clone()
+                        .map(|rank| (rank, m))
+                })
+                            .collect::<Vec<_>>(); __rt_v.sort_by(|__a, __b| match (|(a, _), (b, _)| compare(a, b))(__a.clone(), __b.clone()) { __n if __n < 0 => std::cmp::Ordering::Less, __n if __n > 0 => std::cmp::Ordering::Greater, _ => std::cmp::Ordering::Equal }); __rt_v }
+                                .into_iter().map(|__rt_a0| snd(__rt_a0))
+                                    .collect::<Vec<_>>(),
+        };
+        // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match ranked.clone().as_slice() {
+            [] =>
+                if favorite {
+                    (
+                        super::show_toast(
+                            state,
+                            crate::tui_screens::toast_make(
+                            crate::tui_screens::Toast_info,
+                            3000,
+                            "Add a favorite model to use this shortcut".to_string(),
+                        ),
+                        ),
+                        super::Action::Continue,
+                    )
+                } else {
+                    (state, super::Action::Continue)
+                },
+            _ => {
+                let tui = super::tui(state);
+                let current =
+                    ranked.clone()
+                                        .into_iter()
+                                            .enumerate()
+                                                .map(|(i, m)| { let i = i as i64; (i, m) })
+                                                    .collect::<Vec<_>>().into_iter().find(|(_, m)| m.provider_id == tui.provider && m.model_id == tui.model).map(|__rt_a0| fst(__rt_a0));
+                let count = (ranked.len() as i64);
+                let next = match current {
+                    None => if direction == 1 { 0 } else { count - 1 },
+                    Some(index) => (index + direction + count) % count,
+                };
+                let entry = ranked[next as usize].clone();
+                let value = format!("{}{}{}", entry.provider_id, "/", entry.model_id);
+                let variants = super::model_variants_of(state, entry.provider_id, entry.model_id);
+                let variant = if tui.provider == entry.provider_id && tui.model == entry.model_id {
+                    match crate::model_preference::normalize_variant(state.variant_current) {
+                        Some(v) if variants.contains(&v) => Some(v),
+                        _ => None,
+                    }
+                } else {
+                    super::preferred_variant(state, entry.provider_id, entry.model_id, variants)
+                };
+                let app = state.live.app;
+                let tui = crate::tui::Tui {
+                    provider: entry.provider_id,
+                    model: entry.model_id,
+                    variant: variant,
+                    model_label: entry.name,
+                    provider_label: entry.provider_name,
+                    ..app.tui
+                };
+                (
+                    super::close_dialog(
+                        super::State {
+                        variants: variants,
+                        variant_current: variant,
+                        live: crate::tui_live::State { app: crate::tui_live::App { tui: tui, ..app }, ..state.live },
+                        ..state
+                    },
+                    ),
+                    if favorite { super::Action::Model_selected(value) } else { super::Action::Model_cycled(value) },
+                )
+            }
+        }
+    }
+}
+
+// cycleFavorite adds a recent entry; cycle does not
+// app.tsx toggle commands (app.toggle.*, terminal.title.toggle,
+//   theme.mode.lock): flip the stored config value, persist via
+//   Setting_changed, clear the dialog. Current values follow the
+//   original accessors (config.animations ?? true,
+//   config.prompt?.editor ?? true, prompt.paste !== "full",
+//   config.terminal?.title ?? true), not the settings-dialog
+//   defaults.
+pub fn stored_setting(state: super::State, path: String) -> Option<crate::tui_dialogs::SettingValue> {
+    match crate::tui_dialogs::settings.into_iter()
+        .find(|setting: crate::tui_dialogs::Setting| setting.path == path) {
+        Some(setting) => state.settings_stored(setting),
+        None => None,
+    }
+}
+
+// context/theme.tsx handleMode: a terminal color-scheme report
+//   applies only while theme.mode is not locked to dark/light
+//   (system or absent follows the terminal).
+pub fn apply_terminal_color_scheme(state: super::State, mode: super::RtUnknown /* poly variant type */) -> super::State {
+    match super::stored_setting(state, vec!["theme".to_string(), "mode".to_string()]) {
+        Some(crate::tui_dialogs::SString("dark" | "light")) => state,
+        _ =>
+            super::set_theme_mode(
+                state,
+                match mode {
+                crate::tui_theme::Mode::Dark => crate::tui_theme::Dark,
+                crate::tui_theme::Mode::Light => crate::tui_theme::Light,
+            },
+            ).0.clone(),
+    }
+}
+
+// context/theme.tsx free(): returning to system applies the
+//   terminal's current scheme when known, else keeps the mode.
+pub fn apply_system_theme_mode(state: super::State) -> super::State {
+    match crate::tui_notty::color_scheme_mode(()) {
+        Some(mode) =>
+            super::set_theme_mode(
+                state,
+                match mode {
+                crate::tui_theme::Mode::Dark => crate::tui_theme::Dark,
+                crate::tui_theme::Mode::Light => crate::tui_theme::Light,
+            },
+            ).0.clone(),
+        None => state,
+    }
+}
+
+pub fn toggle_setting(state: super::State, id: String, next: crate::tui_dialogs::SettingValue) -> (super::State, super::Action) {
+    let previous = state.settings_stored;
+    let settings_stored = |candidate| if crate::tui_dialogs::setting_id(candidate) == id { Some(next) } else { previous(candidate) };
+    let state = super::State { settings_stored: settings_stored, ..state };
+    let state = match (id, next) {
+        ("animations", crate::tui_dialogs::SBool(value)) => super::apply_animations(state, value),
+        ("prompt.paste", crate::tui_dialogs::SString(value)) => super::State { input: crate::tui_input::TuiInput { paste_full: value == "full", ..state.input }, ..state },
+        _ => state,
+    };
+    (super::close_dialog(state), super::Action::Setting_changed((id, next)))
+}
+
+// context/local.tsx slots(): pinned sessions that still exist,
+//   are roots and unarchived, first 9; quickSwitch navigates to
+//   the slot (no-op for an empty slot or the current session) and
+//   only registers while session tabs are disabled (app.tsx
+//   session.quick_switch.N enabled: !sessionTabs.enabled())
+pub fn quick_switch_slots(state: super::State) -> Vec<String> {
+    state.session_pinned.clone().into_iter().filter(|__rt_x| { let id = __rt_x.clone(); state.sessions.clone()
+        .into_iter().any(|entry: crate::tui_dialog::SessionEntry| entry.id == id && crate::tui_dialog::session_is_root(entry) && !entry.archived) })
+            .collect::<Vec<_>>().into_iter().enumerate()
+                .filter(|(__rt_i, __rt_x)| (|i, _| i < 9)(*__rt_i as i64, __rt_x.clone())).map(|(_, __rt_x)| __rt_x).collect::<Vec<_>>()
+}
+
+pub fn quick_switch(state: super::State, slot: i64) -> (super::State, super::Action) {
+    if state.session_tabs_enabled {
+        (state, super::Action::Continue)
+    } else {
+        match super::quick_switch_slots(state).get(slot - 1 as usize).cloned() {
+            Some(target) if target != crate::session::id(super::tui(state).session) => (state, super::Action::Activate_session(target)),
+            _ => (state, super::Action::Continue),
+        }
+    }
+}
+
+// context/session-tabs.tsx close(): closing the viewed tab
+//   navigates to the tab close_tab_by_id selected (history
+//   previous / neighbour), or home when none remains; closing
+//   another tab stays put.

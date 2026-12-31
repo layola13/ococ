@@ -1,0 +1,10 @@
+// Ported from lib/json.ml (ococ 0.1.249).
+// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
+// transliteration. RT-TODO marks signature types (RtTodo), record-literal
+// struct names, labelled/optional args, multiline application and brace
+// placement for the compile/fix loop. Strings/SQL preserved verbatim.
+
+pub mod p01;
+pub use p01::*;
+pub mod p02;
+pub use p02::*;

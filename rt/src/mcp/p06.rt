@@ -1,0 +1,382 @@
+// Ported from lib/mcp.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+pub fn decode_resource_part(value: _) {
+  match value { /* RT-TODO: match arms close */
+  | crate::json::Object fields -> (
+      let meta =
+        match list_assoc_opt "_meta" fields { /* RT-TODO: match arms close */
+        | Some (crate::json::Object _ as meta) -> Some meta
+        | _ -> None
+      ;
+      match string_field fields "uri" { /* RT-TODO: match arms close */
+      | None -> None
+      | Some uri -> (
+          match string_field fields "text" { /* RT-TODO: match arms close */
+          | Some text ->
+              Some
+                (Resource_text
+                   { uri; text; mime_type: string_field fields "mimeType"; meta })
+          | None -> (
+              match string_field fields "blob" { /* RT-TODO: match arms close */
+              | Some blob ->
+                  Some
+                    (Resource_blob
+                       {
+                         uri;
+                         blob;
+                         mime_type: string_field fields "mimeType";
+                         meta;
+                       })
+              | None -> None)))
+  | _ -> None
+
+/* resources/read; None when the server does not advertise
+   resources (client.ts readResource). */
+}
+pub fn read_resource(elicitation: _, timeout_ms: _, client: _, uri: _) /* RT-TODO: labelled/optional params */ {
+  if not (advertised client "resources") { Ok None
+  } else {
+    match
+      request_input ?elicitation client ~timeout_ms "resources/read"
+        (crate::json::Object [ ("uri", crate::json::String uri) ])
+    { /* RT-TODO: match arms close */
+    | Error _ as error -> error
+    | Ok (crate::json::Object fields) ->
+        Ok
+          (Some
+             {
+               server: client.name;
+               uri;
+               contents:
+                 (match list_assoc_opt "contents" fields { /* RT-TODO: match arms close */
+                  | Some (crate::json::Array items) ->
+                      list_filter_map decode_resource_part items
+                  | _ -> []);
+             })
+    | Ok _ -> Ok (Some { server: client.name; uri; contents: [] })
+
+/* plugin/command.ts promptMessageText: text, or an embedded text
+   resource; binary resources and media have no text to send. */
+}
+pub fn prompt_message_text(content: _) {
+  match content { /* RT-TODO: match arms close */
+  | crate::json::Object fields -> (
+      match string_field fields "type" { /* RT-TODO: match arms close */
+      | Some "text" -> option_value ~default:"" (string_field fields "text")
+      | Some "resource" -> (
+          match list_assoc_opt "resource" fields { /* RT-TODO: match arms close */
+          | Some (crate::json::Object resource) ->
+              option_value ~default:"" (string_field resource "text")
+          | _ -> "")
+      | _ -> "")
+  | _ -> ""
+
+/* ---------- MCP Events / Skills on a local connection ---------- */
+}
+pub fn events_offered(client: _) {
+  client.declare_events && client.modern
+  && extension_offered client.capabilities events_extension
+}
+pub fn skills_offered(client: _) {
+  client.declare_skills && advertised client "resources"
+  && extension_offered client.capabilities skills_extension
+}
+pub fn events_list(timeout_ms: _, client: _) /* RT-TODO: labelled/optional params */ {
+  if not (events_offered client) {
+    Error ("MCP server " + client.name + " offers no events")
+  } else {
+    let rec page index cursor acc =
+      if index >= 100 { Ok acc
+      } else {
+        let params =
+          match cursor { /* RT-TODO: match arms close */
+          | Some cursor -> crate::json::Object [ ("cursor", crate::json::String cursor) ]
+          | None -> crate::json::Object []
+        ;
+        match request client ~timeout_ms "events/list" params { /* RT-TODO: match arms close */
+        | Error _ as error -> error
+        | Ok (crate::json::Object fields) ->
+            let items =
+              match list_assoc_opt "events" fields { /* RT-TODO: match arms close */
+              | Some (crate::json::Array items) -> items
+              | _ -> []
+            ;
+            let acc = acc + items ;
+            (match string_field fields "nextCursor" { /* RT-TODO: match arms close */
+             | Some cursor -> page (index + 1) (Some cursor) acc
+             | None -> Ok acc)
+        | Ok _ -> Ok acc
+    ;
+    match page 0 None [] { /* RT-TODO: match arms close */
+    | Error _ as error -> error
+    | Ok raw ->
+        let known = std::collections::HashMap::with_capacity(8) ;
+        list_iter
+          (|entry ->
+            match decode_event_type entry { /* RT-TODO: match arms close */
+            | Some event_type -> (
+                match known_event_of event_type { /* RT-TODO: match arms close */
+                | Some known_entry ->
+                    hashtbl_replace known event_type.name known_entry
+                | None -> ())
+            | None -> ())
+          raw;
+        client.event_types = known;
+        Ok
+          (hashtbl_fold (|_ entry acc -> entry.event_type :: acc) known []
+          |> list_sort (|(a : event_type) (b : event_type) -> string_compare a.name b.name))
+}
+pub fn events_check(timeout_ms: _, client: _, name: _, arguments: _) /* RT-TODO: labelled/optional params */ {
+  let known =
+    match hashtbl_find_opt client.event_types name { /* RT-TODO: match arms close */
+    | Some _ as known -> known
+    | None -> (
+        match events_list ~timeout_ms client { /* RT-TODO: match arms close */
+        | Ok _ -> hashtbl_find_opt client.event_types name
+        | Error _ -> None)
+  ;
+  match known { /* RT-TODO: match arms close */
+  | Some known when list_mem "push" known.event_type.delivery ->
+      if known.arguments_match (option_value ~default:(crate::json::Object []) arguments)
+      { Ok ()
+      } else {
+        Error
+          (Event_rejected
+             {
+               code: -32602;
+               message:
+                 format!
+                   "Arguments for %s do not match its inputSchema" name;
+             })
+  | _ ->
+      Error
+        (Event_rejected
+           {
+             code: -32023;
+             message:
+               format! "No push event type %s on MCP server %s" name
+                 client.name;
+           })
+}
+pub fn events_stream(timeout_ms: _, client: _, name: _, arguments: _, cursor: _, max_age_ms: _, on_message: _) /* RT-TODO: labelled/optional params */ {
+  match events_check ~timeout_ms client ~name ~arguments { /* RT-TODO: match arms close */
+  | Error _ as error -> error
+  | Ok () ->
+      let params =
+        crate::json::Object
+          ([ ("name", crate::json::String name) ]
+          + (match arguments { /* RT-TODO: match arms close */
+             | Some arguments -> [ ("arguments", arguments) ]
+             | None -> [])
+          + (match cursor { /* RT-TODO: match arms close */
+             | Some (Some cursor) -> [ ("cursor", crate::json::String cursor) ]
+             | Some None -> [ ("cursor", crate::json::Null) ]
+             | None -> [])
+          +
+          match (cursor, max_age_ms) { /* RT-TODO: match arms close */
+          | Some (Some _), None -> [ ("maxAgeMs", crate::json::Number "3600000") ]
+          | _, Some max_age ->
+              [ ("maxAgeMs", crate::json::Number (string_of_int max_age)) ]
+          | _ -> [])
+      ;
+      let rec attempt retried =
+        let id = client.next_id ;
+        client.next_id = id + 1;
+        let stream = create_event_stream name ;
+        hashtbl_replace client.event_streams id stream;
+        let entry = { outcome: None; wake: stream.wake_w } ;
+        mutex_lock client.mutex;
+        hashtbl_replace client.pending id entry;
+        mutex_unlock client.mutex;
+        let sent =
+          send_json client
+            (crate::json::Object
+               [
+                 ("jsonrpc", crate::json::String "2.0");
+                 ("id", crate::json::Number (string_of_int id));
+                 ("method", crate::json::String "events/stream");
+                 ("params", with_envelope client params);
+               ])
+        ;
+        let finish result =
+          hashtbl_remove client.event_streams id;
+          mutex_lock client.mutex;
+          hashtbl_remove client.pending id;
+          mutex_unlock client.mutex;
+          (/* RT-TODO: try -> Result match */ ( unix_close stream.wake_r { /* RT-TODO: match arms close */ _ -> ());
+          (/* RT-TODO: try -> Result match */ ( unix_close stream.wake_w { /* RT-TODO: match arms close */ _ -> ());
+          result
+        ;
+        match sent { /* RT-TODO: match arms close */
+        | Error message -> finish (Error (Event_failed message))
+        | Ok () ->
+            let cancel () =
+              ignore
+                (send_json client
+                   (crate::json::Object
+                      [
+                        ("jsonrpc", crate::json::String "2.0");
+                        ("method", crate::json::String "notifications/cancelled");
+                        ( "params",
+                          crate::json::Object
+                            [
+                              ("requestId", crate::json::Number (string_of_int id));
+                              ("reason", crate::json::String "cancelled");
+                            ] );
+                      ]))
+            ;
+            let rec loop () =
+              let messages =
+                mutex_lock stream.queue_mutex;
+                let drained = ref [] ;
+                while not (queue_is_empty stream.queue) do
+                  drained = queue_pop stream.queue :: *drained
+                done;
+                mutex_unlock stream.queue_mutex;
+                list_rev *drained
+              ;
+              list_iter
+                (|message ->
+                  match message { /* RT-TODO: match arms close */
+                  | Event_event { name: event_name; data; _ } ->
+                      let known = hashtbl_find_opt client.event_types name ;
+                      if
+                        event_name = name
+                        && option_fold ~none:false
+                             ~some:(|known -> known.data_match data)
+                             known
+                      { on_message message
+                  | _ -> on_message message)
+                messages;
+              match stream.terminated { /* RT-TODO: match arms close */
+              | Some error ->
+                  cancel ();
+                  finish (Error (Event_terminated error))
+              | None -> (
+                  match entry.outcome { /* RT-TODO: match arms close */
+                  | Some (Ok _) -> finish (Ok ())
+                  | Some (Error error) ->
+                      if (not retried) && error.code = Some header_mismatch_code
+                      { {
+                        ignore (finish (Ok ()));
+                        match events_list ~timeout_ms client { /* RT-TODO: match arms close */
+                        | Ok _ -> attempt true
+                        | Error message -> Error (Event_failed message)
+                      }
+                      } else {
+                        finish
+                          (Error
+                             (match error.code { /* RT-TODO: match arms close */
+                              | Some code
+                                when list_mem code
+                                       [ -32601; -32602; -32023; -32024; -32026 ] ->
+                                  Event_rejected
+                                    { code; message: error.message }
+                              | _ -> Event_failed error.message))
+                  | None ->
+                      let silence_deadline =
+                        stream.last_heard
+                        + (float_of_int stream.silence_ms / 1000.0)
+                      ;
+                      let remaining = silence_deadline - unix_gettimeofday () ;
+                      if remaining <= 0.0 { {
+                        cancel ();
+                        finish
+                          (Error
+                             (Event_failed
+                                (format!
+                                   "MCP server %s stopped sending event stream heartbeats"
+                                   client.name)))
+                      }
+                      } else { {
+                        (match crate::platform::process::select [ stream.wake_r ] [] [] remaining { /* RT-TODO: match arms close */
+                         | [ _ ], _, _ ->
+                             let chunk = bytes_create 64 ;
+                             ignore (unix_read stream.wake_r chunk 0 64)
+                         | _ -> ());
+                        loop ()
+                      })
+            ;
+            loop ()
+      ;
+      attempt false
+}
+pub fn skills_list(timeout_ms: _, client: _) /* RT-TODO: labelled/optional params */ {
+  if not (skills_offered client) {
+    Error ("MCP server " + client.name + " does not offer skills")
+  } else {
+    match request client ~timeout_ms "skills/list" (crate::json::Object []) { /* RT-TODO: match arms close */
+    | Error _ as error -> error
+    | Ok (crate::json::Object fields) ->
+        Ok
+          (match list_assoc_opt "skills" fields { /* RT-TODO: match arms close */
+           | Some (crate::json::Array items) -> decode_skills items
+           | _ -> [])
+    | Ok _ -> Ok []
+}
+pub fn skills_get(timeout_ms: _, client: _, uri: _) /* RT-TODO: labelled/optional params */ {
+  if not (skills_offered client) {
+    Error ("MCP server " + client.name + " does not offer skills")
+  } else {
+    match
+      request client ~timeout_ms "skills/get"
+        (crate::json::Object [ ("uri", crate::json::String uri) ])
+    { /* RT-TODO: match arms close */
+    | Error _ as error -> error
+    | Ok (crate::json::Object fields as result) -> (
+        let entry =
+          match list_assoc_opt "skill" fields { /* RT-TODO: match arms close */
+          | Some entry -> entry
+          | None -> result
+        ;
+        match decode_skill entry { /* RT-TODO: match arms close */
+        | Some skill -> Ok skill
+        | None -> Error ("Invalid MCP skill entry for " + uri))
+    | Ok _ -> Error ("Invalid MCP skill entry for " + uri)
+}
+pub fn skills_read(timeout_ms: _, client: _, _arg /* RT-TODO: param pattern skill : skill */: _, ref: _) /* RT-TODO: labelled/optional params */ {
+  let uri = skill_file_uri skill ref ;
+  match read_resource ~timeout_ms client ~uri { /* RT-TODO: match arms close */
+  | Error error -> Error (`Failed error)
+  | Ok None ->
+      Error (`Failed ("MCP server " + client.name + " offers no resources"))
+  | Ok (Some content) -> (
+      let file =
+        list_find_map
+          (function
+            | Resource_text { uri: part_uri; text; _ } when part_uri = uri ->
+                Some { uri; text: Some text; blob: None }
+            | Resource_blob { uri: part_uri; blob; _ } when part_uri = uri ->
+                Some { uri; text: None; blob: Some blob }
+            | _ -> None)
+          content.contents
+      ;
+      match file { /* RT-TODO: match arms close */
+      | None -> Error (`Failed ("MCP skill file " + uri + " was not served"))
+      | Some file -> (
+          match verify_skill_file skill ~uri file { /* RT-TODO: match arms close */
+          | Ok file -> Ok file
+          | Error mismatch -> Error (`Mismatch mismatch)))
+}
+// RT-TODO: top-level let () side effect; call from crate root init
+pub fn rt_init_2() {
+  events_relist_hook =
+    |client -> ignore (events_list ~timeout_ms:30_000 client)
+}
+
+// RT-STUB: Sys.set_signal Sys.sigpipe Signal_ignore (no std signal API)
+pub fn rt_ignore_sigpipe() { panic!("RT-STUB: Sys.set_signal sigpipe") }
+// RT-STUB: Unix.pipe ~cloexec / Unix.read / Unix.write / Unix.close raw fds (std::os::unix in compile loop)
+pub fn rt_unix_pipe() -> (i64, i64) { panic!("RT-STUB: Unix.pipe") }
+pub fn rt_unix_read(_fd: i64, _buf: &mut Vec<u8>) -> i64 { panic!("RT-STUB: Unix.read") }
+pub fn rt_unix_write(_fd: i64, _buf: &[u8]) -> i64 { panic!("RT-STUB: Unix.write") }
+pub fn rt_unix_close(_fd: i64) { panic!("RT-STUB: Unix.close") }
+// RT-STUB: Unix.waitpid WNOHANG / Unix.create_process_env spawn
+pub fn rt_unix_waitpid_nohang(_pid: i64) -> Option<i64> { panic!("RT-STUB: Unix.waitpid") }
+pub fn rt_spawn_process() -> i64 { panic!("RT-STUB: Unix.create_process_env") }
+// RT-STUB: Mutex.lock/unlock guard lifetime; Condition.wait
+pub fn rt_mutex_lock(_m: &std::sync::Mutex<()>) { panic!("RT-STUB: Mutex.lock") }
+pub fn rt_mutex_unlock(_m: &std::sync::Mutex<()>) { panic!("RT-STUB: Mutex.unlock") }
+pub fn rt_condition_wait(_c: &std::sync::Condvar, _m: &std::sync::Mutex<()>) { panic!("RT-STUB: Condition.wait") }
+// RT-STUB: Thread.create/delay detached threads (std::thread in compile loop)
+pub fn rt_thread_create() { panic!("RT-STUB: Thread.create") }

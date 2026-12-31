@@ -1,0 +1,523 @@
+// Ported from lib/tui_data.ml (ococ 0.1.249).
+// TUI real-data feeding, 1:1 opencode data sources:
+// - DialogOpen: session.list {limit:50, order:desc, parentID:null,
+//   archived:false} + project sync (dialog-open.tsx); matched
+//   session id lookup exempt from child/archived filtering.
+// - DialogPair: Promise.all([server.info(), server.pair()])
+//   (dialog-pair.tsx) over the in-process server handlers.
+// - DialogUpdate: update-notification check against the updater
+//   release endpoint (services/updater.ts release()).
+// - DialogExperiments: config.experimental in the TUI config,
+//   flag entries resolved through flagEnabled / env lock
+//   (dialog-experiments.tsx + config/flag.ts).
+// - DialogStash: <state>/prompt-stash.jsonl, JSONL entries
+//   {prompt, timestamp}, capped at 50 (prompt/stash.tsx).
+// - DialogShellOutput: shell.get + shell.output paging, 64KiB
+//   tail, 1s poll (dialog-shell-output.tsx).
+// - DialogUsage: location usage limits; null (signed out) vs
+//   loaded limits vs loading (component/usage.tsx).
+// Fetchers are injectable for tests; defaults hit the real store,
+// files and HTTP endpoints.
+use crate::json::Json;
+use std::any::Any;
+use std::collections::HashMap;
+use std::sync::{Arc, Condvar, Mutex};
+
+pub fn basename(path: &str) -> String {
+    match path.rfind('/') {
+        None => path.to_string(),
+        Some(i) => path[i + 1..].to_string(),
+    }
+}
+pub fn concat(dir: &str, name: &str) -> String {
+    if dir.is_empty() || dir == "." { name.to_string() }
+    else if dir.ends_with('/') { format!("{}{}", dir, name) }
+    else { format!("{}/{}", dir, name) }
+}
+pub fn gettimeofday() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+pub fn assoc<'a, T>(name: &str, list: &'a [(String, T)]) -> Option<&'a T> {
+    list.iter().find(|(k, _)| k == name).map(|(_, v)| v)
+}
+
+// Short-TTL cache for the git scans screens_of_env runs on every
+// data refresh (diff files/lines/branches): the original reads
+// reactive vcs stores computed off the render path, while a
+// synchronous git diff + status + branch scan per dialog open
+// blocked first paint for hundreds of ms. One second coalesces
+// the startup refresh with the first dialog opens; explicit
+// diff-source switches bypass the cache.
+// RT-TODO: Obj.t type-erased cache -> Arc<dyn Any + Send + Sync>;
+// callers downcast (fix phase may genericize per value type).
+pub struct Git_cache {
+    pub cache: HashMap<String, (f64, Arc<dyn Any + Send + Sync>)>,
+    pub inflight: HashMap<String, ()>,
+}
+pub static GIT_CACHE: Mutex<Option<Git_cache>> = Mutex::new(None);
+pub static GIT_CACHE_COND: Condvar = Condvar::new();
+
+pub fn git_cached<T: Clone + Send + Sync + 'static, F: FnOnce() -> T>(
+        key: &str, compute: F) -> T {
+    enum Acquire<T> { Hit(T), Compute }
+    fn acquire<T: Clone + Send + Sync + 'static>(key: &str)
+            -> Acquire<T> {
+        let mut guard = GIT_CACHE.lock().unwrap();
+        let state = guard.get_or_insert_with(|| Git_cache {
+            cache: HashMap::new(), inflight: HashMap::new() });
+        let now = gettimeofday();
+        if let Some((at, value)) = state.cache.get(key) {
+            if now - at < 1.0 {
+                if let Some(v) = value.downcast_ref::<T>() {
+                    return Acquire::Hit(v.clone());
+                }
+            }
+        }
+        if state.inflight.contains_key(key) {
+            let guard = GIT_CACHE_COND.wait(guard).unwrap();
+            drop(guard);
+            return acquire(key);
+        }
+        state.inflight.insert(key.to_string(), ());
+        Acquire::Compute
+    }
+    match acquire::<T>(key) {
+        Acquire::Hit(value) => value,
+        Acquire::Compute => {
+            let value = match std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(compute)) {
+                Ok(value) => value,
+                Err(payload) => {
+                    let mut guard = GIT_CACHE.lock().unwrap();
+                    if let Some(state) = guard.as_mut() {
+                        state.inflight.remove(key);
+                    }
+                    GIT_CACHE_COND.notify_all();
+                    drop(guard);
+                    std::panic::resume_unwind(payload);
+                }
+            };
+            let mut guard = GIT_CACHE.lock().unwrap();
+            let state = guard.get_or_insert_with(|| Git_cache {
+                cache: HashMap::new(), inflight: HashMap::new() });
+            if state.cache.len() >= 64 { state.cache.clear(); }
+            state.cache.insert(key.to_string(),
+                (gettimeofday(), Arc::new(value.clone())));
+            state.inflight.remove(key);
+            GIT_CACHE_COND.notify_all();
+            value
+        }
+    }
+}
+
+// ---------- DialogOpen ----------
+
+// util/project.ts projectName over the stored project row:
+// name, else canonical (worktree) basename.
+pub type Project_info =
+    Box<dyn Fn(&str) -> Option<(Option<String>, String)>>;
+
+pub fn project_name_of(project_info: Option<&Project_info>,
+        project_id: &str, directory: &str)
+        -> (Option<String>, Option<String>) {
+    match project_info.and_then(|lookup| lookup(project_id)) {
+        Some((Some(name), canonical))
+            if !name.is_empty() && canonical != "/" =>
+            (Some(name), Some(canonical)),
+        Some((_, canonical)) => {
+            // util/project.ts projectName: canonical "/" reads the
+            // fallback directory's basename even when a name is
+            // stored; an empty name falls to the canonical basename
+            (Some(if canonical == "/" {
+                    basename(directory)
+                } else { basename(&canonical) }),
+             Some(canonical))
+        }
+        None => (Some(basename(directory)), Some(directory.to_string())),
+    }
+}
+
+pub fn open_sessions_of_store(directory: &str, current_id: Option<&str>,
+        tabs: &[String], attention: &[String],
+        project_info: Option<&Project_info>,
+        store: &crate::session_store::Store)
+        -> Vec<crate::tui_screens::Open_session> {
+    // OCaml defaults directory=Sys.getcwd(), tabs=[], attention=[].
+    // dialog-open.tsx session.list {limit:50, order:desc,
+    // parentID:null, archived:false}
+    crate::session_store::list(store,
+            crate::session_store::Parent::Root, false, 50)
+        .iter().map(|session| {
+            let directory = if session.location.directory.is_empty() {
+                directory.to_string()
+            } else { session.location.directory.clone() };
+            let (project_name, project_canonical) = project_name_of(
+                project_info, &session.project_id, &directory);
+            crate::tui_screens::Open_session {
+                session_id: session.id.clone(),
+                // withTimestampedFallback(session), not a generic
+                // untitled label
+                title: crate::session::with_timestamped_fallback(session),
+                directory,
+                project_name,
+                project_canonical,
+                updated_ms: session.time_updated as f64,
+                attention: attention.contains(&session.id),
+                running: current_id == Some(session.id.as_str()),
+                in_tab: tabs.contains(&session.id),
+                parent_id: session.parent_id.clone(),
+                archived: false,
+            }
+        }).collect()
+}
+
+// project.sync(): the current project plus every distinct
+// directory the recent sessions belong to; canonical dedupe and
+// "/" exclusion happen in Tui_screens.
+pub fn open_projects_of(project_info: Option<&Project_info>,
+        directory: &str,
+        sessions: &[crate::tui_screens::Open_session])
+        -> Vec<crate::tui_screens::Open_project> {
+    let mut dirs = vec![directory.to_string()];
+    dirs.extend(sessions.iter().map(|s| s.directory.clone()));
+    let mut seen: Vec<String> = Vec::new();
+    dirs.into_iter().filter(|dir| {
+        if seen.contains(dir) { false }
+        else { seen.push(dir.clone()); true }
+    }).map(|dir| {
+        let project_id = crate::project_id::resolve(&dir);
+        let (name, canonical) =
+            match project_info.and_then(|lookup| lookup(&project_id)) {
+                Some((name, canonical)) => (
+                    match name {
+                        Some(name) if !name.is_empty() => Some(name),
+                        _ => Some(basename(&canonical)),
+                    },
+                    canonical),
+                None => {
+                    // no project row yet: canonical is still the main
+                    // checkout, not the (possibly linked-worktree or
+                    // subdirectory) session directory itself
+                    let canonical = crate::project_id::canonical(&dir);
+                    (Some(basename(&canonical)), canonical)
+                }
+            };
+        crate::tui_screens::Open_project {
+            project_id: Some(project_id),
+            vcs_git: std::path::Path::new(&concat(&canonical, ".git"))
+                .exists(),
+            canonical,
+            name,
+        }
+    }).collect()
+}
+
+pub fn open_matched_id_of_filter(store: &crate::session_store::Store,
+        filter: &str) -> Option<String> {
+    // parseSessionID + session.get; only an exact id match counts
+    match crate::tui_screens::open_parse_session_id(filter) {
+        Some(id) => match crate::session_store::get(store, &id) {
+            Some(session) if session.id == id => Some(id),
+            _ => None,
+        },
+        None => None,
+    }
+}
+
+// ---------- DialogPair ----------
+
+// server.info urls + server.pair code/expires_in through the same
+// handlers the HTTP server exposes; errors surface verbatim.
+pub fn pair_load_of(urls: &[String],
+        issue: &dyn Fn() -> crate::http_server::Response)
+        -> crate::tui_screens::Pair_state {
+    // OCaml default issue = Server_gap.pair_issue Server_gap.default_state
+    let response = issue();
+    let body = crate::json::parse(&response.body).unwrap_or(Json::Null);
+    let field = |name: &str| crate::json::find(name, &body).cloned();
+    match (response.status, field("code"), field("expires_in")) {
+        (200, Some(Json::String(code)), Some(Json::Number(raw))) =>
+            crate::tui_screens::Pair_state::Pair_loaded(
+                crate::tui_screens::pair_info_of(urls, &code,
+                    raw.parse::<f64>().unwrap_or(0.0) as i64)),
+        _ => {
+            let message = match field("message") {
+                Some(Json::String(message)) => message,
+                _ => match crate::json::find("error", &body) {
+                    Some(error) => match crate::json::find("message", error) {
+                        Some(Json::String(message)) => message.clone(),
+                        _ => "Pairing is unavailable".to_string(),
+                    },
+                    None => "Pairing is unavailable".to_string(),
+                },
+            };
+            crate::tui_screens::Pair_state::Pair_failed(message)
+        }
+    }
+}
+
+pub fn server_urls(hostname: Option<&str>, port: i64) -> Vec<String> {
+    crate::service::connection_urls(
+        &format!("http://{}:{}", hostname.unwrap_or("127.0.0.1"), port),
+        hostname, &|| vec![])
+}
+
+// ---------- DialogUpdate ----------
+
+pub struct Update_check {
+    pub fetch: Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>,
+    pub current: String,
+    pub channel: String,
+}
+
+// Update check fetch via Http_engine (sqrequest, curl fallback):
+// -fsSL semantics = follow redirects, non-2xx is failure. The
+// engine streams curl -i shape, so split the head off here.
+pub fn curl_fetch(url: &str) -> Result<String, String> {
+    let curl_argv = |_config: &crate::http_engine::Config| vec![
+        "curl".to_string(), "-fsSL".into(), "--max-time".into(),
+        "10".into(), url.to_string()];
+    match crate::http_engine::request("GET", url, &[], None, 20,
+            &curl_argv, gettimeofday() + 10.0) {
+        Err(_) => Err("curl unavailable".into()),
+        Ok(collected) => match collected.engine {
+            crate::sqrequest::Engine::Curl => {
+                if collected.status == crate::http_engine::Status::Exited(0) {
+                    Ok(collected.raw)
+                } else { Err("update check failed".into()) }
+            }
+            crate::sqrequest::Engine::Sqrequest(_) => {
+                match crate::http_engine::split_head(&collected.raw) {
+                    Some((status, _headers, body))
+                        if (200..300).contains(&status) => Ok(body),
+                    _ => Err("update check failed".into()),
+                }
+            }
+        },
+    }
+}
+
+// updater release(): GET .../update/api/<channel>/cli/npm?current=
+// returns {version, package?}; same version = current, newer =
+// available, fetch/parse failure = check-failed wording.
+pub fn update_state_of_check(check: &Update_check)
+        -> crate::tui_screens::Update_state {
+    // services/updater.ts inspect: OPENCODE_DISABLE_AUTOUPDATE
+    // 1/true skips the check entirely (no notification).
+    if match std::env::var("OPENCODE_DISABLE_AUTOUPDATE") {
+        Ok(value) => ["1", "true"].contains(
+            &value.to_ascii_lowercase().as_str()),
+        Err(_) => false,
+    } {
+        return crate::tui_screens::Update_state::Update_current;
+    }
+    let url = crate::stats_debug::release_url(&check.channel, "cli",
+        None, &check.current, false);
+    match (check.fetch)(&url) {
+        Err(message) =>
+            crate::tui_screens::Update_state::Update_check_failed(message),
+        Ok(body) => match crate::json::parse(&body) {
+            Ok(json) => match crate::json::find("version", &json) {
+                Some(Json::String(latest)) => {
+                    if crate::stats_debug::update_action(&check.current,
+                            latest,
+                            crate::stats_debug::Policy::Policy_notify)
+                        == crate::stats_debug::Action::Action_notify {
+                        crate::tui_screens::Update_state::
+                            Update_available_version(latest.clone())
+                    } else {
+                        crate::tui_screens::Update_state::Update_current
+                    }
+                }
+                _ => crate::tui_screens::Update_state::Update_check_failed(
+                    "Invalid update response".into()),
+            },
+            Err(_) => crate::tui_screens::Update_state::Update_check_failed(
+                "Invalid update response".into()),
+        },
+    }
+}
+
+// Updater check runs off the first frame (services/updater.ts
+// inspect is async; the home slot appears when it lands). The
+// first screens build spawns the fetch and reports current; a
+// later refresh reads the landed state.
+pub struct Update_cache_state {
+    pub cache: HashMap<String, crate::tui_screens::Update_state>,
+    pub inflight: HashMap<String, ()>,
+}
+pub static UPDATE_CACHE: Mutex<Option<Update_cache_state>> = Mutex::new(None);
+
+pub fn update_state_async(check: Arc<Update_check>)
+        -> crate::tui_screens::Update_state {
+    let key = format!("{}\0{}", check.channel, check.current);
+    let (cached, spawn) = {
+        let mut guard = UPDATE_CACHE.lock().unwrap();
+        let state = guard.get_or_insert_with(|| Update_cache_state {
+            cache: HashMap::new(), inflight: HashMap::new() });
+        let cached = state.cache.get(&key).cloned();
+        let spawn = cached.is_none() && !state.inflight.contains_key(&key);
+        if spawn { state.inflight.insert(key.clone(), ()); }
+        (cached, spawn)
+    };
+    if spawn {
+        std::thread::spawn(move || {
+            let state = std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(
+                        || update_state_of_check(&check)))
+                .unwrap_or(crate::tui_screens::Update_state::Update_current);
+            let mut guard = UPDATE_CACHE.lock().unwrap();
+            if let Some(cache) = guard.as_mut() {
+                cache.cache.insert(key.clone(), state);
+                cache.inflight.remove(&key);
+            }
+        });
+    }
+    cached.unwrap_or(crate::tui_screens::Update_state::Update_current)
+}
+
+pub fn update_pending() -> bool {
+    let guard = UPDATE_CACHE.lock().unwrap();
+    guard.as_ref().map(|s| !s.inflight.is_empty()).unwrap_or(false)
+}
+
+// ---------- DialogExperiments / TUI config ----------
+
+// cli settings live in cli.json (v2); tui.json is only a
+// one-time migration source when cli.json does not exist yet
+// (load_config falls back to it). Reading tui.json directly
+// ignored every setting the original had written to cli.json
+// -- session.scrollbar included, so an enabled transcript
+// scrollbar never rendered.
+pub fn tui_config_path(paths: &crate::platform::paths::Paths) -> String {
+    concat(&paths.config, "cli.json")
+}
+
+pub fn experiments_config_of(config: &Json) -> Vec<(String, bool)> {
+    match crate::tui_effects::get_path(config, &["experimental"]) {
+        Some(Json::Object(fields)) => fields.iter().filter_map(|(k, v)| {
+            match v { Json::Bool(value) => Some((k.clone(), *value)),
+                      _ => None }
+        }).collect(),
+        _ => vec![],
+    }
+}
+
+// flagEnabled / flagState (config/flag.ts over core
+// flag/resolve.ts): OPENCODE_FLAGS env wins (a Map, so the last
+// entry for a key wins; "all" only counts when it resolves
+// true), then config.experimental.<flag>, then
+// experimental.all_flags: true, then the channel default
+// (local/dev on). Opt-in-only flags skip both wildcards and
+// the channel default; local-only flags stay off outside
+// local/dev whatever env/config say.
+pub fn flag_opt_in_only() -> Vec<&'static str> {
+    vec!["todo", "codemode_wait", "env_secrets", "model_speeds",
+        "idle_compaction"]
+}
+
+pub fn flag_local_only() -> Vec<&'static str> { vec!["opencode_api"] }
+
+pub fn flag_env_map(getenv: &dyn Fn(&str) -> Option<String>)
+        -> Vec<(String, bool)> {
+    // OCaml default getenv = Sys.getenv_opt
+    match getenv("OPENCODE_FLAGS") {
+        None => vec![],
+        Some(raw) => {
+            let mut map: Vec<(String, bool)> = Vec::new();
+            for item in raw.split(',').map(crate::fuzzy::trim_js)
+                    .filter(|item| !item.is_empty()) {
+                let entry = if item.starts_with('-') {
+                    (item[1..].to_string(), false)
+                } else { (item, true) };
+                map.retain(|(k, _)| *k != entry.0);
+                map.insert(0, entry);
+            }
+            map
+        }
+    }
+}
+
+pub fn flag_env_override(getenv: &dyn Fn(&str) -> Option<String>,
+        flag: &str) -> Option<bool> {
+    let env = flag_env_map(getenv);
+    match assoc(flag, &env) {
+        Some(value) => Some(*value),
+        None => {
+            if assoc("all", &env) == Some(&true)
+                && !flag_opt_in_only().contains(&flag) {
+                Some(true)
+            } else { None }
+        }
+    }
+}
+
+// flagState(...).source === "env" (config/flag.ts over
+// flag/resolve.ts): a local-only flag outside local/dev resolves
+// {enabled:false, source:"default"} whatever OPENCODE_FLAGS
+// says, so env never locks it there; in local/dev an explicit
+// entry (or "all", opencode_api not being opt-in-only) is env.
+// Channel defaults to the release channel for callers that do
+// not thread app.channel; the TUI wiring passes env.channel.
+pub fn flag_source_env(getenv: &dyn Fn(&str) -> Option<String>,
+        channel: &str, flag: &str) -> bool {
+    // OCaml default channel = "latest"
+    let on_by_default = channel == "local" || channel == "dev";
+    if flag_local_only().contains(&flag) && !on_by_default { false }
+    else { flag_env_override(getenv, flag).is_some() }
+}
+
+pub fn flag_enabled_of(getenv: &dyn Fn(&str) -> Option<String>,
+        config: &Json, channel: &str, flag: &str) -> bool {
+    let on_by_default = channel == "local" || channel == "dev";
+    if flag_local_only().contains(&flag) && !on_by_default {
+        return false;
+    }
+    match flag_env_override(getenv, flag) {
+        Some(enabled) => enabled,
+        None => {
+            let experimental = experiments_config_of(config);
+            match assoc(flag, &experimental) {
+                Some(value) => *value,
+                None => {
+                    if assoc("all_flags", &experimental) == Some(&true)
+                        && !flag_opt_in_only().contains(&flag) {
+                        true
+                    } else {
+                        !flag_opt_in_only().contains(&flag) && on_by_default
+                    }
+                }
+            }
+        }
+    }
+}
+
+// config.update draft: experimental.<id> = next, persisted
+// through the same update() path as settings (schema-invalid
+// disk file refuses, excess fields stay in the file).
+pub fn save_experiment(path: &str, config: &Json, id: &str, next: bool)
+        -> Result<(), String> {
+    crate::tui_effects::update_config(path, config, |current| {
+        crate::tui_effects::set_path(current, &["experimental", id],
+            Json::Bool(next))
+    })
+}
+
+// ---------- DialogStash (prompt/stash.tsx) ----------
+
+pub fn max_stash_entries() -> i64 { 50 }
+
+pub fn stash_path(paths: &crate::platform::paths::Paths) -> String {
+    concat(&paths.state, "prompt-stash.jsonl")
+}
+
+pub fn take_last_stash<T: Clone>(entries: &[T]) -> Vec<T> {
+    let count = entries.len() as i64;
+    if count <= max_stash_entries() { entries.to_vec() }
+    else {
+        entries.iter().enumerate()
+            .filter(|(i, _)| (*i as i64) >= count - max_stash_entries())
+            .map(|(_, e)| e.clone()).collect()
+    }
+}

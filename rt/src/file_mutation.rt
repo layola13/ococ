@@ -1,0 +1,94 @@
+// Ported from lib/file_mutation.ml (ococ 0.1.249)
+
+// file-mutation.ts: one process-global keyed mutex per file path.
+// Every write path (edit/write/patch tools, codemode Bun.write and
+// Bun.file delete) holds the same lock from reading the file to
+// writing it, so concurrent jobs/sessions cannot interleave a
+// read-modify-write of the same file. Multi-path transactions lock
+// in sorted order to avoid deadlock; re-entry from the owning
+// thread is counted (a formatter or nested tool call on the same
+// file must not self-deadlock).
+
+pub struct Entry {
+    pub mutex: crate::mutex::Mutex,
+    pub owner: i64,
+    pub depth: i64,
+}
+
+pub fn locks<T0, T1, T2>(arg0: T0 /*RT-TODO pattern :*/, arg1: T1 /*RT-TODO pattern (string, entry)*/, arg2: T2 /*RT-TODO pattern Hashtbl.t*/) {
+ crate::hashtbl::create 64
+}
+
+pub fn locks_mutex() {
+ crate::mutex::create ()
+} // RT-TODO: value binding, call-site shape
+
+pub fn key_of<T0>(path: T0) {
+  let absolute =
+    if crate::filename::is_relative path { /*RT-TODO if-then*/ crate::filename::concat (crate::sys::getcwd ()) path
+    } else { /*RT-TODO else*/ path
+  ;
+  // Normalize "." and ".." lexically so different spellings of the
+// same file share one lock (FileAccess.key).
+  let parts = crate::string::split_on_char '/' absolute ;
+  let /*RT-TODO rec*/ go acc = match /*RT-TODO function*/
+    Vec::new() => crate::list::rev acc
+    "" /*RT-TODO cons*/ :: rest | "." /*RT-TODO cons*/ :: rest => go acc rest
+    ".." /*RT-TODO cons*/ :: rest => (
+        match acc /*RT-TODO with*/ _ /*RT-TODO cons*/ :: tail -> go tail rest | Vec::new() -> go Vec::new() rest)
+    part /*RT-TODO cons*/ :: rest => go (part /*RT-TODO cons*/ :: acc) rest
+  ;
+  "/"  /*RT-TODO concat*/ +  crate::string::concat "/" (go Vec::new() parts)
+}
+
+pub fn entry_of<T0>(key: T0) {
+  crate::mutex::lock locks_mutex;
+  let entry =
+    match crate::hashtbl::find_opt locks key /*RT-TODO with*/
+    Some entry => entry
+    None =>
+        let entry = { mutex:  crate::mutex::create (); owner:  -1; depth:  0 } ;
+        crate::hashtbl::replace locks key entry;
+        entry
+  ;
+  crate::mutex::unlock locks_mutex;
+  entry
+}
+
+pub fn acquire<T0>(entry: T0) {
+  let self = crate::thread::id (crate::thread::self ()) ;
+  crate::mutex::lock locks_mutex;
+  let mine = entry.owner = self ;
+  if mine { /*RT-TODO if-then*/ entry.depth = entry.depth + 1;
+  crate::mutex::unlock locks_mutex;
+  if !mine { /*RT-TODO if-then*/ (
+    crate::mutex::lock entry.mutex;
+    crate::mutex::lock locks_mutex;
+    entry.owner = self;
+    entry.depth = 1;
+    crate::mutex::unlock locks_mutex)
+}
+
+pub fn release<T0>(entry: T0) {
+  crate::mutex::lock locks_mutex;
+  entry.depth = entry.depth - 1;
+  let done_ = entry.depth <= 0 ;
+  if done_ { /*RT-TODO if-then*/ entry.owner = -1;
+  crate::mutex::unlock locks_mutex;
+  if done_ { /*RT-TODO if-then*/ crate::mutex::unlock entry.mutex
+}
+
+pub fn with_lock<T0, T1>(paths: T0, f: T1) {
+  let keys =
+    paths |> crate::list::map key_of |> crate::list::sort_uniq crate::string::compare
+  ;
+  let entries = crate::list::map entry_of keys ;
+  crate::list::iter acquire entries;
+  crate::fun::protect
+    /*RT-TODO label*/ finally: (|| crate::list::iter release (crate::list::rev entries))
+    f
+}
+
+pub fn with_path<T0, T1>(path: T0, f: T1) {
+ with_lock [ path ] f
+}

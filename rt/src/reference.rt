@@ -1,0 +1,456 @@
+// Ported from lib/reference.ml (ococ 0.1.249).
+// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
+// transliteration. RT-TODO marks signature types (RtTodo), record-literal
+// struct names, labelled/optional args, multiline application and brace
+// placement for the compile/fix loop. Strings/SQL preserved verbatim.
+
+// RT-TODO: rt_* helpers are copy-phase stdlib shims (OCaml semantics);
+// compile phase replaces with std equivalents / inlines them.
+pub type RtTodo = String;
+pub fn rt_ignore<T>(_x: T) {}
+pub fn rt_try<T, F: FnOnce() -> T>(f: F) -> Result<T, String> { Ok(f()) } // RT-TODO: catch exception as Err
+pub fn rt_string_of_int(v: i64) -> String { v.to_string() }
+pub fn rt_int_of_string(s: &str) -> i64 { s.parse().unwrap_or_else(|_| panic!("int_of_string")) }
+pub fn rt_int_of_string_opt(s: &str) -> Option<i64> { s.parse().ok() }
+pub fn rt_float_of_string(s: &str) -> f64 { s.parse().unwrap_or_else(|_| panic!("float_of_string")) }
+pub fn rt_float_of_string_opt(s: &str) -> Option<f64> { s.parse().ok() }
+pub fn rt_int_of_float(v: f64) -> i64 { v as i64 }
+pub fn rt_float_of_int(v: i64) -> f64 { v as f64 }
+pub fn rt_string_of_float(v: f64) -> String { v.to_string() }
+pub fn rt_string_of_bool(v: bool) -> String { v.to_string() }
+pub fn rt_bool_of_string_opt(s: &str) -> Option<bool> { s.parse().ok() }
+pub fn rt_buffer_create(_n: i64) -> String { String::new() }
+pub fn rt_buffer_contents(b: &str) -> String { b.to_string() }
+pub fn rt_buffer_add_string(b: &mut String, s: &str) { b.push_str(s); }
+pub fn rt_buffer_add_char(b: &mut String, c: u8) { b.push(c as char); }
+pub fn rt_buffer_add_substring(b: &mut String, s: &str, off: i64, len: i64) { b.push_str(&s[off as usize..(off + len) as usize]); }
+pub fn rt_buffer_length(b: &str) -> i64 { b.len() as i64 }
+pub fn rt_buffer_clear(b: &mut String) { b.clear(); }
+pub fn rt_buffer_from(s: &str) -> String { s.to_string() }
+pub fn rt_string_length(s: &str) -> i64 { s.len() as i64 }
+pub fn rt_string_sub(s: &str, off: i64, len: i64) -> String { s[off as usize..(off + len) as usize].to_string() }
+pub fn rt_string_concat(sep: &str, xs: Vec<String>) -> String { xs.join(sep) }
+pub fn rt_string_split_on_char(c: u8, s: &str) -> Vec<String> { s.split(c as char).map(|x| x.to_string()).collect() }
+pub fn rt_string_iter<F: Fn(u8)>(f: F, s: &str) { for c in s.bytes() { f(c); } }
+pub fn rt_string_iteri<F: Fn(i64, u8)>(f: F, s: &str) { for (i, c) in s.bytes().enumerate() { f(i as i64, c); } }
+pub fn rt_string_init<F: Fn(i64) -> u8>(n: i64, f: F) -> String { (0..n).map(|i| f(i) as char).collect() }
+pub fn rt_string_make(n: i64, c: u8) -> String { std::iter::repeat(c as char).take(n as usize).collect() }
+pub fn rt_string_trim(s: &str) -> String { s.trim().to_string() }
+pub fn rt_string_equal(a: &str, b: &str) -> bool { a == b }
+pub fn rt_string_contains(s: &str, c: u8) -> bool { s.bytes().any(|x| x == c) }
+pub fn rt_string_index_opt(s: &str, c: u8) -> Option<i64> { s.bytes().position(|x| x == c).map(|i| i as i64) }
+pub fn rt_string_index_from_opt(s: &str, from: i64, c: u8) -> Option<i64> { s.bytes().skip(from as usize).position(|x| x == c).map(|i| i as i64 + from) }
+pub fn rt_string_rindex_opt(s: &str, c: u8) -> Option<i64> { s.bytes().rposition(|x| x == c).map(|i| i as i64) }
+pub fn rt_string_lowercase_ascii(s: &str) -> String { s.to_ascii_lowercase() }
+pub fn rt_string_uppercase_ascii(s: &str) -> String { s.to_ascii_uppercase() }
+pub fn rt_string_map<F: Fn(u8) -> u8>(f: F, s: &str) -> String { s.bytes().map(|c| f(c) as char).collect() }
+pub fn rt_string_for_all<F: Fn(u8) -> bool>(f: F, s: &str) -> bool { s.bytes().all(|c| f(c)) }
+pub fn rt_string_exists<F: Fn(u8) -> bool>(f: F, s: &str) -> bool { s.bytes().any(|c| f(c)) }
+pub fn rt_string_get(s: &str, i: i64) -> u8 { s.as_bytes()[i as usize] }
+pub fn rt_string_compare(a: &str, b: &str) -> i64 { match a.cmp(b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
+pub fn rt_string_escaped(s: &str) -> String { s.escape_default().to_string() }
+pub fn rt_char_code(c: u8) -> i64 { c as i64 }
+pub fn rt_char_chr(v: i64) -> u8 { v as u8 }
+pub fn rt_char_lowercase_ascii(c: u8) -> u8 { c.to_ascii_lowercase() }
+pub fn rt_char_uppercase_ascii(c: u8) -> u8 { c.to_ascii_uppercase() }
+pub fn rt_list_map<A, B, F: Fn(A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().map(f).collect() }
+pub fn rt_list_filter_map<A, B, F: Fn(A) -> Option<B>>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().filter_map(f).collect() }
+pub fn rt_list_filter<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> Vec<A> { xs.into_iter().filter(|x| f(x)).collect() }
+pub fn rt_list_iter<A, F: Fn(A)>(f: F, xs: Vec<A>) { for x in xs { f(x); } }
+pub fn rt_list_iteri<A, F: Fn(i64, A)>(f: F, xs: Vec<A>) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); } }
+pub fn rt_list_fold_left<A, B, F: Fn(B, A) -> B>(f: F, init: B, xs: Vec<A>) -> B { xs.into_iter().fold(init, f) }
+pub fn rt_list_fold_right<A, B, F: Fn(A, B) -> B>(f: F, xs: Vec<A>, init: B) -> B { xs.into_iter().rev().fold(init, |acc, x| f(x, acc)) }
+pub fn rt_list_rev_map<A, B, F: Fn(A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().rev().map(f).collect() }
+pub fn rt_list_rev<A>(mut xs: Vec<A>) -> Vec<A> { xs.reverse(); xs }
+pub fn rt_list_length<A>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
+pub fn rt_list_mem_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(a, _)| *a == k) }
+pub fn rt_list_assoc_opt<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
+pub fn rt_list_assoc<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> V { rt_list_assoc_opt(k, xs).unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_list_mem<A: PartialEq>(x: A, xs: Vec<A>) -> bool { xs.contains(&x) }
+pub fn rt_list_exists<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> bool { xs.iter().any(|x| f(x)) }
+pub fn rt_list_for_all<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> bool { xs.iter().all(|x| f(x)) }
+pub fn rt_list_for_all2<A, B, F: Fn(&A, &B) -> bool>(f: F, xs: Vec<A>, ys: Vec<B>) -> bool { xs.len() == ys.len() && xs.iter().zip(ys.iter()).all(|(a, b)| f(a, b)) }
+pub fn rt_list_find_opt<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> Option<A> { xs.into_iter().find(|x| f(x)) }
+pub fn rt_list_find_map<A, B, F: Fn(A) -> Option<B>>(f: F, xs: Vec<A>) -> Option<B> { xs.into_iter().find_map(f) }
+pub fn rt_list_find<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> A { rt_list_find_opt(f, xs).unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_list_nth_opt<A: Clone>(xs: Vec<A>, i: i64) -> Option<A> { xs.get(i as usize).cloned() }
+pub fn rt_list_nth<A: Clone>(xs: Vec<A>, i: i64) -> A { xs[i as usize].clone() }
+pub fn rt_list_mapi<A, B, F: Fn(i64, A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
+pub fn rt_list_concat_map<A, B, F: Fn(A) -> Vec<B>>(f: F, xs: Vec<A>) -> Vec<B> { xs.into_iter().flat_map(f).collect() }
+pub fn rt_list_concat<A>(xs: Vec<Vec<A>>) -> Vec<A> { xs.into_iter().flatten().collect() }
+pub fn rt_list_sort<A, F: Fn(&A, &A) -> i64>(f: F, mut xs: Vec<A>) -> Vec<A> { xs.sort_by(|a, b| f(a, b).cmp(&0)); xs }
+pub fn rt_list_init<A, F: Fn(i64) -> A>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
+pub fn rt_list_partition<A, F: Fn(&A) -> bool>(f: F, xs: Vec<A>) -> (Vec<A>, Vec<A>) { xs.into_iter().partition(|x| f(x)) }
+pub fn rt_list_hd<A>(xs: Vec<A>) -> A { xs.into_iter().next().unwrap_or_else(|| panic!("hd")) }
+pub fn rt_list_tl<A>(xs: Vec<A>) -> Vec<A> { xs.into_iter().skip(1).collect() }
+pub fn rt_list_combine<A, B>(xs: Vec<A>, ys: Vec<B>) -> Vec<(A, B)> { xs.into_iter().zip(ys).collect() }
+pub fn rt_list_split<A, B>(xs: Vec<(A, B)>) -> (Vec<A>, Vec<B>) { xs.into_iter().unzip() }
+pub fn rt_array_init<A, F: Fn(i64) -> A>(n: i64, f: F) -> Vec<A> { (0..n).map(f).collect() }
+pub fn rt_array_make<A: Clone>(n: i64, x: A) -> Vec<A> { vec![x; n as usize] }
+pub fn rt_array_copy<A: Clone>(xs: &Vec<A>) -> Vec<A> { xs.clone() }
+pub fn rt_array_blit<A: Clone>(src: &Vec<A>, so: i64, dst: &mut Vec<A>, doff: i64, len: i64) { for i in 0..len { dst[(doff + i) as usize] = src[(so + i) as usize].clone(); } }
+pub fn rt_array_length<A>(xs: &Vec<A>) -> i64 { xs.len() as i64 }
+pub fn rt_array_map<A, B, F: Fn(A) -> B>(f: F, xs: Vec<A>) -> Vec<B> { rt_list_map(f, xs) }
+pub fn rt_array_iter<A, F: Fn(A)>(f: F, xs: Vec<A>) { rt_list_iter(f, xs) }
+pub fn rt_array_to_list<A>(xs: Vec<A>) -> Vec<A> { xs }
+pub fn rt_array_of_list<A>(xs: Vec<A>) -> Vec<A> { xs }
+pub fn rt_array_get<A: Clone>(xs: &Vec<A>, i: i64) -> A { xs[i as usize].clone() }
+pub fn rt_array_set<A>(xs: &mut Vec<A>, i: i64, v: A) { xs[i as usize] = v; }
+pub fn rt_array_sort<A, F: Fn(&A, &A) -> i64>(f: F, xs: &mut Vec<A>) { xs.sort_by(|a, b| f(a, b).cmp(&0)); }
+pub fn rt_bytes_make(n: i64, c: u8) -> Vec<u8> { vec![c; n as usize] }
+pub fn rt_bytes_create(n: i64) -> Vec<u8> { vec![0; n as usize] }
+pub fn rt_bytes_set(b: &mut Vec<u8>, i: i64, c: u8) { b[i as usize] = c; }
+pub fn rt_bytes_get(b: &Vec<u8>, i: i64) -> u8 { b[i as usize] }
+pub fn rt_bytes_sub_string(b: &Vec<u8>, off: i64, len: i64) -> String { String::from_utf8_lossy(&b[off as usize..(off + len) as usize]).to_string() }
+pub fn rt_bytes_blit_string(s: &str, so: i64, b: &mut Vec<u8>, doff: i64, len: i64) { b[doff as usize..(doff + len) as usize].copy_from_slice(&s.as_bytes()[so as usize..(so + len) as usize]); }
+pub fn rt_bytes_unsafe_of_string(s: String) -> Vec<u8> { s.into_bytes() }
+pub fn rt_bytes_of_string(s: String) -> Vec<u8> { s.into_bytes() }
+pub fn rt_bytes_to_string(b: Vec<u8>) -> String { String::from_utf8_lossy(&b).to_string() }
+pub fn rt_bytes_length(b: &Vec<u8>) -> i64 { b.len() as i64 }
+pub fn rt_bytes_sub(b: &Vec<u8>, off: i64, len: i64) -> Vec<u8> { b[off as usize..(off + len) as usize].to_vec() }
+pub fn rt_bytes_copy(b: &Vec<u8>) -> Vec<u8> { b.clone() }
+pub fn rt_option_value<A>(x: Option<A>, default: A) -> A { x.unwrap_or(default) }
+pub fn rt_option_map<A, B, F: Fn(A) -> B>(f: F, x: Option<A>) -> Option<B> { x.map(f) }
+pub fn rt_option_bind<A, B, F: Fn(A) -> Option<B>>(x: Option<A>, f: F) -> Option<B> { x.and_then(f) }
+pub fn rt_option_get<A>(x: Option<A>) -> A { x.unwrap_or_else(|| panic!("Option.get")) }
+pub fn rt_option_is_some<A>(x: &Option<A>) -> bool { x.is_some() }
+pub fn rt_option_is_none<A>(x: &Option<A>) -> bool { x.is_none() }
+pub fn rt_option_fold<A, B, F: Fn(B, A) -> B>(f: F, init: B, x: Option<A>) -> B { match x { Some(v) => f(init, v), None => init } }
+pub fn rt_option_to_list<A>(x: Option<A>) -> Vec<A> { x.into_iter().collect() }
+pub fn rt_result_map<A, B, E, F: Fn(A) -> B>(f: F, x: Result<A, E>) -> Result<B, E> { x.map(f) }
+pub fn rt_result_bind<A, B, E, F: Fn(A) -> Result<B, E>>(x: Result<A, E>, f: F) -> Result<B, E> { x.and_then(f) }
+pub fn rt_result_map_error<A, E, F2, F: Fn(E) -> F2>(f: F, x: Result<A, E>) -> Result<A, F2> { x.map_err(f) }
+pub fn rt_hashtbl_create<K, V>(_n: i64) -> std::collections::HashMap<K, V> { std::collections::HashMap::new() }
+pub fn rt_hashtbl_replace<K: std::hash::Hash + Eq, V>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); }
+pub fn rt_hashtbl_add<K: std::hash::Hash + Eq, V>(t: &mut std::collections::HashMap<K, V>, k: K, v: V) { t.insert(k, v); } // RT-TODO: OCaml add shadows, replace semantics differ on find
+pub fn rt_hashtbl_remove<K: std::hash::Hash + Eq, V>(t: &mut std::collections::HashMap<K, V>, k: K) { t.remove(&k); }
+pub fn rt_hashtbl_find_opt<K: std::hash::Hash + Eq, V: Clone>(t: &std::collections::HashMap<K, V>, k: K) -> Option<V> { t.get(&k).cloned() }
+pub fn rt_hashtbl_find<K: std::hash::Hash + Eq, V: Clone>(t: &std::collections::HashMap<K, V>, k: K) -> V { t.get(&k).cloned().unwrap_or_else(|| panic!("Not_found")) }
+pub fn rt_hashtbl_mem<K: std::hash::Hash + Eq, V>(t: &std::collections::HashMap<K, V>, k: K) -> bool { t.contains_key(&k) }
+pub fn rt_hashtbl_fold<K, V, A, F: Fn(&K, &V, A) -> A>(f: F, t: &std::collections::HashMap<K, V>, init: A) -> A { t.iter().fold(init, |acc, (k, v)| f(k, v, acc)) }
+pub fn rt_hashtbl_iter<K, V, F: Fn(&K, &V)>(f: F, t: &std::collections::HashMap<K, V>) { for (k, v) in t { f(k, v); } }
+pub fn rt_hashtbl_length<K, V>(t: &std::collections::HashMap<K, V>) -> i64 { t.len() as i64 }
+pub fn rt_hashtbl_clear<K, V>(t: &mut std::collections::HashMap<K, V>) { t.clear(); }
+pub fn rt_hashtbl_copy<K: Clone, V: Clone>(t: &std::collections::HashMap<K, V>) -> std::collections::HashMap<K, V> { t.clone() }
+pub fn rt_int64_to_string(v: i64) -> String { v.to_string() }
+pub fn rt_int64_of_string(s: &str) -> i64 { rt_int_of_string(s) }
+pub fn rt_int64_of_string_opt(s: &str) -> Option<i64> { s.parse().ok() }
+pub fn rt_int64_of_int(v: i64) -> i64 { v }
+pub fn rt_int64_to_int(v: i64) -> i64 { v }
+pub fn rt_int64_compare(a: i64, b: i64) -> i64 { match a.cmp(&b) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 } }
+pub fn rt_float_is_nan(v: f64) -> bool { v.is_nan() }
+pub fn rt_float_is_integer(v: f64) -> bool { v.fract() == 0.0 }
+pub fn rt_float_is_finite(v: f64) -> bool { v.is_finite() }
+pub fn rt_filename_concat(a: &str, b: &str) -> String { std::path::Path::new(a).join(b).to_string_lossy().to_string() }
+pub fn rt_filename_dirname(p: &str) -> String { std::path::Path::new(p).parent().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| ".".to_string()) }
+pub fn rt_filename_basename(p: &str) -> String { std::path::Path::new(p).file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_default() }
+pub fn rt_sys_file_exists(p: &str) -> bool { std::path::Path::new(p).exists() }
+pub fn rt_sys_getenv_opt(k: &str) -> Option<String> { std::env::var(k).ok() }
+pub fn rt_sys_getenv(k: &str) -> String { std::env::var(k).unwrap_or_else(|_| panic!("Not_found")) }
+pub fn rt_sys_getcwd() -> String { std::env::current_dir().unwrap_or_default().to_string_lossy().to_string() }
+pub fn rt_sys_remove(p: &str) { let _ = std::fs::remove_file(p); }
+pub fn rt_sys_is_directory(p: &str) -> bool { std::path::Path::new(p).is_dir() }
+pub fn rt_sys_readdir(p: &str) -> Vec<String> { std::fs::read_dir(p).map(|rd| rd.filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().to_string())).collect()).unwrap_or_default() }
+pub fn rt_sys_time() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
+pub fn rt_lazy_force<A>(x: A) -> A { x } // RT-TODO: Lazy.t representation
+pub fn rt_digest_string(_s: &str) -> String { panic!("RT-STUB: Digest.string (MD5) not in std") }
+pub fn rt_digest_to_hex(_s: &str) -> String { panic!("RT-STUB: Digest.to_hex") }
+pub fn rt_fun_protect<A, F: FnOnce() -> A, G: FnOnce()>(finally: G, f: F) -> A { let r = f(); finally(); r } // RT-TODO: finally on panic
+pub fn rt_mutex_create() -> std::sync::Mutex<()> { std::sync::Mutex::new(()) }
+pub fn rt_mutex_lock(_m: &std::sync::Mutex<()>) { panic!("RT-STUB: Mutex.lock guard lifetime") }
+pub fn rt_mutex_unlock(_m: &std::sync::Mutex<()>) { panic!("RT-STUB: Mutex.unlock guard lifetime") }
+pub fn rt_condition_create() -> std::sync::Condvar { std::sync::Condvar::new() }
+pub fn rt_condition_wait(_c: &std::sync::Condvar, _m: &std::sync::Mutex<()>) { panic!("RT-STUB: Condition.wait") }
+pub fn rt_condition_broadcast(c: &std::sync::Condvar) { c.notify_all(); }
+pub fn rt_condition_signal(c: &std::sync::Condvar) { c.notify_one(); }
+pub fn rt_thread_create<F: FnOnce() + Send + 'static>(f: F) -> std::thread::JoinHandle<()> { std::thread::spawn(f) }
+pub fn rt_thread_delay(secs: f64) { std::thread::sleep(std::time::Duration::from_secs_f64(secs)); }
+pub fn rt_thread_yield() { std::thread::yield_now(); }
+pub fn rt_thread_self() -> std::thread::ThreadId { std::thread::current().id() }
+pub fn rt_thread_id(t: std::thread::ThreadId) -> String { format!("{:?}", t) } // RT-TODO: OCaml int thread id
+pub fn rt_thread_join(h: std::thread::JoinHandle<()>) { let _ = h.join(); }
+pub fn rt_ksprintf<A, F: Fn(String) -> A>(f: F, s: String) -> A { f(s) }
+
+// Reference (core/src/reference.ts): named local/Git sources
+//   registered through State transforms. Listing derives each
+//   source's path (Git sources under the repository cache, invalid
+//   or local-file Git sources dropped), changes materialize Git
+//   references through the repository cache and publish
+//   reference.updated, and hourly polling runs only while a Git
+//   reference exists. The cache ensure, publish and timer are
+//   injected. 
+
+pub enum Source {
+    Local { path: String, description: Option<String>, hidden: Option<bool> },
+    Git { repository: String, branch: Option<String>, description: Option<String>, hidden: Option<bool> },
+}
+
+pub struct Info {
+    pub name: String,
+    pub path: String,
+    pub description: Option<String>,
+    pub hidden: Option<bool>,
+    pub source: Source,
+}
+
+pub const updated_event = "reference.updated";
+
+pub struct Editor {
+    pub add: Box<dyn Fn(String, Source) -> ()>,
+    pub remove: Box<dyn Fn(String) -> ()>,
+    pub list: Box<dyn Fn(()) -> Vec<(String, Source)>>,
+    pub get: Box<dyn Fn(String) -> Option<Source>>,
+}
+
+pub struct EnsureInput {
+    pub reference: crate::repository::Reference,
+    pub branch: Option<String>,
+    pub refresh: String,
+    // "daily"
+}
+
+pub struct Service {
+    pub state: crate::plugin_transform::state::State<Box<Vec<(String, Source)>>, Editor>,
+    pub repos: String,
+    pub ensure: Box<dyn Fn(EnsureInput) -> ()>,
+    pub publish: Box<dyn Fn(()) -> ()>,
+    pub schedule: Box<dyn Fn(i64, Box<dyn Fn(()) -> ()>) -> Box<dyn Fn(()) -> ()>>,
+    pub polling_cancel: Option<Box<dyn Fn(()) -> ()>>, /*mutable*/
+}
+
+pub fn description_of(__arg: RtTodo) { // RT-TODO: signature types for description_of
+    match __arg { /*function*/
+      Local /*record*/ /*record pat*/ { description, .. } | Git /*record*/ /*record pat*/ { description, .. } => { description
+    } /*close-arm*/
+    } /*close-function*/
+}
+
+pub fn hidden_of(__arg: RtTodo) { // RT-TODO: signature types for hidden_of
+    match __arg { /*function*/
+      Local /*record*/ /*record pat*/ { hidden, .. } | Git /*record*/ /*record pat*/ { hidden, .. } => { hidden
+    } /*close-arm*/
+    } /*close-function*/
+}
+
+pub fn list_of(repos: &str, sources: Vec<RtTodo>) { // RT-TODO: signature types for list_of
+      rt_list_filter_map
+        (|(name, source)|
+          let info = |path|
+            /*record*/ {
+              name,
+              path, description: description_of(source), hidden: hidden_of(source),
+              source,
+            }
+    ;
+          match source /*record*/ {
+          Local /*record pat*/ { path, .. } => { Some (info(path))
+          } /*close-arm*/
+          Git /*record pat*/ { repository, branch, .. } => { (
+              match crate::repository::parse(repository) {
+              None => { None
+              } /*close-arm*/
+              Some(reference) => { 
+                  if !(crate::repository::is_remote(reference)) { None
+                  } else {
+                    let branch_ok =
+                      match branch {
+                      None => { true
+                      } /*close-arm*/
+                      Some(branch) => { (
+                          match rt_try(|| {
+                            crate::repository::validate_branch(branch),
+                            true
+                          })) { /*try*/
+                          _ => { false)
+                          } /*close-arm*/
+                          } /*close-try*/
+                      } /*close-arm*/
+                      } /*close-match*/
+    ;
+                    if !branch_ok { None
+                    } else {
+                      Some
+                        (info
+                           (crate::repository::cache_path(repos, reference, branch, ())))))
+                    } /*close-if*/
+                  } /*close-if*/
+              } /*close-arm*/
+              } /*close-match*/
+          } /*close-arm*/
+          } /*close-match*/
+        sources
+}
+
+pub fn source_to_json(__arg: RtTodo) { // RT-TODO: signature types for source_to_json
+    match __arg { /*function*/
+      Local /*record*/ /*record pat*/ { path, description, hidden } => { 
+          crate::json::Json::Object
+            (vec![ ("type", crate::json::Json::String("local")), ("path", crate::json::Json::String(path)) ]
+            + /*@*/ (match description {
+              None => { Vec::new()
+              } /*close-arm*/
+              Some(value) => { vec![ ("description", crate::json::Json::String(value)) ])
+            } /*close-arm*/
+            } /*close-match*/
+            + /*@*/
+            match hidden {
+            None => { Vec::new()
+            } /*close-arm*/
+            Some(value) => { vec![ ("hidden", crate::json::Json::Bool(value)) ])
+            } /*close-arm*/
+            } /*close-match*/
+      } /*close-arm*/
+      Git /*record*/ /*record pat*/ { repository, branch, description, hidden } => { 
+          crate::json::Json::Object
+            (vec![ ("type", crate::json::Json::String("git")), ("repository", crate::json::Json::String(repository)) ]
+            + /*@*/ (match branch {
+              None => { Vec::new()
+              } /*close-arm*/
+              Some(value) => { vec![ ("branch", crate::json::Json::String(value)) ])
+            } /*close-arm*/
+            } /*close-match*/
+            + /*@*/ (match description {
+              None => { Vec::new()
+              } /*close-arm*/
+              Some(value) => { vec![ ("description", crate::json::Json::String(value)) ])
+            } /*close-arm*/
+            } /*close-match*/
+            + /*@*/
+            match hidden {
+            None => { Vec::new()
+            } /*close-arm*/
+            Some(value) => { vec![ ("hidden", crate::json::Json::Bool(value)) ])
+            } /*close-arm*/
+            } /*close-match*/
+    } /*close-arm*/
+    } /*close-function*/
+}
+
+pub fn infos_to_json(infos: Vec<RtTodo>) { // RT-TODO: signature types for infos_to_json
+      crate::json::Json::Array
+        (rt_list_map
+           (|info|
+             crate::json::Json::Object
+               vec![
+                 ("name", crate::json::Json::String(info.name)),
+                 ("path", crate::json::Json::String(info.path)),
+                 ("source", source_to_json(info.source)),
+               ])
+           infos)
+}
+
+pub fn make_service(repos: &str, ensure: RtTodo, publish: RtTodo, schedule: RtTodo) { // RT-TODO: signature types for make_service
+      let service_ref = Box::new(None);
+      let refresh = |sources|
+        rt_list_iter
+          (|info|
+            match info.source /*record*/ {
+            Local(_) => { ()
+            } /*close-arm*/
+            Git /*record pat*/ { repository, branch, .. } => { (
+                match rt_try(|| {
+                  ensure
+                    {
+     reference: crate::repository::parse_remote(repository),
+                      branch, refresh: "daily",
+                    }
+                })) { /*try*/
+                _ => { 
+                  // Materialization failures are logged, not fatal.
+                  ()))
+                } /*close-arm*/
+                } /*close-try*/
+            } /*close-arm*/
+            } /*close-match*/
+          (list_of(repos, sources))
+    ;
+      let sync_polling = |sources|
+        match (*service_ref) {
+        None => { ()
+        } /*close-arm*/
+        Some(service) => { 
+            let has_git =
+              rt_list_exists
+                (|info|
+                  match info.source { Git(_) => { true }, Local(_) => { false) } }
+                (list_of(repos, sources))
+    ;
+            if has_git { {
+              if service.polling_cancel == None {
+                service.polling_cancel = 
+                  Some
+                    (schedule (60 * 60 * 1000) (|()|
+                         service.polling_cancel = None;
+                         refresh !(crate::plugin_transform::state::get(service.state));
+                         sync_polling !(crate::plugin_transform::state::get(service.state))))
+              } /*close-if*/
+            }
+            } else { {
+              match service.polling_cancel {
+              Some(cancel) => { 
+                  service.polling_cancel = None;
+                  cancel ()
+              } /*close-arm*/
+              None => { ()
+              } /*close-arm*/
+              } /*close-match*/
+            } /*close-if*/
+            }
+        } /*close-arm*/
+        } /*close-match*/
+    ;
+      let notify =
+        crate::plugin_transform::state::changes
+          (|sources| infos_to_json((list_of(repos, (*sources)))))
+          (|sources|
+            sync_polling((*sources));
+            refresh((*sources));
+            publish ())
+    ;
+      let state =
+        crate::plugin_transform::state::create /*name*/ "reference"
+          /*initial*/ (|()| ref Vec::new())
+          /*editor*/ (|sources|
+            /*record*/ { add:
+                (|name, source|
+                  if rt_list_mem_assoc(name, (*sources)) {
+                    *sources = 
+                      rt_list_map
+                        (|(key, value)|
+                          if key == name { (key, source) } else { (key, value))
+                          } /*close-if*/
+                        (*sources)
+                  } else { *sources = (*sources) + /*@*/ vec![ (name, source) ]),
+                  } /*close-if*/
+     remove:
+                (|name|
+                  *sources = 
+                    rt_list_filter((|(key, _)| key != name), (*sources))), list: (|()| (*sources)), get: (|name| rt_list_assoc_opt(name, (*sources))),
+            })
+          notify()
+    ;
+      let service =
+        /*record*/ { state, repos, ensure, publish, schedule, polling_cancel: None }
+    ;
+      *service_ref = Some(service);
+      service
+}
+
+// Registers a transform for the owning scope.
+pub fn transform(service: &mut Service, update: RtTodo) { // RT-TODO: signature types for transform
+      rt_ignore((crate::plugin_transform::state::transform(service.state, update) : unit -> unit))
+}
+
+// As [transform], returning the unregister function (scope
+//   close in the original). 
+pub fn transform_scoped(service: &mut Service, update: RtTodo) { // RT-TODO: signature types for transform_scoped
+      crate::plugin_transform::state::transform(service.state, update)
+}
+
+pub fn reload(service: &mut Service) { // RT-TODO: signature types for reload
+     crate::plugin_transform::state::reload(service.state)
+}
+
+pub fn list(service: &mut Service) { // RT-TODO: signature types for list
+      list_of(service.repos) !(crate::plugin_transform::state::get(service.state))
+}

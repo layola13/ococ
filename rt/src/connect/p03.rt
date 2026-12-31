@@ -1,0 +1,704 @@
+// Ported from lib/connect.ml (ococ 0.1.249).
+use super::*;
+pub fn form_validate_value(field: crate::auth_login::FormField, value: &str) -> Option<String> {
+    match value {
+        None => if field.required {
+            Some("Answer required")
+        } else {
+            None
+        },
+        Some(value) => if (field.required && ((value == crate::json::Json::String("")) || (value == crate::json::Json::Array(Vec::new())))) {
+            Some(if (field.field_type == "multiselect") {
+                    "Select at least one option"
+                } else {
+                    "Answer required"
+                })
+        } else {
+            match field.field_type {
+                "string" => match value {
+                    crate::json::Json::String(text) => if match field.min_length {
+                        Some(min) => (crate::auth_login::utf16_length(text) < min),
+                        None => false
+                    } {
+                        Some(format!("Must be at least {:} characters", field.min_length.unwrap()))
+                    } else {
+                        if match field.max_length {
+                            Some(max) => (crate::auth_login::utf16_length(text) > max),
+                            None => false
+                        } {
+                            Some(format!("Must be at most {:} characters",
+        field.max_length.unwrap()))
+                        } else {
+                            if match field.pattern {
+                                Some(pattern) => match form_pattern_match(pattern, text) {
+                                    Some(true) => false,
+                                    Some(false) => true,
+                                    None => true
+                                },
+                                None => false
+                            } {
+                                {
+                                    let pattern = field.pattern.unwrap();
+                                    Some(match form_pattern_match(pattern, text) {
+                                            None => format!("{}{}", "Invalid pattern: ", pattern),
+                                            _ => format!("{}{}", "Must match pattern: ", pattern)
+                                        })
+                                }
+                            } else {
+                                if ((field.format == Some("email")) &&
+        !(crate::auth_login::valid_email(text))) {
+                                    Some("Expected an email address")
+                                } else {
+                                    if ((field.format == Some("uri")) && (crate::auth_login::form_url_error(text) != None)) {
+                                        crate::auth_login::form_url_error(text)
+                                    } else {
+                                        if ((field.format == Some("date")) && !(crate::auth_login::valid_date(text))) {
+                                            Some("Expected a date (YYYY-MM-DD)")
+                                        } else {
+                                            if ((field.format == Some("date-time")) && !(form_valid_date_time(text))) {
+                                                Some("Expected a date and time")
+                                            } else {
+                                                if ((field.has_options && !(field.custom)) &&
+        !(field.options.iter().cloned().any(|(option, _)| (option == text)))) {
+                                                    Some("Select an available option")
+                                                } else {
+                                                    None
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    _ => Some("Expected text")
+                },
+                "number" | "integer" => match crate::json::as_float(value) {
+                    None => Some("Expected a number"),
+                    Some(number) => if !(number.is_finite()) {
+                        Some("Expected a number")
+                    } else {
+                        if ((field.field_type == "integer") && !((number.fract() == 0.0 &&
+        number.is_finite()))) {
+                            Some("Expected an integer")
+                        } else {
+                            if match field.minimum {
+                                Some(minimum) => (number < minimum),
+                                None => false
+                            } {
+                                Some(format!("{}{}", "Must be at least ",
+        crate::json::js_number_text(field.minimum.unwrap())))
+                            } else {
+                                if match field.maximum {
+                                    Some(maximum) => (number > maximum),
+                                    None => false
+                                } {
+                                    Some(format!("{}{}", "Must be at most ",
+        crate::json::js_number_text(field.maximum.unwrap())))
+                                } else {
+                                    None
+                                }
+                            }
+                        }
+                    }
+                },
+                "boolean" => match value {
+                    crate::json::Json::Bool(_) => None,
+                    _ => Some("Expected yes or no")
+                },
+                "multiselect" => match value {
+                    crate::json::Json::Array(items) => if match field.min_items {
+                        Some(min) => ((items.len() as i64) < min),
+                        None => false
+                    } {
+                        Some(format!("Select at least {:}", field.min_items.unwrap()))
+                    } else {
+                        if match field.max_items {
+                            Some(max) => ((items.len() as i64) > max),
+                            None => false
+                        } {
+                            Some(format!("Select at most {:}", field.max_items.unwrap()))
+                        } else {
+                            if (!(field.custom) && items.iter().cloned().any(|item|
+        !(field.options.iter().cloned().any(|(option, _)| (crate::json::Json::String(option) ==
+        item))))) {
+                                Some("Select only available options")
+                            } else {
+                                None
+                            }
+                        }
+                    },
+                    _ => Some("Expected selections")
+                },
+                _ => None
+            }
+        }
+    }
+}
+
+//  util/form.ts formInitialValues/formSelected: a field starts from
+// its default — text prefilled, choice row selected (custom row
+// when the default is not an option), multiselect pre-checked.
+//  form.rs text(): the initial number reads as
+//       form_number_text, not the raw JSON spelling
+pub fn form_text_initial(field: crate::auth_login::FormField) -> String {
+    match field.default {
+        Some(crate::json::Json::String(text)) => text,
+        Some(crate::json::Json::Number(text)) => match (text).parse::<f64>().ok() {
+            Some(number) => form_number_text(number),
+            None => text
+        },
+        Some(crate::json::Json::Bool(value)) => (value).to_string(),
+        _ => ""
+    }
+}
+
+pub fn form_custom_initial(field: crate::auth_login::FormField) -> String {
+    match field.default {
+        Some(crate::json::Json::String(text)) if ((((field.field_type == "string") && field.has_options) && field.custom) && !(field.options.iter().cloned().any(|(option, _)| (option == text)))) => text,
+        _ => ""
+    }
+}
+
+pub fn form_selected_initial(field: crate::auth_login::FormField) -> i64 {
+    if (field.field_type == "boolean") {
+        match field.default {
+            Some(crate::json::Json::Bool(value)) => {
+                let options = boolean_options(field.default);
+                {
+                    fn find(index: i64, __arg: String /* RT-TODO: arg type */) {
+                        match (__arg).as_slice() {
+                            [] => 0,
+                            [(_, option),
+                                ..] if (option == value) => index,
+                            [_,
+                                rest @ ..] => find((index + 1), rest)
+                        }
+                    } find(0, options)
+                }
+            },
+            _ => 0
+        }
+    } else {
+        if ((field.field_type == "string") && field.has_options) {
+            match field.default {
+                Some(crate::json::Json::String(text)) => {
+                    fn find(index: i64, __arg: String /* RT-TODO: arg type */) {
+                        match (__arg).as_slice() {
+                            [] => None,
+                            [(option, _),
+                                ..] if (option == text) => Some(index),
+                            [_,
+                                rest @ ..] => find((index + 1), rest)
+                        }
+                    } match find(0, field.options) {
+                        Some(index) => index,
+                        None => if field.custom {
+                            (field.options.len() as i64)
+                        } else {
+                            0
+                        }
+                    }
+                },
+                _ => 0
+            }
+        } else {
+            0
+        }
+    }
+}
+
+pub fn form_multi_initial(field: crate::auth_login::FormField) -> Vec<String> {
+    match field.default {
+        Some(crate::json::Json::Array(items)) => items.iter().cloned().filter_map(|__arg| match
+        __arg {
+                crate::json::Json::String(text) => Some(text),
+                _ => None
+            }).collect::<Vec<_>>(),
+        _ => Vec::new()
+    }
+}
+
+//  dialogs/integration/form.rs text()/submit_text(): the input is
+// trimmed with Rust whitespace; an empty optional answer is
+// skipped; a number/integer parses as f64 (empty required is 0,
+// an unparseable or non-finite value fails validation as
+// "Expected a number") and is stored as a number, so its JSON
+// spelling is canonical ("+1"/".5"/"01" never reach the wire).
+// Rust f64 grammar: sign?, then inf/infinity/nan (any case) or
+// digits with an optional fraction/exponent (".5", "5.", "5.e3");
+// hex and underscores do not parse.
+pub fn parse_form_f64(text: &str) -> Option<f64> {
+    {
+        let n = (text.len() as i64);
+        {
+            let lower = text.to_ascii_lowercase();
+            {
+                let body = if ((n > 0) && ((text.as_bytes()[(0) as usize] == b'+') ||
+        (text.as_bytes()[(0) as usize] == b'-'))) {
+                    lower[(1) as usize..((1) + ((n - 1))) as usize].to_string()
+                } else {
+                    lower
+                };
+                if (((body == "inf") || (body == "infinity")) || (body == "nan")) {
+                    Some((text).parse::<f64>().unwrap_or(0.0))
+                } else {
+                    {
+                        let i = std::sync::Mutex::new(0);
+                        if (((*i.lock().unwrap()) < n) && ((text.as_bytes()[((*i.lock().unwrap()))
+        as usize] == b'+') || (text.as_bytes()[((*i.lock().unwrap())) as usize] == b'-'))) {
+                            {
+                                {
+                                    let mut __g = i.lock().unwrap();
+                                    *__g += 1;
+                                };
+                                {
+                                    let digits = std::sync::Mutex::new(0);
+                                    {
+                                        while ((((*i.lock().unwrap()) < n) &&
+        (text.as_bytes()[((*i.lock().unwrap())) as usize] >= b'0')) &&
+        (text.as_bytes()[((*i.lock().unwrap())) as usize] <= b'9')) {
+                                            {
+                                                {
+                                                    let mut __g = i.lock().unwrap();
+                                                    *__g += 1;
+                                                };
+                                                {
+                                                    let mut __g = digits.lock().unwrap();
+                                                    *__g += 1;
+                                                }
+                                            };
+                                        };
+                                        {
+                                            let fraction = std::sync::Mutex::new(0);
+                                            if (((*i.lock().unwrap()) < n) &&
+        (text.as_bytes()[((*i.lock().unwrap())) as usize] == b'.')) {
+                                                {
+                                                    {
+                                                        {
+                                                            let mut __g = i.lock().unwrap();
+                                                            *__g += 1;
+                                                        };
+                                                        while ((((*i.lock().unwrap()) < n) &&
+        (text.as_bytes()[((*i.lock().unwrap())) as usize] >= b'0')) &&
+        (text.as_bytes()[((*i.lock().unwrap())) as usize] <= b'9')) {
+                                                            {
+                                                                {
+                                                                    let mut __g = i.lock().unwrap();
+                                                                    *__g += 1;
+                                                                };
+                                                                {
+                                                                    let mut __g =
+        fraction.lock().unwrap();
+                                                                    *__g += 1;
+                                                                }
+                                                            };
+                                                        }
+                                                    };
+                                                    {
+                                                        let exponent_ok = if (((*i.lock().unwrap())
+        < n) && ((text.as_bytes()[((*i.lock().unwrap())) as usize] == b'e') ||
+        (text.as_bytes()[((*i.lock().unwrap())) as usize] == b'E'))) {
+                                                            {
+                                                                {
+                                                                    let mut __g = i.lock().unwrap();
+                                                                    *__g += 1;
+                                                                };
+                                                                if (((*i.lock().unwrap()) < n) &&
+        ((text.as_bytes()[((*i.lock().unwrap())) as usize] == b'+') ||
+        (text.as_bytes()[((*i.lock().unwrap())) as usize] == b'-'))) {
+                                                                    {
+                                                                        {
+                                                                            let mut __g =
+        i.lock().unwrap();
+                                                                            *__g += 1;
+                                                                        };
+                                                                        {
+                                                                            let start =
+        (*i.lock().unwrap());
+                                                                            {
+                                                                                while
+        ((((*i.lock().unwrap()) < n) && (text.as_bytes()[((*i.lock().unwrap())) as usize] >= b'0'))
+        && (text.as_bytes()[((*i.lock().unwrap())) as usize] <= b'9')) {
+                                                                                    {
+                                                                                        let mut __g
+        = i.lock().unwrap();
+                                                                                        *__g += 1;
+                                                                                    };
+                                                                                };
+                                                                               
+        ((*i.lock().unwrap()) > start)
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        } else {
+                                                            true
+                                                        };
+                                                        if (((((*digits.lock().unwrap()) > 0) ||
+        ((*fraction.lock().unwrap()) > 0)) && exponent_ok) && ((*i.lock().unwrap()) == n)) {
+                                                            (text).parse::<f64>().ok()
+                                                        } else {
+                                                            None
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+//  inf/nan: validation rejects non-finite numbers
+pub fn form_text_value(field: crate::auth_login::FormField, input: &str) -> Option<String> {
+    {
+        let text = crate::fuzzy::trim_rust(input);
+        if ((text == "") && !(field.required)) {
+            None
+        } else {
+            match field.field_type {
+                "number" | "integer" => {
+                    let value = if (text == "") {
+                        Some(0.0)
+                    } else {
+                        parse_form_f64(text)
+                    };
+                    match value {
+                        Some(number) if number.is_finite() =>
+        Some(crate::json::Json::Number(crate::json::js_number_text(number))),
+                        Some(number) => Some(crate::json::Json::Number(if number.is_nan() {
+                                    "nan"
+                                } else {
+                                    if (number > 0.0) {
+                                        "inf"
+                                    } else {
+                                        "-inf"
+                                    }
+                                })),
+                        None => Some(crate::json::Json::String(text))
+                    }
+                },
+                _ => Some(crate::json::Json::String(text))
+            }
+        }
+    }
+}
+
+pub const skip_title: &'static str = "Skip";
+
+pub const type_your_own_title: &'static str = "Type your own answer";
+
+pub const continue_title: &'static str = "Continue";
+
+pub fn open_link_title(opened: bool) -> String {
+    if opened {
+        "Open link again"
+    } else {
+        "Open link"
+    }
+}
+
+pub const i_finished_title: &'static str = "I finished";
+
+pub const opening_link: &'static str = "Opening link…";
+
+//  External field: "I finished" stays disabled until the link was
+// opened successfully at least once.
+pub fn external_finished_enabled(opened: bool) -> bool {
+    opened
+}
+
+//  --- connected ---
+//  dialogs/integration connected(): the toast reads the
+// integration as it stood when its method was picked
+// (open_method's captured IntegrationInfo) -- its name, and the
+// credential ids it already had, against which the first new
+// credential is "who signed in". A credential another client
+// adds while the form/key prompt is open, or a catalog rename
+// in between, does not move that baseline; only the updated
+// list after the connect is read fresh.
+pub struct Snapshot {
+    pub snapshot_id: String,
+    pub snapshot_name: String,
+    pub snapshot_before_ids: Vec<String>,
+}
+
+pub fn snapshot_of(item: Integration) -> Snapshot {
+    Snapshot {
+        snapshot_id: item.id,
+        snapshot_name: item.name,
+        snapshot_before_ids: credential_connections(item).iter().cloned().filter_map(|__arg| match
+        __arg {
+                crate::auth_models::Credential_connection {
+                    id,
+                    ..
+                } => Some(id),
+                crate::auth_models::Env_connection(_) => None
+            }).collect::<Vec<_>>()
+    }
+}
+
+//  connected(): invalidate + sync integration/model/provider, then
+// toast who signed in; a connection nothing named is labeled after
+// the integration, which the message already says. With onConnected
+// the model picker follows (openAfterSignIn), else dialog closes.
+pub fn connected_toast(integration_name: &str, before_ids: Vec<String>, updated: Vec<Account>) ->
+    String {
+    {
+        let added = match updated {
+            None => None,
+            Some(item) => credential_connections(item).iter().cloned().find(|__x| (|__arg| match
+        __arg {
+                        crate::auth_models::Credential_connection {
+                            id,
+                            ..
+                        } => !(before_ids.contains(&id)),
+                        crate::auth_models::Env_connection(_) => false
+                    })(__x.clone()))
+        };
+        {
+            let who = match added {
+                Some(crate::auth_models::Credential_connection {
+                        label,
+                        ..
+                    }) if !((((label.len() as i64) >= (integration_name.len() as i64)) && (label[(0) as usize..((0) + ((integration_name.len() as i64))) as usize].to_string() == integration_name))) => format!("{}{}", " as ", label),
+                _ => ""
+            };
+            format!("Connected {:}{:}", integration_name, who)
+        }
+    }
+}
+
+pub const connected_sync: &'static [&'static str] = &["integration", "model", "provider"];
+
+//  util/connected-provider.ts: any integration connection, or a
+// non-deprecated model from a known provider other than opencode.
+// Drives provider.connect suggested = !connected.
+pub fn has_connected_provider(integrations: Vec<Integration>, provider_ids: Vec<String>, models:
+    Vec<String>) -> bool {
+    (integrations.iter().cloned().any(|item| (item.connections != Vec::new())) || models.iter().cloned().any(|(provider_id, status)| (((provider_id != "opencode") && (status != "deprecated")) && provider_ids.contains(&provider_id))))
+}
+
+pub fn connect_suggested(integrations: Vec<Integration>, provider_ids: Vec<String>, models:
+    Vec<String>) -> bool {
+    !(has_connected_provider(integrations, provider_ids, models))
+}
+
+//  --- OpenCode Console (plugin/provider/opencode.ts) ---
+pub const console_default_server: &'static str = "https://opencode.ai/console";
+
+pub const console_client_id: &'static str = "opencode-cli";
+
+pub const console_method_id: &'static str = "device";
+
+pub const console_method_label: &'static str = "OpenCode account";
+
+pub const console_key_label: &'static str = "API key (service account)";
+
+pub const console_integration_id: &'static str = "opencode";
+
+pub const console_integration_name: &'static str = "OpenCode";
+
+pub const console_env: &'static [&'static str] = &["OPENCODE_API_KEY"];
+
+pub const console_config_path: &'static str = "/api/v2/config";
+
+pub const console_poll_interval_ms: i64 = ((5 * 60) * 1000);
+
+pub const console_poll_jitter_ms: i64 = (60 * 1000);
+
+pub const console_revoke_timeout_ms: i64 = 5000;
+
+pub const console_signed_out_message: &'static str = "Reconnect OpenCode Console to continue";
+
+pub fn console_sso_message(organization: &str) -> String {
+    format!("Sign in with SSO again to use {:}", organization.unwrap_or("your OpenCode Console
+        organization"))
+}
+
+//  WHATWG domain-to-ASCII, the host half of the `new URL()`
+// behind normalizeServer: the host is percent-decoded, UTF-8
+// decoded, mapped (UTS #46 nontransitional -- case folds,
+// fullwidth forms and the ideographic/fullwidth dots take
+// their ASCII spellings, soft hyphens and variation selectors
+// drop, deviation characters like sharp s and final sigma
+// stand), and each non-ASCII label is punycode-encoded
+// (RFC 3492) behind the xn-- prefix. ASCII labels stand as
+// mapped, empty labels and a trailing dot stand, and an xn--
+// label must be a real A-label: its punycode decodes to a
+// non-ASCII label that maps to itself and re-encodes to the
+// same spelling. A forbidden domain code point, a disallowed
+// code point (the replacement character an invalid UTF-8 byte
+// sequence decodes to, C1 controls, bidi controls,
+// noncharacters), or an empty result fails. Subset: the full
+// UTS #46 mapping/disallowed tables and NFC composition are
+// not reproduced, so a combining sequence encodes as written
+// instead of composing first and enclosed/halfwidth forms
+// keep their code points.
+pub fn punycode_adapt(delta: i64, numpoints: i64, first: i64) -> i64 {
+    {
+        let delta = if first {
+            (delta / 700)
+        } else {
+            (delta / 2)
+        };
+        {
+            let delta = (delta + (delta / numpoints));
+            {
+                fn loop(k: i64, delta: i64) {
+                    if (delta > 455) {
+                        loop((k + 36), (delta / 35))
+                    } else {
+                        (k + ((36 * delta) / (delta + 38)))
+                    }
+                } loop(0, delta)
+            }
+        }
+    }
+}
+
+pub fn punycode_encode(cps: Vec<i64>) -> String {
+    {
+        let output = String::new();
+        {
+            fn digit(d: String /* RT-TODO: param type */) {
+                if (d < 26) {
+                    (((b'a' as i64) + d) as u8)
+                } else {
+                    ((((b'0' as i64) + d) - 26) as u8)
+                }
+            } {
+                let basic = cps.iter().cloned().filter(|__x| (|cp| (cp <
+        0x80))(__x.clone())).collect::<Vec<_>>();
+                {
+                    for __x in basic.iter().cloned() {
+                        (|cp| {
+                                output.push(((cp as u8)) as char);
+                            })(__x);
+                    };
+                    {
+                        let basic_count = (basic.len() as i64);
+                        if (basic_count > 0) {
+                            {
+                                {
+                                    output.push((b'-') as char);
+                                };
+                                {
+                                    let total = (cps.len() as i64);
+                                    {
+                                        fn loop(n: i64, delta: i64, handled: String /* RT-TODO:
+        param type */, bias: Vec<String> /* RT-TODO: elem */) {
+                                            if (handled >= total) {
+                                                Some(output.clone())
+                                            } else {
+                                                if (delta < 0) {
+                                                    None
+                                                } else {
+                                                    {
+                                                        let m = cps.iter().cloned().fold(max_int,
+        |__acc, __x| (|acc, cp| if ((cp >= n) && (cp < acc)) {
+                                                                    cp
+                                                                } else {
+                                                                    acc
+                                                                })(__acc, __x));
+                                                        {
+                                                            let delta = (delta + ((m - n) *
+        (handled + 1)));
+                                                            {
+                                                                fn scan(delta: i64, handled: String
+        /* RT-TODO: param type */, bias: Vec<String> /* RT-TODO: elem */, __arg: String /* RT-TODO:
+        arg type */) {
+                                                                    match (__arg).as_slice() {
+                                                                        [] => (delta, handled,
+        bias),
+                                                                        [cp,
+                                                                            rest @ ..] => if (cp <
+        m) {
+                                                                            scan((delta + 1),
+        handled, bias, rest)
+                                                                        } else {
+                                                                            if (cp == m) {
+                                                                                {
+                                                                                    fn emit(q: String /* RT-TODO: param type */, k: i64) {
+                                                                                        {
+                                                                                            let t =
+        if (k <= bias) {
+                                                                                                1
+                                                                                            } else {
+                                                                                                if
+        (k >= (bias + 26)) {
+                                                                                                   
+        26
+                                                                                                }
+        else {
+                                                                                                   
+        (k - bias)
+                                                                                                }
+                                                                                            };
+                                                                                            if (q <
+        t) {
+                                                                                                {
+                                                                                                   
+        output.push((digit(q)) as char);
+                                                                                                }
+                                                                                            } else {
+                                                                                                {
+                                                                                                   
+        {
+                                                                                                   
+            output.push((digit((t + ((q - t) % (36 - t))))) as char);
+                                                                                                   
+        };
+                                                                                                   
+        emit(((q - t) / (36 - t)), (k + 36))
+                                                                                                }
+                                                                                            }
+                                                                                        }
+                                                                                    } {
+                                                                                        emit(delta,
+        36);
+                                                                                        {
+                                                                                            let
+        bias = punycode_adapt(delta, (handled + 1), (handled == basic_count));
+                                                                                            scan(0,
+        (handled + 1), bias, rest)
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            } else {
+                                                                                scan(delta,
+        handled, bias, rest)
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                } {
+                                                                    let (delta, handled, bias) =
+        scan(delta, handled, bias, cps);
+                                                                    loop((m + 1), (delta + 1),
+        handled, bias)
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } loop(0x80, 0, basic_count, 72)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

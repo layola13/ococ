@@ -1,0 +1,703 @@
+// Ported from lib/session_deep.ml (ococ 0.1.249)
+/* Session deep handlers state and semantics, 1:1 semantic replica
+   of opencode: fork (core/src/session.ts Session.fork +
+   session/projector.ts fork projection), move (session/move.ts),
+   compact + inbox (session/inbox.ts admission, session/session.ts
+   compact/cancelInbox/steerInbox/queueInbox), revert
+   (session/revert.ts + projector staged/cleared/committed) and
+   form (core/src/form.ts + schema/src/form.ts).
+
+   With [attach_db], pending inbox rows persist in [session_inbox]
+   and location/fork/revert persist in the [session_v2] columns
+   (project_id/directory/workspace_id/path, fork_session_id/
+   fork_boundary, revert), reloaded on attach. Forms stay in
+   memory, as in the original (core/src/form.ts Cache + Deferred,
+   no table). Active flags are process-local execution ownership,
+   as in the original. With [attach_snapshot], revert stage/clear
+   capture, restore and diff through the snapshot service
+   (session/revert.ts); without it a staged revert carries
+   files = [] and no snapshot id, as when the original snapshot
+   service is unavailable. The restore plan comes from assistant
+   messages after the boundary (snapshot.start/files, first wins). */
+
+pub struct Location {
+    pub directory: String,
+    pub workspace_id: Option<String>,
+    pub project_id: String,
+    pub subpath: Option<String>,
+}
+
+pub struct InboxItem {
+    pub id: String,
+    pub session_id: String,
+    pub kind: String; /* user | synthetic | compaction | move */,
+    pub payload: crate::json::t,
+    pub delivery: String; /* steer | queue */,
+    pub time_created: i64,
+    pub admitted_after: i64; /* session history length at admission */,
+    pub enqueued_seq: i64; /* session_inbox.enqueued_seq */,
+    pub wake_on_restart: bool,
+}
+
+pub struct Revert {
+    pub message_id: String,
+    pub snapshot: Option<String>,
+    pub files: crate::json::t list,
+}
+
+pub struct FormEntry {
+    pub form_id: String,
+    pub session_id: String,
+    pub title: String,
+    pub metadata: crate::json::t option,
+    pub fields: crate::json::t list,
+    pub state: crate::json::t,
+}
+
+pub struct State {
+    pub db: crate::sqlite_store::t option ref,
+    pub next_seq: i64 ref,
+    pub inbox: inbox_item list ref,
+    pub forms: (String, form_entry) hashtbl::t,
+    pub form_order: Vec<String> ref,
+    pub locations: (String, location) hashtbl::t,
+    pub forks: (String, String * String * String) hashtbl::t,
+    pub reverts: (String, revert) hashtbl::t,
+    pub active: (String, bool) hashtbl::t,
+    pub snapshot: crate::snapshot::t option ref,
+    pub inbox_mutex: mutex::t,
+}
+
+pub fn db_of(state: _) {
+    !(state.db)
+
+}
+pub fn all_states(__arg0: _ /*RT-TODO: pattern :*/, state: _, list: _, ref: _) {
+    ref []
+
+}
+pub fn make_state() {
+  let mut state = {
+    db = ref None;
+    next_seq = ref 0;
+    inbox = ref [];
+    forms = hashtbl::create 16;
+    form_order = ref [];
+    locations = hashtbl::create 16;
+    forks = hashtbl::create 16;
+    reverts = hashtbl::create 16;
+    active = hashtbl::create 16;
+    snapshot = ref None;
+    inbox_mutex = mutex::create ();
+  } in
+  all_states = state /*RT-TODO: cons ::*/ , *all_states;
+  state
+
+}
+pub fn attach_snapshot(state: _, snapshot: _) {
+    state.snapshot = Some snapshot
+
+}
+pub fn snapshot_of(state: _) {
+    !(state.snapshot)
+
+/* codemode repl.ts projector wiring: forget drops warm bindings
+   (host registry lives in cli, registered through this hook);
+   fork/releaseFrom operate on the persisted rows here. */
+}
+pub fn repl_forget_hook(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (string -> unit)*/, ref: _) {
+    ref (fun _ -> ())
+}
+pub fn repl_cancel_hook(__arg0: _ /*RT-TODO: pattern :*/, __arg1: _ /*RT-TODO: pattern (string -> unit)*/, ref: _) {
+    ref (fun _ -> ())
+}
+pub fn repl_cancel(session_id: _) {
+    *repl_cancel_hook session_id
+
+}
+pub fn repl_forget(session_id: _) {
+    *repl_forget_hook session_id
+
+}
+pub fn repl_delete_persisted(db: _, session_id: _) {
+  ignore
+    (crate::sqlite_store::exec db
+       ("DELETE FROM codemode_repl_session WHERE session_id = "
+       + crate::sqlite_store::sql_text session_id + ";"));
+  ignore
+    (crate::sqlite_store::exec db
+       ("DELETE FROM codemode_repl_blob_ref WHERE session_id = "
+       + crate::sqlite_store::sql_text session_id + ";"));
+  ignore
+    (crate::sqlite_store::exec db
+       "DELETE FROM codemode_repl_blob WHERE hash NOT IN (SELECT hash FROM codemode_repl_blob_ref);")
+
+}
+pub fn repl_fork_sql(db: _, source_id: _, target_id: _, through_seq: _) {
+  repl_forget target_id;
+  if source_id != target_id {
+    match
+      crate::sqlite_store::query_one db [ "visible_seq" ]
+        ("FROM codemode_repl_session WHERE session_id = "
+        + crate::sqlite_store::sql_text source_id)
+    { // RT-TODO: with
+    Ok (Some [ Some visible ]) => (
+        match int_of_string_opt visible {
+        Some visible if visible <= through_seq => 
+            repl_delete_persisted db target_id;
+            ignore
+              (crate::sqlite_store::exec db
+                 (format!
+                    "INSERT INTO codemode_repl_session (session_id, visible_seq, root_blob, bytes, metadata, time_updated) SELECT %s, visible_seq, root_blob, bytes, metadata, time_updated FROM codemode_repl_session WHERE session_id = %s ON CONFLICT(session_id) DO UPDATE SET visible_seq = excluded.visible_seq, root_blob = excluded.root_blob, bytes = excluded.bytes, metadata = excluded.metadata, time_updated = excluded.time_updated;"
+                    (crate::sqlite_store::sql_text target_id)
+                    (crate::sqlite_store::sql_text source_id)));
+            ignore
+              (crate::sqlite_store::exec db
+                 (format!
+                    "INSERT OR IGNORE INTO codemode_repl_blob_ref (session_id, hash) SELECT %s, hash FROM codemode_repl_blob_ref WHERE session_id = %s;"
+                    (crate::sqlite_store::sql_text target_id)
+                    (crate::sqlite_store::sql_text source_id)))
+        _ => ())
+    _ => ()
+
+}
+pub fn repl_release_from_sql(db: _, session_id: _, seq: _) {
+  repl_forget session_id;
+  match
+    crate::sqlite_store::query_one db [ "visible_seq" ]
+      ("FROM codemode_repl_session WHERE session_id = "
+      + crate::sqlite_store::sql_text session_id)
+  { // RT-TODO: with
+  Ok (Some [ Some visible ]) => (
+      match int_of_string_opt visible {
+      Some visible if visible >= seq => 
+          repl_delete_persisted db session_id
+      _ => ())
+  _ => ()
+
+/* projector.ts repl.fork for the fork paths that do not go
+   through Session_deep.fork (run/mini, ACP): share the snapshot
+   only when forked at or after its latest cell; an empty fork
+   (through_seq None) is a no-op. */
+}
+pub fn repl_fork(db: _, source_id: _, target_id: _, through_seq: _) {
+  match through_seq {
+  None => ()
+  Some through_seq => repl_fork_sql db source_id target_id through_seq
+
+/* Execution ownership seam: the runner marks a session active
+   while it drains; revert stage/clear/commit reject busy
+   sessions and move takes the inbox handoff for active ones. */
+}
+pub fn mark_active(state: _, session_id: _, value: _) {
+  if value { hashtbl::replace state.active session_id true
+  } else { hashtbl::remove state.active session_id
+
+}
+pub fn is_active(state: _, session_id: _) {
+    hashtbl::mem state.active session_id
+
+}
+pub fn active_sessions(state: _) {
+  hashtbl::fold (fun id _ acc -> id /*RT-TODO: cons ::*/ , acc) state.active []
+  /*RT-TODO: pipe |>*/ list::sort String::compare
+
+
+/* --- persistence (session_inbox + session_v2 columns) --- */
+
+}
+pub fn persist_inbox_insert(state: _, item: inbox_item) {
+  match !(state.db) {
+  None => ()
+  Some db => 
+      ignore
+        (crate::sqlite_store::exec db
+           ("INSERT OR IGNORE INTO session_inbox (id, session_id, type, \
+             payload, delivery, wake_on_restart, enqueued_seq, \
+             time_created) VALUES ("
+           + String::concat ", "
+               [
+                 crate::sqlite_store::sql_text item.id;
+                 crate::sqlite_store::sql_text item.session_id;
+                 crate::sqlite_store::sql_text item.kind;
+                 crate::sqlite_store::sql_text (crate::json::to_string item.payload);
+                 crate::sqlite_store::sql_text item.delivery;
+                 (if item.wake_on_restart { "1" } else { "0");
+                 string_of_int item.enqueued_seq;
+                 i64::to_string item.time_created;
+               ]
+           + ");"))
+
+}
+pub fn persist_inbox_delete(state: _, id: _) {
+  match !(state.db) {
+  None => ()
+  Some db => 
+      ignore
+        (crate::sqlite_store::exec db
+           ("DELETE FROM session_inbox WHERE id = "
+           + crate::sqlite_store::sql_text id + ";"))
+
+}
+pub fn persist_inbox_delivery(state: _, item: inbox_item) {
+  match !(state.db) {
+  None => ()
+  Some db => 
+      ignore
+        (crate::sqlite_store::exec db
+           ("UPDATE session_inbox SET delivery = "
+           + crate::sqlite_store::sql_text item.delivery
+           + " WHERE id = " + crate::sqlite_store::sql_text item.id + ";"))
+
+}
+pub fn persist_location(state: _, session_id: _, location: location) {
+  match !(state.db) {
+  None => ()
+  Some db => 
+      ignore
+        (crate::sqlite_store::exec db
+           ("UPDATE session_v2 SET project_id = "
+           + crate::sqlite_store::sql_text location.project_id
+           + ", directory = " + crate::sqlite_store::sql_text location.directory
+           + ", workspace_id = "
+           + crate::sqlite_store::sql_text_opt location.workspace_id
+           + ", path = " + crate::sqlite_store::sql_text_opt location.subpath
+           + " WHERE id = " + crate::sqlite_store::sql_text session_id + ";"))
+
+}
+pub fn persist_revert(state: _, session_id: _, revert: _) {
+  match !(state.db) {
+  None => ()
+  Some db => 
+      let mut value = 
+        match revert {
+        None => "NULL"
+        Some revert => 
+            crate::sqlite_store::sql_text
+              (crate::json::to_string
+                 (crate::json::Object
+                    [
+                      ("messageID", crate::json::String revert.message_id);
+                      ( "snapshot",
+                        match revert.snapshot {
+                        Some id => crate::json::String id
+                        None => crate::json::Null );
+                      ("files", crate::json::Array revert.files);
+                    ]))
+      ignore
+        (crate::sqlite_store::exec db
+           ("UPDATE session_v2 SET revert = " + value + " WHERE id = "
+           + crate::sqlite_store::sql_text session_id + ";"))
+
+}
+pub fn persist_fork(state: _, session_id: _, __arg2: _ /*RT-TODO: pattern (parent_id, boundary_type, boundary_id)*/) {
+  match !(state.db) {
+  None => ()
+  Some db => 
+      ignore
+        (crate::sqlite_store::exec db
+           ("UPDATE session_v2 SET fork_session_id = "
+           + crate::sqlite_store::sql_text parent_id
+           + ", fork_boundary = "
+           + crate::sqlite_store::sql_text
+               (crate::json::to_string
+                  (crate::json::Object
+                     [
+                       ("type", crate::json::String boundary_type);
+                       ("messageID", crate::json::String boundary_id);
+                     ]))
+           + " WHERE id = " + crate::sqlite_store::sql_text session_id + ";"))
+
+/* Load durable inbox/location/fork/revert state; write-through
+   starts for every later mutation. */
+}
+pub fn attach_db(state: _, db: _) {
+  state.db = Some db;
+  (match
+     crate::sqlite_store::query db
+       [ "id"; "session_id"; "type"; "payload"; "delivery"; "enqueued_seq";
+         "time_created"; "wake_on_restart" ]
+       "FROM session_inbox ORDER BY enqueued_seq ASC"
+   { // RT-TODO: with
+   Ok rows => 
+       list::iter
+         (match __arg { // RT-TODO: function
+           [ Some id; Some session_id; Some kind; Some payload;
+               Some delivery; Some seq; Some created; wake ] ->
+               let mut enqueued_seq = 
+                 option::value (int_of_string_opt seq) /*~*/default: 0
+               if enqueued_seq >= !(state.next_seq) {
+                 state.next_seq = enqueued_seq + 1;
+               if
+                 not
+                   (list::exists
+                      (fun (item : inbox_item) -> item.id = id)
+                      !(state.inbox))
+               {
+                 state.inbox =
+                   !(state.inbox)
+                   /*RT-TODO: list append @*/ + [
+                       {
+                         id;
+                         session_id;
+                         kind;
+                         payload =
+                           (match crate::json::parse payload {
+                            Ok json => json
+                            Error _ => crate::json::Null);
+                         delivery;
+                         time_created =
+                           option::value (i64::of_string_opt created)
+                             /*~*/default: 0i64;
+                         admitted_after = 0;
+                         enqueued_seq;
+                         wake_on_restart = wake = Some "1";
+                       };
+                     ]
+           _ => ())
+         rows
+   Error _ => ());
+  match
+    crate::sqlite_store::query db
+      [ "id"; "project_id"; "directory"; "workspace_id"; "path";
+        "fork_session_id"; "fork_boundary"; "revert" ]
+      "FROM session_v2"
+  { // RT-TODO: with
+  Ok rows => 
+      list::iter
+        (match __arg { // RT-TODO: function
+          [ Some id; Some project_id; Some directory; workspace_id;
+              subpath; fork_session_id; fork_boundary; revert ] ->
+              hashtbl::replace state.locations id
+                { directory; workspace_id; project_id; subpath };
+              (match (fork_session_id, fork_boundary) {
+               Some parent_id, Some boundary => (
+                   match crate::json::parse boundary {
+                   Ok (crate::json::Object fields) => (
+                       match
+                         ( list::assoc_opt "type" fields,
+                           list::assoc_opt "messageID" fields )
+                       { // RT-TODO: with
+                       Some (crate::json::String t), Some (crate::json::String m) => 
+                           hashtbl::replace state.forks id (parent_id, t, m)
+                       _ => ())
+                   _ => ())
+               _ => ());
+              (match revert {
+               Some text => (
+                   match crate::json::parse text {
+                   Ok (crate::json::Object fields) => (
+                       match list::assoc_opt "messageID" fields {
+                       Some (crate::json::String message_id) => 
+                           let mut files = 
+                             match list::assoc_opt "files" fields {
+                             Some (crate::json::Array files) => files
+                             _ => []
+                           let mut snapshot = 
+                             match list::assoc_opt "snapshot" fields {
+                             Some (crate::json::String id) => Some id
+                             _ => None
+                           hashtbl::replace state.reverts id
+                             { message_id; snapshot; files }
+                       _ => ())
+                   _ => ())
+               None => ())
+          _ => ())
+        rows
+  Error _ => ()
+
+/* --- location / fork / revert accessors --- */
+
+}
+pub fn location_of(state: _, session_id: _) {
+    hashtbl::find_opt state.locations session_id
+
+}
+pub fn set_location(state: _, session_id: _, location: _) {
+  hashtbl::replace state.locations session_id location
+
+}
+pub fn fork_of(state: _, session_id: _) {
+    hashtbl::find_opt state.forks session_id
+}
+pub fn revert_of(state: _, session_id: _) {
+    hashtbl::find_opt state.reverts session_id
+
+}
+pub fn revert_json(revert: _) {
+  crate::json::Object
+    ([
+       ("messageID", crate::json::String revert.message_id);
+       ("files", crate::json::Array revert.files);
+     ]
+    /*RT-TODO: list append @*/ +
+    match revert.snapshot {
+    Some id => [ ("snapshot", crate::json::String id) ]
+    None => [])
+
+/* --- inbox (session/inbox.ts) --- */
+
+}
+pub fn inbox_item_json(item: _) {
+  crate::json::Object
+    [
+      ("id", crate::json::String item.id);
+      ("sessionID", crate::json::String item.session_id);
+      ( "time",
+        crate::json::Object
+          [ ("created", crate::json::Number (i64::to_string item.time_created)) ] );
+      ("type", crate::json::String item.kind);
+      ("payload", item.payload);
+      ("delivery", crate::json::String item.delivery);
+    ]
+
+/* PublicInboxInfo (protocol/src/groups/session.ts): the move
+   variant is PublicMove, whose payload.location is
+   Location.PublicRef (the stored Location.Ref minus
+   workspaceID), so the session.inbox.list response rebuilds a
+   move payload in schema shape { location: { directory },
+   projectID, subpath? } and drops workspaceID/excess a foreign
+   writer stored. inbox_item_json stays the full-Ref encoding
+   for the session.inbox.enqueued event item (SessionInbox.Item)
+   and persistence; the stored payload is not mutated. A move
+   payload too malformed to shape (no string directory/projectID)
+   only loses workspaceID, nothing is invented. Other kinds ride
+   verbatim (opaque user metadata is not a location). */
+}
+pub fn public_inbox_item_json(item: _) {
+  if item.kind != "move" { inbox_item_json item
+  } else {
+    let mut payload = 
+      match item.payload {
+      crate::json::Object fields => (
+          let string_field = |name| {  };
+            match list::assoc_opt name fields {
+            Some (crate::json::String value) => Some value
+            _ => None
+          let mut directory = 
+            match list::assoc_opt "location" fields {
+            Some (crate::json::Object location) => (
+                match list::assoc_opt "directory" location {
+                Some (crate::json::String value) => Some value
+                _ => None)
+            _ => None
+          match (directory, string_field "projectID") {
+          Some directory, Some project_id => 
+              crate::json::Object
+                ([
+                   ( "location",
+                     crate::json::Object [ ("directory", crate::json::String directory) ] );
+                   ("projectID", crate::json::String project_id);
+                 ]
+                /*RT-TODO: list append @*/ +
+                match string_field "subpath" {
+                Some subpath => [ ("subpath", crate::json::String subpath) ]
+                None => [])
+          _ => 
+              crate::json::Object
+                (list::map
+                   (fun (name, value) ->
+                     match (name, value) {
+                     "location", crate::json::Object location => 
+                         ( name,
+                           crate::json::Object
+                             (list::filter
+                                (fun (key, _) -> key != "workspaceID")
+                                location) )
+                     _ => (name, value))
+                   fields))
+      other => other
+    inbox_item_json { item { // RT-TODO: with payload }
+
+}
+pub fn inbox_list(state: _, session_id: _) {
+  list::filter (fun (item : inbox_item) -> item.session_id = session_id) !(state.inbox)
+
+}
+pub fn find_inbox(state: _, id: _) {
+  list::find_opt (|item| item.id = id) !(state.inbox)
+
+}
+pub fn remove_inbox(state: _, id: _) {
+  state.inbox = list::filter (|item| item.id != id) !(state.inbox);
+  persist_inbox_delete state id
+
+}
+pub fn message_json_of_json() {
+    function
+  crate::json::Null => crate::message::Null
+  crate::json::Bool value => crate::message::Bool value
+  crate::json::Number raw => (
+      match int_of_string_opt raw {
+      Some value => crate::message::Int value
+      None => (
+          match float_of_string_opt raw {
+          Some value => crate::message::Float value
+          None => crate::message::String raw))
+  crate::json::String value => crate::message::String value
+  crate::json::Array values => crate::message::Array (list::map message_json_of_json values)
+  crate::json::Object fields => 
+      crate::message::Object
+        (list::map
+           (fun (name, value) -> (name, message_json_of_json value))
+           fields)
+
+/* Promote admitted user/synthetic inbox items into the session
+   history, in enqueue order, idempotent by message id. Admission
+   alone is not delivery: background-result notices, resume:false
+   prompts and command-child prompts sat in the inbox forever
+   while history loads never read it, so the model never saw the
+   result it was promised. Compaction/move controls stay queued
+   for their own boundary consumers. Returns how many landed. */
+/* session/inbox.ts plan: a step boundary ([`Steer]) promotes
+   steers only -- queued prompts stay parked; the idle boundary
+   ([`Input]) also promotes one queued prompt when no steers
+   are waiting. */
+}
+pub fn promote_inbox_locked((reach: Option<_>) {
+    Steer) state (session : crate::session::t) =
+  let mut pending = 
+    inbox_list state session.crate::session::id
+    /*RT-TODO: pipe |>*/ list::filter (|item|
+           item.kind = "user" || item.kind = "synthetic")
+    /*RT-TODO: pipe |>*/ list::sort (fun a b -> compare a.enqueued_seq b.enqueued_seq)
+  let mut steers = 
+    list::filter (|item| item.delivery = "steer") pending
+  let mut items = 
+    if steers != [] { steers
+    } else {
+      match reach {
+      Steer => []
+      Input => (
+          match
+            list::find_opt (|item| item.delivery = "queue") pending
+          { // RT-TODO: with
+          Some item => [ item ]
+          None => [])
+  let mut promoted = ref 0;
+  list::iter
+    (|item|
+      let mut text = 
+        match crate::json::find "text" item.payload {
+        Some (crate::json::String text) => Some text
+        _ => None
+      (match text {
+       None => ()
+       Some text => 
+           let mut already = 
+             crate::session::history session
+             /*RT-TODO: pipe |>*/ list::exists (|message| crate::message::id message = item.id)
+           if *already { {
+             let mut metadata = 
+               match crate::json::find "metadata" item.payload {
+               Some (crate::json::Object fields) => 
+                   Some
+                     (list::map
+                        (fun (name, value) ->
+                          (name, message_json_of_json value))
+                        fields)
+               _ => None
+             let mut extra = 
+               match item.payload {
+               crate::json::Object fields => 
+                   fields
+                   /*RT-TODO: pipe |>*/ list::filter (fun (name, _) ->
+                          not
+                            (list::mem name
+                               [
+                                 "text";
+                                 "metadata";
+                                 "description";
+                                 "files";
+                                 "agents";
+                                 "skills";
+                               ]))
+                   /*RT-TODO: pipe |>*/ list::map (fun (name, value) ->
+                          (name, message_json_of_json value))
+               _ => []
+             let mut base = 
+               {
+                 crate::message::id = item.id;
+                 metadata;
+                 time_created = item.time_created;
+                 extra;
+               }
+             let mut message = 
+               if item.kind = "synthetic" {
+                 crate::message::Synthetic
+                   {
+                     base;
+                     text;
+                     description =
+                       (match crate::json::find "description" item.payload {
+                        Some (crate::json::String description) => Some description
+                        _ => None);
+                   }
+               } else {
+                 crate::message::User
+                   {
+                     base;
+                     text;
+                     files =
+                       (match crate::json::find "files" item.payload {
+                        Some (crate::json::Array files) if files != [] => 
+                            Some (list::map message_json_of_json files)
+                        _ => None);
+                     agents =
+                       (match crate::json::find "agents" item.payload {
+                        Some (crate::json::Array agents) if agents != [] => 
+                            Some (list::map message_json_of_json agents)
+                        _ => None);
+                     skills =
+                       (match crate::json::find "skills" item.payload {
+                        Some (crate::json::Array skills) if skills != [] => 
+                            Some (list::map message_json_of_json skills)
+                        _ => None);
+                   }
+             let mut _ = (crate::session::add_message session message);
+             promoted += 1
+           });
+      remove_inbox state item.id)
+    items;
+  *promoted
+
+}
+pub fn admit_locked((wake_on_restart: Option<_>) {
+    false) state time_created session_id id kind payload delivery
+    admitted_after =
+  /* Idempotent by id: a prompt parked by queue_submitted and
+     re-admitted by a second drain/ask path must not land in
+     the inbox twice and replay as a duplicate user message. */
+  match
+    list::find_opt (fun (item : inbox_item) -> item.id = id) !(state.inbox)
+  { // RT-TODO: with
+  Some existing => existing
+  None => 
+  let mut enqueued_seq = !(state.next_seq);
+  state.next_seq = enqueued_seq + 1;
+  let mut item = 
+    {
+      id;
+      session_id;
+      kind;
+      payload;
+      delivery;
+      time_created;
+      admitted_after;
+      enqueued_seq;
+      wake_on_restart;
+    }
+  state.inbox = !(state.inbox) /*RT-TODO: list append @*/ + [ item ];
+  persist_inbox_insert state item;
+  item
+
+/* inbox.ts serialized: admit/promote/cancel/change are atomic
+   per session; a global lock is the conservative equivalent. */
+}
+pub fn with_inbox_lock(state: _, f: _) {
+  mutex::lock state.inbox_mutex;
+  match f () {
+  result => mutex::unlock state.inbox_mutex; result
+  exception exn => mutex::unlock state.inbox_mutex; raise exn
+
+}

@@ -1,0 +1,785 @@
+// Ported from sqrequest/sqrequest.ml (ococ 0.1.249).
+// Part p02 (split at top-level declaration boundaries; every .rt < 1000 lines).
+// Copy phase: no compile/run/proof. Curried application, record
+// construction/update and stdlib calls (String::length, List::map,
+// Unix::read, ...) keep OCaml shapes for the compile/fix loop;
+// RT-TODO markers below and inline name the remaining idioms.
+// RT-TODO: Gc runtime control (stub) (x6)
+// RT-TODO: Printf format specifiers converted to {} (x19)
+// RT-TODO: as-pattern (x2)
+// RT-TODO: closures (fun) (x149)
+// RT-TODO: downto loop (x1)
+// RT-TODO: exception raise -> panic!/Err (x53)
+// RT-TODO: exception type Cancelled (x1)
+// RT-TODO: incr (x22)
+// RT-TODO: labelled/optional arguments (x55)
+// RT-TODO: let-and / mutual recursion (x2)
+// RT-TODO: list cons :: (x12)
+// RT-TODO: local let rec (x30)
+// RT-TODO: module-level mutable state (x6)
+// RT-TODO: pipe |> (x18)
+// RT-TODO: ref deref ! (x117)
+// RT-TODO: string/list concat ^ @ -> + (x61)
+// RT-TODO: try/catch exception handling (x26)
+
+use super::*;
+
+pub fn percent_decode<Arg0>(s: Arg0) {
+    let hex = |c|
+        match c {
+         b'0' .. b'9' => Char::code c - Char::code b'0'
+        , b'a' .. b'f' => Char::code c - Char::code b'a' + 10
+        , b'A' .. b'F' => Char::code c - Char::code b'A' + 10
+        , _ => -1
+      ;
+      let buf = Buffer::create (String::length s) ;
+      /*RT-TODO: local recursive fn*/ let go = |i|
+        if i < String::length s { {
+          if
+            s.as_bytes()[i] == b'%' && i + 2 < String::length s
+            && hex s.as_bytes()[i + 1] >= 0 && hex s.as_bytes()[i + 2] >= 0
+          { {
+            Buffer::add_char buf
+              (Char::chr ((hex s.as_bytes()[i + 1] << 4) | hex s.as_bytes()[i + 2]));
+            go (i + 3)
+          }
+          } else { {
+            Buffer::add_char buf s.as_bytes()[i];
+            go (i + 1)
+          }
+        }
+      ;
+      go 0;
+      Buffer::contents buf
+    }
+    }
+    }
+}
+
+// Basic credentials from a URL userinfo, percent-decoded.
+//   [None] when the URL carried no userinfo.
+pub fn basic_auth_of_userinfo<Arg0>(__arg: Arg0) {
+    match __arg {
+       None => None
+      , Some ui =>
+          let decoded = percent_decode ui ;
+          let pair =
+            if String::contains decoded b':' { decoded
+            } else { decoded + ":"
+          ;
+          Some ("Basic " + base64_encode pair)
+    }
+    }
+}
+
+pub fn env_first_nonempty<Arg0>(names: Arg0) {
+    List::find_map
+        (|name|
+          match Sys::getenv_opt name {
+           Some v if String::trim v != "" => Some (String::trim v)
+          , _ => None)
+        names
+    }
+}
+
+pub fn parse_ipv4<Arg0>(s: Arg0) {
+    match String::split_on_char b'.' s {
+       [ a, b, c, d ] =>
+          let part = |x|
+            if
+              x != ""
+              && String::for_all (|ch| ch >= b'0' && ch <= b'9') x
+            {
+              match int_of_string_opt x {
+               Some n if n <= 255 => Some n
+              , _ => None
+            } else { None
+          ;
+          (match (part a, part b, part c, part d) {
+            Some a, Some b, Some c, Some d => Some [ a, b, c, d ]
+           , _ => None)
+      , _ => None
+    }
+    }
+    }
+    }
+}
+
+pub fn parse_ipv6<Arg0>(s: Arg0) {
+    let group = |g|
+        if
+          g != "" && String::length g <= 4
+          && String::for_all
+               (|ch|
+                 (ch >= b'0' && ch <= b'9')
+                 || (ch >= b'a' && ch <= b'f')
+                 || (ch >= b'A' && ch <= b'F'))
+               g
+        { int_of_string_opt ("0x" + g)
+        } else { None
+      ;
+      let split_dc = |s|
+        let n = String::length s ;
+        /*RT-TODO: local recursive fn*/ let find = |i|
+          if i + 1 >= n { None
+          } else if s.as_bytes()[i] == b':' && s.as_bytes()[i + 1] == b':' { Some i
+          } else { find (i + 1)
+        ;
+        match find 0 {
+         None => None
+        , Some i =>
+            Some (String::sub s 0 i, String::sub s (i + 2) (n - i - 2))
+      ;
+      let groups_of = |part|
+        if part == "" { Some []
+        } else {
+          let parts = String::split_on_char b':' part ;
+          let head_parts, tail_words ==
+            match List::rev parts {
+             last /*RT-TODO: cons*/ , rest if String::contains last b'.' => (
+                match parse_ipv4 last {
+                 Some [ a, b, c, d ] =>
+                    (List::rev rest, vec![ (a << 8) | b, (c << 8) | d ])
+                , _ => (parts, vec![]))
+            , _ => (parts, vec![])
+          ;
+          if tail_words == vec![] && List::exists (|x| String::contains x b'.') parts
+          { None
+          } else {
+            match
+              List::fold_right
+                (|g, acc|
+                  match (group g, acc) {
+                   Some v, Some vs => Some (v /*RT-TODO: cons*/ , vs)
+                  , _ => None)
+                head_parts (Some [])
+            {
+             Some ws => Some (ws + tail_words)
+            , None => None
+      ;
+      let words =
+        match split_dc s {
+         Some (left, right) => (
+            match (groups_of left, groups_of right) {
+             Some l, Some r if List::length l + List::length r <= 8 =>
+                Some
+                  (l
+                   + List::init (8 - List::length l - List::length r)
+                       (|_| 0)
+                   + r)
+            , _ => None)
+        , None => (
+            match groups_of s {
+             Some ws if List::length ws == 8 => Some ws
+            , _ => None)
+      ;
+      match words {
+       None => None
+      , Some ws =>
+          Some
+            (List::concat_map (|w| [ w >> 8, w & 0xff ]) ws)
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+}
+
+pub fn parse_ip<Arg0>(s: Arg0) {
+    match parse_ipv4 s {
+       Some _ /*RT-TODO: as-pattern*/ @ v => v
+      , None => parse_ipv6 s
+    }
+}
+
+pub fn ip_in_cidr<Arg0, Arg1, Arg2>(ip: Arg0, network: Arg1, prefix_len: Arg2) {
+    if List::length ip != List::length network { false
+      } else if prefix_len < 0 || prefix_len > List::length ip * 8 {
+        false
+      } else { {
+        /*RT-TODO: local recursive fn*/ let go = |i, ip, network|
+          match (ip, network) {
+           [], vec![] => true
+          , a /*RT-TODO: cons*/ , ip', b /*RT-TODO: cons*/ , network' =>
+              let bits = prefix_len - (i * 8) ;
+              if bits <= 0 { true
+              } else if bits >= 8 { a == b && go (i + 1) ip' network'
+              } else {
+                let mask = (0xff << (8 - bits)) & 0xff ;
+                a & mask == b & mask
+          , _ => false
+        ;
+        go 0 ip network
+      }
+    }
+    }
+    }
+}
+
+pub fn strip_trailing_dot<Arg0>(s: Arg0) {
+    let n = String::length s ;
+      if n > 1 && s.as_bytes()[n - 1] == b'.' { String::sub s 0 (n - 1) } else { s
+    }
+}
+
+pub fn no_proxy_matches<Arg0>(url: Arg0) {
+    match env_first_nonempty [ "no_proxy", "NO_PROXY" ] {
+       None => false
+      , Some value =>
+          let host = strip_trailing_dot (String::lowercase_ascii url.host) ;
+          let entries =
+            value
+            /*RT-TODO: pipe*/ String::map (|c|
+                   if c == b',' || c == b' ' || c == b'\t' { b'\n' } else { c)
+            /*RT-TODO: pipe*/ String::split_on_char b'\n'
+            /*RT-TODO: pipe*/ List::map String::trim
+            /*RT-TODO: pipe*/ List::filter (|e| e != "")
+          ;
+          List::exists
+            (|raw_entry|
+              let entry = String::lowercase_ascii raw_entry ;
+              if entry == "*" { true
+              } else { {
+                // tolerate a scheme prefix on an entry
+                let entry =
+                  match String::index_opt entry b'/' {
+                   Some i
+                    if i + 2 < String::length entry
+                         && entry.as_bytes()[i + 1] == b'/' && entry.as_bytes()[i + 2] == b'/' =>
+                      String::sub entry (i + 3)
+                        (String::length entry - i - 3)
+                  , _ => entry
+                ;
+                // CIDR entry, optionally the whole entry
+                let cidr =
+                  match String::rindex_opt entry b'/' {
+                   Some i => (
+                      let net = String::sub entry 0 i ;
+                      let bits =
+                        String::sub entry (i + 1)
+                          (String::length entry - i - 1)
+                      ;
+                      match (parse_ip net, int_of_string_opt bits) {
+                       Some network, Some prefix_len =>
+                          Some (network, prefix_len)
+                      , _ => None)
+                  , None => None
+                ;
+                match cidr {
+                 Some (network, prefix_len) => (
+                    match parse_ip host {
+                     Some ip => ip_in_cidr ip network prefix_len
+                    , None => false)
+                , None =>
+                    let entry_host, entry_port ==
+                      if
+                        String::length entry > 0 && entry.as_bytes()[0] == b'['
+                      {
+                        match String::index_opt entry b']' {
+                         Some j =>
+                            let h = String::sub entry 1 (j - 1) ;
+                            let p =
+                              if
+                                j + 2 < String::length entry
+                                && entry.as_bytes()[j + 1] == b':'
+                              {
+                                int_of_string_opt
+                                  (String::sub entry (j + 2)
+                                     (String::length entry - j - 2))
+                              } else { None
+                            ;
+                            (h, p)
+                        , None => (entry, None)
+                      } else {
+                        match String::split_on_char b':' entry {
+                         [ h, p ] => (
+                            match int_of_string_opt p {
+                             Some port => (h, Some port)
+                            , None => (entry, None))
+                        , _ => (entry, None)
+                    ;
+                    if
+                      match entry_port {
+                       Some p => p != url.port
+                      , None => false
+                    { false
+                    } else { {
+                      let entry_host =
+                        let h = strip_trailing_dot entry_host ;
+                        if
+                          String::length h >= 2
+                          && String::sub h 0 2 == "*."
+                        { String::sub h 2 (String::length h - 2)
+                        } else if String::length h > 0 && h.as_bytes()[0] == b'.' {
+                          String::sub h 1 (String::length h - 1)
+                        } else { h
+                      ;
+                      match (parse_ip entry_host, parse_ip host) {
+                       Some a, Some b => a == b
+                      , Some _, None => false
+                      , None, _ =>
+                          host == entry_host
+                          || (String::length host
+                              > String::length entry_host
+                              && String::sub host
+                                   (String::length host
+                                    - String::length entry_host
+                                    - 1)
+                                   (String::length entry_host + 1)
+                                 == "." + entry_host)
+                    }
+              })
+            entries
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+}
+
+pub struct Proxy {
+    pub proxy_url: Url,
+    pub proxy_auth: Option<String>,
+}
+
+pub fn proxy_for<Arg0>(url: Arg0) {
+    if url.scheme != "http" && url.scheme != "https" { None
+      } else if no_proxy_matches url { None
+      } else {
+        let specific =
+          if url.scheme == "https" { vec![ "https_proxy", "HTTPS_PROXY" ]
+          } else { [ "http_proxy", "HTTP_PROXY" ]
+        ;
+        let value =
+          match env_first_nonempty specific {
+           Some _ /*RT-TODO: as-pattern*/ @ v => v
+          , None => env_first_nonempty [ "all_proxy", "ALL_PROXY" ]
+        ;
+        match value {
+         None => None
+        , Some value => (
+            let with_scheme =
+              if String::contains value b':' {
+                // scheme present only if it is followed by ://;
+    //               a bare host:port gets http:// like curl
+                /*RT-TODO: local recursive fn*/ let has_scheme = |i|
+                  if i + 2 >= String::length value { false
+                  } else if
+                    value.as_bytes()[i] == b':' && value.as_bytes()[i + 1] == b'/'
+                    && value.as_bytes()[i + 2] == b'/'
+                  { true
+                  } else { has_scheme (i + 1)
+                ;
+                if has_scheme 0 { value } else { "http://" + value
+              } else { "http://" + value
+            ;
+            match parse_url with_scheme {
+             Ok proxy_url
+              if proxy_url.scheme == "http"
+                   || proxy_url.scheme == "https"
+                   || proxy_url.scheme == "socks5"
+                   || proxy_url.scheme == "socks5h" =>
+                Some
+                  {
+                    proxy_url,
+                    proxy_auth :
+                      basic_auth_of_userinfo proxy_url.userinfo,
+                  }
+            , Ok _ =>
+                // another kind of proxy: Bun ignores the value and
+    //               connects directly
+                None
+            , Err _ =>
+                // never echo the value: it may carry credentials
+                panic!
+                  "sqrequest: invalid proxy URL in environment")
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+}
+
+// Channel that first drains [prefix] (bytes a buffered reader
+//   already pulled past a CONNECT response head), then the
+//   underlying channel.
+pub fn channel_with_prefix<Arg0, Arg1>(prefix: Arg0, ch: Arg1) {
+    if prefix == "" { ch
+      } else { {
+        let pos = std::cell::RefCell::new 0 ;
+        {
+          ch {
+          read :
+            (|buf, off, len|
+              if *pos < String::length prefix { {
+                let take = min len (String::length prefix - *pos) ;
+                Bytes::blit_string prefix *pos buf off take;
+                pos = *pos + take;
+                take
+              }
+              } else { ch.read buf off len),
+        }
+      }
+    }
+    }
+}
+
+pub fn authority_of<Arg0>(url: Arg0) {
+    if String::contains url.host b':' {
+        format! "[{}]:{}" url.host url.port
+      } else { format! "{}:{}" url.host url.port
+    }
+}
+
+// SOCKS5 tunnel (RFC 1928, username/password auth RFC 1929) to
+//   [target] over the already-connected proxy channel [ch].
+//   Hostnames go as ATYP=domain so the proxy resolves them
+//   (socks5h caliber for both socks5:// and socks5h://; local
+//   resolution would defeat a VPN egress). IPv4/IPv6 literals go
+//   as ATYP=1/4. Credentials come from the proxy URL userinfo,
+//   percent-decoded; they are never echoed in errors. Every
+//   failure is ERR_PROXY_TUNNEL, like a failed CONNECT. The
+//   channel already carries the phase read/write timeout, so a
+//   silent proxy cannot block the handshake forever.
+pub fn socks5_handshake<Arg0, Arg1, Arg2>(ch: Arg0, proxy_url: Arg1, target: Arg2) {
+    let fail = |msg| panic! ("ERR_PROXY_TUNNEL: " + msg) ;
+      let read_exactly = |n|
+        let buf = Bytes::create n ;
+        /*RT-TODO: local recursive fn*/ let go = |off|
+          if off < n { {
+            let got = ch.read buf off (n - off) ;
+            if got <= 0 {
+              fail "proxy closed the SOCKS5 tunnel during handshake"
+            } else { go (off + got)
+          }
+        ;
+        go 0;
+        buf
+      ;
+      let byte = |buf, i| Char::code (Bytes::get buf i) ;
+      let credentials =
+        match proxy_url.userinfo {
+         None => None
+        , Some ui =>
+            let decoded = percent_decode ui ;
+            let user, pass ==
+              match String::index_opt decoded b':' {
+               Some j =>
+                  ( String::sub decoded 0 j,
+                    String::sub decoded (j + 1)
+                      (String::length decoded - j - 1) )
+              , None => (decoded, "")
+            ;
+            if
+              user == "" || String::length user > 255
+              || String::length pass > 255
+            {
+              fail
+                "invalid SOCKS5 credentials in proxy URL in \
+             environment"
+            } else { Some (user, pass)
+      ;
+      let method_offered =
+        match credentials { Some _ => 0x02 , None => 0x00
+      ;
+      ch.write_all
+        (String::init 3 (|i|
+             Char::chr
+               (match i { 0 => 0x05 , 1 => 0x01 , _ => method_offered)));
+      let greeting = read_exactly 2 ;
+      if byte greeting 0 != 0x05 {
+        fail "proxy replied with a non-SOCKS5 greeting";
+      let method_chosen = byte greeting 1 ;
+      if method_chosen == 0xff {
+        fail
+          (if credentials == None {
+             "SOCKS5 proxy requires authentication but the proxy \
+          URL carries no credentials"
+           } else { "SOCKS5 proxy rejected the offered authentication");
+      if method_chosen != method_offered {
+        fail "SOCKS5 proxy chose an authentication method not offered";
+      (match credentials {
+        None => ()
+       , Some (user, pass) =>
+           let buf = Buffer::create (3 + String::length user + String::length pass) ;
+           Buffer::add_char buf b'\x01';
+           Buffer::add_char buf (Char::chr (String::length user));
+           Buffer::add_string buf user;
+           Buffer::add_char buf (Char::chr (String::length pass));
+           Buffer::add_string buf pass;
+           ch.write_all (Buffer::contents buf);
+           let reply = read_exactly 2 ;
+           if byte reply 0 != 0x01 || byte reply 1 != 0x00 {
+             fail "SOCKS5 proxy rejected the credentials");
+      let buf = Buffer::create 64 ;
+      Buffer::add_string buf "\x05\x01\x00";
+      (match parse_ipv4 target.host {
+        Some octets =>
+           Buffer::add_char buf b'\x01';
+           List::iter (|o| Buffer::add_char buf (Char::chr o)) octets
+       , None => (
+           match parse_ipv6 target.host {
+            Some octets =>
+               Buffer::add_char buf b'\x04';
+               List::iter (|o| Buffer::add_char buf (Char::chr o)) octets
+           , None =>
+               if target.host == "" || String::length target.host > 255
+               { fail "target host too long for SOCKS5 domain address"
+               } else { {
+                 Buffer::add_char buf b'\x03';
+                 Buffer::add_char buf (Char::chr (String::length target.host));
+                 Buffer::add_string buf target.host
+               }));
+      Buffer::add_char buf (Char::chr ((target.port >> 8) & 0xff));
+      Buffer::add_char buf (Char::chr (target.port & 0xff));
+      ch.write_all (Buffer::contents buf);
+      let head = read_exactly 4 ;
+      if byte head 0 != 0x05 {
+        fail "proxy replied with a non-SOCKS5 connect response";
+      let rep = byte head 1 ;
+      if rep != 0x00 {
+        fail
+          (format!
+             "SOCKS5 proxy CONNECT to {} failed with reply code {}"
+             (authority_of target) rep);
+      // bound address + port, shape by ATYP; contents unused
+      let bound_len =
+        match byte head 3 {
+         0x01 => 4
+        , 0x04 => 16
+        , 0x03 =>
+            let len = read_exactly 1 ;
+            byte len 0
+        , _ => fail "SOCKS5 proxy replied with an unknown address type"
+      ;
+      drop (read_exactly (bound_len + 2))
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+}
+
+// Connect for one fetch hop, through the environment proxy
+//   when one applies. Returns the channel, the request target
+//   (origin-form direct / through CONNECT, absolute-form for a
+//   plain-http target via proxy), and extra headers for the
+//   proxy leg (Proxy-Authorization on the absolute-form leg;
+//   the CONNECT leg carries it in the CONNECT request itself).
+pub fn connect_target_inner<Arg0>(url: Arg0) {
+    match proxy_for url {
+       None => (
+          match connect url {
+           Ok ch => (ch, url.path, vec![])
+          , Err e => panic! e)
+      , Some { proxy_url, proxy_auth } =>
+          if
+            proxy_url.scheme == "socks5" || proxy_url.scheme == "socks5h"
+          { {
+            // SOCKS5 tunnel straight to the origin: origin-form
+    //           target and no proxy headers for both schemes, TLS
+    //           layered over the tunnel for https like CONNECT
+            let proxy_ch =
+              connect_plain host:proxy_url.host port:proxy_url.port
+            ;
+            /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
+              socks5_handshake proxy_ch proxy_url target:url;
+              if url.scheme == "https" {
+                match
+                  crate::tls::connect_over host:url.host port:url.port
+                    raw_read:proxy_ch.read
+                    raw_write_all:proxy_ch.write_all
+                    raw_close:proxy_ch.close
+                {
+                 Ok c =>
+                    ( {
+                        (channel_of_tls c) {
+                        set_read_timeout : proxy_ch.set_read_timeout,
+                      },
+                      url.path,
+                      vec![] )
+                , Err e => panic! e
+              } else { (proxy_ch, url.path, vec![])
+            { e =>
+              (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( proxy_ch.close () { _ => ());
+              panic! e
+          }
+          } else { {
+          let proxy_ch =
+            if proxy_url.scheme == "https" {
+              match
+                crate::tls::connect host:proxy_url.host port:proxy_url.port
+              {
+               Ok c => channel_of_tls c
+              , Err e => panic! e
+            } else { connect_plain host:proxy_url.host port:proxy_url.port
+          ;
+          let auth_headers =
+            match proxy_auth {
+             Some auth => vec![ ("Proxy-Authorization", auth) ]
+            , None => vec![]
+          ;
+          if url.scheme == "https" { {
+            let authority = authority_of url ;
+            let request =
+              let buf = Buffer::create 256 ;
+              Buffer::add_string buf
+                ("CONNECT " + authority + " HTTP/1.1\r\n");
+              Buffer::add_string buf ("Host: " + authority + "\r\n");
+              List::iter
+                (|k, v|
+                  Buffer::add_string buf (k + ": " + v + "\r\n"))
+                auth_headers;
+              Buffer::add_string buf "Proxy-Connection: Keep-Alive\r\n";
+              Buffer::add_string buf "\r\n";
+              Buffer::contents buf
+            ;
+            (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
+               proxy_ch.write_all request;
+               let r = make_reader proxy_ch ;
+               /*RT-TODO: local recursive fn*/ let read_connect_head = |_|
+                 let head = read_head r ;
+                 if head == "" {
+                   panic!
+                     "ERR_PROXY_TUNNEL: proxy closed the CONNECT \
+                  tunnel";
+                 let status, text, _headers == parse_head head ;
+                 if status >= 100 && status < 200 && status != 101 {
+                   read_connect_head ()
+                 } else { (status, text, r)
+               ;
+               let status, text, r == read_connect_head () ;
+               if status < 200 || status >= 300 {
+                 panic!
+                   (format!
+                      "ERR_PROXY_TUNNEL: proxy CONNECT to {} failed \
+                   with status {} {}"
+                      authority status text);
+               let prefix =
+                 Bytes::sub_string r.buf r.start r.len
+               ;
+               let tunnel = channel_with_prefix prefix proxy_ch ;
+               match
+                 crate::tls::connect_over host:url.host port:url.port
+                   raw_read:tunnel.read
+                   raw_write_all:tunnel.write_all
+                   raw_close:tunnel.close
+               {
+                Ok c =>
+                   ( {
+                       (channel_of_tls c) {
+                       set_read_timeout : proxy_ch.set_read_timeout,
+                     },
+                     url.path,
+                     vec![] )
+               , Err e => panic! e
+             { e =>
+               (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( proxy_ch.close () { _ => ());
+               panic! e)
+          }
+          } else {
+            ( proxy_ch,
+              url.scheme + "://" + url.host_header + url.path,
+              auth_headers )
+          }
+    })() /*RT-TODO: catch arms*/ { }
+    }
+    }
+    }
+    }
+    })() /*RT-TODO: catch arms*/ { }
+    }
+    }
+    }
+    }
+    })() /*RT-TODO: catch arms*/ { }
+    }
+    }
+    })() /*RT-TODO: catch arms*/ { }
+    }
+    }
+    }
+}
+
+// ---------- pull source: framed response body ----------
+pub struct Source {
+    pub read: Box<dyn Fn(Vec<u8>, i64, i64) -> i64>,
+}
+
+// A dead residual proxy (e.g. proxy variables left pointing at
+//   a sing-box mixed port that is not running) must fail fast
+//   and say so, not surface as a bare "Connection refused" that
+//   reads like the model gateway is down. Host:port only, never
+//   the proxy URL (it may carry credentials). Startup does not
+//   touch proxy configuration; this is error wording only.
+pub fn connect_target<Arg0>(url: Arg0) {
+    match proxy_for url {
+       None => connect_target_inner url
+      , Some { proxy_url, _ } => (
+          /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( connect_target_inner url
+          {
+           Failure message
+            if String::length message >= 9
+                 && String::sub message 0 9 == "ERR_PROXY" =>
+              panic! (Failure message)
+          , Failure message =>
+              panic!
+                (format!
+                   "ERR_PROXY_CONNECT: cannot connect to proxy {}:{} ({}). \
+                Check the proxy environment variables \
+                (http_proxy/https_proxy/all_proxy) or start the \
+                proxy they point at."
+                   proxy_url.host proxy_url.port message)
+          , Unix::Unix_error (error, _, _) =>
+              panic!
+                (format!
+                   "ERR_PROXY_CONNECT: cannot connect to proxy {}:{} ({}). \
+                Check the proxy environment variables \
+                (http_proxy/https_proxy/all_proxy) or start the \
+                proxy they point at."
+                   proxy_url.host proxy_url.port
+                   (Unix::error_message error)))
+    })() /*RT-TODO: catch arms*/ { }
+    }
+}
+
+pub fn empty_source() {
+    { read : (|_, _, _| 0) }
+}

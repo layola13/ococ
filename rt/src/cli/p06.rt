@@ -1,0 +1,858 @@
+// Ported from lib/cli.ml (ococ 0.1.249), part 06.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+// RT-TODO: continuation of load_context (scope fixed in compile loop)
+pub fn load_context_cont1() -> RtAny {
+                                  [
+                                    ("baseURL", Json.String (root + "/v1"));
+                                    ("provider", Json.String "litellm");
+                                  ]);
+                         };
+                       models =
+                         crate::subscription_models::litellm::apply ~configured
+                           snapshot.models discovered;
+                     },
+                     [] ))
+      ;
+      let discover_google_plan catalog =
+        match find_snapshot catalog "google" with
+        | None -> catalog
+        | Some google ->
+            replace_snapshot catalog
+              (crate::subscription_models::google_plan_snapshot google)
+      ;
+      /* GitLab workflow discovery (gitlab.ts load): stored logins only,
+         instance pinned by OAuth metadata, project from the origin
+         remote, aiChatAvailableModels for its root namespace. Failure
+         keeps the previous overlay (failed list). */
+      let discover_gitlab catalog =
+        match find_snapshot catalog "gitlab" with
+        | None -> (catalog, [])
+        | Some snapshot -> (
+            let credential = credential_for "gitlab" ;
+            let auth, credential_instance =
+              match credential with
+              | Some { value = Credential.OAuth { access; metadata; _ }; _ } ->
+                  ( Some (Poly::Oauth access),
+                    metadata_string metadata "instanceUrl" )
+              | Some { value = Credential.Key { key; _ }; _ } ->
+                  (Some (Poly::Key key), None)
+              | _ -> (None, None)
+            ;
+            match auth with
+            | None -> (catalog, [])
+            | Some auth ->
+                let provider_instance =
+                  rt_option_bind snapshot.provider.settings
+                    (crate::models_catalog::field_string "instanceUrl")
+                ;
+                let instance =
+                  crate::subscription_models::gitlab_discovery::instance_url
+                    ~credential_instance ~provider_instance
+                    env_instance: (rt_sys_getenv_opt "GITLAB_INSTANCE_URL")
+                ;
+                let headers =
+                  crate::subscription_models::gitlab_discovery::headers auth
+                  @ [ ("accept", "application/json");
+                      ("user-agent", user_agent ()) ]
+                ;
+                let encode_path path =
+                  let buffer = rt_buffer_create (rt_string_length path * 3) ;
+                  rt_string_iter
+                    (fun ch ->
+                      match ch with
+                      | 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '-' | '_' | '.'
+                      | '~' ->
+                          rt_buffer_add_char buffer ch
+                      | ch ->
+                          rt_buffer_add_string buffer
+                            (format! "%%%02X" (rt_char_code ch)))
+                    path;
+                  rt_buffer_contents buffer
+                ;
+                let root_namespace =
+                  match crate::project_id::origin_normalized start with
+                  | None -> None
+                  | Some normalized -> (
+                      match rt_string_index_opt normalized '/' with
+                      | None -> None
+                      | Some slash ->
+                          let path =
+                            rt_string_sub normalized (slash + 1)
+                              (rt_string_length normalized - slash - 1)
+                          ;
+                          let path =
+                            if
+                              rt_string_length path > 4
+                              && rt_string_sub path (rt_string_length path - 4) 4
+                                 = ".git"
+                            then rt_string_sub path 0 (rt_string_length path - 4)
+                            else path
+                          ;
+                          match
+                            discovery_http method_: "GET"
+                              url: 
+                                (instance + "/api/v4/projects/"
+                                + encode_path path)
+                              ~headers body: None
+                          with
+                          | None -> None
+                          | Some project -> (
+                              /* Root namespace is the first segment of
+                                 the project's full path. */
+                              let full_path =
+                                rt_option_bind (crate::json::find "path_with_namespace" project)
+                                  crate::json::as_string
+                              ;
+                              match full_path with
+                              | None -> None
+                              | Some full_path -> (
+                                  let root_segment =
+                                    match rt_string_index_opt full_path '/' with
+                                    | Some i -> rt_string_sub full_path 0 i
+                                    | None -> full_path
+                                  ;
+                                  match
+                                    discovery_http method_: "GET"
+                                      url: 
+                                        (instance + "/api/v4/groups/"
+                                        + encode_path root_segment)
+                                      ~headers body: None
+                                  with
+                                  | None -> None
+                                  | Some group -> (
+                                      match crate::json::find "id" group with
+                                      | Some (Json.Number id) ->
+                                          Some ("gid://gitlab/Group/" + id)
+                                      | _ -> None))))
+                ;
+                (match root_namespace with
+                 | None -> (catalog, [ "gitlab" ])
+                 | Some root_namespace -> (
+                     let body =
+                       Json.Object
+                         [
+                           ( "query",
+                             Json.String
+                               crate::subscription_models::gitlab_discovery::query );
+                           ( "variables",
+                             Json.Object
+                               [
+                                 ( "rootNamespaceId",
+                                   Json.String root_namespace );
+                               ] );
+                         ]
+                     ;
+                     match
+                       discovery_http method_: "POST"
+                         url: (instance + "/api/graphql")
+                         headers: 
+                           (("content-type", "application/json") :: headers)
+                         body: (Some (crate::json::to_string body))
+                     with
+                     | None -> (catalog, [ "gitlab" ])
+                     | Some json ->
+                         let discovered =
+                           crate::subscription_models::gitlab_discovery::decode json
+                         ;
+                         if discovered = [] then (catalog, [])
+                         else
+                           ( replace_snapshot catalog
+                               {
+                                 snapshot with
+                                 models =
+                                   crate::subscription_models::gitlab_apply
+                                     snapshot.models discovered;
+                               },
+                             [] ))))
+      ;
+      /* Watching starts when the console_watches flag is on and the
+         Console's config says the workspace has event watches, and
+         stops when either no longer holds (opencode.ts publish +
+         syncWatches). Headers resolve on every use, so a refreshed
+         token is the one sent. */
+      let sync_console_watches ~connection_id ~server ~metadata ~watching =
+        if not watching then crate::console_watch::sync None
+        else
+          let org_id =
+            match rt_list_assoc_opt "orgID" metadata with
+            | Some (Json.String org_id) -> Some org_id
+            | _ -> None
+          ;
+          crate::console_watch::sync
+            (Some
+               {
+                 crate::console_watch::key =
+                   crate::json::to_string
+                     (Json.Array
+                        [
+                          Json.String server;
+                          Json.String connection_id;
+                          (match org_id with
+                          | Some org_id -> Json.String org_id
+                          | None -> Json.Null);
+                        ]);
+                 server;
+                 headers =
+                   (fun () ->
+                     match crate::credential::active_entry credentials "opencode" with
+                     | Some { crate::credential::value = Credential.External _; _ }
+                     | None ->
+                         None
+                     | Some { crate::credential::value; _ } ->
+                         let access, metadata =
+                           match value with
+                           | Credential.OAuth { access; metadata; _ } ->
+                               (access, metadata)
+                           | Credential.Key { key; metadata } -> (key, metadata)
+                           | Credential.External _ -> ("", None)
+                         ;
+                         if access = "" then None
+                         else
+                           Some
+                             (crate::connect::console_headers ~access
+                                metadata: (rt_option_value metadata default: [])));
+               })
+      ;
+      let console_watches_flag () =
+        crate::server_seed::resolve_flags channel: app_channel config_entries
+        |> rt_list_assoc_opt "console_watches"
+        |> rt_option_map (fun (state : crate::server_seed::flag_state) -> state.enabled)
+        |> rt_option_value default: false
+      ;
+      let discover_console catalog =
+        let credential =
+          match crate::credential::active_entry credentials "opencode" with
+          | Some _ as found -> found
+          | None -> credential_for "opencode"
+        ;
+        match credential with
+        | None ->
+            console_entry = None;
+            console_connection = None;
+            crate::console_watch::sync None;
+            catalog
+        | Some ({ id = connection_id; value; _ } : crate::credential::entry) -> (
+            let access, metadata =
+              match value with
+              | Credential.OAuth { access; metadata; _ } -> (access, metadata)
+              | Credential.Key { key; metadata } -> (key, metadata)
+              | Credential.External _ -> ("", None)
+            ;
+            if access = "" then {
+              console_entry = None;
+              console_connection = None;
+              crate::console_watch::sync None;
+              catalog
+            }
+            else
+              let server =
+                crate::connect::console_server (rt_option_value metadata default: [])
+              ;
+              /* A load that fails for the connection already in place
+                 keeps its last config: dropping it would lift
+                 organization policy while the credential keeps
+                 working. A different connection, a 404 (no document
+                 in the workspace) or a signed-out/SSO answer clears
+                 it (plugin/provider/opencode.ts). */
+              let keep_last () =
+                if *console_connection = Some connection_id then
+                  match *console_entry with
+                  | Some entry -> (
+                      match crate::config_load::entry_info entry with
+                      | Some info ->
+                          fst (crate::models_catalog::apply_config catalog info)
+                      | None -> catalog)
+                  | None -> catalog
+                else {
+                  console_entry = None;
+                  console_connection = Some connection_id;
+                  crate::console_watch::sync None;
+                  catalog
+                }
+              ;
+              match
+                crate::console_watch::http_transport method_: "GET"
+                  url: (crate::connect::console_config_url ~server)
+                  headers: 
+                    (("user-agent", user_agent ())
+                    :: ("accept", "application/json")
+                    :: crate::connect::console_headers ~access
+                         metadata: (rt_option_value metadata default: []))
+                  body: None timeout: 15.
+              with
+              | Ok (404, _, _) | Ok (401, _, _) | Ok (403, _, _) ->
+                  console_entry = None;
+                  console_connection = Some connection_id;
+                  crate::console_watch::sync None;
+                  catalog
+              | Ok (status, response_headers, body)
+                when status >= 200 && status < 300 -> (
+                  match crate::json::parse body with
+                  | Ok remote -> (
+                      /* ConfigIntegration.Remote + make: only the
+                         allow-listed, sanitized keys enter config
+                         entries; a strict-key malformation rejects
+                         the document and keeps the last one. */
+                      match crate::config_load::remote_document remote with
+                      | Some remote_config ->
+                          let entry =
+                            Config_load.Integration
+                              {
+                                integration_id = "opencode";
+                                organization =
+                                  (match metadata with
+                                   | Some fields -> (
+                                       match rt_list_assoc_opt "orgName" fields with
+                                       | Some (Json.String name) -> Some name
+                                       | _ -> None)
+                                   | None -> None);
+                                info = remote_config;
+                              }
+                          ;
+                          let denied =
+                            crate::managed_policy::integration_denied
+                              (lockdown_statements config_entries)
+                              credentials "opencode"
+                          ;
+                          let entry =
+                            if denied then crate::config_load::withhold entry else entry
+                          ;
+                          sync_console_watches ~connection_id ~server
+                            metadata: (rt_option_value metadata default: [])
+                            watching: 
+                              ((not denied)
+                              && rt_list_mem_assoc crate::console_watch::header
+                                   response_headers
+                              && console_watches_flag ());
+                          console_entry = Some entry;
+                          console_connection = Some connection_id;
+                          let info =
+                            rt_option_value (crate::config_load::entry_info entry)
+                              default: crate::config::empty
+                          ;
+                          fst (crate::models_catalog::apply_config catalog info)
+                      | None -> keep_last ())
+                  | Error _ -> keep_last ())
+              | _ -> keep_last ())
+      ;
+      /* config.ts loadWellknown: each registered source whose auth
+         credential is a key resolves its embedded + remote config
+         (failure keeps the last resolved config; logging out drops
+         it). Documents enter entries after the Console document;
+         managed integration.use deny withholds all but policies. */
+      let discover_wellknown catalog =
+        let service =
+          wellknown_service_of_db (rt_option_map crate::store_wiring::db wired)
+        ;
+        if crate::wellknown::origins service = [] then {
+          wellknown_entries = [];
+          catalog
+        }
+        else
+          let lockdown = lockdown_statements config_entries ;
+          let documents = ref [] ;
+          let catalog =
+            rt_list_fold_left
+              (fun catalog (entry : crate::wellknown::entry) ->
+                let variables =
+                  match entry.manifest.auth with
+                  | Some auth -> (
+                      /* credentials.list(...).at(-1): the last, i.e.
+                         active/newest, credential decides. */
+                      match
+                        rt_list_rev
+                          (crate::credential::list credentials entry.integration_id)
+                      with
+                      | { crate::credential::value = Credential.Key { key; _ }; _ }
+                        :: _ ->
+                          Some [ (auth.crate::wellknown::env, key) ]
+                      | _ -> None)
+                  | None -> None
+                ;
+                match variables with
+                | None ->
+                    crate::wellknown::clear_cached service entry.origin;
+                    catalog
+                | Some variables ->
+                    let configs =
+                      match
+                        crate::wellknown::resolve_service service entry variables
+                      with
+                      | Ok configs -> configs
+                      | Error _ -> crate::wellknown::cached service entry.origin
+                    ;
+                    rt_list_fold_left
+                      (fun catalog config ->
+                        match
+                          crate::config_load::parse_document
+                            getenv: (fun name ->
+                              match rt_list_assoc_opt name variables with
+                              | Some _ as value -> value
+                              | None -> rt_sys_getenv_opt name)
+                            home: paths.home dir: entry.origin
+                            source: entry.origin (crate::json::to_string config)
+                        with
+                        | Some info, _, _ ->
+                            let document =
+                              Config_load.Wellknown
+                                { integration_id = entry.integration_id; info }
+                            ;
+                            let document =
+                              if
+                                crate::managed_policy::denied lockdown
+                                  "integration.use" entry.integration_id
+                              then crate::config_load::withhold document
+                              else document
+                            ;
+                            documents = *documents @ [ document ];
+                            let info =
+                              rt_option_value
+                                (crate::config_load::entry_info document)
+                                default: crate::config::empty
+                            ;
+                            fst (crate::models_catalog::apply_config catalog info)
+                        | None, _, _ -> catalog)
+                      catalog configs)
+              catalog
+              (try crate::wellknown::entries service with _ -> [])
+          ;
+          wellknown_entries = *documents;
+          catalog
+      ;
+      /* One background discovery pass over [base]: local, gateway,
+         then subscription (copilot/digitalocean/litellm/console).
+         Each stage reports the provider ids that failed so the poll
+         merge keeps their previous overlay; the Console stage also
+         reports its config entry as the notify key, since a Console
+         document can move policies without moving provider
+         snapshots. google-ai-plan is a pure catalog transform and
+         well-known documents have their own reload/poll, so both
+         stay inline in [discover_models]. */
+      /* Claude Agent catalog (provider.ts + claude/status.ts): the
+         saved model list injects at once; when connected, a probe
+         (never sends a message) refreshes models and login status.
+         Remote environments skip the plugin in the original; this
+         process is always local. */
+      let discover_claude catalog =
+        let storage =
+          crate::claude_agent::file_storage
+            (rt_filename_concat paths.state "plugin-storage.json")
+        ;
+        let saved, saved_price_source =
+          crate::claude_agent::catalog_load_full storage
+        ;
+        let catalog =
+          crate::claude_agent::inject_catalog price_source: saved_price_source catalog
+            saved
+        ;
+        let connected =
+          crate::credential::list credentials crate::claude_agent::provider_id != []
+        ;
+        if not connected then (catalog, [])
+        else
+          let snapshot =
+            rt_list_find_opt
+              (fun (snap : crate::models_catalog::snapshot) ->
+                snap.provider.id = crate::claude_agent::provider_id)
+              catalog
+          ;
+          let connection =
+            match snapshot with
+            | Some snapshot ->
+                crate::claude_agent_proc::connection_env rt_sys_getenv_opt
+                  settings: snapshot.provider.settings
+                  headers: snapshot.provider.headers
+                  body: snapshot.provider.body
+            | None -> []
+          ;
+          let status =
+            crate::claude_agent::refresh_status getenv: rt_sys_getenv_opt
+              directory: start ~connection
+          ;
+          claude_agent_status = status;
+          (match status with
+           | Claude_agent.Ready { probe; _ } ->
+               let models =
+                 crate::claude_agent::catalog_from_probe probe.models saved
+               ;
+               let base_url =
+                 match rt_list_assoc_opt "ANTHROPIC_BASE_URL" connection with
+                 | Some _ as url -> url
+                 | None -> rt_sys_getenv_opt "ANTHROPIC_BASE_URL"
+               ;
+               let price_source =
+                 crate::claude_agent::price_source_of_account probe.account base_url
+               ;
+               crate::claude_agent::catalog_save_full storage ?price_source models;
+               ( crate::claude_agent::inject_catalog ?price_source catalog models,
+                 [] )
+           | _ -> (catalog, []))
+      ;
+      let discover_pass base =
+        let catalog, failed = discover_local base ;
+        let catalog, failed' = discover_gateway catalog ;
+        let catalog, failed'' = discover_copilot catalog ;
+        let catalog, failed''' = discover_digitalocean catalog ;
+        let catalog, failed'''' = discover_litellm catalog ;
+        let catalog, failed''''' = discover_gitlab catalog ;
+        let catalog, _failed_claude = discover_claude catalog ;
+        let catalog = discover_console catalog ;
+        let notify_key =
+          match *console_entry with
+          | None -> ""
+          | Some entry ->
+              crate::json::to_string
+                (Json.Object
+                   [
+                     ( "organization",
+                       match entry with
+                       | Config_load.Integration { organization; _ } ->
+                           rt_option_fold none: Json.Null
+                             some: (fun name -> Json.String name)
+                             organization
+                       | _ -> Json.Null );
+                     ( "info",
+                       match crate::config_load::entry_info entry with
+                       | Some info -> crate::config::info_to_json info
+                       | None -> Json.Null );
+                   ])
+        ;
+        ( catalog,
+          failed @ failed' @ failed'' @ failed''' @ failed'''' @ failed''''',
+          notify_key )
+      ;
+      /* [apply_discovery] only makes sure the poller is running
+         against the newest base; the overlay itself folds over the
+         catalog in [finalize_catalog], so clearing it restores the
+         catalog snapshots instead of leaving discovered ones baked
+         into the merged base. */
+      let discovery_signature =
+        let providers =
+          rt_option_value config.providers default: []
+          |> rt_list_map (fun (id, (item : crate::config::provider)) ->
+                 id + "="
+                 + crate::json::to_string
+                     (Json.Object
+                        [
+                          ( "settings",
+                            rt_option_value item.settings default: Json.Null );
+                          ( "discovery",
+                            rt_option_value item.discovery default: Json.Null );
+                        ]))
+          |> rt_string_concat ";"
+        ;
+        providers + "|"
+        + rt_string_concat ","
+            (rt_list_map
+               (fun (entry : crate::credential::entry) ->
+                 entry.integration_id + ":" + entry.id)
+               (crate::credential::all credentials))
+        + "|"
+        + rt_string_concat ","
+            (rt_list_map
+               (fun name ->
+                 name + "="
+                 + (match rt_sys_getenv_opt name with
+                    | Some value when value != "" ->
+                        crate::digest::to_hex (crate::digest::string value)
+                    | _ -> ""))
+               [
+                 "COPILOT_GITHUB_TOKEN";
+                 "LITELLM_BASE_URL";
+                 "LITELLM_PROXY_URL";
+                 "LITELLM_API_KEY";
+                 "LITELLM_PROXY_API_KEY";
+               ])
+      ;
+      let apply_discovery catalog =
+        let kick =
+          rt_mutex_lock discovery_mutex;
+          crate::fun::protect
+            finally: (fun () -> rt_mutex_unlock discovery_mutex)
+            (fun () ->
+              discovery_state.base <- catalog;
+              discovery_state.fetch <- discover_pass;
+              let changed = discovery_state.signature != discovery_signature ;
+              if changed then {
+                discovery_state.signature <- discovery_signature;
+                discovery_state.overlay <- []
+              };
+              if not discovery_state.started then {
+                discovery_state.started <- true;
+                Poly::Start
+              }
+              else if changed then Poly::Retry
+              else Poly::None)
+        ;
+        (match kick with
+         | Poly::Start ->
+             ignore
+               (rt_thread_create
+                  (fun () ->
+                    let loop () =
+                      (try discovery_poll discovery_state with _ -> ());
+                      /* each pass re-runs the local/gateway probes
+                         (child processes, connects) and allocates a
+                         full discovered catalog; on a low-memory host
+                         poll every 5 min instead of 30 s (config
+                         changes still retry at once, below) */
+                      rt_thread_delay
+                        (crate::gc_policy::by_tier full: 30.0 t128: 300.0 t64: 600.0
+                           t32: 1800.0 ());
+                      loop ()
+                    ;
+                    loop ())
+                  ())
+         | Poly::Retry ->
+             /* config.updated reload attempts at once instead of
+                waiting out the poll interval. */
+             ignore
+               (rt_thread_create
+                  (fun () -> try discovery_poll discovery_state with _ -> ())
+                  ())
+         | Poly::None -> ());
+        catalog
+      ;
+      let discover_models catalog =
+        apply_discovery catalog |> discover_google_plan |> discover_wellknown
+      ;
+      let connected_ids = ref (connected_ids_of ()) ;
+      let connected = ref (rt_list_mem crate::free_models::provider_id *connected_ids) ;
+      /* Catalog: models.dev base through Catalog_fetch (populate /
+         refresh / KV cache, offline falls back to cache or empty),
+         prepared like the models-dev plugin, configured
+         providers/models overlaid, then the free-model transforms so
+         signed-out opencode free models are enabled with the public
+         key and paid opencode models are disabled. */
+      let catalog_refresh_apply = ref (fun _raw -> ()) ;
+      let compute_catalog () =
+        let started = rt_unix_gettimeofday () ;
+        let raw =
+          load_catalog
+            on_refresh: (fun raw -> *catalog_refresh_apply raw)
+            paths
+        ;
+        crate::tui_wiring::timing_log "catalog.fetch_decode" started;
+        let started = rt_unix_gettimeofday () ;
+        let base = crate::models_catalog::prepare raw ;
+        crate::tui_wiring::timing_log "catalog.prepare" started;
+        /* No synchronous Gc.compact here: it paused first frame for
+           the whole major-heap compaction. The TUI startup thread
+           compacts after the first frame lands (idle RSS returns
+           the catalog parse pages then). */
+        let started = rt_unix_gettimeofday () ;
+        let overlaid, _configured =
+          crate::models_catalog::apply_config base (live_config ())
+        ;
+        crate::tui_wiring::timing_log "catalog.apply_config" started;
+        let started = rt_unix_gettimeofday () ;
+        let overlaid = discover_models overlaid ;
+        crate::tui_wiring::timing_log "catalog.discovery" started;
+        /* Claude Agent provider + saved models are present before
+           the first discovery poll lands (provider.ts register). */
+        let saved, price_source =
+          crate::claude_agent::catalog_load_full
+            (crate::claude_agent::file_storage
+               (rt_filename_concat paths.state "plugin-storage.json"))
+        ;
+        crate::claude_agent::inject_catalog ?price_source overlaid saved
+      ;
+      /* --mem 32 and below: only usable providers are decoded */
+      if crate::gc_policy::minimal_ui () then {
+        let configured =
+          rt_list_map fst
+            (rt_option_value (live_config ()).crate::config::providers default: [])
+        ;
+        let env_set name =
+          match rt_sys_getenv_opt name with Some v -> v != "" | None -> false
+        ;
+        crate::models_catalog::snapshot_filter =
+          Some
+            (fun (snap : crate::models_catalog::snapshot) ->
+              let id = snap.provider.id ;
+              id = crate::free_models::provider_id
+              || id = crate::free_models::go_provider_id
+              || rt_list_mem id configured || rt_list_mem id *connected_ids
+              || (match snap.provider.integration_id with
+                  | Some i -> rt_list_mem i *connected_ids
+                  | None -> false)
+              || rt_list_exists env_set snap.environment)
+      };
+      /* pre-finalize catalog the plugin transforms load over */
+      let catalog_base = ref (if defer_catalog then [] else compute_catalog ()) ;
+      let agents =
+        crate::agent::apply_documents home: paths.home
+          (crate::agent::registry_of
+             (crate::agent::builtins home: paths.home
+                full_codemode: 
+                  (crate::server_seed::resolve_flags channel: app_channel config_entries
+                   |> rt_list_assoc_opt "full_codemode"
+                   |> rt_option_map (fun (state : crate::server_seed::flag_state) ->
+                          state.enabled)
+                   |> rt_option_value default: false)
+                ()))
+          (agent_documents config_entries)
+      ;
+      /* Plugin transform state: configured/discovered plugins load
+         over the seeded registries and their agent/command/provider/
+         model snapshots merge back (core/state.ts replay), before the
+         free-model transforms run over the merged catalog. */
+      let plugin_entries, _diagnostics = crate::plugin::entries_of_config config ;
+      /* plugin/module.ts: plugin.use deny blocks the load. */
+      let plugin_entries =
+        let statements =
+          crate::managed_policy::statements_of_entries (live_entries ())
+        ;
+        rt_list_filter
+          (fun entry ->
+            let spec = crate::plugin::entry_target entry ;
+            let target =
+              if rt_filename_is_relative spec then spec
+              else
+                /* resolve .. lexically like path.resolve */
+                let parts =
+                  rt_list_fold_left
+                    (fun acc part ->
+                      match (part, acc) with
+                      | ("" | "."), _ -> acc
+                      | "..", _ :: rest -> rest
+                      | part, _ -> part :: acc)
+                    [] (rt_string_split_on_char '/' spec)
+                ;
+                "/" + rt_string_concat "/" (rt_list_rev parts)
+            ;
+            not (crate::managed_policy::plugin_denied statements ~target ~spec))
+          plugin_entries
+      ;
+      let seed_commands =
+        crate::server_seed::commands_with entries: config_entries mcp_prompts: [] config
+        |> rt_list_filter_map (fun command ->
+               match crate::json::find "name" command with
+               | Some (Json.String name) ->
+                   Some
+                     ( name,
+                       match crate::json::find "description" command with
+                       | Some (Json.String description) -> Some description
+                       | _ -> None )
+               | _ -> None)
+      ;
+      /* Attribution plugins (plugin/provider/attribution.ts): stamp
+         gateway attribution headers on matching providers; llmgateway
+         only for configured+active integrations. Then the free-model
+         transforms over the merged catalog. */
+      let finalize_catalog catalog =
+        /* Background discovery overlay (local/gateway/subscription)
+           folds over the merged base here, non-destructively, so a
+           cleared overlay restores the catalog snapshots. */
+        let catalog =
+          crate::models_catalog::apply_discovery_overlay catalog discovery_state.overlay
+        ;
+        /* config/plugin/policy.ts: provider.use / integration.use deny
+           removes the provider from the catalog. */
+        let statements = crate::managed_policy::statements_of_entries config_entries ;
+        let catalog =
+          rt_list_filter
+            (fun (snap : crate::models_catalog::snapshot) ->
+              not (crate::managed_policy::denied statements "provider.use" snap.provider.id)
+              && not
+                   (crate::managed_policy::integration_denied statements credentials
+                      (rt_option_value snap.provider.integration_id
+                         default: snap.provider.id)))
+            catalog
+        ;
+        let catalog =
+          rt_list_fold_left
+            (fun catalog (rule : crate::provider_plugins::attribution::rule) ->
+              let configured =
+                if rule.configured_only then Some *connected_ids else None
+              ;
+              let providers =
+                crate::provider_plugins::attribution::apply ?configured rule
+                  (rt_list_map
+                     (fun (snap : crate::models_catalog::snapshot) -> snap.provider)
+                     catalog)
+              ;
+              rt_list_map2
+                (fun (snap : crate::models_catalog::snapshot) provider ->
+                  { snap with provider })
+                catalog providers)
+            catalog crate::provider_plugins::attribution::rules
+        ;
+        crate::free_models::prepare getenv: rt_sys_getenv_opt connected: *connected catalog
+      ;
+      let load_server_plugins agents catalog =
+        crate::cli_wire::load_plugins install: *plugin_install_hook
+          config_directories: 
+            [ paths.config; rt_filename_concat start ".opencode" ]
+          config_directory: paths.config entries: plugin_entries ~agents
+          ~catalog commands: seed_commands
+      ;
+      /* Pre-finalize catalog the free-model transforms run over;
+         plugin transforms merge into it, catalog refresh replaces it.
+         Kept so a connection change can re-finalize (paid opencode
+         models enable on sign-in, disable on sign-out). */
+      let merged_base = ref *catalog_base ;
+      let refresh_connected () =
+        let ids = connected_ids_of () ;
+        if ids != *connected_ids then {
+          connected_ids = ids;
+          connected = rt_list_mem crate::free_models::provider_id ids;
+          match *ctx_ref with
+          | Some ctx ->
+              ctx.connected <- *connected;
+              ctx.connected_ids <- ids;
+              ctx.catalog <- finalize_catalog *merged_base
+          | None -> ()
+        }
+      ;
+      let ctx =
+        {
+          config;
+          config_entries = insert_console_entry config_entries;
+          wired;
+          store;
+          credentials;
+          catalog = finalize_catalog *catalog_base;
+          connected = *connected;
+          connected_ids = *connected_ids;
+          refresh_connected;
+          agents;
+          formatter = crate::cli_wire::formatter_of_config directory: start config;
+          identity_service = ref None;
+          goal = ref None;
+          plugin_commands = [];
+          plugin_default_model = None;
+          plugin_wiring = None;
+          deferred_plugin_load = ref None;
+          deferred_catalog_load = ref None;
+          catalog_plugins_wait = ref None;
+          finalize_reloaded_catalog = ref None;
+          catalog_mutex = rt_mutex_create ();
+          deep;
+          compaction_executor = ref None;
+          compaction_model_override = rt_hashtbl_create 8;
+          compaction_model_override_mutex = rt_mutex_create ();
+          save_limits = rt_hashtbl_create 8;
+          save_limits_mutex = rt_mutex_create ();
+          priten_auto = rt_hashtbl_create 8;
+          priten_auto_mutex = rt_mutex_create ();
+          save_limit_forced_model = rt_hashtbl_create 4;
+          upstream_session_ids = crate::upstream_session::create ();
+          config_wire;
+        }
+      ;
+      (match *plugin_host_hooks_register with
+       | Some register -> (try register ctx with _ -> ())
+       | None -> ());
+      catalog_refresh_apply =
+        (fun raw ->
+          let prepared = crate::models_catalog::prepare raw ;
+          crate::gc_policy::trace "refresh.apply.prepared";
+          let configured =
+            fst (crate::models_catalog::apply_config prepared (live_config ()))
+          ;
+          crate::gc_policy::trace "refresh.apply.configured";
+}

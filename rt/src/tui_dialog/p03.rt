@@ -1,0 +1,876 @@
+// Ported from lib/tui_dialog.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+pub fn model_dialog(theme: _, color_enabled: _, current: _, current_identity: _, connected: _, true: _, integration_id: _, integration_name: _, discovering: _, false: _, provider_key: _, ome: _, favorite_key: _, favorites_at_open: _, recent_at_open: _, recents_current: _, models: _) /* RT-TODO: labelled/optional params */ {
+/* dialogs/model.rs build: favorites_at_open is kept across
+     rebuilds of one open dialog (cx.keep); dialogs/free_models.rs
+     captures favorites and recents at open. A fresh open (no
+     snapshot passed) captures the current lists; a refresh
+     rebuild passes the open dialog's snapshot back in, so
+     toggling a favorite only moves the marker until reopen. */
+  /* dialogs/model.rs favorites_at_open/recent are Vec<Model>:
+     identity is the pair, so "a/b"+"c" and "a"+"b/c" do not
+     share a snapshot entry the way their joined values would */
+  let identity_of model = (model.provider_id, model.model_id);
+  /* dialogs/model.rs current is Option<Model>: the pair decides
+     focus/marker/kept/favorite-title; the joined string is only
+     the generic select spelling */
+  let current =
+    match (current, current_identity) { /* RT-TODO: match arms/close */
+    Some _ as current, _ => current
+    None, Some (provider_id, model_id) =>         Some (provider_id + "/" + model_id)
+    None, None => None;
+  let favorites_at_open =
+    match favorites_at_open { /* RT-TODO: match arms/close */
+    Some snapshot => snapshot
+    None =>         models
+        > list_filter (|model| model.favorite)
+        > list_sort (|a b|                compare
+                 (option_value a.favorite_rank ~default:max_int)
+                 (option_value b.favorite_rank ~default:max_int))
+        > list_map identity_of;
+  let recent_at_open =
+    match recent_at_open { /* RT-TODO: match arms/close */
+    Some snapshot => snapshot
+    None =>         models
+        > list_filter (|model| model.recent_rank != None)
+        > list_sort (|a b|                compare
+                 (option_value a.recent_rank ~default:max_int)
+                 (option_value b.recent_rank ~default:max_int))
+        > list_map identity_of;
+  let favorite_at_open model =
+    list_mem (identity_of model) favorites_at_open;
+  /* dialog-model.tsx footer actions carry the keymap label of
+     model.dialog.provider / model.dialog.favorite; an unbound
+     action is not drawn (dialog-select visibleActions) */
+  let footer_actions connect_title options =
+    list_filter_map
+      (|(title, key)| option_map (|key| (title, key)) key)
+      [
+        (connect_title, provider_key);
+        (model_favorite_title options current current_identity,
+         favorite_key);
+      ];
+  let footer_secondary = if provider_key = None { 0 } else { 1;
+  /* dialogs/model.rs marked / free_models.rs: the favorite
+     marker's footer_fg is text.formfield.selected, kept on the
+     highlighted row (ui/select.rs option_row) */
+  let marker =
+    (option_value theme ~default:crate::tui_theme::default).text_formfield.selected;
+  let favorite_fg model = if model.favorite { Some marker } else { None;
+  if (not connected) && integration_id = None {
+    /* dialogs/free_models.rs: no connected provider -> Free
+       models, free models only, favorites first, then most
+       recently used, then server order. Its open-time snapshots
+       are Model::key strings ("<providerID>/<modelID>"), unlike
+       the connected catalog's Model pairs, so "a/b"+"c" and
+       "a"+"b/c" share a favorite/recent entry here; the marker
+       and favorite title still read the pair (favorite_now). */
+    let key_of_identity (provider_id, model_id) =
+      provider_id + "/" + model_id;
+    let favorite_keys = list_map key_of_identity favorites_at_open;
+    let recent_keys = list_map key_of_identity recent_at_open;
+    let favorite_at_open model =
+      list_mem (key_of_identity (identity_of model)) favorite_keys;
+    let recent_at_open_rank model =
+      let key = key_of_identity (identity_of model);
+      let /* RT-TODO: local rec fn */ go index = match _arg { /* RT-TODO: function arms/close */
+        Vec::new() => max_int
+        value  /* RT-TODO: cons */ +  rest => if value = key { index } else { go (index + 1) rest;
+      go 0 recent_keys;
+    let models =
+      models
+      > list_filter (|model| model.free && not model.deprecated)
+      > list_mapi (|index model| (index, model))
+      > list_sort (|(ia, a) (ib, b)|              /* free_models.rs options: favorites and recents as
+                they stood at open, then server order */
+             let favorite =
+               compare (not (favorite_at_open a)) (not (favorite_at_open b));
+             if favorite != 0 { favorite
+             } else {
+               let recent =
+                 compare (recent_at_open_rank a) (recent_at_open_rank b);
+               if recent != 0 { recent } else { compare ia ib);
+    let options =
+      models
+      > list_map (|(index, model)|              make_item
+               ~value:(model.provider_id + "/" + model.model_id)
+               ~title:model.name
+               /* dialogs/free_models.rs options: no description or
+                  search description -- filtering does not name the
+                  provider beside the title, unlike the connected
+                  model search. search_category still carries the
+                  provider for the search keys. */
+               /* order_rank is the server position: a search's
+                  equal scores keep it, not the favorites/recent
+                  list order above */
+               ~order_rank:index
+               ?detail:model.detail_text
+               ?footer:(if model.favorite { Some "*" } else { None)
+               ?footer_fg:(favorite_fg model)
+               ~search_footer:(if model.favorite { "*" } else { "")
+               ~search_text:(model.provider_name + " " + model.model_id)
+               ~search_category:model.provider_name ~free:model.free
+               ~favorite_priority:(favorite_at_open model)
+               ?recent_rank:model.recent_rank
+               ~model_identity:(identity_of model) ());
+    create ?theme ?color_enabled ?current ?current_identity ~kind:Model
+      ~free_models:true
+      ~model_favorites_at_open:favorites_at_open
+      ~model_recent_at_open:recent_at_open
+      ~title:(crate::i18n::tr "Free models") ~title_placeholder:(crate::i18n::tr "Search") ~flat:true
+      ~description:"Connect a provider for access to more models"
+      ?empty_view:
+        (if discovering { Some "Loading models\u{2026}" } else { None)
+      ~empty_spinner:discovering
+      ~footer_actions:(footer_actions "connect provider" options)
+      ~footer_secondary
+      options
+  } else {
+    /* dialogs/model.rs Catalog: Favorites and Recent sections
+       first, and a model there stays in its provider group too.
+       Providers follow POPULAR_PROVIDERS, then provider name
+       (localeCompare); inside a provider the server order
+       stands, free models are not moved first. The opencode
+       Free group goes last. Input is newest release first. */
+    let show_sections = connected && integration_id = None;
+    let free_group model =
+      integration_id = None && model.free && model.provider_id = "opencode";
+    let category_of model =
+      if not connected { ""
+      } } else { if free_group model { "Free"
+      } else { model.provider_name;
+    let item_of ~category ?description ?order_rank ?model_hidden
+        ?(pinned = false) model =
+      make_item
+        ~value:(model.provider_id + "/" + model.model_id)
+        ~title:model.name ~category ?description
+        /* dialogs/model.rs section(): a Favorites/Recent row has
+           no search description/footer, so a whitespace query
+           (flattened) falls back to its provider description
+           and its "Favorites"/"Recent" category footer; a
+           catalog row names the provider and keeps the marker */
+        ?search_description:
+          (if pinned { None } else { Some model.provider_name)
+        /* dialogs/model.rs with_facts: the highlighted model's
+           facts line under the list, on provider, Favorites,
+           Recent and search rows alike; empty keeps the line.
+           A deprecated favorite/recent has no catalog row, so
+           pinned() adds no facts to it */
+        ?detail:
+          (if pinned && model.deprecated { None
+           } else { Some model.facts_text)
+        ?footer:(if model.favorite { Some "*" } else { None)
+        ?footer_fg:(favorite_fg model)
+        ?search_footer:
+          (if pinned { None
+           } else { Some (if model.favorite { "*" } else { ""))
+        ~search_text:(model.provider_name + " " + model.model_id)
+        ~search_category:(category_of model) ~free:model.free
+        ~favorite_priority:(favorite_at_open model)
+        ?recent_rank:model.recent_rank
+        ?order_rank ~model_variants:model.variants ?model_hidden
+        ~model_pinned:pinned ~model_identity:(identity_of model) ();
+    /* dialog-model.tsx toOptions(favorites): the Favorites
+       section follows local.model.favorite() order (most
+       recently favorited first), not server order */
+    let favorites =
+      if not show_sections { Vec::new()
+      } else {
+        /* Catalog::of section(&favorites): the open-time list,
+           in its own order; a model favorited since open joins
+           only on reopen, one unfavorited since keeps its row
+           (marker gone) */
+        list_filter_map
+          (|identity|             list_find_opt (|model| identity_of model = identity) models)
+          favorites_at_open;
+    let recents =
+      if not show_sections { Vec::new()
+      } else {
+        match recents_current { /* RT-TODO: match arms/close */
+        Some identities =>             /* dialogs/model.rs Catalog::of: the Recent section
+               maps the preference list itself (local.recent(),
+               read fresh on every catalog rebuild), filtered by
+               the favorites-at-open set -- decode keeps duplicate
+               entries, so a model listed twice in model.json
+               gets two Recent rows, as a duplicated favorite
+               gets two Favorites rows above. The ranks on the
+               entries cannot carry that, so the caller passes
+               the list; without one the ranks stand in. */
+            identities
+            > list_filter (|identity|                    not (list_mem identity favorites_at_open))
+            > list_filter_map (|identity|                    list_find_opt
+                     (|model| identity_of model = identity)
+                     models)
+        None =>             models
+            > list_filter (|model|                    (not (favorite_at_open model))
+                   && model.recent_rank != None)
+            > list_sort (|a b|                    compare
+                     (option_value a.recent_rank ~default:max_int)
+                     (option_value b.recent_rank ~default:max_int));
+    let catalog =
+      models
+      > list_filter (|model| not model.deprecated)
+      > list_mapi (|index model| (index, model))
+      > list_sort (|(ia, a) (ib, b)|              if connected {
+               let popular =
+                 [
+                   "opencode-go"; "opencode"; "google-ai-plan"; "openai";
+                   "anthropic"; "claude-agent"; "github-copilot"; "google";
+                   "openrouter"; "vercel";
+                 ];
+               let provider_rank model =
+                 let /* RT-TODO: local rec fn */ go index = match _arg { /* RT-TODO: function arms/close */
+                   Vec::new() => list_length popular
+                   id  /* RT-TODO: cons */ +  rest =>                        if id = model.provider_id { index
+                       } else { go (index + 1) rest;
+                 go 0 popular;
+               let rank = compare (provider_rank a) (provider_rank b);
+               if rank != 0 { rank
+               } else {
+                 let name =
+                   crate::fuzzy::locale_compare a.provider_name b.provider_name;
+                 if name != 0 { name } else { compare ia ib
+             } else {
+               let free = compare (not a.free) (not b.free);
+               if free != 0 { free } else { compare ia ib)
+      > list_map snd
+      /* dialogs/model.rs Catalog rows keep a duplicated
+         provider/model as separate rows, and a search ranks
+         equal tiers by row index, so the rank rides each row:
+         keying it by identity would give both copies the last
+         copy's rank and let a model between them jump ahead of
+         the first. The pinned lookup below keeps the first
+         copy, like ModelIndex::get (or_insert). */
+      > list_mapi (|index model| (index, model));
+    let order_rank =
+      let table = hashtbl_create 1024;
+      list_iter
+        (|(index, model)|           if not (hashtbl_mem table (identity_of model)) {
+            hashtbl_add table (identity_of model) index)
+        catalog;
+      |model| hashtbl_find_opt table (identity_of model);
+    /* dialogs/model.rs collapsed: each group shows the newest
+       version of a model (same family and unversioned title,
+       newest first in list order) and one muted `+N more` row at
+       its end for the rest; the current, favorite and recent
+       models always show. Paid groups collapse first, then the
+       Free group, each with its own newest set. */
+    let collapsed models =
+      let newest = hashtbl_create 256;
+      let /* RT-TODO: local rec fn */ go hidden acc = match _arg { /* RT-TODO: function arms/close */
+        Vec::new() => list_rev acc
+        (rank, model)  /* RT-TODO: cons */ +  rest =>             let category = category_of model;
+            let kept =
+              model.favorite || model.recent_rank != None
+              ||
+              match current_identity { /* RT-TODO: match arms/close */
+              Some identity => identity_of model = identity
+              None =>                   current
+                  = Some (model.provider_id + "/" + model.model_id);
+            let first =
+              match model.family { /* RT-TODO: match arms/close */
+              None => true
+              Some family =>                   let key =
+                    ( model.provider_id,
+                      family + "\n" + model_unversioned model.name );
+                  if hashtbl_mem newest key { false
+                  } else { {
+                    hashtbl_add newest key ();
+                    true
+                  };
+            let hidden_now = not (kept || first);
+            let hidden = if hidden_now { hidden + 1 } else { hidden;
+            let item =
+              item_of ~category ~order_rank:rank
+                ?model_hidden:
+                  (if hidden_now { Some category } else { None)
+                model;
+            let group_ends =
+              match rest { /* RT-TODO: match arms/close */
+              Vec::new() => true
+              (_, next)  /* RT-TODO: cons */ +  _ => category_of next != category;
+            if hidden > 0 && group_ends {
+              let title = printf_sprintf "+%d more" hidden;
+              let more =
+                make_item ~value:(category + "/") ~title ~category
+                  ~title_muted:true ~model_more:category ();
+              go 0 (more  /* RT-TODO: cons */ +  item  /* RT-TODO: cons */ +  acc) rest
+            } else { go hidden (item  /* RT-TODO: cons */ +  acc) rest;
+      go 0 Vec::new() models;
+    /* dialogs/model.rs options partitions on the category, so a
+       provider literally named "Free" joins the Free group at
+       the end instead of holding its provider-order place */
+    let paid, free =
+      list_partition (|(_, model)| category_of model != "Free") catalog;
+    let options =
+      if not connected {
+        /* dialogs/model.rs Catalog::options, not connected (an
+           integration was named, else free_models shows): rows
+           carry no category and do not collapse; the free-first
+           catalog order stands, with favorites at open first
+           (stable). No Favorites/Recent sections. */
+        catalog
+        > list_stable_sort (|(_, a) (_, b)|                compare (not (favorite_at_open a)) (not (favorite_at_open b)))
+        > list_map (|(rank, model)|                item_of ~category:"" ~order_rank:rank model)
+      } else {
+        list_map
+          (|model|             item_of ~category:(crate::i18n::tr "Favorites") ~description:model.provider_name
+              ~pinned:true ?order_rank:(order_rank model) model)
+          favorites
+        + list_map
+            (|model|               item_of ~category:(crate::i18n::tr "Recent") ~description:model.provider_name
+                ~pinned:true ?order_rank:(order_rank model) model)
+            recents
+        + collapsed paid + collapsed free;
+    create ?theme ?color_enabled ?current ?current_identity ~kind:Model
+      ~size:Large
+      ~title:
+        (match integration_name { /* RT-TODO: match arms/close */
+         Some name when name != "" => name
+         _ => "Select model")
+      ~title_placeholder:"Search models" ~flat:true ~search_in_title:true
+      ?empty_view:
+        (if discovering { Some "Loading models\u{2026}" } else { None)
+      ~empty_spinner:discovering
+      ~footer_actions:
+        (footer_actions
+           (if connected { "connect integration"
+            } else { "view all integrations")
+           options)
+      ~footer_secondary
+      ~model_favorites_at_open:favorites_at_open
+      ~model_recent_at_open:recent_at_open options
+
+/* dialog-agent.tsx: title Select agent, placeholder Search agents,
+   title is the agent id, description beside it, current marked. */
+}
+pub fn agent_dialog(theme: _, color_enabled: _, current: _, agents: _) /* RT-TODO: labelled/optional params */ {
+let options =
+    agents
+    > list_map (|(id, description)|            make_item ~value:id ~title:id ?description ());
+  create ?theme ?color_enabled ?current ~kind:Agent ~title:"Select agent"
+    ~title_placeholder:"Search agents" ~search_in_title:true options
+
+/* dialog-session-list.tsx: server list limit 50 desc, parentID
+   null, archived false, scoped to the picker project/directory
+   unless allProjects; exact session id prepends even a child or
+   archived session; pins are global (tabs disabled only) and
+   lead under Pinned; remaining group Today or Date.toDateString;
+   search matches the fallback title or id, case-insensitive. */
+/* util/time.rs Year (%Y): four digits inside 0..9999, a signed
+   five outside (+10000, -0005) */
+}
+pub fn year_string(year: _) {
+if 0 <= year && year <= 9999 { printf_sprintf "%04d" year
+  } else { printf_sprintf "%+05d" year
+
+/* util/time.rs Zone::at: None outside the years chrono
+   represents, -262143..262142, read off the UTC day */
+}
+pub fn ms_in_chrono_range(ms: _) {
+let floor_div a b =
+    let q = int64_div a b;
+    if int64_rem a b != 0L && (a < 0L) != (b < 0L) { int64_pred q
+    } else { q;
+  let days = floor_div ms 86_400_000L;
+  let z = int64_add days 719_468L;
+  let era = floor_div z 146_097L;
+  let doe = int64_sub z (int64_mul era 146_097L);
+  let yoe =
+    int64_div
+      (int64_sub
+         (int64_add (int64_sub doe (int64_div doe 1460L))
+            (int64_div doe 36_524L))
+         (int64_div doe 146_096L))
+      365L;
+  let doy =
+    int64_sub doe
+      (int64_sub
+         (int64_add (int64_mul 365L yoe) (int64_div yoe 4L))
+         (int64_div yoe 100L));
+  let mp = int64_div (int64_add (int64_mul 5L doy) 2L) 153L;
+  let month = int64_add mp (if mp < 10L { 3L } else { -9L);
+  let year =
+    int64_add (int64_add yoe (int64_mul era 400L))
+      (if month <= 2L { 1L } else { 0L);
+  -262_143L <= year && year <= 262_142L
+
+/* util/time.rs Zone::Local.at(at as i64): the float truncates
+   toward zero, NaN reads as the epoch, a value past the i64
+   range saturates, and an instant whose UTC year is outside
+   the chrono years has no reading. The wall clock is the civil
+   reading of the instant plus the local offset (localtime_r,
+   answering 0 when it fails), so a year the C library cannot
+   read still reads in UTC instead of wrapping. Returns
+   (year, month, day, hour, minute). */
+}
+pub fn local_at_opt(ms: _) {
+let ms =
+    if float_is_nan ms { 0L
+    } } else { if ms >= 9223372036854775808. { int64_max_int
+    } } else { if ms <= -9223372036854775809. { int64_min_int
+    } else { int64_of_float ms;
+  if not (ms_in_chrono_range ms) { None
+  } else {
+    let seconds = int64_to_float ms / 1000.;
+    let offset =
+      match unix_localtime seconds { /* RT-TODO: match arms/close */
+      exception unix_Unix_error _ => 0
+      tm =>           /* days from civil (Howard Hinnant), as in
+             Tui_automations.days_of_date */
+          let days_of_date year month day =
+            let year = year - if month <= 2 { 1 } else { 0;
+            let era =
+              if year >= 0 { year / 400 } else { (year - 399) / 400;
+            let year_of_era = year - (era * 400);
+            let day_of_year =
+              (((153 * (if month > 2 { month - 3 } else { month + 9)) + 2)
+               / 5)
+              + day - 1;
+            (era * 146_097)
+            + (year_of_era * 365) + (year_of_era / 4) - (year_of_era / 100)
+            + day_of_year - 719_468;
+          let as_utc =
+            (float_of_int
+               (days_of_date (tm.unix_tm_year + 1900) (tm.tm_mon + 1)
+                  tm.tm_mday)
+             * 86_400.)
+            + float_of_int
+                 ((tm.tm_hour * 3600) + (tm.tm_min * 60) + tm.tm_sec);
+          int_of_float (as_utc - float_floor seconds);
+    let wall = int64_add ms (int64_mul (int64_of_int offset) 1000L);
+    let floor_div a b =
+      let q = int64_div a b;
+      if int64_rem a b != 0L && (a < 0L) != (b < 0L) { int64_pred q
+      } else { q;
+    let days = floor_div wall 86_400_000L;
+    let time =
+      int64_to_int (int64_sub wall (int64_mul days 86_400_000L));
+    /* civil from days (Howard Hinnant), as in
+       Tui_automations.date_from_days */
+    let shifted = int64_to_int days + 719_468;
+    let era =
+      if shifted >= 0 { shifted / 146_097
+      } else { (shifted - 146_096) / 146_097;
+    let day_of_era = shifted - (era * 146_097);
+    let year_of_era =
+      (day_of_era - (day_of_era / 1460) + (day_of_era / 36_524)
+       - (day_of_era / 146_096))
+      / 365;
+    let day_of_year =
+      day_of_era
+      - ((365 * year_of_era) + (year_of_era / 4) - (year_of_era / 100));
+    let month_shifted = ((5 * day_of_year) + 2) / 153;
+    let month =
+      if month_shifted < 10 { month_shifted + 3 } else { month_shifted - 9;
+    let year =
+      year_of_era + (era * 400) + if month <= 2 { 1 } else { 0;
+    let day = day_of_year - (((153 * month_shifted) + 2) / 5) + 1;
+    Some (year, month, day, time / 3_600_000, time / 60_000 % 60)
+
+/* dialogs/timeline.rs time(): Zone::Local.at(created as i64)
+   short_time, empty when the instant has no reading (past the
+   chrono years, saturating past the i64 range; NaN reads as the
+   epoch). The fork dialog's prompt rows share it. */
+}
+pub fn timeline_time(ms: _) {
+match local_at_opt ms { /* RT-TODO: match arms/close */
+  None => ""
+  Some (_, _, _, hour, minute) =>       let hour12 = match hour % 12 { /* RT-TODO: match arms/close */ 0 => 12 | h => h;
+      printf_sprintf "%d:%02d %s" hour12 minute
+        (if hour < 12 { "AM" } else { "PM")
+}
+pub fn session_date_category(now_ms: _, updated_ms: _) /* RT-TODO: labelled/optional params */ {
+/* session_list.rs date_string: Zone::Local.at(ms) falling
+     back to the epoch for an out-of-range instant */
+  let localtime ms =
+    if not (ms_in_chrono_range ms) { unix_localtime 0.
+    } else {
+      /* RT-TODO: try/exception => Result match */ { unix_localtime (int64_to_float ms / 1000.) { /* RT-TODO: match arms/close */ unix_Unix_error _ => unix_localtime 0.;
+  let day ms =
+    let tm = localtime ms;
+    (tm.unix_tm_year, tm.tm_yday);
+  if day updated_ms = day now_ms { "Today"
+  } else {
+    let tm = localtime updated_ms;
+    let weekday =
+      vec!["Sun"; "Mon"; "Tue"; "Wed"; "Thu"; "Fri"; "Sat"].(tm.tm_wday);
+    let month =
+      vec!["Jan"; "Feb"; "Mar"; "Apr"; "May"; "Jun"; "Jul"; "Aug"; "Sep";
+        "Oct"; "Nov"; "Dec";
+      ].(tm.tm_mon);
+    printf_sprintf "%s %s %02d %s" weekday month tm.tm_mday
+      (year_string (tm.tm_year + 1900))
+
+/* dialogs/stash.rs datetime: timeline short_time and
+   numeric_date (m/d/%Y) of the timestamp truncated to i64
+   milliseconds -- NaN reads as the epoch, an out-of-range
+   instant leaves both halves empty */
+}
+pub fn locale_datetime(ms: _) {
+let ms = if float_is_nan ms { 0. } else { float_trunc ms;
+  match
+    if
+      (not (float_is_finite ms))
+      || not (ms_in_chrono_range (int64_of_float ms))
+    then None
+    } else {
+      /* RT-TODO: try/exception => Result match */ { Some (unix_localtime (ms / 1000.)) { /* RT-TODO: match arms/close */ unix_Unix_error _ => None
+  with
+  None => " \xc2\xb7 "
+  Some tm =>       let hour12 = match tm.unix_tm_hour % 12 { /* RT-TODO: match arms/close */ 0 => 12 | h => h;
+      printf_sprintf "%d:%02d %s \xc2\xb7 %d/%d/%s" hour12 tm.tm_min
+        (if tm.tm_hour < 12 { "AM" } else { "PM")
+        (tm.tm_mon + 1) tm.tm_mday
+        (year_string (tm.tm_year + 1900))
+
+/* dialog-session-list.tsx matches() / session_list.rs
+   local_sessions: toLowerCase / to_lowercase are Unicode, so a
+   CAFÉ title matches a café query (ASCII lowering left É), and
+   whole-string: a word-final Σ lowers to ς, not medial σ, so
+   the lowering cannot run code point by code point */
+}
+pub fn lowercase_js() {
+crate::fuzzy::lowercase_string
+}
+pub fn session_contains(haystack: _, needle: _) {
+let haystack = lowercase_js haystack;
+  let needle = lowercase_js needle;
+  let /* RT-TODO: local rec fn */ go index =
+    index + string_length needle <= string_length haystack
+    && (string_sub haystack index (string_length needle) = needle
+       || go (index + 1));
+  needle = "" || go 0
+}
+pub fn session_matches(query: _, session: _) {
+let query = crate::fuzzy::trim_rust query;
+  query = "" || session_contains session.title query
+  || session_contains session.id query
+}
+pub fn session_exact_id() {
+parse_session_id
+
+/* context/keymap.tsx useShortcuts label: first bound key, the
+   leader expanded to its key ("ctrl+x 1"); an unbound ("none")
+   command has no label and its footer action is hidden
+   (dialog-select.tsx visibleActions) */
+/* formatKeySequence with keymap.tsx formatOptions: key name
+   aliases up/down/left/right arrows, pageup pgup, pagedown
+   pgdn, delete del; modifier alias meta -> alt; the return
+   token displays as enter (prompt.queue footer "ctrl+x enter") */
+}
+pub fn format_key_label(key: _) {
+let parts = string_split_on_char '+' key;
+  let /* RT-TODO: local rec fn */ go = match _arg { /* RT-TODO: function arms/close */
+    Vec::new() => Vec::new()
+    [ last ] =>         [
+          (match last { /* RT-TODO: match arms/close */
+           "return" => "enter"
+           "up" => "\u{2191}"
+           "down" => "\u{2193}"
+           "left" => "\u{2190}"
+           "right" => "\u{2192}"
+           "pageup" => "pgup"
+           "pagedown" => "pgdn"
+           "delete" => "del"
+           other => other);
+        ]
+    modifier  /* RT-TODO: cons */ +  rest =>         (if modifier = "meta" { "alt" } else { modifier)  /* RT-TODO: cons */ +  go rest;
+  string_concat "+" (go parts)
+}
+pub fn shortcut_label_of_key(bindings: _, key: _) {
+if key = "none" || key = "" { None
+  } } else { if string_length key > 8 && string_sub key 0 8 = "<leader>" {
+    /* formatOptions tokenDisplay: an unbound leader still
+       displays as the default ctrl+x */
+    let leader = crate::tui_keybind::leader_key bindings;
+    let leader =
+      if leader = "" || leader = "none" { crate::tui_keybind::leader_default
+      } else { leader;
+    Some
+      (leader + " "
+      + format_key_label (string_sub key 8 (string_length key - 8)))
+  } else { Some (format_key_label key)
+}
+pub fn shortcut_label(bindings: _, name: _) {
+match crate::tui_keybind::keys_for bindings name { /* RT-TODO: match arms/close */
+  Vec::new() => None
+  key  /* RT-TODO: cons */ +  _ => shortcut_label_of_key bindings key
+
+/* useShortcuts().all: every bound key, comma-joined; the
+   command palette footer (command-palette.tsx shortcuts.all) */
+}
+pub fn shortcut_labels_all(bindings: _, name: _) {
+match
+    crate::tui_keybind::keys_for bindings name
+    > list_filter_map (shortcut_label_of_key bindings)
+  with
+  Vec::new() => None
+  labels => Some (string_concat ", " labels)
+
+/* dialog-session-list.tsx quickSwitchRange: first.slice(0, -1)
+   is "" for an empty first label, never a crash */
+}
+pub fn quick_switch_range(first: _, last: _) {
+let prefix =
+    if first = "" { ""
+    } else { string_sub first 0 (string_length first - 1);
+  if
+    string_length first > 0
+    && first.[string_length first - 1] = '1'
+    && last = prefix + "9"
+  then prefix + "1-9"
+  } else { first + " through " + last
+
+/* dialog-session-list.tsx !session.parentID: an empty parent id
+   is falsy, so the session counts as a root row */
+}
+pub fn session_is_root(session: _) {
+match session.parent_id { /* RT-TODO: match arms/close */ None | Some "" => true | Some _ => false
+}
+pub fn session_options(theme: _, now_ms: _, essage: _, all_projects: _, false: _, delete_label: _, tabs_enabled: _, true: _, pinned: _, to_delete: _, directory: _, project_id: _, filter: _, sessions: _) /* RT-TODO: labelled/optional params */ {
+let query = crate::fuzzy::trim_rust filter;
+  let exact =
+    match session_exact_id query { /* RT-TODO: match arms/close */
+    Some id => list_find_opt (|(s : session_entry)| s.id = id) sessions
+    None => None;
+  let scoped (session : session_entry) =
+    /* dialogs/session_list.rs local_sessions scope: all projects,
+       else the current project *and* picker directory exactly --
+       a same-directory session belonging to another project, or a
+       sibling directory of the same project, is out of scope.
+       Legacy rows with no directory fall back to the project
+       match; an unresolved (empty) project id on either side
+       keeps the directory-only match those rows relied on. The
+       global project (non-git directory) also scopes by
+       directory alone: stored rows carry the directory-hash
+       project id while the live session resolves to "global",
+       so requiring equality emptied the whole list. */
+    all_projects
+    || (session.directory = directory
+        && (project_id = "" || project_id = "global"
+           || session.project_id = "" || session.project_id = "global"
+           || session.project_id = project_id))
+    || (session.directory = "" && project_id != ""
+        && session.project_id = project_id);
+  let listed =
+    sessions
+    > list_filter (|(session : session_entry)|            session_is_root session && not session.archived
+           && scoped session && session_matches query session)
+    > list_sort (|a b|            let by = int64_compare b.updated_ms a.updated_ms;
+           if by != 0 { by } else { string_compare b.id a.id);
+  let listed =
+    let /* RT-TODO: local rec fn */ take n = match _arg { /* RT-TODO: function arms/close */
+      Vec::new() => Vec::new()
+      _ when n <= 0 => Vec::new()
+      item  /* RT-TODO: cons */ +  rest => item  /* RT-TODO: cons */ +  take (n - 1) rest;
+    take 50 listed;
+  let listed =
+    match exact { /* RT-TODO: match arms/close */
+    Some session =>         session
+         /* RT-TODO: cons */ +  list_filter (|(s : session_entry)| s.id != session.id) listed
+    None => listed;
+  let pinned_sessions =
+    if tabs_enabled { Vec::new()
+    } else {
+      pinned
+      > list_filter_map (|id|              list_find_opt
+               (|(s : session_entry)|                  s.id = id
+                 && ((session_is_root s && not s.archived
+                      && session_matches query s)
+                     /* the exact-id row is in the option map even
+                        as a child/archived session, so a pin on it
+                        still leads under Pinned (sessionMap /
+                        session_list.rs options) */
+                     || (match exact { /* RT-TODO: match arms/close */
+                         Some exact => exact.id = id
+                         None => false)))
+               sessions);
+  let pinned_ids = list_map (|(s : session_entry)| s.id) pinned_sessions;
+  let slot_of id =
+    if tabs_enabled { None
+    } else {
+      let slots =
+        pinned
+        > list_filter (|id|                list_exists
+                 (|(s : session_entry)|                    s.id = id && session_is_root s && not s.archived)
+                 sessions)
+        > |ids|         let /* RT-TODO: local rec fn */ take n = match _arg { /* RT-TODO: function arms/close */
+          Vec::new() => Vec::new()
+          _ when n <= 0 => Vec::new()
+          item  /* RT-TODO: cons */ +  rest => item  /* RT-TODO: cons */ +  take (n - 1) rest;
+        take 9 ids;
+      /* slotByID is a Map built in order: a duplicated pin's
+         last slot wins */
+      list_fold_left
+        (|acc (index, item)|           if item = id { Some (index + 1) } else { acc)
+        None
+        (list_mapi (|index item| (index, item)) slots);
+  let option category (session : session_entry) =
+    let deleting = to_delete = Some session.id;
+    make_item ~value:session.id
+      ~title:
+        (if deleting {
+           "Press " + delete_label + " again to confirm"
+         } else { session.title)
+      ~category ?footer:session.footer
+      ?gutter:
+        (match session.gutter { /* RT-TODO: match arms/close */
+         Some _ as gutter => gutter
+         None => option_map string_of_int (slot_of session.id))
+      ?row_bg:
+        (if deleting {
+           option_map
+             (|(theme : crate::tui_theme::TuiTheme)|                theme.background_action_destructive.focused)
+             theme
+         } else { None)
+      ?row_fg:
+        (if deleting {
+           option_map
+             (|(theme : crate::tui_theme::TuiTheme)|                theme.text_action_destructive.focused)
+             theme
+         } else { None)
+      ~search_text:session.id ();
+  list_map (option "Pinned") pinned_sessions
+  + (listed
+     > list_filter (|(s : session_entry)|             not (list_mem s.id pinned_ids))
+     > list_map (|(session : session_entry)|             option
+              (session_date_category ~now_ms session.updated_ms)
+              session))
+}
+pub fn session_dialog(theme: _, color_enabled: _, current: _, all_projects: _, false: _, tabs_enabled: _, true: _, pinned: _, to_delete: _, filter: _, selected: _, navigated: _, search_state: _, dle: _, keybinds: _, new_designs: _, directory: _, project_id: _, project_name: _, sessions: _) /* RT-TODO: labelled/optional params */ {
+/* dialog-session-list.tsx: action labels and the delete-arm
+     title read the resolved keybinds (shortcuts.get); without
+     bindings the keybind.ts defaults show */
+  let label name default =
+    match keybinds { /* RT-TODO: match arms/close */
+    None => Some default
+    Some bindings => shortcut_label bindings name;
+  /* session_list.rs: an unbound delete key leaves the confirm
+     title's key empty ("Press  again to confirm"), it does not
+     fall back to the default binding */
+  let delete_label =
+    match keybinds { /* RT-TODO: match arms/close */
+    None => "ctrl+d"
+    Some _ => option_value (label "session.delete" "ctrl+d") ~default:"";
+  let options =
+    session_options ?theme ~all_projects ~tabs_enabled ~pinned ?to_delete
+      ~delete_label ~directory ~project_id ~filter sessions;
+  let action title name default =
+    match label name default { /* RT-TODO: match arms/close */
+    Some key => [ (title, key) ]
+    None => Vec::new();
+  let actions =
+    (if tabs_enabled { Vec::new()
+     } else { action "pin/unpin" "session.pin.toggle" "ctrl+f")
+    + action "delete" "session.delete" "ctrl+d"
+    + action "rename" "session.rename" "ctrl+r";
+  let scope =
+    ((if all_projects { "current directory" } else { "all projects"), "ctrl+a");
+  /* dialog-session-list.tsx footerHints + dialog-select.tsx
+     grouping: new designs put the scope hint in the secondary
+     (left) group and the actions primary (right), and hide the
+     quick-switch hint; legacy groups by side -- actions and the
+     switch hint left, the scope hint (side: "right") right.
+     The switch hint shows only with tabs disabled and at least
+     one quick slot (pinned root, unarchived). */
+  let switch_hint =
+    if new_designs || tabs_enabled { Vec::new()
+    } else {
+      let slots =
+        pinned
+        > list_filter (|id|                list_exists
+                 (|(s : session_entry)|                    s.id = id && session_is_root s && not s.archived)
+                 sessions)
+        > list_filteri (|i _| i < 9);
+      match
+        ( slots,
+          label "session.quick_switch.1" "ctrl+x 1",
+          label "session.quick_switch.9" "ctrl+x 9" )
+      with
+      _  /* RT-TODO: cons */ +  _, Some first, Some last =>           [ ("switch", quick_switch_range first last) ]
+      _ => Vec::new();
+  let footer_actions, footer_secondary =
+    if new_designs { (scope  /* RT-TODO: cons */ +  actions, 1)
+    } else {
+      let left = actions + switch_hint;
+      (left + [ scope ], list_length left);
+  /* dialog-session-list.tsx searchState wording */
+  let query = crate::fuzzy::trim_rust filter;
+  let message, message_error =
+    match search_state { /* RT-TODO: match arms/close */
+    `Loading => ("Loading sessions\u{2026}", false)
+    `Searching => ("Searching sessions\u{2026}", false)
+    `Err =>         ( (if query = "" { "Could not load sessions."
+           } else { "Could not search sessions. Change the search to try again."),
+          true )
+    `Idle =>         ((if query = "" { "No sessions available" } else { "No sessions found"), false);
+  let dialog =
+    create ?theme ?color_enabled ~kind:Sessions
+      ~title:
+        (match (all_projects, project_name) { /* RT-TODO: match arms/close */
+         false, Some name when name != "" => "Sessions for " + name
+         _ => (crate::i18n::tr "Sessions"))
+      ~title_placeholder:
+        (match (all_projects, project_name) { /* RT-TODO: match arms/close */
+         false, Some name when name != "" =>              "Search sessions in " + name
+         _ => (crate::i18n::tr "Search sessions"))
+      ~size:Large ~search_in_title:true ~skip_filter:true ~focus_current:false
+      ~preserve_selection:true
+      ~new_designs
+      ~empty_view:message ~no_match_view:message
+      ~empty_error:message_error
+      ~footer_actions ~footer_secondary options;
+  {
+    dialog with
+    filter;
+    selected =
+      max 0 (min selected (max 0 (list_length options - 1)));
+    current;
+    navigated;
+  }
+
+/* --- key handling --- */
+}
+pub enum Key {
+    Char(String),
+    Enter,
+    Escape,
+    Up,
+    Down,
+    Left,
+    Right,
+    Ctrl_p,
+    Ctrl_n,
+    Page_up,
+    Page_down,
+    Home,
+    End,
+    Backspace,
+    Ctrl_c,
+    Ctrl_r,
+    Ctrl_d,
+    Ctrl_a,
+    Ctrl_e,
+    Ctrl_u,
+    Ctrl_w,
+    Ctrl_k,
+    Ctrl_s,
+    Delete,
+    Tab,
+    Other,
+}
+pub type Action = Continue | Close | Select of String;
+pub fn strip_suggested(value: _) {
+let prefix = "suggested:";
+  if
+    string_length value > string_length prefix
+    && string_sub value 0 (string_length prefix) = prefix
+  then string_sub value (string_length prefix)
+         (string_length value - string_length prefix)
+  } else { value
+
+/* ui/select.rs remember_selection / move_index: the landed row
+   is remembered by value and category; landing nowhere (an
+   empty list) leaves the memory standing. */
+}

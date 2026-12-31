@@ -1,0 +1,788 @@
+// Ported from lib/tui_plugin_js.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+/* OCaml TUI plugins (packages/plugin/src/tui/{plugin,context}.ts,
+   packages/tui/src/plugin/context.tsx semantics): an external TUI
+   plugin is a compiled OCaml executable (the [tui] entry in the
+   plugin directory; see docs/PLUGIN-OCAML.md) speaking NDJSON on
+   stdin/stdout. It emits a ready line carrying its registrations
+   (keymap layer commands palette/slash/bind, bindings, modes,
+   toasts, slot claims with pre-rendered slot texts, router
+   pages), then answers dispatch/slot_render/cleanup lines;
+   toast/dialog/panel requests round-trip over the same pipe, so
+   setup/run/cleanup side effects are real. There is no JS host:
+   JS/TS TUI entries fail with an explicit migration error and
+   Bun/Node is never spawned. (Module name kept from the legacy
+   JS host this protocol replaced.) */
+
+/* owning TUI plugin id, tagged by the host when it
+     flattens per-plugin command lists: slash completion
+     gates on it so a toggled-off plugin's commands vanish
+     even from a candidates snapshot built before the
+     toggle landed */
+/* bind: false */
+/* keymap layer fields (KeymapLayer): mode defaults to base,
+     global opts out, priority resolves conflicts, target limits
+     to a focused renderable */
+/* KeymapLayer.bindings: configured bindings for these command
+   IDs are active in the layer */
+pub struct Command {
+    pub key: String,
+    pub owner: Option<String>,
+    pub id: Option<String>,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub group: Option<String>,
+    pub slash_name: Option<String>,
+    pub slash_aliases: Vec<String>,
+    pub slash_arguments: bool,
+    pub prompt_prefix: Option<String>,
+    pub context_menu: Option<String>,
+    pub bind: Option<String>,
+    pub bind_disabled: bool,
+    pub palette: bool,
+    pub suggested: bool,
+    pub enabled: bool,
+    pub layer_mode: String,
+    pub layer_priority: i64,
+    pub layer_enabled: bool,
+    pub layer_target: Option<String>,
+    pub layer_target_active: bool,
+    /* RT-TODO: field } */
+}
+/* ui.toast.show options (plugin/tui/context.ts ToastOptions):
+   variant defaults to info and duration to 5000 in the host
+   (ui/toast.tsx); sessionID drives the title-default + Open
+   action adaptation in plugin/api.tsx. */
+pub struct LayerBinding {
+    pub binding_id: String,
+    pub binding_mode: String,
+    pub binding_priority: i64,
+    pub binding_enabled: bool,
+    pub binding_target_active: bool,
+    /* RT-TODO: field } */
+}
+/* ui.dialog request from the plugin: confirm/prompt/select/alert
+   block the plugin until the TUI answers (dialog_result). */
+pub struct Toast {
+    pub title: Option<String>,
+    pub message: String,
+    pub variant: Option<String>,
+    pub duration_ms: Option<i64>,
+    pub session_id: Option<String>,
+    /* RT-TODO: field } */
+}
+pub struct DialogOption {
+    pub option_title: String,
+    pub option_description: Option<String>,
+    pub option_footer: Option<String>,
+    pub option_category: Option<String>,
+    pub option_disabled: bool,
+}
+/* "required" | "none" */
+pub struct DialogAction {
+    pub action_bind: Option<String>,
+    pub action_title: String,
+    pub action_side: Option<String>,
+    pub action_selection: String,
+}
+/* plugin dialog seq; 0 = none (JS show) */
+/* confirm defaults to Cancel unless false */
+/* select: preset search text */
+/* select: answer {index, filter} */
+/* dialog.set size, medium default */
+/* DialogSelectOptions.search round-trip to the plugin; None
+     keeps the built-in fuzzy filter */
+/* DialogSelectAction onTrigger round-trip: action index,
+     selected option index */
+/* ui.dialog.clear/set arriving while the dialog is open
+     (dialog.tsx clear/setCentered/setSize are live): polled by
+     the presenting loop; Clear resolves the dialog undefined */
+/* panel-host.tsx Slot input + focus/close/toggleFullscreen
+   callbacks surfacing as events for the wiring loop. */
+pub struct DialogRequest {
+    pub seq: i64,
+    pub kind: String,
+    pub title: String,
+    pub message: Option<String>,
+    pub description: Option<String>,
+    pub placeholder: Option<String>,
+    pub value: Option<String>,
+    pub secret: bool,
+    pub multiline: bool,
+    pub confirm_label: Option<String>,
+    pub cancel_label: Option<String>,
+    pub danger: bool,
+    pub filter: Option<String>,
+    pub return_filter: bool,
+    pub options: Vec<DialogOption>,
+    pub current_index: Option<i64>,
+    pub actions: Vec<DialogAction>,
+    pub size: String,
+    pub centered: bool,
+    pub search_fn: Option<(String -> i64 list option)>, // mutable
+    pub action_fn: Option<(i64 -> i64 option -> ())>, // mutable
+    pub clear_poll: () -> [ `None | `Clear | `Set of String * bool ], // mutable
+    /* RT-TODO: field } */
+}
+pub struct SlotInput {
+    pub session_id: String,
+    pub name: String,
+    pub width: i64,
+    pub presentation: String,
+    pub focused: bool,
+}
+pub enum PanelEvent {
+    Panel_focus,
+    Panel_close,
+    Panel_toggle(String),
+}
+pub fn default_slot_input() {
+  {
+    session_id: "";
+    name: "";
+    width: 80;
+    presentation: "panel";
+    focused: false;
+  }
+}
+/* ui.dialog requests raised during setup, answered by the
+     TUI after startup instead of blocking activation */
+/* name, presentation */
+/* setup toasts, drained once by the host */
+/* mid-dispatch ui.toast */
+/* "placement:path" claims */
+/* Reverse RPC handler (board.*/session.*/quota.query/...):
+     a panel command's async work thread may call the host
+     while a dialog (e.g. dialog_loading Working) is open.
+     Serviced wherever plugin lines are read -- the request
+     loop and the dialog clear_poll drain -- otherwise the
+     reply never comes and the dialog sticks forever. */
+/* reqId correlation: a timed-out request's late result
+       has the same type as the next request's result
+       (slot_render_result / dispatch_result), so type-only
+       matching accepted the stale reply as fresh -- one
+       cycle behind forever under a slow plugin, and a
+       stale dispatch_result could carry the previous
+       command's toasts/openSession. Native plugins echo
+       reqId; a reply without one is accepted (compat). */
+/* Serializes pipe writes only (not whole requests): a
+     pending-dialog answer from the idle tick can land
+     while a panel dispatch owns the request on another
+     thread, and two output_string+flush pairs must never
+     interleave bytes mid-line. */
+/* Serializes pipe reads (inbuf/pending_lines): the
+     dialog clear_poll runs on the ticker thread while a
+     mid-turn panel dispatch presents its dialog on the
+     panel thread, and a dialog search/action round-trip
+     reads on that thread -- two unguarded readers split
+     lines between them and the round-trip never rechecks
+     pending_lines, freezing search for its 120s deadline.
+     clear_poll try-locks and skips while a reader waits. */
+pub struct Loaded {
+    pub plugin_id: String,
+    pub entry: String,
+    pub commands: Vec<Command>, // mutable
+    pub bindings: Vec<LayerBinding>, // mutable
+    pub modes: Vec<String>, // mutable
+    pub pending_dialogs: Vec<(i64 , dialog_request)>, // mutable
+    pub dialog_size: String, // mutable
+    pub dialog_centered: bool, // mutable
+    pub panel_state: Option<(String , String)>, // mutable
+    pub panel_events: Vec<PanelEvent>, // mutable
+    pub pending_theme: Option<crate::json::Json>, // mutable
+    pub pending_layout: Option<crate::json::Json>, // mutable
+    pub pending_mode: Option<String>, // mutable
+    pub pending_permission: Option<String>, // mutable
+    pub pending_model: Option<String>, // mutable
+    pub pending_compaction_model: Option<String>, // mutable
+    pub pending_call_limit: Option<String>, // mutable
+    pub pending_rotate_upstream: Option<String>, // mutable
+    pub pending_priten_auto: Option<String>, // mutable
+    pub pending_open_session: Option<String>, // mutable
+    pub toasts: Vec<Toast>, // mutable
+    pub pending_toasts: Vec<Toast>, // mutable
+    pub slots: Vec<String>,
+    pub slot_texts: Vec<(String , String , String)>, // mutable
+    pub pages: Vec<String>,
+    pub oc: OutChannel,
+    pub ic: InChannel,
+    pub inbuf: Box<String>,
+    pub pending_lines: Box<Vec<String>>,
+    pub pid: i64,
+    pub alive: bool, // mutable
+    pub on_reverse: Option<(String -> crate::json::Json -> (crate::json::Json, String) result)>,
+    pub request_mutex: std::sync::Mutex<()>,
+    pub next_request_id: i64, // mutable
+    pub write_mutex: std::sync::Mutex<()>,
+    pub read_mutex: std::sync::Mutex<()>,
+}
+pub fn write_line(loaded: _, text: _) {
+  mutex_lock loaded.write_mutex;
+  crate::fun::protect
+    ~finally:(|() -> mutex_unlock loaded.write_mutex)
+    (|() ->
+      output_string loaded.oc text;
+      flush loaded.oc)
+}
+pub fn string_field(fields: _, name: _) {
+  match list_assoc_opt name fields { /* RT-TODO: match arms close */
+  | Some (crate::json::String value) -> Some value
+  | _ -> None
+}
+pub fn toasts_of_json() {
+match _arg { /* RT-TODO: function arms/close */
+  | crate::json::Array items ->
+      list_filter_map
+        (function
+          | crate::json::Object fields ->
+              option_map
+                (|message ->
+                  {
+                    title: string_field fields "title";
+                    message;
+                    variant: string_field fields "variant";
+                    duration_ms:
+                      (match list_assoc_opt "duration" fields { /* RT-TODO: match arms close */
+                       | Some (crate::json::Number n) ->
+                           option_map int_of_float (float_of_string_opt n)
+                       | _ -> None);
+                    session_id: string_field fields "sessionID";
+                  })
+                (string_field fields "message")
+          | _ -> None)
+        items
+  | _ -> []
+}
+pub fn commands_of_json() {
+match _arg { /* RT-TODO: function arms/close */
+  | crate::json::Array items ->
+      list_filter_map
+        (function
+          | crate::json::Object fields ->
+              Some
+                {
+                  owner: None;
+                  key:
+                    option_value (string_field fields "key")
+                      ~default:
+                        (option_value (string_field fields "id")
+                           ~default:"");
+                  id: string_field fields "id";
+                  title: string_field fields "title";
+                  description: string_field fields "description";
+                  group: string_field fields "group";
+                  slash_name: string_field fields "slash";
+                  slash_aliases:
+                    (match list_assoc_opt "aliases" fields { /* RT-TODO: match arms close */
+                     | Some (crate::json::Array aliases) ->
+                         list_filter_map
+                           (function crate::json::String a -> Some a | _ -> None)
+                           aliases
+                     | _ -> []);
+                  slash_arguments:
+                    (match list_assoc_opt "arguments" fields { /* RT-TODO: match arms close */
+                     | Some (crate::json::Bool b) -> b
+                     | _ -> false);
+                  prompt_prefix: string_field fields "promptPrefix";
+                  context_menu: string_field fields "contextMenu";
+                  bind: string_field fields "bind";
+                  bind_disabled:
+                    (match list_assoc_opt "bindDisabled" fields { /* RT-TODO: match arms close */
+                     | Some (crate::json::Bool b) -> b
+                     | _ -> false);
+                  enabled:
+                    (match list_assoc_opt "enabled" fields { /* RT-TODO: match arms close */
+                     | Some (crate::json::Bool b) -> b
+                     | _ -> true);
+                  layer_mode:
+                    option_value (string_field fields "mode")
+                      ~default:"base";
+                  layer_priority:
+                    (match list_assoc_opt "priority" fields { /* RT-TODO: match arms close */
+                     | Some (crate::json::Number n) ->
+                         int_of_string_opt n |> option_value ~default:0
+                     | _ -> 0);
+                  layer_enabled:
+                    (match list_assoc_opt "layerEnabled" fields { /* RT-TODO: match arms close */
+                     | Some (crate::json::Bool b) -> b
+                     | _ -> true);
+                  layer_target: string_field fields "target";
+                  layer_target_active:
+                    (match list_assoc_opt "targetActive" fields { /* RT-TODO: match arms close */
+                     | Some (crate::json::Bool b) -> b
+                     | _ -> true);
+                  palette:
+                    (match list_assoc_opt "palette" fields { /* RT-TODO: match arms close */
+                     | Some (crate::json::Bool b) -> b
+                     | _ -> false);
+                  suggested:
+                    (match list_assoc_opt "suggested" fields { /* RT-TODO: match arms close */
+                     | Some (crate::json::Bool b) -> b
+                     | _ -> false);
+                }
+          | _ -> None)
+        items
+  | _ -> []
+}
+pub fn bindings_of_json() {
+match _arg { /* RT-TODO: function arms/close */
+  | crate::json::Array items ->
+      list_filter_map
+        (function
+          | crate::json::Object fields ->
+              option_map
+                (|binding_id ->
+                  {
+                    binding_id;
+                    binding_mode:
+                      option_value (string_field fields "mode")
+                        ~default:"base";
+                    binding_priority:
+                      (match list_assoc_opt "priority" fields { /* RT-TODO: match arms close */
+                       | Some (crate::json::Number n) ->
+                           int_of_string_opt n |> option_value ~default:0
+                       | _ -> 0);
+                    binding_enabled:
+                      (match list_assoc_opt "enabled" fields { /* RT-TODO: match arms close */
+                       | Some (crate::json::Bool b) -> b
+                       | _ -> true);
+                    binding_target_active:
+                      (match list_assoc_opt "targetActive" fields { /* RT-TODO: match arms close */
+                       | Some (crate::json::Bool b) -> b
+                       | _ -> true);
+                  })
+                (string_field fields "id")
+          | _ -> None)
+        items
+  | _ -> []
+}
+pub fn slot_texts_of_json() {
+match _arg { /* RT-TODO: function arms/close */
+  | crate::json::Array items ->
+      list_filter_map
+        (function
+          | crate::json::Object fields -> (
+              match
+                ( string_field fields "placement",
+                  string_field fields "path",
+                  string_field fields "text" )
+              { /* RT-TODO: match arms close */
+              | Some placement, Some path, Some text when text != "" ->
+                  Some (placement, path, text)
+              | _ -> None)
+          | _ -> None)
+        items
+  | _ -> []
+}
+pub fn dialog_request_of_fields(_arg /* RT-TODO: param pattern size = "medium" */: _, _arg /* RT-TODO: param pattern centered = false */: _, _arg /* RT-TODO: param pattern seq = 0 */: _, fields: _) /* RT-TODO: labelled/optional params */ {
+  {
+    seq;
+    kind: option_value (string_field fields "kind") ~default:"alert";
+    title: option_value (string_field fields "title") ~default:"";
+    message: string_field fields "message";
+    description: string_field fields "description";
+    placeholder: string_field fields "placeholder";
+    value: string_field fields "value";
+    secret:
+      (match list_assoc_opt "secret" fields { /* RT-TODO: match arms close */
+       | Some (crate::json::Bool b) -> b
+       | _ -> false);
+    multiline:
+      (match list_assoc_opt "multiline" fields { /* RT-TODO: match arms close */
+       | Some (crate::json::Bool b) -> b
+       | _ -> false);
+    confirm_label: string_field fields "confirmLabel";
+    cancel_label: string_field fields "cancelLabel";
+    danger:
+      (match list_assoc_opt "danger" fields { /* RT-TODO: match arms close */
+       | Some (crate::json::Bool b) -> b
+       | _ -> true);
+    filter: string_field fields "filter";
+    return_filter:
+      (match list_assoc_opt "returnFilter" fields { /* RT-TODO: match arms close */
+       | Some (crate::json::Bool b) -> b
+       | _ -> false);
+    current_index:
+      (match list_assoc_opt "currentIndex" fields { /* RT-TODO: match arms close */
+       | Some (crate::json::Number n) -> int_of_string_opt n
+       | _ -> None);
+    actions:
+      (match list_assoc_opt "actions" fields { /* RT-TODO: match arms close */
+       | Some (crate::json::Array items) ->
+           list_filter_map
+             (function
+               | crate::json::Object action ->
+                   Some
+                     {
+                       action_bind: string_field action "bind";
+                       action_title:
+                         option_value (string_field action "title")
+                           ~default:"";
+                       action_side: string_field action "side";
+                       action_selection:
+                         option_value (string_field action "selection")
+                           ~default:"required";
+                     }
+               | _ -> None)
+             items
+       | _ -> []);
+    size:
+      (match string_field fields "size" { /* RT-TODO: match arms close */
+       | Some ("large" | "xlarge" | "medium") as requested ->
+           option_value requested ~default:size
+       | _ -> size);
+    centered;
+    search_fn: None;
+    action_fn: None;
+    clear_poll: (|() -> `None);
+    options:
+      (match list_assoc_opt "options" fields { /* RT-TODO: match arms close */
+       | Some (crate::json::Array items) ->
+           list_filter_map
+             (function
+               | crate::json::Object option ->
+                   Some
+                     {
+                       option_title:
+                         option_value (string_field option "title")
+                           ~default:"";
+                       option_description:
+                         string_field option "description";
+                       option_footer: string_field option "footer";
+                       option_category: string_field option "category";
+                       option_disabled:
+                         (match list_assoc_opt "disabled" option { /* RT-TODO: match arms close */
+                          | Some (crate::json::Bool b) -> b
+                          | _ -> false);
+                     }
+               | _ -> None)
+             items
+       | _ -> []);
+  }
+}
+pub fn strings_of_json() {
+match _arg { /* RT-TODO: function arms/close */
+  | crate::json::Array items ->
+      list_filter_map (function crate::json::String s -> Some s | _ -> None) items
+  | _ -> []
+
+/* Plugin enable order (plugin/context.tsx registrations are an
+   ordered record; slot claims compose in enable order, the
+   first matching command host dispatches): sort [items] by
+   their key's position in [order]; unknown keys keep their
+   relative order after the known ones. */
+}
+pub fn in_enable_order(order: _, key: _, items: _) {
+  let rank item =
+    let rec go index = function
+      | [] -> list_length order
+      | id :: rest -> if id = key item { index } else { go (index + 1) rest
+    ;
+    go 0 order
+  ;
+  list_stable_sort (|a b -> compare (rank a) (rank b)) items
+
+/* Entry resolution: a directory plugin resolves its OCaml
+   [tui] executable first; failing that, package.json
+   exports["./tui"] / main, else index.{ts,js,mjs} / tui.{ts,js}
+   are still resolved so a JS entry can be named in the
+   migration error instead of silently skipped. A file entry is
+   used as-is. */
+}
+pub fn resolve_entry(path: _) {
+  if sys_is_directory path {
+    match crate::plugin_ocaml::resolve_tui_entry path { /* RT-TODO: match arms close */
+    | Some _ as found -> found
+    | None -> {
+    let manifest = filename_concat path "package.json" ;
+    let from_manifest =
+      /* RT-TODO: try -> Result match */ (
+        let ic = open_in manifest ;
+        let text = really_input_string ic (in_channel_length ic) ;
+        close_in ic;
+        match crate::json::parse text { /* RT-TODO: match arms close */
+        | Ok (crate::json::Object fields) -> (
+            let exports_tui =
+              match list_assoc_opt "exports" fields { /* RT-TODO: match arms close */
+              | Some (crate::json::Object exports) -> (
+                  match list_assoc_opt "./tui" exports { /* RT-TODO: match arms close */
+                  | Some (crate::json::String entry) -> Some entry
+                  | Some (crate::json::Object conditions) ->
+                      list_find_map
+                        (|key -> string_field conditions key)
+                        [ "import"; "default"; "bun"; "node" ]
+                  | _ -> None)
+              | _ -> None
+            ;
+            match exports_tui { /* RT-TODO: match arms close */
+            | Some _ as found -> found
+            | None -> string_field fields "main")
+        | _ -> None
+      { /* RT-TODO: match arms close */ _ -> None
+    ;
+    match from_manifest { /* RT-TODO: match arms close */
+    | Some entry -> Some (filename_concat path entry)
+    | None ->
+        list_find_map
+          (|name ->
+            let candidate = filename_concat path name ;
+            if sys_file_exists candidate { Some candidate } else { None)
+          [ "index.ts"; "index.js"; "index.mjs"; "tui.ts"; "tui.js" ]
+    }
+  } else { if sys_file_exists path { Some path
+  } else { None
+
+
+/* Buffered host line reader over the raw fd: input_line would
+   pre-buffer bytes the dialog clear/set poll must see.
+   Accumulate in a Buffer and scan only each fresh chunk for
+   the newline: a large dialog line (13.5k git options,
+   ~3MB) used to be re-concatenated and re-scanned whole on
+   every 4K read -- O(n^2) copying that froze the TUI for
+   seconds between the loading dialog clearing and the
+   panel painting, with Esc queued behind it. */
+}
+pub fn host_read_line_status(_arg /* RT-TODO: param pattern timeout_s = 120. */: _, read_mutex: _, ic: _, inbuf: _, pending_lines: _) /* RT-TODO: labelled/optional params */ {
+  mutex_lock read_mutex;
+  crate::fun::protect
+    ~finally:(|() -> mutex_unlock read_mutex)
+    (|() ->
+      let deadline = unix_gettimeofday () + timeout_s ;
+  match *pending_lines { /* RT-TODO: match arms close */
+  | line :: rest ->
+      pending_lines = rest;
+      `Line line
+  | [] -> (
+      match string_index_opt *inbuf '\n' { /* RT-TODO: match arms close */
+      | Some at ->
+          let line = string_sub *inbuf 0 at ;
+          inbuf =
+            string_sub *inbuf (at + 1)
+              (string_length *inbuf - at - 1);
+          `Line line
+      | None ->
+          let buf = buffer_create 8192 ;
+          buffer_add_string buf *inbuf;
+          inbuf: "";
+          let chunk = bytes_create 65536 ;
+          let fd = unix_descr_of_in_channel ic ;
+          let rec go () =
+            let remaining = deadline - unix_gettimeofday () ;
+            if remaining <= 0. { {
+              inbuf = buffer_contents buf;
+              `Timeout
+            }
+            } else {
+              match crate::platform::process::select [ fd ] [] [] remaining { /* RT-TODO: match arms close */
+              | [], _, _ ->
+                  inbuf = buffer_contents buf;
+                  `Timeout
+              | _ -> (
+                  match unix_read fd chunk 0 65536 { /* RT-TODO: match arms close */
+                  | 0 ->
+                      inbuf = buffer_contents buf;
+                      `Eof
+                  | count -> (
+                      match bytes_index_opt chunk '\n' { /* RT-TODO: match arms close */
+                      | Some at when at < count ->
+                          buffer_add_subbytes buf chunk 0 at;
+                          inbuf:
+                            bytes_sub_string chunk (at + 1)
+                              (count - at - 1);
+                          `Line (buffer_contents buf)
+                      | _ ->
+                          buffer_add_subbytes buf chunk 0 count;
+                          go ())
+                  | exception unix_Unix_error _ ->
+                      inbuf = buffer_contents buf;
+                      `Eof)
+          ;
+          go ()))
+}
+pub fn host_read_line(timeout_s: _, read_mutex: _, ic: _, inbuf: _, pending_lines: _) /* RT-TODO: labelled/optional params */ {
+  match
+    host_read_line_status ?timeout_s ~read_mutex ic inbuf pending_lines
+  { /* RT-TODO: match arms close */
+  | `Line line -> Some line
+  | `Timeout | `Eof -> None
+
+/* Service one reverse-RPC line {reverse_id, method, params}
+   from the plugin, replying on the same pipe. True when the
+   line was a reverse request (handled, never queued). */
+}
+pub fn service_reverse_line(oc: _, on_reverse: _, write_mutex: _, line: _) /* RT-TODO: labelled/optional params */ {
+  match crate::json::parse line { /* RT-TODO: match arms close */
+  | Ok (crate::json::Object fields) -> (
+      let reverse_key, reverse_id =
+        match list_assoc_opt "reverse_id" fields { /* RT-TODO: match arms close */
+        | Some _ as found -> ("reverse_id", found)
+        | None -> ("reverseId", list_assoc_opt "reverseId" fields)
+      ;
+      match (reverse_id, string_field fields "method") { /* RT-TODO: match arms close */
+      | Some reverse_id, Some method_name ->
+          let params =
+            option_value (list_assoc_opt "params" fields)
+              ~default:(crate::json::Object [])
+          ;
+          let outcome =
+            match on_reverse { /* RT-TODO: match arms close */
+            | Some handler -> (
+                match
+                  (/* RT-TODO: try -> Result match */ ( handler method_name params
+                   { /* RT-TODO: match arms close */ exn -> Error (printexc_to_string exn))
+                { /* RT-TODO: match arms close */
+                | Ok result ->
+                    crate::json::Object
+                      [ (reverse_key, reverse_id); ("result", result) ]
+                | Error text ->
+                    crate::json::Object
+                      [
+                        (reverse_key, reverse_id);
+                        ("error", crate::json::String text);
+                      ])
+            | None ->
+                crate::json::Object
+                  [
+                    (reverse_key, reverse_id);
+                    ( "error",
+                      crate::json::String
+                        ("Reverse RPC is not available: " + method_name) );
+                  ]
+          ;
+          (/* RT-TODO: try -> Result match */ (
+             match write_mutex { /* RT-TODO: match arms close */
+             | Some mutex ->
+                 mutex_lock mutex;
+                 crate::fun::protect
+                   ~finally:(|() -> mutex_unlock mutex)
+                   (|() ->
+                     output_string oc (crate::json::to_string outcome + "\n");
+                     flush oc)
+             | None ->
+                 output_string oc (crate::json::to_string outcome + "\n");
+                 flush oc
+           { /* RT-TODO: match arms close */ Sys_error _ -> ());
+          true
+      | _ -> false)
+  | _ -> false
+
+/* Non-blocking drain of host lines while a dialog is open:
+   dialog_clear/dialog_set are consumed live, anything else
+   queues for the request loop. Host EOF clears (PluginBoundary
+   onCrash dialog.clear). */
+}
+pub fn host_poll_dialog(_arg /* RT-TODO: param pattern seq = 0 */: _, loaded: _) /* RT-TODO: labelled/optional params */ {
+  if not (mutex_try_lock loaded.read_mutex) { `None
+  } else {
+    crate::fun::protect
+      ~finally:(|() -> mutex_unlock loaded.read_mutex)
+      (|() ->
+        /* a clear/set consumed by a search/action
+           round-trip reader is queued in pending_lines;
+           honor it before draining the fd */
+        let rec take_pending kept = function
+          | [] -> (None, kept)
+          | line :: rest -> (
+              match crate::json::parse line { /* RT-TODO: match arms close */
+              | Ok (crate::json::Object fields)
+                when string_field fields "type"
+                     = Some "dialog_clear" -> (
+                  match list_assoc_opt "seq" fields { /* RT-TODO: match arms close */
+                  | Some (crate::json::Number n)
+                    when seq != 0
+                         && int_of_string_opt n != Some seq ->
+                      /* stale clear: drop it, keep scanning */
+                      take_pending kept rest
+                  | _ ->
+                      loaded.pending_lines =
+                        list_rev kept + rest;
+                      (Some `Clear, kept))
+              | Ok (crate::json::Object fields)
+                when string_field fields "type"
+                     = Some "dialog_set" ->
+                  let size =
+                    option_value (string_field fields "size")
+                      ~default:"medium"
+                  ;
+                  let centered =
+                    match list_assoc_opt "centered" fields { /* RT-TODO: match arms close */
+                    | Some (crate::json::Bool b) -> b
+                    | _ -> false
+                  ;
+                  loaded.dialog_size = size;
+                  loaded.dialog_centered = centered;
+                  loaded.pending_lines = list_rev kept + rest;
+                  (Some (`Set (size, centered)), kept)
+              | _ -> take_pending (line :: kept) rest)
+        ;
+        match take_pending [] *(loaded.pending_lines) { /* RT-TODO: match arms close */
+        | Some outcome, _ -> outcome
+        | None, kept ->
+            /* persist the stale-clear drops even when no
+               clear/set matched: leaving them queued made
+               every clear_poll re-parse the whole pending
+               list past the same stale clear forever */
+            loaded.pending_lines = list_rev kept;
+  let fd = unix_descr_of_in_channel loaded.ic ;
+  /* buffered complete lines first: an action round-trip can
+     read result+clear in one chunk, leaving the clear in
+     inbuf with the fd empty -- select alone would never
+     see it and the dialog would never close */
+  let rec lines () =
+    match string_index_opt *(loaded.inbuf) '\n' { /* RT-TODO: match arms close */
+    | None -> drain ()
+    | Some at ->
+        let line = string_sub *(loaded.inbuf) 0 at ;
+        loaded.inbuf =
+          string_sub *(loaded.inbuf) (at + 1)
+            (string_length *(loaded.inbuf) - at - 1);
+        (match crate::json::parse line { /* RT-TODO: match arms close */
+         | Ok (crate::json::Object fields)
+           when string_field fields "type" = Some "dialog_clear" -> (
+             match list_assoc_opt "seq" fields { /* RT-TODO: match arms close */
+             | Some (crate::json::Number n)
+               when seq != 0 && int_of_string_opt n != Some seq ->
+                 lines ()
+             | _ -> `Clear)
+         | Ok (crate::json::Object fields)
+           when string_field fields "type" = Some "dialog_set" ->
+             let size =
+               option_value (string_field fields "size") ~default:"medium"
+             ;
+             let centered =
+               match list_assoc_opt "centered" fields { /* RT-TODO: match arms close */
+               | Some (crate::json::Bool b) -> b
+               | _ -> false
+             ;
+             loaded.dialog_size = size;
+             loaded.dialog_centered = centered;
+             `Set (size, centered)
+         | _ ->
+             if
+               service_reverse_line ~oc:loaded.oc
+                 ~on_reverse:loaded.on_reverse
+                 ~write_mutex:loaded.write_mutex line
+             { lines ()
+             } else { {
+               loaded.pending_lines = *(loaded.pending_lines) + [ line ];
+               lines ()
+             })
+  and drain () =
+    if string_contains *(loaded.inbuf) '\n' { lines ()
+    } else {
+      match crate::platform::process::select [ fd ] [] [] 0. { /* RT-TODO: match arms close */
+      | [], _, _ -> `None
+      | _ ->
+          let chunk = bytes_create 4096 ;
+          (match unix_read fd chunk 0 4096 { /* RT-TODO: match arms close */
+           | 0 ->
+               loaded.alive = false;
+               `Clear
+           | count ->
+               loaded.inbuf =
+                 *(loaded.inbuf) + bytes_sub_string chunk 0 count;
+               lines ()
+           | exception unix_Unix_error _ -> `None)
+  ;
+  /* RT-TODO: try -> Result match */ ( drain () { /* RT-TODO: match arms close */ unix_Unix_error _ -> `None)
+}

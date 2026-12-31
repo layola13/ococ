@@ -1,0 +1,796 @@
+// Ported from lib/mcp.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+pub fn permission_request(server: _, tool: _, input: _) /* RT-TODO: labelled/optional params */ {
+  {
+    action: tool_name server tool;
+    resources: [ "*" ];
+    save: [ "*" ];
+    metadata_input: input;
+  }
+
+/* ---------- JSON-RPC stdio client ---------- */
+}
+pub struct Tool {
+    pub server: String,
+    pub name: String,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub input_schema: crate::json::Json,
+    pub output_schema: Option<crate::json::Json>,
+    pub annotations: Option<crate::json::Json>,
+    pub meta: Option<crate::json::Json>,
+    pub codemode: bool,
+}
+pub enum Content {
+    Text(String),
+    Media({ data : String; mime_type : String; uri : String option }), /* RT-TODO: inline record payload */
+}
+/* ---------- prompts / resources (client.ts Connection) ---------- */
+pub struct CallResult {
+    pub is_error: bool,
+    pub content: Vec<Content>,
+    pub blocks: Vec<crate::json::Json>,
+    pub structured: Option<crate::json::Json>,
+    pub meta: Option<crate::json::Json>,
+    /* RT-TODO: field } */
+}
+pub struct PromptArgument {
+    pub name: String,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub required: Option<bool>,
+}
+pub struct Prompt {
+    pub server: String,
+    pub name: String,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub arguments: Vec<PromptArgument>,
+    pub raw: crate::json::Json,
+}
+pub struct Resource {
+    pub server: String,
+    pub name: String,
+    pub uri: String,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub mime_type: Option<String>,
+    pub raw: crate::json::Json,
+}
+pub struct ResourceTemplate {
+    pub server: String,
+    pub name: String,
+    pub uri_template: String,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub mime_type: Option<String>,
+    pub raw: crate::json::Json,
+}
+pub struct PromptMessage {
+    pub role: String,
+    pub content: crate::json::Json,
+}
+/* schema/mcp.ts ResourceContentPart; _meta is carried verbatim
+   (MCP Apps keep a view's CSP/permissions there). */
+pub struct PromptResult {
+    pub description: Option<String>,
+    pub messages: Vec<PromptMessage>,
+    pub raw: crate::json::Json,
+    /* RT-TODO: field } */
+}
+pub enum ResourceContentPart {
+    Resource_text({
+      uri : String;
+      text : String;
+      mime_type : String option;
+      meta : crate::json::Json option;
+    }), /* RT-TODO: inline record payload */
+    Resource_blob({
+      uri : String;
+      blob : String;
+      mime_type : String option;
+      meta : crate::json::Json option;
+    }), /* RT-TODO: inline record payload */
+}
+/* ---------- elicitation (index.ts elicitation handler) ---------- */
+/* Location-scoped, not Session-scoped: the sentinel owner. */
+pub struct ResourceContent {
+    pub server: String,
+    pub uri: String,
+    pub contents: Vec<ResourceContentPart>,
+    /* RT-TODO: field } */
+}
+pub fn global_elicitation_session_id() {
+ "global"
+}
+pub fn url_elicitation_field_key() {
+ "elicitation"
+}
+pub struct FormRequest {
+    pub id: Option<String>,
+    pub session_id: String,
+    pub title: String,
+    pub metadata: crate::json::Json,
+    pub fields: Vec<crate::auth_login::FormField>,
+}
+pub enum FormState {
+    Answered(Vec<(String , crate::json::Json)>),
+    Not_answered,
+}
+pub struct ElicitationHandler {
+    pub ask: form_request -> form_state,
+    pub complete: server:String -> elicitation_id:String -> (),
+    pub new_form_id: () -> String,
+}
+pub fn machine_title(text: _) {
+  let lower = string_lowercase_ascii (string_trim text) ;
+  list_exists
+    (|word ->
+      lower = word
+      || (string_length lower > string_length word
+          && string_sub lower 0 (string_length word) = word
+          && (let rest =
+                string_sub lower (string_length word)
+                  (string_length lower - string_length word)
+              ;
+              string_length rest > 5
+              && (string_sub rest 0 6 = " with "
+                  || string_sub rest 0 4 = " in "))))
+    [ "boolean"; "string"; "number"; "integer"; "array"; "object" ]
+
+/* index.ts toElicitationField. */
+}
+pub fn to_elicitation_field(key: _, property: _, required: _) {
+  let fields =
+    match property { /* RT-TODO: match arms close */ crate::json::Object fields -> fields | _ -> []
+  ;
+  let opt_string name = string_field fields name ;
+  let title =
+    match opt_string "title" { /* RT-TODO: match arms close */
+    | Some title when not (machine_title title) -> Some title
+    | _ -> (
+        match opt_string "description" { /* RT-TODO: match arms close */
+        | Some _ as description -> description
+        | None -> Some key)
+  ;
+  let description =
+    match opt_string "description" { /* RT-TODO: match arms close */
+    | Some description when Some description != title -> Some description
+    | _ -> None
+  ;
+  let base =
+    crate::auth_login::form_field ~key ?title ?description ~required
+      (option_value ~default:"string" (opt_string "type"))
+  ;
+  let opt_int name =
+    match list_assoc_opt name fields { /* RT-TODO: match arms close */
+    | Some value -> crate::json::as_int value
+    | None -> None
+  ;
+  let opt_float name =
+    match list_assoc_opt name fields { /* RT-TODO: match arms close */
+    | Some (crate::json::Number text) -> float_of_string_opt text
+    | _ -> None
+  ;
+  match opt_string "type" { /* RT-TODO: match arms close */
+  | Some "boolean" ->
+      { base { /* RT-TODO: match arms close */ crate::auth_login::default = list_assoc_opt "default" fields }
+  | Some ("number" | "integer" as kind) ->
+      {
+        base { /* RT-TODO: match arms close */
+        crate::auth_login::field_type = kind;
+        minimum: opt_float "minimum";
+        maximum: opt_float "maximum";
+        default: list_assoc_opt "default" fields;
+      }
+  | Some "array" ->
+      let items =
+        match list_assoc_opt "items" fields { /* RT-TODO: match arms close */
+        | Some (crate::json::Object items) -> items
+        | _ -> []
+      ;
+      let options =
+        match list_assoc_opt "anyOf" items { /* RT-TODO: match arms close */
+        | Some (crate::json::Array choices) ->
+            list_filter_map
+              (function
+                | crate::json::Object choice -> (
+                    match
+                      ( string_field choice "const",
+                        string_field choice "title" )
+                    { /* RT-TODO: match arms close */
+                    | Some value, Some label -> Some (value, label)
+                    | _ -> None)
+                | _ -> None)
+              choices
+        | _ -> (
+            match list_assoc_opt "enum" items { /* RT-TODO: match arms close */
+            | Some (crate::json::Array values) ->
+                list_filter_map
+                  (function
+                    | crate::json::String value -> Some (value, value) | _ -> None)
+                  values
+            | _ -> [])
+      ;
+      {
+        base { /* RT-TODO: match arms close */
+        crate::auth_login::field_type = "multiselect";
+        options;
+        custom: false;
+        min_items: opt_int "minItems";
+        max_items: opt_int "maxItems";
+        default: list_assoc_opt "default" fields;
+      }
+  | _ ->
+      let options =
+        match list_assoc_opt "oneOf" fields { /* RT-TODO: match arms close */
+        | Some (crate::json::Array choices) ->
+            list_filter_map
+              (function
+                | crate::json::Object choice -> (
+                    match
+                      ( string_field choice "const",
+                        string_field choice "title" )
+                    { /* RT-TODO: match arms close */
+                    | Some value, Some label -> Some (value, label)
+                    | _ -> None)
+                | _ -> None)
+              choices
+        | _ -> (
+            match list_assoc_opt "enum" fields { /* RT-TODO: match arms close */
+            | Some (crate::json::Array values) ->
+                let names =
+                  match list_assoc_opt "enumNames" fields { /* RT-TODO: match arms close */
+                  | Some (crate::json::Array names) ->
+                      list_map
+                        (function crate::json::String name -> Some name | _ -> None)
+                        names
+                  | _ -> []
+                ;
+                list_mapi
+                  (|index value ->
+                    match value { /* RT-TODO: match arms close */
+                    | crate::json::String value ->
+                        Some
+                          ( value,
+                            option_value
+                              (option_join (list_nth_opt names index))
+                              ~default:value )
+                    | _ -> None)
+                  values
+                |> list_filter_map crate::fun::id
+            | _ -> [])
+      ;
+      {
+        base { /* RT-TODO: match arms close */
+        crate::auth_login::field_type = "string";
+        format: opt_string "format";
+        min_length: opt_int "minLength";
+        max_length: opt_int "maxLength";
+        default: list_assoc_opt "default" fields;
+        options;
+        has_options:
+          list_mem_assoc "oneOf" fields || list_mem_assoc "enum" fields;
+        custom: false;
+      }
+
+/* elicitation/create params -> ElicitResult JSON. URL mode asks an
+   external field; form mode maps requestedSchema properties in
+   order, an empty schema accepts with empty content unasked. */
+}
+pub fn handle_elicitation(server: _, handler: _, params: _) /* RT-TODO: labelled/optional params */ {
+  let fields = match params { /* RT-TODO: match arms close */ crate::json::Object fields -> fields | _ -> [] ;
+  let message = option_value ~default:"" (string_field fields "message") ;
+  let title = server + " is requesting input" ;
+  match string_field fields "mode" { /* RT-TODO: match arms close */
+  | Some "url" ->
+      let elicitation_id = string_field fields "elicitationId" ;
+      let state =
+        handler.ask
+          {
+            id: Some (handler.new_form_id ());
+            session_id: global_elicitation_session_id;
+            title;
+            metadata:
+              crate::json::Object
+                ([
+                   ("kind", crate::json::String "mcp-elicitation");
+                   ("server", crate::json::String server);
+                 ]
+                + (match elicitation_id { /* RT-TODO: match arms close */
+                   | Some id -> [ ("elicitationID", crate::json::String id) ]
+                   | None -> [])
+                + [ ("message", crate::json::String message) ]);
+            fields:
+              [
+                crate::auth_login::form_field ~key:url_elicitation_field_key
+                  ?url:(string_field fields "url") "external";
+              ];
+          }
+      ;
+      crate::json::Object
+        [
+          ( "action",
+            crate::json::String
+              (match state { /* RT-TODO: match arms close */ Answered _ -> "accept" | Not_answered -> "cancel") );
+        ]
+  | _ ->
+      let schema =
+        match list_assoc_opt "requestedSchema" fields { /* RT-TODO: match arms close */
+        | Some (crate::json::Object schema) -> schema
+        | _ -> []
+      ;
+      let properties =
+        match list_assoc_opt "properties" schema { /* RT-TODO: match arms close */
+        | Some (crate::json::Object properties) -> properties
+        | _ -> []
+      ;
+      (match properties { /* RT-TODO: match arms close */
+      | [] ->
+          crate::json::Object
+            [ ("action", crate::json::String "accept"); ("content", crate::json::Object []) ]
+      | _ ->
+          let required =
+            match list_assoc_opt "required" schema { /* RT-TODO: match arms close */
+            | Some (crate::json::Array items) ->
+                list_filter_map
+                  (function crate::json::String name -> Some name | _ -> None)
+                  items
+            | _ -> []
+          ;
+          let state =
+            handler.ask
+              {
+                id: None;
+                session_id: global_elicitation_session_id;
+                title;
+                metadata:
+                  crate::json::Object
+                    [
+                      ("kind", crate::json::String "mcp-elicitation");
+                      ("server", crate::json::String server);
+                      ("message", crate::json::String message);
+                    ];
+                fields:
+                  list_map
+                    (|(key, property) ->
+                      to_elicitation_field key property
+                        (list_mem key required))
+                    properties;
+              }
+          ;
+          (match state { /* RT-TODO: match arms close */
+          | Not_answered -> crate::json::Object [ ("action", crate::json::String "cancel") ]
+          | Answered answer ->
+              crate::json::Object
+                [ ("action", crate::json::String "accept"); ("content", crate::json::Object answer) ]))
+
+/* Why a connect failed, for the pool (client.ts ConnectError
+   refusal): Answered = the server answered and refused the
+   handshake, Missing = it is not there, Repeats = connecting
+   again would fail the same way for now. */
+}
+pub enum ConnectRefusal {
+    Refusal_answered,
+    Refusal_missing,
+    Refusal_repeats,
+}
+pub struct ConnectError {
+    pub message: String,
+    pub refusal: Option<ConnectRefusal>,
+}
+pub struct RpcError {
+    pub code: Option<i64>,
+    pub message: String,
+}
+/* ---------- MCP extensions (client.ts) ---------- */
+pub struct Pending {
+    pub outcome: Option<(crate::json::Json, rpc_error) result>, // mutable
+    pub wake: i64 /, RT-TODO: Unix.file_descr raw fd ,/,
+    /* RT-TODO: field } */
+}
+pub fn events_extension() {
+ "io.modelcontextprotocol/events"
+}
+pub fn skills_extension() {
+ "io.modelcontextprotocol/skills"
+}
+pub fn app_extension() {
+ "io.modelcontextprotocol/ui"
+}
+pub fn app_mime() {
+ "text/html;profile=mcp-app"
+}
+pub fn subscription_id_key() {
+ "io.modelcontextprotocol/subscriptionId"
+}
+pub fn header_mismatch_code() {
+ -32020
+}
+pub struct EventType {
+    pub name: String,
+    pub description: Option<String>,
+    pub delivery: Vec<String>,
+    pub input_schema: crate::json::Json,
+    pub payload_schema: crate::json::Json,
+}
+pub struct EventError {
+    pub code: i64,
+    pub message: String,
+    pub data: Option<crate::json::Json>,
+}
+pub enum EventMessage {
+    Event_active({ cursor : String option; truncated : bool }), /* RT-TODO: inline record payload */
+    Event_event({
+      event_id : String;
+      name : String;
+      timestamp : String;
+      data : crate::json::Json;
+      cursor : String option;
+    }), /* RT-TODO: inline record payload */
+    Event_heartbeat({ cursor : String option }), /* RT-TODO: inline record payload */
+    Event_error_message(EventError),
+}
+pub enum EventStreamError {
+    Event_rejected({ code : i64; message : String }), /* RT-TODO: inline record payload */
+    Event_terminated(EventError),
+    Event_failed(String),
+}
+pub fn event_stream_error_to_string() {
+match _arg { /* RT-TODO: function arms/close */
+  | Event_rejected { message; _ } -> message
+  | Event_terminated { message; _ } -> message
+  | Event_failed message -> message
+}
+pub struct HeaderParam {
+    pub path: Vec<String>,
+    pub header: String,
+}
+/* One open events/stream: notifications routed by subscription id
+   queue here; the blocking reader drains them and watches the
+   heartbeat silence deadline. */
+pub struct KnownEvent {
+    pub event_type: EventType,
+    pub headers: Vec<HeaderParam>,
+    pub arguments_match: crate::json::Json -> bool,
+    pub data_match: crate::json::Json -> bool,
+    /* RT-TODO: field } */
+}
+pub struct EventStream {
+    pub stream_name: String,
+    pub queue: event_message queue_t,
+    pub queue_mutex: std::sync::Mutex<()>,
+    pub wake_r: i64 /, RT-TODO: Unix.file_descr raw fd ,/,
+    pub wake_w: i64 /, RT-TODO: Unix.file_descr raw fd ,/,
+    pub silence_ms: i64, // mutable
+    pub last_heard: f64, // mutable
+    pub terminated: Option<EventError>, // mutable
+}
+pub fn create_event_stream(name: _) {
+  let wake_r, wake_w = unix_pipe ~cloexec:true () ;
+  {
+    stream_name: name;
+    queue: queue_create ();
+    queue_mutex: std::sync::Mutex::new(());
+    wake_r;
+    wake_w;
+    silence_ms: 90_000;
+    last_heard: unix_gettimeofday ();
+    terminated: None;
+  }
+}
+pub fn poke_event_stream(stream: _) {
+  /* RT-TODO: try -> Result match */ ( ignore (unix_write stream.wake_w (bytes_of_string "x") 0 1) { /* RT-TODO: match arms close */ _ -> ()
+}
+pub fn deliver_event(stream: _, message: _) {
+  mutex_lock stream.queue_mutex;
+  queue_add message stream.queue;
+  stream.last_heard = unix_gettimeofday ();
+  mutex_unlock stream.queue_mutex;
+  poke_event_stream stream
+}
+pub struct Client {
+    pub name: String,
+    pub directory: String,
+    pub version: String,
+    pub roots: bool,
+    pub pid: i64,
+    pub stdin: i64 /, RT-TODO: Unix.file_descr raw fd ,/,
+    pub stdout: i64 /, RT-TODO: Unix.file_descr raw fd ,/,
+    pub stderr: i64 /, RT-TODO: Unix.file_descr raw fd ,/,
+    pub stderr_tail: String, // mutable
+    pub next_id: i64, // mutable
+    pub progress_counter: i64, // mutable
+    pub protocol_version: Option<String>, // mutable
+    pub modern: bool, // mutable
+    pub instructions: Option<String>, // mutable
+    pub server_info: Option<crate::json::Json>, // mutable
+    pub capabilities: Option<crate::json::Json>, // mutable
+    pub client_capabilities: crate::json::Json, // mutable
+    pub closed: bool, // mutable
+    pub elicitation: Option<ElicitationHandler>, // mutable
+    pub on_tools_changed: Option<(() -> ())>, // mutable
+    pub on_prompts_changed: Option<(() -> ())>, // mutable
+    pub on_resources_changed: Option<(() -> ())>, // mutable
+    pub on_close: Option<(String -> ())>, // mutable
+    pub declare_events: bool, // mutable
+    pub declare_skills: bool, // mutable
+    pub declare_apps: bool, // mutable
+    pub event_types: std::collections::HashMap<String, KnownEvent>, // mutable
+    pub event_streams: std::collections::HashMap<i64, EventStream>,
+    pub listed_tools: Vec<Tool>, // mutable
+    pub pending: std::collections::HashMap<i64, Pending>,
+    pub mutex: std::sync::Mutex<()>,
+    pub write_mutex: std::sync::Mutex<()>,
+    pub reader_started: bool, // mutable
+    pub listen_id: Option<i64>, // mutable
+    pub listen_kinds: Vec<String>, // mutable
+    pub listen_backoff_ms: i64, // mutable
+    pub listen_generation: i64, // mutable
+}
+pub fn modern_protocol_version() {
+ "2026-07-28"
+}
+pub fn probe_timeout_ms() {
+ 5_000
+}
+pub fn max_frame_bytes() {
+ 16 * 1024 * 1024
+}
+pub fn stderr_tail_bytes() {
+ 1_000
+}
+pub fn drain_stderr(client: _) {
+  let chunk = bytes_create 4096 ;
+  let rec loop () =
+    /* Windows pipes stay blocking ([Platform.Process.set_nonblock] is a
+       no-op there), so only read when [Platform.Process.select] reports
+       data or EOF ready; on Unix this is the EAGAIN exit. */
+    let ready =
+      match crate::platform::process::select [ client.stderr ] [] [] 0.0 { /* RT-TODO: match arms close */
+      | [], _, _ -> false
+      | _ -> true
+      | exception unix_Unix_error _ -> false
+    ;
+    if ready {
+      match unix_read client.stderr chunk 0 (bytes_length chunk) { /* RT-TODO: match arms close */
+      | 0 -> ()
+      | count ->
+          let text = client.stderr_tail + bytes_sub_string chunk 0 count ;
+          let length = string_length text ;
+          client.stderr_tail =             (if length > stderr_tail_bytes {
+               string_sub text (length - stderr_tail_bytes) stderr_tail_bytes
+             } else { text);
+          loop ()
+      | exception unix_Unix_error (unix_EAGAIN, _, _) -> ()
+      | exception unix_Unix_error (unix_EWOULDBLOCK, _, _) -> ()
+      | exception _ -> ()
+  ;
+  loop ()
+}
+pub fn write_all(fd: _, text: _) {
+  let bytes = bytes_of_string text ;
+  let rec loop offset =
+    if offset < bytes_length bytes {
+      let written = unix_write fd bytes offset (bytes_length bytes - offset) ;
+      loop (offset + written)
+  ;
+  loop 0
+}
+pub fn send_json(client: _, value: _) {
+  if client.closed { Error "Not connected"
+  } else { {
+    mutex_lock client.write_mutex;
+    let result =
+      /* RT-TODO: try -> Result match */ (
+        write_all client.stdin (crate::json::to_string value + "\n");
+        Ok ()
+      { /* RT-TODO: match arms close */ unix_Unix_error (error, _, _) -> Error (unix_error_message error)
+    ;
+    mutex_unlock client.write_mutex;
+    result
+  }
+}
+pub fn exited_message(client: _) {
+  drain_stderr client;
+  let code =
+    if client.pid <= 0 { None
+    } else {
+    match unix_waitpid [ unix_WNOHANG ] client.pid { /* RT-TODO: match arms close */
+    | 0, _ -> None
+    | _, unix_WEXITED code -> Some code
+    | _, unix_WSIGNALED _ | _, unix_WSTOPPED _ -> None
+    | exception _ -> None
+  ;
+  let exited =
+    match code { /* RT-TODO: match arms close */
+    | Some code ->
+        format! "Connection closed: MCP server process exited with code %d"
+          code
+    | None -> "Connection closed: MCP server process exited"
+  ;
+  let output = string_trim client.stderr_tail ;
+  if output = "" { exited } else { exited + ": " + output
+}
+pub fn file_uri(path: _) {
+  let path =
+    if filename_is_relative path { filename_concat (sys_getcwd ()) path } else { path
+  ;
+  "file://" + path
+}
+pub fn reply_json(client: _, id: _, result: _) {
+  ignore
+    (send_json client
+       (crate::json::Object
+          [ ("jsonrpc", crate::json::String "2.0"); ("id", id); ("result", result) ]))
+}
+pub fn reply_error(client: _, id: _, code: _, message: _) {
+  ignore
+    (send_json client
+       (crate::json::Object
+          [
+            ("jsonrpc", crate::json::String "2.0");
+            ("id", id);
+            ( "error",
+              crate::json::Object
+                [
+                  ("code", crate::json::Number (string_of_int code));
+                  ("message", crate::json::String message);
+                ] );
+          ]))
+}
+pub fn roots_result(client: _) {
+  crate::json::Object
+    [
+      ( "roots",
+        crate::json::Array
+          [ crate::json::Object [ ("uri", crate::json::String (file_uri client.directory)) ] ] );
+    ]
+}
+pub fn changed_callback(client: _) {
+match _arg { /* RT-TODO: function arms/close */
+  | "tools" -> client.on_tools_changed
+  | "prompts" -> client.on_prompts_changed
+  | "resources" -> client.on_resources_changed
+  | _ -> None
+
+/* Reopen a listen stream the server ended or dropped: backoff
+   growing from a second to about 30 seconds, jittered, then
+   relist every subscribed kind to catch changes missed while it
+   was closed (client.ts + event-stream.ts reopen). A refusal
+   (JSON-RPC error) is not retried. */
+}
+pub fn schedule_listen_reopen(client: _, generation: _) /* RT-TODO: recursive (let rec/and) */ {
+  let backoff = client.listen_backoff_ms ;
+  client.listen_backoff_ms = min 30_000 (backoff * 2);
+  let jitter = 0.8 + random_float 0.4 ;
+  ignore
+    (thread_create
+       (|() ->
+         thread_delay (float_of_int backoff * jitter / 1000.0);
+         if (not client.closed) && client.listen_generation = generation { {
+           list_iter
+             (|kind ->
+               option_iter (|callback -> callback ())
+                 (changed_callback client kind))
+             client.listen_kinds;
+           open_listen client
+         })
+       ())
+}
+pub fn open_listen(client: _) {
+  if (not client.closed) && client.listen_kinds != [] { {
+    let id = client.next_id ;
+    client.next_id = id + 1;
+    client.listen_id = Some id;
+    let notifications =
+      crate::json::Object
+        (list_map
+           (|kind -> (kind + "ListChanged", crate::json::Bool true))
+           client.listen_kinds)
+    ;
+    ignore
+      (send_json client
+         (crate::json::Object
+            [
+              ("jsonrpc", crate::json::String "2.0");
+              ("id", crate::json::Number (string_of_int id));
+              ("method", crate::json::String "subscriptions/listen");
+              ( "params",
+                with_envelope client
+                  (crate::json::Object [ ("notifications", notifications) ]) );
+            ]))
+  }
+
+/* The 2026-07-28 protocol envelope every modern request carries
+   in params._meta (client.ts: the SDK adds it; discover reads
+   clientCapabilities from it). Existing _meta entries (session
+   id, progress token) are kept. */
+}
+pub fn with_envelope(client: _, params: _) {
+  let fields = match params { /* RT-TODO: match arms close */ crate::json::Object fields -> fields | _ -> [] ;
+  let existing =
+    match list_assoc_opt "_meta" fields { /* RT-TODO: match arms close */
+    | Some (crate::json::Object meta) -> meta
+    | _ -> []
+  ;
+  let envelope =
+    [
+      ( "io.modelcontextprotocol/protocolVersion",
+        crate::json::String modern_protocol_version );
+      ( "io.modelcontextprotocol/clientInfo",
+        crate::json::Object
+          [
+            ("name", crate::json::String "opencode");
+            ("version", crate::json::String client.version);
+          ] );
+      ("io.modelcontextprotocol/clientCapabilities", client.client_capabilities);
+    ]
+  ;
+  crate::json::Object
+    (list_filter (|(key, _) -> key != "_meta") fields
+    + [ ("_meta", crate::json::Object (envelope + existing)) ])
+
+/* ---------- x-mcp-header mirroring (SEP-2243, client.ts) ---------- */
+}
+pub fn base64_encode(text: _) {
+  let alphabet =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+  ;
+  let length = string_length text ;
+  let buf = buffer_create ((length + 2) / 3 * 4) ;
+  let rec loop i =
+    if i < length { {
+      let a = char_code text[i] ;
+      let b = if i + 1 < length { char_code text[i + 1] } else { 0 ;
+      let c = if i + 2 < length { char_code text[i + 2] } else { 0 ;
+      buffer_add_char buf alphabet[a >> 2];
+      buffer_add_char buf alphabet[((a & 3) << 4) | (b >> 4)];
+      buffer_add_char buf
+        (if i + 1 < length { alphabet[((b & 15) << 2) | (c >> 6)]
+         } else { '=');
+      buffer_add_char buf (if i + 2 < length { alphabet[c & 63] } else { '=');
+      loop (i + 3)
+    }
+  ;
+  loop 0;
+  buffer_contents buf
+}
+pub fn base64_decode(text: _) {
+  let value = function
+    | 'A' .. 'Z' as c -> char_code c - char_code 'A'
+    | 'a' .. 'z' as c -> char_code c - char_code 'a' + 26
+    | '0' .. '9' as c -> char_code c - char_code '0' + 52
+    | '+' -> 62
+    | '/' -> 63
+    | _ -> -1
+  ;
+  let length = string_length text ;
+  if length % 4 != 0 { None
+  } else {
+    let buf = buffer_create (length / 4 * 3) ;
+    let rec loop i =
+      if i >= length { Some (buffer_contents buf)
+      } else {
+        let quad = string_sub text i 4 ;
+        let padding =
+          if quad[3] = '=' { if quad[2] = '=' { 2 } else { 1 } else { 0
+        ;
+        let values =
+          list_map
+            (|c -> if c = '=' { 0 } else { value c)
+            [ quad[0]; quad[1]; quad[2]; quad[3] ]
+        ;
+        if list_exists (|v -> v < 0) values { None
+        } else { {
+          let n =
+            list_fold_left (|acc v -> (acc << 6) | v) 0 values
+          ;
+          buffer_add_char buf (char_chr ((n >> 16) & 255));
+          if padding < 2 { buffer_add_char buf (char_chr ((n >> 8) & 255));
+          if padding < 1 { buffer_add_char buf (char_chr (n & 255));
+          loop (i + 4)
+        }
+    ;
+    loop 0
+}

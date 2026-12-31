@@ -1,0 +1,896 @@
+// Ported from lib/mcp_remote.ml (ococ 0.1.249), part 5:
+// notification streams, initialize/discover, connect,
+// tools list/call, close.
+
+use super::*;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::json::Json;
+
+// ---------- notification streams ----------
+
+// subscriptions/listen (modern) and the standalone GET stream
+// (legacy) run on their own threads; a listen the server ends
+// or drops reopens with backoff and relists, a refusal (JSON-RPC
+// error or HTTP refusal) is not retried.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StreamOutcome {
+    Refused,
+    Closed,
+    Dropped,
+}
+
+pub fn listen_loop(client: &Arc<Client>, generation: i64) {
+    if client.closed.get() || client.listen_generation.get() != generation {
+        return;
+    }
+    let id = client.next_id.with_mut(|next| {
+        let id = *next;
+        *next = id + 1;
+        id
+    });
+    let body = crate::json::to_string(&Json::Object(vec![
+        ("jsonrpc".to_string(), Json::String("2.0".to_string())),
+        ("id".to_string(), Json::Number(id.to_string())),
+        (
+            "method".to_string(),
+            Json::String("subscriptions/listen".to_string()),
+        ),
+        (
+            "params".to_string(),
+            with_envelope(
+                client,
+                &Json::Object(vec![(
+                    "notifications".to_string(),
+                    Json::Object(
+                        client
+                            .listen_kinds
+                            .get()
+                            .iter()
+                            .map(|kind| {
+                                (format!("{}ListChanged", kind), Json::Bool(true))
+                            })
+                            .collect(),
+                    ),
+                )]),
+            ),
+        ),
+    ]));
+    let outcome = match spawn_stream(&[], client, "POST", &body) {
+        Err(_) => StreamOutcome::Dropped,
+        Ok(stream) => {
+            client.stream_pids.with_mut(|pids| pids.push(stream.pid));
+            let mut reader = Reader {
+                stream,
+                buffer: String::new(),
+                headers: None,
+                eof: false,
+            };
+            let deadline = now_secs() + 86_400.0;
+            let outcome = match reader_head(&mut reader, deadline) {
+                Ok((status, _)) if status >= 400 => StreamOutcome::Refused,
+                Ok(_) => loop {
+                    match reader_event(&mut reader, deadline) {
+                        Ok(Some(data)) => match crate::json::parse(&data) {
+                            Ok(message @ Json::Object(_)) => {
+                                let fields = fields_of(&message).unwrap();
+                                let is_reply = crate::json::as_int(
+                                    assoc(fields, "id").unwrap_or(&Json::Null),
+                                ) == Some(id)
+                                    && assoc(fields, "method").is_none();
+                                if is_reply {
+                                    break if assoc(fields, "error").is_some() {
+                                        StreamOutcome::Refused
+                                    } else {
+                                        StreamOutcome::Closed
+                                    };
+                                }
+                                if assoc(fields, "method").is_some() {
+                                    answer_server_request(client, 30_000, &message);
+                                }
+                            }
+                            _ => {}
+                        },
+                        _ => break StreamOutcome::Dropped,
+                    }
+                },
+                Err(_) => StreamOutcome::Dropped,
+            };
+            kill_stream(&stream);
+            client
+                .stream_pids
+                .with_mut(|pids| pids.retain(|pid| *pid != stream.pid));
+            outcome
+        }
+    };
+    match outcome {
+        StreamOutcome::Refused => client.listen_kinds.set(Vec::new()),
+        StreamOutcome::Closed | StreamOutcome::Dropped => {
+            if !client.closed.get()
+                && client.listen_generation.get() == generation
+            {
+                let backoff = client.listen_backoff_ms.get();
+                client
+                    .listen_backoff_ms
+                    .set(30_000.min(backoff * 2));
+                std::thread::sleep(Duration::from_secs_f64(
+                    backoff as f64 * (0.8 + random_unit() * 0.4) / 1000.0,
+                ));
+                if !client.closed.get()
+                    && client.listen_generation.get() == generation
+                {
+                    for kind in client.listen_kinds.get() {
+                        if let Some(callback) = changed_callback(client, &kind) {
+                            callback();
+                        }
+                    }
+                    listen_loop(client, generation);
+                }
+            }
+        }
+    }
+}
+
+pub fn start_listen(client: &Arc<Client>) {
+    let mut kinds: Vec<String> = match client.capabilities.get() {
+        Some(Json::Object(capabilities)) => ["tools", "prompts", "resources"]
+            .iter()
+            .filter(|kind| match assoc(&capabilities, kind) {
+                Some(Json::Object(fields)) => {
+                    assoc(fields, "listChanged") == Some(&Json::Bool(true))
+                }
+                _ => false,
+            })
+            .map(|kind| kind.to_string())
+            .collect(),
+        _ => Vec::new(),
+    };
+    if client.declare_events.get()
+        && client.modern.get()
+        && match crate::mcp::extension_settings(
+            &client.capabilities.get(),
+            crate::mcp::events_extension,
+        ) {
+            Some(Json::Object(fields)) => {
+                assoc(&fields, "listChanged") == Some(&Json::Bool(true))
+            }
+            _ => false,
+        }
+    {
+        kinds.push("events".to_string());
+    }
+    let has_kinds = !kinds.is_empty();
+    client.listen_kinds.set(kinds);
+    let generation = client.listen_generation.with_mut(|g| {
+        *g += 1;
+        *g
+    });
+    if has_kinds {
+        let client = Arc::clone(client);
+        std::thread::spawn(move || listen_loop(&client, generation));
+    }
+}
+
+// Legacy standalone GET stream for server notifications and
+// requests. A 405/404 means the server offers none.
+pub fn start_get_stream(client: &Arc<Client>) {
+    if client.get_stream_started.get() {
+        return;
+    }
+    client.get_stream_started.set(true);
+    let client = Arc::clone(client);
+    std::thread::spawn(move || {
+        let mut backoff: i64 = 1_000;
+        loop {
+            if client.closed.get() {
+                return;
+            }
+            let outcome = match spawn_stream(&[], &client, "GET", "") {
+                Err(_) => StreamOutcome::Dropped,
+                Ok(stream) => {
+                    client.stream_pids.with_mut(|pids| pids.push(stream.pid));
+                    let mut reader = Reader {
+                        stream,
+                        buffer: String::new(),
+                        headers: None,
+                        eof: false,
+                    };
+                    let deadline = now_secs() + 86_400.0;
+                    let outcome = match reader_head(&mut reader, deadline) {
+                        Ok((status, _)) if status == 405 || status == 404 => {
+                            StreamOutcome::Refused
+                        }
+                        Ok((status, _)) if status >= 400 => {
+                            StreamOutcome::Dropped
+                        }
+                        Ok(_) => loop {
+                            match reader_event(&mut reader, deadline) {
+                                Ok(Some(data)) => {
+                                    if let Ok(message) =
+                                        crate::json::parse(&data)
+                                    {
+                                        answer_server_request(
+                                            &client, 30_000, &message,
+                                        );
+                                    }
+                                }
+                                _ => break StreamOutcome::Dropped,
+                            }
+                        },
+                        Err(_) => StreamOutcome::Dropped,
+                    };
+                    kill_stream(&stream);
+                    client
+                        .stream_pids
+                        .with_mut(|pids| pids.retain(|pid| *pid != stream.pid));
+                    outcome
+                }
+            };
+            match outcome {
+                StreamOutcome::Refused => return,
+                StreamOutcome::Closed | StreamOutcome::Dropped => {
+                    if !client.closed.get() {
+                        std::thread::sleep(Duration::from_secs_f64(
+                            backoff as f64 / 1000.0,
+                        ));
+                        backoff = 30_000.min(backoff * 2);
+                    }
+                }
+            }
+        }
+    });
+}
+
+pub fn initialize(
+    timeout_ms: i64,
+    client: &Arc<Client>,
+) -> Result<(), McpRemoteError> {
+    let params = Json::Object(vec![
+        (
+            "protocolVersion".to_string(),
+            Json::String(crate::mcp::legacy_protocol_version.to_string()),
+        ),
+        (
+            "capabilities".to_string(),
+            client.client_capabilities.get(),
+        ),
+        (
+            "clientInfo".to_string(),
+            Json::Object(vec![
+                ("name".to_string(), Json::String("opencode".to_string())),
+                ("version".to_string(), Json::String(client.version.clone())),
+            ]),
+        ),
+    ]);
+    let result = request(&[], client, timeout_ms, "initialize", &params)?;
+    match crate::mcp::validate_initialize_result(&result) {
+        Err(message) => Err(McpRemoteError::Rpc(message)),
+        Ok(()) => {
+            if let Json::Object(fields) = &result {
+                client.protocol_version.set(
+                    match string_field(fields, "protocolVersion") {
+                        Some(version) => Some(version),
+                        None => {
+                            Some(crate::mcp::legacy_protocol_version.to_string())
+                        }
+                    },
+                );
+                client
+                    .server_info
+                    .set(assoc(fields, "serverInfo").cloned());
+                client
+                    .capabilities
+                    .set(assoc(fields, "capabilities").cloned());
+                client.instructions.set(crate::mcp::trimmed(
+                    string_field(fields, "instructions"),
+                ));
+            }
+            notify(
+                client,
+                timeout_ms,
+                "notifications/initialized",
+                &Json::Object(Vec::new()),
+            )?;
+            start_get_stream(client);
+            Ok(())
+        }
+    }
+}
+
+pub fn discover(
+    timeout_ms: i64,
+    client: &Arc<Client>,
+) -> Result<(), McpRemoteError> {
+    let result = request(
+        &[],
+        client,
+        timeout_ms,
+        "server/discover",
+        &Json::Object(Vec::new()),
+    )?;
+    match &result {
+        Json::Object(fields) => {
+            let supported: Vec<String> =
+                match assoc(fields, "supportedVersions") {
+                    Some(Json::Array(items)) => items
+                        .iter()
+                        .filter_map(|item| match item {
+                            Json::String(text) => Some(text.clone()),
+                            _ => None,
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                };
+            if !supported
+                .iter()
+                .any(|v| v == crate::mcp::modern_protocol_version)
+            {
+                Err(McpRemoteError::Rpc(format!(
+                    "Unsupported protocol version: {}; the server supports {}. Set \"protocol\" for this server to one of those or to \"legacy\".",
+                    crate::mcp::modern_protocol_version,
+                    supported.join(", ")
+                )))
+            } else {
+                client.modern.set(true);
+                client.protocol_version.set(Some(
+                    crate::mcp::modern_protocol_version.to_string(),
+                ));
+                client.session_id.set(None);
+                client
+                    .capabilities
+                    .set(assoc(fields, "capabilities").cloned());
+                client.instructions.set(crate::mcp::trimmed(
+                    string_field(fields, "instructions"),
+                ));
+                client.server_info.set(match assoc(fields, "_meta") {
+                    Some(Json::Object(meta)) => {
+                        assoc(meta, "io.modelcontextprotocol/serverInfo").cloned()
+                    }
+                    _ => None,
+                });
+                Ok(())
+            }
+        }
+        _ => Err(McpRemoteError::Rpc(format!(
+            "Invalid server/discover result from MCP server {}",
+            client.name
+        ))),
+    }
+}
+
+pub fn refusal_of_error(
+    error: &McpRemoteError,
+) -> Option<crate::mcp::ConnectRefusal> {
+    match error {
+        McpRemoteError::NeedsAuth { .. } => None,
+        McpRemoteError::Http { status, .. } if *status == 404 || *status == 410 => {
+            Some(crate::mcp::ConnectRefusal::RefusalMissing)
+        }
+        McpRemoteError::Http { status, .. }
+            if *status >= 400 && *status < 500 =>
+        {
+            Some(crate::mcp::ConnectRefusal::RefusalAnswered)
+        }
+        McpRemoteError::RpcCode { .. } | McpRemoteError::Rpc(_) => {
+            Some(crate::mcp::ConnectRefusal::RefusalAnswered)
+        }
+        _ => None,
+    }
+}
+
+// client.ts retrying(): transient HTTP/network failures get two
+// more attempts, 250ms then 1s, inside the caller's deadline.
+pub fn is_transient(error: &McpRemoteError) -> bool {
+    match error {
+        McpRemoteError::Http { status, .. } => {
+            *status == 408 || *status == 429 || (*status >= 500 && *status != 501)
+        }
+        McpRemoteError::Transport(_) => true,
+        _ => false,
+    }
+}
+
+pub fn retrying<T>(
+    timeout_ms: i64,
+    operation: &dyn Fn() -> Result<T, McpRemoteError>,
+) -> Result<T, McpRemoteError> {
+    let deadline = now_secs() + timeout_ms as f64 / 1000.0;
+    let mut delays = vec![250i64, 1000];
+    loop {
+        match operation() {
+            Err(error) if is_transient(&error) => {
+                if delays.is_empty() {
+                    return Err(error);
+                }
+                let delay = delays.remove(0);
+                let wait = delay as f64 / 1000.0;
+                if now_secs() + wait >= deadline {
+                    return Err(error);
+                }
+                std::thread::sleep(Duration::from_secs_f64(wait));
+            }
+            result => return result,
+        }
+    }
+}
+
+// OCaml connect_remote_ex labelled/optional arguments.
+pub struct ConnectOptions {
+    pub version: Option<String>,
+    pub provider: Option<AuthProvider>,
+    pub elicitation: Option<Arc<crate::mcp::ElicitationHandler>>,
+    pub on_tools_changed: Option<Arc<dyn Fn() + Send + Sync>>,
+    pub on_prompts_changed: Option<Arc<dyn Fn() + Send + Sync>>,
+    pub on_resources_changed: Option<Arc<dyn Fn() + Send + Sync>>,
+    pub on_session_expired: Option<Arc<dyn Fn() + Send + Sync>>,
+    pub events: Option<bool>,
+    pub skills: Option<bool>,
+    pub apps: Option<bool>,
+    pub roots: Option<bool>,
+    pub directory: String,
+    pub name: String,
+    pub global_timeout: Option<crate::mcp::Timeout>,
+}
+
+pub fn connect_remote_ex(
+    options: ConnectOptions,
+    config: crate::mcp::Remote,
+) -> Result<Arc<Client>, ConnectError> {
+    if config.disabled == Some(true) {
+        return Err(ConnectError {
+            error: McpRemoteError::Transport("disabled".to_string()),
+            refusal: None,
+        });
+    }
+    if parse_url(&config.url).is_none() {
+        return Err(ConnectError {
+            error: McpRemoteError::Transport(format!(
+                "Invalid MCP server URL: {}",
+                config.url
+            )),
+            refusal: None,
+        });
+    }
+    let events = options.events.unwrap_or(true);
+    let skills = options.skills.unwrap_or(true);
+    let apps = options.apps.unwrap_or(false);
+    let roots = options.roots.unwrap_or(true);
+    let client = Arc::new(Client {
+        name: options.name,
+        directory: options.directory,
+        version: options.version.unwrap_or_else(|| "unknown".to_string()),
+        roots,
+        dial_url: Mut::new(dial_url(config.codemode, &config.url)),
+        provider: options.provider.unwrap_or_else(anonymous_provider),
+        session_id: Mut::new(None),
+        next_id: Mut::new(1),
+        progress_counter: Mut::new(0),
+        protocol_version: Mut::new(None),
+        modern: Mut::new(false),
+        instructions: Mut::new(None),
+        server_info: Mut::new(None),
+        capabilities: Mut::new(None),
+        client_capabilities: Mut::new(crate::mcp::client_capabilities(
+            events,
+            skills,
+            apps,
+            options.elicitation.is_some(),
+            roots,
+        )),
+        closed: Mut::new(false),
+        session_reported: Mut::new(false),
+        elicitation: Mut::new(options.elicitation),
+        on_tools_changed: Mut::new(options.on_tools_changed),
+        on_prompts_changed: Mut::new(options.on_prompts_changed),
+        on_resources_changed: Mut::new(options.on_resources_changed),
+        stream_pids: Mut::new(Vec::new()),
+        listen_kinds: Mut::new(Vec::new()),
+        listen_backoff_ms: Mut::new(1_000),
+        listen_generation: Mut::new(0),
+        get_stream_started: Mut::new(false),
+        declare_events: Mut::new(events),
+        declare_skills: Mut::new(skills),
+        declare_apps: Mut::new(apps),
+        event_types: Mut::new(HashMap::new()),
+        event_streams: Mut::new(HashMap::new()),
+        listed_tools: Mut::new(Vec::new()),
+        on_session_expired: Mut::new(options.on_session_expired),
+        config,
+    });
+    // RT-TODO: crate::mcp::resolve_timeout / Timeout shapes assumed.
+    let timeout =
+        crate::mcp::resolve_timeout(options.global_timeout, client.config.timeout.clone());
+    let startup = timeout
+        .startup
+        .unwrap_or(crate::mcp::default_startup_timeout);
+    let protocol = client
+        .config
+        .protocol
+        .clone()
+        .unwrap_or(crate::mcp::Protocol::Auto);
+    let fail = |error: McpRemoteError| ConnectError {
+        refusal: refusal_of_error(&error),
+        error,
+    };
+    // client.ts negotiate: a failed version probe surfaces as
+    // "Version negotiation probe failed: <fetch error>"; Bun's
+    // fetch wording for a refused loopback and a non-http scheme
+    // verified against v2.5.1.
+    let probe_error = |error: McpRemoteError| -> McpRemoteError {
+        match &error {
+            McpRemoteError::Transport(message)
+                if contains(message, "returned no response to server/discover") =>
+            {
+                match parse_url(&client.config.url) {
+                    Some(parts)
+                        if parts.scheme != "http" && parts.scheme != "https" =>
+                    {
+                        McpRemoteError::Transport(
+                            "Version negotiation probe failed: protocol must be http:, https: or s3:".to_string(),
+                        )
+                    }
+                    Some(parts) => {
+                        let host = hostname_of(&parts.authority);
+                        let port = parts
+                            .authority
+                            .rfind(':')
+                            .and_then(|colon| {
+                                parts.authority[colon + 1..]
+                                    .parse::<i64>()
+                                    .ok()
+                            });
+                        match port {
+                            Some(port) => {
+                                // OCaml resolves the host, connects
+                                // non-blocking, and checks SO_ERROR for
+                                // ECONNREFUSED within 1s. std equivalent:
+                                // resolve + connect_timeout.
+                                let refused = {
+                                    use std::net::ToSocketAddrs;
+                                    match format!("{}:{}", host, port)
+                                        .to_socket_addrs()
+                                    {
+                                        Ok(mut addrs) => match addrs.next() {
+                                            Some(addr) => {
+                                                match std::net::TcpStream::connect_timeout(
+                                                    &addr,
+                                                    Duration::from_secs(1),
+                                                ) {
+                                                    Err(e) => {
+                                                        e.kind()
+                                                            == std::io::ErrorKind::ConnectionRefused
+                                                    }
+                                                    Ok(_) => false,
+                                                }
+                                            }
+                                            None => false,
+                                        },
+                                        Err(_) => false,
+                                    }
+                                };
+                                if refused {
+                                    McpRemoteError::Transport(
+                                        "Version negotiation probe failed: ECONNREFUSED: Unable to connect. Is the computer able to access the url?".to_string(),
+                                    )
+                                } else {
+                                    error
+                                }
+                            }
+                            None => error,
+                        }
+                    }
+                    None => error,
+                }
+            }
+            _ => error,
+        }
+    };
+    let dispatch_once = |client: &Arc<Client>| -> Result<Arc<Client>, ConnectError> {
+        let legacy = |timeout_ms: i64| match initialize(timeout_ms, client) {
+            Ok(()) => Ok(Arc::clone(client)),
+            Err(error) => Err(fail(error)),
+        };
+        let modern = || {
+            start_listen(client);
+            Ok(Arc::clone(client))
+        };
+        match protocol {
+            crate::mcp::Protocol::Legacy => legacy(startup),
+            crate::mcp::Protocol::V20260728 => match discover(startup, client) {
+                Ok(()) => modern(),
+                Err(error) => Err(fail(probe_error(error))),
+            },
+            crate::mcp::Protocol::Auto => {
+                // Probe first; an unanswered probe, a 5xx answer or a
+                // method-not-found falls back to legacy initialize with
+                // what is left of the startup timeout (client.ts).
+                let started = now_secs();
+                let probe = crate::mcp::probe_timeout_ms.min(startup);
+                match discover(probe, client) {
+                    Ok(()) => modern(),
+                    Err(error @ McpRemoteError::NeedsAuth { .. }) => {
+                        Err(fail(error))
+                    }
+                    Err(error) => {
+                        let error = probe_error(error);
+                        let fallback = match &error {
+                            McpRemoteError::RpcCode { code, .. } => {
+                                *code == -32601
+                            }
+                            McpRemoteError::Rpc(message) => {
+                                contains(message, "Unsupported protocol version")
+                            }
+                            McpRemoteError::Http { status, .. } => *status >= 500,
+                            McpRemoteError::Transport(message) => {
+                                contains(message, "timed out")
+                            }
+                            _ => false,
+                        };
+                        if !fallback {
+                            Err(fail(error))
+                        } else {
+                            let elapsed =
+                                ((now_secs() - started) * 1000.0) as i64;
+                            let remaining = startup - elapsed;
+                            if remaining <= 0 {
+                                Err(fail(error))
+                            } else {
+                                legacy(remaining)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    };
+    // Connect is retrying() in the original: transient failures
+    // get two more attempts inside the startup deadline.
+    let deadline = now_secs() + startup as f64 / 1000.0;
+    // Servers that reject unknown query params get one retry at
+    // the configured URL (client.ts negotiate catch).
+    let dispatch = |client: &Arc<Client>| -> Result<Arc<Client>, ConnectError> {
+        match dispatch_once(client) {
+            Err(failure)
+                if matches!(
+                    failure.error,
+                    McpRemoteError::Http { status, .. }
+                        if status == 400 || status == 404
+                ) && client.dial_url.get().is_some() =>
+            {
+                client.dial_url.set(None);
+                client.session_id.set(None);
+                client.session_reported.set(false);
+                dispatch_once(client)
+            }
+            result => result,
+        }
+    };
+    let mut delays = vec![250i64, 1000];
+    loop {
+        match dispatch(&client) {
+            Err(failure) if is_transient(&failure.error) => {
+                if delays.is_empty() {
+                    return Err(failure);
+                }
+                let delay = delays.remove(0);
+                let wait = delay as f64 / 1000.0;
+                if now_secs() + wait >= deadline {
+                    return Err(failure);
+                }
+                std::thread::sleep(Duration::from_secs_f64(wait));
+                client.session_id.set(None);
+                client.session_reported.set(false);
+            }
+            result => return result,
+        }
+    }
+}
+
+pub fn connect_remote(
+    options: ConnectOptions,
+    config: crate::mcp::Remote,
+) -> Result<Arc<Client>, McpRemoteError> {
+    connect_remote_ex(options, config).map_err(|failure| failure.error)
+}
+
+pub fn instructions(client: &Client) -> Option<String> {
+    client.instructions.get()
+}
+
+pub fn server_title(client: &Client) -> Option<String> {
+    match client.server_info.get() {
+        Some(Json::Object(fields)) => {
+            crate::mcp::trimmed(string_field(&fields, "title"))
+        }
+        _ => None,
+    }
+}
+
+pub fn advertised(client: &Client, capability: &str) -> bool {
+    match client.capabilities.get() {
+        Some(Json::Object(fields)) => assoc(&fields, capability).is_some(),
+        _ => true,
+    }
+}
+
+pub fn tools_list(
+    codemode: Option<bool>,
+    timeout_ms: i64,
+    client: &Arc<Client>,
+) -> Result<Vec<crate::mcp::Tool>, McpRemoteError> {
+    let codemode = codemode.unwrap_or(true);
+    if !advertised(client, "tools") {
+        return Ok(Vec::new());
+    }
+    retrying(timeout_ms, &|| {
+        let mut cursor: Option<String> = None;
+        let mut acc: Vec<crate::mcp::Tool> = Vec::new();
+        loop {
+            let params = match &cursor {
+                Some(cursor) => Json::Object(vec![(
+                    "cursor".to_string(),
+                    Json::String(cursor.clone()),
+                )]),
+                None => Json::Object(Vec::new()),
+            };
+            match request(&[], client, timeout_ms, "tools/list", &params)? {
+                Json::Object(fields) => {
+                    let tools = match assoc(&fields, "tools") {
+                        Some(Json::Array(items)) => items
+                            .iter()
+                            .filter_map(|item| {
+                                crate::mcp::decode_tool(
+                                    &client.name,
+                                    codemode,
+                                    item,
+                                )
+                            })
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    acc.extend(tools);
+                    match string_field(&fields, "nextCursor") {
+                        Some(next) if !next.is_empty() => cursor = Some(next),
+                        _ => {
+                            client.listed_tools.set(acc.clone());
+                            return Ok(acc);
+                        }
+                    }
+                }
+                _ => {
+                    client.listed_tools.set(acc.clone());
+                    return Ok(acc);
+                }
+            }
+        }
+    })
+}
+
+pub fn tools_call(
+    elicitation: Option<Arc<crate::mcp::ElicitationHandler>>,
+    session_id: Option<&str>,
+    timeout_ms: i64,
+    client: &Arc<Client>,
+    name: &str,
+    arguments: Option<&Json>,
+) -> Result<crate::mcp::ToolResult, McpRemoteError> {
+    let progress = client.progress_counter.with_mut(|counter| {
+        *counter += 1;
+        *counter
+    });
+    let mut meta: Vec<(String, Json)> = Vec::new();
+    if let Some(session_id) = session_id {
+        meta.push((
+            "ai.opencode/sessionID".to_string(),
+            Json::String(session_id.to_string()),
+        ));
+    }
+    meta.push((
+        "progressToken".to_string(),
+        Json::Number(progress.to_string()),
+    ));
+    let params = Json::Object(vec![
+        ("name".to_string(), Json::String(name.to_string())),
+        (
+            "arguments".to_string(),
+            arguments.cloned().unwrap_or_else(|| Json::Object(Vec::new())),
+        ),
+        ("_meta".to_string(), Json::Object(meta)),
+    ]);
+    let call = || {
+        let headers = match client
+            .listed_tools
+            .with(|tools| tools.iter().find(|tool| tool.name == name).cloned())
+        {
+            Some(tool) => match crate::mcp::header_params(&tool.input_schema) {
+                Ok(params) => crate::mcp::param_headers(
+                    &params,
+                    arguments.unwrap_or(&Json::Object(Vec::new())),
+                ),
+                Err(_) => Vec::new(),
+            },
+            None => Vec::new(),
+        };
+        // request_input has no header channel; mirror through a
+        // direct request when headers are present and no elicitation
+        // round-trip is expected, else the plain path.
+        if headers.is_empty() {
+            request_input(
+                elicitation.clone(),
+                client,
+                timeout_ms,
+                "tools/call",
+                &params,
+            )
+        } else {
+            request(&headers, client, timeout_ms, "tools/call", &params)
+        }
+    };
+    let outcome = match call() {
+        Err(McpRemoteError::RpcCode { code, .. })
+            if client.modern.get()
+                && code == crate::mcp::header_mismatch_code =>
+        {
+            match tools_list(None, timeout_ms, client) {
+                Ok(_) => call(),
+                Err(error) => Err(error),
+            }
+        }
+        result => result,
+    };
+    match outcome? {
+        Json::Object(fields) => {
+            let blocks = match assoc(&fields, "content") {
+                Some(Json::Array(items)) => items.clone(),
+                _ => Vec::new(),
+            };
+            Ok(crate::mcp::ToolResult {
+                is_error: match assoc(&fields, "isError") {
+                    Some(Json::Bool(flag)) => *flag,
+                    _ => false,
+                },
+                content: crate::mcp::decode_content(&blocks),
+                blocks,
+                structured: assoc(&fields, "structuredContent").cloned(),
+                meta: match assoc(&fields, "_meta") {
+                    Some(value @ Json::Object(_)) => Some(value.clone()),
+                    _ => None,
+                },
+            })
+        }
+        _ => Ok(crate::mcp::ToolResult {
+            is_error: false,
+            content: Vec::new(),
+            blocks: Vec::new(),
+            structured: None,
+            meta: None,
+        }),
+    }
+}
+
+// Terminate first (DELETE with the session id, bounded), then
+// close; failures are ignored like the original finalizer.
+pub fn close(client: &Client) {
+    if client.closed.get() {
+        return;
+    }
+    client.closed.set(true);
+    client.listen_generation.with_mut(|g| *g += 1);
+    client.listen_kinds.set(Vec::new());
+    for pid in client.stream_pids.get() {
+        let _ = std::panic::catch_unwind(|| platform_process_kill(pid));
+    }
+    client.stream_pids.set(Vec::new());
+    if client.session_id.get().is_some() && !client.session_reported.get() {
+        let _ = http_request(
+            None,
+            "DELETE",
+            &client_url(client),
+            &request_headers(client),
+            "",
+            TERMINATE_TIMEOUT_MS,
+        );
+    }
+}

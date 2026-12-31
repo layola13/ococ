@@ -1,0 +1,444 @@
+// Ported from lib/prompt_attach.ml (ococ 0.1.249).
+// History entry JSON decode/encode and history parsing.
+
+use crate::json::Json;
+use crate::tui_input::{
+    self, FileChip, HistoryEntry, Mention, MentionKind, Mode, Pasted,
+};
+
+use super::p01::*;
+use super::p05::{
+    entry_to_json_known, mention_uri, normalize_raw_prompt,
+    prompt_files_well_formed,
+};
+
+pub fn entry_of_json(json: &Json) -> Option<HistoryEntry> {
+    // parsePromptInfo keeps whatever JSON numbers the file holds;
+    // a float/exponent offset (1.5, 1e3) must not crash the load
+    let offset = |value: &Json| -> Option<i64> {
+        match value {
+            Json::Number(raw) => raw.parse::<f64>().ok().map(|f| f as i64),
+            _ => None,
+        }
+    };
+    let (text, pasted_items) = match (json.find("text"), json.find("pasted")) {
+        (Some(Json::String(text)), Some(Json::Array(pasted_items)))
+            if prompt_files_well_formed(json) =>
+        {
+            (text.clone(), pasted_items.clone())
+        }
+        _ => return None,
+    };
+    let pasted: Vec<Pasted> = pasted_items
+        .iter()
+        .filter_map(|item| {
+            let (item_text, source) = match (item.find("text"), item.find("source")) {
+                (Some(Json::String(t)), Some(source)) => (t.clone(), source),
+                _ => return None,
+            };
+            match (
+                source.find("start"),
+                source.find("end"),
+                source.find("text"),
+            ) {
+                (Some(start), Some(stop), Some(Json::String(label))) => {
+                    match (offset(start), offset(stop)) {
+                        (Some(start), Some(stop)) => Some(Pasted {
+                            text: item_text,
+                            label: label.clone(),
+                            start,
+                            stop,
+                        }),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            }
+        })
+        .collect();
+    let files: Vec<FileChip> = match json.find("files") {
+        Some(Json::Array(items)) => items
+            .iter()
+            .filter_map(|item| {
+                let uri = match item.find("uri") {
+                    Some(Json::String(uri)) => uri.clone(),
+                    _ => return None,
+                };
+                let mention = item.find("mention");
+                let get = |key: &str| mention.and_then(|m| m.find(key));
+                let start = match get("start") {
+                    Some(value) => offset(value).unwrap_or(0),
+                    None => 0,
+                };
+                let stop = match get("end") {
+                    Some(value) => offset(value).unwrap_or(start),
+                    None => start,
+                };
+                let label = match get("text") {
+                    Some(Json::String(s)) => s.clone(),
+                    _ => String::new(),
+                };
+                let name = match item.find("name") {
+                    Some(Json::String(s)) => Some(s.clone()),
+                    _ => None,
+                };
+                let description = match item.find("description") {
+                    Some(Json::String(s)) => Some(s.clone()),
+                    _ => None,
+                };
+                // !file.path in isServerFile: "" is no path
+                let path = match item.find("path") {
+                    Some(Json::String(s)) if !s.is_empty() => Some(s.clone()),
+                    _ => None,
+                };
+                // parsePromptInfo: a server file keeps where
+                // it came from, "" for an entry written before
+                // that was recorded
+                let server = match item.find("server") {
+                    Some(Json::String(s)) => Some(s.clone()),
+                    _ => {
+                        if starts_with(&uri, "file:")
+                            && path.is_none()
+                            && !starts_with(&label, "@")
+                        {
+                            Some(String::new())
+                        } else {
+                            None
+                        }
+                    }
+                };
+                Some(FileChip {
+                    uri,
+                    name,
+                    description,
+                    path,
+                    server,
+                    label,
+                    start,
+                    stop,
+                })
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    // Mentions ride back: agents/skills arrays, and file parts
+    // whose mention text is "@path" (attachment chips are
+    // "[Image N]" etc. and stay files). A file part becomes a
+    // mention only when the mention rebuilds it exactly
+    // (codec.ts projectedPromptInput and history.tsx
+    // parsePromptInfo keep uri/name/description/mention as
+    // written): an inline data:/https:/media: uri, a
+    // description, a kept path/server, an absent name, or a
+    // file uri the name/path cannot reproduce stays a file
+    // chip, or resubmitting and rewriting history would lose
+    // the attachment itself.
+    let mention_of = |item: &Json| -> Option<(i64, i64, String)> {
+        let mention = item.find("mention")?;
+        match (
+            mention.find("start"),
+            mention.find("end"),
+            mention.find("text"),
+        ) {
+            (Some(start), Some(stop), Some(Json::String(text_))) => {
+                match (offset(start), offset(stop)) {
+                    (Some(start), Some(stop)) => {
+                        Some((start, stop, text_.clone()))
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    };
+    // parsePromptInfo keeps agents/skills as written: a
+    // mentionless agent/skill (codec.ts: mention may be
+    // absent) survives the load and is sent as-is; empty
+    // mention text is that shape here
+    let named_mentions = |key: &str, id_key: &str, kind: MentionKind| -> Vec<Mention> {
+        match json.find(key) {
+            Some(Json::Array(items)) => items
+                .iter()
+                .filter_map(|item| {
+                    let name = match item.find(id_key) {
+                        Some(Json::String(name)) => name.clone(),
+                        _ => return None,
+                    };
+                    let (start, stop, text_) =
+                        mention_of(item).unwrap_or((0, 0, String::new()));
+                    Some(Mention {
+                        kind: kind.clone(),
+                        name,
+                        start,
+                        stop,
+                        text: text_,
+                        path: None,
+                    })
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    };
+    let mut file_mentions: Vec<Mention> = Vec::new();
+    let mut kept_files: Vec<FileChip> = Vec::new();
+    for f in files {
+        if f.label.len() > 1 && f.label.as_bytes()[0] == b'@' {
+            let mention = Mention {
+                kind: MentionKind::File,
+                name: f
+                    .name
+                    .clone()
+                    .unwrap_or_else(|| f.label[1..].to_string()),
+                start: f.start,
+                stop: f.stop,
+                text: f.label.clone(),
+                // restore the server path from the file uri so
+                // a recalled reference mention resubmits to the
+                // reference root, not the project
+                path: {
+                    let uri = match index_opt(&f.uri, b'?') {
+                        Some(at) => f.uri[..at].to_string(),
+                        None => f.uri.clone(),
+                    };
+                    if uri.len() > 7 && starts_with(&uri, "file://") {
+                        let raw = &uri[7..];
+                        let rb = raw.as_bytes();
+                        let mut buf: Vec<u8> = Vec::with_capacity(rb.len());
+                        let mut i = 0;
+                        while i < rb.len() {
+                            if rb[i] == b'%' && i + 2 < rb.len() {
+                                match u8::from_str_radix(&raw[i + 1..i + 3], 16)
+                                {
+                                    Ok(code) => {
+                                        buf.push(code);
+                                        i += 3;
+                                    }
+                                    Err(_) => {
+                                        buf.push(rb[i]);
+                                        i += 1;
+                                    }
+                                }
+                            } else {
+                                buf.push(rb[i]);
+                                i += 1;
+                            }
+                        }
+                        Some(text(&buf))
+                    } else {
+                        None
+                    }
+                },
+            };
+            if f.name.is_some()
+                && f.description.is_none()
+                && f.path.is_none()
+                && f.server.is_none()
+                && mention_uri(&mention) == f.uri
+            {
+                file_mentions.push(mention);
+            } else {
+                kept_files.push(f);
+            }
+        } else {
+            kept_files.push(f);
+        }
+    }
+    let mut mentions = file_mentions;
+    mentions.extend(named_mentions("agents", "name", MentionKind::Agent));
+    mentions.extend(named_mentions("skills", "id", MentionKind::Skill));
+    let mode = match json.find("mode") {
+        Some(Json::String(s)) if s == "shell" => Mode::Shell,
+        _ => Mode::Normal,
+    };
+    Some(HistoryEntry {
+        text,
+        mode,
+        pasted,
+        mentions,
+        files: kept_files,
+        raw: Some(normalize_raw_prompt(json)),
+    })
+}
+
+// Writing an entry back: an unchanged entry read from disk
+// rewrites as parsePromptInfo left it, unknown fields and all
+// (the load self-heal and the trim rewrite in history.tsx).
+// An edited entry (persistablePrompt kept its media, offsets
+// converted) regenerates the known shape and merges the raw
+// unknown fields under it, top-level and nested by index.
+pub fn entry_to_json(entry: &HistoryEntry) -> Json {
+    let raw = match &entry.raw {
+        None => return entry_to_json_known(entry),
+        Some(raw) => raw.clone(),
+    };
+    if let Some(parsed) = entry_of_json(&raw) {
+        if parsed.text == entry.text
+            && parsed.mode == entry.mode
+            && parsed.pasted == entry.pasted
+            && parsed.mentions == entry.mentions
+            && parsed.files == entry.files
+        {
+            return raw;
+        }
+    }
+    let known = entry_to_json_known(entry);
+    fn merge_object(known_keys: &[&str], raw_json: &Json, new_json: &Json) -> Json {
+        match (raw_json, new_json) {
+            (Json::Object(raw_fields), Json::Object(new_fields)) => {
+                let assoc = |fields: &[(String, Json)], name: &str| {
+                    fields
+                        .iter()
+                        .find(|(k, _)| k == name)
+                        .map(|(_, v)| v.clone())
+                };
+                let mut merged: Vec<(String, Json)> = new_fields
+                    .iter()
+                    .map(|(name, value)| {
+                        match (assoc(raw_fields, name), name.as_str(), value) {
+                            (
+                                Some(Json::Object(raw_nested)),
+                                "mention" | "source",
+                                Json::Object(fields),
+                            ) => {
+                                let nested_known = ["start", "end", "text"];
+                                let mut out = fields.clone();
+                                out.extend(
+                                    raw_nested
+                                        .iter()
+                                        .filter(|(key, _)| {
+                                            !fields.iter().any(|(k, _)| k == key)
+                                                && !nested_known
+                                                    .contains(&key.as_str())
+                                        })
+                                        .cloned(),
+                                );
+                                (name.clone(), Json::Object(out))
+                            }
+                            _ => (name.clone(), value.clone()),
+                        }
+                    })
+                    .collect();
+                merged.extend(
+                    raw_fields
+                        .iter()
+                        .filter(|(name, _)| {
+                            !new_fields.iter().any(|(k, _)| k == name)
+                                && !known_keys.contains(&name.as_str())
+                        })
+                        .cloned(),
+                );
+                Json::Object(merged)
+            }
+            _ => new_json.clone(),
+        }
+    }
+    fn merge_array(known_keys: &[&str], raw_json: &Json, new_json: &Json) -> Json {
+        match (raw_json, new_json) {
+            (Json::Array(raw_items), Json::Array(new_items))
+                if raw_items.len() == new_items.len() =>
+            {
+                Json::Array(
+                    raw_items
+                        .iter()
+                        .zip(new_items.iter())
+                        .map(|(r, n)| merge_object(known_keys, r, n))
+                        .collect(),
+                )
+            }
+            _ => new_json.clone(),
+        }
+    }
+    match (&raw, &known) {
+        (Json::Object(raw_fields), Json::Object(new_fields)) => {
+            let assoc = |name: &str| {
+                raw_fields
+                    .iter()
+                    .find(|(k, _)| k == name)
+                    .map(|(_, v)| v.clone())
+            };
+            let mut out_fields: Vec<(String, Json)> = new_fields
+                .iter()
+                .map(|(name, value)| match (name.as_str(), assoc(name)) {
+                    ("files", Some(raw_files)) => (
+                        name.clone(),
+                        merge_array(
+                            &[
+                                "uri",
+                                "name",
+                                "description",
+                                "path",
+                                "mention",
+                                "server",
+                            ],
+                            &raw_files,
+                            value,
+                        ),
+                    ),
+                    ("agents", Some(raw_agents)) => (
+                        name.clone(),
+                        merge_array(&["name", "mention"], &raw_agents, value),
+                    ),
+                    ("skills", Some(raw_skills)) => (
+                        name.clone(),
+                        merge_array(&["id", "mention"], &raw_skills, value),
+                    ),
+                    ("pasted", Some(raw_pasted)) => (
+                        name.clone(),
+                        merge_array(&["text", "source"], &raw_pasted, value),
+                    ),
+                    _ => (name.clone(), value.clone()),
+                })
+                .collect();
+            out_fields.extend(
+                raw_fields
+                    .iter()
+                    .filter(|(name, _)| {
+                        !new_fields.iter().any(|(k, _)| k == name)
+                    })
+                    .cloned(),
+            );
+            Json::Object(out_fields)
+        }
+        _ => known,
+    }
+}
+
+// jsonl.rs parse_history: parse from the end, keeping at most
+// MAX_HISTORY_ENTRIES (50) valid entries within MAX_HISTORY_BYTES
+// (16 MiB) of line bytes; the newest valid entry always stays,
+// and the first older entry that would push the cumulative line
+// bytes past the budget ends the scan (older smaller entries do
+// not come back). Invalid lines count for neither limit.
+pub const MAX_HISTORY_BYTES: i64 = 16 << 20;
+pub fn max_history_bytes() -> i64 {
+    MAX_HISTORY_BYTES
+}
+
+pub fn parse_history(text_: &str) -> Vec<HistoryEntry> {
+    let lines = split_on_char(text_, b'\n');
+    let mut bytes_total = 0i64;
+    let mut kept = 0i64;
+    let mut acc: Vec<HistoryEntry> = Vec::new();
+    for line in lines.iter().rev() {
+        if kept >= tui_input::max_history_entries() {
+            break;
+        }
+        let entry = if line.is_empty() {
+            None
+        } else {
+            match Json::parse(line) {
+                Ok(json) => entry_of_json(&json),
+                Err(_) => None,
+            }
+        };
+        if let Some(entry) = entry {
+            bytes_total += line.len() as i64;
+            if kept > 0 && bytes_total > MAX_HISTORY_BYTES {
+                break;
+            }
+            kept += 1;
+            acc.push(entry);
+        }
+    }
+    acc.reverse();
+    acc
+}

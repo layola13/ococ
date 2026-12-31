@@ -1,0 +1,805 @@
+// Ported from lib/codemode_schema.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+/* JSON Schema -> TypeScript rendering for Code Mode tool
+   signatures, aligned with
+   packages/codemode/src/codemode/tool-schema.ts (renderSchema,
+   jsonSchemaToTypeScript, inputProperties, stringParameter,
+   isEmptyInput for raw JSON Schema inputs). Effect-schema inputs
+   reach this layer already encoded as JSON Schema documents.  */
+pub fn contains(text: _, needle: _) {
+    {
+        fn go(i: _) {
+            (((i + (needle.len() as i64)) <= (text.len() as i64)) && ((text[(i) as usize..((i) + ((needle.len() as i64))) as usize].to_string() == needle) || (go)((i + 1))))
+        }
+        ((needle == "") || (go)(0))
+    }
+}
+
+pub fn ends_with(text: _, suffix: _) {
+    (((text.len() as i64) >= (suffix.len() as i64)) && (text[(((text.len() as i64) - (suffix.len() as i64))) as usize..((((text.len() as i64) - (suffix.len() as i64))) + ((suffix.len() as i64))) as usize].to_string() == suffix))
+}
+
+pub fn identifier_segment(name: _) {
+    {
+        let len = (name.len() as i64);
+        (((len > 0) && {
+            let c = name[(0) as usize];
+            (((((c >= b'A') && (c <= b'Z')) || ((c >= b'a') && (c <= b'z'))) || (c == b'_')) || (c == b'$'))
+        }) && {
+            fn go(i: _) {
+                ((i >= len) || {
+                    let c = name[(i) as usize];
+                    (((((((c >= b'A') && (c <= b'Z')) || ((c >= b'a') && (c <= b'z'))) || ((c >= b'0') && (c <= b'9'))) || (c == b'_')) || (c == b'$')) && (go)((i + 1)))
+                })
+            }
+            (go)(1)
+        })
+    }
+}
+
+pub fn render_key(name: _) {
+    if (identifier_segment)(name) {
+        name
+    } else {
+        crate::codemode::json_compact(crate::message::Message::String(name))
+    }
+}
+
+pub fn field(name: _, __arg: _) {
+    match __arg {
+        crate::message::Message::Object(fields) => fields.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()),
+        _ => None,
+    }
+}
+
+pub fn string_field(name: _, schema: _) {
+    match (field)(name, schema) {
+        Some(crate::message::Message::String(s)) => Some(s),
+        _ => None,
+    }
+}
+
+pub fn render_literal(value: _) {
+    crate::codemode::json_compact(value)
+}
+
+// #/$defs/<name> and #/definitions/<name>, URI-fragment decoded
+pub fn definition_name(ref_: _) {
+    {
+        fn unescape(token: _) {
+            {
+                let mut buf = String::with_capacity(((token.len() as i64)) as usize);
+                {
+                    fn go(i: _) {
+                        if (i < (token.len() as i64)) {
+                            if ((token[(i) as usize] == b'~') && ((i + 1) < (token.len() as i64))) {
+                                {
+                                    { buf.push(match token[((i + 1)) as usize] {
+                                        b'0' => b'~',
+                                        b'1' => b'/',
+                                        c => c,
+                                    } as char); };
+                                    (go)((i + 2))
+                                }
+                            } else {
+                                {
+                                    { buf.push(token[(i) as usize] as char); };
+                                    (go)((i + 1))
+                                }
+                            };
+                        }
+                    }
+                    {
+                        (go)(0);
+                        buf.clone()
+                    }
+                }
+            }
+        }
+        match ref_.split(b'/' as char).map(|x| x.to_string()).collect::<Vec<_>>() {
+            ["#", "$defs" | "definitions", name] => Some((unescape)(name)),
+            _ => None,
+        }
+    }
+}
+
+pub fn effect_number_sentinel(schema: _) {
+    (((string_field)("type", schema) == Some("string")) && match (field)("enum", schema) {
+        Some(crate::message::Message::Array(values @ [_, _ @ ..])) => values.iter().cloned().all(|__arg| match __arg {
+            crate::message::Message::String("NaN" | "Infinity" | "-Infinity") => true,
+            _ => false,
+        }),
+        _ => false,
+    })
+}
+
+pub fn annotation_keywords() {
+    vec!["title", "description", "default", "examples", "readOnly", "writeOnly"]
+}
+
+pub fn is_effect_empty_struct(schema: _) {
+    (match (field)("not", schema) {
+        Some(crate::message::Message::Object([("type", crate::message::Message::String("null"))])) => true,
+        _ => false,
+    } && match schema {
+        crate::message::Message::Object(fields) => fields.iter().cloned().all(|__p0| {
+            let (key, _) = __p0;
+            ((key == "not") || annotation_keywords.contains(&key))
+        }),
+        _ => false,
+    })
+}
+
+pub fn intersection(members: _) {
+    match members.iter().cloned().filter(|x| (|member| (member != "unknown"))(x.clone())).collect::<Vec<_>>() {
+        [] => "unknown",
+        [only] => only,
+        concrete => concrete.iter().cloned().map(|member| if (contains)(member, " | ") {
+            format!("{}{}", "(", format!("{}{}", member, ")"))
+        } else {
+            member
+        }).collect::<Vec<_>>().join(&" & "),
+    }
+}
+
+pub const max_render_depth: i64 = 8;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Context {
+    pub definitions: Vec<(String, crate::message::Json)>,
+    pub pretty: bool,
+}
+
+pub fn definitions_of(schema: _) {
+    {
+        fn collect(name: _) {
+            match (field)(name, schema) {
+                Some(crate::message::Message::Object(fields)) => fields,
+                _ => Vec::new(),
+            }
+        }
+        { let mut v = (collect)("definitions").clone(); v.extend((collect)("$defs")); v }
+    }
+}
+
+pub fn has_unresolved_ref(schema: _, definitions: _) {
+    {
+        let mut clean = Box::new(Vec::new());
+        {
+            let mut cycles = Box::new(0);
+            {
+                fn visit(schema: _, seen: _, visited: _) {
+                    if visited.iter().cloned().any(|other| (other == schema)) {
+                        {
+                            { *cycles += 1; };
+                            false
+                        }
+                    } else {
+                        if (*clean).iter().cloned().any(|other| (other == schema)) {
+                            false
+                        } else {
+                            {
+                                let before = (*cycles);
+                                {
+                                    let visited = { let mut v = vec![schema]; v.extend(visited); v };
+                                    {
+                                        let ref_unresolved = match (string_field)("$ref", schema) {
+                                            None => false,
+                                            Some(ref_) => match (definition_name)(ref_) {
+                                                Some(name) if (definitions.iter().any(|(k, _)| *k == name) && (!seen.contains(&name))) => (visit)(definitions.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found")), { let mut v = vec![name]; v.extend(seen); v }, visited),
+                                                _ => true,
+                                            },
+                                        };
+                                        if ref_unresolved {
+                                            true
+                                        } else {
+                                            {
+                                                let children = {
+                                                    fn list(name: _) {
+                                                        match (field)(name, schema) {
+                                                            Some(crate::message::Message::Array(items)) => items,
+                                                            _ => Vec::new(),
+                                                        }
+                                                    }
+                                                    { let mut v = (list)("anyOf").clone(); v.extend({ let mut v = (list)("oneOf").clone(); v.extend({ let mut v = (list)("allOf").clone(); v.extend({ let mut v = match (field)("properties", schema) {
+                                                        Some(crate::message::Message::Object(fields)) => fields.iter().cloned().map(snd).collect::<Vec<_>>(),
+                                                        _ => Vec::new(),
+                                                    }.clone(); v.extend({ let mut v = match (field)("items", schema) {
+                                                        Some(item) => vec![item],
+                                                        None => Vec::new(),
+                                                    }.clone(); v.extend(match (field)("additionalProperties", schema) {
+                                                        Some(item @ crate::message::Message::Object(_)) => vec![item],
+                                                        _ => Vec::new(),
+                                                    }); v }); v }); v }); v }); v }
+                                                };
+                                                {
+                                                    let unresolved = children.iter().cloned().any(|item| (visit)(item, seen, visited));
+                                                    {
+                                                        if ((!unresolved) && ((*cycles) == before)) {
+                                                            { *clean = { let mut v = vec![schema]; v.extend((*clean)); v }; };
+                                                        };
+                                                        unresolved
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                (visit)(schema, Vec::new(), Vec::new())
+            }
+        }
+    }
+}
+
+pub fn number_text(__arg: _) {
+    match __arg {
+        crate::message::Message::Int(n) => Some((n).to_string()),
+        crate::message::Message::Float(f) => Some(if ((f == (f).round()) && ((f).abs() < 1e15)) {
+            format!("{:.0}", f)
+        } else {
+            format!("{}", f)
+        }),
+        _ => None,
+    }
+}
+
+pub fn doc_tags(schema: _) {
+    {
+        let mut tags = Box::new(Vec::new());
+        {
+            fn push(tag: _) {
+                { *tags = { let mut v = (*tags).clone(); v.extend(vec![tag]); v }; }
+            }
+            {
+                if ((field)("deprecated", schema) == Some(crate::message::Message::Bool(true))) {
+                    (push)("@deprecated");
+                };
+                {
+                    match (field)("default", schema) {
+                        Some(value) => (push)(format!("{}{}", "@default ", (render_literal)(value))),
+                        None => (),
+                    };
+                    {
+                        match (string_field)("format", schema) {
+                            Some(format) => (push)(format!("{}{}", "@format ", format)),
+                            None => (),
+                        };
+                        {
+                            let integer = ((string_field)("type", schema) == Some("integer"));
+                            {
+                                if integer {
+                                    (push)("@integer");
+                                };
+                                {
+                                    fn number_tag(name: _, label: _, skip: _) {
+                                        match (field)(name, schema) {
+                                            Some(value) => match (number_text)(value) {
+                                                Some(text) if (!(skip)(value)) => (push)(format!("{}{}", label, format!("{}{}", " ", text))),
+                                                _ => (),
+                                            },
+                                            None => (),
+                                        }
+                                    }
+                                    {
+                                        let is_min_safe = |__arg| match __arg {
+                                            crate::message::Message::Int(n) => (integer && (n == (-9007199254740991))),
+                                            crate::message::Message::Float(f) => (integer && (f == (-9007199254740991.0))),
+                                            _ => false,
+                                        };
+                                        {
+                                            let is_max_safe = |__arg| match __arg {
+                                                crate::message::Message::Int(n) => (integer && (n == 9007199254740991)),
+                                                crate::message::Message::Float(f) => (integer && (f == 9007199254740991.0)),
+                                                _ => false,
+                                            };
+                                            {
+                                                (number_tag)("minimum", "@minimum", is_min_safe);
+                                                {
+                                                    (number_tag)("maximum", "@maximum", is_max_safe);
+                                                    {
+                                                        (number_tag)("exclusiveMinimum", "@exclusiveMinimum", |_| false);
+                                                        {
+                                                            (number_tag)("exclusiveMaximum", "@exclusiveMaximum", |_| false);
+                                                            {
+                                                                (number_tag)("multipleOf", "@multipleOf", |_| false);
+                                                                {
+                                                                    (number_tag)("minLength", "@minLength", |_| false);
+                                                                    {
+                                                                        (number_tag)("maxLength", "@maxLength", |_| false);
+                                                                        {
+                                                                            match (string_field)("pattern", schema) {
+                                                                                Some(pattern) => (push)(format!("{}{}", "@pattern ", pattern)),
+                                                                                None => (),
+                                                                            };
+                                                                            {
+                                                                                (number_tag)("minItems", "@minItems", |_| false);
+                                                                                {
+                                                                                    (number_tag)("maxItems", "@maxItems", |_| false);
+                                                                                    {
+                                                                                        if ((field)("uniqueItems", schema) == Some(crate::message::Message::Bool(true))) {
+                                                                                            (push)("@uniqueItems true");
+                                                                                        };
+                                                                                        (*tags)
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn trim_end(text: _) {
+    {
+        fn go(i: _) {
+            if ((i > 0) && (((text[((i - 1)) as usize] == b' ') || (text[((i - 1)) as usize] == b'\t')) || (text[((i - 1)) as usize] == b'\r'))) {
+                (go)((i - 1))
+            } else {
+                i
+            }
+        }
+        text[(0) as usize..((0) + ((go)((text.len() as i64)))) as usize].to_string()
+    }
+}
+
+pub fn is_blank(text: _) {
+    (crate::codemode::trim(text) == "")
+}
+
+pub fn doc_lines(schema: _, width: _) {
+    {
+        let summary = (doc_tags)(schema).join(&" ");
+        {
+            let lines = match (string_field)("description", schema) {
+                Some(description) => description.split(b'\n' as char).map(|x| x.to_string()).collect::<Vec<_>>(),
+                None => Vec::new(),
+            }.iter().cloned().map(trim_end).collect::<Vec<_>>();
+            {
+                fn drop_blank(__arg: _) {
+                    match __arg {
+                        [line, rest @ ..] if (is_blank)(line) => (drop_blank)(rest),
+                        lines => lines,
+                    }
+                }
+                {
+                    let lines = { let mut v = (drop_blank)({ let mut v = (drop_blank)(lines).clone(); v.reverse(); v }).clone(); v.reverse(); v };
+                    {
+                        let inline = match lines {
+                            [line] => format!("{}{}", line, format!("{}{}", if (ends_with)(line, ".") {
+                                ""
+                            } else {
+                                "."
+                            }, format!("{}{}", " ", summary))),
+                            _ => summary,
+                        };
+                        if ((((summary != "") && ((lines.len() as i64) == 1)) && (!(contains)(summary, "\n"))) && (((width + (inline.len() as i64)) + 7) <= 120)) {
+                            vec![inline]
+                        } else {
+                            { let mut v = lines.clone(); v.extend(if (summary == "") {
+                                Vec::new()
+                            } else {
+                                summary.split(b'\n' as char).map(|x| x.to_string()).collect::<Vec<_>>()
+                            }); v }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn replace_all(text: _, from: _, into: _) {
+    {
+        let mut buf = String::with_capacity(((text.len() as i64)) as usize);
+        {
+            fn go(i: _) {
+                if (i >= (text.len() as i64)) {
+                    ()
+                } else {
+                    if (((i + (from.len() as i64)) <= (text.len() as i64)) && (text[(i) as usize..((i) + ((from.len() as i64))) as usize].to_string() == from)) {
+                        {
+                            { buf.push_str(&into); };
+                            (go)((i + (from.len() as i64)))
+                        }
+                    } else {
+                        {
+                            { buf.push(text[(i) as usize] as char); };
+                            (go)((i + 1))
+                        }
+                    }
+                }
+            }
+            {
+                (go)(0);
+                buf.clone()
+            }
+        }
+    }
+}
+
+pub fn jsdoc(schema: _, pad: _) {
+    {
+        let mut content = Box::new((doc_lines)(schema, (pad.len() as i64)));
+        {
+            let types = match (field)("type", schema) {
+                Some(crate::message::Message::String(type_)) => vec![type_],
+                Some(crate::message::Message::Array(items)) => items.iter().cloned().filter_map(|__arg| match __arg {
+                    crate::message::Message::String(type_) => Some(type_),
+                    _ => None,
+                }).collect::<Vec<_>>(),
+                _ => Vec::new(),
+            };
+            {
+                fn append(label: _, child: _) {
+                    { for (i, x) in (doc_lines)(child, (((pad.len() as i64) + (label.len() as i64)) + 2)).iter().cloned().enumerate() { (|index, line| { *content = { let mut v = (*content).clone(); v.extend(vec![if (index == 0) {
+                        format!("{}{}", label, format!("{}{}", ": ", line))
+                    } else {
+                        if (line == "") {
+                            ""
+                        } else {
+                            format!("{}{}", "  ", line)
+                        }
+                    }]); v }; })(i as i64, x); } }
+                }
+                {
+                    if types.contains(&"array") {
+                        match (field)("items", schema) {
+                            Some(items) => (append)("Each item", items),
+                            None => (),
+                        };
+                    };
+                    {
+                        if ((types.contains(&"object") || ((field)("properties", schema) != None)) && match (field)("additionalProperties", schema) {
+                            Some(crate::message::Message::Object(_)) => true,
+                            _ => false,
+                        }) {
+                            {
+                                let label = match (field)("properties", schema) {
+                                    Some(crate::message::Message::Object([_, _ @ ..])) => "Each additional value",
+                                    _ => "Each value",
+                                };
+                                (append)(label, (field)("additionalProperties", schema).unwrap_or_else(|| panic!("Invalid_argument Option.get")))
+                            };
+                        };
+                        match (*content) {
+                            [] => "",
+                            lines => {
+                                let escaped = lines.iter().cloned().map(|line| (replace_all)(line, "*/", "* /")).collect::<Vec<_>>();
+                                match escaped {
+                                    [only] if ((((pad.len() as i64) + (only.len() as i64)) + 7) <= 120) => format!("{}{}", pad, format!("{}{}", "/** ", format!("{}{}", only, " */\n"))),
+                                    _ => {
+                                        let body = escaped.iter().cloned().map(|line| format!("{}{}", pad, format!("{}{}", " *", if (line == "") {
+                                            ""
+                                        } else {
+                                            format!("{}{}", " ", line)
+                                        }))).collect::<Vec<_>>().join(&"\n");
+                                        format!("{}{}", pad, format!("{}{}", "/**\n", format!("{}{}", body, format!("{}{}", "\n", format!("{}{}", pad, " */\n")))))
+                                    },
+                                }
+                            },
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn without(schema: _, keys: _) {
+    match schema {
+        crate::message::Message::Object(fields) => crate::message::Message::Object(fields.iter().cloned().filter(|x| (|__p0| {
+            let (key, _) = __p0;
+            (!keys.contains(&key))
+        })(x.clone())).collect::<Vec<_>>()),
+        other => other,
+    }
+}
+
+pub fn render(schema: _, ctx: _, depth: _, seen: _) {
+    if (depth > max_render_depth) {
+        "unknown"
+    } else {
+        {
+            let nested = match (definitions_of)(schema) {
+                [] => ctx,
+                definitions => { definitions: { let mut v = ctx.definitions.clone(); v.extend(definitions); v }, ..ctx.clone() },
+            };
+            match (string_field)("$ref", schema) {
+                Some(ref_) => match (definition_name)(ref_) {
+                    Some(name) if (nested.definitions.iter().any(|(k, _)| *k == name) && (!seen.contains(&name))) => (intersection)(vec![(render)(nested.definitions.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("Not_found")), nested, depth, { let mut v = vec![name]; v.extend(seen); v }), (render)((without)(schema, vec!["$ref"]), nested, (depth + 1), seen)]),
+                    _ => "unknown",
+                },
+                None => match (field)("const", schema) {
+                    Some(value) => (render_literal)(value),
+                    None => match (field)("enum", schema) {
+                        Some(crate::message::Message::Array(values)) => values.iter().cloned().map(render_literal).collect::<Vec<_>>().join(&" | "),
+                        _ => (render_rest)(schema, nested, depth, seen),
+                    },
+                },
+            }
+        }
+    }
+}
+pub fn render_rest(schema: _, ctx: _, depth: _, seen: _) {
+    {
+        let listed = match (field)("anyOf", schema) {
+            Some(crate::message::Message::Array(items)) => Some(items),
+            _ => match (field)("oneOf", schema) {
+                Some(crate::message::Message::Array(items)) => Some(items),
+                _ => None,
+            },
+        };
+        match listed {
+            Some(items) => {
+                let alternatives = if items.iter().cloned().any(|item| ((string_field)("type", item) == Some("number"))) {
+                    items.iter().cloned().filter(|x| (|item| (!(effect_number_sentinel)(item)))(x.clone())).collect::<Vec<_>>()
+                } else {
+                    items
+                };
+                if ((alternatives != Vec::new()) && alternatives.iter().cloned().all(|item| ((string_field)("type", item) == Some("number")))) {
+                    "number"
+                } else {
+                    if match alternatives {
+                        [first, second] => (((((string_field)("type", first) == Some("object")) && ((field)("properties", first) == None)) && ((string_field)("type", second) == Some("array"))) && ((field)("items", second) == None)),
+                        _ => false,
+                    } {
+                        "{}"
+                    } else {
+                        {
+                            let members = alternatives.iter().cloned().map(|item| (render)(item, ctx, (depth + 1), seen)).collect::<Vec<_>>();
+                            if members.contains(&"unknown") {
+                                "unknown"
+                            } else {
+                                (intersection)(vec![members.join(&" | "), (render)((without)(schema, vec!["anyOf", "oneOf"]), ctx, (depth + 1), seen)])
+                            }
+                        }
+                    }
+                }
+            },
+            None => match (field)("allOf", schema) {
+                Some(crate::message::Message::Array(items)) => if items.iter().cloned().any(|item| (has_unresolved_ref)(item, ctx.definitions)) {
+                    "unknown"
+                } else {
+                    (intersection)({ let mut v = vec![(render)((without)(schema, vec!["allOf"]), ctx, (depth + 1), seen)]; v.extend(items.iter().cloned().map(|item| (render)(item, ctx, (depth + 1), seen)).collect::<Vec<_>>()); v })
+                },
+                _ => (render_typed)(schema, ctx, depth, seen),
+            },
+        }
+    }
+}
+pub fn render_typed(schema: _, ctx: _, depth: _, seen: _) {
+    match (field)("type", schema) {
+        Some(crate::message::Message::Array(types)) => types.iter().cloned().filter_map(|__arg| match __arg {
+            crate::message::Message::String(type_) => Some((render)(crate::message::Message::Object({ let mut v = vec![("type", crate::message::Message::String(type_))]; v.extend(match schema {
+                crate::message::Message::Object(fields) => fields.iter().cloned().filter(|x| (|__p0| {
+                    let (key, _) = __p0;
+                    (key != "type")
+                })(x.clone())).collect::<Vec<_>>(),
+                _ => Vec::new(),
+            }); v }), ctx, (depth + 1), seen)),
+            _ => None,
+        }).collect::<Vec<_>>().join(&" | "),
+        _ => match (string_field)("type", schema) {
+            Some("string") => "string",
+            Some("number" | "integer") => "number",
+            Some("boolean") => "boolean",
+            Some("null") => "null",
+            Some("array") => format!("{}{}", "Array<", format!("{}{}", (render)((field)("items", schema).unwrap_or(crate::message::Message::Object(Vec::new())), ctx, (depth + 1), seen), ">")),
+            Some("object") => (render_object)(schema, ctx, depth, seen),
+            _ => if ((field)("properties", schema) != None) {
+                (render_object)(schema, ctx, depth, seen)
+            } else {
+                if (is_effect_empty_struct)(schema) {
+                    "{}"
+                } else {
+                    "unknown"
+                }
+            },
+        },
+    }
+}
+pub fn render_object(schema: _, ctx: _, depth: _, seen: _) {
+    {
+        let required = match (field)("required", schema) {
+            Some(crate::message::Message::Array(items)) => items.iter().cloned().filter_map(|__arg| match __arg {
+                crate::message::Message::String(name) => Some(name),
+                _ => None,
+            }).collect::<Vec<_>>(),
+            _ => Vec::new(),
+        };
+        {
+            let properties = match (field)("properties", schema) {
+                Some(crate::message::Message::Object(fields)) => fields,
+                _ => Vec::new(),
+            };
+            {
+                let index_type = match (field)("additionalProperties", schema) {
+                    Some(additional @ crate::message::Message::Object(_)) => Some((render)(additional, ctx, (depth + 1), seen)),
+                    _ => None,
+                };
+                {
+                    fn field_text(__p0: _) {
+                        let (name, value) = __p0;
+                        format!("{}{}", (render_key)(name), format!("{}{}", if required.contains(&name) {
+                            ""
+                        } else {
+                            "?"
+                        }, format!("{}{}", ": ", (render)(value, ctx, (depth + 1), seen))))
+                    }
+                    if (!ctx.pretty) {
+                        {
+                            let fields = { let mut v = properties.iter().cloned().map(field_text).collect::<Vec<_>>().clone(); v.extend(match index_type {
+                                Some(index) => vec![format!("{}{}", "[key: string]: ", index)],
+                                None => Vec::new(),
+                            }); v };
+                            if (fields == Vec::new()) {
+                                "{}"
+                            } else {
+                                format!("{}{}", "{ ", format!("{}{}", fields.join(&"; "), " }"))
+                            }
+                        }
+                    } else {
+                        if ((properties == Vec::new()) && (index_type == None)) {
+                            "{}"
+                        } else {
+                            {
+                                let pad = (0..((depth + 1))).map(|i| (|_| "  ")(i)).collect::<Vec<_>>().join(&"");
+                                {
+                                    let lines = { let mut v = properties.iter().cloned().map(|__p0| {
+                                        let entry @ (_, value) = __p0;
+                                        format!("{}{}", (jsdoc)(value, pad), format!("{}{}", pad, format!("{}{}", (field_text)(entry), ",")))
+                                    }).collect::<Vec<_>>().clone(); v.extend(match index_type {
+                                        Some(index) => vec![format!("{}{}", pad, format!("{}{}", "[key: string]: ", format!("{}{}", index, ",")))],
+                                        None => Vec::new(),
+                                    }); v };
+                                    format!("{}{}", "{\n", format!("{}{}", lines.join(&"\n"), format!("{}{}", "\n", format!("{}{}", (0..(depth)).map(|i| (|_| "  ")(i)).collect::<Vec<_>>().join(&""), "}"))))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn to_typescript(schema: _, pretty: _) {
+    let pretty = pretty.unwrap_or(false);
+    (render)(schema, Context { definitions: Vec::new(), pretty }, 0, Vec::new())
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct InputProperty {
+    pub name: String,
+    pub description: Option<String>,
+    pub required: bool,
+}
+
+// inputDocument: a root $ref resolves into its definition
+pub fn input_document(schema: _) {
+    {
+        let definitions = (definitions_of)(schema);
+        match (string_field)("$ref", schema) {
+            None => Some(schema, definitions),
+            Some(ref_) => match (definition_name)(ref_) {
+                Some(name) => match definitions.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()) {
+                    Some(resolved) => Some(resolved, definitions),
+                    None => None,
+                },
+                None => None,
+            },
+        }
+    }
+}
+
+pub fn input_properties(schema: _) {
+    match (input_document)(schema) {
+        None => Vec::new(),
+        Some(schema, _) => {
+            let required = match (field)("required", schema) {
+                Some(crate::message::Message::Array(items)) => items.iter().cloned().filter_map(|__arg| match __arg {
+                    crate::message::Message::String(name) => Some(name),
+                    _ => None,
+                }).collect::<Vec<_>>(),
+                _ => Vec::new(),
+            };
+            match (field)("properties", schema) {
+                Some(crate::message::Message::Object(fields)) => fields.iter().cloned().map(|__p0| {
+                    let (name, value) = __p0;
+                    InputProperty { name, description: (string_field)("description", value), required: required.contains(&name) }
+                }).collect::<Vec<_>>(),
+                _ => Vec::new(),
+            }
+        },
+    }
+}
+
+pub fn is_empty_input(schema: _) {
+    ((to_typescript)(schema) == "{}")
+}
+
+/* A freeform tool whose input is one required string field takes
+   that string directly: tools.patch(patchText: string).  */
+pub fn string_parameter(freeform: _, schema: _) {
+    if (!freeform) {
+        None
+    } else {
+        match (input_document)(schema) {
+            None => None,
+            Some(document, definitions) => match (field)("properties", document) {
+                Some(crate::message::Message::Object([(name, field_schema)])) => {
+                    let required = match (field)("required", document) {
+                        Some(crate::message::Message::Array(items)) => items.contains(&crate::message::Message::String(name)),
+                        _ => false,
+                    };
+                    if (((string_field)("type", field_schema) != Some("string")) || (!required)) {
+                        None
+                    } else {
+                        {
+                            let label = if (identifier_segment)(name) {
+                                name
+                            } else {
+                                "input"
+                            };
+                            {
+                                let type_ = (render)(field_schema, Context { definitions, pretty: false }, 0, Vec::new());
+                                {
+                                    let doc = (jsdoc)(field_schema, "");
+                                    {
+                                        let doc = if (ends_with)(doc, "\n") {
+                                            format!("{}{}", doc[(0) as usize..((0) + (((doc.len() as i64) - 1))) as usize].to_string(), " ")
+                                        } else {
+                                            doc
+                                        };
+                                        Some(name, format!("{}{}", "(", format!("{}{}", doc, format!("{}{}", label, format!("{}{}", ": ", format!("{}{}", type_, ")"))))))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                _ => None,
+            },
+        }
+    }
+}
+
+// describeTool signature: expression + parameter + Promise<output>
+pub fn signature(path: _, freeform: _, input: _, output: _) {
+    {
+        let parameter = match (string_parameter)(freeform, input) {
+            Some(_, signature) => signature,
+            None => if (is_empty_input)(input) {
+                "()"
+            } else {
+                format!("{}{}", "(", format!("{}{}", (to_typescript)(true, input), ")"))
+            },
+        };
+        {
+            let output = match output {
+                None => "void",
+                Some(schema) => (to_typescript)(true, schema),
+            };
+            format!("{}{}", crate::codemode::tool_expression(path), format!("{}{}", parameter, format!("{}{}", ": Promise<", format!("{}{}", output, ">"))))
+        }
+    }
+}

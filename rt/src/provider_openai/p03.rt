@@ -1,0 +1,815 @@
+// Ported from lib/provider_openai.ml (ococ 0.1.249), part 3 of 3.
+
+pub fn create_parser(metadata_key /*RT-TODO optional param type*/, require_finish_reason /*RT-TODO optional param type*/, include_raw /*RT-TODO optional param type*/, custom_tools /*RT-TODO optional param type*/, reasoning_field /*RT-TODO optional param type*/) {
+  let metadata_key = metadata_key.unwrap_or("openai");
+  let require_finish_reason = require_finish_reason.unwrap_or(true);
+  let include_raw = include_raw.unwrap_or(false);
+  let custom_tools = custom_tools.unwrap_or(vec![]);
+  Parser {
+  metadata_key: metadata_key,
+  custom_tools: custom_tools,
+  require_finish_reason: require_finish_reason,
+  include_raw: include_raw,
+  text_open: false,
+  reasoning_open: false,
+  reasoning_text_observed: false,
+  reasoning_field: reasoning_field,
+  reasoning_details: vec![],
+  reasoning_details_observed: false,
+  reasoning_opaque: None,
+  refused: false,
+  tools: hashtbl::create(4),
+  latest_tool_index: None,
+  next_tool_index: 0,
+  usage: None,
+  finish: None,
+  finished: false
+  }
+}
+
+pub fn map_finish_reason(__arg) {
+  match __arg {
+  "stop" | "end" => { Ok(crate::turn::Stop)
+  } "length" | "model_context_window_exceeded" => { Ok(crate::turn::Length)
+  } "content_filter" | "sensitive" => { Ok(crate::turn::Content_filter)
+  } "function_call" | "tool_calls" => { Ok(crate::turn::Tool_calls)
+  } "error" => {
+    Error(
+      Error {
+        message: "Provider reported an error (finish_reason: error)",
+        problem: "unknown",
+        status: None,
+        code: None, retry_after_ms: None, body: None, http: None, cause: None
+      })
+  } "network_error" => {
+    Error(
+      Error {
+        message:
+          "Provider reported a network error (finish_reason: network_error)",
+        problem: "internal",
+        status: None,
+        code: None, retry_after_ms: None, body: None, http: None, cause: None
+      })
+  } _ => { Ok(crate::turn::Unknown) } }
+}
+
+pub fn sum_tokens(values) {
+  let present = list::filter_map((|v| v), values);
+  match present {
+    [] => { None
+  } _ => { Some((list::fold_left((+), 0., present))) } }
+}
+
+pub fn map_usage(usage_json) {
+  match usage_json {
+  None | Some(crate::message::Null) => { None
+  } Some(usage) => {
+    let input = float_field("prompt_tokens", usage);
+    let completion = float_field("completion_tokens", usage);
+    fn details(name) { field(name, usage) }
+    let cached =
+      match details("prompt_tokens_details") {
+        Some(d) => { (
+          match float_field("cached_tokens", d) {
+            Some(_) @ v => { v
+          } None => { float_field("prompt_cache_hit_tokens", usage) } })
+      } None => { float_field("prompt_cache_hit_tokens", usage)
+    } };
+    let cached =
+      match cached {
+        Some(_) => { cached
+      } None => { (
+          match float_field("cached_tokens", usage) {
+            Some(_) @ v => { v
+          } None => { float_field("cache_read_input_tokens", usage) } })
+    } };
+    let cache_write =
+      match details("prompt_tokens_details") {
+        Some(d) => { (
+          match float_field("cache_write_tokens", d) {
+            Some(_) @ v => { v
+          } None => { float_field("cache_created_input_tokens", usage) } })
+      } None => { float_field("cache_created_input_tokens", usage)
+    } };
+    let reasoning =
+      match details("completion_tokens_details") {
+        Some(d) => { (
+          match float_field("reasoning_tokens", d) {
+            Some(_) @ v => { v
+          } None => { float_field("reasoning_tokens", usage) } })
+      } None => { float_field("reasoning_tokens", usage)
+    } };
+    let total = float_field("total_tokens", usage);
+    let output =
+      match (completion, reasoning, total) {
+        Some(c), Some(r), Some(t) => {
+        if Some(t) == sum_tokens(vec![input, completion, reasoning])
+          Some((c + r))
+      } _ => { completion
+    } };
+    let non_cached =
+      match input {
+        None => { None
+      } Some(i) => {
+          Some(
+            (max(0.,
+               (i
+                - option::value((sum_tokens(vec![cached, cache_write])),
+                              0.)))))
+    } };
+    let (cost_usd, cost_source) =
+      crate::turn::reported_billing((float_field("cost", usage)),
+
+          (option::bind((field("copilot_usage", usage)),
+             (float_field("total_nano_aiu")))))
+    ;
+    Some(
+      crate::turn::Usage {
+
+        inputTokens: input,
+        outputTokens: output,
+        nonCachedInputTokens: non_cached,
+        cacheReadInputTokens: cached,
+        cacheWriteInputTokens: cache_write,
+        reasoningTokens: reasoning,
+        totalTokens:
+          (match total {
+             Some(_) => { total
+           } None => { sum_tokens(vec![input, output]) } }),
+        cost_usd: cost_usd,
+        cost_source: cost_source, .. crate::turn::empty_usage.clone()
+      }) } }
+}
+
+pub fn reasoning_delta(configured /*RT-TODO optional param type*/, delta) {
+  fn pick(name) {
+    match string_field(name, delta) {
+      Some(text) if text != "" => { Some((name, text))
+    } _ => { None
+  } } }
+  match option::bind(configured, pick) {
+    Some(_) @ v => { v
+  } None => { (
+      match pick("reasoning_content") {
+        Some(_) @ v => { v
+      } None => { (
+          match pick("reasoning") {
+            Some(_) @ v => { v
+          } None => { pick("reasoning_text") } }) } }) } }
+}
+
+// openai-chat.ts detailText over known details: text/summary
+// win over the scalar field; Kimi bare summary is hidden when
+// scalar reasoning text was observed (it duplicates
+// reasoning_content).
+pub fn reasoning_detail_text(details, hide_summary) {
+  let texts =
+    list::filter_map(
+      (|item|
+        match string_field("type", item) {
+          Some("reasoning.text") => { string_field("text", item)
+        } Some("reasoning.summary") => { string_field("summary", item)
+        } Some("summary") if !( hide_summary) -> => {
+            string_field("summary", item)
+        | _ -> None),
+      details)
+    |> list::filter((fun text -> text != ""))
+  in
+  if texts == vec![] then None else Some((string::concat("", texts))) } };
+}
+
+// reasoningMetadata: native continuation under the route
+// metadata key; [full] carries details/opaque at reasoning end.
+pub fn reasoning_native(parser, full) {
+  let fields =
+    (match parser.reasoning_field {
+       Some(field) => { vec![("reasoningField", str(field))]
+     } None => { vec![] } })
+    + (if full && parser.reasoning_details_observed {
+         vec![("reasoningDetails", crate::message::Array(parser.reasoning_details))]
+       } else { vec![] })
+    +
+    if full {
+      match parser.reasoning_opaque {
+        Some(opaque) => { vec![("reasoningOpaque", str(opaque))]
+      } None => { vec![]
+    } } } else { vec![]
+  };
+  if fields == vec![] { None
+  } else { Some(vec![(parser.metadata_key, obj(fields))]) }
+}
+
+pub fn finish_tool_events(parser, tool) {
+  let id = option::value(tool.id, "");
+  let name = option::value(tool.name, "");
+// OpenAIFreeform.close: a custom call's JSON fragment closes
+// (stream_end delta), then settle parses the raw text; the
+// @options header lands in native metadata. A line that isn't
+// a JSON object stays raw and fails as malformed input.
+  let (close_events, raw, native) =
+    if !( tool.custom })(vec![], buffer::contents(tool.input), None)
+    else
+      let custom = list::assoc_opt(name, parser.custom_tools);
+      let field =
+        match custom {
+          Some(custom) => { custom.crate::ai_freeform::field
+        } None => { "input"
+      } };
+      let streamed =
+        match crate::json::parse((buffer::contents(tool.input) + crate::ai_freeform::stream_end)) {
+          Ok(value) => { (
+            match crate::json::find(field, value) {
+              Some((crate::json::String(text))) => { Some(text)
+            } _ => { None } })
+        } Error(_) => { None
+      } };
+      let parsed =
+        crate::ai_freeform::parse(custom, (option::value(streamed, "")))
+      ;
+      let native =
+        option::map(
+          (|header|
+            vec![(parser.metadata_key, obj(vec![("header", str(header))]))]),
+          parsed).crate::ai_freeform::header
+      ;
+      (vec![
+          crate::turn::Tool_input_delta
+            crate::turn::Tool_input_delta {
+              id: id,
+              name: name,
+              namespace: None,
+              text: crate::ai_freeform::stream_end
+            }
+        ],
+        parsed.crate::ai_freeform::input,
+        native)
+  ;
+// ToolStream.finish: strict final parse, malformed local input
+// is a tool-input-error event.
+  let state =
+    crate::ai_tool_stream::start(crate::ai_tool_stream::empty, "0", id, name, raw, ())
+  ;
+  match crate::ai_tool_stream::finish("openai-chat", state, "0", ()) {
+    Error(_) => {
+      close_events
+      + vec![
+          crate::turn::Tool_input_end crate::turn::Tool_input_end { id: id, name: name, namespace: None, native: native },
+          crate::turn::Tool_input_error crate::turn::Tool_input_error { id: id, name: name, namespace: None, raw: raw }
+        ]
+  } Ok((_, events)) => {
+      close_events
+      + list::map(
+        (|__arg| match __arg {
+            crate::ai_tool_stream::Input_end ToolCall { id, name } => {
+              crate::turn::Tool_input_end crate::turn::Tool_input_end { id: id, name: name, namespace: None, native: native }
+          } crate::ai_tool_stream::Input_error crate::ai_tool_stream::Input_error { id, name, raw } => {
+              crate::turn::Tool_input_error crate::turn::Tool_input_error { id: id, name: name, namespace: None, raw: raw }
+          } crate::ai_tool_stream::Call crate::ai_tool_stream::Call { id, name, input, provider_executed } => {
+              crate::turn::Tool_call
+                crate::turn::Tool_call {
+                  id: id,
+                  name: name,
+                  namespace: None,
+                  input:
+                    (fn convert(__arg) { match __arg {
+                         crate::json::Null => { crate::message::Null
+                       } crate::json::Bool(value) => { crate::message::Bool(value)
+                       } crate::json::Number(text) => { (
+                           match int_of_string_opt(text) {
+                             Some(value) => { crate::message::Int(value)
+                           } None => { (
+                               match float_of_string_opt(text) {
+                                 Some(value) => { crate::message::Float(value)
+                               } None => { crate::message::String(text) } }) } })
+                       } crate::json::String(value) => { crate::message::String(value)
+                       } crate::json::Array(values) => {
+                           crate::message::Array((list::map(convert, values)))
+                       } crate::json::Object(fields) => {
+                           crate::message::Object(
+                             (list::map(
+                                (|(k, v)| (k, convert(v))),
+                                fields)))
+                     } } }
+                     convert(input)),
+                  providerExecuted:
+                    (if provider_executed { Some(true) } else { None }),
+                  native: native
+                }
+          } crate::ai_tool_stream::Input_start ToolCall { id, name } => {
+              crate::turn::Tool_input_start
+                crate::turn::Tool_input_start {
+                  id: id,
+                  name: name,
+                  namespace: None,
+                  providerExecuted: None,
+                  native: None
+                }
+          } crate::ai_tool_stream::Input_delta crate::ai_tool_stream::Entry { id, name, text, .. } => {
+              crate::turn::Tool_input_delta crate::turn::Tool_input_delta { id: id, name: name, namespace: None, text: text } } }),
+        events) } }
+}
+
+pub fn sorted_tools(parser) {
+  hashtbl::fold((|index, tool, acc| (index, tool)::acc), parser.tools, vec![])
+  |> list::sort((|(a, _), (b, _)| compare(a, b)))
+  |> list::map(snd)
+}
+
+pub fn finish_events(parser) {
+  if parser.finish == None && parser.require_finish_reason {
+  Error(
+    Error {
+      message: "OpenAI Chat stream ended without finish_reason",
+      problem: "incomplete-stream",
+      status: None,
+      code: None, retry_after_ms: None, body: None, http: None, cause: None
+    })
+  } else if
+// openai-chat.ts: pending tools (missing id/name) are an error
+// at finish, except length/content-filter truncation, which
+// drops every tool call unconfirmed.
+  (match parser.finish {
+     Some crate::turn::FinishDetails { reason: crate::turn::Length | crate::turn::Content_filter, .. } => { false
+   } _ => { true } })
+  && list::exists(
+       (|tool| tool.id == None || tool.name == None),
+       (sorted_tools(parser)))
+  {
+  Error(
+    Error {
+      message: "OpenAI Chat tool call delta is missing id or name",
+      problem: "invalid-output",
+      status: None,
+      code: None, retry_after_ms: None, body: None, http: None, cause: None
+    })
+  } else { {
+  let events = Box::new(vec![]);
+  fn push(e) { *events = e::*events }
+  let incomplete_tools =
+    match parser.finish {
+      Some crate::turn::FinishDetails { reason: crate::turn::Length | crate::turn::Content_filter, .. } => { true
+    } _ => { false
+  } };
+  let tools = if incomplete_tools { vec![] } else { sorted_tools(parser) };
+  let has_tool_calls = tools != vec![];
+// finishEvents: details/opaque observed without reasoning
+// text still open and close a reasoning block carrying the
+// continuation metadata.
+  if
+    (!( parser.reasoning_open) } } })
+    && (parser.reasoning_details_observed
+        || parser.reasoning_opaque != None)
+       {
+    push(
+      (crate::turn::Reasoning_start(
+         crate::turn::Text_start {
+           id: "reasoning-0",
+           native: reasoning_native(parser, false)
+         })));
+    parser.reasoning_open = true
+  };
+  if parser.reasoning_open { {
+    push(
+      (crate::turn::Reasoning_end(
+         crate::turn::Text_delta {
+           id: "reasoning-0",
+           text: None,
+           native: reasoning_native(parser, true)
+         })));
+    parser.reasoning_open = false
+  };
+  list::iter((|tool| list::iter(push, (finish_tool_events(parser, tool)))), tools);
+  hashtbl::clear(parser.tools);
+  if parser.text_open { {
+    push((crate::turn::Text_end(crate::turn::Text_delta { id: "text-0", text: None, native: None })));
+    parser.text_open = false
+  };
+  let finish =
+    match parser.finish {
+      Some(f) => {
+        if f.reason == crate::turn::Stop && has_tool_calls {
+          crate::message::Compaction { reason: crate::turn::Tool_calls, .. f.clone() }
+        } else { f
+    } } None => {
+        crate::turn::FinishDetails {
+          reason:
+            (if has_tool_calls { crate::turn::Tool_calls } else { crate::turn::Stop }),
+          detail: None,
+          raw: None
+        }
+  } };
+  let finish =
+    if parser.refused && finish.reason == crate::turn::Stop {
+      crate::turn::FinishDetails { reason: crate::turn::Content_filter, raw: Some("refusal"), .. finish.clone() }
+    } else { finish
+  };
+  push(
+    (crate::turn::Finish crate::turn::Finish { finish: finish, usage: parser.usage, native: None }));
+  parser.finished = true;
+  Ok((list::rev(*events)))
+  } } }
+}
+
+pub fn step_inner(parser, payload) {
+  if payload == "[DONE]" { finish_events(parser)
+  } else {
+  match crate::stream::json::parse_opt(payload) {
+    None => {
+      Error(
+        Error {
+          message: "Invalid openai-chat stream event",
+          problem: "unknown",
+          status: None,
+          code: None, retry_after_ms: None, body: None, http: None, cause: None
+        })
+  } Some(json) => { (
+      match field("error", json) {
+        Some((crate::message::Object(_) @ error_json)) => {
+          let message =
+            option::value((string_field("message", error_json)), "")
+          ;
+          let (code, status) =
+            match field("code", error_json) {
+              Some((crate::message::String(c))) => { (Some(c), None)
+            } Some((crate::message::Int(i))) => { (None, Some(i))
+            } Some((crate::message::Float(f))) => { (None, Some((int_of_float(f))))
+            } _ => { (None, None)
+          } };
+          Error((classify(message, status, code, payload, ())))
+      } Some(crate::message::Null) | None => { (
+          let choice =
+            match field("choices", json) {
+              Some((crate::message::Array((first::_)))) => { Some(first)
+            } _ => { None
+          } };
+          let usage =
+            match map_usage((field("usage", json))) {
+              Some(_) @ u => { u
+            } None => { (
+                match choice {
+                  Some(c) => { map_usage((field("usage", c)))
+                } None => { None } })
+          } };
+          (match usage {
+             Some(_) => { parser.usage = usage
+           } None => { () } });
+          let had_finish = parser.finish != None;
+          let raw_finish =
+            option::bind(choice, (|c| string_field("finish_reason", c)))
+          ;
+          let finish_result =
+            match raw_finish {
+              None => { Ok(())
+            } Some(raw) => { (
+                match map_finish_reason(raw) {
+                  Error(e) => { Error(e)
+                } Ok(reason) => {
+                    if parser.finish == None {
+                      parser.finish =
+                        Some(
+                          crate::turn::FinishDetails {
+                            reason: reason,
+                            detail: None,
+                            raw:
+                              Some(
+                                (option::value(
+                                   (option::bind(choice, (|c|
+                                        string_field("native_finish_reason", c)))),
+                                            raw)))
+                          });
+                    } Ok(()) } })
+          } };
+          match finish_result {
+            Error(e) => { Error(e)
+          } Ok(()) => {
+              let events = Box::new(vec![]);
+              fn push(e) { *events = e::*events }
+              let delta =
+                option::bind(choice, (|c| field("delta", c)))
+                |> option::value((crate::message::Object(vec![])))
+              ;
+              let tool_deltas_early =
+                match field("tool_calls", delta) {
+                  Some((crate::message::Array(items))) => { items
+                } _ => { vec![]
+              } };
+              (let scalar =
+                 reasoning_delta(Some(parser.reasoning_field), delta)
+               ;
+               if parser.reasoning_field == None {
+                 parser.reasoning_field = option::map(fst, scalar);
+               } let observed =
+                 parser.reasoning_text_observed || scalar != None
+               ;
+               parser.reasoning_text_observed = observed;
+               let detail_delta =
+                 match field("reasoning_details", delta) {
+                   Some((crate::message::Array(items))) => {
+                     Some((known_reasoning_details(items)))
+                 } _ => { None
+               } };
+               (match detail_delta {
+                  Some(details) => {
+                    parser.reasoning_details =
+                      append_reasoning_details(parser.reasoning_details,
+                        details);
+                    parser.reasoning_details_observed = true
+                } None => { () } });
+               (match string_field("reasoning_opaque", delta) {
+                  Some(opaque) if opaque != "" => {
+                    parser.reasoning_opaque = Some(opaque)
+                } _ => { () } });
+               let text =
+                 match detail_delta {
+                   Some((_::_ @ details)) => { (
+                     match
+                       reasoning_detail_text(details,
+                                       observed)
+                     {
+                       Some(_) @ detail => { detail
+                     } None => { option::map(snd, scalar) } })
+                 } _ => { option::map(snd, scalar)
+               } };
+               match text {
+                 Some(text) => {
+                   if !( parser.reasoning_open } } }) } } } } } } { {
+                     push(
+                       (crate::turn::Reasoning_start(
+                          crate::turn::Text_start {
+                            id: "reasoning-0",
+                            native:
+                              reasoning_native(parser, false)
+                          })));
+                     parser.reasoning_open = true
+                   };
+                   push(
+                     (crate::turn::Reasoning_delta(
+                        crate::turn::Text_delta {
+                          id: "reasoning-0",
+                          text: text,
+                          native: reasoning_native(parser, false)
+                        })))
+               | None ->
+// Details/opaque with no text: open the block
+// before content/tool output so the
+// continuation metadata has a home.
+                   if
+                     (parser.reasoning_details_observed
+                      || parser.reasoning_opaque != None)
+                     && (!( parser.reasoning_open) })
+                     && (string_field("content", delta) != None
+                         && string_field("content", delta) != Some("")
+                         || string_field("refusal", delta) != None
+                            && string_field("refusal", delta) != Some("")
+                         || tool_deltas_early != vec![])
+                   { {
+                     push(
+                       (crate::turn::Reasoning_start(
+                          crate::turn::Text_start {
+                            id: "reasoning-0",
+                            native:
+                              reasoning_native(parser, false)
+                          })));
+                     parser.reasoning_open = true
+                   });
+              (match string_field("content", delta) {
+                 Some(text) if text != "" => {
+                   if !( parser.text_open } } }) { {
+                     push(
+                       (crate::turn::Text_start crate::turn::Text_start { id: "text-0", native: None }));
+                     parser.text_open = true
+                   };
+                   push(
+                     (crate::turn::Text_delta
+                        crate::turn::Text_delta { id: "text-0", text: text, native: None }))
+               | _ -> () });
+              (match string_field("refusal", delta) {
+                 Some(text) if text != "" => {
+                   if !( parser.text_open } } }) {
+                     push(
+                       (crate::turn::Text_start crate::turn::Text_start { id: "text-0", native: None }));
+                     parser.text_open = true
+                   };
+                   push(
+                     (crate::turn::Text_delta
+                        crate::turn::Text_delta { id: "text-0", text: text, native: None }));
+                   parser.refused = true
+               | _ -> ());
+              let tool_deltas =
+                match field("tool_calls", delta) {
+                  Some((crate::message::Array(items))) => { items
+                } _ => { vec![]
+              } };
+              if
+                had_finish
+                && list::exists(
+                     (|tool_json|
+                       (match string_field("id", tool_json) {
+                          Some(id) => { id != ""
+                        } None => { false } })
+                       || (match
+                             option::bind((field("function", tool_json)),
+                               (string_field("name")))
+                           {
+                             Some(name) => { name != ""
+                           } None => { false } })
+                       || (match
+                             option::bind((field("function", tool_json)),
+                               (string_field("arguments")))
+                           {
+                             Some(args) => { args != ""
+                           } None => { false } })
+                       || (match
+                             option::bind((field("custom", tool_json)),
+                               (string_field("input")))
+                           {
+                             Some(input) => { input != ""
+                           } None => { false } })),
+                     tool_deltas)
+              {
+                Error(
+                  Error {
+                    message:
+                      "OpenAI Chat received content after the finish reason",
+                    problem: "invalid-output",
+                    status: None,
+                    code: None,
+                    retry_after_ms: None,
+                    body: Some(payload),
+                    http: None,
+                    cause: None
+                  })
+              } else { {
+              list::iteri(
+                (|position, tool_json|
+                  let index =
+                    match int_field("index", tool_json) {
+                      Some(i) => { i
+                    } None => {
+// toolIndexByID: durable identity first,
+// then batch position / latest; a new id
+// landing on a different call's slot opens
+// a fresh index.
+                        let incoming_id =
+                          match string_field("id", tool_json) {
+                            Some(id) if id != "" => { Some(id)
+                          } _ => { None
+                        } };
+                        let matched =
+                          option::bind(incoming_id, (|id|
+                              hashtbl::fold(
+                                (|idx, tool, acc|
+                                  match acc {
+                                    Some(_) => { acc
+                                  } None => {
+                                      if tool.id == Some(id) { Some(idx)
+                                      } else { None } } }),
+                                parser.tools, None)))
+                        ;
+                        (match matched {
+                           Some(idx) => { idx
+                         } None => {
+                             let fallback =
+                               if list::length(tool_deltas) > 1 { position
+                               } else {
+                                 option::value(parser.latest_tool_index,
+                                            position)
+                             };
+                             (match
+                                (incoming_id,
+                                  hashtbl::find_opt(parser.tools, fallback))
+                              {
+                                Some(id), Some(existing) => {
+                                if existing.id != None
+                                     && existing.id != Some(id)
+                                  parser.next_tool_index
+                              } _ => { fallback } }) } })
+                  } };
+                  parser.latest_tool_index = Some(index);
+                  parser.next_tool_index =
+                    max(parser.next_tool_index, (index + 1));
+                  let tool =
+                    match hashtbl::find_opt(parser.tools, index) {
+                      Some(t) => { t
+                    } None => {
+                        let t =
+                          ToolState {
+                            id: None,
+                            name: None,
+                            input: buffer::create(64),
+                            started: false,
+                            custom: false
+                          }
+                        ;
+                        hashtbl::replace(parser.tools, index, t);
+                        t
+                  } };
+                  (match string_field("id", tool_json) {
+                     Some(id) if id != "" => {
+                       if tool.id == None { tool.id = Some(id)
+                   } } _ => { () } });
+                  let function_json =
+                    option::value((field("function", tool_json)),
+                               (crate::message::Object(vec![])))
+                  ;
+                  let custom_json = field("custom", tool_json);
+                  (match
+                     (match string_field("name", function_json) {
+                        Some(_) @ name => { name
+                      } None => {
+                          option::bind(custom_json, (string_field("name"))) } })
+                   {
+                     Some(name) if name != "" => {
+                       if tool.name == None { tool.name = Some(name)
+                   } } _ => { () } });
+// Custom calls stream raw text; re-encode it
+// as JSON arguments for the call's field
+// (streamStart on opening, streamDelta
+// after).
+                  let fragment =
+                    match custom_json {
+                      Some(custom_json) => {
+                        let raw =
+                          option::value(
+                            (string_field("input", custom_json)),
+                                     "")
+                        ;
+                        if tool.custom { crate::ai_freeform::stream_delta(raw)
+                        } else { {
+                          tool.custom = true;
+                          crate::ai_freeform::stream_start(
+                            (option::bind(tool.name, (|name|
+                                 list::assoc_opt(name, parser.custom_tools)))),
+                            raw)
+                        }
+                    } } None => {
+                        option::value(
+                          (string_field("arguments", function_json)),
+                                   "")
+                  } };
+                  (match (tool.id, tool.name) {
+                     Some(id), Some(name) => {
+                       if !( tool.started } } }) } { {
+                         tool.started = true;
+                         push(
+                           (crate::turn::Tool_input_start
+                              crate::turn::Tool_input_start {
+                                id: id,
+                                name: name,
+                                namespace: None,
+                                providerExecuted: None,
+                                native: None
+                              }))
+                       };
+                       if fragment != "" { {
+                         buffer::add_string(tool.input, fragment);
+                         push(
+                           (crate::turn::Tool_input_delta
+                              crate::turn::Tool_input_delta {
+                                id: id,
+                                name: name,
+                                namespace: None,
+                                text: fragment
+                              }))
+                       }
+                   | _ -> buffer::add_string(tool.input, fragment) })),
+                tool_deltas });
+              Ok((list::rev(*events)))
+              })
+      | Some(_) ->
+          Error(
+            Error {
+              message: "Invalid openai-chat stream event",
+              problem: "invalid-output",
+              status: None,
+              code: None, retry_after_ms: None, body: Some(payload), http: None, cause: None
+            }))
+}
+
+// Parse a whole SSE body (framing.sseWithDone) into neutral events.
+pub fn step(parser, payload) {
+  crate::turn::with_raw(parser.include_raw, payload, (step_inner(parser, payload)))
+}
+
+pub fn parse_sse(metadata_key /*RT-TODO optional param type*/, require_finish_reason /*RT-TODO optional param type*/, include_raw /*RT-TODO optional param type*/, custom_tools /*RT-TODO optional param type*/, body) {
+  { /*try*/ (
+  let parser =
+    create_parser(metadata_key, require_finish_reason, include_raw,
+      custom_tools, ())
+  ;
+  let payloads = crate::stream::parse_all(true, body);
+  fn go(acc, __arg) { match __arg {
+      [] => {
+        if parser.finished { Ok((list::rev(acc)))
+        } else {
+          (match finish_events(parser) {
+             Ok(events) => { Ok((list::rev(acc) + events))
+           } Error(e) => { Error(e) } })
+    } } payload::rest => { (
+        match step(parser, payload) {
+          Ok(events) => { go((list::rev_append(events, acc)), rest)
+        } Error(e) => { Error(e) } })
+  } } }
+  go(vec![], payloads)
+  ) } /*catch*/ match __rt_exn { crate::stream::Framing_error(message) => { Error((framing_error(message))) } }
+}

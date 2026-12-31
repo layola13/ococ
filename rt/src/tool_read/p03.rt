@@ -1,0 +1,879 @@
+// Ported from lib/tool_read.ml (ococ 0.1.249)
+
+use super::p01::*;
+use super::p02::*;
+
+/* Directory paging shared by disk and virtual (skill://)
+   listings: directories first with a trailing slash. */
+pub fn directory_page(
+    entries: Vec<(String, bool)>,
+    input: &Input,
+    resource: &str,
+) -> Result<Output, String> {
+    match input.offset {
+        Some(offset) if offset < 0 => Err(format!(
+            "A negative offset only works for files, and {} is a directory",
+            resource
+        )),
+        _ => {
+            let offset = std::cmp::max(1, input.offset.unwrap_or(1));
+            let limit =
+                std::cmp::min(input.limit.unwrap_or(max_read_lines), max_read_lines);
+            let mut entries = entries;
+            entries.sort_by(|(a, a_dir), (b, b_dir)| {
+                if a_dir != b_dir {
+                    b_dir.cmp(a_dir)
+                } else {
+                    let order = a
+                        .to_ascii_lowercase()
+                        .cmp(&b.to_ascii_lowercase());
+                    if order != std::cmp::Ordering::Equal {
+                        order
+                    } else {
+                        a.cmp(b)
+                    }
+                }
+            });
+            let entries: Vec<String> =
+                entries.into_iter().map(|(name, _)| name).collect();
+            let total = entries.len() as i64;
+            let selected: Vec<String> = entries
+                .into_iter()
+                .enumerate()
+                .filter(|(i, _)| {
+                    let i = *i as i64;
+                    i >= offset - 1 && i < offset - 1 + limit
+                })
+                .map(|(_, entry)| entry)
+                .collect();
+            let next = if offset - 1 + selected.len() as i64 <= total - 1 {
+                Some(offset + selected.len() as i64)
+            } else {
+                None
+            };
+            Ok(Output::Directory {
+                next,
+                entries: selected,
+            })
+        }
+    }
+}
+
+pub fn directory_output(
+    absolute: &str,
+    input: &Input,
+    resource: &str,
+) -> Result<Result<Output, String>, ReadFailure> {
+    // Sys.readdir raises Sys_error/Unix_error; execute maps it to
+    // Not_found_path (ENOENT/ENOTDIR) or Unable_read.
+    let read_dir =
+        std::fs::read_dir(absolute).map_err(|error| failure_of(&error))?;
+    let mut entries: Vec<(String, bool)> = Vec::new();
+    for entry in read_dir.flatten() {
+        let entry = entry.file_name().to_string_lossy().into_owned();
+        let path = if absolute == "/" {
+            format!("/{}", entry)
+        } else {
+            format!("{}/{}", absolute, entry)
+        };
+        // Unix.lstat: symlinks listed, not followed.
+        match std::fs::symlink_metadata(&path) {
+            Ok(stat) if stat.is_dir() => entries.push((format!("{}/", entry), true)),
+            Ok(stat) if stat.is_file() || stat.file_type().is_symlink() => {
+                entries.push((entry, false))
+            }
+            _ => {}
+        }
+    }
+    Ok(directory_page(entries, input, resource))
+}
+
+// ---------- skill:// virtual paths (skill.ts) ----------
+
+pub fn is_skill_uri(value: &str) -> bool {
+    starts_with(value, "skill://")
+}
+
+pub fn is_safe_segment(value: &str) -> bool {
+    value != ""
+        && value != "."
+        && value != ".."
+        && !value.bytes().any(|c| c == b'/' || c == b'\\' || c == 0)
+}
+
+pub fn decode_uri_component(value: &str) -> Option<String> {
+    let hex = |c: u8| -> Option<u8> {
+        match c {
+            b'0'..=b'9' => Some(c - b'0'),
+            b'a'..=b'f' => Some(c - b'a' + 10),
+            b'A'..=b'F' => Some(c - b'A' + 10),
+            _ => None,
+        }
+    };
+    let bytes = value.as_bytes();
+    let mut buffer: Vec<u8> = Vec::with_capacity(value.len());
+    let mut index = 0usize;
+    while index < value.len() {
+        if bytes[index] == b'%' {
+            if index + 2 < value.len() {
+                match (hex(bytes[index + 1]), hex(bytes[index + 2])) {
+                    (Some(high), Some(low)) => {
+                        buffer.push(high * 16 + low);
+                        index += 3;
+                    }
+                    _ => return None,
+                }
+            } else {
+                return None;
+            }
+        } else {
+            buffer.push(bytes[index]);
+            index += 1;
+        }
+    }
+    // RT-TODO: lossy decode; OCaml keeps raw bytes.
+    Some(String::from_utf8_lossy(&buffer).into_owned())
+}
+
+pub fn is_safe_relative_path(value: &str) -> bool {
+    let has_scheme = match value.bytes().position(|c| c == b':') {
+        Some(colon) if colon > 0 => {
+            let scheme = &value[..colon];
+            let alpha = |c: u8| (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z');
+            alpha(scheme.as_bytes()[0])
+                && scheme.bytes().all(|c| {
+                    alpha(c)
+                        || (c >= b'0' && c <= b'9')
+                        || c == b'+'
+                        || c == b'-'
+                        || c == b'.'
+                })
+        }
+        _ => false,
+    };
+    value != ""
+        && !value
+            .bytes()
+            .any(|c| c == b'\\' || c == 0 || c == b'?' || c == b'#')
+        && !has_scheme
+        && !(value.len() > 0 && value.as_bytes()[0] == b'/')
+        && value.split('/').all(|segment| {
+            match decode_uri_component(segment) {
+                Some(decoded) => is_safe_segment(&decoded),
+                None => false,
+            }
+        })
+}
+
+#[derive(Clone, Debug)]
+pub struct SkillAddress {
+    pub address_id: String,
+    pub file: Option<String>,
+    pub uri: String,
+}
+
+pub fn parse_skill_address(value: &str) -> Option<SkillAddress> {
+    if !is_skill_uri(value) {
+        return None;
+    }
+    let trimmed = {
+        let rest = &value[8..];
+        let mut text = rest;
+        while text != "" && text.ends_with('/') {
+            text = &text[..text.len() - 1];
+        }
+        text.to_string()
+    };
+    match trimmed.bytes().position(|c| c == b'/') {
+        None => {
+            if is_safe_segment(&trimmed) {
+                Some(SkillAddress {
+                    uri: format!("skill://{}", trimmed),
+                    address_id: trimmed,
+                    file: None,
+                })
+            } else {
+                None
+            }
+        }
+        Some(slash) => {
+            let id = trimmed[..slash].to_string();
+            let file = trimmed[slash + 1..].to_string();
+            if is_safe_segment(&id) && is_safe_relative_path(&file) {
+                Some(SkillAddress {
+                    uri: format!("skill://{}/{}", id, file),
+                    address_id: id,
+                    file: Some(file),
+                })
+            } else {
+                None
+            }
+        }
+    }
+}
+
+pub fn size_text(bytes: i64) -> String {
+    if bytes >= 1024 * 1024 {
+        format!("{:.1} MB", bytes as f64 / 1024.0 / 1024.0)
+    } else {
+        format!("{} KB", (bytes + 1023) / 1024)
+    }
+}
+
+/* read.ts tooLarge: a codemode script gets exact text, so an
+   oversized line fails its read instead of excerpting. */
+pub fn too_large(line: &OversizedLine, next: Option<i64>) -> String {
+    format!(
+        "Line {} is {}, more than the {} one read returns, so it isn't shown.{}",
+        line.line,
+        size_text(line.bytes),
+        size_text(max_read_bytes),
+        match next {
+            Some(next) => format!(" Continue reading with offset: {}.", next),
+            None => String::new(),
+        }
+    )
+}
+
+// ---------- execute ----------
+
+// OCaml exceptions Not_found_path / Unable_read, internal to execute.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ReadFailure {
+    NotFoundPath,
+    UnableRead,
+}
+
+pub fn denied(request: &PermissionRequest) -> Result<ReadResult, String> {
+    Err(format!(
+        "Permission denied: {} {}",
+        request.action,
+        request.resources.join(", ")
+    ))
+}
+
+fn failure_of(error: &std::io::Error) -> ReadFailure {
+    // Unix.ENOENT | Unix.ENOTDIR -> Not_found_path, else Unable_read.
+    if error.kind() == std::io::ErrorKind::NotFound
+        || error.raw_os_error() == Some(20)
+    {
+        ReadFailure::NotFoundPath
+    } else {
+        ReadFailure::UnableRead
+    }
+}
+
+/* [authorize] receives each permission request in order and
+   returns whether it is allowed; the original asserts
+   external_directory then read through its Permission service
+   before touching the filesystem.  [skill_lookup] resolves a
+   virtual skill by id, [allows_read] gates the reroot suggestion,
+   [discover] is SessionInstructions.discover after a successful
+   disk read (its failures never fail the read), and [codemode]
+   makes an oversized line fail instead of excerpting. */
+pub fn execute(
+    cwd: &str,
+    authorize: &dyn Fn(&PermissionRequest) -> bool,
+    project_directory: Option<&str>,
+    home: Option<&str>,
+    skill_lookup: Option<&dyn Fn(&str) -> Option<VirtualSkill>>,
+    allows_read: Option<&dyn Fn(&str) -> bool>,
+    discover: Option<&dyn Fn(&DiscoverInfo)>,
+    codemode: bool,
+    input: &Input,
+) -> Result<ReadResult, String> {
+    if input.limit == Some(0) {
+        return Err("Limit must be a positive integer".to_string());
+    }
+    let allows_read_default = |_: &str| false;
+    let allows_read: &dyn Fn(&str) -> bool = match allows_read {
+        Some(allows_read) => allows_read,
+        None => &allows_read_default,
+    };
+    let finish = |result: Result<ReadResult, String>| -> Result<ReadResult, String> {
+        match result {
+            Ok(ok) if codemode => match &ok.output {
+                Output::Text {
+                    oversized: Some(line),
+                    next,
+                    ..
+                } => Err(too_large(line, *next)),
+                _ => Ok(ok),
+            },
+            other => other,
+        }
+    };
+    if is_skill_uri(&input.path) {
+        return finish(match parse_skill_address(&input.path) {
+            None => Err(format!("File not found: {}", input.path)),
+            Some(parsed) => {
+                let skill = skill_lookup.and_then(|lookup| lookup(&parsed.address_id));
+                match skill {
+                    None => Err(format!("File not found: {}", input.path)),
+                    Some(skill) => {
+                        /* Skill assert first, then read on the canonical
+                           uri with save ["*"]. */
+                        let skill_request = PermissionRequest {
+                            action: "skill".to_string(),
+                            resources: skill.approval_resources.clone(),
+                            save: skill.approval_save.clone(),
+                        };
+                        if !authorize(&skill_request) {
+                            denied(&skill_request)
+                        } else {
+                            let read_request = PermissionRequest {
+                                action: "read".to_string(),
+                                resources: vec![parsed.uri.clone()],
+                                save: vec!["*".to_string()],
+                            };
+                            if !authorize(&read_request) {
+                                denied(&read_request)
+                            } else {
+                                let mut files: Vec<(String, Vec<u8>)> = vec![(
+                                    "SKILL.md".to_string(),
+                                    skill.manifest.clone().into_bytes(),
+                                )];
+                                files.extend(
+                                    skill
+                                        .files
+                                        .iter()
+                                        .filter(|(file, _)| file != "SKILL.md")
+                                        .cloned(),
+                                );
+                                let listing = |prefix: &str| -> Vec<(String, bool)> {
+                                    let mut seen: Vec<(String, bool)> = Vec::new();
+                                    for (file, _) in &files {
+                                        let rest = if prefix == "" {
+                                            Some(file.as_str())
+                                        } else if starts_with(
+                                            file,
+                                            &format!("{}/", prefix),
+                                        ) {
+                                            Some(&file[prefix.len() + 1..])
+                                        } else {
+                                            None
+                                        };
+                                        if let Some(rest) = rest {
+                                            match rest.bytes().position(|c| c == b'/') {
+                                                Some(slash) => {
+                                                    let name =
+                                                        format!("{}/", &rest[..slash]);
+                                                    if !seen
+                                                        .iter()
+                                                        .any(|(seen_name, _)| {
+                                                            *seen_name == name
+                                                        })
+                                                    {
+                                                        seen.push((name, true));
+                                                    }
+                                                }
+                                                None => {
+                                                    if !seen.iter().any(
+                                                        |(seen_name, _)| {
+                                                            seen_name == rest
+                                                        },
+                                                    ) {
+                                                        seen.push((
+                                                            rest.to_string(),
+                                                            false,
+                                                        ));
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    seen
+                                };
+                                let output_result = match &parsed.file {
+                                    None => directory_page(
+                                        listing(""),
+                                        input,
+                                        &input.path,
+                                    ),
+                                    Some(file) => {
+                                        match files
+                                            .iter()
+                                            .find(|(name, _)| name == file)
+                                        {
+                                            Some((_, bytes)) => {
+                                                match media_mime(bytes) {
+                                                    Some(mime) => {
+                                                        if bytes.len() as i64
+                                                            > max_media_ingest_bytes
+                                                        {
+                                                            Err(format!(
+                                                                "Media exceeds {} byte ingestion limit: {}",
+                                                                max_media_ingest_bytes,
+                                                                input.path
+                                                            ))
+                                                        } else {
+                                                            Ok(Output::Media {
+                                                                mime,
+                                                                name: basename(file),
+                                                                uri: input
+                                                                    .path
+                                                                    .clone(),
+                                                                bytes: bytes
+                                                                    .clone(),
+                                                            })
+                                                        }
+                                                    }
+                                                    None => text_output(
+                                                        &input.path, bytes, input,
+                                                    ),
+                                                }
+                                            }
+                                            None => {
+                                                let entries = listing(file);
+                                                if entries.is_empty() {
+                                                    Err(format!(
+                                                        "File not found: {}",
+                                                        input.path
+                                                    ))
+                                                } else {
+                                                    directory_page(
+                                                        entries,
+                                                        input,
+                                                        &input.path,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                };
+                                match output_result {
+                                    Err(message) => Err(message),
+                                    Ok(output) => {
+                                        let truncated = match &output {
+                                            Output::Text {
+                                                next, oversized, ..
+                                            } => {
+                                                next.is_some()
+                                                    || oversized.is_some()
+                                            }
+                                            Output::Directory { next, .. } => {
+                                                next.is_some()
+                                            }
+                                            Output::Media { .. } => false,
+                                        };
+                                        Ok(ReadResult {
+                                            output,
+                                            path: input.path.clone(),
+                                            truncated,
+                                        })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+    let target = resolve_target(cwd, project_directory, home, None, &input.path);
+    let authorize_target = |sibling_of: Option<&crate::file_access::Target>,
+                            target: &crate::file_access::Target|
+     -> Result<(), String> {
+        /* Filename recovery shares the requested file's directory
+           approval (authorizeRead siblingOf), but only when that
+           approval actually covers the recovered file: a sibling
+           symlink landing outside the workspace has its own
+           external boundary and must ask for it, even though the
+           requested path was internal. */
+        let shared = match sibling_of {
+            None => false,
+            Some(requested) => {
+                match (&requested.external_directory, &target.external_directory) {
+                    (_, None) => true,
+                    (Some(requested_external), Some(external_)) => {
+                        requested_external.resource == external_.resource
+                    }
+                    (None, Some(_)) => false,
+                }
+            }
+        };
+        let external_ok: Result<(), String> = if shared {
+            Ok(())
+        } else {
+            match external_request(target) {
+                None => Ok(()),
+                Some(request) => {
+                    if authorize(&request) {
+                        Ok(())
+                    } else {
+                        denied(&request).map(|_| ())
+                    }
+                }
+            }
+        };
+        match external_ok {
+            Err(error) => Err(error),
+            Ok(()) => {
+                let request = PermissionRequest {
+                    action: "read".to_string(),
+                    resources: vec![target.resource.clone()],
+                    save: vec!["*".to_string()],
+                };
+                if authorize(&request) {
+                    Ok(())
+                } else {
+                    denied(&request).map(|_| ())
+                }
+            }
+        }
+    };
+    /* Read one authorized target; Not_found_path is the
+       original's Environment.NotFound (ENOENT/ENOTDIR), every
+       other filesystem failure is Unable to read. */
+    let read_target = |target: &crate::file_access::Target,
+                       shown_path: &str|
+     -> Result<Result<ReadResult, String>, ReadFailure> {
+        let absolute = &target.absolute;
+        let resource = &target.resource;
+        // Unix.stat follows symlinks.
+        let stat = std::fs::metadata(absolute).map_err(|error| failure_of(&error))?;
+        if stat.is_dir() {
+            match directory_output(absolute, input, resource) {
+                Ok(Ok(output)) => {
+                    let truncated = match &output {
+                        Output::Directory { next, .. } => next.is_some(),
+                        _ => false,
+                    };
+                    Ok(Ok(ReadResult {
+                        output,
+                        path: shown_path.to_string(),
+                        truncated,
+                    }))
+                }
+                Ok(Err(message)) => Ok(Err(message)),
+                Err(failure) => Err(failure),
+            }
+        } else if stat.is_file() {
+            let mut fd = std::fs::File::open(absolute)
+                .map_err(|error| failure_of(&error))?;
+            // protect: fd closes on every path (drop).
+            let prefix = read_prefix_fd(&mut fd, 65536);
+            match media_mime(&prefix) {
+                Some(mime) => {
+                    if stat.len() as i64 > max_media_ingest_bytes {
+                        Ok(Err(format!(
+                            "Media exceeds {} byte ingestion limit: {}",
+                            max_media_ingest_bytes, resource
+                        )))
+                    } else {
+                        match read_bounded_fd(&mut fd, max_media_ingest_bytes) {
+                            Some(bytes) => {
+                                let uri = format!(
+                                    "file://{}",
+                                    absolute
+                                        .bytes()
+                                        .map(|c| {
+                                            if (c >= b'A' && c <= b'Z')
+                                                || (c >= b'a' && c <= b'z')
+                                                || (c >= b'0' && c <= b'9')
+                                                || b"/-._~!$&'()*+,;=:@"
+                                                    .contains(&c)
+                                            {
+                                                (c as char).to_string()
+                                            } else {
+                                                format!("%{:02X}", c)
+                                            }
+                                        })
+                                        .collect::<String>()
+                                );
+                                Ok(Ok(ReadResult {
+                                    output: Output::Media {
+                                        mime,
+                                        name: basename(absolute),
+                                        uri,
+                                        bytes,
+                                    },
+                                    path: shown_path.to_string(),
+                                    truncated: false,
+                                }))
+                            }
+                            None => Ok(Err(format!(
+                                "Media exceeds {} byte ingestion limit: {}",
+                                max_media_ingest_bytes, resource
+                            ))),
+                        }
+                    }
+                }
+                None => match streamed_text_output(
+                    resource,
+                    fd,
+                    stat.len() as i64,
+                    input,
+                ) {
+                    Ok(output) => {
+                        let truncated = match &output {
+                            Output::Text {
+                                next, oversized, ..
+                            } => next.is_some() || oversized.is_some(),
+                            _ => false,
+                        };
+                        Ok(Ok(ReadResult {
+                            output,
+                            path: shown_path.to_string(),
+                            truncated,
+                        }))
+                    }
+                    Err(message) => Ok(Err(message)),
+                },
+            }
+        } else {
+            Ok(Err(format!(
+                "Path is not a file or directory: {}",
+                resource
+            )))
+        }
+    };
+    /* Filename recovery: a unique sibling whose name is
+       canonical-equal (NFC/NBSP/curly quote) to the requested
+       basename.  It shares the directory approval but checks
+       its own read rules; a directory recovery is still
+       missing. */
+    let alternate_path = |target: &crate::file_access::Target| -> Option<String> {
+        let folder = dirname(&target.absolute);
+        let entries = std::fs::read_dir(&folder).ok()?;
+        let wanted = canonical(&basename(&target.absolute));
+        let matches: Vec<String> = entries
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|entry| {
+                let path = if folder == "/" {
+                    format!("/{}", entry)
+                } else {
+                    format!("{}/{}", folder, entry)
+                };
+                std::fs::metadata(&path)
+                    .map(|stat| stat.is_file())
+                    .unwrap_or(false)
+                    && canonical(entry) == wanted
+            })
+            .collect();
+        match matches.as_slice() {
+            [entry] => Some(if folder == "/" {
+                format!("/{}", entry)
+            } else {
+                format!("{}/{}", folder, entry)
+            }),
+            _ => None,
+        }
+    };
+    let missing = |target: &crate::file_access::Target| -> Result<ReadResult, String> {
+        Err(missing_message(cwd, allows_read, &input.path, target))
+    };
+    match authorize_target(None, &target) {
+        Err(message) => Err(message),
+        Ok(()) => {
+            let mut effective = target.clone();
+            let result = match read_target(&target, &input.path) {
+                Ok(result) => result,
+                Err(ReadFailure::UnableRead) => {
+                    Err(format!("Unable to read {}", input.path))
+                }
+                Err(ReadFailure::NotFoundPath) => match alternate_path(&target) {
+                    None => missing(&target),
+                    Some(alternate) => {
+                        let alternate_target = resolve_target(
+                            cwd,
+                            project_directory,
+                            home,
+                            Some(crate::file_access::Kind::File),
+                            &alternate,
+                        );
+                        match authorize_target(Some(&target), &alternate_target) {
+                            Err(message) => Err(message),
+                            Ok(()) => {
+                                effective = alternate_target.clone();
+                                match read_target(&alternate_target, &input.path) {
+                                    Ok(Ok(ok)) => match ok.output {
+                                        Output::Directory { .. } => {
+                                            missing(&target)
+                                        }
+                                        _ => {
+                                            let shown = {
+                                                let dir = dirname(&input.path);
+                                                if dir == "." {
+                                                    basename(&alternate)
+                                                } else if dir == "/" {
+                                                    format!(
+                                                        "/{}",
+                                                        basename(&alternate)
+                                                    )
+                                                } else {
+                                                    format!(
+                                                        "{}/{}",
+                                                        dir,
+                                                        basename(&alternate)
+                                                    )
+                                                }
+                                            };
+                                            Ok(ReadResult {
+                                                path: shown,
+                                                ..ok
+                                            })
+                                        }
+                                    },
+                                    Ok(Err(error)) => Err(error),
+                                    Err(ReadFailure::NotFoundPath) => {
+                                        missing(&target)
+                                    }
+                                    Err(ReadFailure::UnableRead) => {
+                                        Err(format!(
+                                            "Unable to read {}",
+                                            input.path
+                                        ))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+            };
+            /* After a successful read, discover nearby AGENTS.md /
+               CLAUDE.md; discovery failures never fail the read. */
+            if let (Ok(ok), Some(discover)) = (&result, discover) {
+                // OCaml catches every exception from discover.
+                let info = DiscoverInfo {
+                    absolute: effective.absolute.clone(),
+                    is_directory: matches!(ok.output, Output::Directory { .. }),
+                    external_: effective.external_directory.is_some(),
+                };
+                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+                    || discover(&info),
+                ));
+            }
+            finish(result)
+        }
+    }
+}
+
+// ---------- model content ----------
+
+pub fn media_kind(mime: &str) -> String {
+    if mime == "application/pdf" {
+        "PDF".to_string()
+    } else if starts_with(mime, "audio/") {
+        "Audio".to_string()
+    } else if starts_with(mime, "video/") {
+        "Video".to_string()
+    } else {
+        "Image".to_string()
+    }
+}
+
+pub fn to_model_content(path: &str, offset: Option<i64>, output: &Output) -> String {
+    match output {
+        Output::Media { mime, .. } => {
+            format!("{} read successfully: {} [{}]", media_kind(mime), path, mime)
+        }
+        Output::Directory { next, entries } => {
+            let start = std::cmp::max(1, offset.unwrap_or(1));
+            let header = if entries.is_empty() {
+                format!("Read directory {}, 0 entries", path)
+            } else {
+                format!(
+                    "Read directory {}, entries {}-{}",
+                    path,
+                    start,
+                    start + entries.len() as i64 - 1
+                )
+            };
+            let mut lines = vec![header];
+            lines.extend(entries.iter().cloned());
+            if let Some(next) = next {
+                lines.push(format!(
+                    "[Output truncated. Continue reading with offset: {}]",
+                    next
+                ));
+            }
+            lines.join("\n")
+        }
+        Output::Text {
+            offset: start,
+            next,
+            content,
+            line_count,
+            oversized,
+        } => {
+            let start = *start;
+            let past_end = match offset {
+                Some(requested) => start < requested,
+                None => false,
+            };
+            let truncated_line: Vec<String> = match next {
+                Some(next) => vec![format!(
+                    "[Output truncated. Continue reading with offset: {}]",
+                    next
+                )],
+                None => Vec::new(),
+            };
+            match oversized {
+                Some(o) => {
+                    let total = o.line;
+                    let header = format!("Read file {}, line {}", path, o.line)
+                        + &if past_end {
+                            format!(
+                                " (offset {} is past the end; the file has {} {})",
+                                offset.unwrap(),
+                                total,
+                                if total == 1 { "line" } else { "lines" }
+                            )
+                        } else {
+                            String::new()
+                        };
+                    let mut lines = vec![
+                        header,
+                        format!(
+                            "{}: [line {} is {}; only its first {} characters are shown below]",
+                            o.line,
+                            o.line,
+                            size_text(o.bytes),
+                            "2,000"
+                        ),
+                        o.excerpt.clone(),
+                    ];
+                    lines.extend(truncated_line);
+                    lines.join("\n")
+                }
+                None => {
+                    let lines: Vec<String> = if *line_count == 0 {
+                        Vec::new()
+                    } else {
+                        content
+                            .split('\n')
+                            .take(*line_count as usize)
+                            .map(|line| line.to_string())
+                            .collect()
+                    };
+                    let total = start + lines.len() as i64 - 1;
+                    let header = (if lines.is_empty() {
+                        format!("Read file {}, 0 lines", path)
+                    } else {
+                        format!("Read file {}, lines {}-{}", path, start, total)
+                    }) + &if past_end {
+                        format!(
+                            " (offset {} is past the end; the file has {} {})",
+                            offset.unwrap(),
+                            total,
+                            if total == 1 { "line" } else { "lines" }
+                        )
+                    } else {
+                        String::new()
+                    };
+                    let numbered: Vec<String> = lines
+                        .iter()
+                        .enumerate()
+                        .map(|(i, line)| format!("{}: {}", start + i as i64, line))
+                        .collect();
+                    let mut all = vec![header];
+                    all.extend(numbered);
+                    all.extend(truncated_line);
+                    all.join("\n")
+                }
+            }
+        }
+    }
+}

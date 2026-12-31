@@ -1,0 +1,517 @@
+// Ported from lib/runner_routing.ml (ococ 0.1.249)
+// Google/Venice/Cloudflare stream wrappers, continued from p06
+// at a declaration boundary.
+
+use super::p01::*;
+use super::p06::*;
+use crate::message::Json as MessageJson;
+use crate::provider_transport as transport;
+use crate::runner_provider as rp;
+use crate::session_runner::ProviderError;
+use crate::turn::Event;
+use std::cell::RefCell;
+use std::sync::Arc;
+
+// Google Interactions continuation transport: checkpoint token
+// tracking, content-since-token and pending-tool guards, reconnect
+// budget without progress, stored-owner continuation; HTTP errors
+// never resume (google-interactions.ts transport).
+pub fn stream_google(
+    metadata_key: Option<&str>,
+    route: Option<&str>,
+    include_raw: bool,
+    provider_id: Option<&str>,
+    transport_request: &transport::Request,
+    on_event: &dyn Fn(Event),
+) -> Result<(), ProviderError> {
+    let metadata_key = metadata_key.unwrap_or("google");
+    let provider_id = provider_id.unwrap_or("google");
+    let parser = RefCell::new(
+        crate::provider_google_inter::create_google_parser(
+            metadata_key,
+            route,
+            include_raw,
+        ),
+    );
+    let initial_body = match crate::json::parse(&transport_request.body) {
+        Ok(json) => rp::message_json_of_json(&json),
+        Err(_) => MessageJson::Object(Vec::new()),
+    };
+    let stored = crate::provider_openai::field("store", &initial_body)
+        == Some(MessageJson::Bool(true));
+    let mut body = initial_body.clone();
+    let mut resume_token: Option<String> = None;
+    let mut reconnects: i64 = 0;
+    let mut last_error: Option<transport::Error> = None;
+    loop {
+        let mut request = transport_request.clone();
+        request.body = crate::provider_openai::json_to_string(&body);
+        let token: RefCell<Option<String>> = RefCell::new(resume_token.clone());
+        let owner: RefCell<Option<String>> = RefCell::new(None);
+        let status: RefCell<Option<String>> = RefCell::new(None);
+        let content_since_token = RefCell::new(false);
+        let terminal = RefCell::new(false);
+        let pending_tools: RefCell<Vec<i64>> = RefCell::new(Vec::new());
+        let step_error: RefCell<Option<crate::provider_google_inter::Error>> =
+            RefCell::new(None);
+        let info: RefCell<Option<transport::ResponseInfo>> = RefCell::new(None);
+        let on_info = |received: transport::ResponseInfo| {
+            *info.borrow_mut() = Some(received);
+        };
+        let mut on_payload =
+            |payload: &str| -> Result<(), transport::StreamException> {
+                if step_error.borrow().is_none() && !*terminal.borrow() {
+                    match crate::stream::json::parse_opt(payload) {
+                        None => {
+                            *step_error.borrow_mut() = Some(
+                                crate::provider_google_inter::event_error(
+                                    &crate::provider_google_inter::google_adapter(),
+                                    &format!(
+                                        "Invalid {} stream event",
+                                        parser.borrow().route
+                                    ),
+                                    payload,
+                                ),
+                            );
+                        }
+                        Some(json) => {
+                            match crate::provider_openai::string_field(
+                                "event_type",
+                                &json,
+                            )
+                            .as_deref()
+                            {
+                                Some("interaction.created") => {
+                                    *owner.borrow_mut() =
+                                        match crate::provider_openai::field(
+                                            "interaction",
+                                            &json,
+                                        ) {
+                                            Some(interaction) => {
+                                                crate::provider_openai::string_field(
+                                                    "id",
+                                                    &interaction,
+                                                )
+                                            }
+                                            None => None,
+                                        };
+                                }
+                                Some("interaction.status_update") => {
+                                    *status.borrow_mut() =
+                                        crate::provider_openai::string_field(
+                                            "status",
+                                            &json,
+                                        );
+                                    if let Some(id) =
+                                        crate::provider_openai::string_field(
+                                            "interaction_id",
+                                            &json,
+                                        )
+                                    {
+                                        *owner.borrow_mut() = Some(id);
+                                    }
+                                    if let Some(next) =
+                                        crate::provider_openai::string_field(
+                                            "continuation_token",
+                                            &json,
+                                        )
+                                    {
+                                        if Some(&next)
+                                            != token.borrow().as_ref()
+                                        {
+                                            *token.borrow_mut() = Some(next);
+                                            *content_since_token.borrow_mut() =
+                                                false;
+                                        }
+                                    }
+                                }
+                                Some("interaction.completed") => {
+                                    *terminal.borrow_mut() = true;
+                                    let interaction =
+                                        crate::provider_openai::field(
+                                            "interaction",
+                                            &json,
+                                        )
+                                        .unwrap_or_else(|| {
+                                            MessageJson::Object(Vec::new())
+                                        });
+                                    *status.borrow_mut() =
+                                        crate::provider_openai::string_field(
+                                            "status",
+                                            &interaction,
+                                        );
+                                    if let Some(id) =
+                                        crate::provider_openai::string_field(
+                                            "id",
+                                            &interaction,
+                                        )
+                                    {
+                                        *owner.borrow_mut() = Some(id);
+                                    }
+                                    if let Some(next) =
+                                        crate::provider_openai::string_field(
+                                            "continuation_token",
+                                            &interaction,
+                                        )
+                                    {
+                                        *token.borrow_mut() = Some(next);
+                                        *content_since_token.borrow_mut() =
+                                            false;
+                                    }
+                                }
+                                Some("step.start") => {
+                                    let index =
+                                        crate::provider_openai::int_field(
+                                            "index",
+                                            &json,
+                                        )
+                                        .unwrap_or(0);
+                                    let step =
+                                        crate::provider_openai::field(
+                                            "step",
+                                            &json,
+                                        )
+                                        .unwrap_or_else(|| {
+                                            MessageJson::Object(Vec::new())
+                                        });
+                                    if crate::provider_openai::string_field(
+                                        "type",
+                                        &step,
+                                    )
+                                    .as_deref()
+                                        == Some("function_call")
+                                    {
+                                        pending_tools
+                                            .borrow_mut()
+                                            .insert(0, index);
+                                    }
+                                    let has_items = |name: &str| {
+                                        matches!(
+                                            crate::provider_openai::field(
+                                                name, &step
+                                            ),
+                                            Some(MessageJson::Array(items))
+                                                if !items.is_empty()
+                                        )
+                                    };
+                                    if pending_tools.borrow().contains(&index)
+                                        || has_items("content")
+                                        || has_items("summary")
+                                        || crate::provider_openai::string_field(
+                                            "signature",
+                                            &step,
+                                        )
+                                        .is_some()
+                                    {
+                                        *content_since_token.borrow_mut() =
+                                            true;
+                                    }
+                                }
+                                Some("step.delta") => {
+                                    *content_since_token.borrow_mut() = true;
+                                }
+                                Some("step.stop") => {
+                                    let index =
+                                        crate::provider_openai::int_field(
+                                            "index",
+                                            &json,
+                                        )
+                                        .unwrap_or(0);
+                                    if pending_tools.borrow().contains(&index)
+                                    {
+                                        pending_tools
+                                            .borrow_mut()
+                                            .retain(|i| *i != index);
+                                        *content_since_token.borrow_mut() =
+                                            true;
+                                    }
+                                }
+                                _ => {}
+                            }
+                            match crate::provider_google_inter::google_step(
+                                &mut parser.borrow_mut(),
+                                payload,
+                            ) {
+                                Ok(events) => {
+                                    for event in events {
+                                        on_event(event);
+                                    }
+                                }
+                                Err(e) => {
+                                    *step_error.borrow_mut() = Some(e)
+                                }
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            };
+        let result = match transport::send_sse(
+            None,
+            None,
+            Some(Arc::new(|payload: &str| {
+                crate::stream::google_interactions_terminal(payload)
+            })),
+            Some(&on_info),
+            &request,
+            &mut on_payload,
+        ) {
+            Ok(result) => result,
+            Err(exception) => Err(rp::transport_error_of_exception(exception)),
+        };
+        if let Some(e) = step_error.into_inner() {
+            let e = google_error_of(&e);
+            let e = match (&e.http, &*info.borrow()) {
+                (None, Some(info)) => crate::provider_openai::with_http(
+                    e,
+                    &request.url,
+                    Some(info.status),
+                    Some(info.headers.clone()),
+                ),
+                _ => e,
+            };
+            return Err(error_of_provider(&e));
+        }
+        let needs_continuation = status.borrow().as_deref()
+            == Some(crate::provider_google_inter::continuation_status());
+        let resumable = needs_continuation
+            || (!*terminal.borrow()
+                && (status.borrow().is_none()
+                    || status.borrow().as_deref() == Some("in_progress")));
+        let token_value = token.into_inner();
+        let new_token =
+            token_value.is_some() && token_value != resume_token;
+        let dropped = match &result {
+            Err(error) if error.problem == "network" => Some(error.clone()),
+            _ => None,
+        };
+        if token_value.is_some()
+            && resumable
+            && !*content_since_token.borrow()
+            && (!*terminal.borrow() || pending_tools.borrow().is_empty())
+            && (!needs_continuation || new_token)
+            && (result.is_ok() || dropped.is_some())
+        {
+            reconnects = if new_token { 0 } else { reconnects + 1 };
+            last_error = match dropped {
+                Some(dropped) => Some(dropped),
+                None => {
+                    if new_token {
+                        None
+                    } else {
+                        last_error
+                    }
+                }
+            };
+            if reconnects
+                > crate::provider_google_inter::max_stream_reconnects_without_progress()
+            {
+                return match last_error {
+                    None => Err(incomplete_stream()),
+                    Some(error) => {
+                        Err(rp::error_of_transport_for(provider_id, &error))
+                    }
+                };
+            }
+            for event in crate::provider_google_inter::google_next_request(
+                &mut parser.borrow_mut(),
+            ) {
+                on_event(event);
+            }
+            let token_string = token_value.clone().unwrap();
+            let owner_value = owner.into_inner();
+            body = match &initial_body {
+                MessageJson::Object(fields) => {
+                    let mut next: Vec<(String, MessageJson)> = fields
+                        .iter()
+                        .filter(|(k, _)| {
+                            k != "continuation_token"
+                                && !(stored
+                                    && owner_value.is_some()
+                                    && (k == "input"
+                                        || k == "previous_interaction_id"))
+                        })
+                        .cloned()
+                        .collect();
+                    next.push((
+                        "continuation_token".to_string(),
+                        MessageJson::String(token_string),
+                    ));
+                    if stored {
+                        if let Some(owner) = &owner_value {
+                            next.push((
+                                "previous_interaction_id".to_string(),
+                                MessageJson::String(owner.clone()),
+                            ));
+                        }
+                    }
+                    MessageJson::Object(next)
+                }
+                other => other.clone(),
+            };
+            resume_token = token_value;
+            continue;
+        }
+        return match result {
+            Err(error) => Err(rp::error_of_transport_for(provider_id, &error)),
+            Ok(_) => {
+                if parser.borrow().finished {
+                    Ok(())
+                } else {
+                    Err(incomplete_stream())
+                }
+            }
+        };
+    }
+}
+
+pub fn stream_venice_chat(
+    include_raw: bool,
+    transport_request: &transport::Request,
+    on_event: &dyn Fn(Event),
+) -> Result<(), ProviderError> {
+    let parser = RefCell::new(
+        crate::provider_zai_venice::create_venice_parser(include_raw),
+    );
+    let mut step = |payload: &str| {
+        crate::provider_zai_venice::venice_step(&mut parser.borrow_mut(), payload)
+    };
+    let mut finish = || {
+        crate::provider_zai_venice::venice_finish_events(&mut parser.borrow_mut())
+    };
+    stream_sse_parser(
+        Some(true),
+        None,
+        Some(Arc::new(|payload: &str| {
+            crate::stream::done_terminal(payload)
+        })),
+        transport_request,
+        &mut step,
+        &mut finish,
+        on_event,
+    )
+}
+
+// Cloudflare Chat: capture reasoning_details and the observed
+// scalar reasoning field for native replay.
+pub fn stream_cloudflare_chat(
+    metadata_key: &str,
+    include_raw: bool,
+    custom_tools: Option<Vec<String>>,
+    transport_request: &transport::Request,
+    on_event: &dyn Fn(Event),
+) -> Result<(), ProviderError> {
+    let parser = RefCell::new(crate::provider_openai::create_parser(
+        Some(metadata_key.to_string()),
+        Some(include_raw),
+        custom_tools,
+    ));
+    // OCaml details is built reversed (rev_append) and reversed
+    // again at decorate time; keep arrival order here, same result.
+    let details: RefCell<Vec<MessageJson>> = RefCell::new(Vec::new());
+    let scalar_field: RefCell<Option<String>> = RefCell::new(None);
+    let scalar_text: RefCell<String> = RefCell::new(String::new());
+    let decorate = |events: Vec<Event>| -> Vec<Event> {
+        events
+            .into_iter()
+            .map(|event| match event {
+                Event::ReasoningEnd(mut r) => {
+                    let mut fields: Vec<(String, MessageJson)> = Vec::new();
+                    if !details.borrow().is_empty() {
+                        fields.push((
+                            "reasoningDetails".to_string(),
+                            MessageJson::Array(details.borrow().clone()),
+                        ));
+                    }
+                    if let Some(field) = &*scalar_field.borrow() {
+                        fields.push((
+                            "reasoningField".to_string(),
+                            MessageJson::String(field.clone()),
+                        ));
+                        fields.push((
+                            "reasoningOpaque".to_string(),
+                            MessageJson::String(scalar_text.borrow().clone()),
+                        ));
+                    }
+                    if !fields.is_empty() {
+                        let mut native = vec![(
+                            metadata_key.to_string(),
+                            MessageJson::Object(fields),
+                        )];
+                        native.extend(
+                            r.native
+                                .clone()
+                                .unwrap_or_default()
+                                .into_iter()
+                                .filter(|(k, _)| k != metadata_key),
+                        );
+                        r.native = Some(native);
+                    }
+                    Event::ReasoningEnd(r)
+                }
+                other => other,
+            })
+            .collect()
+    };
+    let capture = |payload: &str| {
+        if let Some(json) = crate::stream::json::parse_opt(payload) {
+            if let Some(MessageJson::Array(choices)) =
+                crate::provider_openai::field("choices", &json)
+            {
+                if let Some(choice) = choices.first() {
+                    if let Some(delta) =
+                        crate::provider_openai::field("delta", choice)
+                    {
+                        if let Some(MessageJson::Array(items)) =
+                            crate::provider_openai::field(
+                                "reasoning_details",
+                                &delta,
+                            )
+                        {
+                            details.borrow_mut().extend(items);
+                        }
+                        for field in
+                            ["reasoning_content", "reasoning", "reasoning_text"]
+                        {
+                            if let Some(text) =
+                                crate::provider_openai::string_field(
+                                    field, &delta,
+                                )
+                            {
+                                if !text.is_empty() {
+                                    *scalar_field.borrow_mut() =
+                                        Some(field.to_string());
+                                    scalar_text.borrow_mut().push_str(&text);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    };
+    let mut step = |payload: &str| {
+        capture(payload);
+        match crate::provider_openai::step(&mut parser.borrow_mut(), payload) {
+            Ok(events) => Ok(decorate(events)),
+            Err(error) => Err(error),
+        }
+    };
+    let mut finish = || {
+        match crate::provider_openai::finish_events(&mut parser.borrow_mut()) {
+            Ok(events) => Ok(decorate(events)),
+            Err(error) => Err(error),
+        }
+    };
+    stream_sse_parser(
+        Some(true),
+        None,
+        Some(Arc::new(|payload: &str| {
+            crate::stream::done_terminal(payload)
+        })),
+        transport_request,
+        &mut step,
+        &mut finish,
+        on_event,
+    )
+}

@@ -1,0 +1,784 @@
+// Ported from lib/runner_routing.ml (ococ 0.1.249)
+// prepare, stream, provider, compact_native, continued from p07
+// at a declaration boundary.
+
+use super::p01::*;
+use super::p03::hosted_declarations;
+use super::p05::prepare_inner;
+use super::p06::*;
+use super::p07::*;
+use crate::message::Json as MessageJson;
+use crate::provider_transport as transport;
+use crate::runner_provider as rp;
+use crate::session_runner::ProviderError;
+use crate::turn::Event;
+use std::cell::RefCell;
+use std::sync::Arc;
+
+// Adapter media lowering raises Failure with the original
+// invalidRequest wording. (In this port body_of's failwith is
+// already mapped to provider.invalid-request in prepare_inner.)
+pub fn prepare(
+    config: &Config,
+    request: &Request,
+) -> Result<Prepared, ProviderError> {
+    prepare_inner(config, request)
+}
+
+pub fn stream(
+    on_event: Option<&dyn Fn(Event)>,
+    include_raw: bool,
+    config: &Config,
+    request: &Request,
+) -> Result<Vec<Event>, ProviderError> {
+    // runner/{llm,step}.ts recoverMedia, as in Runner_provider.
+    let mut recoveries = crate::media_limit_wire::max_media_recoveries();
+    loop {
+        let prepared = prepare(config, request)?;
+        let (resolved, transport_request) = match prepared {
+            Prepared::Legacy(resolved, transport_request) => {
+                return rp::stream(
+                    on_event,
+                    include_raw,
+                    Some((resolved, transport_request)),
+                    config,
+                    request,
+                );
+            }
+            Prepared::Extended(resolved, transport_request) => {
+                (resolved, transport_request)
+            }
+        };
+        let events: RefCell<Vec<Event>> = RefCell::new(Vec::new());
+        let emit = |event: Event| {
+            events.borrow_mut().push(event.clone());
+            (config.on_event)(event.clone());
+            if let Some(callback) = on_event {
+                callback(event);
+            }
+        };
+        let custom_tools = crate::provider_responses::custom_tools(
+            &config.tools,
+            &resolved
+                .model
+                .capabilities
+                .tools_freeform
+                .clone()
+                .unwrap_or_default(),
+        );
+        let result: Result<(), ProviderError> = match resolved.route {
+            Route::OpenaiResponses => {
+                let hosted = responses_hosted(&resolved);
+                // Azure upgrades only the v1 endpoint on an Azure host
+                // (api-version dropped); anything else stays HTTP.
+                let azure_url = if azure_responses_route(&resolved) {
+                    crate::responses_ws::azure_websocket_url(
+                        &transport_request.url,
+                    )
+                } else {
+                    Some(transport_request.url.clone())
+                };
+                let ws = if websocket_transport(&resolved)
+                    && azure_url.is_some()
+                {
+                    let shape = if xai_responses_route(&resolved) {
+                        Some(crate::responses_ws::xai_continuation_shape())
+                    } else {
+                        None
+                    };
+                    let url_transform = if azure_responses_route(&resolved) {
+                        let target = azure_url.clone().unwrap();
+                        Some(move |_: &str| target.clone())
+                    } else {
+                        None
+                    };
+                    stream_responses_ws(
+                        &request.session_id,
+                        &websocket_name(&resolved),
+                        Some(websocket_rotate_after_ms(&resolved)),
+                        None,
+                        Some(include_raw),
+                        hosted.clone(),
+                        custom_tools.clone(),
+                        None,
+                        None,
+                        shape,
+                        Some(openai_protocol_route(&resolved)),
+                        url_transform
+                            .as_ref()
+                            .map(|f| f as &dyn Fn(&str) -> String),
+                        &transport_request,
+                        &emit,
+                    )
+                } else {
+                    None
+                };
+                match ws {
+                    Some(result) => result,
+                    None => stream_responses(
+                        None,
+                        Some(include_raw),
+                        hosted,
+                        custom_tools.clone(),
+                        &transport_request,
+                        &emit,
+                    ),
+                }
+            }
+            Route::VertexResponses => {
+                let ws = if explicit_websocket(&resolved) {
+                    stream_responses_ws(
+                        &request.session_id,
+                        "OpenAI Responses",
+                        Some(websocket_rotate_after_ms(&resolved)),
+                        Some(crate::provider_bedrock::vertex::metadata_key()),
+                        Some(include_raw),
+                        None,
+                        custom_tools.clone(),
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                        &transport_request,
+                        &emit,
+                    )
+                } else {
+                    None
+                };
+                match ws {
+                    Some(result) => result,
+                    None => stream_responses(
+                        Some(crate::provider_bedrock::vertex::metadata_key()),
+                        Some(include_raw),
+                        None,
+                        custom_tools.clone(),
+                        &transport_request,
+                        &emit,
+                    ),
+                }
+            }
+            Route::Gemini => {
+                stream_gemini(None, None, Some(include_raw), &transport_request, &emit)
+            }
+            Route::VertexGemini => stream_gemini(
+                Some(crate::provider_bedrock::vertex::metadata_key()),
+                Some("google-vertex/gemini"),
+                Some(include_raw),
+                &transport_request,
+                &emit,
+            ),
+            Route::BedrockConverse => {
+                stream_bedrock(Some(include_raw), &transport_request, &emit)
+            }
+            Route::VertexMessages => stream_vertex_messages(
+                Some(include_raw),
+                &transport_request,
+                &emit,
+            ),
+            Route::VertexMistral => {
+                let parser = RefCell::new(
+                    crate::provider_mistral::create_parser(include_raw),
+                );
+                let mut step = |payload: &str| {
+                    crate::provider_mistral::step(
+                        &mut parser.borrow_mut(),
+                        payload,
+                    )
+                };
+                let mut finish = || {
+                    crate::provider_mistral::finish_events(
+                        &mut parser.borrow_mut(),
+                    )
+                };
+                // mistral-chat: sseWithDone framing, [DONE] terminal.
+                stream_sse_parser(
+                    Some(true),
+                    None,
+                    Some(Arc::new(|payload: &str| {
+                        crate::stream::done_terminal(payload)
+                    })),
+                    &transport_request,
+                    &mut step,
+                    &mut finish,
+                    &emit,
+                )
+            }
+            Route::BedrockMantleResponses => {
+                let ws = if explicit_websocket(&resolved) {
+                    stream_responses_ws(
+                        &request.session_id,
+                        "OpenAI Responses",
+                        Some(websocket_rotate_after_ms(&resolved)),
+                        Some(crate::provider_bedrock::mantle_metadata_key()),
+                        Some(include_raw),
+                        None,
+                        custom_tools.clone(),
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                        &transport_request,
+                        &emit,
+                    )
+                } else {
+                    None
+                };
+                match ws {
+                    Some(result) => result,
+                    None => stream_responses(
+                        Some(crate::provider_bedrock::mantle_metadata_key()),
+                        Some(include_raw),
+                        None,
+                        custom_tools.clone(),
+                        &transport_request,
+                        &emit,
+                    ),
+                }
+            }
+            Route::BedrockMantleChat => {
+                let mut emit_mut = |event: Event| emit(event);
+                match transport::stream_openai(
+                    Some(crate::provider_bedrock::mantle_metadata_key().to_string()),
+                    None,
+                    Some(include_raw),
+                    Some(custom_tools.clone()),
+                    None,
+                    &transport_request,
+                    &mut emit_mut,
+                ) {
+                    Ok(Ok(_)) => Ok(()),
+                    Ok(Err(error)) => Err(rp::error_of_transport(&error)),
+                    Err(exception) => {
+                        Err(rp::error_of_transport_exception(exception))
+                    }
+                }
+            }
+            Route::BedrockMantleMessages => {
+                let mut emit_mut = |event: Event| emit(event);
+                match transport::stream_anthropic(
+                    Some(crate::provider_bedrock::mantle_metadata_key().to_string()),
+                    Some(include_raw),
+                    &transport_request,
+                    &mut emit_mut,
+                ) {
+                    Ok(Ok(_)) => Ok(()),
+                    Ok(Err(error)) => Err(rp::error_of_transport(&error)),
+                    Err(exception) => {
+                        Err(rp::error_of_transport_exception(exception))
+                    }
+                }
+            }
+            Route::MetaResponses => {
+                let parser = RefCell::new(crate::provider_meta::create_parser(
+                    include_raw,
+                    custom_tools.clone(),
+                ));
+                let mut step = |payload: &str| {
+                    crate::provider_meta::step(&mut parser.borrow_mut(), payload)
+                };
+                let finished = || parser.borrow().inner.finished;
+                let ws = if explicit_websocket(&resolved) {
+                    stream_responses_ws(
+                        &request.session_id,
+                        "Meta Responses",
+                        Some(websocket_rotate_after_ms(&resolved)),
+                        None,
+                        Some(include_raw),
+                        None,
+                        custom_tools.clone(),
+                        Some(&mut step),
+                        Some(&finished),
+                        None,
+                        None,
+                        None,
+                        &transport_request,
+                        &emit,
+                    )
+                } else {
+                    None
+                };
+                match ws {
+                    Some(result) => result,
+                    None => {
+                        let mut finish = || {
+                            if parser.borrow().inner.finished {
+                                Ok(Vec::new())
+                            } else {
+                                Err(incomplete_provider_error())
+                            }
+                        };
+                        stream_sse_parser(
+                            None,
+                            None,
+                            Some(Arc::new(|payload: &str| {
+                                crate::stream::responses_terminal(payload)
+                            })),
+                            &transport_request,
+                            &mut step,
+                            &mut finish,
+                            &emit,
+                        )
+                    }
+                }
+            }
+            Route::MetaMessages => {
+                let parser = RefCell::new(
+                    crate::provider_meta::create_messages_parser(include_raw),
+                );
+                let mut step = |payload: &str| {
+                    crate::provider_meta::messages_step(
+                        &mut parser.borrow_mut(),
+                        payload,
+                    )
+                };
+                let mut finish = || {
+                    if crate::provider_meta::messages_finished(
+                        &parser.borrow(),
+                    ) {
+                        Ok(Vec::new())
+                    } else {
+                        Err(incomplete_provider_error())
+                    }
+                };
+                stream_sse_parser(
+                    None,
+                    None,
+                    Some(Arc::new(|payload: &str| {
+                        crate::stream::never_terminal(payload)
+                    })),
+                    &transport_request,
+                    &mut step,
+                    &mut finish,
+                    &emit,
+                )
+            }
+            Route::GoogleInteractions => stream_google(
+                None,
+                None,
+                include_raw,
+                Some(&resolved.model.provider_id),
+                &transport_request,
+                &emit,
+            ),
+            Route::VertexInteractions => stream_google(
+                Some("vertex"),
+                Some("google-vertex/interactions"),
+                include_raw,
+                None,
+                &transport_request,
+                &emit,
+            ),
+            Route::VeniceChat => {
+                stream_venice_chat(include_raw, &transport_request, &emit)
+            }
+            Route::VeniceResponses => {
+                let ws = if explicit_websocket(&resolved) {
+                    stream_responses_ws(
+                        &request.session_id,
+                        "OpenAI Responses",
+                        Some(websocket_rotate_after_ms(&resolved)),
+                        Some("venice"),
+                        Some(include_raw),
+                        None,
+                        custom_tools.clone(),
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                        &transport_request,
+                        &emit,
+                    )
+                } else {
+                    None
+                };
+                match ws {
+                    Some(result) => result,
+                    None => stream_responses(
+                        Some("venice"),
+                        Some(include_raw),
+                        None,
+                        custom_tools.clone(),
+                        &transport_request,
+                        &emit,
+                    ),
+                }
+            }
+            Route::CloudflareWorkersChat | Route::CloudflareGatewayChat => {
+                stream_cloudflare_chat(
+                    &resolved.model.provider_id,
+                    include_raw,
+                    Some(custom_tools.clone()),
+                    &transport_request,
+                    &emit,
+                )
+            }
+            Route::CloudflareGatewayResponses => {
+                // Gateway native endpoint reuses OpenAIResponses.api:
+                // OpenAI hosted vocabulary + beta handshake.
+                let ws = if explicit_websocket(&resolved) {
+                    stream_responses_ws(
+                        &request.session_id,
+                        "OpenAI Responses",
+                        Some(websocket_rotate_after_ms(&resolved)),
+                        Some("cloudflare-ai-gateway"),
+                        Some(include_raw),
+                        Some(crate::provider_responses::openai_hosted()),
+                        custom_tools.clone(),
+                        None,
+                        None,
+                        None,
+                        Some(true),
+                        None,
+                        &transport_request,
+                        &emit,
+                    )
+                } else {
+                    None
+                };
+                match ws {
+                    Some(result) => result,
+                    None => stream_responses(
+                        Some("cloudflare-ai-gateway"),
+                        Some(include_raw),
+                        Some(crate::provider_responses::openai_hosted()),
+                        custom_tools.clone(),
+                        &transport_request,
+                        &emit,
+                    ),
+                }
+            }
+            Route::CloudflareGatewayMessages => {
+                let mut emit_mut = |event: Event| emit(event);
+                match transport::stream_anthropic(
+                    Some("cloudflare-ai-gateway".to_string()),
+                    Some(include_raw),
+                    &transport_request,
+                    &mut emit_mut,
+                ) {
+                    Ok(Ok(_)) => Ok(()),
+                    Ok(Err(error)) => Err(rp::error_of_transport(&error)),
+                    Err(exception) => {
+                        Err(rp::error_of_transport_exception(exception))
+                    }
+                }
+            }
+            Route::AlibabaResponses => {
+                let parser = RefCell::new(
+                    crate::provider_alibaba::create_responses_parser(
+                        include_raw,
+                        custom_tools.clone(),
+                    ),
+                );
+                let mut step = |payload: &str| {
+                    crate::provider_alibaba::responses_step(
+                        &mut parser.borrow_mut(),
+                        payload,
+                    )
+                };
+                let finished = || parser.borrow().inner.finished;
+                let ws = if explicit_websocket(&resolved) {
+                    stream_responses_ws(
+                        &request.session_id,
+                        "Alibaba Responses",
+                        Some(websocket_rotate_after_ms(&resolved)),
+                        None,
+                        Some(include_raw),
+                        None,
+                        custom_tools.clone(),
+                        Some(&mut step),
+                        Some(&finished),
+                        None,
+                        None,
+                        None,
+                        &transport_request,
+                        &emit,
+                    )
+                } else {
+                    None
+                };
+                match ws {
+                    Some(result) => result,
+                    None => {
+                        let mut finish = || {
+                            if parser.borrow().inner.finished {
+                                Ok(Vec::new())
+                            } else {
+                                Err(incomplete_provider_error())
+                            }
+                        };
+                        stream_sse_parser(
+                            None,
+                            None,
+                            Some(Arc::new(|payload: &str| {
+                                crate::stream::responses_terminal(payload)
+                            })),
+                            &transport_request,
+                            &mut step,
+                            &mut finish,
+                            &emit,
+                        )
+                    }
+                }
+            }
+        };
+        match result {
+            Ok(()) => return Ok(events.into_inner()),
+            Err(error) => {
+                let route = crate::media_limit_wire::route(
+                    &resolved.model.provider_id,
+                    &resolved.model.model_id,
+                    &resolved.base_url,
+                );
+                let (_history, sent) = crate::media_limit_wire::bound_history(
+                    &request.session_id,
+                    &route,
+                    request.history.clone(),
+                );
+                if recoveries > 0
+                    && events.borrow().is_empty()
+                    && crate::media_limit_wire::record_failure(
+                        &request.session_id,
+                        &route,
+                        &error.error.type_,
+                        &error.error.message,
+                        &sent,
+                    )
+                {
+                    recoveries -= 1;
+                    continue;
+                }
+                return Err(error);
+            }
+        }
+    }
+}
+
+pub fn provider(
+    config: &Config,
+    request: &Request,
+) -> Result<Vec<Event>, ProviderError> {
+    stream(None, false, config, request)
+}
+
+pub fn make_provider(
+    config: &Config,
+    request: &Request,
+) -> Result<Vec<Event>, ProviderError> {
+    provider(config, request)
+}
+
+// Native provider compaction (compaction.ts compactNatively):
+// trigger when the route supports it (retained user messages
+// precede the checkpoint), else the endpoint replacement
+// window, else the original unsupported wording. The request
+// is the unchanged window through the same Responses lowering
+// as a turn; the body overlay rides along as prepared.options.
+pub fn compact_native(
+    config: &Config,
+    request: &Request,
+    retained: Vec<MessageJson>,
+) -> Result<(Vec<MessageJson>, Option<MessageJson>), ProviderError> {
+    let legacy_unsupported = match select_model(config, request) {
+        Ok((snapshot, model, _variant)) => match rp::package_of(&snapshot, &model)
+        {
+            Some(package)
+                if route_of_package_model(&package, &model.model_id)
+                    .is_none() =>
+            {
+                match rp::route_of_package(&package) {
+                    Some(route) => Some(rp::make_provider_error(
+                        None,
+                        None,
+                        false,
+                        "provider.unsupported-operation",
+                        &format!(
+                            "Native compaction is not supported for {}/{}",
+                            model.provider_id,
+                            rp::route_api_name(&route)
+                        ),
+                        None,
+                        None,
+                        None,
+                        None,
+                        None,
+                    )),
+                    None => None,
+                }
+            }
+            _ => None,
+        },
+        Err(_) => None,
+    };
+    if let Some(error) = legacy_unsupported {
+        return Err(error);
+    }
+    let resolved = super::p02::resolve(config, request)?;
+    let package = rp::normalize_package(&resolved.package);
+    let api = if resolved.route != Route::OpenaiResponses {
+        None
+    } else if crate::provider_openai::contains_ci(&package, "azure") {
+        Some(crate::provider_compact::Api::AzureResponses)
+    } else if crate::provider_openai::contains_ci(&package, "xai") {
+        Some(crate::provider_compact::Api::XaiResponses)
+    } else {
+        Some(crate::provider_compact::Api::OpenaiResponses)
+    };
+    let api = match api {
+        None => {
+            return Err(rp::make_provider_error(
+                None,
+                None,
+                false,
+                "provider.unsupported-operation",
+                &format!(
+                    "Native compaction is not supported for {}/{}",
+                    resolved.model.provider_id,
+                    route_to_string(resolved.route)
+                ),
+                None,
+                None,
+                None,
+                None,
+                None,
+            ));
+        }
+        Some(api) => api,
+    };
+    let paths = (config.attachment_paths)(&request.history);
+    let hosted_items = rp::hosted_items(request);
+    let hosted_ids: Vec<String> = hosted_items
+        .iter()
+        .filter_map(|item| match item {
+            MessageJson::Object(fields) => fields
+                .iter()
+                .find(|(k, _)| k == "id")
+                .and_then(|(_, v)| match v {
+                    MessageJson::String(id) => Some(id.clone()),
+                    _ => None,
+                }),
+            _ => None,
+        })
+        .collect();
+    let mut responses_request = crate::provider_responses::default_request(
+        &resolved.model.provider_id,
+        &resolved.model.model_id,
+        rp::openai_messages_compact(paths.as_ref(), &hosted_ids, true, request),
+    );
+    responses_request.tools = if resolved.model.capabilities.tools {
+        config.tools.clone()
+    } else {
+        Vec::new()
+    };
+    responses_request.prompt_cache_key = rp::responses_prompt_cache_key(
+        config,
+        request,
+        &resolved.model.provider_id,
+        &resolved.package,
+        &resolved.settings,
+    );
+    responses_request.hosted_tools =
+        hosted_declarations(&resolved.settings, &resolved.body_overlay);
+    responses_request.hosted_items = Vec::new();
+    // /compact persistent transform lives in
+    // Provider_compact.endpoint_body; xAI has no
+    // persistent reasoning.
+    responses_request.persistent_deadline = match api {
+        crate::provider_compact::Api::XaiResponses
+        | crate::provider_compact::Api::UnsupportedApi(_) => None,
+        crate::provider_compact::Api::OpenaiResponses
+        | crate::provider_compact::Api::AzureResponses => {
+            let native = crate::provider3_wire::responses_native(
+                &resolved.settings,
+                &resolved.body_overlay,
+            );
+            // OCaml validate raises Failure here; compact_native has
+            // no Failure catch, so surface it as invalid-request.
+            if let Err(message) =
+                crate::provider3_wire::validate_persistent_deadline(&native)
+            {
+                return Err(rp::make_provider_error(
+                    None,
+                    None,
+                    false,
+                    "provider.invalid-request",
+                    &message,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                ));
+            }
+            native.persistent_deadline
+        }
+    };
+    responses_request.freeform_formats = resolved
+        .model
+        .capabilities
+        .tools_freeform
+        .clone()
+        .unwrap_or_default();
+    let mut options = crate::provider_responses::default_options();
+    options.store = Some(false);
+    options.include = Some(vec!["reasoning.encrypted_content".to_string()]);
+    options.reasoning_effort = super::p03::effort_of(
+        &resolved,
+        &resolved.settings,
+        &resolved.body_overlay,
+    );
+    responses_request.options = options;
+    let (headers, auth) = rp::gateway_header_move(
+        config,
+        &resolved.snapshot,
+        &resolved.package,
+        &resolved.settings,
+        resolved.headers.clone(),
+        resolved.auth.clone(),
+    );
+    let mut compact_config =
+        crate::provider_compact::default_config(&resolved.base_url);
+    compact_config.headers = headers;
+    compact_config.auth = auth;
+    compact_config.timeouts = resolved.timeouts.clone();
+    compact_config.curl_path = config.curl_path.clone();
+    compact_config.encoding = rp::encoding_of(
+        config,
+        &resolved.settings,
+        &resolved.model.provider_id,
+        &resolved.base_url,
+    );
+    let overlay = resolved
+        .body_overlay
+        .as_ref()
+        .map(|json| rp::message_json_of_json(json));
+    let mechanism = if crate::provider_compact::can_compact("trigger", &api) {
+        Some("trigger")
+    } else {
+        None
+    };
+    match crate::provider_compact::compact(
+        &compact_config,
+        &api,
+        mechanism,
+        overlay.as_ref(),
+        &responses_request,
+    ) {
+        Err(error) => Err(error_of_provider(&error)),
+        Ok(crate::provider_compact::Outcome::Trigger(response)) => {
+            let mut window = retained;
+            window.push(crate::provider_compact::checkpoint_json(
+                &response.checkpoint,
+            ));
+            Ok((window, response.usage))
+        }
+        Ok(crate::provider_compact::Outcome::Endpoint(response)) => Ok((
+            crate::provider_compact::replacement_window_json(
+                &response.replacement,
+            ),
+            response.usage,
+        )),
+    }
+}

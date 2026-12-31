@@ -1,0 +1,696 @@
+// Ported from lib/qr.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+/* QR Code encoder (ISO/IEC 18004) for byte-mode text at error
+   correction level L, ported 1:1 from packages/util/src/qr.ts
+   (structure of Project Nayuki's QR Code generator, MIT).  */
+pub fn ecc_per_block() {
+    vec![7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26, 28, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30]
+}
+
+pub fn blocks() {
+    vec![1, 1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4, 4, 6, 6, 6, 6, 7, 8, 8, 9, 9, 10, 12, 12, 12, 13, 14, 15, 16, 17, 18, 19, 19, 20, 21, 22, 24, 25]
+}
+
+pub fn masks() {
+    vec![|x, y| (((x + y) % 2) == 0), |_x, y| ((y % 2) == 0), |x, _y| ((x % 3) == 0), |x, y| (((x + y) % 3) == 0), |x, y| ((((x / 3) + (y / 2)) % 2) == 0), |x, y| ((((x * y) % 2) + ((x * y) % 3)) == 0), |x, y| (((((x * y) % 2) + ((x * y) % 3)) % 2) == 0), |x, y| (((((x + y) % 2) + ((x * y) % 3)) % 2) == 0)]
+}
+
+pub fn raw_modules(version: _) {
+    {
+        let base = ((((16 * version) + 128) * version) + 64);
+        if (version < 2) {
+            base
+        } else {
+            {
+                let count = ((version / 7) + 2);
+                ((base - ((((25 * count) - 10) * count) - 55)) - if (version >= 7) {
+                    36
+                } else {
+                    0
+                })
+            }
+        }
+    }
+}
+
+pub fn data_capacity(version: _) {
+    (((raw_modules)(version) / 8) - (ecc_per_block[((version - 1)) as usize] * blocks[((version - 1)) as usize]))
+}
+
+/* Appends the BCH remainder of [data] for a generator polynomial of
+   the given degree.  */
+pub fn bch(data: _, degree: _, generator: _) {
+    {
+        let mut remainder = Box::new(data);
+        {
+            for _ in 1..=degree {
+                { *remainder = (((*remainder) << 1) ^ (((*remainder) >> (degree - 1)) * generator)); };
+            };
+            ((data << degree) | (*remainder))
+        }
+    }
+}
+
+pub fn alignment_positions(version: _, size: _) {
+    if (version == 1) {
+        Vec::new()
+    } else {
+        {
+            let count = ((version / 7) + 2);
+            {
+                let step = if (version == 32) {
+                    26
+                } else {
+                    (((((version * 4) + 4) + ((count * 2) - 3)) / ((count * 2) - 2)) * 2)
+                };
+                { let mut v = vec![6]; v.extend((0..((count - 1))).map(|i| (|i| ((size - 7) - (((count - 2) - i) * step)))(i)).collect::<Vec<_>>()); v }
+            }
+        }
+    }
+}
+
+pub fn draw_format(mask: _, size: _, set: _) {
+    {
+        // Level L is 0b01 in the format information.
+        let bits = ((bch)(((1 << 3) | mask), 10, 0x537) ^ 0x5412);
+        {
+            fn bit(i: _) {
+                (((bits >> i) & 1) == 1)
+            }
+            {
+                for i in 0..=5 {
+                    (set)(8, i, (bit)(i));
+                };
+                {
+                    (set)(8, 7, (bit)(6));
+                    {
+                        (set)(8, 8, (bit)(7));
+                        {
+                            (set)(7, 8, (bit)(8));
+                            {
+                                for i in 9..=14 {
+                                    (set)((14 - i), 8, (bit)(i));
+                                };
+                                {
+                                    for i in 0..=7 {
+                                        (set)(((size - 1) - i), 8, (bit)(i));
+                                    };
+                                    {
+                                        for i in 8..=14 {
+                                            (set)(8, ((size - 15) + i), (bit)(i));
+                                        };
+                                        (set)(8, (size - 8), true)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_function_patterns(version: _, size: _, set: _) {
+    {
+        for i in 0..=(size - 1) {
+            {
+                (set)(6, i, ((i % 2) == 0));
+                (set)(i, 6, ((i % 2) == 0))
+            };
+        };
+        {
+            { for x in vec![(3, 3), ((size - 4), 3), (3, (size - 4))].iter().cloned() { (|__p0| {
+                let (cx, cy) = __p0;
+                for dy in (-4)..=4 {
+                    for dx in (-4)..=4 {
+                        {
+                            let x = (cx + dx);
+                            let y = (cy + dy);
+                            {
+                                let distance = std::cmp::max((dx).abs(), (dy).abs());
+                                if ((((x >= 0) && (x < size)) && (y >= 0)) && (y < size)) {
+                                    (set)(x, y, ((distance != 2) && (distance != 4)));
+                                }
+                            }
+                        };
+                    };
+                }
+            })(x); } };
+            {
+                let positions = (alignment_positions)(version, size);
+                {
+                    let last = ((positions.len() as i64) - 1);
+                    {
+                        { for (i, x) in positions.iter().cloned().enumerate() { (|i, cx| { for (i, x) in positions.iter().cloned().enumerate() { (|j, cy| if (!((((i == 0) && (j == 0)) || ((i == 0) && (j == last))) || ((i == last) && (j == 0)))) {
+                            for dy in (-2)..=2 {
+                                for dx in (-2)..=2 {
+                                    (set)((cx + dx), (cy + dy), (std::cmp::max((dx).abs(), (dy).abs()) != 1));
+                                };
+                            };
+                        })(i as i64, x); } })(i as i64, x); } };
+                        {
+                            (draw_format)(0, size, set);
+                            if (version >= 7) {
+                                {
+                                    let bits = (bch)(version, 12, 0x1f25);
+                                    for i in 0..=17 {
+                                        {
+                                            let a = ((size - 11) + (i % 3));
+                                            {
+                                                let b = (i / 3);
+                                                {
+                                                    let dark = (((bits >> i) & 1) == 1);
+                                                    {
+                                                        (set)(a, b, dark);
+                                                        (set)(b, a, dark)
+                                                    }
+                                                }
+                                            }
+                                        };
+                                    }
+                                };
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn data_codewords(bytes: _, version: _) {
+    {
+        let capacity = (data_capacity)(version);
+        {
+            let mut bits = Box::new(Vec::new());
+            {
+                fn append(value: _, length: _) {
+                    for i in (0..=(length - 1)).rev() {
+                        { *bits = { let mut v = vec![((value >> i) & 1)]; v.extend((*bits)); v }; };
+                    }
+                }
+                {
+                    (append)(0b0100, 4);
+                    {
+                        (append)((bytes.len() as i64), if (version < 10) {
+                            8
+                        } else {
+                            16
+                        });
+                        {
+                            { for c in bytes.bytes() { (|byte| (append)((byte as i64), 8))(c); } };
+                            {
+                                let bits = { let mut v = (*bits).clone(); v.reverse(); v };
+                                {
+                                    let bits = { let mut v = bits.clone(); v.extend((0..(std::cmp::min(4, ((capacity * 8) - (bits.len() as i64))))).map(|i| (|_| 0)(i)).collect::<Vec<_>>()); v };
+                                    {
+                                        let bits = { let mut v = bits.clone(); v.extend((0..(((8 - ((bits.len() as i64) % 8)) % 8))).map(|i| (|_| 0)(i)).collect::<Vec<_>>()); v };
+                                        {
+                                            fn pack(acc: _, __arg: _) {
+                                                match __arg {
+                                                    [] => { let mut v = acc.clone(); v.reverse(); v },
+                                                    [a, b, c, d, e, f, g, h, rest @ ..] => (pack)({ let mut v = vec![((((((((a << 7) | (b << 6)) | (c << 5)) | (d << 4)) | (e << 3)) | (f << 2)) | (g << 1)) | h)]; v.extend(acc); v }, rest),
+                                                    _ => assert!(false),
+                                                }
+                                            }
+                                            {
+                                                let data = (pack)(Vec::new(), bits);
+                                                { let mut v = data.clone(); v.extend((0..((capacity - (data.len() as i64)))).map(|i| (|i| if ((i % 2) == 0) {
+                                                    0xec
+                                                } else {
+                                                    0x11
+                                                })(i)).collect::<Vec<_>>()); v }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Multiplies in GF(2^8) modulo x^8 + x^4 + x^3 + x^2 + 1.
+pub fn multiply(x: _, y: _) {
+    {
+        let mut z = Box::new(0);
+        {
+            for i in (0..=7).rev() {
+                {
+                    { *z = (((*z) << 1) ^ (((*z) >> 7) * 0x11d)); };
+                    { *z = ((*z) ^ (((y >> i) & 1) * x)); }
+                };
+            };
+            (*z)
+        }
+    }
+}
+
+pub fn reed_solomon_divisor(degree: _) {
+    {
+        let mut result = vec![0; (degree) as usize];
+        {
+            { result[((degree - 1)) as usize] = 1; };
+            {
+                let mut root = Box::new(1);
+                {
+                    for _ in 1..=degree {
+                        {
+                            for j in 0..=(degree - 1) {
+                                {
+                                    { result[(j) as usize] = (multiply)(result[(j) as usize], (*root)); };
+                                    if ((j + 1) < degree) {
+                                        { result[(j) as usize] = (result[(j) as usize] ^ result[((j + 1)) as usize]); };
+                                    }
+                                };
+                            };
+                            { *root = (multiply)((*root), 2); }
+                        };
+                    };
+                    result
+                }
+            }
+        }
+    }
+}
+
+pub fn reed_solomon_remainder(data: _, divisor: _) {
+    data.iter().cloned().fold(vec![0; ((divisor.len() as i64)) as usize], |acc, x| (|remainder, byte| {
+        let factor = (byte ^ remainder[(0) as usize]);
+        (0..((divisor.len() as i64))).map(|i| (|i| {
+            let value = if ((i + 1) < (remainder.len() as i64)) {
+                remainder[((i + 1)) as usize]
+            } else {
+                0
+            };
+            (value ^ (multiply)(divisor[(i) as usize], factor))
+        })(i)).collect::<Vec<_>>()
+    })(acc, x))
+}
+
+pub fn add_error_correction(data: _, version: _) {
+    {
+        let block_count = blocks[((version - 1)) as usize];
+        {
+            let ecc = ecc_per_block[((version - 1)) as usize];
+            {
+                let raw = ((raw_modules)(version) / 8);
+                {
+                    let short = (block_count - (raw % block_count));
+                    {
+                        let short_length = ((raw / block_count) - ecc);
+                        {
+                            let divisor = (reed_solomon_divisor)(ecc);
+                            {
+                                let data = data.clone();
+                                {
+                                    let split = (0..(block_count)).map(|i| (|i| {
+                                        let start = ((i * short_length) + std::cmp::max(0, (i - short)));
+                                        {
+                                            let length = (short_length + if (i < short) {
+                                                0
+                                            } else {
+                                                1
+                                            });
+                                            (0..(length)).map(|i| (|j| data[((start + j)) as usize])(i)).collect::<Vec<_>>()
+                                        }
+                                    })(i)).collect::<Vec<_>>();
+                                    {
+                                        fn interleave(rows: _, length: _) {
+                                            (0..(length)).map(|i| (|i| rows.iter().cloned().filter_map(|row| if (i < (row.len() as i64)) {
+                                                Some(row[(i) as usize].clone())
+                                            } else {
+                                                None
+                                            }).collect::<Vec<_>>())(i)).collect::<Vec<_>>().concat()
+                                        }
+                                        { let mut v = (interleave)(split, (short_length + 1)).clone(); v.extend((interleave)(split.iter().cloned().map(|block| (reed_solomon_remainder)(block, divisor).clone()).collect::<Vec<_>>(), ecc)); v }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_codewords(modules: _, reserved: _, codewords: _) {
+    {
+        let size = (modules.len() as i64);
+        {
+            let codewords = codewords.clone();
+            {
+                let mut i = Box::new(0);
+                {
+                    let mut right = Box::new((size - 1));
+                    while ((*right) >= 1) {
+                        {
+                            if ((*right) == 6) {
+                                { *right = 5; };
+                            };
+                            {
+                                for vertical in 0..=(size - 1) {
+                                    for j in 0..=1 {
+                                        {
+                                            let x = ((*right) - j);
+                                            {
+                                                let y = if ((((*right) + 1) & 2) == 0) {
+                                                    ((size - 1) - vertical)
+                                                } else {
+                                                    vertical
+                                                };
+                                                if ((!reserved[(y) as usize][(x) as usize]) && ((*i) < ((codewords.len() as i64) * 8))) {
+                                                    {
+                                                        { modules[(y) as usize][(x) as usize] = (((codewords[(((*i) / 8)) as usize] >> (7 - ((*i) % 8))) & 1) == 1); };
+                                                        { *i += 1; }
+                                                    };
+                                                }
+                                            }
+                                        };
+                                    };
+                                };
+                                { *right = ((*right) - 2); }
+                            }
+                        };
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn line_penalty(line: _) {
+    {
+        let size = (line.len() as i64);
+        {
+            let mut history = vec![0; (7) as usize];
+            {
+                fn push(length: _) {
+                    {
+                        for i in (1..=6).rev() {
+                            { history[(i) as usize] = history[((i - 1)) as usize]; };
+                        };
+                        { history[(0) as usize] = if (history[(1) as usize] == 0) {
+                            (length + size)
+                        } else {
+                            length
+                        }; }
+                    }
+                }
+                {
+                    fn finders(_unit: ()) {
+                        {
+                            let n = history[(1) as usize];
+                            {
+                                let core = (((((n > 0) && (history[(2) as usize] == n)) && (history[(3) as usize] == (n * 3))) && (history[(4) as usize] == n)) && (history[(5) as usize] == n));
+                                (if ((core && (history[(0) as usize] >= (n * 4))) && (history[(6) as usize] >= n)) {
+                                    1
+                                } else {
+                                    0
+                                } + if ((core && (history[(6) as usize] >= (n * 4))) && (history[(0) as usize] >= n)) {
+                                    1
+                                } else {
+                                    0
+                                })
+                            }
+                        }
+                    }
+                    {
+                        let mut result = Box::new(0);
+                        {
+                            let mut color = Box::new(false);
+                            {
+                                let mut run = Box::new(0);
+                                {
+                                    { for x in line.iter().cloned() { (|dark| if (dark == (*color)) {
+                                        {
+                                            { *run += 1; };
+                                            {
+                                                if ((*run) == 5) {
+                                                    { *result = ((*result) + 3); };
+                                                };
+                                                if ((*run) > 5) {
+                                                    { *result += 1; };
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        {
+                                            (push)((*run));
+                                            {
+                                                if (!(*color)) {
+                                                    { *result = ((*result) + ((finders)(()) * 40)); };
+                                                };
+                                                {
+                                                    { *color = dark; };
+                                                    { *run = 1; }
+                                                }
+                                            }
+                                        }
+                                    })(x); } };
+                                    {
+                                        if (*color) {
+                                            {
+                                                (push)((*run));
+                                                { *run = 0; }
+                                            };
+                                        };
+                                        {
+                                            (push)(((*run) + size));
+                                            ((*result) + ((finders)(()) * 40))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn penalty(modules: _) {
+    {
+        let size = (modules.len() as i64);
+        {
+            let mut lines = Box::new(0);
+            {
+                for y in 0..=(size - 1) {
+                    { *lines = ((*lines) + (line_penalty)(modules[(y) as usize])); };
+                };
+                {
+                    for x in 0..=(size - 1) {
+                        { *lines = ((*lines) + (line_penalty)((0..(size)).map(|i| (|y| modules[(y) as usize][(x) as usize])(i)).collect::<Vec<_>>())); };
+                    };
+                    {
+                        let mut boxes = Box::new(0);
+                        {
+                            for y in 1..=(size - 1) {
+                                for x in 1..=(size - 1) {
+                                    {
+                                        let dark = modules[(y) as usize][(x) as usize];
+                                        if (((dark == modules[(y) as usize][((x - 1)) as usize]) && (dark == modules[((y - 1)) as usize][((x - 1)) as usize])) && (dark == modules[((y - 1)) as usize][(x) as usize])) {
+                                            { *boxes += 1; };
+                                        }
+                                    };
+                                };
+                            };
+                            {
+                                let mut dark = Box::new(0);
+                                {
+                                    { for x in modules.iter().cloned() { (|__xs| { for x in __xs.iter().cloned() { (|cell| if cell {
+                                        { *dark += 1; };
+                                    })(x); } })(x); } };
+                                    {
+                                        let total = (size * size);
+                                        (((*lines) + ((*boxes) * 3)) + (((((((((*dark) * 20) - (total * 10))).abs() + total) - 1) / total) - 1) * 10))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Encodes text as UTF-8 into the smallest QR Code that fits. Rows of
+    modules without a quiet zone; true is dark. Raises [Invalid_argument]
+    with the original RangeError message when text exceeds version 40.  */
+pub fn encode(text: _) {
+    {
+        let version = {
+            fn find(v: _) {
+                if (v > 40) {
+                    None
+                } else {
+                    if (((4 + if (v < 10) {
+                        8
+                    } else {
+                        16
+                    }) + ((text.len() as i64) * 8)) <= ((data_capacity)(v) * 8)) {
+                        Some(v)
+                    } else {
+                        (find)((v + 1))
+                    }
+                }
+            }
+            (find)(1)
+        };
+        match version {
+            None => panic!("Invalid_argument: {}", format!("Text is too long for a QR Code: {} bytes", (text.len() as i64))),
+            Some(version) => {
+                let size = ((version * 4) + 17);
+                {
+                    let modules = vec![vec![false; (size) as usize]; (size) as usize];
+                    {
+                        let reserved = vec![vec![false; (size) as usize]; (size) as usize];
+                        {
+                            (draw_function_patterns)(version, size, |x, y, dark| {
+                                { modules[(y) as usize][(x) as usize] = dark; };
+                                { reserved[(y) as usize][(x) as usize] = true; }
+                            });
+                            {
+                                (draw_codewords)(modules, reserved, (add_error_correction)((data_codewords)(text, version), version));
+                                {
+                                    let candidates = masks.iter().cloned().enumerate().map(|(i, x)| (|index, mask| {
+                                        let masked = modules.iter().cloned().enumerate().map(|(i, x)| (|y, row| row.iter().cloned().enumerate().map(|(i, x)| (|x, dark| (dark != ((!reserved[(y) as usize][(x) as usize]) && (mask)(x, y))))(i as i64, x)).collect::<Vec<_>>())(i as i64, x)).collect::<Vec<_>>();
+                                        {
+                                            (draw_format)(index, size, |x, y, dark| { masked[(y) as usize][(x) as usize] = dark; });
+                                            masked
+                                        }
+                                    })(i as i64, x)).collect::<Vec<_>>();
+                                    {
+                                        let mut best = Box::new(0);
+                                        {
+                                            let mut best_score = Box::new((penalty)(candidates[(0) as usize]));
+                                            {
+                                                for i in 1..=7 {
+                                                    {
+                                                        let score = (penalty)(candidates[(i) as usize]);
+                                                        if (score < (*best_score)) {
+                                                            {
+                                                                { *best = i; };
+                                                                { *best_score = score; }
+                                                            };
+                                                        }
+                                                    };
+                                                };
+                                                candidates[((*best)) as usize]
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+        }
+    }
+}
+
+pub fn add_border(modules: _, border: _) {
+    {
+        let width = ((modules.len() as i64) + (border * 2));
+        (0..(width)).map(|i| (|y| (0..(width)).map(|i| (|x| {
+            let mx = (x - border);
+            let my = (y - border);
+            (((((mx >= 0) && (my >= 0)) && (mx < (modules.len() as i64))) && (my < (modules.len() as i64))) && modules[(my) as usize][(mx) as usize])
+        })(i)).collect::<Vec<_>>())(i)).collect::<Vec<_>>()
+    }
+}
+
+pub fn escape_attribute(value: _) {
+    {
+        let mut buf = String::with_capacity(((value.len() as i64)) as usize);
+        {
+            { for c in value.bytes() { (|__arg| match __arg {
+                b'&' => { buf.push_str(&"&amp;"); },
+                b'"' => { buf.push_str(&"&quot;"); },
+                b'<' => { buf.push_str(&"&lt;"); },
+                b'>' => { buf.push_str(&"&gt;"); },
+                c => { buf.push(c as char); },
+            })(c); } };
+            buf.clone()
+        }
+    }
+}
+
+/** Renders text as an SVG QR Code with 10-unit modules and a quiet
+    zone of [border] modules.  */
+pub fn render_svg(text: _, border: _, black_color: _, white_color: _) {
+    let border = border.unwrap_or(1);
+    let black_color = black_color.unwrap_or("black");
+    let white_color = white_color.unwrap_or("white");
+    {
+        let modules = (add_border)((encode)(text), border);
+        {
+            let width = ((modules.len() as i64) * 10);
+            {
+                let mut path = String::with_capacity((1024) as usize);
+                {
+                    { for (i, x) in modules.iter().cloned().enumerate() { (|y, row| { for (i, x) in row.iter().cloned().enumerate() { (|x, dark| if dark {
+                        crate::printf::bprintf(path, "M%d,%dh10v10h-10z", (x * 10), (y * 10));
+                    })(i as i64, x); } })(i as i64, x); } };
+                    format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {} {}\"><rect fill=\"{}\" width=\"{}\" height=\"{}\"/><path fill=\"{}\" d=\"{}\"/></svg>", width, width, (escape_attribute)(white_color), width, width, (escape_attribute)(black_color), path.clone())
+                }
+            }
+        }
+    }
+}
+
+/** Renders text as a QR Code for a terminal, two modules per character
+    with half blocks. Light modules draw as blocks and dark modules as
+    the terminal background, rows joined with "\n", quiet zone [border].  */
+pub fn render_unicode_compact(text: _, border: _) {
+    let border = border.unwrap_or(1);
+    {
+        let modules = (add_border)((encode)(text), border);
+        {
+            let size = (modules.len() as i64);
+            {
+                let lines = ((size + 1) / 2);
+                (0..(lines)).map(|i| (|line| {
+                    let mut buf = String::with_capacity(((size * 3)) as usize);
+                    {
+                        for x in 0..=(size - 1) {
+                            {
+                                let top = modules[((line * 2)) as usize][(x) as usize];
+                                {
+                                    let bottom = if (((line * 2) + 1) < size) {
+                                        modules[(((line * 2) + 1)) as usize][(x) as usize]
+                                    } else {
+                                        true
+                                    };
+                                    { buf.push_str(&if top {
+                                        if bottom {
+                                            " "
+                                        } else {
+                                            "\\u{2584}"
+                                        }
+                                    } else {
+                                        if bottom {
+                                            "\\u{2580}"
+                                        } else {
+                                            "\\u{2588}"
+                                        }
+                                    }); }
+                                }
+                            };
+                        };
+                        buf.clone()
+                    }
+                })(i)).collect::<Vec<_>>().join(&"\n")
+            }
+        }
+    }
+}

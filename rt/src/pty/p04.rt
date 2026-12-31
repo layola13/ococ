@@ -1,0 +1,884 @@
+// Ported from lib/pty.ml (ococ 0.1.249)
+// part 04 of pty
+
+// RT-TODO: continuation of oversized declaration above
+        message
+    }
+
+    pub fn check_response<T0>(json: T0) {
+      match jstr json "type" /*RT-TODO with*/
+      Some "error" =>
+          panic! /*RT-TODO raise*/
+            (response_error (crate::option::value (jstr json "message") /*RT-TODO label*/ default: ""))
+      _: > json
+    }
+
+    pub fn connect_socket<T0>(path: T0) {
+      let fd = crate::unix::socket crate::unix::p_f__u_n_i_x crate::unix::s_o_c_k__s_t_r_e_a_m 0 ;
+      crate::unix::set_close_on_exec fd;
+      (/*RT-TODO try*/
+         crate::platform::process::set_sockopt_timeout fd crate::unix::s_o__r_c_v_t_i_m_e_o 5.0;
+         crate::platform::process::set_sockopt_timeout fd crate::unix::s_o__s_n_d_t_i_m_e_o 5.0;
+         crate::unix::connect fd (crate::unix::a_d_d_r__u_n_i_x path)
+       /*RT-TODO with*/ exn ->
+         (/*RT-TODO try*/ crate::unix::close fd /*RT-TODO with*/ _ -> ());
+         panic! /*RT-TODO raise*/ exn);
+      fd
+    }
+
+    pub fn failure<T0, T1>(kind: T0, exn: T1) {
+      match exn /*RT-TODO with*/
+      Daemon_error _ as error => error
+      crate::unix::unix_error (error, _, _) =>
+          daemon_error kind (crate::unix::error_message error)
+      exn: > daemon_error kind (crate::printexc::to_string exn)
+    }
+
+    pub fn one_shot<T1>(registration: registration, request: T1) {
+      let payload =
+        /*RT-TODO try*/ encode_envelope registration.token request
+        /*RT-TODO with*/ exn -> panic! /*RT-TODO raise*/ (failure "protocol" exn)
+      ;
+      let fd =
+        /*RT-TODO try*/ connect_socket registration.socket
+        /*RT-TODO with*/ exn -> panic! /*RT-TODO raise*/ (failure "connect" exn)
+      ;
+      let dispatched = false ;
+      let result =
+        /*RT-TODO try*/
+          (/*RT-TODO try*/
+             dispatched:  true;
+             write_all fd payload
+           /*RT-TODO with*/ exn -> panic! /*RT-TODO raise*/ (failure "response" exn));
+          let payload =
+            /*RT-TODO try*/
+              match read_frame fd /*RT-TODO with*/
+              None =>
+                  panic! /*RT-TODO raise*/
+                    (daemon_error "response"
+                       "opencode-pty closed without response")
+              Some payload => payload
+            /*RT-TODO with*/
+            Daemon_error _ as error => panic! /*RT-TODO raise*/ error
+            | crate::unix::unix_error (crate::unix::e_a_g_a_i_n, _, _)
+            crate::unix::unix_error (crate::unix::e_w_o_u_l_d_b_l_o_c_k, _, _) =>
+                panic! /*RT-TODO raise*/
+                  (daemon_error
+                     (if dispatched { /*RT-TODO if-then*/ "response" } else { /*RT-TODO else*/ "connect")
+                     "opencode-pty request timed out")
+            exn: > panic! /*RT-TODO raise*/ (failure "response" exn)
+          ;
+          Ok (check_response (decode_response payload))
+        /*RT-TODO with*/ exn -> Err exn
+      ;
+      (/*RT-TODO try*/ crate::unix::close fd /*RT-TODO with*/ _ -> ());
+      match result /*RT-TODO with*/ Ok json -> json | Err exn -> panic! /*RT-TODO raise*/ exn
+    }
+
+    pub fn discover_in<T0>(directory: T0) {
+      let value =
+        /*RT-TODO try*/
+          let ic = open_in_bin (crate::filename::concat directory "service.json") ;
+          let text = really_input_string ic (in_channel_length ic) ;
+          close_in ic;
+          text
+        /*RT-TODO with*/ exn -> panic! /*RT-TODO raise*/ (failure "connect" exn)
+      ;
+      let json =
+        match crate::json::parse value /*RT-TODO with*/
+        Ok json => json
+        Err message => panic! /*RT-TODO raise*/ (daemon_error "protocol" (crate::json::error_to_string message))
+      ;
+      let registration =
+        match
+          ( jstr json "instance_id",
+            jint json "pid",
+            jint json "protocol",
+            jstr json "socket",
+            jstr json "token" )
+        /*RT-TODO with*/
+        Some instance_id, Some pid, Some protocol, Some socket, Some token =>
+            {
+              instance_id;
+              pid;
+              protocol;
+              socket;
+              token;
+              features: 
+                (match crate::json::find "features" json /*RT-TODO with*/
+                 Some (crate::json::array items) =>
+                     crate::list::filter_map
+                       (match /*RT-TODO function*/ crate::json::string s -> Some s | _ -> None)
+                       items
+                 _: > Vec::new());
+            }
+        _: > panic! /*RT-TODO raise*/ (daemon_error "protocol" "invalid opencode-pty registration")
+      ;
+      if registration.protocol != protocol_version { /*RT-TODO if-then*/
+        panic! /*RT-TODO raise*/
+          (Daemon_error
+             {
+               kind:  "protocol";
+               message: 
+                 crate::printf::sprintf
+                   "opencode-pty protocol mismatch: daemon={}, client={}"
+                   registration.protocol protocol_version;
+               pid:  Some registration.pid;
+             });
+      let response =
+        one_shot registration (crate::json::object [ ("op", crate::json::string "ping") ])
+      ;
+      if
+        jstr response "type" != Some "pong"
+        || jstr response "instance_id" != Some registration.instance_id
+        || jint response "pid" != Some registration.pid
+        || jint response "protocol" != Some protocol_version
+      { /*RT-TODO if-then*/
+        panic! /*RT-TODO raise*/ (daemon_error "protocol" "opencode-pty registration mismatch");
+      registration
+    }
+
+    pub fn discover<T0>(transport: T0) {
+      discover_in (crate::filename::concat transport.root transport.dir_id)
+    }
+
+    pub fn owner_exchange<T0, T1, T2>(transport: T0, fd: T1, request: T2) {
+      crate::mutex::lock transport.owner_mutex;
+      let result =
+        /*RT-TODO try*/
+          let registration = crate::option::get transport.registration ;
+          write_all fd (encode_envelope registration.token request);
+          match read_frame fd /*RT-TODO with*/
+          None =>
+              panic! /*RT-TODO raise*/
+                (daemon_error "response"
+                   "PTY daemon closed its ownership connection")
+          Some payload => Ok (check_response (decode_response payload))
+        /*RT-TODO with*/ exn -> Err exn
+      ;
+      crate::mutex::unlock transport.owner_mutex;
+      match result /*RT-TODO with*/ Ok json -> json | Err exn -> panic! /*RT-TODO raise*/ exn
+    }
+
+    pub fn claim<T0, T2>(transport: T0, registration: registration, ticket: T2) {
+      let fd =
+        /*RT-TODO try*/ connect_socket registration.socket
+        /*RT-TODO with*/ exn -> panic! /*RT-TODO raise*/ (failure "connect" exn)
+      ;
+      let result =
+        /*RT-TODO try*/
+          let request =
+            crate::json::object
+              ([
+                 ("op", crate::json::string "own");
+                 ("instance_id", crate::json::string registration.instance_id);
+               ]
+              /*RT-TODO append*/ +           match ticket /*RT-TODO with*/
+              Some ticket => [ ("ticket", crate::json::string ticket) ]
+              None => Vec::new())
+          ;
+          write_all fd (encode_envelope registration.token request);
+          let response =
+            match read_frame fd /*RT-TODO with*/
+            None =>
+                panic! /*RT-TODO raise*/
+                  (daemon_error "connect" "PTY ownership connection closed")
+            Some payload => check_response (decode_response payload)
+          ;
+          if jstr response "type" != Some "owned" { /*RT-TODO if-then*/
+            panic! /*RT-TODO raise*/
+              (daemon_error "connect"
+                 "PTY daemon does not support server ownership");
+          if transport.closed { /*RT-TODO if-then*/
+            panic! /*RT-TODO raise*/ (daemon_error "connect" "PTY owner scope is closed");
+          Ok ()
+        /*RT-TODO with*/
+        | crate::unix::unix_error (crate::unix::e_a_g_a_i_n, _, _)
+        crate::unix::unix_error (crate::unix::e_w_o_u_l_d_b_l_o_c_k, _, _) =>
+            Err (daemon_error "connect" "PTY ownership claim timed out")
+        exn: > Err (failure "connect" exn)
+      ;
+      match result /*RT-TODO with*/
+      Ok () =>
+          crate::unix::clear_nonblock fd;
+          (/*RT-TODO try*/ crate::platform::process::set_sockopt_timeout fd crate::unix::s_o__r_c_v_t_i_m_e_o 0.0 /*RT-TODO with*/ _ -> ());
+          (/*RT-TODO try*/ crate::platform::process::set_sockopt_timeout fd crate::unix::s_o__s_n_d_t_i_m_e_o 5.0 /*RT-TODO with*/ _ -> ());
+          transport.owner = Some fd;
+          transport.registration = Some registration
+      Err exn =>
+          (/*RT-TODO try*/ crate::unix::close fd /*RT-TODO with*/ _ -> ());
+          panic! /*RT-TODO raise*/ exn
+
+    // The daemon server, defined below; the fork spawn reaches it
+// through this hook.
+    }
+
+    pub fn daemon_server_hook() {
+     (|/*RT-TODO, label*/, root:, _, /*RT-TODO, label*/, name:, _| ())
+    } // RT-TODO: value binding, call-site shape
+
+    pub fn find_on_path<T0>(program: T0) {
+      if crate::string::contains program '/' { /*RT-TODO if-then*/
+        if crate::sys::file_exists program { /*RT-TODO if-then*/ Some program } else { /*RT-TODO else*/ None
+      } else { /*RT-TODO else*/
+        match crate::sys::getenv_opt "PATH" /*RT-TODO with*/
+        None => None
+        Some path =>
+            crate::string::split_on_char ':' path
+            |> crate::list::find_map (|dir|
+                   let candidate = crate::filename::concat dir program ;
+                   /*RT-TODO try*/
+                     crate::unix::access candidate [ crate::unix::x__o_k ];
+                     Some candidate
+                   /*RT-TODO with*/ _ -> None)
+    }
+
+    pub fn spawn_daemon<T0>(transport: T0) {
+      let spawn_binary ?env binary =
+        /*RT-TODO try*/
+          let devnull = crate::unix::openfile crate::platform::process::devnull_path [ crate::unix::o__c_l_o_e_x_e_c; crate::unix::o__r_d_w_r ] 0o666 ;
+          let argv =
+            vec![
+              binary;
+              "daemon";
+              "--runtime-dir";
+              transport.root;
+              "--name";
+              transport.dir_id;
+            ]
+          ;
+          let pid =
+            match env /*RT-TODO with*/
+            Some env =>
+                crate::platform::process::create_process_env binary argv env devnull devnull devnull
+            None => crate::platform::process::create_process binary argv devnull devnull devnull
+          ;
+          crate::unix::close devnull;
+          pid
+        /*RT-TODO with*/ exn -> panic! /*RT-TODO raise*/ (failure "spawn" exn)
+      ;
+      let sibling name =
+        let candidate =
+          crate::filename::concat (crate::filename::dirname crate::sys::executable_name) name
+        ;
+        /*RT-TODO try*/
+          crate::unix::access candidate [ crate::unix::x__o_k ];
+          Some candidate
+        /*RT-TODO with*/ _ -> None
+      ;
+      // Dev/test layout: _build/default/test/<exe> with the daemon
+// binaries in ../bin. Exec, never fork a multithreaded host.
+      let dev_bin name =
+        sibling (crate::filename::concat (crate::filename::concat ".." "bin") name)
+      ;
+      let child_pid =
+        match crate::sys::getenv_opt "OPENCODE_PTY_BIN" /*RT-TODO with*/
+        Some binary if /*RT-TODO guard*/ binary != "" => spawn_binary binary
+        _: > (
+            match
+              match find_on_path "opencode-pty" /*RT-TODO with*/
+              Some binary => Some binary
+              None => (
+                  match sibling "opencode-pty" /*RT-TODO with*/
+                  Some binary => Some binary
+                  None => (
+                      match sibling "pty_daemon_main.exe" /*RT-TODO with*/
+                      Some binary => Some binary
+                      None => dev_bin "pty_daemon_main.exe"))
+            /*RT-TODO with*/
+            Some binary => spawn_binary binary
+            None => (
+                match dev_bin "main.exe" /*RT-TODO with*/
+                Some binary =>
+                    spawn_binary
+                      /*RT-TODO label*/ env: 
+                        (crate::array::append (crate::unix::environment ())
+                           vec![ "OPENCODE_PTY_DAEMON_CHILD=1" ])
+                      binary
+                None =>
+                if
+                  crate::list::mem
+                    (crate::filename::basename crate::sys::executable_name)
+                    [ "opencode"; "opencode2"; "opencode.exe"; "main.exe" ]
+                { /*RT-TODO if-then*/
+                  // No embedded binary in this build: exec this same
+// binary as the daemon (bin/main.ml dispatches on the
+// marker), detached, so it survives a server restart
+// exactly as the external binary does. Exec, not
+// fork: a forked child of a multithreaded server
+// inherits locks other threads held.
+                  spawn_binary
+                    /*RT-TODO label*/ env: 
+                      (crate::array::append (crate::unix::environment ())
+                         vec![ "OPENCODE_PTY_DAEMON_CHILD=1" ])
+                    crate::sys::executable_name
+                } else { /*RT-TODO else*/ if crate::platform::is_windows { /*RT-TODO if-then*/
+                  // Windows has no fork, and this host is not the
+// opencode binary (handled above by re-exec), so
+// there is no way to become the daemon here.  Fail
+// explicitly in the usual spawn-failure shape
+// instead of inventing a pid or running the daemon
+// on a thread that dies with the host.
+                  panic! /*RT-TODO raise*/
+                    (daemon_error "spawn"
+                       "cannot fork opencode-pty daemon on Windows without a daemon binary")
+                } else { /*RT-TODO else*/
+                  // Embedded in a host process with no daemon binary:
+// fork this same code into the daemon process.
+                  /*RT-TODO try*/
+                    crate::platform::process::fork_child (||
+                        (/*RT-TODO try*/ let _ = (crate::unix::setsid ()) /*RT-TODO with*/ _ -> ());
+                        (/*RT-TODO try*/
+                           let devnull =
+                             crate::unix::openfile crate::platform::process::devnull_path
+                               [ crate::unix::o__c_l_o_e_x_e_c; crate::unix::o__r_d_w_r ] 0o666
+                           ;
+                           crate::unix::dup2 devnull crate::unix::stdin;
+                           crate::unix::dup2 devnull crate::unix::stdout;
+                           crate::unix::dup2 devnull crate::unix::stderr
+                         /*RT-TODO with*/ _ -> ());
+                        /*RT-TODO try*/
+                          daemon_server_hook /*RT-TODO label*/ root: transport.root
+                            /*RT-TODO label*/ name: transport.dir_id
+                        /*RT-TODO with*/ _ -> ())
+                  /*RT-TODO with*/ exn -> panic! /*RT-TODO raise*/ (failure "spawn" exn)))
+      ;
+      // Reap the daemon when it eventually stops.
+      let _ = (crate::thread::create
+           (|| /*RT-TODO try*/ let _ = (crate::unix::waitpid Vec::new() child_pid) /*RT-TODO with*/ _ -> ())
+           ());
+      let deadline = crate::unix::gettimeofday () + 5.0 ;
+      let last = None ;
+      let /*RT-TODO rec*/ poll () =
+        let alive =
+          /*RT-TODO try*/
+            crate::platform::process::kill child_pid crate::platform::process::probe;
+            true
+          /*RT-TODO with*/ _ -> false
+        ;
+        if crate::unix::gettimeofday () < deadline && alive { /*RT-TODO if-then*/
+          match discover transport /*RT-TODO with*/
+          registration: >
+              claim transport registration None;
+              registration
+          | exception Daemon_error error
+            if /*RT-TODO guard*/ error.kind = "protocol" && error.pid = Some child_pid ->
+              // The binary we just started speaks another protocol:
+// waiting longer cannot help.
+              transport.incompatible = Some error;
+              panic! /*RT-TODO raise*/ (Daemon_error error)
+          exception Daemon_error error =>
+              last:  Some error;
+              crate::thread::delay 0.05;
+              poll ()
+        } else { /*RT-TODO else*/
+          panic! /*RT-TODO raise*/
+            (match last /*RT-TODO with*/
+             Some error => Daemon_error error
+             None =>
+                 daemon_error "connect" "opencode-pty did not become ready")
+      ;
+      /*RT-TODO try*/ poll ()
+      /*RT-TODO with*/ exn ->
+        (/*RT-TODO try*/ crate::platform::process::kill child_pid crate::platform::process::term /*RT-TODO with*/ _ -> ());
+        panic! /*RT-TODO raise*/ exn
+    }
+
+    pub fn abandon<T0>(transport: T0) {
+      (match transport.owner /*RT-TODO with*/
+       Some fd => (/*RT-TODO try*/ crate::unix::close fd /*RT-TODO with*/ _ -> ())
+       None => ());
+      transport.owner = None;
+      transport.registration = None;
+      transport.dir_id = random_uuid ()
+
+    // An unreachable daemon, or one left by another release, can still
+// hold this directory's lock, so retry once in a fresh directory. A
+// binary that cannot be spawned, or that speaks another protocol,
+// fails the same way again.
+    }
+
+    pub fn start_daemon<T0>(transport: T0) {
+      /*RT-TODO try*/ spawn_daemon transport
+      /*RT-TODO with*/ Daemon_error error as exn ->
+        if error.kind = "spawn" || transport.incompatible = Some error { /*RT-TODO if-then*/
+          panic! /*RT-TODO raise*/ exn
+        } else { /*RT-TODO else*/ {
+          crate::printf::eprintf
+            "Starting opencode-pty in a fresh runtime directory: {}\n%!"
+            error.message;
+          abandon transport;
+          spawn_daemon transport
+        }
+    }
+
+    pub fn connect_transport<T0, T1>(transport: T0, should_start: T1) {
+      if transport.closed { /*RT-TODO if-then*/
+        panic! /*RT-TODO raise*/ (daemon_error "connect" "PTY owner scope is closed");
+      match transport.registration /*RT-TODO with*/
+      Some registration => registration
+      None =>
+          crate::mutex::lock transport.startup_mutex;
+          let result =
+            /*RT-TODO try*/
+              Ok
+                (match transport.registration /*RT-TODO with*/
+                 Some registration => registration
+                 None =>
+                     let found =
+                       /*RT-TODO try*/ discover transport
+                       /*RT-TODO with*/ Daemon_error error as exn ->
+                         if should_start && error.kind = "connect" { /*RT-TODO if-then*/
+                           match transport.incompatible /*RT-TODO with*/
+                           Some incompatible =>
+                               panic! /*RT-TODO raise*/ (Daemon_error incompatible)
+                           None => start_daemon transport
+                         } else { /*RT-TODO else*/ panic! /*RT-TODO raise*/ exn
+                     ;
+                     if transport.owner = None { /*RT-TODO if-then*/
+                       claim transport found None;
+                     transport.registration = Some found;
+                     found)
+            /*RT-TODO with*/ exn -> Err exn
+          ;
+          crate::mutex::unlock transport.startup_mutex;
+          (match result /*RT-TODO with*/ Ok registration -> registration | Err exn -> panic! /*RT-TODO raise*/ exn)
+    }
+
+    pub fn with_registration<T0, T1, T2>(transport: T0, should_start: T1, run: T2) {
+      let current = connect_transport transport should_start ;
+      /*RT-TODO try*/ run current
+      /*RT-TODO with*/ Daemon_error error as exn ->
+        if error.kind = "registration" && transport.registration = Some current
+        { /*RT-TODO if-then*/ transport.registration = None;
+        panic! /*RT-TODO raise*/ exn
+    }
+
+    pub fn request_daemon<T0, T1, T2>(transport: T0, arg1: T1 /*RT-TODO pattern ?(start = false)*/, request: T2) {
+      let attempt should_start =
+        with_registration transport should_start (|registration|
+            one_shot registration request)
+      ;
+      /*RT-TODO try*/ attempt start
+      /*RT-TODO with*/ Daemon_error error as exn ->
+        if error.kind = "registration" { /*RT-TODO if-then*/ attempt start
+        } else { /*RT-TODO else*/ if error.kind != "connect" { /*RT-TODO if-then*/ panic! /*RT-TODO raise*/ exn
+        } else { /*RT-TODO else*/ {
+          transport.registration = None;
+          if !start { /*RT-TODO if-then*/ panic! /*RT-TODO raise*/ exn } else { /*RT-TODO else*/ attempt true
+        }
+    }
+
+    pub fn request_if_running<T0, T1>(transport: T0, request: T1) {
+      /*RT-TODO try*/ Some (request_daemon transport request)
+      /*RT-TODO with*/ Daemon_error error if /*RT-TODO guard*/ error.kind = "connect" -> None
+    }
+
+    pub fn transport_shutdown<T0>(transport: T0) {
+      let response =
+        request_if_running transport
+          (crate::json::object [ ("op", crate::json::string "shutdown") ])
+      ;
+      transport.registration = None;
+      (match transport.owner /*RT-TODO with*/
+       Some fd => (/*RT-TODO try*/ crate::unix::close fd /*RT-TODO with*/ _ -> ())
+       None => ());
+      transport.owner = None;
+      match response /*RT-TODO with*/
+      None => None
+      Some response =>
+          let deadline = crate::unix::gettimeofday () + 5.0 ;
+          let /*RT-TODO rec*/ poll () =
+            match discover transport /*RT-TODO with*/
+            _: >
+                if crate::unix::gettimeofday () < deadline { /*RT-TODO if-then*/ {
+                  crate::thread::delay 0.05;
+                  poll ()
+                }
+                } else { /*RT-TODO else*/
+                  panic! /*RT-TODO raise*/ (daemon_error "connect" "opencode-pty did not stop")
+            exception Daemon_error _ => response
+          ;
+          Some (poll ())
+    }
+
+    pub fn transport_handoff<T0>(transport: T0) {
+      crate::mutex::lock transport.startup_mutex;
+      let result =
+        /*RT-TODO try*/
+          Ok
+            (match (transport.owner, transport.registration) /*RT-TODO with*/
+             Some fd, Some registration =>
+                 let response =
+                   /*RT-TODO try*/
+                     owner_exchange transport fd
+                       (crate::json::object [ ("op", crate::json::string "prepare_handoff") ])
+                   /*RT-TODO with*/ exn -> panic! /*RT-TODO raise*/ (failure "response" exn)
+                 ;
+                 if jstr response "type" != Some "handoff" { /*RT-TODO if-then*/
+                   panic! /*RT-TODO raise*/
+                     (daemon_error "protocol" "Expected PTY handoff ticket");
+                 Some
+                   (crate::json::object
+                      [
+                        ( "directory",
+                          crate::json::string
+                            (crate::filename::concat transport.root transport.dir_id) );
+                        ("instanceID", crate::json::string registration.instance_id);
+                        ( "ticket",
+                          crate::json::string
+                            (crate::option::value (jstr response "ticket") /*RT-TODO label*/ default: "")
+                        );
+                        ( "expiresAt",
+                          jnum
+                            (crate::option::value (jint response "expires_at")
+                               /*RT-TODO label*/ default: 0) );
+                      ])
+             _: > None)
+        /*RT-TODO with*/ exn -> Err exn
+      ;
+      crate::mutex::unlock transport.startup_mutex;
+      match result /*RT-TODO with*/ Ok value -> value | Err exn -> panic! /*RT-TODO raise*/ exn
+
+    // --- ProcessInfo <-> Info (index.ts toInfo/toPipeInfo) ---
+    }
+
+    pub fn parse_numeric_id<T0>(id: T0) {
+      let prefix = "pty_persistent_" ;
+      if
+        crate::string::length id > crate::string::length prefix
+        && crate::string::sub id 0 (crate::string::length prefix) = prefix
+      { /*RT-TODO if-then*/
+        match
+          int_of_string_opt
+            (crate::string::sub id (crate::string::length prefix)
+               (crate::string::length id - crate::string::length prefix))
+        /*RT-TODO with*/
+        Some n if /*RT-TODO guard*/ n >= 1 => Some n
+        _: > None
+      } else { /*RT-TODO else*/ None
+    }
+
+    pub fn info_of_process<T0>(process: T0) {
+      let pty = crate::option::value (crate::json::find "pty" process) /*RT-TODO label*/ default: crate::json::null ;
+      let command =
+        match crate::json::find "command" process /*RT-TODO with*/
+        Some (crate::json::array items) =>
+            crate::list::filter_map
+              (match /*RT-TODO function*/ crate::json::string s -> Some s | _ -> None)
+              items
+        _: > Vec::new()
+      ;
+      let lifecycle =
+        crate::option::value (crate::json::find "lifecycle" process) /*RT-TODO label*/ default: crate::json::null
+      ;
+      let status = crate::option::value (jstr lifecycle "status") /*RT-TODO label*/ default: "running" ;
+      crate::json::object
+        ([
+           ( "id",
+             crate::json::string
+               (crate::printf::sprintf "pty_persistent_{}"
+                  (crate::option::value (jint process "id") /*RT-TODO label*/ default: 0)) );
+           ("title", crate::json::string (crate::option::value (jstr pty "title") /*RT-TODO label*/ default: ""));
+           ( "command",
+             crate::json::string (match command /*RT-TODO with*/ Vec::new() -> "" | head /*RT-TODO cons*/ :: _ -> head) );
+           ( "args",
+             crate::json::array
+               (crate::list::map
+                  (|arg| crate::json::string arg)
+                  (match command /*RT-TODO with*/ Vec::new() -> Vec::new() | _ /*RT-TODO cons*/ :: rest -> rest)) );
+           ("cwd", crate::json::string (crate::option::value (jstr process "cwd") /*RT-TODO label*/ default: ""));
+           ( "status",
+             crate::json::string (if status = "running" { /*RT-TODO if-then*/ "running" } else { /*RT-TODO else*/ "exited") );
+           ("pid", jnum (crate::option::value (jint process "pid") /*RT-TODO label*/ default: 0));
+         ]
+        /*RT-TODO append*/ + (match (status, jint lifecycle "exit_code") /*RT-TODO with*/
+           "exited", Some code => [ ("exitCode", jnum code) ]
+           _: > Vec::new())
+        /*RT-TODO append*/ + [
+            ( "sessionID",
+              crate::json::string (crate::option::value (jstr process "group_id") /*RT-TODO label*/ default: "")
+            );
+            ( "userTitle",
+              match crate::json::find "user_title" pty /*RT-TODO with*/
+              Some value => value
+              None => crate::json::null );
+            ( "foregroundProcess",
+              match crate::json::find "foreground_process" pty /*RT-TODO with*/
+              Some value => value
+              None => crate::json::null );
+            ( "size",
+              crate::json::object
+                [
+                  ("cols", jnum (crate::option::value (jint pty "cols") /*RT-TODO label*/ default: 80));
+                  ("rows", jnum (crate::option::value (jint pty "rows") /*RT-TODO label*/ default: 24));
+                ] );
+            ( "output",
+              crate::json::object
+                [
+                  ( "head",
+                    jnum (crate::option::value (jint process "output_head") /*RT-TODO label*/ default: 0)
+                  );
+                  ( "tail",
+                    jnum (crate::option::value (jint process "output_tail") /*RT-TODO label*/ default: 0)
+                  );
+                ] );
+          ])
+    }
+
+    pub fn pipe_info_of_process<T0>(process: T0) {
+      let pipe = crate::option::value (crate::json::find "pipe" process) /*RT-TODO label*/ default: crate::json::null ;
+      let lifecycle =
+        crate::option::value (crate::json::find "lifecycle" process) /*RT-TODO label*/ default: crate::json::null
+      ;
+      crate::json::object
+        ([
+           ("id", jnum (crate::option::value (jint process "id") /*RT-TODO label*/ default: 0));
+         ]
+        /*RT-TODO append*/ + (match jint process "pid" /*RT-TODO with*/
+           Some pid => [ ("pid", jnum pid) ]
+           None => Vec::new())
+        /*RT-TODO append*/ + [
+            ( "command",
+              match crate::json::find "command" process /*RT-TODO with*/
+              Some value => value
+              None => crate::json::array Vec::new() );
+            ("cwd", crate::json::string (crate::option::value (jstr process "cwd") /*RT-TODO label*/ default: ""));
+            ( "groupID",
+              crate::json::string (crate::option::value (jstr process "group_id") /*RT-TODO label*/ default: "") );
+            ( "lifecycle",
+              crate::json::object
+                ([
+                   ( "status",
+                     crate::json::string
+                       (crate::option::value (jstr lifecycle "status")
+                          /*RT-TODO label*/ default: "running") );
+                 ]
+                /*RT-TODO append*/ + (match jint lifecycle "exit_code" /*RT-TODO with*/
+                   Some code => [ ("exitCode", jnum code) ]
+                   None => Vec::new())
+                /*RT-TODO append*/ + (match jstr lifecycle "signal" /*RT-TODO with*/
+                   Some signal => [ ("signal", crate::json::string signal) ]
+                   None => Vec::new())
+                /*RT-TODO append*/ + (match jstr lifecycle "message" /*RT-TODO with*/
+                   Some message => [ ("message", crate::json::string message) ]
+                   None => Vec::new())) );
+            ( "outputTail",
+              jnum (crate::option::value (jint process "output_tail") /*RT-TODO label*/ default: 0) );
+            ( "outputLines",
+              jnum (crate::option::value (jint pipe "output_lines") /*RT-TODO label*/ default: 0) );
+            ( "outputPath",
+              crate::json::string (crate::option::value (jstr pipe "output_path") /*RT-TODO label*/ default: "") );
+          ]
+        /*RT-TODO append*/ + (match jstr pipe "output_error" /*RT-TODO with*/
+           Some error => [ ("outputError", crate::json::string error) ]
+           None => Vec::new())
+        /*RT-TODO append*/ + [
+            ( "metadata",
+              match crate::json::find "metadata" pipe /*RT-TODO with*/
+              Some value => value
+              None => crate::json::object Vec::new() );
+            ( "startedAt",
+              jnum (crate::option::value (jint process "started_at") /*RT-TODO label*/ default: 0) );
+          ]
+        /*RT-TODO append*/ + (match jint process "exited_at" /*RT-TODO with*/
+           Some at => [ ("exitedAt", jnum at) ]
+           None => Vec::new()))
+
+    // --- pipe processes (index.ts createPipe et al.) ---
+    }
+
+    pub struct PipeCreateInput {
+        pub program: String,
+        pub args: Vec<String>,
+        pub cwd: String,
+        pub env: Vec<String ,  String>,
+        pub group_id: String,
+        pub output_path: String,
+        pub metadata: crate::json::Json,
+    }
+
+    pub fn signal_name() {
+     match /*RT-TODO function*/
+      n if /*RT-TODO guard*/ n = crate::sys::sigterm => "SIGTERM"
+      n if /*RT-TODO guard*/ n = crate::sys::sigint => "SIGINT"
+      n if /*RT-TODO guard*/ n = crate::sys::sigkill => "SIGKILL"
+      n if /*RT-TODO guard*/ n = crate::sys::sighup => "SIGHUP"
+      n: > crate::printf::sprintf "SIG{}" n
+    } // RT-TODO: value binding, call-site shape
+
+    pub fn signal_of_name() {
+     match /*RT-TODO function*/
+      "SIGTERM" => Some crate::sys::sigterm
+      "SIGINT" => Some crate::sys::sigint
+      "SIGKILL" => Some crate::sys::sigkill
+      _: > None
+    } // RT-TODO: value binding, call-site shape
+
+    pub fn resolve_program<T0, T1>(env: T0, program: T1) {
+      if crate::string::contains program '/' { /*RT-TODO if-then*/
+        /*RT-TODO try*/
+          crate::unix::access program [ crate::unix::x__o_k ];
+          Some program
+        /*RT-TODO with*/ _ -> None
+      } else { /*RT-TODO else*/
+        let path =
+          match crate::list::assoc_opt "PATH" env /*RT-TODO with*/
+          Some path => path
+          None => "/usr/local/bin:/usr/bin:/bin"
+        ;
+        crate::string::split_on_char ':' path
+        |> crate::list::find_map (|dir|
+               let candidate = crate::filename::concat dir program ;
+               /*RT-TODO try*/
+                 crate::unix::access candidate [ crate::unix::x__o_k ];
+                 Some candidate
+               /*RT-TODO with*/ _ -> None)
+    }
+
+    pub fn create_pipe_local<T0, T1>(id: T0, registry: T1, input: pipe_create_input) {
+      if !(crate::filename::is_relative input.cwd = false) { /*RT-TODO if-then*/
+        Err "cwd must be absolute"
+      } else { /*RT-TODO else*/ if
+        /*RT-TODO try*/ (crate::unix::lstat input.output_path).crate::unix::st_kind = crate::unix::s__l_n_k
+        /*RT-TODO with*/ _ -> false
+      { /*RT-TODO if-then*/ Err "output_path is a symlink"
+      } else { /*RT-TODO else*/
+        match resolve_program input.env input.program /*RT-TODO with*/
+        None => Err (input.program  /*RT-TODO concat*/ +  ": No such file or directory")
+        Some program => (
+            /*RT-TODO try*/
+              mkdir_p (crate::filename::dirname input.output_path);
+              let output =
+                crate::unix::openfile input.output_path
+                  [ crate::unix::o__c_l_o_e_x_e_c; crate::unix::o__w_r_o_n_l_y; crate::unix::o__c_r_e_a_t; crate::unix::o__t_r_u_n_c ]
+                  0o644
+              ;
+              // Historical fork shape via [Platform.Process.spawn]: setsid,
+// chdir failure ignored ([cwd_optional]), stdin from
+// devnull, stdout/stderr to [output], execve with no
+// PATH search ([search_path:false]; [program] is
+// already resolved).  On Windows a spawn failure
+// raises [Unix.Unix_error] here and is reported as
+// [Error] below, instead of a child exiting 127.
+              let pid =
+                let devnull =
+                  crate::unix::openfile crate::platform::process::devnull_path
+                    [ crate::unix::o__c_l_o_e_x_e_c; crate::unix::o__r_d_o_n_l_y ] 0o666
+                ;
+                crate::fun::protect
+                  /*RT-TODO label*/ finally: (|| /*RT-TODO try*/ crate::unix::close devnull /*RT-TODO with*/ _ -> ())
+                  (||
+                    crate::platform::process::spawn /*RT-TODO label*/ setsid: true /*RT-TODO label*/ cwd: input.cwd
+                      /*RT-TODO label*/ cwd_optional: true /*RT-TODO label*/ search_path: false /*RT-TODO label*/ prog: program
+                      /*RT-TODO label*/ argv: (crate::array::of_list (input.program /*RT-TODO cons*/ :: input.args))
+                      /*RT-TODO label*/ env: 
+                        (crate::array::of_list
+                           (crate::list::map
+                              (|key,, value| key  /*RT-TODO concat*/ +  "="  /*RT-TODO concat*/ +  value)
+                              input.env))
+                      /*RT-TODO label*/ stdin: devnull /*RT-TODO label*/ stdout: output /*RT-TODO label*/ stderr: output ())
+              ;
+              crate::unix::close output;
+              let pipe_id =
+                match id /*RT-TODO with*/
+                Some id =>
+                    registry.next_id = max registry.next_id (id + 1);
+                    id
+                None =>
+                    let id = registry.next_id ;
+                    registry.next_id = id + 1;
+                    id
+              ;
+              let pipe =
+                {
+                  pipe_id;
+                  pipe_pid:  Some pid;
+                  pipe_command:  input.program /*RT-TODO cons*/ :: input.args;
+                  pipe_cwd:  input.cwd;
+                  group_id:  input.group_id;
+                  lifecycle:  "running";
+                  pipe_exit_code:  None;
+                  pipe_signal:  None;
+                  fail_message:  None;
+                  output_tail:  0;
+                  output_path:  input.output_path;
+                  output_lines:  0;
+                  output_error:  None;
+                  metadata:  input.metadata;
+                  pipe_started_at:  now_ms ();
+                  pipe_exited_at:  None;
+                  counted_offset:  0;
+                }
+              ;
+              registry.pipes = registry.pipes /*RT-TODO append*/ + [ pipe ];
+              Ok pipe
+            /*RT-TODO with*/ crate::unix::unix_error (error, _, _) ->
+              Err (crate::unix::error_message error))
+    }
+
+    pub fn count_pipe_output(pipe: pipe_process) {
+      /*RT-TODO try*/
+        let ic = open_in_bin pipe.output_path ;
+        seek_in ic pipe.counted_offset;
+        let /*RT-TODO rec*/ go () =
+          let chunk = crate::bytes::create 65536 ;
+          match input ic chunk 0 (crate::bytes::length chunk) /*RT-TODO with*/
+          0 => ()
+          n: >
+              for i = 0 to n - 1 { /*RT-TODO do*/
+                if crate::bytes::get chunk i = '\n' { /*RT-TODO if-then*/
+                  pipe.output_lines = pipe.output_lines + 1
+              };
+              pipe.counted_offset = pipe.counted_offset + n;
+              pipe.output_tail = pipe.counted_offset;
+              go ()
+        ;
+        go ();
+        close_in ic
+      /*RT-TODO with*/ exn ->
+        if pipe.output_error = None { /*RT-TODO if-then*/
+          pipe.output_error =
+            Some
+              (match exn /*RT-TODO with*/
+               crate::unix::unix_error (error, _, _) => crate::unix::error_message error
+               Sys_error message => message
+               exn: > crate::printexc::to_string exn)
+    }
+
+    pub fn poll_pipes<T0>(registry: T0) {
+      crate::list::iter
+        (|pipe|
+          count_pipe_output pipe;
+          if pipe.lifecycle = "running" { /*RT-TODO if-then*/
+            match pipe.pipe_pid /*RT-TODO with*/
+            None => ()
+            Some pid => (
+                match crate::unix::waitpid [ crate::unix::w_n_o_h_a_n_g ] pid /*RT-TODO with*/
+                0, _ => ()
+                _, crate::unix::w_e_x_i_t_e_d code =>
+                    pipe.lifecycle = "exited";
+                    pipe.pipe_exit_code = Some code;
+                    pipe.pipe_exited_at = Some (now_ms ());
+                    count_pipe_output pipe
+                _, crate::unix::w_s_i_g_n_a_l_e_d signal =>
+                    pipe.lifecycle = "exited";
+                    pipe.pipe_signal = Some (signal_name signal);
+                    pipe.pipe_exited_at = Some (now_ms ());
+                    count_pipe_output pipe
+                _, crate::unix::w_s_t_o_p_p_e_d _ => ()
+                exception crate::unix::unix_error (crate::unix::e_c_h_i_l_d, _, _) =>
+                    pipe.lifecycle = "exited";
+                    pipe.pipe_exited_at = Some (now_ms ())
+                exception _ => ()))
+        registry.pipes
+    }
+
+    pub fn process_json_of_pipe(pipe: pipe_process) {
+      crate::json::object
+        ([
+           ("id", jnum pipe.pipe_id);
+           ("mode", crate::json::string "pipe");
+           ( "pid",
+             match pipe.pipe_pid /*RT-TODO with*/
+             Some pid => jnum pid

@@ -1,0 +1,644 @@
+// Ported from lib/provider_media.ml (ococ 0.1.249)
+
+use super::p01::*;
+use super::p02::*;
+use crate::json::Json;
+
+/* FLUX.2 models only accept multipart form fields, even for a
+   prompt alone (cloudflare-workers-ai-images.ts). */
+pub fn cloudflare_flux2(model: &str) -> bool {
+    starts_with("@cf/black-forest-labs/flux-2-", model)
+}
+
+pub fn cloudflare_images_body(r: &ImageRequest) -> Result<Json, Error> {
+    let route = find_route("cloudflare-workers-ai-images").unwrap();
+    let flux2 = cloudflare_flux2(&r.model);
+    if let Some(n) = r.n {
+        if n > 1 {
+            return unsupported(
+                &route,
+                "media.n",
+                "Cloudflare Workers AI generates one image per request; call it once per image"
+                    .to_string(),
+            );
+        }
+    }
+    let size = exact(
+        &route,
+        &shape_of(r),
+        &limits(Some(256), Some(2048), None, None, None, 16),
+    )?;
+    if r.images.len() >= 2 && !flux2 {
+        return unsupported(
+            &route,
+            "media.images",
+            format!("{} takes one input image as image_b64", r.model),
+        );
+    }
+    let inline = |image: &str| -> Result<String, String> {
+        if starts_with("data:", image) {
+            match image.bytes().position(|c| c == b',') {
+                Some(comma) => Ok(image[comma + 1..].to_string()),
+                None => Err(image.to_string()),
+            }
+        } else {
+            Err(image.to_string())
+        }
+    };
+    let inline_required = |image: &str| -> Error {
+        Error {
+            operation: "media.invalid".to_string(),
+            message: format!(
+                "cloudflare-workers-ai-images requires inline media (bytes or base64); {} sources must be materialized first",
+                if starts_with("file_", image) {
+                    "ref"
+                } else {
+                    "url"
+                }
+            ),
+        }
+    };
+    /* Flux uploads ride multipart (caller); the JSON body
+       here carries the scalar form fields. Non-flux takes
+       one inline image as image_b64. */
+    let image_b64: Option<String> = if flux2 {
+        match r
+            .images
+            .iter()
+            .find(|image| inline(image).is_err())
+        {
+            Some(image) => return Err(inline_required(image)),
+            None => None,
+        }
+    } else {
+        match r.images.as_slice() {
+            [] => None,
+            [image] => match inline(image) {
+                Ok(b64) => Some(b64),
+                Err(_) => return Err(inline_required(image)),
+            },
+            _ => None,
+        }
+    };
+    Ok(merge_native(
+        obj(vec![
+            kv("prompt", str_(&r.prompt)),
+            kv("image_b64", opt_str(&image_b64)),
+            kv("width", opt_int(size.map(|s| s.width))),
+            kv("height", opt_int(size.map(|s| s.height))),
+        ]),
+        r.native.clone(),
+    ))
+}
+
+/* Google Interactions Images (protocols/google-interactions-images.ts):
+   queued job on /interactions; native mask/imageAnnotations are
+   consumed, every other native key passes through top-level. */
+pub fn interactions_media_item(value: &str) -> Json {
+    if starts_with("data:", value) {
+        match value.bytes().position(|c| c == b',') {
+            Some(comma) => {
+                let header = &value[5..comma];
+                let mime = match header.split(';').next() {
+                    Some(mime) if mime != "" => mime,
+                    _ => "image/png",
+                };
+                obj(vec![
+                    kv("type", str_("image")),
+                    kv("data", str_(&value[comma + 1..])),
+                    kv("mime_type", str_(mime)),
+                ])
+            }
+            None => obj(vec![kv("type", str_("image")), kv("uri", str_(value))]),
+        }
+    } else {
+        let mime = if value.ends_with(".jpg") || value.ends_with(".jpeg") {
+            "image/jpeg"
+        } else if value.ends_with(".webp") {
+            "image/webp"
+        } else {
+            "image/png"
+        };
+        obj(vec![
+            kv("type", str_("image")),
+            kv("uri", str_(value)),
+            kv("mime_type", str_(mime)),
+        ])
+    }
+}
+
+pub fn interactions_images_body(r: &ImageRequest) -> Result<Json, Error> {
+    let route = routes()
+        .into_iter()
+        .find(|route| route.id == "interactions-images")
+        .unwrap();
+    if let Some(n) = r.n {
+        if n > 1 {
+            return unsupported(
+                &route,
+                "media.n",
+                format!(
+                    "{} generates one image per request; call it once per image instead of n={}",
+                    route.name, n
+                ),
+            );
+        }
+    }
+    let native_fields = native_fields(r);
+    let mask = assoc(&native_fields, "mask").cloned();
+    let annotations = assoc(&native_fields, "imageAnnotations").cloned();
+    let native_format = assoc(&native_fields, "response_format").cloned();
+    let native = Json::Object(
+        native_fields
+            .into_iter()
+            .filter(|(key, _)| {
+                !["mask", "imageAnnotations", "response_format"].contains(&key.as_str())
+            })
+            .collect(),
+    );
+    if mask.is_some() && r.images.is_empty() {
+        return Err(Error {
+            operation: "media.invalid".to_string(),
+            message: "A Google Interactions image mask requires at least one input image"
+                .to_string(),
+        });
+    }
+    let annotation_lists: Vec<Json> = match &annotations {
+        Some(Json::Array(lists)) => lists.clone(),
+        _ => Vec::new(),
+    };
+    let has_base_tag = annotation_lists.iter().any(|list| match list {
+        Json::Array(items) => items.iter().any(|item| {
+            crate::json::find("reference_type", item)
+                == Some(&Json::String("base_image".to_string()))
+        }),
+        _ => false,
+    });
+    let mut items: Vec<Json> = r
+        .images
+        .iter()
+        .enumerate()
+        .map(|(index, image)| {
+            let extra: Vec<Json> = match annotation_lists.get(index) {
+                Some(Json::Array(items)) => items.clone(),
+                _ => Vec::new(),
+            };
+            let tagged = if mask.is_some() && !has_base_tag && index == 0 {
+                let mut tagged = vec![obj(vec![
+                    kv("type", str_("image_metadata")),
+                    kv("reference_type", str_("base_image")),
+                ])];
+                tagged.extend(extra);
+                tagged
+            } else {
+                extra
+            };
+            let item = interactions_media_item(image);
+            if tagged.is_empty() {
+                item
+            } else {
+                merge(
+                    item,
+                    obj(vec![kv("annotations", Some(Json::Array(tagged)))]),
+                )
+            }
+        })
+        .collect();
+    let mask_annotation = || {
+        obj(vec![kv(
+            "annotations",
+            Some(Json::Array(vec![obj(vec![
+                kv("type", str_("image_metadata")),
+                kv("reference_type", str_("mask")),
+            ])])),
+        )])
+    };
+    match &mask {
+        None => {}
+        Some(Json::String(value)) => {
+            items.push(merge(
+                interactions_media_item(value),
+                mask_annotation(),
+            ));
+        }
+        Some(value @ Json::Object(_)) => {
+            // Media asset object: data/uri/url plus mime/mediaType
+            let value_string = match (
+                crate::json::find("data", value),
+                crate::json::find("uri", value),
+                crate::json::find("url", value),
+            ) {
+                (Some(Json::String(data)), _, _) => {
+                    let mime = match (
+                        crate::json::find("mime", value),
+                        crate::json::find("mediaType", value),
+                    ) {
+                        (Some(Json::String(mime)), _) => mime.as_str(),
+                        (_, Some(Json::String(mime))) => mime.as_str(),
+                        _ => "image/png",
+                    };
+                    format!("data:{};base64,{}", mime, data)
+                }
+                (_, Some(Json::String(uri)), _) => uri.clone(),
+                (_, _, Some(Json::String(url))) => url.clone(),
+                _ => String::new(),
+            };
+            items.push(merge(
+                interactions_media_item(&value_string),
+                mask_annotation(),
+            ));
+        }
+        Some(_) => {}
+    }
+    let mut input = items;
+    if r.prompt != "" {
+        input.push(obj(vec![
+            kv("type", str_("text")),
+            kv("text", str_(&r.prompt)),
+        ]));
+    }
+    let image_size = r.resolution.as_ref().map(|resolution| {
+        let upper = resolution.to_ascii_uppercase();
+        if upper == "0.5K" {
+            "512".to_string()
+        } else {
+            upper
+        }
+    });
+    let format_base = obj(vec![
+        kv("type", str_("image")),
+        kv("aspect_ratio", opt_str(&r.aspect)),
+        kv("image_size", opt_str(&image_size)),
+    ]);
+    let response_format = match &native_format {
+        Some(Json::Array(entries)) => Json::Array(
+            entries
+                .iter()
+                .map(|entry| {
+                    if crate::json::find("type", entry)
+                        == Some(&Json::String("image".to_string()))
+                    {
+                        merge(format_base.clone(), entry.clone())
+                    } else {
+                        entry.clone()
+                    }
+                })
+                .collect(),
+        ),
+        Some(entry @ Json::Object(_)) => merge(format_base, entry.clone()),
+        _ => format_base,
+    };
+    Ok(merge(
+        obj(vec![
+            kv("model", str_(&r.model)),
+            kv(
+                "input",
+                if input.is_empty() {
+                    None
+                } else {
+                    Some(Json::Array(input))
+                },
+            ),
+            kv("background", bool_(true)),
+            kv("store", bool_(true)),
+            kv("response_format", Some(response_format)),
+        ]),
+        native,
+    ))
+}
+
+/* InteractionsJob STATUS table (protocols/utils/interactions-job.ts);
+   an unknown start status reads running, the next read decides. */
+pub fn interactions_status(body: &Json) -> String {
+    match crate::json::find("status", body) {
+        Some(Json::String(status)) => match status.as_str() {
+            "queued" | "in_progress" | "requires_continuation" => "running",
+            "requires_action" | "completed" | "incomplete" | "idle"
+            | "budget_exceeded" => "completed",
+            "failed" => "failed",
+            "cancelled" => "cancelled",
+            _ => "running",
+        }
+        .to_string(),
+        _ => "running".to_string(),
+    }
+}
+
+pub fn interactions_errors(body: &Json) -> Vec<(String, String)> {
+    match crate::json::find("errors", body) {
+        Some(Json::Array(errors)) => errors
+            .iter()
+            .filter_map(|error| {
+                match (
+                    crate::json::find("code", error),
+                    crate::json::find("message", error),
+                ) {
+                    (Some(Json::String(code)), message) => {
+                        let segment = code.rsplit('/').next().unwrap_or(code);
+                        let code = segment
+                            .trim()
+                            .to_ascii_uppercase()
+                            .replace('-', "_");
+                        Some((
+                            code,
+                            match message {
+                                Some(Json::String(message)) => {
+                                    message.trim().to_string()
+                                }
+                                _ => String::new(),
+                            },
+                        ))
+                    }
+                    _ => None,
+                }
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct InteractionsResult {
+    // (kind b64|url|ref, value, mime)
+    pub images: Vec<(String, String, Option<String>)>,
+    pub text: Option<String>,
+    pub usage: Option<Json>,
+    pub native: Json,
+}
+
+pub fn decode_interactions_images(
+    metadata_key: &str,
+    route: &Route,
+    body: &Json,
+) -> Result<InteractionsResult, Error> {
+    let contents: Vec<Json> = match crate::json::find("steps", body) {
+        Some(Json::Array(steps)) => steps
+            .iter()
+            .flat_map(|step| {
+                if crate::json::find("type", step)
+                    == Some(&Json::String("model_output".to_string()))
+                {
+                    match crate::json::find("content", step) {
+                        Some(Json::Array(content)) => content.clone(),
+                        _ => Vec::new(),
+                    }
+                } else {
+                    Vec::new()
+                }
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let images: Vec<(String, String, Option<String>)> = contents
+        .iter()
+        .filter_map(|content| {
+            if crate::json::find("type", content)
+                != Some(&Json::String("image".to_string()))
+            {
+                return None;
+            }
+            let mime = match crate::json::find("mime_type", content) {
+                Some(Json::String(mime)) => Some(mime.clone()),
+                _ => None,
+            };
+            match (
+                crate::json::find("data", content),
+                crate::json::find("uri", content),
+            ) {
+                (Some(Json::String(data)), _) => {
+                    Some(("b64".to_string(), data.clone(), mime))
+                }
+                (_, Some(Json::String(uri)))
+                    if uri.len() >= 7
+                        && (starts_with("http://", uri)
+                            || (uri.len() >= 8 && starts_with("https://", uri))) =>
+                {
+                    Some(("url".to_string(), uri.clone(), mime))
+                }
+                (_, Some(Json::String(uri))) => {
+                    Some(("ref".to_string(), uri.clone(), mime))
+                }
+                _ => None,
+            }
+        })
+        .collect();
+    let text = contents
+        .iter()
+        .filter_map(|content| {
+            if crate::json::find("type", content)
+                == Some(&Json::String("text".to_string()))
+            {
+                match crate::json::find("text", content) {
+                    Some(Json::String(text)) if text.trim() != "" => {
+                        Some(text.trim().to_string())
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let text = if text == "" { None } else { Some(text) };
+    if images.is_empty() {
+        let errors = interactions_errors(body);
+        let codes: Vec<&str> = errors.iter().map(|(code, _)| code.as_str()).collect();
+        let messages: Vec<String> = errors
+            .iter()
+            .filter_map(|(_, message)| {
+                if message == "" {
+                    None
+                } else {
+                    Some(message.clone())
+                }
+            })
+            .collect();
+        let blocked = codes.iter().any(|code| {
+            *code == "CONTENT_BLOCKED"
+                || [
+                    "IMAGE_SAFETY",
+                    "RECITATION",
+                    "SAFETY",
+                    "BLOCKLIST",
+                    "PROHIBITED_CONTENT",
+                    "SPII",
+                    "MODEL_ARMOR",
+                    "IMAGE_PROHIBITED_CONTENT",
+                    "IMAGE_RECITATION",
+                    "LANGUAGE",
+                ]
+                .contains(code)
+        });
+        if blocked {
+            return Err(Error {
+                operation: "media.content_policy".to_string(),
+                message: format!(
+                    "{} withheld its images{}",
+                    route.name,
+                    if messages.is_empty() {
+                        String::new()
+                    } else {
+                        format!(": {}", messages.join("\n"))
+                    }
+                ),
+            });
+        }
+        let status = match crate::json::find("status", body) {
+            Some(Json::String(status)) => status.clone(),
+            _ => "completed".to_string(),
+        };
+        return invalid(
+            route,
+            &format!(
+                "{} {} without an image{}",
+                route.name,
+                status,
+                match &text {
+                    None => String::new(),
+                    Some(text) => format!(": {}", text),
+                }
+            ),
+        );
+    }
+    let usage = match crate::json::find("usage", body) {
+        Some(usage @ Json::Object(_)) => {
+            let num = |name: &str| -> Option<f64> {
+                match crate::json::find(name, usage) {
+                    Some(value) => crate::json::as_float(value),
+                    None => None,
+                }
+            };
+            let input = num("total_input_tokens");
+            let cached = num("total_cached_tokens");
+            let thoughts = num("total_thought_tokens");
+            let output = match (num("total_output_tokens"), thoughts) {
+                (Some(output), Some(thoughts)) => Some(output + thoughts),
+                (Some(output), None) => Some(output),
+                (None, thoughts) => thoughts,
+            };
+            let modality = |name: &str, kind: &str| -> Option<f64> {
+                match crate::json::find(name, usage) {
+                    Some(Json::Array(items)) => items.iter().find_map(|item| {
+                        if crate::json::find("modality", item)
+                            == Some(&Json::String(kind.to_string()))
+                        {
+                            match crate::json::find("tokens", item) {
+                                Some(value) => crate::json::as_float(value),
+                                None => None,
+                            }
+                        } else {
+                            None
+                        }
+                    }),
+                    _ => None,
+                }
+            };
+            Some(obj(vec![
+                kv("inputTokens", opt_num(input)),
+                kv(
+                    "nonCachedInputTokens",
+                    opt_num(match (input, cached) {
+                        (Some(input), Some(cached)) => {
+                            Some(0.0f64.max(input - cached))
+                        }
+                        _ => None,
+                    }),
+                ),
+                kv("cacheReadInputTokens", opt_num(cached)),
+                kv("outputTokens", opt_num(output)),
+                kv("reasoningTokens", opt_num(thoughts)),
+                kv("totalTokens", opt_num(num("total_tokens"))),
+                kv(
+                    "image",
+                    match modality("output_tokens_by_modality", "image") {
+                        Some(tokens) => Some(obj(vec![kv(
+                            "output",
+                            Some(obj(vec![kv("tokens", opt_num(Some(tokens)))])),
+                        )])),
+                        None => None,
+                    },
+                ),
+                kv(
+                    "native",
+                    Some(obj(vec![kv(metadata_key, Some(usage.clone()))])),
+                ),
+            ]))
+        }
+        _ => None,
+    };
+    Ok(InteractionsResult {
+        images,
+        text: text.clone(),
+        usage,
+        native: obj(vec![kv(
+            metadata_key,
+            Some(obj(vec![
+                kv("interactionId", crate::json::find("id", body).cloned()),
+                kv("model", crate::json::find("model", body).cloned()),
+                kv("status", crate::json::find("status", body).cloned()),
+                kv("text", opt_str(&text)),
+            ])),
+        )]),
+    })
+}
+
+// image response decoding: data[] with b64_json / url
+
+#[derive(Clone, Debug)]
+pub struct ImageResult {
+    // (kind, value, mime): b64|url
+    pub images: Vec<(String, String, Option<String>)>,
+    pub revised_prompt: Option<String>,
+    pub warnings: Vec<String>,
+    pub native: Option<Json>,
+}
+
+pub fn valid_base64(s: &str) -> bool {
+    let n = s.len();
+    let pad = if n >= 2 && s.as_bytes()[n - 1] == b'=' && s.as_bytes()[n - 2] == b'=' {
+        2
+    } else if n >= 1 && s.as_bytes()[n - 1] == b'=' {
+        1
+    } else {
+        0
+    };
+    n > 0
+        && n % 4 == 0
+        && s.as_bytes()[..n - pad]
+            .iter()
+            .all(|c| c.is_ascii_alphanumeric() || *c == b'+' || *c == b'/')
+}
+
+// Magic-byte sniff for undeclared types (utils/media-type.ts).
+pub fn sniff_image_mime(b64: &str) -> Option<String> {
+    let table = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let head = &b64.as_bytes()[..std::cmp::min(24, b64.len())];
+    let mut buf: Vec<u8> = Vec::with_capacity(18);
+    let mut acc: i64 = 0;
+    let mut bits: i64 = 0;
+    for c in head {
+        if let Some(v) = table.iter().position(|t| t == c) {
+            acc = (acc << 6) | v as i64;
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                buf.push(((acc >> bits) & 0xff) as u8);
+            }
+        }
+    }
+    let starts = |prefix: &[u8]| {
+        buf.len() >= prefix.len() && &buf[..prefix.len()] == prefix
+    };
+    if starts(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png".to_string())
+    } else if starts(b"\xff\xd8\xff") {
+        Some("image/jpeg".to_string())
+    } else if starts(b"GIF8") {
+        Some("image/gif".to_string())
+    } else if buf.len() >= 12 && &buf[..4] == b"RIFF" && &buf[8..12] == b"WEBP" {
+        Some("image/webp".to_string())
+    } else {
+        None
+    }
+}

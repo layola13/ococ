@@ -1,0 +1,310 @@
+// Ported from lib/provider_bedrock.ml (ococ 0.1.249).
+use super::p01::*;
+use super::p03::*;
+use crate::message::Json;
+use crate::turn;
+use std::collections::HashMap;
+
+pub fn base64_decode(text: &str) -> Option<String> {
+    let value = |c: u8| -> i64 {
+        match base64_alphabet().bytes().position(|a| a == c) {
+            Some(i) => i as i64,
+            None => -1,
+        }
+    };
+    let clean: Vec<u8> = text.bytes()
+        .filter(|c| !matches!(c, b'=' | b'\n' | b'\r' | b' '))
+        .collect();
+    let n = clean.len();
+    if clean.iter().any(|c| value(*c) < 0) { return None; }
+    let mut buf: Vec<u8> = Vec::with_capacity(n * 3 / 4);
+    let v = |j: usize| if j < n { value(clean[j]) } else { 0 };
+    let mut i = 0;
+    while i < n {
+        buf.push(((v(i) << 2) | (v(i + 1) >> 4)) as u8);
+        if i + 2 < n {
+            buf.push((((v(i + 1) & 15) << 4) | (v(i + 2) >> 2)) as u8);
+        }
+        if i + 3 < n {
+            buf.push((((v(i + 2) & 3) << 6) | v(i + 3)) as u8);
+        }
+        i += 4;
+    }
+    Some(String::from_utf8_lossy(&buf).into_owned())
+}
+
+// --- stream event mapping (bedrock-converse.ts step/onHalt) ---
+
+pub fn map_finish_reason(reason: &str) -> turn::Finish_reason {
+    match reason {
+        "end_turn" | "stop_sequence" => turn::Finish_reason::Stop,
+        "max_tokens" | "model_context_window_exceeded" =>
+            turn::Finish_reason::Length,
+        "tool_use" => turn::Finish_reason::Tool_calls,
+        "content_filtered" | "guardrail_intervened" =>
+            turn::Finish_reason::Content_filter,
+        _ => turn::Finish_reason::Unknown,
+    }
+}
+
+pub fn map_usage(usage_json: Option<&Json>) -> Option<turn::Usage> {
+    let usage = match usage_json {
+        None | Some(Json::Null) => return None,
+        Some(usage) => usage,
+    };
+    let non_cached = float_field("inputTokens", usage);
+    let cache_read = float_field("cacheReadInputTokens", usage);
+    let cache_write = float_field("cacheWriteInputTokens", usage);
+    let input = crate::provider_openai::sum_tokens(
+        &[non_cached, cache_read, cache_write]);
+    let output = float_field("outputTokens", usage);
+    let total = match float_field("totalTokens", usage) {
+        Some(t) => Some(t),
+        None => crate::provider_openai::sum_tokens(&[input, output]),
+    };
+    let mut usage_out = turn::empty_usage();
+    usage_out.input_tokens = input;
+    usage_out.output_tokens = output;
+    usage_out.non_cached_input_tokens = non_cached;
+    usage_out.cache_read_input_tokens = cache_read;
+    usage_out.cache_write_input_tokens = cache_write;
+    usage_out.total_tokens = total;
+    Some(usage_out)
+}
+
+pub struct Tool_state {
+    pub id: String,
+    pub name: String,
+    pub input: String, // Buffer.t
+}
+
+pub struct Parser {
+    pub metadata_key: String,
+    pub include_raw: bool,
+    pub tools: HashMap<i64, Tool_state>,
+    pub open_text: HashMap<i64, ()>,
+    pub open_reasoning: HashMap<i64, ()>,
+    pub signatures: HashMap<i64, String>,
+    pub redacted: HashMap<i64, Vec<String>>,
+    pub finish: Option<turn::Finish_details>,
+    pub usage: Option<turn::Usage>,
+    pub has_tool_calls: bool,
+    pub finished: bool,
+}
+
+pub fn create_parser(metadata_key: &str, include_raw: bool) -> Parser {
+    // OCaml defaults metadata_key=metadata_key, include_raw=false.
+    Parser {
+        metadata_key: metadata_key.to_string(),
+        include_raw,
+        tools: HashMap::new(),
+        open_text: HashMap::new(),
+        open_reasoning: HashMap::new(),
+        signatures: HashMap::new(),
+        redacted: HashMap::new(),
+        finish: None,
+        usage: None,
+        has_tool_calls: false,
+        finished: false,
+    }
+}
+
+pub fn native(parser: &Parser, fields: Vec<(String, Json)>)
+        -> Option<Vec<(String, Json)>> {
+    Some(vec![(parser.metadata_key.clone(), obj(fields))])
+}
+
+pub fn finish_tool_events(parser: &mut Parser, index: i64,
+        tool: Tool_state) -> Vec<turn::Event> {
+    parser.tools.remove(&index);
+    let raw = tool.input.clone();
+    let parsed = if raw.trim().is_empty() {
+        Some(Json::Object(vec![]))
+    } else { crate::stream::json::parse_opt(&raw) };
+    parser.has_tool_calls = true;
+    let call = match parsed {
+        Some(input) => turn::Event::Tool_call {
+            id: tool.id.clone(),
+            name: tool.name.clone(),
+            namespace: None,
+            input,
+            provider_executed: None,
+            native: None,
+        },
+        None => turn::Event::Tool_input_error {
+            id: tool.id.clone(), name: tool.name.clone(),
+            namespace: None, raw,
+        },
+    };
+    vec![
+        turn::Event::Tool_input_end {
+            id: tool.id.clone(), name: tool.name.clone(),
+            namespace: None, native: None },
+        call,
+    ]
+}
+
+pub fn step_inner(parser: &mut Parser, json: &Json)
+        -> Result<Vec<turn::Event>, Error> {
+    let sub = |name: &str| field(name, json).cloned();
+    if let Some(exception_) = sub("exception") {
+        let details = field("details", &exception_).cloned()
+            .unwrap_or(Json::Object(vec![]));
+        let message = match string_field("message", &details) {
+            Some(m) => m,
+            None => match string_field("originalMessage", &details) {
+                Some(m) => m,
+                None => "Bedrock Converse stream error".to_string(),
+            },
+        };
+        let status = float_field("originalStatusCode", &details)
+            .map(|f| f as i64);
+        return Err(classify(&message, status,
+            string_field("type", &exception_).as_deref(),
+            Some(&crate::provider_openai::json_to_string(json))));
+    }
+    if let Some(start) = sub("contentBlockStart") {
+        let index = int_field("contentBlockIndex", &start).unwrap_or(0);
+        let tool_use = field("start", &start)
+            .and_then(|s| field("toolUse", s)).cloned();
+        return match tool_use {
+            Some(tool_use) => {
+                let id = string_field("toolUseId", &tool_use)
+                    .unwrap_or_default();
+                let name = string_field("name", &tool_use)
+                    .unwrap_or_default();
+                parser.tools.insert(index, Tool_state {
+                    id: id.clone(), name: name.clone(),
+                    input: String::new() });
+                Ok(vec![turn::Event::Tool_input_start {
+                    id, name, namespace: None,
+                    provider_executed: None, native: None }])
+            }
+            None => Ok(vec![]),
+        };
+    }
+    if let Some(delta_json) = sub("contentBlockDelta") {
+        let index = int_field("contentBlockIndex", &delta_json).unwrap_or(0);
+        let delta = field("delta", &delta_json).cloned()
+            .unwrap_or(Json::Object(vec![]));
+        if let Some(text) = string_field("text", &delta) {
+            if !text.is_empty() {
+                let id = format!("text-{}", index);
+                let mut events = Vec::new();
+                if !parser.open_text.contains_key(&index) {
+                    parser.open_text.insert(index, ());
+                    events.push(turn::Event::Text_start {
+                        id: id.clone(), native: None });
+                }
+                events.push(turn::Event::Text_delta {
+                    id, text, native: None });
+                return Ok(events);
+            }
+        }
+        if let Some(reasoning) = field("reasoningContent", &delta).cloned() {
+            let id = format!("reasoning-{}", index);
+            let signature = string_field("signature", &reasoning);
+            if let Some(s) = &signature {
+                parser.signatures.insert(index, s.clone());
+            }
+            let chunk = match string_field("redactedContent", &reasoning) {
+                None => None,
+                Some(encoded) => match base64_decode(&encoded) {
+                    Some(bytes) => Some(bytes),
+                    None => return Err(crate::provider_openai::Error {
+                        message: "Bedrock Converse reasoningContent.redactedContent contains invalid base64 data".into(),
+                        problem: "unknown".into(),
+                        status: None,
+                        code: None, retry_after_ms: None, body: None,
+                        http: None, cause: None,
+                    }),
+                },
+            };
+            if let Some(bytes) = &chunk {
+                parser.redacted.entry(index).or_default().push(bytes.clone());
+            }
+            let text = string_field("text", &reasoning);
+            let data = string_field("data", &reasoning);
+            let mut events = Vec::new();
+            if !parser.open_reasoning.contains_key(&index)
+                && (text.is_some() || signature.is_some()
+                    || chunk.is_some() || data.is_some()) {
+                parser.open_reasoning.insert(index, ());
+                events.push(turn::Event::Reasoning_start {
+                    id: id.clone(), native: None });
+            }
+            if let Some(t) = text {
+                if !t.is_empty() {
+                    events.push(turn::Event::Reasoning_delta {
+                        id, text: t, native: None });
+                }
+            }
+            return Ok(events);
+        }
+        let input = field("toolUse", &delta)
+            .and_then(|t| string_field("input", t));
+        return match input {
+            Some(input) => match parser.tools.get_mut(&index) {
+                None => Ok(vec![]),
+                Some(tool) => {
+                    tool.input.push_str(&input);
+                    Ok(vec![turn::Event::Tool_input_delta {
+                        id: tool.id.clone(), name: tool.name.clone(),
+                        namespace: None, text: input }])
+                }
+            },
+            None => Ok(vec![]),
+        };
+    }
+    if let Some(stop) = sub("contentBlockStop") {
+        let index = int_field("contentBlockIndex", &stop).unwrap_or(0);
+        if let Some(tool) = parser.tools.remove(&index) {
+            // finish_tool_events also removes (already removed here).
+            return Ok(finish_tool_events(parser, index, tool));
+        }
+        let mut events = Vec::new();
+        if parser.open_text.remove(&index).is_some() {
+            events.push(turn::Event::Text_end {
+                id: format!("text-{}", index), text: None, native: None });
+        }
+        if parser.open_reasoning.remove(&index).is_some() {
+            let native_ = if let Some(signature) =
+                    parser.signatures.remove(&index) {
+                native(parser, vec![("signature".into(), s(&signature))])
+            } else if let Some(chunks) = parser.redacted.remove(&index) {
+                native(parser, vec![("redactedData".into(),
+                    s(&base64_encode(&chunks.concat())))])
+            } else { None };
+            events.push(turn::Event::Reasoning_end {
+                id: format!("reasoning-{}", index), text: None,
+                native: native_ });
+        }
+        return Ok(events);
+    }
+    if let Some(stop) = sub("messageStop") {
+        let reason = string_field("stopReason", &stop).unwrap_or_default();
+        if reason == "malformed_model_output"
+            || reason == "malformed_tool_use" {
+            return Err(crate::provider_openai::Error {
+                message: format!("Bedrock Converse stopped with {}", reason),
+                problem: "unknown".into(),
+                status: None,
+                code: None, retry_after_ms: None, body: None, http: None,
+                cause: None,
+            });
+        }
+        parser.finish = Some(turn::Finish_details {
+            reason: map_finish_reason(&reason),
+            detail: None,
+            raw: Some(reason),
+        });
+        return Ok(vec![]);
+    }
+    if let Some(metadata) = sub("metadata") {
+        if let Some(usage) = map_usage(field("usage", &metadata)) {
+            parser.usage = Some(usage);
+        }
+        return Ok(vec![]);
+    }
+    Ok(vec![])
+}

@@ -1,0 +1,853 @@
+// Ported from lib/image_resize.ml (ococ 0.1.249)
+// Image normalization, mirroring opencode's Image service.
+// Source evidence: packages/core/src/image.ts (limits, errors, host
+// resizer contract) and packages/core/src/image/photon-normalize.ts
+// (the built-in Photon decision logic) in the original tree, read as
+// plain text only.
+//
+// The original decodes/resizes/encodes with the Photon WASM module.
+// Here ffmpeg is the engine subprocess, the same pattern this codebase
+// already uses for curl (provider transport), the sqlite3 CLI
+// (persistence), gzip (catalog cache) and ripgrep (glob/grep): the
+// decision logic -- limits, passthrough rules, transparency sampling,
+// size ladder, encoder order, base64 accounting, error shapes -- is
+// transcribed 1:1; only the pixel engine differs (ffmpeg Lanczos
+// scaling and PNG/JPEG encoders instead of Photon). When ffmpeg is
+// unavailable the result is [Resizer_unavailable], exactly the
+// original's fallback when the Photon WASM artifact is missing, so
+// callers keep the original image.
+
+use crate::message::Json as MessageJson;
+use std::io::{Read, Write};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Limits {
+    pub auto_resize: bool,
+    pub max_width: i64,
+    pub max_height: i64,
+    pub max_base64_bytes: i64,
+}
+
+// image.ts makeState initial limits.
+pub fn default_limits() -> Limits {
+    Limits {
+        auto_resize: true,
+        max_width: 2_000,
+        max_height: 2_000,
+        max_base64_bytes: 5 * 1024 * 1024,
+    }
+}
+
+// Editor.configure: partial limits merge field by field.
+// OCaml: configure limits ?auto_resize ?max_width ?max_height
+//        ?max_base64_bytes ()
+pub fn configure(
+    limits: Limits,
+    auto_resize: Option<bool>,
+    max_width: Option<i64>,
+    max_height: Option<i64>,
+    max_base64_bytes: Option<i64>,
+) -> Limits {
+    Limits {
+        auto_resize: auto_resize.unwrap_or(limits.auto_resize),
+        max_width: max_width.unwrap_or(limits.max_width),
+        max_height: max_height.unwrap_or(limits.max_height),
+        max_base64_bytes: max_base64_bytes.unwrap_or(limits.max_base64_bytes),
+    }
+}
+
+// Config media.image fields (config/plugin/observers.ts image observer):
+// auto_resize / max_width / max_height / max_base64_bytes.
+pub fn limits_of_config_json(json: &MessageJson) -> Limits {
+    fn field<'a>(json: &'a MessageJson, name: &str) -> Option<&'a MessageJson> {
+        match json {
+            MessageJson::Object(fields) => fields
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value),
+            _ => None,
+        }
+    }
+    let image = match field(json, "media") {
+        Some(media) => field(media, "image"),
+        None => None,
+    };
+    match image {
+        Some(MessageJson::Object(fields)) => {
+            let bool_field = |name: &str| -> Option<bool> {
+                match fields.iter().find(|(key, _)| key == name) {
+                    Some((_, MessageJson::Bool(value))) => Some(*value),
+                    _ => None,
+                }
+            };
+            let int_field = |name: &str| -> Option<i64> {
+                match fields.iter().find(|(key, _)| key == name) {
+                    Some((_, MessageJson::Int(value))) => Some(*value),
+                    _ => None,
+                }
+            };
+            configure(
+                default_limits(),
+                bool_field("auto_resize"),
+                int_field("max_width"),
+                int_field("max_height"),
+                int_field("max_base64_bytes"),
+            )
+        }
+        _ => default_limits(),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct SizeError {
+    pub resource: String,
+    pub width: i64,
+    pub height: i64,
+    pub bytes: i64,
+    pub max_width: i64,
+    pub max_height: i64,
+    pub max_bytes: i64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Error {
+    ResizerUnavailable,
+    // resource
+    DecodeError(String),
+    SizeError(SizeError),
+}
+
+// image.ts error messages, verbatim.
+pub fn error_message(error: &Error) -> String {
+    match error {
+        Error::ResizerUnavailable => "Image resizer unavailable".to_string(),
+        Error::DecodeError(resource) => {
+            format!("Image could not be decoded: {}", resource)
+        }
+        Error::SizeError(e) => {
+            if e.width <= 0 || e.height <= 0 {
+                format!(
+                    "Image {} has base64 size {}, exceeding configured limit {} bytes",
+                    e.resource, e.bytes, e.max_bytes
+                )
+            } else {
+                format!(
+                    "Image {} is {}x{} with base64 size {}, exceeding configured limits {}x{}/{} bytes",
+                    e.resource, e.width, e.height, e.bytes, e.max_width,
+                    e.max_height, e.max_bytes
+                )
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Content {
+    pub mime: String,
+    pub base64: String,
+}
+
+// photon-normalize.ts constants.
+pub fn png_passthrough_max_base64_bytes() -> i64 {
+    384 * 1024
+}
+
+pub fn small_png_max_pixels() -> i64 {
+    256 * 256
+}
+
+pub fn jpeg_qualities() -> Vec<i64> {
+    vec![80, 70, 55, 40]
+}
+
+// Base64 uses four bytes per three input bytes, including padding.
+pub fn base64_length(bytes: i64) -> i64 {
+    ((bytes + 2) / 3) * 4
+}
+
+// ---------- base64 (pure) ----------
+
+pub const BASE64_ALPHABET: &[u8; 64] =
+    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+pub fn base64_encode(text: &[u8]) -> String {
+    let n = text.len() as i64;
+    let mut buf = String::with_capacity(base64_length(n) as usize);
+    let mut i: i64 = 0;
+    while i < n {
+        let a = text[i as usize] as i64;
+        let b = if i + 1 < n { text[(i + 1) as usize] as i64 } else { 0 };
+        let c = if i + 2 < n { text[(i + 2) as usize] as i64 } else { 0 };
+        buf.push(BASE64_ALPHABET[(a >> 2) as usize] as char);
+        buf.push(BASE64_ALPHABET[(((a & 3) << 4) | (b >> 4)) as usize] as char);
+        buf.push(if i + 1 < n {
+            BASE64_ALPHABET[(((b & 15) << 2) | (c >> 6)) as usize] as char
+        } else {
+            '='
+        });
+        buf.push(if i + 2 < n {
+            BASE64_ALPHABET[(c & 63) as usize] as char
+        } else {
+            '='
+        });
+        i += 3;
+    }
+    buf
+}
+
+pub fn base64_value(c: u8) -> i64 {
+    match c {
+        b'A'..=b'Z' => c as i64 - b'A' as i64,
+        b'a'..=b'z' => c as i64 - b'a' as i64 + 26,
+        b'0'..=b'9' => c as i64 - b'0' as i64 + 52,
+        b'+' => 62,
+        b'/' => 63,
+        _ => -1,
+    }
+}
+
+// Strict enough for the original's base64ToBytes failure path: invalid
+// characters or padding yield [None] (a DecodeError upstream).
+pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
+    let text = text.as_bytes();
+    let n = text.len() as i64;
+    if n % 4 != 0 {
+        return None;
+    }
+    let padding: i64 = if n >= 2
+        && text[(n - 1) as usize] == b'='
+        && text[(n - 2) as usize] == b'='
+    {
+        2
+    } else if n >= 1 && text[(n - 1) as usize] == b'=' {
+        1
+    } else {
+        0
+    };
+    let mut buf: Vec<u8> = Vec::with_capacity((n / 4 * 3) as usize);
+    let mut valid = true;
+    let mut i: i64 = 0;
+    while i < n {
+        let last = i + 4 == n;
+        let mut v = |j: i64, valid: &mut bool| -> i64 {
+            let c = text[(i + j) as usize];
+            if c == b'=' {
+                if last && j >= 4 - padding {
+                    0
+                } else {
+                    *valid = false;
+                    0
+                }
+            } else {
+                let value = base64_value(c);
+                if value < 0 {
+                    *valid = false;
+                }
+                std::cmp::max(0, value)
+            }
+        };
+        let a = v(0, &mut valid);
+        let b = v(1, &mut valid);
+        let c = v(2, &mut valid);
+        let d = v(3, &mut valid);
+        buf.push(((a << 2) | (b >> 4)) as u8);
+        if !(last && padding == 2) {
+            buf.push((((b & 15) << 4) | (c >> 2)) as u8);
+        }
+        if !(last && padding >= 1) {
+            buf.push((((c & 3) << 6) | d) as u8);
+        }
+        i += 4;
+    }
+    if valid {
+        Some(buf)
+    } else {
+        None
+    }
+}
+
+// ---------- dimensions (pure header parse) ----------
+
+pub fn be16(s: &[u8], i: i64) -> i64 {
+    ((s[i as usize] as i64) << 8) | s[(i + 1) as usize] as i64
+}
+
+pub fn be32(s: &[u8], i: i64) -> i64 {
+    ((s[i as usize] as i64) << 24)
+        | ((s[(i + 1) as usize] as i64) << 16)
+        | ((s[(i + 2) as usize] as i64) << 8)
+        | s[(i + 3) as usize] as i64
+}
+
+pub fn le16(s: &[u8], i: i64) -> i64 {
+    s[i as usize] as i64 | ((s[(i + 1) as usize] as i64) << 8)
+}
+
+pub fn le24(s: &[u8], i: i64) -> i64 {
+    s[i as usize] as i64
+        | ((s[(i + 1) as usize] as i64) << 8)
+        | ((s[(i + 2) as usize] as i64) << 16)
+}
+
+pub fn starts_with(s: &[u8], prefix: &[u8]) -> bool {
+    s.len() >= prefix.len() && &s[..prefix.len()] == prefix
+}
+
+// PNG IHDR / JPEG SOF / GIF logical screen / WebP VP8* / BMP DIB.
+// [None] when the header does not carry dimensions; the engine probe
+// is the fallback and the decode authority.
+pub fn dimensions(bytes: &[u8]) -> Option<(i64, i64)> {
+    let n = bytes.len() as i64;
+    if starts_with(bytes, b"\x89PNG\r\n\x1a\n") && n >= 24 {
+        Some((be32(bytes, 16), be32(bytes, 20)))
+    } else if starts_with(bytes, b"\xff\xd8") {
+        fn scan(bytes: &[u8], n: i64, i: i64) -> Option<(i64, i64)> {
+            if i + 9 > n {
+                None
+            } else if bytes[i as usize] != b'\xff' {
+                None
+            } else {
+                let marker = bytes[(i + 1) as usize] as i64;
+                if marker == 0xd8
+                    || marker == 0x01
+                    || (marker >= 0xd0 && marker <= 0xd7)
+                {
+                    scan(bytes, n, i + 2)
+                } else {
+                    let length = be16(bytes, i + 2);
+                    if (marker >= 0xc0 && marker <= 0xcf)
+                        && marker != 0xc4
+                        && marker != 0xc8
+                        && marker != 0xcc
+                    {
+                        Some((be16(bytes, i + 7), be16(bytes, i + 5)))
+                    } else {
+                        scan(bytes, n, i + 2 + length)
+                    }
+                }
+            }
+        }
+        scan(bytes, n, 2)
+    } else if (starts_with(bytes, b"GIF87a") || starts_with(bytes, b"GIF89a"))
+        && n >= 10
+    {
+        Some((le16(bytes, 6), le16(bytes, 8)))
+    } else if n >= 30 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        let kind = &bytes[12..16];
+        if kind == b"VP8X" {
+            Some((le24(bytes, 24) + 1, le24(bytes, 27) + 1))
+        } else if kind == b"VP8L" && n >= 25 {
+            let bits = bytes[21] as i64
+                | ((bytes[22] as i64) << 8)
+                | ((bytes[23] as i64) << 16)
+                | ((bytes[24] as i64) << 24);
+            Some(((bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1))
+        } else if kind == b"VP8 " && n >= 30 {
+            Some((le16(bytes, 26) & 0x3fff, le16(bytes, 28) & 0x3fff))
+        } else {
+            None
+        }
+    } else if starts_with(bytes, b"BM") && n >= 26 {
+        let width = bytes[18] as i64
+            | ((bytes[19] as i64) << 8)
+            | ((bytes[20] as i64) << 16)
+            | ((bytes[21] as i64) << 24);
+        let height = bytes[22] as i64
+            | ((bytes[23] as i64) << 8)
+            | ((bytes[24] as i64) << 16)
+            | ((bytes[25] as i64) << 24);
+        Some((width, height.abs()))
+    } else {
+        None
+    }
+}
+
+// ---------- ffmpeg engine ----------
+
+// Env override is authoritative when set; otherwise [which]
+// (PATH with the global bin appended, as the original resolves
+// tools).
+pub fn ffmpeg_path() -> Option<String> {
+    match std::env::var("OPENCODE_FFMPEG_PATH") {
+        Ok(path) if path != "" => {
+            if crate::platform::which::is_executable(&path) {
+                Some(path)
+            } else {
+                None
+            }
+        }
+        _ => crate::platform::which::which(
+            Some(&crate::platform::paths::current().bin),
+            "ffmpeg",
+        ),
+    }
+}
+
+// Run ffmpeg with [input] on stdin, capture stdout. [None] on spawn
+// failure or nonzero exit.
+// OCaml: Unix.pipe ~cloexec:true x2, set_close_on_exec on all four
+// ends (without close-on-exec the child inherits the write end of
+// its own stdin pipe and never sees EOF), devnull stderr,
+// Platform.Process.create_process, then feed input and drain output
+// concurrently via select (120.0s; on timeout kill pid Kill and
+// stop both directions) so a large image cannot deadlock on pipe
+// buffers; EPIPE/EAGAIN tolerated; waitpid WEXITED 0 -> Some out,
+// anything else -> None; Unix_error -> None.
+// RT-TODO: std::process + feeder/drainer threads reproduce the
+// concurrency; the 120s bound here is total wait, OCaml's select
+// timeout is per-iteration (a slowly-progressing ffmpeg could run
+// longer there). Compile phase: restore per-iteration select via
+// platform::process::select if the difference is observable.
+pub fn run_ffmpeg(args: &[String], input: &[u8]) -> Option<Vec<u8>> {
+    let ffmpeg = ffmpeg_path()?;
+    let mut argv: Vec<String> = vec![
+        "-nostdin".to_string(),
+        "-v".to_string(),
+        "error".to_string(),
+    ];
+    argv.extend(args.iter().cloned());
+    let mut child = std::process::Command::new(&ffmpeg)
+        .args(&argv)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut stdin = child.stdin.take()?;
+    let mut stdout = child.stdout.take()?;
+    let input_owned = input.to_vec();
+    let feeder = std::thread::spawn(move || {
+        // EPIPE: child exited early; OCaml closes and stops writing.
+        let _ = stdin.write_all(&input_owned);
+        let _ = stdin.flush();
+    });
+    let drainer = std::thread::spawn(move || {
+        let mut out: Vec<u8> = Vec::with_capacity(65536);
+        let mut chunk = [0u8; 65536];
+        loop {
+            match stdout.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(count) => out.extend_from_slice(&chunk[..count]),
+                Err(_) => break,
+            }
+        }
+        out
+    });
+    // Wait with the 120.0s bound; on expiry kill (Platform.Process
+    // Kill == SIGKILL) and stop, as the select timeout arm does.
+    let deadline =
+        std::time::Instant::now() + std::time::Duration::from_secs_f64(120.0);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(_) => break None,
+        }
+    };
+    let _ = feeder.join();
+    let out = drainer.join().ok()?;
+    match status {
+        Some(status) if status.success() => Some(out),
+        _ => None,
+    }
+}
+
+// Decode to raw RGBA pixels (first frame). Pure-OCaml PNG/BMP
+// first (no subprocess, works without ffmpeg -- Cloud Shell and
+// lite installs); ffmpeg covers JPEG/GIF/WebP and the rest.
+pub fn decode_rgba(bytes: &[u8]) -> Option<Vec<u8>> {
+    match crate::image_decode::decode_rgba(bytes) {
+        Some((_width, _height, pixels)) => Some(pixels),
+        None => run_ffmpeg(
+            &[
+                "-i".to_string(), "pipe:0".to_string(),
+                "-frames:v".to_string(), "1".to_string(),
+                "-f".to_string(), "rawvideo".to_string(),
+                "-pix_fmt".to_string(), "rgba".to_string(),
+                "pipe:1".to_string(),
+            ],
+            bytes,
+        ),
+    }
+}
+
+// Validate decodability without materializing pixels.
+pub fn decodable(bytes: &[u8]) -> bool {
+    match run_ffmpeg(
+        &[
+            "-i".to_string(), "pipe:0".to_string(),
+            "-frames:v".to_string(), "1".to_string(),
+            "-f".to_string(), "null".to_string(), "-".to_string(),
+        ],
+        bytes,
+    ) {
+        Some(_) => true,
+        None => false,
+    }
+}
+
+// Encode RGBA pixels at [width]x[height], optionally scaled to
+// [target] with Lanczos (photon SamplingFilter.Lanczos3).
+// OCaml labelled: ~width ~height ~target ~mime ~quality pixels
+pub fn encode_rgba(
+    width: i64,
+    height: i64,
+    target: Option<(i64, i64)>,
+    mime: &str,
+    quality: i64,
+    pixels: &[u8],
+) -> Option<Vec<u8>> {
+    let scale: Vec<String> = match target {
+        Some((tw, th)) if tw != width || th != height => vec![
+            "-vf".to_string(),
+            format!("scale={}:{}:flags=lanczos", tw, th),
+        ],
+        _ => Vec::new(),
+    };
+    let codec: Vec<String> = match mime {
+        "image/png" => vec!["-vcodec".to_string(), "png".to_string()],
+        _ => {
+            // Photon JPEG quality 0-100 -> ffmpeg mjpeg qscale 2-31.
+            let qscale = std::cmp::max(
+                2,
+                std::cmp::min(
+                    31,
+                    (31.0 - (quality as f64 * 0.29)) as i64,
+                ),
+            );
+            vec![
+                "-vcodec".to_string(), "mjpeg".to_string(),
+                "-q:v".to_string(), qscale.to_string(),
+                "-pix_fmt".to_string(), "yuvj420p".to_string(),
+            ]
+        }
+    };
+    let mut args: Vec<String> = vec![
+        "-f".to_string(), "rawvideo".to_string(),
+        "-pix_fmt".to_string(), "rgba".to_string(),
+        "-s".to_string(), format!("{}x{}", width, height),
+        "-i".to_string(), "pipe:0".to_string(),
+        "-frames:v".to_string(), "1".to_string(),
+    ];
+    args.extend(scale);
+    args.extend(codec);
+    args.push("-f".to_string());
+    args.push("image2pipe".to_string());
+    args.push("pipe:1".to_string());
+    run_ffmpeg(&args, pixels)
+}
+
+// Samples an evenly spaced grid of up to 64x64 pixels
+// (photon-normalize hasTransparency, transcribed).
+pub fn has_transparency(pixels: &[u8], width: i64, height: i64) -> bool {
+    let columns = std::cmp::min(64, width);
+    let rows = std::cmp::min(64, height);
+    let mut transparent: i64 = 0;
+    for row in 0..rows {
+        let y = ((row as f64 + 0.5) * height as f64 / rows as f64) as i64;
+        for column in 0..columns {
+            let x =
+                ((column as f64 + 0.5) * width as f64 / columns as f64) as i64;
+            if pixels[((y * width + x) * 4 + 3) as usize] < 250 {
+                transparent += 1;
+            }
+        }
+    }
+    transparent as f64 / (columns * rows) as f64 > 0.05
+}
+
+// The size ladder from photon-normalize: start at the fit scale, then
+// shrink by 0.75 up to 32 distinct sizes.
+pub fn size_ladder(width: i64, height: i64, limits: Limits) -> Vec<(i64, i64)> {
+    let scale = f64::min(
+        1.0,
+        f64::min(
+            limits.max_width as f64 / width as f64,
+            limits.max_height as f64 / height as f64,
+        ),
+    );
+    let first = (
+        std::cmp::max(1, (width as f64 * scale).round() as i64),
+        std::cmp::max(1, (height as f64 * scale).round() as i64),
+    );
+    fn go(
+        first: (i64, i64),
+        mut acc: Vec<(i64, i64)>,
+        remaining: i64,
+    ) -> Vec<(i64, i64)> {
+        if remaining == 0 {
+            acc.reverse();
+            acc
+        } else {
+            let previous = match acc.first() {
+                None => first,
+                Some(head) => *head,
+            };
+            let next = if acc.is_empty() {
+                previous
+            } else {
+                (
+                    if previous.0 == 1 {
+                        1
+                    } else {
+                        std::cmp::max(1, (previous.0 as f64 * 0.75) as i64)
+                    },
+                    if previous.1 == 1 {
+                        1
+                    } else {
+                        std::cmp::max(1, (previous.1 as f64 * 0.75) as i64)
+                    },
+                )
+            };
+            if acc.contains(&next) {
+                go(first, acc, remaining - 1)
+            } else {
+                acc.insert(0, next);
+                go(first, acc, remaining - 1)
+            }
+        }
+    }
+    go(first, Vec::new(), 32)
+}
+
+// ---------- normalize (photon-normalize decision logic) ----------
+
+// OCaml: normalize ~limits ~resource (content : content)
+pub fn normalize(
+    limits: Limits,
+    resource: &str,
+    content: &Content,
+) -> Result<Content, Error> {
+    let raw = match base64_decode(&content.base64) {
+        None => return Err(Error::DecodeError(resource.to_string())),
+        Some(raw) if raw.is_empty() => {
+            return Err(Error::DecodeError(resource.to_string()))
+        }
+        Some(raw) => raw,
+    };
+    if ffmpeg_path().is_none() {
+        return Err(Error::ResizerUnavailable);
+    }
+    match dimensions(&raw) {
+        None => {
+            // No header dimensions: let the engine decide decodability;
+            // without dimensions the size limits cannot be checked, so
+            // an undecodable image is a DecodeError and anything else
+            // is kept subject to the base64 limit.
+            if !decodable(&raw) {
+                Err(Error::DecodeError(resource.to_string()))
+            } else if content.base64.len() as i64 > limits.max_base64_bytes {
+                Err(Error::SizeError(SizeError {
+                    resource: resource.to_string(),
+                    width: 0,
+                    height: 0,
+                    bytes: content.base64.len() as i64,
+                    max_width: limits.max_width,
+                    max_height: limits.max_height,
+                    max_bytes: limits.max_base64_bytes,
+                }))
+            } else {
+                Ok(content.clone())
+            }
+        }
+        Some((width, height)) => {
+            let bytes = content.base64.len() as i64;
+            let size_err = Error::SizeError(SizeError {
+                resource: resource.to_string(),
+                width,
+                height,
+                bytes,
+                max_width: limits.max_width,
+                max_height: limits.max_height,
+                max_bytes: limits.max_base64_bytes,
+            });
+            let fits = width <= limits.max_width
+                && height <= limits.max_height
+                && bytes <= limits.max_base64_bytes;
+            let small_png = bytes <= png_passthrough_max_base64_bytes()
+                || width * height <= small_png_max_pixels();
+            if fits
+                && (!limits.auto_resize
+                    || content.mime != "image/png"
+                    || small_png)
+            {
+                // Photon decodes before deciding Unchanged, so truncated
+                // data is a DecodeError even when it would pass through.
+                if decodable(&raw) {
+                    Ok(content.clone())
+                } else {
+                    Err(Error::DecodeError(resource.to_string()))
+                }
+            } else if !limits.auto_resize {
+                Err(size_err)
+            } else {
+                match decode_rgba(&raw) {
+                    None => Err(Error::DecodeError(resource.to_string())),
+                    Some(pixels) => {
+                        if (pixels.len() as i64) < width * height * 4 {
+                            Err(Error::DecodeError(resource.to_string()))
+                        } else {
+                            let transparent = content.mime != "image/jpeg"
+                                && has_transparency(&pixels, width, height);
+                            if fits {
+                                // An image that already fits only changes when JPEG
+                                // makes it smaller.
+                                if transparent {
+                                    Ok(content.clone())
+                                } else {
+                                    match encode_rgba(
+                                        width,
+                                        height,
+                                        None,
+                                        "image/jpeg",
+                                        jpeg_qualities()[0],
+                                        &pixels,
+                                    ) {
+                                        Some(jpeg)
+                                            if base64_length(
+                                                jpeg.len() as i64,
+                                            ) < bytes =>
+                                        {
+                                            Ok(Content {
+                                                mime: "image/jpeg".to_string(),
+                                                base64: base64_encode(&jpeg),
+                                            })
+                                        }
+                                        _ => Ok(content.clone()),
+                                    }
+                                }
+                            } else {
+                                let sizes = size_ladder(width, height, limits);
+                                try_sizes(
+                                    &sizes, limits, width, height, transparent,
+                                    &pixels, &size_err,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn try_sizes(
+    sizes: &[(i64, i64)],
+    limits: Limits,
+    width: i64,
+    height: i64,
+    transparent: bool,
+    pixels: &[u8],
+    size_err: &Error,
+) -> Result<Content, Error> {
+    match sizes.split_first() {
+        None => Err(size_err.clone()),
+        Some((&(tw, th), rest)) => {
+            let png_encoder = ("image/png".to_string(), 0i64);
+            let jpeg_encoders: Vec<(String, i64)> = jpeg_qualities()
+                .into_iter()
+                .map(|q| ("image/jpeg".to_string(), q))
+                .collect();
+            let png_first =
+                transparent || tw * th <= small_png_max_pixels();
+            let encoders: Vec<(String, i64)> = if png_first {
+                let mut encoders = vec![png_encoder];
+                encoders.extend(jpeg_encoders);
+                encoders
+            } else {
+                let mut encoders = jpeg_encoders;
+                encoders.push(png_encoder);
+                encoders
+            };
+            try_encoders(
+                &encoders, rest, limits, width, height, tw, th, transparent,
+                pixels, size_err,
+            )
+        }
+    }
+}
+
+fn try_encoders(
+    encoders: &[(String, i64)],
+    rest: &[(i64, i64)],
+    limits: Limits,
+    width: i64,
+    height: i64,
+    tw: i64,
+    th: i64,
+    transparent: bool,
+    pixels: &[u8],
+    size_err: &Error,
+) -> Result<Content, Error> {
+    match encoders.split_first() {
+        None => try_sizes(rest, limits, width, height, transparent, pixels, size_err),
+        Some(((mime, quality), more)) => {
+            match encode_rgba(width, height, Some((tw, th)), mime, *quality, pixels)
+            {
+                Some(candidate)
+                    if base64_length(candidate.len() as i64)
+                        <= limits.max_base64_bytes =>
+                {
+                    Ok(Content {
+                        mime: mime.clone(),
+                        base64: base64_encode(&candidate),
+                    })
+                }
+                _ => try_encoders(
+                    more, rest, limits, width, height, tw, th, transparent,
+                    pixels, size_err,
+                ),
+            }
+        }
+    }
+}
+
+// Convenience for byte-oriented callers (the read tool): returns the
+// normalized mime and raw bytes.
+// OCaml: normalize_bytes ~limits ~resource ~mime bytes
+pub fn normalize_bytes(
+    limits: Limits,
+    resource: &str,
+    mime: &str,
+    bytes: &[u8],
+) -> Result<(String, Vec<u8>), Error> {
+    let content = Content {
+        mime: mime.to_string(),
+        base64: base64_encode(bytes),
+    };
+    match normalize(limits, resource, &content) {
+        Ok(result) => match base64_decode(&result.base64) {
+            Some(decoded) => Ok((result.mime, decoded)),
+            None => Err(Error::DecodeError(resource.to_string())),
+        },
+        Err(error) => Err(error),
+    }
+}
+
+// tool.ts normalizeImages omission notes, verbatim shape:
+// "[N image(s) omitted: could not be decoded.]" /
+// "[N image(s) omitted: could not be resized below the image size
+// limit.]"
+// OCaml: omitted_note ~count = function ...
+pub fn omitted_note(count: i64, error: &Error) -> String {
+    match error {
+        Error::DecodeError(_) => format!(
+            "[{} image{} omitted: could not be decoded.]",
+            count,
+            if count == 1 { "" } else { "s" }
+        ),
+        Error::SizeError(_) => format!(
+            "[{} image{} omitted: could not be resized below the image size limit.]",
+            count,
+            if count == 1 { "" } else { "s" }
+        ),
+        Error::ResizerUnavailable => "".to_string(),
+    }
+}

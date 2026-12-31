@@ -1,0 +1,291 @@
+// Ported from lib/console_watch.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+pub fn poll(member: _) {
+let started = unix_gettimeofday ();
+  let settler =
+    make_settler
+      ~send:(|events|         let acked = deliver member events;
+        list_iter
+          (|chunk|             match
+              call_ok member ~method_:"POST" ~path:"/api/event-watches/ack"
+                ~body:
+                  (crate::json::Object
+                     [
+                       ( "ids",
+                         crate::json::Array
+                           (list_map (|id| crate::json::String id) chunk) );
+                     ])
+                ()
+            with
+            Ok () => ()
+            Err failure => return Err(/* RT-TODO: return Err(/* RT-TODO: raise */ Failure */ failure.message))
+          (chunks acked))
+      ~alive:(|()| alive member)
+      ~now:unix_gettimeofday ();
+  let mut cursor = None;
+  let mut polled = false;
+  let /* RT-TODO: local rec fn */ loop () =
+    if not (alive member) { Failed
+    } } else { if
+      polled
+      && unix_gettimeofday () - started >= poll_retry_websocket_seconds
+    then Websocket
+    } else {
+      let query =
+        "?wait=" + string_of_int poll_wait
+        +         match cursor { /* RT-TODO: match arms/close */
+        Some cursor => "&cursor=" + url_encode cursor
+        None => "";
+      match
+        call_json member ~method_:"GET"
+          ~path:("/api/event-watches/events" + query)
+          ~timeout:(float_of_int (poll_wait + 10))
+          decode_poll
+      with
+      Err _ => if polled { Polled } else { Failed
+      Ok (next_cursor, events) => (
+          polled = true;
+          match (/* RT-TODO: try/exception => Result match */ { Ok (settle_handle settler events) { /* RT-TODO: match arms/close */ exn => Err exn)
+          with
+          Err _ => Polled
+          Ok () =>               /* A full page means more is waiting: the next poll
+                 after its cursor answers at once. */
+              cursor = Some next_cursor;
+              loop ());
+  loop ()
+
+/* Holds the workspace's event connection: WebSocket first, long
+   polls when the upgrade fails, with backoff. */
+}
+pub fn run(member: _) {
+let mut failures = 0;
+  let /* RT-TODO: local rec fn */ loop () =
+    if alive member { {
+      let outcome =
+        /* RT-TODO: try/exception => Result match */ { stream member { /* RT-TODO: match arms/close */ exn =>           crate::logging::warn
+            ("the event connection failed: " + printexc_to_string exn);
+          Failed;
+      let continue =
+        match outcome { /* RT-TODO: match arms/close */
+        Lease =>             failures = 0;
+            true
+        Closed =>             failures = 0;
+            false
+        Refused => (
+            let polled =
+              /* RT-TODO: try/exception => Result match */ { poll member { /* RT-TODO: match arms/close */ exn =>                 crate::logging::warn
+                  ("the event connection failed: " + printexc_to_string exn);
+                Failed;
+            match polled { /* RT-TODO: match arms/close */
+            Websocket =>                 failures = 0;
+                true
+            Polled =>                 failures = 0;
+                false
+            _ => false)
+        _ => false;
+      if not continue { {
+        failures += 1;
+        let backoff =
+          min (1000. * (2. ** float_of_int (failures - 1))) 60_000.
+          / 1000.;
+        let /* RT-TODO: local rec fn */ sleep remaining =
+          if remaining > 0. && alive member { {
+            thread_delay (min remaining 0.25);
+            sleep (remaining - 0.25)
+          };
+        sleep backoff
+      };
+      loop ()
+    };
+  loop ()
+
+/** Starts watching for [next], or stops when it is [None]; a
+    new workspace replaces the old one. Every Location the
+    server loads shares one connection per Console workspace;
+    this process carries one member, so a same-key sync only
+    refreshes the sign-in. */
+}
+pub fn sync(next: _) {
+mutex_lock state_mutex;
+  let start =
+    match (current, next) { /* RT-TODO: match arms/close */
+    Some member, Some console when member.console.key = console.key =>         member.console = console;
+        None
+    None, None => None
+    _, None =>         current = None;
+        None
+    _, Some console =>         generation_counter += 1;
+        let member = { console; generation: generation_counter };
+        current = Some member;
+        Some member;
+  mutex_unlock state_mutex;
+  match start { /* RT-TODO: match arms/close */
+  Some member => let _ = (thread_create run member)
+  None => ()
+
+/* ---------- the tools ---------- */
+}
+pub type ToolOutcome = (String , crate::message::Option<json>, String) result;
+pub fn message_of_json(json: _) {
+let /* RT-TODO: local rec fn */ go = match _arg { /* RT-TODO: function arms/close */
+    crate::json::Null => crate::message::Null
+    crate::json::Bool value => crate::message::Bool value
+    crate::json::Number text => (
+        match int_of_string_opt text { /* RT-TODO: match arms/close */
+        Some value => crate::message::Int value
+        None => (
+            match float_of_string_opt text { /* RT-TODO: match arms/close */
+            Some value => crate::message::Float value
+            None => crate::message::String text))
+    crate::json::String text => crate::message::String text
+    crate::json::Array items => crate::message::Array (list_map go items)
+    crate::json::Object fields =>         crate::message::Object (list_map (|(k, v)| (k, go v)) fields);
+  go json
+}
+pub fn execute(session_id: _, path: _, input: _) /* RT-TODO: labelled/optional params */ {
+match current { /* RT-TODO: match arms/close */
+  None =>       Err
+        (printf_sprintf
+           "Unable to run %s: no host service is available in this \
+            session."
+           path)
+  Some member => (
+      let input_json =
+        match crate::json::parse (crate::provider_openai::json_to_string input) { /* RT-TODO: match arms/close */
+        Ok json => json
+        Err _ => crate::json::Null;
+      match path { /* RT-TODO: match arms/close */
+      "console_watch.watch" => (
+          match watch_body input_json { /* RT-TODO: match arms/close */
+          None => Err watch_body_error
+          Some body =>               let minutes =
+                match crate::json::find "minutes" input_json { /* RT-TODO: match arms/close */
+                Some (crate::json::Number _ as value) => Some value
+                _ => None;
+              let watched =
+                body
+                + match minutes { /* RT-TODO: match arms/close */
+                  Some minutes => [ ("minutes", minutes) ]
+                  None => Vec::new();
+              (match create member ~session_id watched { /* RT-TODO: match arms/close */
+              Err failure => Err failure.message
+              Ok watch =>                   /* Wake policy is the client's, so Console never
+                     hears of it; the mark goes quiet with the
+                     watch. */
+                  if crate::json::find "unattended" input_json = Some (crate::json::Bool true) {
+                    (match host_ref { /* RT-TODO: match arms/close */
+                    Some host =>                         host.storage_set (unattended_key watch.id)
+                          (crate::json::Bool true)
+                    None => ());
+                  Ok
+                    ( printf_sprintf
+                        "Watching %s until %s (%s). This session wakes \
+                         when it changes."
+                        (label watch) watch.expires_at watch.id,
+                      Some (message_of_json watch.raw) )))
+      "console_watch.unwatch" => (
+          let id =
+            option_value (string_field input_json "id") ~default:"";
+          match list member { /* RT-TODO: match arms/close */
+          Err failure => Err failure.message
+          Ok watches =>               let owned =
+                list_exists
+                  (|(watch : watch)|                     watch.id = id && watch.session_id = session_id)
+                  watches;
+              if not owned {
+                Err (printf_sprintf "This session has no watch %s" id)
+              } else {
+                (match
+                   call_json member ~method_:"DELETE"
+                     ~path:("/api/event-watches/" + url_encode id)
+                     (|json| Some json)
+                 with
+                Err failure => Err failure.message
+                Ok _ =>                     Ok
+                      ( printf_sprintf "Stopped watch %s." id,
+                        Some
+                          (crate::message::Object
+                             [
+                               ("id", crate::message::String id);
+                               ("removed", crate::message::Bool true);
+                             ]) )))
+      "console_watch.watches" => (
+          match list member { /* RT-TODO: match arms/close */
+          Err failure => Err failure.message
+          Ok watches =>               let mine =
+                list_filter
+                  (|(watch : watch)| watch.session_id = session_id)
+                  watches;
+              Ok
+                ( (if mine = Vec::new() { "This session watches nothing."
+                   } else {
+                     string_concat "\n"
+                       (list_map
+                          (|(watch : watch)|                             printf_sprintf "%s: %s until %s" watch.id
+                              (label watch) watch.expires_at)
+                          mine)),
+                  Some
+                    (crate::message::Object
+                       [
+                         ( "watches",
+                           crate::message::Array
+                             (list_map
+                                (|(watch : watch)| message_of_json watch.raw)
+                                mine) );
+                       ]) ))
+      "console_watch.events" => (
+          match
+            call_json member ~method_:"GET"
+              ~path:"/api/event-watches/types" decode_event_types
+          with
+          Err failure => Err failure.message
+          Ok types =>               let types = shape_event_types types;
+              Ok
+                ( event_types_content types,
+                  Some
+                    (message_of_json
+                       (crate::json::Object
+                          [
+                            ( "types",
+                              crate::json::Array (list_map event_type_json types) );
+                          ])) ))
+      _ => Err ("Unknown namespace tool: " + path))
+
+/* Generic method/body transport over Http_engine (sqrequest,
+   curl fallback), as the Console artifact calls use: headers on
+   stdin/config pipe, body on stdin, status + headers + body
+   out. */
+}
+pub fn http_transport(method_: _, url: _, headers: _, body: _, timeout: _) /* RT-TODO: labelled/optional params */ {
+let body_text = option_value body ~default:"";
+  let curl_argv config =
+    [
+      "curl";
+      "-sS";
+      "-i";
+      "--max-time";
+      string_of_int (int_of_float (ceil timeout));
+      "-K";
+      config;
+      "-X";
+      method_;
+      "--data-binary";
+      "@-";
+      url;
+    ];
+  match
+    crate::http_engine::request ~method_ ~url ~headers ~body:(Some body_text)
+      ~redirects:0 ~curl_argv
+      ~deadline:(unix_gettimeofday () + timeout)
+      ()
+  with
+  Err message => Err message
+  Ok collected => (
+      match collected.status { /* RT-TODO: match arms/close */
+      unix_WEXITED 0 => (
+          match crate::http_engine::split_head collected.raw { /* RT-TODO: match arms/close */
+          Some (status, headers, body) => Ok (status, headers, body)
+          None => Ok (0, Vec::new(), collected.raw))
+      unix_WEXITED code =>           Err (printf_sprintf "Console request failed (curl exit %d)" code)
+      _ => Err "Console request failed")
+}

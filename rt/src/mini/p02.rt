@@ -1,0 +1,914 @@
+// Ported from lib/mini.ml (ococ 0.1.249)
+// RT-TODO: unannotated OCaml param/return types are `_`/omitted and labelled/optional args are positional pending compile-phase inference; computed top-level values are fn() and need call-site `()` there.
+
+pub fn prompt_history_of_session(session: _) {
+    (prompt_history_entries_of_session)(session).iter().cloned().map(|__p0| {
+        let (text, _, _) = __p0;
+        text
+    }).collect::<Vec<_>>()
+}
+
+pub fn create(session: _, options: _) {
+    let options = options.unwrap_or(default_options);
+    {
+        let (model, provider, variant) = match options.model {
+            Some(value) => match crate::model_ref::parse(value) {
+                Ok(ref_) => (ref_.model_id, ref_.provider_id, ref_.variant),
+                Error(_) => ("", "", None),
+            },
+            None => ("", "", None),
+        };
+        {
+            let history_entries = (prompt_history_entries_of_session)(session);
+            State { session, options, input: "", cursor: 0, mode: Normal, phase: Idle, first: (crate::session::count(session) == 0), agent: options.agent.unwrap_or(crate::session::default_agent), model, provider, variant, status: "", notice: "", interrupt_armed: false, exit_armed: false, entries: (replay_entries)(options, session), history: history_entries.iter().cloned().map(|__p0| {
+                let (text, _, _) = __p0;
+                text
+            }).collect::<Vec<_>>(), history_keys: history_entries.iter().cloned().map(|__p0| {
+                let (_, key, _) = __p0;
+                key
+            }).collect::<Vec<_>>(), history_parts_list: history_entries.iter().cloned().map(|__p0| {
+                let (_, _, parts) = __p0;
+                parts
+            }).collect::<Vec<_>>(), history_index: None, history_draft: "", history_draft_parts: empty_history_parts, draft_mentions: Vec::new(), attachments: Vec::new() }
+        }
+    }
+}
+
+// --- pure rendering ---
+pub fn text_width() {
+    crate::tui::text_width
+}
+
+pub fn truncate() {
+    crate::tui::truncate
+}
+
+pub fn pad() {
+    crate::tui::pad
+}
+
+pub fn clean_text(text: _) {
+    {
+        let mut buf = String::with_capacity(((text.len() as i64)) as usize);
+        {
+            fn go(i: _) {
+                if (i < (text.len() as i64)) {
+                    if (text[(i) as usize] == b'\r') {
+                        {
+                            { buf.push(b'\n' as char); };
+                            (go)(if (((i + 1) < (text.len() as i64)) && (text[((i + 1)) as usize] == b'\n')) {
+                                (i + 2)
+                            } else {
+                                (i + 1)
+                            })
+                        }
+                    } else {
+                        {
+                            { buf.push(text[(i) as usize] as char); };
+                            (go)((i + 1))
+                        }
+                    };
+                }
+            }
+            {
+                (go)(0);
+                buf.clone()
+            }
+        }
+    }
+}
+
+/* mini/mono.ts + cli-rs mini theme.rs mono_text/mono_prefix/
+   mono_tool_text/mono_snapshot: mono scrollback is ASCII only.
+   Streaming assistant/reasoning text expands known glyphs
+   (mono_text: em dash "--", ellipsis "...", unknown "?");
+   static entries (user/tool/system/error/summary, splash) go
+   through the snapshot cell map instead, one ASCII cell per
+   painted cell (ellipsis ".", wide glyph "? " keeping its two
+   cells, box-drawing "-" / "|"). The cli-rs ascii table is the
+   one used here: it has no ballot-box arm, so U+2610/U+2611
+   read "?" where the TS markdown table expands "[ ]"/"[x]".  */
+pub fn mono_prefix_glyph(cp: _) {
+    match cp {
+        0x2192 => Some("->"),
+        0x2190 => Some("<-"),
+        0x2731 | 0x2699 | 0x25c8 | 0x25c9 | 0x27f3 => Some("*"),
+        0x2716 | 0x2717 => Some("!"),
+        _ => None,
+    }
+}
+
+pub fn mono_ascii(cp: _) {
+    match (mono_prefix_glyph)(cp) {
+        glyph @ Some(_) => glyph,
+        None => match cp {
+            0x00a0 => Some(" "),
+            0x00b7 | 0x2010 | 0x2011 | 0x2012 | 0x2013 => Some("-"),
+            0x2014 => Some("--"),
+            0x2018 | 0x2019 => Some("'"),
+            0x201c | 0x201d => Some("\""),
+            0x2022 => Some("*"),
+            0x2026 => Some("..."),
+            0x2191 => Some("up"),
+            0x2193 => Some("down"),
+            _ => None,
+        },
+    }
+}
+
+pub fn mono_text(value: _) {
+    crate::tui_util::codepoints(value).iter().cloned().map(|__p0| {
+        let (cp, text) = __p0;
+        if (((cp == 0x09) || (cp == 0x0a)) || ((cp >= 0x20) && (cp <= 0x7e))) {
+            text
+        } else {
+            (mono_ascii)(cp).unwrap_or("?")
+        }
+    }).collect::<Vec<_>>().join(&"")
+}
+
+pub fn mono_prefix(value: _, mono: _) {
+    if (!mono) {
+        value
+    } else {
+        match crate::tui_util::codepoints(value) {
+            /* RT-TODO: cons pattern head/tail */ [(cp, text), ..] /* tail: _ */ => match (mono_prefix_glyph)(cp) {
+                Some(glyph) => format!("{}{}", glyph, value[((text.len() as i64)) as usize..(((text.len() as i64)) + (((value.len() as i64) - (text.len() as i64)))) as usize].to_string()),
+                None => value,
+            },
+            [] => value,
+        }
+    }
+}
+
+pub fn mono_tool_text(value: _, mono: _) {
+    {
+        let result = (mono_prefix)(value, mono);
+        if (!mono) {
+            result
+        } else {
+            {
+                let separator = " · ";
+                {
+                    let sep_len = (separator.len() as i64);
+                    {
+                        fn last(index: _, i: _) {
+                            if ((i + sep_len) > (result.len() as i64)) {
+                                index
+                            } else {
+                                if (result[(i) as usize..((i) + (sep_len)) as usize].to_string() == separator) {
+                                    (last)(Some(i), (i + 1))
+                                } else {
+                                    (last)(index, (i + 1))
+                                }
+                            }
+                        }
+                        match (last)(None, 0) {
+                            None => result,
+                            Some(index) => {
+                                let head = result[(0) as usize..((0) + (index)) as usize].to_string();
+                                {
+                                    fn contains(needle: _) {
+                                        {
+                                            let n = (needle.len() as i64);
+                                            {
+                                                fn go(i: _) {
+                                                    (((i + n) <= (head.len() as i64)) && ((head[(i) as usize..((i) + (n)) as usize].to_string() == needle) || (go)((i + 1))))
+                                                }
+                                                (go)(0)
+                                            }
+                                        }
+                                    }
+                                    {
+                                        let questions = {
+                                            let suffix = " questions";
+                                            {
+                                                let n = (suffix.len() as i64);
+                                                ((((head.len() as i64) > n) && (head[(((head.len() as i64) - n)) as usize..((((head.len() as i64) - n)) + (n)) as usize].to_string() == suffix)) && {
+                                                    let count = head[(0) as usize..((0) + (((head.len() as i64) - n))) as usize].to_string();
+                                                    count.bytes().all(|c| ((c >= b'0') && (c <= b'9')))
+                                                })
+                                            }
+                                        };
+                                        if (((!(contains)(" completed")) && (head != "patch")) && (!questions)) {
+                                            result
+                                        } else {
+                                            format!("{}{}", head, format!("{}{}", " - ", result[((index + sep_len)) as usize..(((index + sep_len)) + ((((result.len() as i64) - index) - sep_len))) as usize].to_string()))
+                                        }
+                                    }
+                                }
+                            },
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn mono_snapshot_text(value: _) {
+    crate::tui_util::codepoints(value).iter().cloned().map(|__p0| {
+        let (cp, text) = __p0;
+        if (cp <= 0x7f) {
+            text
+        } else {
+            {
+                let cell = if (cp == 0x2500) {
+                    "-"
+                } else {
+                    if (cp == 0x2502) {
+                        "|"
+                    } else {
+                        match (mono_ascii)(cp) {
+                            Some(ascii) => ascii[(0) as usize..((0) + (1)) as usize].to_string(),
+                            None => "?",
+                        }
+                    }
+                };
+                {
+                    let width = (text_width)(text);
+                    if (width <= 0) {
+                        ""
+                    } else {
+                        format!("{}{}", cell, std::iter::repeat(b' ' as char).take(((width - 1)) as usize).collect::<String>())
+                    }
+                }
+            }
+        }
+    }).collect::<Vec<_>>().join(&"")
+}
+
+/* splash.ts entrySplashLayout: stages label -> leaf -> version ->
+   progressively longer paths (…/b/c) -> full detail, stopping at
+   the first stage that does not fit (no backfilling). Label in
+   splash right (text.base), metadata in splash left (text.muted).
+   Height 2 with paddingTop 1.  */
+pub fn entry_splash_layout(width: _, version: _, detail: _, mono: _) {
+    {
+        let segments = detail.split(b'/' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().flat_map(|s| s.split(b'\\' as char).map(|x| x.to_string()).collect::<Vec<_>>()).collect::<Vec<_>>().iter().cloned().filter(|x| (|seg| (seg != ""))(x.clone())).collect::<Vec<_>>();
+        {
+            let leaf = match { let mut v = segments.clone(); v.reverse(); v } {
+                /* RT-TODO: cons pattern head/tail */ [last, ..] /* tail: _ */ => last,
+                [] => detail,
+            };
+            {
+                let separator = if mono {
+                    " - "
+                } else {
+                    " · "
+                };
+                {
+                    let ellipsis = if mono {
+                        "..."
+                    } else {
+                        "…"
+                    };
+                    {
+                        let slash = if detail.contains(b'\\' as char) {
+                            "\\"
+                        } else {
+                            "/"
+                        };
+                        {
+                            let paths = {
+                                fn suffixes(index: _, acc: _) {
+                                    if (index >= (segments.len() as i64)) {
+                                        acc
+                                    } else {
+                                        {
+                                            let path = format!("{}{}", ellipsis, format!("{}{}", slash, segments.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i >= index))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>().join(&slash)));
+                                            (suffixes)((index + 1), { let mut v = vec![path]; v.extend(acc); v })
+                                        }
+                                    }
+                                }
+                                (suffixes)(1, Vec::new()).iter().cloned().filter(|x| (|path| ((text_width)(path) < (text_width)(detail)))(x.clone())).collect::<Vec<_>>()
+                            };
+                            {
+                                // segments.slice(1) mapped, reversed: shortest suffix first
+                                let label0 = (truncate)(width, "oc mini");
+                                {
+                                    let stages = { let mut v = vec![(Some(if mono {
+                                        "[O] oc mini"
+                                    } else {
+                                        "▪ oc mini"
+                                    }), None, None)].clone(); v.extend({ let mut v = if (leaf != "") {
+                                        vec![(None, None, Some(leaf))]
+                                    } else {
+                                        Vec::new()
+                                    }.clone(); v.extend({ let mut v = if (version != "") {
+                                        vec![(None, Some(version), None)]
+                                    } else {
+                                        Vec::new()
+                                    }.clone(); v.extend({ let mut v = paths.clone(); v.extend(if (detail != "") {
+                                        vec![detail]
+                                    } else {
+                                        Vec::new()
+                                    }); v }.iter().cloned().map(|path| (None, None, Some(path))).collect::<Vec<_>>()); v }); v }); v };
+                                    {
+                                        let mut layout = Box::new((label0, "", ""));
+                                        {
+                                            fn metadata_of(__p0: _) {
+                                                let (_, version, path) = __p0;
+                                                format!("{}{}", if (version != "") {
+                                                    format!("{}{}", " v", version)
+                                                } else {
+                                                    ""
+                                                }, if (path != "") {
+                                                    format!("{}{}", separator, path)
+                                                } else {
+                                                    ""
+                                                })
+                                            }
+                                            {
+                                                /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok({ for x in stages.iter().cloned() { (|__p0| {
+                                                    let (label, version, path) = __p0;
+                                                    {
+                                                        let (cur_label, cur_version, cur_path) = (*layout);
+                                                        {
+                                                            let next = (label.unwrap_or(cur_label), version.unwrap_or(cur_version), path.unwrap_or(cur_path));
+                                                            if ((text_width)({
+                                                                let (l, _, _) = next;
+                                                                format!("{}{}", l, (metadata_of)(next))
+                                                            }) <= width) {
+                                                                { *layout = next; }
+                                                            } else {
+                                                                panic!("Exit")
+                                                            }
+                                                        }
+                                                    }
+                                                })(x); } }) })() {
+                                                    Ok(__v) => __v,
+                                                    Err(__exn) => match __exn {
+                                                        Exit => (),
+                                                    },
+                                                };
+                                                {
+                                                    let (label, _, _) = (*layout);
+                                                    (label, (metadata_of)((*layout)))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn entry_splash_lines(width: _, state: _) {
+    if (!state.options.splash_show) {
+        Vec::new()
+    } else {
+        {
+            let (label, metadata) = (entry_splash_layout)(width, state.options.version, state.options.directory, state.options.mono);
+            {
+                let colored = format!("{}{}", (styled)(state, mini_theme.text_base, label), (styled)(state, mini_theme.text_muted, metadata));
+                {
+                    let lines = vec![(pad)(width, ""), (pad)(width, colored)];
+                    if state.options.mono {
+                        lines.iter().cloned().map(mono_snapshot_text).collect::<Vec<_>>()
+                    } else {
+                        lines
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* splash.rs title(): split_whitespace (Rust Unicode White_Space,
+   so NBSP/NEL/ideographic runs collapse too, FEFF does not) joined
+   with one space, fallback, then truncate to 50 *characters*
+   (select::truncate / mono_truncate count chars, not display
+   width: a 30-char wide title stays whole).  */
+pub fn splash_title(text: _, mono: _) {
+    {
+        let value = crate::fuzzy::split_rust_whitespace(text).join(&" ");
+        if (value == "") {
+            "Untitled session"
+        } else {
+            {
+                let chars = crate::tui_util::codepoints(value).iter().cloned().map(snd).collect::<Vec<_>>();
+                if ((chars.len() as i64) <= 50) {
+                    value
+                } else {
+                    if mono {
+                        format!("{}{}", chars.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i < 47))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>().join(&""), "...")
+                    } else {
+                        format!("{}{}", chars.iter().cloned().enumerate().filter(|(i, x)| (|i, _| (i < 49))(*i as i64, x.clone())).map(|(_, x)| x).collect::<Vec<_>>().join(&""), "…")
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* shell.rs is_fallback_title / splashTitle: a stored
+   "New|Child session - <ISO stamp>" title is the timestamped
+   fallback, not a real title, so the exit splash reads the
+   first prompt in the history ring instead; with no history
+   text the fallback title itself shows. Any other stored
+   title (an empty one included, cli-rs filter) wins as-is.  */
+pub fn is_fallback_title(title: _) {
+    {
+        let stamp = {
+            fn strip(prefix: _) {
+                {
+                    let len = (prefix.len() as i64);
+                    if (((title.len() as i64) >= len) && (title[(0) as usize..((0) + (len)) as usize].to_string() == prefix)) {
+                        Some(title[(len) as usize..((len) + (((title.len() as i64) - len))) as usize].to_string())
+                    } else {
+                        None
+                    }
+                }
+            }
+            match (strip)("New session - ") {
+                found @ Some(_) => found,
+                None => (strip)("Child session - "),
+            }
+        };
+        match stamp {
+            None => false,
+            Some(stamp) => {
+                let shape = "0000-00-00T00:00:00.000Z";
+                (((stamp.len() as i64) == (shape.len() as i64)) && {
+                    fn go(i: _) {
+                        ((i >= (shape.len() as i64)) || {
+                            let have = stamp[(i) as usize];
+                            let want = shape[(i) as usize];
+                            (if (want == b'0') {
+                                ((have >= b'0') && (have <= b'9'))
+                            } else {
+                                (have == want)
+                            } && (go)((i + 1)))
+                        })
+                    }
+                    (go)(0)
+                })
+            },
+        }
+    }
+}
+
+/* splash.ts exitSplash: go.right logo rows (slice 1) at left,
+   Session/Continue beside them; narrow drops to the wrapped
+   command only.  */
+pub fn exit_splash_lines(width: _, state: _) {
+    {
+        let raw_title = match state.session.title {
+            Some(title) if (!(is_fallback_title)(title)) => title,
+            stored => match state.history.iter().cloned().find(|x| (|text| ((trim_rust)(text) != ""))(x.clone())) {
+                Some(text) => text,
+                None => stored.unwrap_or(""),
+            },
+        };
+        {
+            let title = (splash_title)(raw_title, state.options.mono);
+            {
+                let command = format!("{}{}", "opencode mini -s ", crate::session::id(state.session));
+                {
+                    let mark = if state.options.mono {
+                        vec!["[O]"]
+                    } else {
+                        vec!["█▀▀█", "█__█", "▀▀▀▀"]
+                    };
+                    {
+                        let body_left = ((text_width)(mark.first().cloned().unwrap_or_else(|| panic!("Failure hd"))) + 2);
+                        {
+                            let label = "Continue ";
+                            {
+                                let wide = ((body_left + (text_width)(format!("{}{}", label, command))) <= width);
+                                {
+                                    let lines = if (!wide) {
+                                        {
+                                            // command wraps by char at full width, bold right tone
+                                            fn wrap(text: _, acc: _) {
+                                                if ((text_width)(text) <= width) {
+                                                    { let mut v = { let mut v = vec![text]; v.extend(acc); v }.clone(); v.reverse(); v }
+                                                } else {
+                                                    {
+                                                        let head = (truncate)(width, text);
+                                                        (wrap)(text[((head.len() as i64)) as usize..(((head.len() as i64)) + (((text.len() as i64) - (head.len() as i64)))) as usize].to_string(), { let mut v = vec![head]; v.extend(acc); v })
+                                                    }
+                                                }
+                                            }
+                                            { let mut v = vec![(pad)(width, "")]; v.extend((wrap)(command, Vec::new()).iter().cloned().map(|line| (pad)(width, crate::tui_theme::style((color_enabled)(state), mini_theme.text_base, true, line))).collect::<Vec<_>>()); v }
+                                        }
+                                    } else {
+                                        {
+                                            fn draw(row: _) {
+                                                {
+                                                    // cells(): _ full shadow bg, ^ mix, ~ top shadow fg
+                                                    let mut buf = String::with_capacity((64) as usize);
+                                                    {
+                                                        fn go(i: _) {
+                                                            if (i < (row.len() as i64)) {
+                                                                {
+                                                                    let c = row[(i) as usize];
+                                                                    if (c == b'_') {
+                                                                        {
+                                                                            { buf.push_str(&crate::tui_theme::style((color_enabled)(state), mini_theme.text_muted, mini_theme.background_raised_base, " ")); };
+                                                                            (go)((i + 1))
+                                                                        }
+                                                                    } else {
+                                                                        if (c == b'^') {
+                                                                            {
+                                                                                { buf.push_str(&crate::tui_theme::style((color_enabled)(state), mini_theme.text_muted, mini_theme.background_raised_base, "▀")); };
+                                                                                (go)((i + 1))
+                                                                            }
+                                                                        } else {
+                                                                            if (c == b'~') {
+                                                                                {
+                                                                                    { buf.push_str(&crate::tui_theme::style((color_enabled)(state), mini_theme.background_raised_base, "▀")); };
+                                                                                    (go)((i + 1))
+                                                                                }
+                                                                            } else {
+                                                                                {
+                                                                                    let step = {
+                                                                                        let code = (c as i64);
+                                                                                        if (code < 0x80) {
+                                                                                            1
+                                                                                        } else {
+                                                                                            if (code < 0xE0) {
+                                                                                                2
+                                                                                            } else {
+                                                                                                if (code < 0xF0) {
+                                                                                                    3
+                                                                                                } else {
+                                                                                                    4
+                                                                                                }
+                                                                                            }
+                                                                                        }
+                                                                                    };
+                                                                                    {
+                                                                                        { buf.push_str(&(styled)(state, mini_theme.text_muted, row[(i) as usize..((i) + (step)) as usize].to_string())); };
+                                                                                        (go)((i + step))
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                };
+                                                            }
+                                                        }
+                                                        {
+                                                            (go)(0);
+                                                            buf.clone()
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            {
+                                                /* height = top(1) + max(mark rows, 2): the mono "[O]" mark
+       is one row, so the Continue row sits under a blank mark
+       cell instead of dropping with the second logo row  */
+                                                let rows = (0..(std::cmp::max((mark.len() as i64), 2))).map(|i| (|index| {
+                                                    let row = match mark.get((index) as usize).cloned() {
+                                                        Some(row) => row,
+                                                        None => "",
+                                                    };
+                                                    {
+                                                        let side = if (index == 0) {
+                                                            format!("{}{}", (styled)(state, mini_theme.text_muted, "Session  "), crate::tui_theme::style((color_enabled)(state), mini_theme.text_base, true, title))
+                                                        } else {
+                                                            if (index == 1) {
+                                                                format!("{}{}", (styled)(state, mini_theme.text_muted, label), crate::tui_theme::style((color_enabled)(state), mini_theme.text_base, true, command))
+                                                            } else {
+                                                                ""
+                                                            }
+                                                        };
+                                                        {
+                                                            let drawn = (draw)(row);
+                                                            (pad)(width, format!("{}{}", drawn, format!("{}{}", std::iter::repeat(b' ' as char).take((std::cmp::max(0, (body_left - (text_width)(drawn)))) as usize).collect::<String>(), side)))
+                                                        }
+                                                    }
+                                                })(i)).collect::<Vec<_>>();
+                                                { let mut v = vec![(pad)(width, "")]; v.extend(rows); v }
+                                            }
+                                        }
+                                    };
+                                    if state.options.mono {
+                                        lines.iter().cloned().map(mono_snapshot_text).collect::<Vec<_>>()
+                                    } else {
+                                        lines
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* entry.body.ts / cli-rs scrollback.rs entry_body: user
+   "› text" (mono "> text") behind any leading newlines,
+   assistant markdown as-is, reasoning "Thinking:" mark (the
+   rest trim_start-ed, one space after the mark), system/error
+   trimmed with a mono prefix glyph, tool mono_tool_text.
+   Trims are Rust str::trim (NBSP/NEL count, FEFF does not).
+   Mono: assistant/reasoning stream through mono_text, the
+   static kinds through the snapshot cell map after wrapping.  */
+pub fn entry_lines(width: _, mono: _, entry: _) {
+    {
+        let raw = (clean_text)(entry.text);
+        {
+            fn leading_newlines(text: _) {
+                {
+                    fn count(i: _) {
+                        if ((i < (text.len() as i64)) && (text[(i) as usize] == b'\n')) {
+                            (count)((i + 1))
+                        } else {
+                            i
+                        }
+                    }
+                    {
+                        let n = (count)(0);
+                        (text[(0) as usize..((0) + (n)) as usize].to_string(), text[(n) as usize..((n) + (((text.len() as i64) - n))) as usize].to_string())
+                    }
+                }
+            }
+            {
+                fn trim_start_rust(text: _) {
+                    {
+                        fn drop(__arg: _) {
+                            match __arg {
+                                /* RT-TODO: cons pattern head/tail */ [(cp, _), ..] /* tail: rest */ if crate::fuzzy::is_rust_whitespace(cp) => (drop)(rest),
+                                rest => rest,
+                            }
+                        }
+                        (drop)(crate::tui_util::codepoints(text)).iter().cloned().map(snd).collect::<Vec<_>>().join(&"")
+                    }
+                }
+                {
+                    let body = match entry.kind {
+                        User => if ((trim_rust)(raw) == "") {
+                            ""
+                        } else {
+                            {
+                                let (lead, rest) = (leading_newlines)(raw);
+                                format!("{}{}", lead, format!("{}{}", if mono {
+                                    "> "
+                                } else {
+                                    "› "
+                                }, rest))
+                            }
+                        },
+                        Reasoning => {
+                            let clean = {
+                                let needle = "[REDACTED]";
+                                {
+                                    fn strip(s: _) {
+                                        {
+                                            let h = (s.len() as i64);
+                                            let n = (needle.len() as i64);
+                                            {
+                                                fn find(i: _) {
+                                                    if ((i + n) > h) {
+                                                        None
+                                                    } else {
+                                                        if (s[(i) as usize..((i) + (n)) as usize].to_string() == needle) {
+                                                            Some(i)
+                                                        } else {
+                                                            (find)((i + 1))
+                                                        }
+                                                    }
+                                                }
+                                                match (find)(0) {
+                                                    None => s,
+                                                    Some(i) => (strip)(format!("{}{}", s[(0) as usize..((0) + (i)) as usize].to_string(), s[((i + n)) as usize..(((i + n)) + (((h - i) - n))) as usize].to_string())),
+                                                }
+                                            }
+                                        }
+                                    }
+                                    (strip)(raw)
+                                }
+                            };
+                            if (clean == "") {
+                                ""
+                            } else {
+                                {
+                                    let (lead, rest) = (leading_newlines)(clean);
+                                    if (((rest.len() as i64) >= 9) && (rest[(0) as usize..((0) + (9)) as usize].to_string() == "Thinking:")) {
+                                        format!("{}{}", lead, format!("{}{}", "Thinking: ", (trim_start_rust)(rest[(9) as usize..((9) + (((rest.len() as i64) - 9))) as usize].to_string())))
+                                    } else {
+                                        clean
+                                    }
+                                }
+                            }
+                        },
+                        System | Error_entry => (mono_prefix)((trim_rust)(raw), mono),
+                        Summary => (trim_rust)(raw),
+                        Tool => (mono_tool_text)(raw, mono),
+                        Assistant => raw,
+                    };
+                    {
+                        let body = if (mono && ((entry.kind == Assistant) || (entry.kind == Reasoning))) {
+                            (mono_text)(body)
+                        } else {
+                            body
+                        };
+                        if (body == "") {
+                            Vec::new()
+                        } else {
+                            {
+                                let enabled = ((!mono) && (std::env::var("NO_COLOR").ok() == None));
+                                {
+                                    /* scrollback.shared.ts entryLook over theme.ts entry tones:
+       user text.base, assistant markdown.text, reasoning/tool/
+       system (incl. the final summary) text.muted, error
+       feedback.error + BOLD. Tool start shares the muted body
+       tone; a failed tool commit (entryFailed) is bold error,
+       checked before the tool/system arms.  */
+                                    let failed = (entry_failed)(entry);
+                                    {
+                                        let fg = if failed {
+                                            mini_theme.text_feedback_error.base
+                                        } else {
+                                            match entry.kind {
+                                                Error_entry => mini_theme.text_feedback_error.base,
+                                                Reasoning | System | Summary | Tool => mini_theme.text_muted,
+                                                Assistant => mini_theme.markdown.text,
+                                                User => mini_theme.text_base,
+                                            }
+                                        };
+                                        {
+                                            let bold = (failed || (entry.kind == Error_entry));
+                                            body.split(b'\n' as char).map(|x| x.to_string()).collect::<Vec<_>>().iter().cloned().flat_map(|line| if (line == "") {
+                                                vec![""]
+                                            } else {
+                                                crate::tui_util::wrap_rows(std::cmp::max(1, width), line).iter().cloned().map(|__p0| {
+                                                    let (a, b) = __p0;
+                                                    line[(a) as usize..((a) + ((b - a))) as usize].to_string()
+                                                }).collect::<Vec<_>>()
+                                            }).collect::<Vec<_>>().iter().cloned().map(|line| {
+                                                /* scrollback word-wraps long lines instead of truncating
+       them (split-footer scrollback reflows at terminal width)  */
+                                                let line = if ((mono && (entry.kind != Assistant)) && (entry.kind != Reasoning)) {
+                                                    (mono_snapshot_text)(line)
+                                                } else {
+                                                    line
+                                                };
+                                                (pad)(width, crate::tui_theme::style(enabled, fg, bold, line))
+                                            }).collect::<Vec<_>>()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn scrollback_lines(width: _, state: _) {
+    { let mut v = (entry_splash_lines)(width, state).clone(); v.extend(state.entries.iter().cloned().flat_map((entry_lines)(width, state.options.mono)).collect::<Vec<_>>()); v }
+}
+
+// footer.prompt.tsx placeholder
+pub fn placeholder_text(state: _) {
+    match state.mode {
+        Shell => format!("{}{}", crate::i18n::tr("Run a command"), "… \"git status\""),
+        Normal => if (!state.first) {
+            ""
+        } else {
+            format!("{}{}", crate::i18n::tr("Ask anything, / for commands, @ for context"), if state.options.mono {
+                "..."
+            } else {
+                "…"
+            })
+        },
+    }
+}
+
+/* --- generic plugin frontend layout descriptor ---
+   A TUI plugin may request a frontend switch (dispatch_result
+   mode) together with a layout descriptor (dispatch_result
+   layout.frontend): the host re-enters the waterfall frontend
+   on the same session and renders it through this descriptor
+   instead of the built-in mini chrome. The descriptor is
+   data only -- header template lines, per-kind transcript
+   prefixes, composer prompt/placeholder, footer templates and
+   a working label -- so a plugin can present a genuinely
+   different TUI layout (header/composer/status/transcript)
+   without host code knowing which plugin it is. Templates
+   substitute {model} {provider} {agent} {directory} {version}
+   {tokens}. [exit_slashes] names slash commands that leave the
+   layout frontend back to the original opencode frontend.  */
+#[derive(Clone, Debug, PartialEq)]
+pub struct FrontendLayout {
+    pub header: Vec<String>,
+    pub user_prefix: String,
+    pub assistant_prefix: String,
+    pub tool_prefix: String,
+    pub reasoning_prefix: String,
+    pub system_prefix: String,
+    pub error_prefix: String,
+    pub summary_prefix: String,
+    pub composer_prompt: String,
+    pub placeholder: String,
+    pub footer_left: String,
+    pub footer_right: String,
+    pub working_label: String,
+    pub accent: Option<crate::tui_theme::Color>,
+    pub exit_slashes: Vec<String>,
+}
+
+pub fn layout_of_json(__arg: _) {
+    match __arg {
+        crate::json::Json::Object(fields) => {
+            fn str(name: _, default: _) {
+                match fields.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()) {
+                    Some(crate::json::Json::String(value)) => value,
+                    _ => default,
+                }
+            }
+            {
+                fn strs(name: _) {
+                    match fields.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()) {
+                        Some(crate::json::Json::Array(items)) => items.iter().cloned().filter_map(|__arg| match __arg {
+                            crate::json::Json::String(value) => Some(value),
+                            _ => None,
+                        }).collect::<Vec<_>>(),
+                        _ => Vec::new(),
+                    }
+                }
+                {
+                    let accent = match fields.iter().find(|(k, _)| *k == "accent").map(|(_, v)| v.clone()) {
+                        Some(crate::json::Json::String(hex)) => /* RT-TODO: try/with exception arms */ match (|| -> Result<_, String> { Ok(Some(crate::tui_theme::of_hex(hex))) })() {
+                            Ok(__v) => __v,
+                            Err(__exn) => match __exn {
+                                _ => None,
+                            },
+                        },
+                        _ => None,
+                    };
+                    Some(FrontendLayout { header: (strs)("header"), user_prefix: (str)("userPrefix", "› "), assistant_prefix: (str)("assistantPrefix", "• "), tool_prefix: (str)("toolPrefix", "• "), reasoning_prefix: (str)("reasoningPrefix", "• "), system_prefix: (str)("systemPrefix", "• "), error_prefix: (str)("errorPrefix", "■ "), summary_prefix: (str)("summaryPrefix", "• "), composer_prompt: (str)("composerPrompt", "› "), placeholder: (str)("placeholder", ""), footer_left: (str)("footerLeft", ""), footer_right: (str)("footerRight", "{model} · {directory}"), working_label: (str)("workingLabel", "• Working"), accent, exit_slashes: (strs)("exitSlashes") })
+                }
+            }
+        },
+        _ => None,
+    }
+}
+
+pub fn layout_substitute(model: _, provider: _, agent: _, directory: _, version: _, tokens: _, template: _) {
+    {
+        let replacements = vec![("{model}", model), ("{provider}", provider), ("{agent}", agent), ("{directory}", directory), ("{version}", version), ("{tokens}", tokens)];
+        replacements.iter().cloned().fold(template, |acc, x| (|acc, __p1| {
+            let (needle, value) = __p1;
+            {
+                let n = (needle.len() as i64);
+                {
+                    let mut buf = String::with_capacity(((acc.len() as i64)) as usize);
+                    {
+                        fn go(i: _) {
+                            if (i >= (acc.len() as i64)) {
+                                ()
+                            } else {
+                                if (((i + n) <= (acc.len() as i64)) && (acc[(i) as usize..((i) + (n)) as usize].to_string() == needle)) {
+                                    {
+                                        { buf.push_str(&value); };
+                                        (go)((i + n))
+                                    }
+                                } else {
+                                    {
+                                        { buf.push(acc[(i) as usize] as char); };
+                                        (go)((i + 1))
+                                    }
+                                }
+                            }
+                        }
+                        {
+                            (go)(0);
+                            buf.clone()
+                        }
+                    }
+                }
+            }
+        })(acc, x))
+    }
+}
+
+pub fn layout_header_lines(width: _, layout: _, model: _, provider: _, agent: _, directory: _, version: _) {
+    layout.header.iter().cloned().map(|line| {
+        let line = (layout_substitute)(model, provider, agent, directory, version, "", line);
+        (pad)(width, match layout.accent {
+            Some(accent) => {
+                // accent the leading marker token, rest plain
+                let marker_end = match line.find(b' ' as char).map(|i| i as i64) {
+                    Some(i) => i,
+                    None => (line.len() as i64),
+                };
+                format!("{}{}", crate::tui_theme::style(accent, true, line[(0) as usize..((0) + (marker_end)) as usize].to_string()), line[(marker_end) as usize..((marker_end) + (((line.len() as i64) - marker_end))) as usize].to_string())
+            },
+            None => line,
+        })
+    }).collect::<Vec<_>>()
+}

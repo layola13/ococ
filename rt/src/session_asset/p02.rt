@@ -1,0 +1,322 @@
+// Ported from lib/session_asset.ml (ococ 0.1.249), part 02.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
+pub fn drafts_of(message: Message, directory: RtAny, home: RtAny) -> RtAny {
+      let windows = is_windows_directory directory ;
+      match message with
+      | Message.User { base; files; _ } ->
+          let file_drafts =
+            match files with
+            | None -> []
+            | Some files ->
+                rt_list_concat
+                  (rt_list_mapi
+                     (fun index file ->
+                       match file with
+                       | Message.Object fields -> (
+                           let mime = json_string fields "mime" ;
+                           let name = json_string fields "name" ;
+                           match mime with
+                           | None -> []
+                           | Some mime -> (
+                               match asset_type ?name mime with
+                               | None -> []
+                               | Some type_ ->
+                                   let data = json_string fields "data" ;
+                                   let uri = json_string fields "uri" ;
+                                   let bytes =
+                                     rt_option_map base64_decode data
+                                   ;
+                                   let from =
+                                     match rt_list_assoc_opt "source" fields with
+                                     | Some (Message.Object source)
+                                       when json_string source "type" = Some "uri" ->
+                                         (match json_string source "uri" with
+                                          | Some u ->
+                                              local_file ~windows u directory
+                                          | None -> None)
+                                     | _ -> None
+                                   ;
+                                   let hash =
+                                     match uri with
+                                     | Some u ->
+                                         /* SessionStored.refHash: media:<hash> */
+                                         if
+                                           rt_string_length u > 6
+                                           && rt_string_sub u 0 6 = "media:"
+                                         then
+                                           Some
+                                             (rt_string_sub u 6
+                                                (rt_string_length u - 6))
+                                         else None
+                                     | None ->
+                                         rt_option_map sha256_hex bytes
+                                   ;
+                                   [
+                                     {
+                                       slot = format! "file:%d" index;
+                                       position = ordinal 0 index;
+                                       source = "user";
+                                       type_;
+                                       mime;
+                                       name;
+                                       call_id = None;
+                                       hash;
+                                       bytes = rt_option_map rt_string_length bytes;
+                                       candidates =
+                                         rt_option_map (fun f -> [ f ]) from;
+                                       text = None;
+                                     };
+                                   ]))
+                       | _ -> [])
+                     files)
+          ;
+          file_drafts @ attachments ~windows base.metadata directory
+      | Message.Synthetic { base; text; _ } -> generated text base.metadata
+      | Message.Assistant { base = _; content; time_completed; _ } ->
+          let resolve_name name =
+            if
+              rt_string_length name >= 1 && name[0] = '~'
+              && (rt_string_length name = 1 || name[1] = '/' || name[1] = '\\')
+            then
+              match home with
+              | Some h ->
+                  Some
+                    (resolve ~windows h
+                       (if rt_string_length name > 1
+                        then rt_string_sub name 2 (rt_string_length name - 2)
+                        else ""))
+              | None -> None
+            else if
+              /* machine-qualified path or URL */
+              (match rt_string_index_opt name ':' with
+               | Some i ->
+                   i > 0
+                   && not
+                        (windows && i = 1
+                         && rt_string_length name > 2
+                         && (name[2] = '\\' || name[2] = '/'))
+               | None -> false)
+              || find_substring name "://" 0 != None
+            then None
+            else Some (resolve ~windows directory name)
+          ;
+          let tools =
+            rt_list_concat
+              (rt_list_mapi
+                 (fun at part ->
+                   match part with
+                   | Message.Tool { id; name; state; _ } -> (
+                       match state with
+                       | Message.Completed { input; content; _ } ->
+                           let named =
+                             rt_list_find_map
+                               (fun key -> json_string input key)
+                               [ "path"; "filePath"; "file_path" ]
+                           ;
+                           let source =
+                             if rt_list_mem name generators then "generated"
+                             else "tool"
+                           ;
+                           let direct =
+                             if name = "read" then
+                               rt_option_bind named resolve_name
+                             else None
+                           ;
+                           let files =
+                             rt_list_concat
+                               (rt_list_mapi
+                                  (fun index item ->
+                                    match item with
+                                    | Message.ToolFile { uri; mime; name = fname } ->
+                                        (match asset_type name: fname mime with
+                                         | None -> []
+                                         | Some type_ ->
+                                             let common hash bytes candidates =
+                                               {
+                                                 slot =
+                                                   format! "tool:%s:%d" id
+                                                     index;
+                                                 position = ordinal at index;
+                                                 source;
+                                                 type_;
+                                                 mime;
+                                                 name = fname;
+                                                 call_id = Some id;
+                                                 hash;
+                                                 bytes;
+                                                 candidates;
+                                                 text = None;
+                                               }
+                                             ;
+                                             let read_candidates =
+                                               rt_option_map (fun t -> [ t ]) direct
+                                             ;
+                                             if
+                                               rt_string_length uri = 70
+                                               && rt_string_sub uri 0 6 = "media:"
+                                               && rt_string_for_all
+                                                    (fun c ->
+                                                      (c >= '0' && c <= '9')
+                                                      || (c >= 'a' && c <= 'f'))
+                                                    (rt_string_sub uri 6 64)
+                                             then
+                                               [
+                                                 common
+                                                   (Some
+                                                      (rt_string_sub uri 6 64))
+                                                   None read_candidates;
+                                               ]
+                                             else
+                                               let data_prefix =
+                                                 find_substring uri ";base64," 0
+                                               ;
+                                               match data_prefix with
+                                               | Some i
+                                                 when rt_string_length uri >= 5
+                                                      && rt_string_sub uri 0 5
+                                                         = "data:" ->
+                                                   let data =
+                                                     rt_string_sub uri (i + 8)
+                                                       (rt_string_length uri - i - 8)
+                                                   ;
+                                                   let bytes =
+                                                     base64_decode data
+                                                   ;
+                                                   [
+                                                     common
+                                                       (Some (sha256_hex bytes))
+                                                       (Some (rt_string_length bytes))
+                                                       read_candidates;
+                                                   ]
+                                               | _ -> (
+                                                   match
+                                                     local_file ~windows uri
+                                                       directory
+                                                   with
+                                                   | Some file ->
+                                                       [
+                                                         common None None
+                                                           (Some [ file ]);
+                                                       ]
+                                                   | None -> []))
+                                    | Message.ToolText _ -> [])
+                                  content)
+                           ;
+                           let path_draft tool path =
+                             match asset_mime path with
+                             | None -> []
+                             | Some mime -> (
+                                 match asset_type mime with
+                                 | None -> []
+                                 | Some type_ ->
+                                     if tool = "read" && type_ != "document"
+                                     then []
+                                     else
+                                       match resolve_name path with
+                                       | None -> []
+                                       | Some target ->
+                                           [
+                                             {
+                                               slot =
+                                                 format! "%s:%s"
+                                                   (if tool = "read" then "read"
+                                                    else "written")
+                                                   id;
+                                               position =
+                                                 ordinal at (rt_list_length content);
+                                               source =
+                                                 (if tool = "read" then "tool"
+                                                  else "written");
+                                               type_;
+                                               mime;
+                                               name = None;
+                                               call_id = Some id;
+                                               hash = None;
+                                               bytes = None;
+                                               candidates = Some [ target ];
+                                               text = None;
+                                             };
+                                           ])
+                           ;
+                           if name = "write" then
+                             files
+                             @ (match named with
+                                | Some path -> path_draft "write" path
+                                | None -> [])
+                           else if name = "read" && files = [] then
+                             match named with
+                             | Some path -> path_draft "read" path
+                             | None -> []
+                           else files
+                       | _ -> [])
+                   | _ -> [])
+                 content)
+          ;
+          if time_completed = None then tools
+          else
+            let texts =
+              rt_list_concat
+                (rt_list_mapi
+                   (fun at part ->
+                     match part with
+                     | Message.Text { text; _ } -> [ (text, at) ]
+                     | _ -> [])
+                   content)
+            ;
+            let mentions =
+              mentioned_assets ~windows (rt_list_map fst texts) directory home
+            ;
+            let replies =
+              rt_list_concat
+                (rt_list_mapi
+                   (fun part_index part_mentions ->
+                     let at = snd (rt_list_nth texts part_index) ;
+                     rt_list_mapi
+                       (fun index (text, mime, candidates) ->
+                         {
+                           slot = format! "text:%d:%d" part_index index;
+                           position = ordinal at index;
+                           source = "reply";
+                           type_ = rt_option_get (asset_type mime);
+                           mime;
+                           name = None;
+                           call_id = None;
+                           hash = None;
+                           bytes = None;
+                           candidates = Some candidates;
+                           text = Some text;
+                         })
+                       part_mentions)
+                   mentions)
+            ;
+            tools @ replies
+      | _ -> []
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn extract(home: RtAny, message: RtAny, directory: RtAny) -> RtAny {
+      let windows = is_windows_directory directory ;
+      let reachable file =
+        if not (network_path file) then true
+        else
+          let rel = relative ~windows directory file ;
+          network_path directory
+          && not (rt_string_length rel >= 2 && rt_string_sub rel 0 2 = "..")
+          && not (is_absolute ~windows rel)
+      ;
+      rt_list_concat_map
+        (fun draft ->
+          match draft.candidates with
+          | None -> [ draft ]
+          | Some candidates ->
+              let kept = rt_list_filter reachable candidates ;
+              if kept != [] then [ { draft with candidates = Some kept } ]
+              else if draft.hash != None then
+                [ { draft with candidates = None } ]
+              else [])
+        (drafts_of message directory home)
+}

@@ -1,0 +1,707 @@
+// Ported from lib/ai_core.ml (ococ 0.1.249)
+// --- estimateCost (cost.ts) ---
+
+use super::p01::*;
+use crate::json::Json;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::cell::RefCell;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Fact {
+    FactString(String),
+    FactNumber(f64),
+    FactBool(bool),
+}
+
+#[derive(Clone, Debug)]
+pub struct CostUsage {
+    pub input_tokens: Option<f64>,
+    pub output_tokens: Option<f64>,
+    pub non_cached_input_tokens: Option<f64>,
+    pub cache_read_input_tokens: Option<f64>,
+    pub cache_write_input_tokens: Option<f64>,
+    pub reasoning_tokens: Option<f64>,
+    pub web_searches: Option<f64>,
+    pub input_characters: Option<f64>,
+    // (modality, side) -> meter object fields
+    pub media: Vec<(String, String, Vec<(String, f64)>)>,
+}
+
+pub fn empty_cost_usage() -> CostUsage {
+    CostUsage {
+        input_tokens: None,
+        output_tokens: None,
+        non_cached_input_tokens: None,
+        cache_read_input_tokens: None,
+        cache_write_input_tokens: None,
+        reasoning_tokens: None,
+        web_searches: None,
+        input_characters: None,
+        media: Vec::new(),
+    }
+}
+
+pub fn json_field(name: &str, json: &Json) -> Option<Json> {
+    match json {
+        Json::Object(fields) => fields
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.clone()),
+        _ => None,
+    }
+}
+
+pub fn json_number(value: Option<Json>) -> Option<f64> {
+    match value {
+        Some(Json::Number(raw)) => raw.parse::<f64>().ok(),
+        _ => None,
+    }
+}
+
+pub fn merge_json(base: &Json, patch: &Json) -> Json {
+    match (base, patch) {
+        (Json::Object(left), Json::Object(right)) => {
+            let mut keys: Vec<String> =
+                left.iter().map(|(k, _)| k.clone()).collect();
+            for (key, _) in right {
+                if !left.iter().any(|(k, _)| k == key) {
+                    keys.push(key.clone());
+                }
+            }
+            Json::Object(
+                keys.into_iter()
+                    .map(|key| {
+                        let before = left
+                            .iter()
+                            .find(|(k, _)| *k == key)
+                            .map(|(_, v)| v.clone());
+                        let after = right
+                            .iter()
+                            .find(|(k, _)| *k == key)
+                            .map(|(_, v)| v.clone());
+                        let value = match (key.as_str(), &before, &after) {
+                            ("when", Some(b), _) => b.clone(),
+                            (_, Some(b), None) => b.clone(),
+                            (_, None, Some(a)) => a.clone(),
+                            (
+                                _,
+                                Some(b @ Json::Object(_)),
+                                Some(a @ Json::Object(_)),
+                            ) => merge_json(b, a),
+                            (_, _, Some(a)) => a.clone(),
+                            _ => Json::Null,
+                        };
+                        (key, value)
+                    })
+                    .collect(),
+            )
+        }
+        (_, patch) => patch.clone(),
+    }
+}
+
+pub fn cost_matches(
+    when_json: &Json,
+    facts: &[(String, Fact)],
+) -> Option<bool> {
+    let fields: Vec<(String, Json)> = match when_json {
+        Json::Object(f) => f.clone(),
+        _ => Vec::new(),
+    };
+    let get = |name: &str| -> Option<Json> {
+        fields
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.clone())
+    };
+    let all = get("all");
+    let any = get("any");
+    let not_ = get("not");
+    let conditions: Vec<(String, Json)> = fields
+        .iter()
+        .filter(|(key, _)| !["all", "any", "not"].contains(&key.as_str()))
+        .cloned()
+        .collect();
+    let mut results: Vec<Option<bool>> = Vec::new();
+    if let Some(Json::Array(items)) = &all {
+        let mut mapped: Vec<Option<bool>> =
+            items.iter().map(|item| cost_matches(item, facts)).collect();
+        mapped.extend(results);
+        results = mapped;
+    }
+    if let Some(Json::Array(items)) = &any {
+        let mapped: Vec<Option<bool>> =
+            items.iter().map(|item| cost_matches(item, facts)).collect();
+        let value = if mapped.contains(&None) {
+            None
+        } else {
+            Some(mapped.contains(&Some(true)))
+        };
+        results.insert(0, value);
+    }
+    if let Some(item) = &not_ {
+        let value = match cost_matches(item, facts) {
+            None => None,
+            Some(value) => Some(!value),
+        };
+        results.insert(0, value);
+    }
+    for (key, condition) in &conditions {
+        match facts.iter().find(|(k, _)| k == key) {
+            None => results.insert(0, None),
+            Some((_, fact)) => {
+                let order = |value: &Json| -> Option<f64> {
+                    match (fact, value) {
+                        (Fact::FactNumber(a), Json::Number(raw)) => {
+                            raw.parse::<f64>().ok().map(|b| a - b)
+                        }
+                        (Fact::FactString(a), Json::String(b)) => {
+                            Some(match a.cmp(b) {
+                                std::cmp::Ordering::Less => -1.0,
+                                std::cmp::Ordering::Equal => 0.0,
+                                std::cmp::Ordering::Greater => 1.0,
+                            })
+                        }
+                        _ => None,
+                    }
+                };
+                let equals = json_field("equals", condition);
+                let in_ = json_field("in", condition);
+                let fact_json = match fact {
+                    Fact::FactString(s) => Json::String(s.clone()),
+                    // OCaml string_of_float
+                    Fact::FactNumber(n) => {
+                        Json::Number(crate::json::string_of_float(*n))
+                    }
+                    Fact::FactBool(b) => Json::Bool(*b),
+                };
+                let holds = match (&equals, &in_) {
+                    (Some(value), _) => crate::json::equal(&fact_json, value),
+                    (_, Some(Json::Array(values))) => values
+                        .iter()
+                        .any(|v| crate::json::equal(&fact_json, v)),
+                    _ => {
+                        let check = |name: &str,
+                                     pred: &dyn Fn(f64) -> bool|
+                         -> bool {
+                            match json_field(name, condition) {
+                                Some(value) => match order(&value) {
+                                    Some(diff) => pred(diff),
+                                    None => false,
+                                },
+                                None => false,
+                            }
+                        };
+                        check("gt", &|d| d > 0.0)
+                            || check("gte", &|d| d >= 0.0)
+                            || check("lt", &|d| d < 0.0)
+                            || check("lte", &|d| d <= 0.0)
+                    }
+                };
+                results.insert(0, Some(holds));
+            }
+        }
+    }
+    if results.contains(&None) {
+        None
+    } else {
+        Some(results.iter().all(|r| *r == Some(true)))
+    }
+}
+
+pub fn cost_override(prices: &Json, facts: &[(String, Fact)]) -> Json {
+    match json_field("overrides", prices) {
+        Some(Json::Array(items)) => items.iter().fold(
+            prices.clone(),
+            |merged, item| match json_field("when", item) {
+                Some(when_json)
+                    if cost_matches(&when_json, facts) == Some(true) =>
+                {
+                    merge_json(&merged, item)
+                }
+                _ => merged,
+            },
+        ),
+        _ => prices.clone(),
+    }
+}
+
+pub fn cost_factor_at(factor: &Json, path: &[String]) -> f64 {
+    fn go(node: Option<Json>, path: &[String]) -> Option<Json> {
+        match path.split_first() {
+            None => node,
+            Some((key, rest)) => match &node {
+                Some(Json::Number(_)) => node,
+                Some(Json::Object(fields)) => go(
+                    fields
+                        .iter()
+                        .find(|(k, _)| k == key)
+                        .map(|(_, v)| v.clone()),
+                    rest,
+                ),
+                _ => None,
+            },
+        }
+    }
+    match go(Some(factor.clone()), path) {
+        None => 1.0,
+        Some(Json::Number(raw)) => raw.parse::<f64>().unwrap_or(1.0),
+        Some(Json::Object(fields)) => match fields.first() {
+            Some((_, Json::Number(raw))) => raw.parse::<f64>().unwrap_or(1.0),
+            _ => 1.0,
+        },
+        Some(_) => 1.0,
+    }
+}
+
+pub fn estimate_cost(
+    cost: &Json,
+    usage: &CostUsage,
+    facts: &[(String, Fact)],
+) -> f64 {
+    let multipliers: Vec<Json> = match json_field("multipliers", cost) {
+        Some(Json::Array(rules)) => rules
+            .into_iter()
+            .filter(|rule| match json_field("when", rule) {
+                Some(when_json) => {
+                    cost_matches(&when_json, facts) == Some(true)
+                }
+                None => false,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let factor = |path: Vec<String>| -> f64 {
+        multipliers.iter().fold(1.0, |product, rule| {
+            product
+                * cost_factor_at(
+                    &json_field("factor", rule).unwrap_or(Json::Null),
+                    &path,
+                )
+        })
+    };
+    let quantity_of = |modality: &str, side: &str, unit: &str| -> f64 {
+        if modality == "text" {
+            if unit == "character" && side == "input" {
+                usage.input_characters.unwrap_or(0.0)
+            } else {
+                0.0
+            }
+        } else {
+            let meter = usage.media.iter().find_map(|(m, s, fields)| {
+                if m == modality && s == side {
+                    Some(fields)
+                } else {
+                    None
+                }
+            });
+            let field = |name: &str| -> f64 {
+                meter
+                    .and_then(|fields| {
+                        fields
+                            .iter()
+                            .find(|(k, _)| k == name)
+                            .map(|(_, v)| *v)
+                    })
+                    .unwrap_or(0.0)
+            };
+            match unit {
+                "token" => field("tokens"),
+                "image" => field("images"),
+                "megapixel" => field("megapixels"),
+                "second" => field("seconds"),
+                "minute" => field("seconds") / 60.0,
+                _ => 0.0,
+            }
+        }
+    };
+    // price modality side priced_elsewhere -> (side, unit, qty, usd)
+    let price = |modality: &str,
+                 side: &str,
+                 priced_elsewhere: f64|
+     -> (String, String, f64, f64) {
+        let source = json_field(modality, cost)
+            .and_then(|m| json_field(side, &m));
+        match source {
+            None => (side.to_string(), "token".to_string(), 0.0, 0.0),
+            Some(source) => {
+                let unit = match json_field("unit", &source) {
+                    Some(Json::String(unit)) => unit,
+                    _ => "token".to_string(),
+                };
+                let prices = cost_override(&source, facts);
+                let per_unit = if unit == "token" || unit == "character" {
+                    1_000_000.0
+                } else {
+                    1.0
+                };
+                let at = |amount: f64,
+                          value: Option<f64>,
+                          path: Vec<&str>|
+                 -> f64 {
+                    let mut full_path = vec![
+                        modality.to_string(),
+                        side.to_string(),
+                    ];
+                    full_path.extend(path.iter().map(|p| p.to_string()));
+                    amount * value.unwrap_or(0.0) * factor(full_path)
+                        / per_unit
+                };
+                let base_price = json_number(json_field("price", &prices));
+                if modality != "text" || unit != "token" {
+                    let quantity = quantity_of(modality, side, &unit);
+                    (
+                        side.to_string(),
+                        unit,
+                        quantity,
+                        at(quantity, base_price, vec!["price"]),
+                    )
+                } else if side == "output" {
+                    let reasoning = usage.reasoning_tokens.unwrap_or(0.0);
+                    let visible = f64::max(
+                        0.0,
+                        usage.output_tokens.unwrap_or(0.0)
+                            - reasoning
+                            - priced_elsewhere,
+                    );
+                    let reasoning_price =
+                        json_number(json_field("reasoning", &prices));
+                    let usd = at(visible, base_price, vec!["price"])
+                        + at(
+                            reasoning,
+                            match reasoning_price {
+                                Some(_) => reasoning_price,
+                                None => base_price,
+                            },
+                            if reasoning_price.is_none() {
+                                vec!["price"]
+                            } else {
+                                vec!["reasoning"]
+                            },
+                        );
+                    (side.to_string(), unit, visible + reasoning, usd)
+                } else {
+                    let cache = json_field("cache", &prices);
+                    let cache_field = |name: &str| -> Option<Json> {
+                        cache
+                            .as_ref()
+                            .and_then(|c| json_field(name, c))
+                    };
+                    let explicit_field = |name: &str| -> Option<Json> {
+                        cache_field("explicit")
+                            .and_then(|e| json_field(name, &e))
+                    };
+                    let read =
+                        usage.cache_read_input_tokens.unwrap_or(0.0);
+                    let write =
+                        usage.cache_write_input_tokens.unwrap_or(0.0);
+                    let fresh = f64::max(
+                        0.0,
+                        (match usage.non_cached_input_tokens {
+                            Some(value) => value,
+                            None => {
+                                usage.input_tokens.unwrap_or(0.0)
+                                    - read
+                                    - write
+                            }
+                        }) - priced_elsewhere,
+                    );
+                    let write_price_json = match cache_field("write") {
+                        Some(value) => Some(value),
+                        None => explicit_field("write"),
+                    };
+                    let ttl = match facts
+                        .iter()
+                        .find(|(k, _)| k == "cacheTTL")
+                    {
+                        Some((_, Fact::FactString(ttl))) => Some(ttl.clone()),
+                        _ => None,
+                    };
+                    let matched_ttl = match (&write_price_json, &ttl) {
+                        (Some(Json::Object(fields)), Some(ttl)) => {
+                            fields.iter().any(|(k, _)| k == ttl)
+                        }
+                        _ => false,
+                    };
+                    let write_price = match &write_price_json {
+                        Some(Json::Object(fields)) => {
+                            if matched_ttl {
+                                json_number(
+                                    fields
+                                        .iter()
+                                        .find(|(k, _)| {
+                                            Some(k) == ttl.as_ref()
+                                        })
+                                        .map(|(_, v)| v.clone()),
+                                )
+                            } else {
+                                match fields.first() {
+                                    Some((_, first)) => {
+                                        json_number(Some(first.clone()))
+                                    }
+                                    None => None,
+                                }
+                            }
+                        }
+                        Some(value) => {
+                            match json_number(Some(value.clone())) {
+                                Some(number) => Some(number),
+                                None => base_price,
+                            }
+                        }
+                        None => base_price,
+                    };
+                    let read_price =
+                        match json_number(cache_field("read")) {
+                            Some(value) => Some(value),
+                            None => {
+                                match json_number(explicit_field("read")) {
+                                    Some(value) => Some(value),
+                                    None => base_price,
+                                }
+                            }
+                        };
+                    let write_path: Vec<&str> = if matched_ttl {
+                        vec!["cache", "write", ttl.as_deref().unwrap()]
+                    } else {
+                        vec!["cache", "write"]
+                    };
+                    let usd = at(fresh, base_price, vec!["price"])
+                        + at(read, read_price, vec!["cache", "read"])
+                        + at(write, write_price, write_path);
+                    (
+                        side.to_string(),
+                        unit,
+                        fresh + read + write,
+                        usd,
+                    )
+                }
+            }
+        }
+    };
+    let media: Vec<(String, String, f64, f64)> =
+        ["image", "audio", "video"]
+            .iter()
+            .flat_map(|modality| {
+                ["input", "output"]
+                    .iter()
+                    .map(|side| price(modality, side, 0.0))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+    let tokens = |side: &str| -> f64 {
+        media.iter().fold(0.0, |sum, (item_side, unit, quantity, _)| {
+            if item_side == side && unit == "token" {
+                sum + quantity
+            } else {
+                sum
+            }
+        })
+    };
+    let text: Vec<(String, String, f64, f64)> = ["input", "output"]
+        .iter()
+        .map(|side| price("text", side, tokens(side)))
+        .collect();
+    let search_price = match json_field("webSearch", cost) {
+        Some(search) => {
+            json_number(json_field("price", &cost_override(&search, facts)))
+        }
+        None => None,
+    };
+    text.iter()
+        .chain(media.iter())
+        .fold(0.0, |sum, (_, _, _, usd)| sum + usd)
+        + (usage.web_searches.unwrap_or(0.0)
+            * search_price.unwrap_or(0.0)
+            * factor(vec!["webSearch".to_string(), "price".to_string()])
+            / 1000.0)
+}
+
+// OCaml: cost_facts ~usage ~body ~date ~utc_days ~utc_hours
+//        ?cache_ttl ()
+pub fn cost_facts(
+    usage: &crate::turn::Usage,
+    body: &Json,
+    date: &str,
+    utc_days: &str,
+    utc_hours: &str,
+    cache_ttl: Option<&str>,
+) -> Vec<(String, Fact)> {
+    let tier = match json_field("service_tier", body) {
+        Some(Json::String(tier)) => Some(tier),
+        _ => match json_field("speed", body) {
+            Some(Json::String(speed)) if speed == "fast" => {
+                Some("fast".to_string())
+            }
+            _ => None,
+        },
+    };
+    let context = match usage.contextTokens {
+        Some(value) => Some(value),
+        None => usage.inputTokens,
+    };
+    let mut facts: Vec<(String, Fact)> = Vec::new();
+    if let Some(n) = context {
+        facts.push(("context".to_string(), Fact::FactNumber(n)));
+    }
+    if let Some(s) = tier {
+        facts.push(("serviceTier".to_string(), Fact::FactString(s)));
+    }
+    if let Some(s) = cache_ttl {
+        facts.push((
+            "cacheTTL".to_string(),
+            Fact::FactString(s.to_string()),
+        ));
+    }
+    facts.push(("batch".to_string(), Fact::FactBool(false)));
+    facts.push(("date".to_string(), Fact::FactString(date.to_string())));
+    facts.push((
+        "utcDays".to_string(),
+        Fact::FactString(utc_days.to_string()),
+    ));
+    facts.push((
+        "utcHours".to_string(),
+        Fact::FactString(utc_hours.to_string()),
+    ));
+    facts
+}
+
+// --- Endpoint (route/endpoint.ts) ---
+
+pub fn trim_base_url(value: &str) -> String {
+    let mut len = value.len();
+    while len > 0 && value.as_bytes()[len - 1] == b'/' {
+        len -= 1;
+    }
+    value[..len].to_string()
+}
+
+pub fn encode_uri_component(value: &str) -> String {
+    let mut buf = String::with_capacity(value.len());
+    for c in value.bytes() {
+        if (c >= b'A' && c <= b'Z')
+            || (c >= b'a' && c <= b'z')
+            || (c >= b'0' && c <= b'9')
+            || b"-_.!~*'()".contains(&c)
+        {
+            buf.push(c as char);
+        } else {
+            buf.push_str(&format!("%{:02X}", c));
+        }
+    }
+    buf
+}
+
+pub fn valid_url(value: &str) -> bool {
+    match value.find(':') {
+        Some(colon) if colon > 0 => {
+            let scheme = &value[..colon];
+            let rest = &value[colon + 1..];
+            scheme.bytes().all(|c| {
+                (c >= b'a' && c <= b'z')
+                    || (c >= b'A' && c <= b'Z')
+                    || (c >= b'0' && c <= b'9')
+                    || b"+-.".contains(&c)
+            }) && rest.len() > 2
+                && &rest[..2] == "//"
+                && {
+                    let host = &rest[2..];
+                    host != ""
+                        && !host.starts_with('/')
+                        && !host.contains(' ')
+                }
+        }
+        _ => false,
+    }
+}
+
+pub fn apply_query(
+    url: &str,
+    query: &[(String, Vec<String>)],
+) -> String {
+    if query.is_empty() {
+        return url.to_string();
+    }
+    let (base, existing) = match url.find('?') {
+        Some(i) => (
+            url[..i].to_string(),
+            url[i + 1..]
+                .split('&')
+                .filter(|part| *part != "")
+                .map(|part| match part.find('=') {
+                    Some(eq) => (
+                        part[..eq].to_string(),
+                        part[eq + 1..].to_string(),
+                    ),
+                    None => (part.to_string(), "".to_string()),
+                })
+                .collect::<Vec<(String, String)>>(),
+        ),
+        None => (url.to_string(), Vec::new()),
+    };
+    let mut params = existing;
+    for (key, values) in query {
+        let encoded_key = encode_uri_component(key);
+        let first_index = params.iter().position(|(k, _)| *k == encoded_key);
+        let kept: Vec<(String, String)> = params
+            .into_iter()
+            .filter(|(k, _)| *k != encoded_key)
+            .collect();
+        let additions: Vec<(String, String)> = values
+            .iter()
+            .map(|value| {
+                (encoded_key.clone(), encode_uri_component(value))
+            })
+            .collect();
+        params = match first_index {
+            None => {
+                let mut kept = kept;
+                kept.extend(additions);
+                kept
+            }
+            Some(index) => {
+                // OCaml insert i items: additions before the item
+                // at position index of kept, or appended when
+                // index reaches the end of kept.
+                let mut out: Vec<(String, String)> = Vec::new();
+                let mut inserted = false;
+                for (i, item) in kept.into_iter().enumerate() {
+                    if i == index {
+                        out.extend(additions.iter().cloned());
+                        inserted = true;
+                    }
+                    out.push(item);
+                }
+                if !inserted {
+                    out.extend(additions);
+                }
+                out
+            }
+        };
+    }
+    format!(
+        "{}?{}",
+        base,
+        params
+            .iter()
+            .map(|(k, v)| format!("{}={}", k, v))
+            .collect::<Vec<_>>()
+            .join("&")
+    )
+}
+
+// OCaml: endpoint_render ?base_url ~path ?(query = []) ()
+pub fn endpoint_render(
+    base_url: Option<&str>,
+    path: &str,
+    query: &[(String, Vec<String>)],
+) -> Result<String, String> {
+    let url = format!("{}{}", trim_base_url(base_url.unwrap_or("")), path);
+    if valid_url(&url) {
+        Ok(apply_query(&url, query))
+    } else {
+        Err(format!("InvalidRequest: Invalid request URL: {}", url))
+    }
+}
+

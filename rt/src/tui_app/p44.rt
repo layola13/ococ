@@ -1,0 +1,963 @@
+// Ported from lib/tui_app.ml (ococ 0.1.249)
+// Part p44 of tui_app: source lines 34447-35087.
+// RT-TODO: fragment of a larger declaration (step_term_event or a
+// rendering fn); stitch with neighbouring parts in compile phase.
+// Labelled args positional with /*label=*/ markers; record type
+// names guessed from the update base; variant tuple payloads
+// flattened; OCaml == is physical equality, printed as ==; Vec
+// patterns use slice shape; string patterns match String (as_str
+// in compile phase); top-level signatures approximate.
+             Some((Image_preview, _)) => {
+/* media viewer zIndex 2500 < toast 2600 (ui/toast.tsx);
+      pip zIndex 2000 draws under the viewer */
+                 let viewer = if state.media_viewer {
+                     crate::tui_pixel::media_viewer_image(
+                         /*new_designs=*/ new_designs(state),
+                         /*theme=*/ theme,
+                         /*width=*/ width,
+                         /*height=*/ height,
+                         /*index=*/ state.image_index,
+                         /*playing=*/ state.media_playing,
+                         /*position=*/ state.media_position,
+                         /*duration=*/ state.media_duration,
+                         /*muted=*/ state.media_muted,
+                         /*volume=*/ state.media_volume,
+                         /*loop=*/ state.media_loop,
+                         /*info=*/ state.media_info,
+                         /*keys=*/ state.media_keys,
+                         /*keys_scroll=*/ state.media_keys_scroll,
+                         /*osd=*/ (state.media_osd).map(|__x| (fst)(__x)),
+                         /*zoom=*/ state.media_zoom,
+                         state.media_items,
+                     )
+                 } else {
+                     crate::tui_pixel::image_preview_image(
+                         /*base=*/ base(()),
+                         /*new_designs=*/ new_designs(state),
+                         /*theme=*/ theme,
+                         /*width=*/ width,
+                         /*height=*/ height,
+                         /*failed=*/ state.image_failed,
+                         /*index=*/ state.image_index,
+                         state.screens.images,
+                     )
+                 };
+                 crate::tui_pixel::overlay_toast_image(
+                     /*hovered=*/ state.toast_hovered,
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     state.toast_queue,
+                     viewer,
+                 )
+             }
+             Some((Help, _)) => {
+                 crate::tui_pixel::help_image(
+                     /*base=*/ base(()),
+                     /*new_designs=*/ new_designs(state),
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     palette_shortcut(state),
+                 )
+             }
+             Some((Icon_mean, panel)) => {
+                 crate::tui_pixel::panel_image(
+                     /*base=*/ base(()),
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     /*offset=*/ state.screen_scroll,
+                     /*max_body_height=*/ std::cmp::max(5, (height - 12)),
+                     panel,
+                 )
+             }
+             Some((File_preview | File_list, panel)) => {
+/* lines are pre-sliced at open_panel time */
+                 crate::tui_pixel::panel_image(
+                     /*base=*/ base(()),
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     panel,
+                 )
+             }
+             Some((Status, _)) => {
+                 crate::tui_pixel::status_image(
+                     /*base=*/ base(()),
+                     /*new_designs=*/ new_designs(state),
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     state.mcp_servers,
+                 )
+             }
+             Some((Debug, _)) => {
+                 crate::tui_pixel::debug_image(
+                     /*base=*/ base(()),
+                     /*new_designs=*/ new_designs(state),
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     /*copied=*/ state.debug_copied,
+                     state.debug_entries,
+                 )
+             }
+             Some((Usage, _)) => {
+                 crate::tui_pixel::usage_view_image(
+                     /*base=*/ base(()),
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     state.usage_view,
+                 )
+             }
+             Some((Usage_model, _)) => {
+                 match state.usage_model {
+                     Some(detail) => {
+                         crate::tui_pixel::usage_model_image(
+                             /*base=*/ base(()),
+                             /*theme=*/ theme,
+                             /*width=*/ width,
+                             /*height=*/ height,
+                             detail,
+                         )
+                     }
+                     None => {
+                         crate::tui_pixel::usage_image(
+                             /*base=*/ base(()),
+                             /*theme=*/ theme,
+                             /*width=*/ width,
+                             /*height=*/ height,
+                             Vec::new(),
+                         )
+                     }
+                 }
+             }
+             Some((Highlights, _)) => {
+                 crate::tui_pixel::highlights_image(
+                     /*base=*/ base(()),
+                     /*new_designs=*/ new_designs(state),
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     /*offset=*/ state.screen_scroll,
+                     /*version=*/ state.screens.highlights_version,
+                     state.screens.highlights_items,
+                 )
+             }
+             Some((Shell_output, _)) => {
+                 match state.screens.shell_view {
+                     Some(view) => {
+                         crate::tui_pixel::shell_image(
+                             /*base=*/ base(()),
+                             /*new_designs=*/ new_designs(state),
+                             /*theme=*/ theme,
+                             /*width=*/ width,
+                             /*height=*/ height,
+                             /*offset=*/ state.screen_scroll,
+                             /*copied=*/ state.shell_copied,
+                             view,
+                         )
+                     }
+                     None => {
+                         crate::tui_pixel::panel_image(
+                             /*base=*/ base(()),
+                             /*theme=*/ theme,
+                             /*width=*/ width,
+                             /*height=*/ height,
+                             crate::tui_dialogs::make_panel(
+                             /*theme=*/ theme,
+                             /*title=*/ crate::tui_screens::shell_title,
+                             vec![crate::tui_screens::shell_loading],
+                             ),
+                         )
+                     }
+                 }
+             }
+             Some((Error_details, _)) => {
+                 match state.screens.error_details {
+                     Some(details) => {
+                         crate::tui_pixel::error_image(
+                             /*base=*/ base(()),
+                             /*new_designs=*/ new_designs(state),
+                             /*size=*/ if state.mcp_detail != None {
+                             crate::tui_dialog::Medium
+                             } else {
+                             crate::tui_dialog::Large
+                             },
+                             /*theme=*/ theme,
+                             /*width=*/ width,
+                             /*height=*/ height,
+                             /*offset=*/ state.screen_scroll,
+                             /*copied=*/ state.error_copied,
+                             details,
+                         )
+                     }
+                     None => {
+                         crate::tui_pixel::panel_image(
+                             /*base=*/ base(()),
+                             /*theme=*/ theme,
+                             /*width=*/ width,
+                             /*height=*/ height,
+                             crate::tui_dialogs::make_panel(
+                             /*theme=*/ theme,
+                             /*title=*/ "Error".to_string(),
+                             Vec::new(),
+                             ),
+                         )
+                     }
+                 }
+             }
+             Some((Rename, _)) => {
+                 crate::tui_pixel::prompt_image(
+                     /*base=*/ base(()),
+                     /*new_designs=*/ new_designs(state),
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     /*title=*/ crate::tui_dialogs::rename_title,
+                     /*placeholder=*/ crate::tui_dialogs::rename_placeholder,
+                     /*value=*/ state.rename_text,
+                     /*cursor=*/ state.rename_cursor,
+                     (),
+                 )
+             }
+             Some((Secret, _)) => {
+                 crate::tui_pixel::prompt_image(
+                     /*base=*/ base(()),
+                     /*new_designs=*/ new_designs(state),
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     /*title=*/ (format!("{}{}", "Provide ".to_string(), state.secret_name)),
+                     /*placeholder=*/ "Secret value".to_string(),
+                     /*value=*/ std::iter::repeat((b'*') as char).take(((state.rename_text).len() as i64) as usize).collect::<String>(),
+                     /*cursor=*/ state.rename_cursor,
+                     (),
+                 )
+             }
+             Some((Mcp_detail, panel)) => {
+                 crate::tui_pixel::panel_image(
+                     /*base=*/ base(()),
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     panel,
+                 )
+             }
+             Some((Go_upsell, _)) => {
+                 crate::tui_pixel::go_upsell_image(
+                     /*base=*/ base(()),
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     /*selected=*/ state.go_selected,
+                     /*elapsed_ms=*/ ((state.live.frame) as f64 * 40.0),
+                     /*animate=*/ match
+                         state.settings_stored(
+                             (crate::tui_dialogs::settings).iter().find(|__x| ((|setting| setting.path == vec!["animations".to_string()]))((*__x).clone())).cloned().unwrap(),
+                         )
+                     {
+                         Some(crate::tui_dialogs::SBool(value)) => value,
+                         _ => true,
+                     },
+                     (),
+                 )
+             }
+             Some((Go_upsell_connect, _)) => {
+                 crate::tui_pixel::go_upsell_connect_image(
+                     /*base=*/ base(()),
+                     /*new_designs=*/ new_designs(state),
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     /*attempt=*/ Some(state.go_attempt),
+                     /*title=*/ state.go_connect_title,
+                     (),
+                 )
+             }
+             Some((Btw_prompt, _)) => {
+                 crate::tui_pixel::prompt_image(
+                     /*base=*/ base(()),
+                     /*new_designs=*/ new_designs(state),
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     /*title=*/ crate::tui_screens::btw_title,
+                     /*placeholder=*/ crate::i18n::tr("Ask anything".to_string()),
+                     /*value=*/ state.rename_text,
+                     /*cursor=*/ state.rename_cursor,
+                     (),
+                 )
+             }
+             Some((Worktree_name, _)) => {
+                 crate::tui_pixel::prompt_image(
+                     /*base=*/ base(()),
+                     /*new_designs=*/ new_designs(state),
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     /*title=*/ crate::worktree::name_dialog_title,
+                     /*placeholder=*/ crate::worktree::name_dialog_placeholder,
+                     /*value=*/ state.rename_text,
+                     /*cursor=*/ state.rename_cursor,
+                     (),
+                 )
+             }
+             Some((Open_new_worktree, _)) => {
+                 let project_name = match state.open_view_project {
+                     Some(project_id) => {
+                         match (state.screens.open_projects).iter().find(|__x| ((|p| p.project_id == Some(project_id)))((*__x).clone())).cloned() { Some(__x) => ((|p| p.name))(__x), None => None }
+                     }
+                     None => None,
+                 };
+                 crate::tui_pixel::prompt_image(
+                     /*base=*/ base(()),
+                     /*new_designs=*/ new_designs(state),
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     /*size=*/ crate::tui_dialog::Large,
+                     /*description=*/ |width| {
+                         crate::tui_pixel::paragraph(
+                             /*fg=*/ theme.text_muted,
+                             /*bg=*/ theme.dialog_background_base,
+                             /*width=*/ width,
+                             crate::tui_screens::open_new_worktree_description,
+                         )
+                     },
+                     /*title=*/ crate::tui_screens::open_new_worktree_title(project_name),
+                     /*placeholder=*/ crate::tui_screens::open_new_worktree_placeholder,
+                     /*value=*/ state.rename_text,
+                     /*cursor=*/ state.rename_cursor,
+                     (),
+                 )
+             }
+             Some((Btw, _)) => {
+                 crate::tui_pixel::btw_image(
+                     /*base=*/ base(()),
+                     /*new_designs=*/ new_designs(state),
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     /*offset=*/ state.screen_scroll,
+                     /*session_label=*/ session_link_label_of(state),
+                     /*copied=*/ state.btw_copied,
+                     /*question=*/ state.btw_question,
+                     /*answer=*/ state.btw_answer,
+                     (),
+                 )
+             }
+             Some((Goal_panel, _)) => {
+                 match state.goal_view {
+                     Some(goal) => {
+                         crate::tui_pixel::goal_image(
+                             /*base=*/ base(()),
+                             /*new_designs=*/ new_designs(state),
+                             /*theme=*/ theme,
+                             /*width=*/ width,
+                             /*height=*/ height,
+                             /*offset=*/ state.screen_scroll,
+                             goal,
+                         )
+                     }
+                     None => base(()),
+                 }
+             }
+             Some((Automation_detail, panel)) => {
+                 let view = automations_view_of(state);
+                 crate::tui_pixel::panel_image(
+                     /*base=*/ base(()),
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     /*offset=*/ view.av_scroll,
+                     /*max_body_height=*/ std::cmp::max(3, (height - (height / 4) - 10)),
+                     panel,
+                 )
+             }
+             Some((Execute_panel, _)) => {
+                 match execute_view_of(state) {
+                     Some(view) => {
+                         crate::tui_pixel::execute_image(
+                             /*base=*/ base(()),
+                             /*new_designs=*/ new_designs(state),
+                             /*theme=*/ theme,
+                             /*width=*/ width,
+                             /*height=*/ height,
+                             /*offset=*/ state.screen_scroll,
+                             /*title=*/ Some((state.execute_given).map(|__x| (fst)(__x))),
+                             /*label=*/ ((state.execute_given).map(|__x| (snd)(__x))).unwrap_or("Code".to_string()),
+                             /*copied=*/ state.execute_copied,
+                             view,
+                         )
+                     }
+                     None => base(()),
+                 }
+             }
+             Some((Alert, _)) => {
+                 crate::tui_pixel::alert_image(
+                     /*base=*/ base(()),
+                     /*new_designs=*/ new_designs(state),
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     /*title=*/ state.alert_title,
+                     /*message=*/ state.alert_message,
+                     (),
+                 )
+             }
+             Some((Export_options, _)) => {
+                 if new_designs(state) {
+                     crate::tui_pixel::select_image(
+                         /*base=*/ base(()),
+                         /*new_designs=*/ true,
+                         /*theme=*/ theme,
+                         /*width=*/ width,
+                         /*height=*/ height,
+                         crate::tui_screens::export_dialog(
+                             /*theme=*/ theme,
+                             /*color_enabled=*/ tui(state).color_enabled,
+                             /*selected_row=*/ state.export_row,
+                             state.export_options,
+                         ),
+                     )
+                 } else {
+                     crate::tui_pixel::export_options_image(
+                         /*base=*/ base(()),
+                         /*new_designs=*/ false,
+                         /*theme=*/ theme,
+                         /*width=*/ width,
+                         /*height=*/ height,
+                         state.export_options,
+                     )
+                 }
+             }
+             Some((Export_result, _)) => {
+                 crate::tui_pixel::export_result_image(
+                     /*base=*/ base(()),
+                     /*new_designs=*/ new_designs(state),
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     /*copied=*/ state.export_copied,
+                     /*path=*/ state.export_path,
+                     (),
+                 )
+             }
+             Some((Workspace_changes, _)) => {
+                 crate::tui_pixel::workspace_file_changes_image(
+                     /*base=*/ base(()),
+                     /*new_designs=*/ new_designs(state),
+                     /*theme=*/ theme,
+                     /*width=*/ width,
+                     /*height=*/ height,
+                     /*title=*/ Some(state.workspace_changes_title),
+                     /*message=*/ Some(state.workspace_changes_message),
+                     /*confirm=*/ state.workspace_changes_confirm,
+                     /*active=*/ state.workspace_changes_active,
+                     /*offset=*/ state.screen_scroll,
+                     state.workspace_changes,
+                 )
+             }
+             Some((Diff, _)) => diff_image_overlay(state, base_lines(state)),
+             Some((Compact | Plugins | Stats | Terminal, _)) => base_lines(state),
+             None => {
+                 match state.dialog {
+                     Some((_, _)) if state.text_selection != None => base_lines(state),
+/* selection highlight lives in the line layer; the
+          pixel select image has no reverse-video overlay */
+                     Some((_, dialog)) => {
+                         crate::tui_pixel::select_image(
+                             /*new_designs=*/ new_designs(state),
+                             /*frame=*/ ((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() / 0.08)) as i64,
+                             /*animations=*/ state.sidebar.animations,
+                             /*base=*/ dim_base_lines(
+                             State {
+                             dialog: None,
+                             toast_queue: crate::tui_screens::toast_empty,
+                             ..state.clone()
+                             },
+                             ),
+                             /*theme=*/ theme,
+                             /*width=*/ width,
+                             /*height=*/ height,
+                             /*footer_hovered=*/ Some(state.footer_hover),
+                             dialog,
+                         )
+                     }
+                     None => {
+                         let base = base_lines(
+                             State { toast_queue: crate::tui_screens::toast_empty, ..state.clone() },
+                         );
+                         let base = if !(state.screens.session_scrollbar) || is_home(state) {
+                             base
+/* config session.scrollbar: transcript scrollbar at
+              the content column's right edge (paddingLeft 1,
+              viewport paddingRight 1), thumb bottom-anchored
+              like the sticky scrollbox; visible even when the
+              rows fit, as verticalScrollbarOptions visible */
+                         } else {
+                             let layout = layout_of(/*width=*/ width, state);
+                             let (total, view, _max_offset, offset) = transcript_metrics(state);
+                             crate::tui_pixel::overlay(
+                             /*x=*/ (layout.tabs_width + layout.content_width - 1),
+                             /*y=*/ (if layout.tabs_horizontal { 1 } else { 0 }),
+                             crate::tui_pixel::scrollbar_image(
+                             /*theme=*/ theme,
+                             /*height=*/ view,
+                             /*total=*/ total,
+                             /*view=*/ view,
+                             /*offset=*/ offset,
+                             ),
+                             base,
+                             )
+                         };
+/* pip zIndex 2000: under dialogs (3000) and toast,
+          over the session; it never takes keyboard focus */
+                         let base = match state.pip_item {
+                             None => base,
+                             Some(item) => {
+                             let (x, y, pip) = crate::tui_pixel::media_pip_image(
+                             /*theme=*/ theme,
+                             /*width=*/ width,
+                             /*height=*/ height,
+                             /*item=*/ item,
+                             /*playing=*/ state.pip_playing,
+                             /*position=*/ state.pip_position,
+                             /*duration=*/ state.pip_duration,
+                             /*muted=*/ state.pip_muted,
+                             /*loop=*/ state.pip_loop,
+                             /*moved=*/ Some(state.pip_moved),
+                             (),
+                             );
+                             crate::tui_pixel::overlay(/*x=*/ x, /*y=*/ y, pip, base)
+                             }
+                         };
+                         let base = draft_strip_overlay(state, base);
+                         crate::tui_pixel::overlay_toast_image(
+                             /*hovered=*/ state.toast_hovered,
+                             /*theme=*/ theme,
+                             /*width=*/ width,
+                             /*height=*/ height,
+                             state.toast_queue,
+                             base,
+                         )
+                     }
+                 }
+             }
+         }
+     }
+ }
+}
+
+/* Kitty/Sixel escape overlay for the image preview dialog, to be
+written after the cell frame; [None] on the blocks protocol or
+when no preview is open. */
+pub fn graphics_overlay(state: State) {
+ match state.panel {
+     Some((Image_preview, _)) if !(state.media_viewer) => {
+         crate::tui_pixel::image_preview_graphics(
+             /*width=*/ width(state),
+             /*height=*/ height(state),
+             /*failed=*/ state.image_failed,
+             /*index=*/ state.image_index,
+             state.screens.images,
+         )
+     }
+     _ => None,
+ }
+}
+
+/* Cursor cell (0-based): prompt textarea position inside the
+content column. Hidden under a dialog or permission footer. */
+/* FormPrompt textarea cursor (form.tsx): textual fields and
+the custom-answer editor carry the hardware cursor at the
+end of the typed text; picking options shows none. The
+old cursor_of_state fell through to the prompt cursor,
+landing it under the form at the wrong row. */
+pub fn form_cursor(state: State) {
+ match visible_form(state) {
+     None => None,
+     Some(view) => {
+         if crate::form_present::confirm(view) {
+             None
+         } else {
+             match crate::form_present::current_field(view) {
+                 None => None,
+                 Some(field) => {
+                     let layout = layout(state);
+                     let strip = if layout.tabs_horizontal { 1 } else { 0 };
+                     let pad = if is_home(state) { 2 } else { narrow_pad(width(state)) };
+                     let inner = std::cmp::max(1, (layout.content_width - (2 * pad)));
+                     let form_len = (form_lines(/*color=*/ false, /*height=*/ height(state), /*width=*/ inner, state, view)).len() as i64;
+                     let form_top = strip + (height(state) - strip) - 1 - form_len;
+                     let origin_rows = match state.form_owner {
+                         Some(owner) if ask_origin(state, owner) != None => 1,
+                         _ => 0,
+                     };
+                     let body_top = 1 + 2 + origin_rows + (if crate::form_present::single(view) { 0 } else { 2 }) + 2;
+/* heading + blank */
+                     let clamp_x = |x| std::cmp::max(0, std::cmp::min(x, (width(state) - 1)));
+                     if crate::form_present::textual(field) {
+                         let text_lines = (view.text).split((b'\n') as char).map(|__p| __p.to_string()).collect::<Vec<_>>();
+                         let last = match (text_lines).iter().rev().cloned().collect::<Vec<_>>() {
+                             [last, _ @ ..] => last,
+                             [] => "".to_string(),
+                         };
+                         Some(
+                             (
+                             clamp_x((layout.tabs_width + pad + 1 + 3 + crate::tui::text_width(last))),
+                             form_top + body_top + (text_lines).len() as i64 - 1,
+                             ),
+                         )
+                     } else if view.editing && crate::form_present::has_custom(field) {
+                         let rows = crate::form_present::rows_of(view, field);
+                         let spans = (rows).iter().fold(0, |__acc, __x| ((|acc, (_, _, description)| acc + 1 + (match description { Some(d) if d != "".to_string() => 1, _ => 0 })))(__acc, __x.clone()));
+                         let multi = field.type_ == "multiselect".to_string();
+                         let prefix = 2
+                             + (format!("{}. ", ((rows).len() as i64 + 1))).len() as i64
+                             + if multi { 4 } else { 0 };
+                         Some(
+                             (
+                             clamp_x(
+                             layout.tabs_width
+                             + pad
+                             + 1
+                             + prefix
+                             + crate::tui::text_width(view.text),
+                             ),
+                             form_top + body_top + spans,
+                             ),
+                         )
+                     } else {
+                         None
+                     }
+                 }
+             }
+         }
+     }
+ }
+}
+
+/* config cursor.style/blinking -> DECSCUSR parameter */
+pub fn cursor_style_param(state: State) {
+ match (state.screens.cursor_style, state.screens.cursor_blinking) {
+     ("underline", true) => Some(3),
+     ("underline", false) => Some(4),
+     ("line", true) => Some(5),
+     ("line", false) => Some(6),
+     ("default", _) => Some(0),
+     (_, true) => Some(1),
+     (_, false) => Some(2),
+ }
+}
+
+pub fn cursor_of_state(state: State) {
+ if {
+     state.terminal_active
+         && state.terminal_focused
+         && state.panel == None
+         && state.dialog == None
+         && state.connect_view == None
+         && state.terminal_failure == None
+ } {
+     match state.terminal_screen {
+         Some(screen) if crate::tui_feature::vt_cursor_visible(screen) => {
+             let (cx, cy) = crate::tui_feature::vt_cursor(screen);
+             let layout = layout(state);
+             let pane_x = layout.tabs_width + layout.content_width;
+             let strip = if layout.tabs_horizontal { 1 } else { 0 };
+             Some(
+                 (
+                     std::cmp::min((width(state) - 1), (pane_x + 1 + cx)),
+                     std::cmp::min((height(state) - 1), (strip + cy)),
+                 ),
+             )
+         }
+         _ => None,
+     }
+ } else if {
+     match state.panel {
+         Some((Rename | Secret | Btw_prompt | Worktree_name | Open_new_worktree, _)) => true,
+         _ => false,
+     }
+ } {
+     Some(
+         crate::tui_pixel::prompt_cursor(
+             /*width=*/ width(state),
+             /*height=*/ height(state),
+             /*value=*/ state.rename_text,
+             /*cursor=*/ state.rename_cursor,
+         ),
+     )
+ } else if state.connect_view != None {
+/* DialogPrompt textarea cursor, description rows above it */
+     let w = width(state);
+     let h = height(state);
+     let bw = crate::tui_pixel::box_width(/*width=*/ w, crate::tui_dialog::Medium);
+     let inner = std::cmp::max(1, (bw - (2 * crate::tui_dialog::dialog_inset)));
+     let wrap = |text| crate::tui_dialog::wrap_line_count(inner, text);
+     let cursor_at = |description_parts, value, cursor| {
+         let lay = crate::tui_pixel::prompt_layout(/*width=*/ w, /*height=*/ h, ());
+         let offset = match description_parts {
+             [] => 0,
+             parts => {
+                 (parts).iter().fold(0, |__acc, __x| (|a, b| a + b)(__acc, __x.clone()))
+                     + ((parts).len() as i64 - 1)
+                     + 1
+             }
+         };
+         let (x, _y) = crate::tui_pixel::prompt_cursor(/*width=*/ w, /*height=*/ h, /*value=*/ value, /*cursor=*/ cursor);
+         Some((x, lay.prompt_input_y + offset))
+     };
+     match state.connect_view {
+         Some(Connect_key(prompt)) => {
+             cursor_at(
+                 (match prompt.cp_error { Some(error) => vec![wrap(error)], None => Vec::new() }),
+                 prompt.cp_text,
+                 prompt.cp_cursor,
+             )
+         }
+         Some(Connect_oauth_code(prompt, attempt)) | Some(Connect_oauth_paste(prompt, attempt)) => {
+             let paste = match state.connect_view { Some(Connect_oauth_paste(_)) => true, _ => false };
+             cursor_at(
+                 [
+                     vec![wrap(attempt.instructions)],
+                     [
+                         (match attempt.notice { Some(notice) => vec![wrap(notice)], None => Vec::new() }),
+                         [
+                             vec![
+                             (crate::connect::link_rows(/*terminal_width=*/ w, attempt.url)).len() as i64,
+                             ],
+                             [
+                             if paste {
+                             vec![wrap(crate::connect::paste_waiting_text)]
+                             } else {
+                             Vec::new()
+                             },
+                             match prompt.cp_error {
+                             Some(error) => vec![wrap(error)],
+                             None => Vec::new(),
+                             },
+                             ].concat(),
+                         ].concat(),
+                     ].concat(),
+                 ].concat(),
+                 prompt.cp_text,
+                 prompt.cp_cursor,
+             )
+         }
+         Some(Connect_rename_account(rename)) => cursor_at(Vec::new(), rename.text, rename.cursor),
+         Some(Connect_form(form)) => {
+             match connect_form_current(form) {
+                 Some(field) if {
+                     form.cf_editing
+                         || field.field_type != "boolean".to_string()
+                             && field.field_type != "multiselect".to_string()
+                             && field.field_type != "external".to_string()
+                             && !(field.has_options)
+                 } => {
+                     cursor_at(
+                         [
+                             match field.description { Some(text) => vec![wrap(text)], None => Vec::new() },
+                             match form.cf_error { Some(error) => vec![wrap(error)], None => Vec::new() },
+                         ].concat(),
+                         form.cf_text,
+                         form.cf_cursor,
+                     )
+                 }
+                 _ => None,
+             }
+         }
+         _ => None,
+     }
+ } else if dialog_open(state) {
+     match state.dialog {
+         Some((_, dialog)) if dialog.render_filter => {
+/* the one hardware cursor in the dialog input row, at
+        the edit position (prompt_display draws no cursor
+        glyph of its own). Generic prompt dialogs pad to
+        dialog_inset, select dialogs to the list inset --
+        using the list inset for both put the cursor one
+        cell past the text, beside the old drawn block. */
+             let lay = crate::tui_dialog::layout(/*width=*/ width(state), /*height=*/ height(state), dialog);
+             let y = if crate::tui_dialog::search_in_title(dialog) {
+                 lay.header_y
+             } else {
+                 lay.header_y + lay.header_height - crate::tui_dialog::prompt_row_count(dialog)
+                     + crate::tui_dialog::prompt_cursor_row(dialog)
+             };
+             let inset = crate::tui_dialog::inset_of(dialog);
+             let inner = std::cmp::max(1, (lay.box_width - (2 * inset)));
+             let col = std::cmp::min(crate::tui_dialog::prompt_cursor_col(dialog), (inner - 1));
+             Some((lay.box_x + inset + col, y))
+         }
+         _ => None,
+     }
+ } else if awaiting_visible_permission(state) {
+     None
+ } else if composer_visible(state) {
+     None
+ } else if visible_form(state) != None {
+     form_cursor(state)
+/* Geometry shared with render_lines/content_lines_inner:
+    tab strip row, body height, session column padding, home
+    centering, footer/slot row counts. The old formula used
+    the full height for the home block (ignoring the strip)
+    and added the strip again for sessions, landing the
+    cursor one row below the input text. */
+ } else {
+     let layout = layout(state);
+     let content = layout.content_width;
+     let strip = if layout.tabs_horizontal { 1 } else { 0 };
+     let app_rows = (app_slot_lines(state)).len() as i64;
+     let body_height = std::cmp::max(1, (height(state) - strip - app_rows));
+     let home = is_home(state);
+     let session_pad = if home { 0 } else { narrow_pad(width(state)) };
+     let inner_width = if home { content } else { std::cmp::max(1, (content - (2 * session_pad))) };
+     let prompt_width = if home {
+/* same page padding as content_lines_inner */
+         std::cmp::min(75, std::cmp::max(1, (inner_width - (2 * (if width(state) < 44 { 1 } else { 2 })))))
+     } else {
+         inner_width
+     };
+     let prompt_left = (inner_width - prompt_width + 1) / 2;
+     let padding = narrow_pad(width(state));
+     let visual = prompt_visual(
+         /*terminal_width=*/ width(state),
+         /*prompt_width=*/ prompt_width,
+         /*height=*/ height(state),
+         state,
+     );
+/* FindBar input row: one shown row, cursor after the query
+    prefix (tail-windowed like the bar) */
+     let (col, shown, visible_index) = if state.find_open && !(home) {
+         let inner = std::cmp::max(0, (prompt_width - 1 - (2 * padding)));
+         let cursor = std::cmp::max(0, std::cmp::min(state.find_cursor, (state.find_query).len() as i64));
+         (
+             std::cmp::min(inner, crate::tui::text_width((state.find_query)[((0) as usize)..(((0) + (cursor)) as usize)].to_string() /* RT-TODO: OCaml byte slice */)),
+             1,
+             0,
+         )
+     } else {
+         (visual.pv_cursor_col, visual.pv_shown, visual.pv_cursor_row - visual.pv_start)
+     };
+     let composer = composer_rows(/*width=*/ inner_width, state);
+     let footer_rows = if state.find_open && !(home) {
+         1
+     } else {
+         (slot_compose(state, "prompt.footer".to_string(), (if builtin_disabled(state, "opencode.prompt.footer".to_string()) { Vec::new() } else { vec!["".to_string()] }))).len() as i64
+     };
+/* app claims sit below the route box: a session frame's
+    bottom-anchored prompt moves up by their rows; the home
+    block already centers inside the reduced body height */
+     let app_shift = if home { 0 } else { -(app_rows) };
+     let strip_rows = if state.find_open && !(home) {
+         0
+     } else {
+         draft_strip_rows(
+             state,
+             /*width=*/ std::cmp::max(0, (prompt_width - 1 - (2 * padding))),
+             /*terminal_height=*/ height(state),
+         )
+     };
+     let (row, excess) = if home {
+/* logo form by terminal size, as rendered */
+         let logo = if height(state) < 12 {
+             0
+         } else if width(state) < 22 {
+             3
+         } else if width(state) < 44 {
+             7
+         } else {
+             4
+         };
+         let update_rows = if state.update_dismissed {
+             0
+         } else {
+             match
+                 crate::tui_screens::update_notification_of_state(
+                     /*remote=*/ state.screens.update_remote,
+                     state.screens.update_state,
+                 )
+             {
+                 Some(notification) => {
+                     if crate::tui_feature::update_notification_text(notification) != None { 1 } else { 0 }
+                 }
+                 None => 0,
+             }
+         };
+         let slot_lines = if builtin_disabled(state, "opencode.home.footer".to_string()) {
+             (slot_compose(state, "home.footer".to_string(), Vec::new())).len() as i64
+         } else {
+             std::cmp::max(0, ((slot_compose(state, "home.footer".to_string(), vec!["".to_string()])).len() as i64 - 1))
+         };
+/* block: logo + 2 gap + update + composer + prompt
+        (pad + shown + pad + metadata + border) + footer */
+         let block = logo
+             + 2
+             + update_rows
+             + composer
+             + shown
+             + 4
+             + strip_rows
+             + footer_rows
+             + (if state.reply_target != None { 2 } else { 0 });
+/* same footer row count as content_lines_inner: the
+        builtin home footer is 3/1/0 rows by terminal size */
+         let home_footer_rows = if builtin_disabled(state, "opencode.home.footer".to_string()) {
+             0
+         } else if height(state) >= 16 && width(state) >= 44 {
+             3
+         } else if height(state) >= 14 && width(state) >= 44 {
+             1
+         } else {
+             0
+         };
+         let avail = std::cmp::max(0, (body_height - home_footer_rows - slot_lines));
+         let slack = std::cmp::max(0, (avail - block));
+         let top = std::cmp::min(slack, (if slack <= 3 { slack } else { (slack - 2) / 2 + 3 }));
+         let total = top + block + (slack - top) + slot_lines + home_footer_rows;
+         (
+             strip
+                 + top
+                 + logo
+                 + 2
+                 + update_rows
+                 + composer
+                 + (if state.reply_target != None { 2 } else { 0 })
+                 + strip_rows
+                 + 1
+                 + visible_index,
+             std::cmp::max(0, (total - body_height)),
+         )
+     } else {
+         let composer_top = (slot_compose(state, "session.composer.top".to_string(), Vec::new())).len() as i64;
+/* session.preview rows render below the footer, so
+        the composer (and its hardware cursor) move up by
+        that many rows; ignoring them left the cursor on
+        the preview's Swarm line instead of in the main
+        composer input (user 2026-12-30) */
+         let preview_rows = (slot_compose(state, "session.preview".to_string(), Vec::new())).len() as i64;
+         let bottom = composer_top + composer + shown + 4 + strip_rows + footer_rows + preview_rows + 1;
+/* rows below the cursor text row: remaining text rows,
+        pad, metadata, bottom border, footer, preview,
+        trailing pad. Bottom-anchored: the tab strip is
+        already inside [height], never added again. */
+         (
+             height(state) - 5 - footer_rows - preview_rows - (shown - 1 - visible_index),
+             std::cmp::max(0, (bottom - body_height)),
+         )
+     };
+     let row = row + app_shift - excess;
+     let x = layout.tabs_width + session_pad + prompt_left + 1 + padding + col;
+     Some(
+         (
+             std::cmp::min(x, std::cmp::max(0, (width(state) - 1))),
+             std::cmp::max(0, std::cmp::min(row, (height(state) - 1))),
+         ),
+     )
+ }
+}

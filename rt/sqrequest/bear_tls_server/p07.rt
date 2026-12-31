@@ -1,0 +1,175 @@
+pub fn load_anchors_pem(pem: _) {
+  match pem_blocks /*~*/label: "CERTIFICATE" pem {
+  Error _ => Error "sqrequest: cannot parse CA bundle"
+  Ok [] => Error "sqrequest: CA bundle has no certificates"
+  Ok ders => 
+      let mut anchors = list::filter_map parse_cert ders;
+      if anchors = [] { Error "sqrequest: CA bundle unparseable"
+      } else { Ok anchors
+
+}
+pub fn verify_server_chain(anchors_pem: _, host: _, ders: _) {
+  let mut pem_result = 
+    match anchors_pem {
+    Some pem => Ok pem
+    None => 
+        let mut try_paths = match __arg { // RT-TODO: function
+          [] => (
+              match sq_system_ca_pem () {
+              Some pem => Ok pem
+              None => 
+                  Error
+                    "sqrequest: no system CA bundle found (tried \
+                     /etc/ssl/certs/ca-certificates.crt etc.)")
+          | path /*RT-TODO: cons ::*/ , rest => (
+              match read_whole_file path {
+              Some pem => Ok pem
+              None => try_paths rest)
+        try_paths default_ca_paths
+  match pem_result {
+  Error _ as e => e
+  Ok pem => (
+      match load_anchors_pem pem {
+      Error _ as e => e
+      Ok anchors => (
+          match ders {
+          [] => Error "sqrequest: server sent no certificate"
+          | leaf_der /*RT-TODO: cons ::*/ , _ => (
+              match parse_cert leaf_der {
+              None => Error "sqrequest: unparseable leaf certificate"
+              Some leaf => 
+                  /* Chain/signature first; hostname identity only
+                     on a verified chain (audit S1), so an
+                     unauthenticated SAN never drives matching. */
+                  let mut code = 
+                    verify_chain_eku [ 1; 3; 6; 1; 5; 5; 7; 3; 1 ]
+                      anchors ders
+                  if code != 0 {
+                    Error
+                      (format!
+                         "sqrequest: certificate chain verification \
+                          failed (X509_V_ERR %d)"
+                         code)
+                  } else { if !(hostname_matches host leaf) {
+                    Error
+                      ("sqrequest: certificate does not match host "
+                      + host)
+                  } else { Ok ())))
+
+}
+pub fn verify_certificate_verify(leaf_der: _, sigalg: _, transcript_hash: _, signature: _) {
+  match parse_cert leaf_der {
+  None => false
+  Some leaf => (
+      match public_key_of_cert leaf {
+      None => false
+      Some pub => 
+          let mut content = 
+            certificate_verify_content /*~*/client: false transcript_hash
+          (match (pub, sigalg) {
+           Rsa_pub (n, e, false), 0x0804 => 
+               rsa_pss_verify n e 0 content signature
+           Rsa_pub (n, e, false), 0x0805 => 
+               rsa_pss_verify n e 1 content signature
+           Rsa_pub (n, e, false), 0x0806 => 
+               rsa_pss_verify n e 2 content signature
+           Rsa_pub (n, e, true), 0x0809 => 
+               rsa_pss_verify n e 0 content signature
+           Rsa_pub (n, e, true), 0x080a => 
+               rsa_pss_verify n e 1 content signature
+           Rsa_pub (n, e, true), 0x080b => 
+               rsa_pss_verify n e 2 content signature
+           Ec_pub (curve, point), 0x0403 => 
+               ecdsa_verify curve point 0 content signature
+           Ec_pub (curve, point), 0x0503 => 
+               ecdsa_verify curve point 1 content signature
+           Ec_pub (curve, point), 0x0603 => 
+               ecdsa_verify curve point 2 content signature
+           Ed_pub pk, 0x0807 => ed_verify pk content signature
+           _ => false))
+
+/* ---------- [sqrequest] TLS 1.2 client additions ----------
+   P-384 ECDHE (groups 29/23/24 are in the Bun ClientHello) and
+   ServerKeyExchange signature verification against the leaf key.
+   Same internals as the TLS 1.3 CertificateVerify path. */
+
+}
+pub fn ecdhe_keypair_of_curve(c: _, nbytes: _, rng: _) {
+  let attempt = |tries| {  };
+    if tries <= 0 { None
+    } else {
+      let mut d_bytes = rng nbytes;
+      let mut d = bn_of_bytes_be d_bytes c.cn.ml;
+      if bn_is_zero d || bn_cmp d c.cn.mn >= 0 { attempt (tries - 1)
+      } else {
+        match ec_pub_of_priv c d_bytes {
+        None => attempt (tries - 1)
+        Some pub => Some (d_bytes, pub)
+  attempt 100
+
+}
+pub fn ecdhe_shared_of_curve(c: _, nbytes: _, priv: _, peer_pub: _) {
+  match ec_parse_pub c peer_pub {
+  None => None
+  Some q => (
+      let mut d = bn_of_bytes_be priv c.cn.ml;
+      if bn_is_zero d || bn_cmp d c.cn.mn >= 0 { None
+      } else {
+        match ec_to_affine c (ec_mul c d q) {
+        None => None
+        Some (x, _) => Some (bn_to_bytes_be x nbytes))
+
+}
+pub fn ecdhe_p384_keypair(rng: _) {
+  ecdhe_keypair_of_curve (lazy_mod::force curve_p384) 48 rng
+
+}
+pub fn ecdhe_p384_shared(priv: _, peer_pub: _) {
+  ecdhe_shared_of_curve (lazy_mod::force curve_p384) 48 priv peer_pub
+
+/* Verify a TLS 1.2 ServerKeyExchange signature: [msg] is
+   client_random || server_random || ECParameters. Sigalgs are the
+   ones the Bun ClientHello offers (rsa_pkcs1_sha256/384/512,
+   rsa_pss_rsae_sha256/384/512, ecdsa_secp256r1_sha256,
+   ecdsa_secp384r1_sha384, ed25519); rsa_pkcs1_sha1 (0x0201) is
+   deliberately not verified (no SHA-1 in this stack) and returns
+   [false]. */
+}
+pub fn verify_tls12_signature(leaf_der: _, sigalg: _, msg: _, signature: _) {
+  match parse_cert leaf_der {
+  None => false
+  Some leaf => (
+      match public_key_of_cert leaf {
+      None => false
+      Some pub => 
+          (match (pub, sigalg) {
+           Rsa_pub (n, e, false), 0x0401 => 
+               rsa_pkcs1_verify n e 0 msg signature
+           Rsa_pub (n, e, false), 0x0501 => 
+               rsa_pkcs1_verify n e 1 msg signature
+           Rsa_pub (n, e, false), 0x0601 => 
+               rsa_pkcs1_verify n e 2 msg signature
+           Rsa_pub (n, e, false), 0x0804 => 
+               rsa_pss_verify n e 0 msg signature
+           Rsa_pub (n, e, false), 0x0805 => 
+               rsa_pss_verify n e 1 msg signature
+           Rsa_pub (n, e, false), 0x0806 => 
+               rsa_pss_verify n e 2 msg signature
+           Rsa_pub (n, e, true), 0x0809 => 
+               rsa_pss_verify n e 0 msg signature
+           Rsa_pub (n, e, true), 0x080a => 
+               rsa_pss_verify n e 1 msg signature
+           Rsa_pub (n, e, true), 0x080b => 
+               rsa_pss_verify n e 2 msg signature
+           /* TLS 1.2 sigalg names bind hash only in practice:
+              a P-384 leaf may sign ecdsa_secp256r1_sha256 */
+           Ec_pub (curve, point), 0x0403 => 
+               ecdsa_verify curve point 0 msg signature
+           Ec_pub (curve, point), 0x0503 => 
+               ecdsa_verify curve point 1 msg signature
+           Ec_pub (curve, point), 0x0603 => 
+               ecdsa_verify curve point 2 msg signature
+           Ed_pub pk, 0x0807 => ed_verify pk msg signature
+           _ => false))
+
+}

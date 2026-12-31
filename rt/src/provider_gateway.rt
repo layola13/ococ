@@ -1,0 +1,22 @@
+// Ported from lib/provider_gateway.ml (ococ 0.1.249)
+// Gateway URL / fingerprint helpers (core/src/plugin/provider/
+// gateway.ts, read as plain text). The URL shaping itself lives in
+// Provider_plugins.gateway_url; this is the unknown-input boundary
+// the original exports: non-string input and non-http(s) URLs are
+// undefined, and a missing/empty secret fingerprints to "".
+
+use crate::json::Json;
+
+pub fn gateway_url(input: Option<&Json>, suffix: &str) -> Option<String> {
+    match input {
+        Some(Json::String(value)) => crate::provider_plugins::gateway_url(value, suffix),
+        _ => None,
+    }
+}
+
+pub fn fingerprint(secret: Option<&str>) -> String {
+    match secret {
+        Some(secret) if secret != "" => crate::shared_cache::fingerprint(secret),
+        _ => String::new(),
+    }
+}

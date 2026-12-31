@@ -1,0 +1,814 @@
+// Ported from lib/migrations.ml (ococ 0.1.249).
+// Part p01 (split at top-level declaration boundaries; every .rt < 1000 lines).
+// Copy phase: no compile/run/proof. Curried application, record
+// construction/update and stdlib calls (String::length, List::map,
+// Unix::read, ...) keep OCaml shapes for the compile/fix loop;
+// RT-TODO markers below and inline name the remaining idioms.
+// RT-TODO: closures (fun) (x37)
+// RT-TODO: labelled/optional arguments (x7)
+// RT-TODO: let* operator definition (x1)
+// RT-TODO: list cons :: (x4)
+// RT-TODO: local let rec (x6)
+// RT-TODO: module-level mutable state (x1)
+// RT-TODO: oversized list declaration split (x1)
+// RT-TODO: pipe |> (x3)
+// RT-TODO: ref deref ! (x3)
+// RT-TODO: string/list concat ^ @ -> + (x40)
+// RT-TODO: try/catch exception handling (x6)
+// RT-TODO: variant record payload (x3)
+
+use super::*;
+
+// Database migrations, mirroring opencode's migration runner and
+//   bodies: packages/core/src/database/migration.ts (applyOnly) and
+//   the 78 files under packages/core/src/database/migration/, in
+//   migration.gen.ts order.
+//
+//   Declarative migrations carry their SQL statements verbatim.
+//   Imperative ones (workspace-name, session-metadata, loose_psylocke,
+//   import_legacy_credentials, blob_catalog, blob_hash,
+//   blob_hash_cleanup, session_asset) reimplement their [up] logic,
+//   including the filesystem parts under the data directory
+//   (auth.json, blobs/).
+//
+//   [apply] is migration.ts applyOnly: create the [migration]
+//   journal if needed, seed it once from a legacy Drizzle journal
+//   ([__drizzle_migrations], named or timestamp-prefixed) when the
+//   journal is empty, then run each uncompleted migration in its own
+//   transaction, inserting its journal row in the same transaction.
+//   [foreignKeys: false] migrations run with PRAGMA foreign_keys = OFF
+//   around the transaction (the non-native-transaction path; this
+//   replica's sqlite3 CLI connection is not a Durable Object).
+//   Completed ids unknown to this build are ignored, as in the
+//   original. A failing migration propagates its error and stops the
+//   run; its transaction is rolled back and no journal row is
+//   written, so the next open retries it.
+//
+//   Fresh-database bootstrap (schema.gen + journal pre-marked) stays
+//   in Store_wiring, as does the "not empty and has no session table"
+//   refusal from migration.ts apply.
+pub struct Ctx {
+    pub db: crate::sqlite_store::SqliteStore,
+    pub data_dir: String,
+}
+
+pub enum Body {
+    Statements(Vec<String>),
+    Imperative(Box<dyn Fn(Ctx) -> Result<(), crate::sqlite_store::Error>>),
+}
+
+pub struct Migration {
+    pub id: String,
+    pub foreign_keys: bool,
+    pub body: Body,
+}
+
+// RT-TODO: OCaml let* = Result.bind; use ? propagation in fix phase.
+pub fn let_star() {}
+
+pub fn exec<Arg0, Arg1>(ctx: Arg0, script: Arg1) {
+    // Declarative statements are executed individually by the
+    //     original and some carry no trailing semicolon; terminate them
+    //     so the connection's sentinel query stays a separate statement.
+    //     CREATE TABLE/INDEX are made idempotent: a database bootstrapped
+    //     with the full current schema (schema.gen) already carries the
+    //     tables a rerun migration would create.
+      let script =
+        let replace_all = |needle, replacement, text|
+          let n = String::length needle ;
+          let buf = Buffer::create (String::length text) ;
+          /*RT-TODO: local recursive fn*/ let go = |i|
+            if i + n <= String::length text && String::sub text i n == needle { {
+              Buffer::add_string buf replacement;
+              go (i + n)
+            }
+            } else if i < String::length text { {
+              Buffer::add_char buf text.as_bytes()[i];
+              go (i + 1)
+            }
+          ;
+          go 0;
+          Buffer::contents buf
+        ;
+        script
+        /*RT-TODO: pipe*/ replace_all "CREATE TABLE `" "CREATE TABLE IF NOT EXISTS `"
+        /*RT-TODO: pipe*/ replace_all "CREATE INDEX `" "CREATE INDEX IF NOT EXISTS `"
+        /*RT-TODO: pipe*/ replace_all "CREATE UNIQUE INDEX `" "CREATE UNIQUE INDEX IF NOT EXISTS `"
+      ;
+      let trimmed = String::trim script ;
+      let script =
+        if trimmed == "" || trimmed.as_bytes()[String::length trimmed - 1] == b';' {
+          script
+        } else { script + ";"
+      ;
+      let* _ == crate::sqlite_store::exec ctx.db script ;
+      Ok ()
+    }
+    }
+}
+
+pub fn query<Arg0, Arg1, Arg2>(ctx: Arg0, columns: Arg1, rest: Arg2) {
+    crate::sqlite_store::query ctx.db columns rest
+}
+
+pub fn query_one<Arg0, Arg1, Arg2>(ctx: Arg0, columns: Arg1, rest: Arg2) {
+    crate::sqlite_store::query_one ctx.db columns rest
+}
+
+pub fn exists_row<Arg0, Arg1, Arg2>(ctx: Arg0, columns: Arg1, rest: Arg2) {
+    let* row == query_one ctx columns rest ;
+      Ok (Option::is_some row)
+}
+
+pub fn run_statements<Arg0, Arg1>(ctx: Arg0, statements: Arg1) {
+    List::fold_left
+        (|acc, statement|
+          let* () == acc ;
+          exec ctx statement)
+        (Ok ()) statements
+}
+
+pub fn table_columns<Arg0, Arg1>(ctx: Arg0, table: Arg1) {
+    let* rows ==
+        query ctx [ "name" ]
+          ("FROM pragma_table_info(" + crate::sqlite_store::sql_text table + ")")
+      ;
+      Ok (List::filter_map (match __arg { vec![ Some name ] => Some name , _ => None) rows)
+    }
+}
+
+// --- 20260410174513_workspace-name (foreignKeys: false) -------------------
+pub fn workspace_name<Arg0>(ctx: Arg0) {
+    let* columns == table_columns ctx "workspace" ;
+      let name = if List::mem "name" columns { "`name`" } else { "''" ;
+      run_statements ctx
+        [
+          r#"
+        CREATE TABLE `__new_workspace` (
+          `id` text PRIMARY KEY,
+          `type` text NOT NULL,
+          `name` text DEFAULT '' NOT NULL,
+          `branch` text,
+          `directory` text,
+          `extra` text,
+          `project_id` text NOT NULL,
+          CONSTRAINT `fk_workspace_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE
+        );
+      "#,
+          "INSERT INTO `__new_workspace`(`id`, `type`, `branch`, `name`, \
+       `directory`, `extra`, `project_id`) SELECT `id`, `type`, \
+       `branch`, "
+          + name
+          + ", `directory`, `extra`, `project_id` FROM `workspace`;",
+          "DROP TABLE `workspace`;",
+          "ALTER TABLE `__new_workspace` RENAME TO `workspace`;",
+        ]
+    }
+}
+
+// --- 20260511173437_session-metadata ---------------------------------------
+pub fn session_metadata<Arg0>(ctx: Arg0) {
+    // This column briefly shipped again under 20260530232709_lovely_romulus.
+      let* columns == table_columns ctx "session" ;
+      if List::mem "metadata" columns { Ok ()
+      } else { exec ctx "ALTER TABLE `session` ADD `metadata` text;"
+    }
+}
+
+// --- 20260804233008_loose_psylocke ------------------------------------------
+pub fn loose_psylocke<Arg0>(ctx: Arg0) {
+    let previous_v2_marker = "20260730195856_optional_session_title" ;
+      let* marker ==
+        exists_row ctx [ "id" ]
+          ("FROM migration WHERE id = " + crate::sqlite_store::sql_text previous_v2_marker)
+      ;
+      if marker {
+        // This marker identifies the completed pre-split V2 lineage. Its
+    //       V2 tables are canonical, so rename them in place instead of
+    //       replaying the V1 squash.
+        let* v1_only ==
+          exists_row ctx [ "1" ]
+            "FROM message WHERE NOT EXISTS (SELECT 1 FROM session_message \
+         WHERE session_message.session_id = message.session_id) LIMIT 1"
+        ;
+        if v1_only {
+          Err
+            (crate::sqlite_store::Sqlite_error
+               "Previous V2 database contains V1-only session history")
+        } else {
+          run_statements ctx
+            [
+              "DROP INDEX IF EXISTS `session_project_idx`;",
+              "DROP INDEX IF EXISTS `session_workspace_idx`;",
+              "DROP INDEX IF EXISTS `session_parent_idx`;",
+              "DROP INDEX IF EXISTS `session_time_suspended_idx`;",
+              "ALTER TABLE `session` RENAME TO `session_v2`;",
+              "CREATE INDEX `session_v2_project_idx` ON `session_v2` \
+           (`project_id`);",
+              "CREATE INDEX `session_v2_workspace_idx` ON `session_v2` \
+           (`workspace_id`);",
+              "CREATE INDEX `session_v2_parent_idx` ON `session_v2` \
+           (`parent_id`);",
+              "CREATE INDEX `session_v2_time_suspended_idx` ON \
+           `session_v2` (`time_suspended`) WHERE \
+           \"session_v2\".\"time_suspended\" is not null;",
+              "DROP TABLE IF EXISTS `data_migration`;",
+              "DROP TABLE IF EXISTS `session_context_epoch`;",
+              "DROP TABLE IF EXISTS `session_input`;",
+            ]
+      } else {
+        let* () ==
+          run_statements ctx
+            [
+              r#"
+        CREATE TABLE IF NOT EXISTS `kv` (
+          `key` text PRIMARY KEY,
+          `value` text NOT NULL,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL
+        );
+      "#,
+              r#"
+        CREATE TABLE IF NOT EXISTS `instruction_blob` (
+          `hash` text PRIMARY KEY,
+          `value` text
+        );
+      "#,
+              r#"
+        CREATE TABLE IF NOT EXISTS `instruction_entry` (
+          `session_id` text NOT NULL,
+          `key` text NOT NULL,
+          `value` text,
+          `removed` integer DEFAULT false NOT NULL,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          CONSTRAINT `instruction_entry_pk` PRIMARY KEY(`session_id`, `key`),
+          CONSTRAINT `fk_instruction_entry_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE
+        );
+      "#,
+              r#"
+        CREATE TABLE IF NOT EXISTS `instruction_state` (
+          `session_id` text PRIMARY KEY,
+          `epoch_start` integer NOT NULL,
+          `through_seq` integer NOT NULL,
+          `initial_values` text NOT NULL,
+          `current_values` text NOT NULL,
+          CONSTRAINT `fk_instruction_state_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE
+        );
+      "#,
+              r#"
+        CREATE TABLE IF NOT EXISTS `session_pending` (
+          `id` text PRIMARY KEY,
+          `session_id` text NOT NULL,
+          `type` text NOT NULL,
+          `data` text NOT NULL,
+          `delivery` text,
+          `admitted_seq` integer NOT NULL,
+          `time_created` integer NOT NULL,
+          CONSTRAINT `fk_session_pending_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE
+        );
+      "#,
+              r#"
+        CREATE TABLE IF NOT EXISTS `session_v2` (
+          `id` text PRIMARY KEY,
+          `project_id` text NOT NULL,
+          `workspace_id` text,
+          `parent_id` text,
+          `fork_session_id` text,
+          `fork_boundary` text,
+          `slug` text NOT NULL,
+          `directory` text NOT NULL,
+          `path` text,
+          `title` text,
+          `version` text NOT NULL,
+          `share_url` text,
+          `summary_additions` integer,
+          `summary_deletions` integer,
+          `summary_files` integer,
+          `summary_diffs` text,
+          `metadata` text,
+          `cost` real DEFAULT 0 NOT NULL,
+          `tokens_input` integer DEFAULT 0 NOT NULL,
+          `tokens_output` integer DEFAULT 0 NOT NULL,
+          `tokens_reasoning` integer DEFAULT 0 NOT NULL,
+          `tokens_cache_read` integer DEFAULT 0 NOT NULL,
+          `tokens_cache_write` integer DEFAULT 0 NOT NULL,
+          `revert` text,
+          `permission` text,
+          `agent` text,
+          `model` text,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          `time_compacting` integer,
+          `time_archived` integer,
+          `time_suspended` integer,
+          CONSTRAINT `fk_session_v2_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE
+        );
+      "#,
+              "ALTER TABLE `event` ADD `created` integer DEFAULT 0 NOT NULL;",
+              r#"
+        CREATE TABLE IF NOT EXISTS `__new_session_message` (
+          `id` text PRIMARY KEY,
+          `session_id` text NOT NULL,
+          `type` text NOT NULL,
+          `seq` integer NOT NULL,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          `data` text NOT NULL,
+          CONSTRAINT `fk_session_message_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE
+        );
+      "#,
+            ]
+        ;
+        // V1's /api/session wrote directly to session_message. Unlike
+    //       legacy projections, these rows have no message/part source to
+    //       replay after the foreign key changes.
+        let* has_message ==
+          exists_row ctx [ "1" ] "FROM session_message LIMIT 1"
+        ;
+        let* () ==
+          if has_message {
+            run_statements ctx
+              [
+                "CREATE TABLE migration_v1_api_message AS SELECT id, \
+             session_id, type, seq, time_created, time_updated, data \
+             FROM session_message AS m WHERE NOT EXISTS (SELECT 1 FROM \
+             message WHERE session_id = m.session_id)",
+                "CREATE INDEX migration_v1_api_message_idx ON \
+             migration_v1_api_message(session_id, seq)",
+              ]
+          } else { Ok ()
+        ;
+        run_statements ctx
+          [
+            "DROP TABLE `session_message`;",
+            "ALTER TABLE `__new_session_message` RENAME TO \
+         `session_message`;",
+            "CREATE UNIQUE INDEX `session_message_session_seq_idx` ON \
+         `session_message` (`session_id`,`seq`);",
+            "CREATE INDEX `session_message_session_type_seq_idx` ON \
+         `session_message` (`session_id`,`type`,`seq`);",
+            "CREATE INDEX `session_message_session_time_created_id_idx` ON \
+         `session_message` (`session_id`,`time_created`,`id`);",
+            "CREATE INDEX `session_message_time_created_idx` ON \
+         `session_message` (`time_created`);",
+            "CREATE INDEX `session_pending_session_delivery_seq_idx` ON \
+         `session_pending` (`session_id`,`delivery`,`admitted_seq`);",
+            "CREATE UNIQUE INDEX `session_pending_session_compaction_idx` \
+         ON `session_pending` (`session_id`) WHERE \
+         \"session_pending\".\"type\" = 'compaction';",
+            "CREATE UNIQUE INDEX `session_pending_session_admitted_seq_idx` \
+         ON `session_pending` (`session_id`,`admitted_seq`);",
+            "CREATE INDEX `session_v2_project_idx` ON `session_v2` \
+         (`project_id`);",
+            "CREATE INDEX `session_v2_workspace_idx` ON `session_v2` \
+         (`workspace_id`);",
+            "CREATE INDEX `session_v2_parent_idx` ON `session_v2` \
+         (`parent_id`);",
+            "CREATE INDEX `session_v2_time_suspended_idx` ON `session_v2` \
+         (`time_suspended`) WHERE \"session_v2\".\"time_suspended\" is \
+         not null;",
+            "DROP TABLE `data_migration`;",
+            "DROP TABLE `session_context_epoch`;",
+            "DROP TABLE `session_input`;",
+          ]
+    }
+    }
+    }
+}
+
+// --- 20260805200742_import_legacy_credentials -------------------------------
+pub const wellknown_sources_key: &str = "wellknown:sources";
+
+pub fn read_file_opt<Arg0>(path: Arg0) {
+    /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
+        let ic = open_in_bin path ;
+        let content =
+          Fun::protect
+            finally:(|_| close_in_noerr ic)
+            (|_| really_input_string ic (in_channel_length ic))
+        ;
+        Some content
+      { Sys_error _ , End_of_file => None
+    })() /*RT-TODO: catch arms*/ { }
+}
+
+// Legacy auth.json value shapes (LegacyOAuth / LegacyKey /
+//   LegacyWellKnown in the migration file). Anything else is skipped.
+pub enum LegacyValue {
+    Legacy_oauth { /*RT-TODO: record payload*/ {       refresh : string;       access : string;       expires : int;       account_id : string option;       enterprise_url : string option;     } },
+    Legacy_key { /*RT-TODO: record payload*/ { key : string; metadata : (string * string) list option } },
+    Legacy_wellknown { /*RT-TODO: record payload*/ { key : string; token : string } },
+}
+
+pub fn legacy_value_of_json<Arg0>(__arg: Arg0) {
+    match __arg {
+       crate::json::Object fields => (
+          let string_field = |name|
+            match crate::json::find name (crate::json::Object fields) {
+             Some (crate::json::String value) => Some value
+            , _ => None
+          ;
+          let optional_string_field = |name|
+            match crate::json::find name (crate::json::Object fields) {
+             None => Some None
+            , Some (crate::json::String value) => Some (Some value)
+            , Some _ => None
+          ;
+          match string_field "type" {
+           Some "oauth" => (
+              match
+                ( string_field "refresh",
+                  string_field "access",
+                  crate::json::find "expires" (crate::json::Object fields),
+                  optional_string_field "accountId",
+                  optional_string_field "enterpriseUrl" )
+              {
+               ( Some refresh,
+                  Some access,
+                  Some expires_json,
+                  Some account_id,
+                  Some enterprise_url ) => (
+                  match crate::json::as_int expires_json {
+                   Some expires if expires >= 0 =>
+                      Some
+                        (Legacy_oauth
+                           { refresh, access, expires, account_id, enterprise_url })
+                  , _ => None)
+              , _ => None)
+          , Some "api" => (
+              let metadata =
+                match crate::json::find "metadata" (crate::json::Object fields) {
+                 None => Some None
+                , Some (crate::json::Object entries) =>
+                    /*RT-TODO: local recursive fn*/ let collect = |acc| match __arg {
+                       [] => Some (Some (List::rev acc))
+                      , (name, crate::json::String value) /*RT-TODO: cons*/ , rest =>
+                          collect ((name, value) /*RT-TODO: cons*/ , acc) rest
+                      , _ => None
+                    ;
+                    collect [] entries
+                , Some _ => None
+              ;
+              match (string_field "key", metadata) {
+               Some key, Some metadata => Some (Legacy_key { key, metadata })
+              , _ => None)
+          , Some "wellknown" => (
+              match (string_field "key", string_field "token") {
+               Some key, Some token => Some (Legacy_wellknown { key, token })
+              , _ => None)
+          , _ => None)
+      , _ => None
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+}
+
+pub fn legacy_method_id<Arg0>(integration_id: Arg0) {
+    if integration_id == "openai" { "chatgpt-browser"
+      } else if List::mem integration_id [ "github-copilot", "opencode", "xai" ]
+      { "device"
+      } else { "oauth"
+    }
+}
+
+pub fn strip_trailing_slashes<Arg0>(s: Arg0) {
+    /*RT-TODO: local recursive fn*/ let go = |i| if i > 0 && s.as_bytes()[i - 1] == b'/' { go (i - 1) } else { i ;
+      String::sub s 0 (go (String::length s))
+    }
+}
+
+pub fn import_legacy_credentials<Arg0, Arg1>(ctx: Arg0, filepath: Arg1) {
+    match read_file_opt filepath {
+       None => Ok ()
+      , Some content => (
+          match crate::json::parse content {
+           Ok (crate::json::Object entries) =>
+              let origins = std::cell::RefCell::new [] ;
+              let* () ==
+                List::fold_left
+                  (|acc, id, raw|
+                    let* () == acc ;
+                    match legacy_value_of_json raw {
+                     None => Ok ()
+                    , Some value =>
+                        let integration_id = strip_trailing_slashes id ;
+                        if integration_id == "" { Ok ()
+                        } else { {
+                          (match value {
+                            Legacy_wellknown _ =>
+                               origins = integration_id /*RT-TODO: cons*/ , *origins
+                           , _ => ());
+                          let* existing ==
+                            exists_row ctx [ "id" ]
+                              ("FROM credential WHERE integration_id = "
+                              + crate::sqlite_store::sql_text integration_id)
+                          ;
+                          if existing { Ok ()
+                          } else {
+                            let credential : crate::credential::value ==
+                              match value {
+                               Legacy_key { key, metadata } =>
+                                  crate::credential::Key
+                                    {
+                                      key,
+                                      metadata :
+                                        Option::map
+                                          (List::map (|name, value|
+                                               (name, crate::json::String value)))
+                                          metadata,
+                                    }
+                              , Legacy_wellknown { token, _ } =>
+                                  crate::credential::Key { key : token, metadata : None }
+                              , Legacy_oauth
+                                  {
+                                    refresh,
+                                    access,
+                                    expires,
+                                    account_id,
+                                    enterprise_url,
+                                  } =>
+                                  let metadata =
+                                    match (account_id, enterprise_url) {
+                                     None, None => None
+                                    , _ =>
+                                        Some
+                                          ((match account_id {
+                                             Some id =>
+                                                vec![ ("accountID", crate::json::String id) ]
+                                            , None => vec![])
+                                          +
+                                          match enterprise_url {
+                                           Some url =>
+                                              vec![ ("enterpriseUrl", crate::json::String url) ]
+                                          , None => vec![])
+                                  ;
+                                  crate::credential::OAuth
+                                    {
+                                      method_id :
+                                        legacy_method_id integration_id,
+                                      refresh,
+                                      access,
+                                      expires,
+                                      metadata,
+                                    }
+                            ;
+                            let label =
+                              match credential {
+                               crate::credential::OAuth _ => "OAuth"
+                              , _ => "API key"
+                            ;
+                            let now = crate::message::now_ms () ;
+                            exec ctx
+                              ("INSERT INTO credential (id, integration_id, \
+                            label, value, time_created, time_updated) \
+                            VALUES ("
+                              + String::concat ", "
+                                  [
+                                    crate::sqlite_store::sql_text
+                                      (crate::credential::create_id ()),
+                                    crate::sqlite_store::sql_text integration_id,
+                                    crate::sqlite_store::sql_text label,
+                                    crate::sqlite_store::sql_text
+                                      (crate::credential::value_to_string credential),
+                                    Int64::to_string now,
+                                    Int64::to_string now,
+                                  ]
+                              + ");")
+                        })
+                  (Ok ()) entries
+              ;
+              let origins = List::rev *origins ;
+              if origins == vec![] { Ok ()
+              } else {
+                let* stored ==
+                  query_one ctx [ "value" ]
+                    ("FROM kv WHERE key = "
+                    + crate::sqlite_store::sql_text wellknown_sources_key)
+                ;
+                let current =
+                  match stored {
+                   Some [ Some value ] => (
+                      match crate::json::parse value {
+                       Ok (crate::json::Array items) =>
+                          List::filter_map
+                            (match __arg { crate::json::String s => Some s , _ => None)
+                            items
+                      , _ => vec![])
+                  , _ => vec![]
+                ;
+                let merged =
+                  List::fold_left
+                    (|acc, item|
+                      if List::mem item acc { acc } else { acc + vec![ item ])
+                    [] (current + origins)
+                ;
+                let now = crate::message::now_ms () ;
+                exec ctx
+                  ("INSERT INTO kv (key, value, time_created, time_updated) \
+                VALUES ("
+                  + String::concat ", "
+                      [
+                        crate::sqlite_store::sql_text wellknown_sources_key,
+                        crate::sqlite_store::sql_text
+                          (crate::json::to_string
+                             (crate::json::Array
+                                (List::map (|s| crate::json::String s) merged))),
+                        Int64::to_string now,
+                        Int64::to_string now,
+                      ]
+                  + ") ON CONFLICT (key) DO UPDATE SET value = \
+                 excluded.value, time_updated = excluded.time_updated;")
+          , _ =>
+              // Not a JSON object: the original logs a warning and skips.
+              Ok ())
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+    }
+}
+
+pub fn import_legacy_credentials_migration<Arg0>(ctx: Arg0) {
+    import_legacy_credentials ctx (Filename::concat ctx.data_dir "auth.json")
+
+    // --- media type sniffing (packages/ai/src/utils/media-type.ts) --------------
+}
+
+// blob_catalog migration: Media.detectMediaType(head)
+pub fn detect_media_type<Arg0>(bytes: Arg0) {
+    crate::mime::detect_media_type bytes
+}
+
+pub fn is_blob_id<Arg0>(name: Arg0) {
+    let len = String::length name ;
+      len == 31
+      && String::sub name 0 5 == "blob_"
+      &&
+      let hex = |i|
+        let c = name.as_bytes()[i] ;
+        (c >= b'0' && c <= b'9') || (c >= b'a' && c <= b'f')
+      ;
+      let alnum = |i|
+        let c = name.as_bytes()[i] ;
+        (c >= b'0' && c <= b'9') || (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z')
+      ;
+      List::for_all hex (List::init 12 (|i| 5 + i))
+      && List::for_all alnum (List::init 14 (|i| 17 + i))
+}
+
+// --- 20261130201611_blob_catalog ---------------------------------------------
+pub fn blob_catalog<Arg0>(ctx: Arg0) {
+    let* () ==
+        run_statements ctx
+          [
+            r#"
+        CREATE TABLE `blob_v2` (
+          `id` text PRIMARY KEY,
+          `session_id` text,
+          `mime` text NOT NULL,
+          `bytes` integer NOT NULL,
+          `name` text,
+          `width` integer,
+          `height` integer,
+          `duration_ms` integer,
+          `metadata` text,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL
+        );
+      "#,
+            "CREATE INDEX `blob_v2_session_idx` ON `blob_v2` \
+         (`session_id`,`time_created`) WHERE \"blob_v2\".\"session_id\" \
+         is not null;",
+          ]
+      ;
+      // The store before blob_v2 kept each blob as a file named by its
+    //     ID, with no row. Gives each one a row; a file that can't be
+    //     read is left as it is rather than holding up the upgrade.
+      let directory = Filename::concat ctx.data_dir "blobs" ;
+      let names =
+        /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( Array::to_list (Sys::readdir directory) { Sys_error _ => vec![]
+      ;
+      List::fold_left
+        (|acc, id|
+          let* () == acc ;
+          if ! (is_blob_id id) { Ok ()
+          } else {
+            let path = Filename::concat directory id ;
+            match
+              (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
+                 let stat = Unix::stat path ;
+                 let ic = open_in_bin path ;
+                 let head =
+                   Fun::protect
+                     finally:(|_| close_in_noerr ic)
+                     (|_|
+                       let buf = Bytes::create 64 ;
+                       let n = input ic buf 0 64 ;
+                       Bytes::sub_string buf 0 n)
+                 ;
+                 Some (stat, head)
+               { Unix::Unix_error _ , Sys_error _ => None)
+            {
+             None => Ok ()
+            , Some (stat, head) =>
+                let mime =
+                  Option::value (detect_media_type head)
+                    default:"application/octet-stream"
+                ;
+                let time =
+                  Int64::of_float (Float::round (stat.Unix::st_mtime * 1000.0))
+                ;
+                exec ctx
+                  ("INSERT OR IGNORE INTO blob_v2 (id, mime, bytes, \
+                time_created, time_updated) VALUES ("
+                  + String::concat ", "
+                      [
+                        crate::sqlite_store::sql_text id,
+                        crate::sqlite_store::sql_text mime,
+                        string_of_int stat.Unix::st_size,
+                        Int64::to_string time,
+                        Int64::to_string time,
+                      ]
+                  + ");"))
+        (Ok ()) names
+    })() /*RT-TODO: catch arms*/ { }
+    }
+    }
+    })() /*RT-TODO: catch arms*/ { }
+}
+
+// --- 20261202041631_blob_hash -------------------------------------------------
+pub fn transient_errors() {
+    vec![ Unix::EBUSY, Unix::EAGAIN, Unix::EMFILE, Unix::ENFILE ]
+}
+
+pub fn hash_file<Arg0>(path: Arg0) {
+    let ic = open_in_bin path ;
+      Fun::protect
+        finally:(|_| close_in_noerr ic)
+        (|_|
+          let buf = Buffer::create 65536 ;
+          let chunk = Bytes::create 65536 ;
+          /*RT-TODO: local recursive fn*/ let loop = |_|
+            let n = input ic chunk 0 (Bytes::length chunk) ;
+            if n > 0 { {
+              Buffer::add_subbytes buf chunk 0 n;
+              loop ()
+            }
+          ;
+          loop ();
+          crate::provider_bedrock::sha256_hex (Buffer::contents buf))
+    }
+}
+
+pub fn copy_file<Arg0, Arg1>(from_path: Arg0, to_path: Arg1) {
+    let ic = open_in_bin from_path ;
+      Fun::protect
+        finally:(|_| close_in_noerr ic)
+        (|_|
+          let oc = open_out_bin to_path ;
+          Fun::protect
+            finally:(|_| close_out_noerr oc)
+            (|_|
+              let chunk = Bytes::create 65536 ;
+              /*RT-TODO: local recursive fn*/ let loop = |_|
+                let n = input ic chunk 0 (Bytes::length chunk) ;
+                if n > 0 { {
+                  output oc chunk 0 n;
+                  loop ()
+                }
+              ;
+              loop ()))
+    }
+}
+
+// A file system without hard links gets a copy instead, renamed
+//   into place so the hash file only appears whole.
+pub fn link_once<Arg0, Arg1>(from_path: Arg0, to_path: Arg1) {
+    /*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( Unix::link from_path to_path
+      { Unix::Unix_error (Unix::EEXIST, _, _) => ()
+      , Unix::Unix_error _ =>
+          let part = to_path + "." + Filename::basename from_path + ".part" ;
+          copy_file from_path part;
+          Unix::rename part to_path
+    })() /*RT-TODO: catch arms*/ { }
+}

@@ -1,0 +1,501 @@
+// Ported from lib/provider_bedrock.ml (ococ 0.1.249).
+// Amazon Bedrock Converse and Google Vertex protocol adapter, aligned
+// with opencode packages/ai/src/protocols/bedrock-converse.ts,
+// bedrock-event-stream.ts, protocols/utils/bedrock-auth.ts,
+// providers/amazon-bedrock.ts and providers/google-vertex.ts.
+// SigV4 signing and the AWS event-stream framing (including CRC32)
+// are pure OCaml; no AWS SDK. Vertex reuses the Anthropic Messages
+// body shape with the vertex anthropic_version transform.
+use crate::message::Json;
+
+pub const ADAPTER: &str = "bedrock-converse";
+pub fn adapter() -> &'static str { ADAPTER }
+pub fn provider_id() -> &'static str { "amazon-bedrock" }
+pub fn metadata_key() -> &'static str { "bedrock" }
+pub fn mantle_metadata_key() -> &'static str { "mantle" }
+pub fn min_thinking_budget() -> i64 { 1_024 }
+
+pub fn base_url(region: &str) -> String {
+    format!("https://bedrock-runtime.{}.amazonaws.com", region)
+}
+
+pub fn mantle_base_url(region: &str, path: &str) -> String {
+    format!("https://bedrock-mantle.{}.api.aws{}", region, path)
+}
+
+pub fn encode_uri_component(s: &str) -> String {
+    let mut buf = String::with_capacity(s.len());
+    for c in s.bytes() {
+        match c {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.'
+            | b'~' | b'!' | b'\'' | b'(' | b')' | b'*' => buf.push(c as char),
+            _ => buf.push_str(&format!("%{:02X}", c)),
+        }
+    }
+    buf
+}
+
+pub fn path(model_id: &str) -> String {
+    format!("/model/{}/converse-stream", encode_uri_component(model_id))
+}
+
+pub type Error = crate::provider_openai::Error;
+
+pub fn obj(fields: Vec<(String, Json)>) -> Json {
+    crate::provider_openai::obj(fields)
+}
+pub fn str_(s: &str) -> Json { crate::provider_openai::str_(s) }
+// OCaml name `str`; RT-TODO: rename at call sites if `str` is usable.
+pub fn field<'a>(name: &str, json: &'a Json) -> Option<&'a Json> {
+    crate::provider_openai::field(name, json)
+}
+pub fn string_field(name: &str, json: &Json) -> Option<String> {
+    crate::provider_openai::string_field(name, json)
+}
+pub fn float_field(name: &str, json: &Json) -> Option<f64> {
+    crate::provider_openai::float_field(name, json)
+}
+pub fn int_field(name: &str, json: &Json) -> Option<i64> {
+    crate::provider_openai::int_field(name, json)
+}
+pub fn contains(haystack: &str, needle: &str) -> bool {
+    crate::provider_openai::contains_ci(haystack, needle)
+}
+// Convenience constructors used across parts (obj/str in OCaml).
+pub fn o(fields: Vec<(&str, Json)>) -> Json {
+    obj(fields.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+}
+pub fn s(v: &str) -> Json { str_(v) }
+
+// --- SHA-256 / HMAC-SHA256 (pure OCaml, for SigV4) ---
+
+pub fn sha256_raw(text: &str) -> String {
+    let k: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b,
+        0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01,
+        0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7,
+        0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc,
+        0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152,
+        0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
+        0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc,
+        0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819,
+        0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08,
+        0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f,
+        0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+        0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+        0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+    ];
+    let rotr = |x: u32, n: u32| x.rotate_right(n);
+    let length = text.len();
+    let padded_length = ((length + 9 + 63) / 64) * 64;
+    let mut padded = vec![0u8; padded_length];
+    padded[..length].copy_from_slice(text.as_bytes());
+    padded[length] = 0x80;
+    let bit_length = (length as u64) * 8;
+    for i in 0..8 {
+        padded[padded_length - 1 - i] =
+            ((bit_length >> (i * 8)) & 0xff) as u8;
+    }
+    let mut w = [0u32; 64];
+    for block in 0..padded_length / 64 {
+        for i in 0..16 {
+            let o = block * 64 + i * 4;
+            w[i] = ((padded[o] as u32) << 24)
+                | ((padded[o + 1] as u32) << 16)
+                | ((padded[o + 2] as u32) << 8)
+                | (padded[o + 3] as u32);
+        }
+        for i in 16..64 {
+            let s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18)
+                ^ (w[i - 15] >> 3);
+            let s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19)
+                ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16].wrapping_add(s0)
+                .wrapping_add(w[i - 7].wrapping_add(s1));
+        }
+        let (mut a, mut b, mut c, mut d) = (h[0], h[1], h[2], h[3]);
+        let (mut e, mut f, mut g, mut hh) = (h[4], h[5], h[6], h[7]);
+        for i in 0..64 {
+            let s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+            let ch = (e & f) ^ ((!e) & g);
+            let t1 = hh.wrapping_add(s1)
+                .wrapping_add(ch.wrapping_add(k[i].wrapping_add(w[i])));
+            let s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+            let maj = (a & b) ^ ((a & c) ^ (b & c));
+            let t2 = s0.wrapping_add(maj);
+            hh = g; g = f; f = e;
+            e = d.wrapping_add(t1);
+            d = c; c = b; b = a;
+            a = t1.wrapping_add(t2);
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+        h[5] = h[5].wrapping_add(f);
+        h[6] = h[6].wrapping_add(g);
+        h[7] = h[7].wrapping_add(hh);
+    }
+    let mut out = vec![0u8; 32];
+    for (i, word) in h.iter().enumerate() {
+        for j in 0..4 {
+            out[i * 4 + j] = ((word >> ((3 - j) * 8)) & 0xff) as u8;
+        }
+    }
+    // Raw bytes held in String, as in OCaml.
+    String::from_utf8_lossy(&out).into_owned()
+    // RT-TODO: raw digest bytes may not be valid UTF-8; switch
+    // sha256_raw/hmac to Vec<u8> in fix phase (hex path unaffected
+    // only if bytes preserved).
+}
+
+pub fn hex_of_raw(raw: &str) -> String {
+    raw.bytes().map(|c| format!("{:02x}", c)).collect()
+}
+
+pub fn sha256_hex(text: &str) -> String { hex_of_raw(&sha256_raw(text)) }
+
+pub fn hmac_sha256(key: &str, message: &str) -> String {
+    let key = if key.len() > 64 { sha256_raw(key) } else { key.to_string() };
+    let key = format!("{}{}", key, "\0".repeat(64 - key.len()));
+    let xor_with = |byte: u8| -> String {
+        key.bytes().map(|c| (c ^ byte) as char).collect()
+    };
+    sha256_raw(&format!("{}{}", xor_with(0x5c),
+        sha256_raw(&format!("{}{}", xor_with(0x36), message))))
+}
+
+// --- credentials and auth resolution (bedrock-auth.ts) ---
+
+#[derive(Clone, Debug)]
+pub struct Credentials {
+    pub region: String,
+    pub access_key_id: String,
+    pub secret_access_key: String,
+    pub session_token: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Auth_mode { Bearer, Sigv4 }
+
+// settings region, else credentials.region, AWS_REGION,
+// AWS_DEFAULT_REGION, then us-east-1. [env] is an association list so
+// resolution stays pure and testable.
+pub fn resolve_region(region: Option<&str>,
+        credentials: Option<&Credentials>,
+        env: &[(String, String)]) -> String {
+    if let Some(r) = region { return r.to_string(); }
+    if let Some(c) = credentials { return c.region.clone(); }
+    let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+    if let Some(r) = get("AWS_REGION") { return r; }
+    if let Some(r) = get("AWS_DEFAULT_REGION") { return r; }
+    "us-east-1".to_string()
+}
+
+// Bearer wins over SigV4; sigv4 mode ignores the ambient token.
+pub fn bearer_token(api_key: Option<&str>, mode: Option<Auth_mode>,
+        env: &[(String, String)]) -> Option<String> {
+    match mode {
+        Some(Auth_mode::Sigv4) => None,
+        _ => match api_key {
+            Some(k) => Some(k.to_string()),
+            None => env.iter().find(|(n, _)| n == "AWS_BEARER_TOKEN_BEDROCK")
+                .map(|(_, v)| v.clone()),
+        },
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum Auth_plan {
+    Bearer_auth(String),
+    Sigv4_auth(Credentials),
+    Default_chain { region: String, profile: Option<String> },
+}
+
+pub fn resolve_auth(name: &str, api_key: Option<&str>,
+        credentials: Option<&Credentials>, profile: Option<&str>,
+        region: Option<&str>, mode: Option<Auth_mode>,
+        env: &[(String, String)]) -> Result<Auth_plan, Error> {
+    // OCaml default name = "Amazon Bedrock".
+    if mode == Some(Auth_mode::Sigv4) && api_key.is_some() {
+        return Err(crate::provider_openai::classify(
+            &format!("{} SigV4 auth does not accept apiKey", name),
+            None, None, None));
+    }
+    match bearer_token(api_key, mode, env) {
+        Some(token) => Ok(Auth_plan::Bearer_auth(token)),
+        None => {
+            if mode == Some(Auth_mode::Bearer) {
+                Err(crate::provider_openai::classify(
+                    &format!("{} bearer auth requires apiKey", name),
+                    None, None, None))
+            } else {
+                let resolved = resolve_region(region, credentials, env);
+                match credentials {
+                    Some(c) => {
+                        let mut c = c.clone();
+                        c.region = resolved;
+                        Ok(Auth_plan::Sigv4_auth(c))
+                    }
+                    None => Ok(Auth_plan::Default_chain {
+                        region: resolved,
+                        profile: profile.map(|p| p.to_string()),
+                    }),
+                }
+            }
+        }
+    }
+}
+
+// --- SigV4 signing (aws4fetch shape) ---
+
+pub fn split_url(url: &str) -> (String, String, String) {
+    let strip_scheme = match url.find(':') {
+        Some(i) if i + 2 < url.len() && &url[i + 1..i + 3] == "//" =>
+            &url[i + 3..],
+        _ => url,
+    };
+    let (host, rest) = match strip_scheme.find('/') {
+        Some(i) => (&strip_scheme[..i], &strip_scheme[i..]),
+        None => (strip_scheme, "/"),
+    };
+    match rest.find('?') {
+        Some(i) => (host.to_string(), rest[..i].to_string(),
+                    rest[i + 1..].to_string()),
+        None => (host.to_string(), rest.to_string(), String::new()),
+    }
+}
+
+pub fn uri_encode(keep_slash: bool, s: &str) -> String {
+    let bytes = s.as_bytes();
+    let is_hex = |c: u8| c.is_ascii_hexdigit();
+    let mut buf = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < s.len() {
+        let c = bytes[i];
+        match c {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.'
+            | b'~' => { buf.push(c as char); i += 1; }
+            b'/' if keep_slash => { buf.push(c as char); i += 1; }
+            // Already percent-encoded sequences (encodeURIComponent
+            // modelId) stay as written in the canonical URI.
+            b'%' if i + 2 < s.len() && is_hex(bytes[i + 1])
+                    && is_hex(bytes[i + 2]) => {
+                buf.push_str(&s[i..i + 3]);
+                i += 3;
+            }
+            _ => { buf.push_str(&format!("%{:02X}", c)); i += 1; }
+        }
+    }
+    buf
+}
+
+pub fn canonical_query(query: &str) -> String {
+    if query.is_empty() { return String::new(); }
+    let mut pairs: Vec<(String, String)> = query.split('&').map(|pair| {
+        match pair.find('=') {
+            Some(i) => (pair[..i].to_string(), pair[i + 1..].to_string()),
+            None => (pair.to_string(), String::new()),
+        }
+    }).map(|(k, v)| (uri_encode(false, &k), uri_encode(false, &v))).collect();
+    pairs.sort();
+    pairs.iter().map(|(k, v)| format!("{}={}", k, v))
+        .collect::<Vec<_>>().join("&")
+}
+
+// Sign the exact body bytes. [datetime] is YYYYMMDDTHHMMSSZ.
+// Returns the full header list including authorization, host,
+// x-amz-date and x-amz-security-token when present.
+pub fn sign_request(meth: &str, service: &str, url: &str,
+        headers: &[(String, String)], body: &str,
+        credentials: &Credentials, datetime: &str)
+        -> Vec<(String, String)> {
+    // OCaml defaults meth="POST", service="bedrock".
+    let (host, uri, query) = split_url(url);
+    let date = &datetime[..8];
+    let mut headers: Vec<(String, String)> = headers.iter()
+        .map(|(k, v)| (k.to_ascii_lowercase(), v.trim().to_string()))
+        .collect();
+    let ensure = |name: &str, value: &str,
+                  headers: &mut Vec<(String, String)>| {
+        if !headers.iter().any(|(k, _)| k == name) {
+            headers.insert(0, (name.to_string(), value.to_string()));
+        }
+    };
+    ensure("host", &host, &mut headers);
+    ensure("x-amz-date", datetime, &mut headers);
+    if let Some(token) = &credentials.session_token {
+        ensure("x-amz-security-token", token, &mut headers);
+    }
+    let mut sorted = headers;
+    sorted.sort_by(|a, b| a.0.cmp(&b.0));
+    let canonical_headers: String = sorted.iter()
+        .map(|(k, v)| format!("{}:{}\n", k, v)).collect();
+    let signed_headers = sorted.iter().map(|(k, _)| k.clone())
+        .collect::<Vec<_>>().join(";");
+    let canonical_request = [
+        meth.to_string(),
+        uri_encode(true, &uri),
+        canonical_query(&query),
+        canonical_headers,
+        signed_headers.clone(),
+        sha256_hex(body),
+    ].join("\n");
+    let scope = format!("{}/{}/{}/aws4_request", date,
+        credentials.region, service);
+    let string_to_sign = [
+        "AWS4-HMAC-SHA256".to_string(), datetime.to_string(),
+        scope.clone(), sha256_hex(&canonical_request),
+    ].join("\n");
+    let k_date = hmac_sha256(
+        &format!("AWS4{}", credentials.secret_access_key), date);
+    let k_region = hmac_sha256(&k_date, &credentials.region);
+    let k_service = hmac_sha256(&k_region, service);
+    let k_signing = hmac_sha256(&k_service, "aws4_request");
+    let signature = hex_of_raw(&hmac_sha256(&k_signing, &string_to_sign));
+    let authorization = format!(
+        "AWS4-HMAC-SHA256 Credential={}/{}, SignedHeaders={}, Signature={}",
+        credentials.access_key_id, scope, signed_headers, signature);
+    let mut out = vec![("authorization".to_string(), authorization)];
+    out.extend(sorted);
+    out
+}
+
+pub fn sigv4_headers(service: &str, name: &str, url: &str, body: &str,
+        credentials: &Credentials, datetime: &str)
+        -> Vec<(String, String)> {
+    // OCaml defaults service="bedrock", name="Bedrock Converse".
+    let _ = name;
+    sign_request("POST", service, url,
+        &[("content-type".into(), "application/json".into())],
+        body, credentials, datetime)
+}
+
+// --- request body lowering (bedrock-converse.ts fromRequest) ---
+
+pub type Tool = crate::provider_openai::Tool;
+pub type Part = crate::ai_core::content_part::Content_part;
+
+#[derive(Clone, Debug)]
+pub enum Message {
+    System(String),
+    User(String),
+    User_content(Vec<Part>),
+    Assistant {
+        text: String,
+        reasoning: Option<String>,
+        signature: Option<String>,
+        redacted: Option<String>,
+        tool_calls: Vec<crate::provider_openai::Tool_call>,
+    },
+    Tool_result {
+        id: String,
+        content: String,
+        json: Option<Json>,
+        is_error: bool,
+    },
+    Tool_result_content {
+        id: String,
+        content: Vec<Part>,
+        is_error: bool,
+    },
+    Assistant_content(Vec<Part>),
+}
+
+#[derive(Clone, Debug)]
+pub enum Tool_choice { Auto, None_choice, Required, Tool(String) }
+
+#[derive(Clone, Debug)]
+pub enum Thinking {
+    Thinking_enabled(i64), // budgetTokens
+    Thinking_adaptive(Option<String>), // display
+    Thinking_disabled,
+}
+
+#[derive(Clone, Debug)]
+pub struct Options {
+    pub thinking: Option<Thinking>,
+    // capabilities.reasoning.blockBinding override
+    pub block_binding_capability: Option<bool>,
+    // http.body additionalModelRequestFields.thinking type, for the
+    // isThinkingDisabled overlay check
+    pub body_thinking_type: Option<String>,
+    pub effort: Option<String>,
+    pub service_tier: Option<String>,
+    pub output_format: Option<(String, Json, Option<String>, Option<String>)>,
+    pub guardrail: Option<(String, String, Option<String>, Option<String>)>,
+    pub request_metadata: Option<Vec<(String, String)>>,
+}
+
+pub fn default_options() -> Options {
+    Options {
+        thinking: None,
+        block_binding_capability: None,
+        body_thinking_type: None,
+        effort: None,
+        service_tier: None,
+        output_format: None,
+        guardrail: None,
+        request_metadata: None,
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Request {
+    pub model: String,
+    pub system: Vec<String>,
+    pub messages: Vec<Message>,
+    pub tools: Vec<Tool>,
+    pub tool_choice: Option<Tool_choice>,
+    pub max_tokens: Option<i64>,
+    pub temperature: Option<f64>,
+    pub top_p: Option<f64>,
+    pub top_k: Option<i64>,
+    pub stop_sequences: Option<Vec<String>>,
+    pub options: Options,
+    pub cache: Option<crate::ai_core::cache_policy::Policy>,
+    pub cache_explicit: Option<crate::ai_core::cache_policy::Explicit>,
+    pub cache_manual: crate::ai_core::cache_policy::Manual,
+}
+
+pub fn default_request(model: &str, messages: Vec<Message>) -> Request {
+    Request {
+        model: model.to_string(),
+        system: vec![],
+        messages,
+        tools: vec![],
+        tool_choice: None,
+        max_tokens: None,
+        temperature: None,
+        top_p: None,
+        top_k: None,
+        stop_sequences: None,
+        options: default_options(),
+        cache: None,
+        cache_explicit: None,
+        cache_manual: crate::ai_core::cache_policy::empty_manual(),
+    }
+}
+
+pub fn remove_empty_tool_input_keys(json: &Json) -> Json {
+    match json {
+        Json::Array(items) => Json::Array(items.iter()
+            .map(remove_empty_tool_input_keys).collect()),
+        Json::Object(fields) => Json::Object(fields.iter()
+            .filter(|(k, _)| !k.is_empty())
+            .map(|(k, v)| (k.clone(), remove_empty_tool_input_keys(v)))
+            .collect()),
+        other => other.clone(),
+    }
+}
+
+pub fn truncate_name(name: &str) -> String {
+    if name.len() > 64 { name[..64].to_string() } else { name.to_string() }
+}
+
+pub fn text_block(text: &str) -> Json { o(vec![("text", s(text))]) }

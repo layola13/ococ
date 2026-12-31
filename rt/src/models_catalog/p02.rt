@@ -1,0 +1,789 @@
+// Ported from lib/models_catalog.ml (ococ 0.1.249)
+// Mechanical copy-phase port; compile loop fixes syntax/semantics. Markers are loud.
+pub fn bundled_tool_updates(provider_id: _, model_id: _) {
+let all = [ "add"; "remove"; "replace" ];
+  let anthropic_models =
+    [
+      "claude-fable-5"; "claude-fable-5-1"; "claude-fable-5-2";
+      "claude-haiku-5-5"; "claude-opus-4-8"; "claude-opus-5";
+      "claude-opus-5-5"; "claude-sonnet-5-5";
+    ];
+  let openai_models =
+    [
+      "gpt-5.6"; "gpt-5.6-cyber"; "gpt-5.6-luna"; "gpt-5.6-sol";
+      "gpt-5.6-terra"; "gpt-6-astra"; "gpt-6-astra-healthcare";
+      "gpt-6-cyber"; "gpt-6-luna"; "gpt-6-sol"; "gpt-6.1-sol";
+      "gpt-6.1-sol-healthcare"; "gpt-6.1-terra"; "gpt-6.2-astra";
+      "gpt-6.2-astra-healthcare"; "gpt-6.2-sol";
+      "gpt-6.2-sol-healthcare"; "gpt-6.3-astra";
+      "gpt-6.3-astra-healthcare"; "gpt-daybreak-blue-latest";
+      "gpt-daybreak-red-latest";
+    ];
+  match provider_id { /* RT-TODO: match arms/close */
+  "anthropic" when list_mem model_id anthropic_models => all
+  "openai" when list_mem model_id openai_models => all
+  "opencode" =>       if model_id = "kimi-k3" { [ "add" ]
+      } } else { if
+        list_mem model_id anthropic_models
+        || list_mem model_id
+             [
+               "gpt-5.6-luna"; "gpt-5.6-sol"; "gpt-5.6-terra";
+               "gpt-6-astra"; "gpt-6-luna"; "gpt-6-sol"; "gpt-6.1-sol";
+               "gpt-6.2-astra"; "gpt-6.2-sol"; "gpt-6.3-astra";
+               "gemini-4-argon"; "gemini-4-carbon";
+               "gemini-4-hydrogen"; "gemini-4-neon";
+             ]
+      then all
+      } else { Vec::new()
+  _ => Vec::new()
+}
+pub struct Route {
+    pub package: Option<String>,
+    pub base_url: Option<String>,
+    pub effort_updates: Option<bool>,
+    pub system_updates: Option<bool>,
+    /* RT-TODO: field /* models-dev.ts route freeform: api.capabilities.tools.freeform
+     filtered to known formats. */
+  freeform : string list option */
+    /* RT-TODO: field /* models-dev.ts route compatibility: api.compatibility
+     reasoning_field / max_tokens_field / media_input. */
+  compatibility : Json.t option */
+}
+pub fn known_freeform_formats(formats: _) {
+list_filter (|f| list_mem f [ "text"; "lark"; "regex" ]) formats
+}
+pub fn ends_with(suffix: _, value: _) {
+let len = string_length value and slen = string_length suffix;
+  len >= slen && string_sub value (len - slen) slen = suffix
+
+/* route() in models-dev.ts. loadable(): a newer catalog may name
+   @opencode/ai entrypoints this build does not ship; those count as
+   no package. The unknown-name set the original collects for its
+   warning is not surfaced here. */
+}
+pub fn decode_route(provider_id: _, model_id: _, type_: _, recommended: _, model: _) /* RT-TODO: labelled/optional params */ {
+match field "api" model { /* RT-TODO: match arms/close */
+  Some (crate::json::Object apis) =>       let entries =
+        list_filter_map
+          (|(protocol, entry)|             match entry { /* RT-TODO: match arms/close */
+            crate::json::Object _ => Some (protocol, entry)
+            _ => None)
+          apis;
+      let sdk entry name =
+        option_bind (field "sdk" entry) (field_string name);
+      let loadable entry =
+        match sdk entry "opencodeai" { /* RT-TODO: match arms/close */
+        None => None
+        Some name =>             let normalized =
+              if
+                string_length name >= 16
+                && string_sub name 0 16 = "@opencode-ai/ai/"
+              then "@opencode/" + string_sub name 13 (string_length name - 13)
+              } else { name;
+            if
+              string_length normalized >= 13
+              && string_sub normalized 0 13 = "@opencode/ai/"
+              && not (crate::provider_packages::mem_all normalized)
+            then None
+            } else { Some name;
+      /* models-dev.ts route package: opencodeai ?? (aisdk &&
+         (AISDKNative.native(aisdk, {providerID, modelID, shape})
+         ?? aisdk(aisdk))). */
+      let package_of protocol entry =
+        match loadable entry { /* RT-TODO: match arms/close */
+        Some _ as value => value
+        None =>             option_map
+              (|name|                 let npm =
+                  if string_length name >= 7 && string_sub name 0 7 = "aisdk:" { string_sub name 7 (string_length name - 7)
+                  } else { name;
+                let shape =
+                  match protocol { /* RT-TODO: match arms/close */
+                  "responses" => Some crate::aisdk_native::Responses
+                  "chat-completions" => Some crate::aisdk_native::Completions
+                  _ => None;
+                match
+                  crate::aisdk_native::native
+                    {
+                      crate::aisdk_native::provider_id;
+                      canonical = None;
+                      model_id = Some model_id;
+                      shape;
+                    }
+                    npm
+                with
+                Some native => native
+                None => "aisdk:" + npm)
+              (sdk entry "aisdk");
+      let base_url entry =
+        match field_string "base_url" entry { /* RT-TODO: match arms/close */
+        Some "" | None => None
+        Some _ as value => value;
+      if type_ = "realtime" {
+        /* models-dev.ts voices: the first api key is the voice api
+           (live / realtime / bidi-generate-content); keep it in
+           package so voice offered() can match engines. */
+        match entries { /* RT-TODO: match arms/close */
+        (protocol, entry)  /* RT-TODO: cons */ +  _ =>             Some { package: Some protocol; base_url: base_url entry; effort_updates: None; system_updates: None; freeform: None; compatibility: None }
+        Vec::new() => None
+      } else {
+        let suffix = if type_ = "speech" { "/speech" } else { "/" + type_ + "s";
+        let eligible (protocol, entry) =
+          if type_ = "chat" { package_of protocol entry != None
+          } else {
+            match loadable entry { /* RT-TODO: match arms/close */
+            Some name => ends_with suffix name
+            None => false;
+        let preferred =
+          if provider_id = "google-vertex" { None
+          } else {
+            match recommended { /* RT-TODO: match arms/close */
+            Some protocol =>                 list_find_opt
+                  (|entry| fst entry = protocol && eligible entry)
+                  entries
+            None => None;
+        let chosen =
+          match preferred { /* RT-TODO: match arms/close */
+          Some _ as value => value
+          None => (
+              match list_find_opt eligible entries { /* RT-TODO: match arms/close */
+              Some _ as value => value
+              None when type_ = "transcription" =>                   /* Audio chat models (76c51c8a): a transcription
+                     model with no dedicated /transcriptions API
+                     falls back to its chat-completions API. */
+                  list_find_opt
+                    (|(protocol, entry)|                       protocol = "chat-completions"
+                      && package_of protocol entry != None)
+                    entries
+              None => None);
+        option_map
+          (|(protocol, entry)|             {
+              package = package_of protocol entry;
+              base_url = base_url entry;
+              /* models-dev.ts: only api.capabilities.effort_updates
+                 === true sets supportsEffortUpdates; unset/false
+                 keeps protocol model-id detection. */
+              effort_updates =
+                (match
+                   option_bind (field "capabilities" entry)
+                     (field_bool "effort_updates")
+                 with
+                 Some true => Some true
+                 _ => None);
+              system_updates =
+                (match
+                   option_bind (field "capabilities" entry)
+                     (field_bool "system_updates")
+                 with
+                 Some true => Some true
+                 _ => None);
+              freeform =
+                option_map known_freeform_formats
+                  (option_bind
+                     (option_bind (field "capabilities" entry)
+                        (field "tools"))
+                     (field_string_list "freeform"));
+              compatibility =
+                (let compat = field "compatibility" entry;
+                 let fields =
+                   (match option_bind compat (field_string "reasoning_field") { /* RT-TODO: match arms/close */
+                    Some value => [ ("reasoningField", crate::json::String value) ]
+                    None => Vec::new())
+                   + (match option_bind compat (field_string "max_tokens_field") { /* RT-TODO: match arms/close */
+                      Some ("max_completion_tokens" | "max_tokens" as value) =>                           [ ("maxTokensField", crate::json::String value) ]
+                      _ => Vec::new())
+                   + (match option_bind compat (field_string "media_input") { /* RT-TODO: match arms/close */
+                      Some ("assets" | "state" | "root" as value) =>                           [ ("mediaInput", crate::json::String value) ]
+                      _ => Vec::new());
+                 if fields = Vec::new() { None } else { Some (crate::json::Object fields));
+            })
+          chosen
+  _ => None
+}
+pub fn decode_source_model(collect: _, today: _, provider_id: _, value: _) /* RT-TODO: labelled/optional params */ {
+match
+    ( field_string "id" value,
+      field_string "type" value,
+      field_string "name" value,
+      field_string "release_date" value,
+      field "modalities" value,
+      field "capabilities" value,
+      field "api" value )
+  with
+  Some id, Some type_, Some name, Some release_date, Some modalities_json,
+    Some capabilities_json, Some (crate::json::Object _) =>       if not (list_mem type_ model_types) { None
+      } else {
+        let input = field_string_list "input" modalities_json;
+        let output = field_string_list "output" modalities_json;
+        let tools =
+          option_bind (field "tools" capabilities_json) (field_bool "supported");
+        let reasoning = field "reasoning" capabilities_json;
+        (match (input, output, tools, reasoning) { /* RT-TODO: match arms/close */
+         Some input, Some output, Some tools, Some reasoning =>              let recommended =
+               match field "recommended_api" value { /* RT-TODO: match arms/close */
+               Some (crate::json::String protocol) => Some protocol
+               _ => None;
+             option_map
+               (|route|                  let limit = field "limit" value;
+                 /* models-dev.ts: variants are spelled for the
+                    route's package from the reasoning support. */
+                 let variants =
+                   crate::variant::resolve
+                     ~supports:(crate::variant::supports reasoning)
+                     {
+                       crate::variant::provider_id;
+                       id;
+                       model_id = Some id;
+                       package = route.package;
+                       limit_output =
+                         option_value
+                           (option_bind limit (field_int "output"))
+                           ~default:0;
+                     }
+                   > list_map (|(v : crate::variant::variant)|                           ({
+                             id = v.id;
+                             settings = v.settings;
+                             headers = None;
+                             body = v.body;
+                           }
+                            : variant));
+                 let status =
+                   match field_string "status" value { /* RT-TODO: match arms/close */
+                   Some ("alpha" | "beta" | "deprecated" as status) => status
+                   _ => "active";
+                 let base_cost = decode_cost (field "cost" value);
+                 let promotion, date_cost =
+                   base_promotion ~collect ~today ~provider_id ~model_id:id
+                     ~source_cost:(field "cost" value) base_cost;
+                 ( route,
+                   {
+                     id;
+                     model_id = id;
+                     provider_id;
+                     canonical = None;
+                     type_;
+                     family = field_string "family" value;
+                     name;
+                     package = route.package;
+                     settings =
+                       with_prompt_cache_compatibility
+                         (option_map
+                            (|url|                               crate::json::Object [ ("baseURL", crate::json::String url) ])
+                            route.base_url)
+                         route.compatibility;
+                     headers = None;
+                     body = None;
+                     capabilities =
+                       {
+                         tools;
+                         input = modalities input;
+                         output = modalities output;
+                         temperature =
+                           field_bool "temperature" capabilities_json;
+                         reasoning_updates = route.effort_updates;
+                         reasoning_block_binding = None;
+                         tools_async =
+                           option_bind (field "tools" capabilities_json)
+                             (field_bool "async");
+                         tools_freeform = route.freeform;
+                         tools_updates =
+                           bundled_tool_updates provider_id id;
+                         system_updates = route.system_updates;
+                       };
+                     variants;
+                     released = released_ms release_date;
+                     cost = base_cost;
+                     promotion;
+                     status;
+                     enabled = true;
+                     speed =
+                       (match
+                          option_bind (field "experimental" value)
+                            (field "speed")
+                        with
+                        Some speed => (
+                            match
+                              ( field_string "base" speed,
+                                field_string "id" speed,
+                                field_bool "faster" speed )
+                            with
+                            Some base, Some speed_id, Some faster =>                                 Some (base, speed_id, faster)
+                            _ => None)
+                        None => None);
+                     limit_context =
+                       option_value
+                         (option_bind limit (field_int "context"))
+                         ~default:0;
+                     limit_input = option_bind limit (field_int "input");
+                     limit_output =
+                       option_value
+                         (option_bind limit (field_int "output"))
+                         ~default:0;
+                   },
+                   date_cost ))
+               (decode_route ~provider_id ~model_id:id ~type_ ~recommended value)
+         _ => None)
+  _ => None
+}
+pub fn most_common(values: _) {
+let counts =
+    list_fold_left
+      (|acc value|         match list_assoc_opt value acc { /* RT-TODO: match arms/close */
+        Some count => (value, count + 1)  /* RT-TODO: cons */ +  list_remove_assoc value acc
+        None => (value, 1)  /* RT-TODO: cons */ +  acc)
+      Vec::new() values;
+  match
+    list_fold_left
+      (|best (value, count)|         match best { /* RT-TODO: match arms/close */
+        Some (_, best_count) when best_count >= count => best
+        _ => Some (value, count))
+      None counts
+  with
+  Some (value, _) => Some value
+  None => None
+}
+pub fn decode_source_provider(collect: _, today: _, value: _) /* RT-TODO: labelled/optional params */ {
+match
+    ( field_string "id" value,
+      field_string "name" value,
+      field_string_list "env" value,
+      field "models" value )
+  with
+  Some id, Some name, Some environment, Some (crate::json::Object models) =>       if id = "openai-codex" || id = "openai-chatgpt" { None
+      } else {
+        let decoded =
+          list_filter_map
+            (|(_, model)|               decode_source_model ~collect ~today ~provider_id:id model)
+            models;
+        let sources = list_map (|(route, model, _)| (route, model)) decoded;
+        let date_costs = list_filter_map (|(_, _, dc)| dc) decoded;
+        if sources = Vec::new() { None
+        } else {
+          let packaged =
+            list_filter_map (|(route, _)| route.package) sources;
+          (match most_common packaged { /* RT-TODO: match arms/close */
+           None => None
+           Some package =>                let urls =
+                 list_filter_map
+                   (|(route, _)|                      option_map (|_| route.base_url) route.package)
+                   sources;
+               let base_url =
+                 if list_for_all (|url| url != None) urls {
+                   most_common (list_filter_map fun::id urls)
+                 } else { None;
+               let models =
+                 list_map
+                   (|(route, (model : model_info))|                      /* models-dev.ts modelInfo: per-model settings
+                        are the differing baseURL plus, only for the
+                        compatible packages, the real host id so
+                        requests and saved provider state carry it.
+                        Other packages (openai/responses,
+                        openai-compatible/responses, ...) get no
+                        provider setting. */
+                     let settings =
+                       with_prompt_cache_compatibility
+                         (let fields =
+                            match (route.base_url, base_url) { /* RT-TODO: match arms/close */
+                            Some url, Some provider_url
+                              when url = provider_url =>                                 Vec::new()
+                            Some url, _ => [ ("baseURL", crate::json::String url) ]
+                            None, _ => Vec::new();
+                          let fields =
+                            match route.package { /* RT-TODO: match arms/close */
+                            Some package
+                              when package
+                                   = "@opencode/ai/providers/openai-compatible"
+                                   || package
+                                      = "@opencode/ai/providers/anthropic-compatible"
+                              =>                                 fields + [ ("provider", crate::json::String id) ]
+                            _ => fields;
+                          match fields { /* RT-TODO: match arms/close */
+                          Vec::new() => None
+                          fields => Some (crate::json::Object fields))
+                         route.compatibility;
+                     {
+                       model with
+                       package =
+                         (if route.package = Some package { None
+                          } else { route.package);
+                       settings;
+                     })
+                   sources;
+               Some
+                 ( {
+                   provider =
+                     {
+                       (empty_provider id) with
+                       integration_id = Some id;
+                       name;
+                       activation = Auto;
+                       package;
+                       settings =
+                         option_map
+                           (|url|                              crate::json::Object [ ("baseURL", crate::json::String url) ])
+                           base_url;
+                     };
+                   models;
+                   environment;
+                 },
+                   date_costs ))
+  _ => None
+
+/* --- v1 conversion (models-dev/v1.ts, simplified) --- */
+}
+pub fn is_v1_provider(value: _) {
+field_string "npm" value != None
+}
+pub fn convert_v1_provider(value: _) {
+match
+    ( field_string "id" value,
+      field_string "name" value,
+      field_string_list "env" value,
+      field_string "npm" value,
+      field "models" value )
+  with
+  Some id, Some name, Some environment, Some npm, Some (crate::json::Object models) =>       let provider_api = field_string "api" value;
+      let convert (key, model) =
+        match
+          ( field_string "id" model,
+            field_string "name" model,
+            field_string "release_date" model )
+        with
+        Some model_id, Some model_name, Some release_date =>             let model_provider = field "provider" model;
+            let package =
+              option_value
+                (option_bind model_provider (field_string "npm"))
+                ~default:npm;
+            let api_url =
+              match option_bind model_provider (field_string "api") { /* RT-TODO: match arms/close */
+              Some _ as url => url
+              None => provider_api;
+            let modalities_json = field "modalities" model;
+            let input =
+              option_value
+                (option_bind modalities_json (field_string_list "input"))
+                ~default:[ "text" ];
+            let output =
+              option_value
+                (option_bind modalities_json (field_string_list "output"))
+                ~default:[ "text" ];
+            let cost =
+              match field "cost" model { /* RT-TODO: match arms/close */
+              Some cost =>                   let cache =
+                    crate::json::Object
+                      (opt_field "read" json_number
+                         (field_float "cache_read" cost)
+                       + opt_field "write" json_number
+                           (field_float "cache_write" cost));
+                  let input =
+                    crate::json::Object
+                      (opt_field "price" json_number
+                         (field_float "input" cost)
+                       + [ ("cache", cache) ]);
+                  let output =
+                    crate::json::Object
+                      (opt_field "price" json_number
+                         (field_float "output" cost));
+                  crate::json::Object
+                    [
+                      ( "text",
+                        crate::json::Object [ ("input", input); ("output", output) ]
+                      );
+                    ]
+              None => crate::json::Null;
+            let converted =
+              crate::json::Object
+                ([
+                   ("id", crate::json::String model_id);
+                   ( "type",
+                     crate::json::String
+                       (option_value (field_string "type" model)
+                          ~default:"chat") );
+                   ("name", crate::json::String model_name);
+                   ("release_date", crate::json::String release_date);
+                   ( "modalities",
+                     crate::json::Object
+                       [
+                         ( "input",
+                           crate::json::Array (list_map (|s| crate::json::String s) input)
+                         );
+                         ( "output",
+                           crate::json::Array
+                             (list_map (|s| crate::json::String s) output) );
+                       ] );
+                   ( "capabilities",
+                     crate::json::Object
+                       ([
+                         ( "tools",
+                           crate::json::Object
+                             [
+                               ( "supported",
+                                 crate::json::Bool
+                                   (option_value
+                                      (field_bool "tool_call" model)
+                                      ~default:true) );
+                             ] );
+                         ( "reasoning",
+                           crate::json::Object
+                             [
+                               ( "supported",
+                                 crate::json::Bool
+                                   (option_value
+                                      (field_bool "reasoning" model)
+                                      ~default:false) );
+                             ] );
+                        ]
+                        + opt_field "temperature"
+                            (|value| crate::json::Bool value)
+                            (field_bool "temperature" model)) );
+                   ( "api",
+                     crate::json::Object
+                       [
+                         ( "chat-completions",
+                           crate::json::Object
+                             (opt_field "base_url"
+                                (|url| crate::json::String url)
+                                api_url
+                              + [
+                                  ( "sdk",
+                                    crate::json::Object
+                                      [ ("aisdk", crate::json::String package) ] );
+                                ]) );
+                       ] );
+                 ]
+                 + opt_field "family" (|s| crate::json::String s)
+                     (field_string "family" model)
+                 + opt_field "status" (|s| crate::json::String s)
+                     (field_string "status" model)
+                 + opt_field "limit" fun::id (field "limit" model)
+                 + (if cost = crate::json::Null { Vec::new() } else { [ ("cost", cost) ]));
+            Some (key, converted)
+        _ => None;
+      Some
+        (crate::json::Object
+           [
+             ("id", crate::json::String id);
+             ("name", crate::json::String name);
+             ( "env",
+               crate::json::Array (list_map (|s| crate::json::String s) environment) );
+             ("models", crate::json::Object (list_filter_map convert models));
+           ])
+  _ => None
+
+/* decodeSnapshot: a catalog object keyed by provider id. Providers or
+   models that do not decode are skipped, never failing the catalog. */
+}
+pub fn decode_catalog_collect(collect: _, today: _) /* RT-TODO: labelled/optional params */ {
+match _arg { /* RT-TODO: function arms/close */
+  crate::json::Object providers =>       let decoded =
+        list_filter_map
+          (|(_, value)|             let value =
+              if is_v1_provider value {
+                option_value (convert_v1_provider value) ~default:crate::json::Null
+              } else { value;
+            decode_source_provider ~collect ~today value)
+          providers;
+      ( list_map fst decoded,
+        list_concat_map snd decoded )
+  _ => (Vec::new(), Vec::new())
+
+/* decodeSnapshot: normalize without collecting date costs, so
+   promotions resolve for [today] (the current UTC day). */
+}
+pub fn decode_catalog(today: _, utc_day: _, value: _) /* RT-TODO: labelled/optional params */ {
+fst (decode_catalog_collect ~collect:false ~today value)
+
+/* decodeSnapshotForCompile: normalize collecting date costs; the
+   snapshots carry deterministic placeholder costs/promotions and
+   the runtime applies the cases for the current UTC day. */
+}
+pub fn decode_catalog_for_compile(today: _, utc_day: _, value: _) /* RT-TODO: labelled/optional params */ {
+decode_catalog_collect ~collect:true ~today value
+
+/* --- sharded catalog decode (memory red line) ---
+   The bundled catalog is 11MB of JSON; parsing it into one Json
+   tree before decoding peaked at ~96MB RSS (tree + decoded
+   catalog + heap slack), most of it garbage the moment decode
+   finished. Instead scan the top-level object for provider value
+   spans (string/comment aware, no allocation beyond the span
+   list) and parse+decode one provider at a time: the largest
+   provider is ~0.8MB of JSON, so peak tracks the live catalog
+   plus one small tree. Any scan/parse anomaly falls back to the
+   whole-tree parse, preserving errors and JSONC behavior. */
+}
+/* RT-TODO: exception */ pub struct Scan_fail(pub ());
+pub fn scan_spans(text: _, kind: _) /* RT-TODO: labelled/optional params */ {
+let len = string_length text;
+  let mut pos = 0;
+  let peek () = if pos < len { text.[pos] } else { '\000';
+  let /* RT-TODO: local rec fn */ skip_ws () =
+    if pos < len {
+      match text.[pos] { /* RT-TODO: match arms/close */
+      ' ' | '\t' | '\n' | '\r' =>           pos += 1;
+          skip_ws ()
+      '/' when pos + 1 < len && text.[pos + 1] = '/' =>           while pos < len && text.[pos] != '\n' {
+            pos += 1
+          };
+          skip_ws ()
+      '/' when pos + 1 < len && text.[pos + 1] = '*' =>           pos = pos + 2;
+          let /* RT-TODO: local rec fn */ close () =
+            if pos + 1 >= len { return Err(/* RT-TODO: raise */ Scan_fail
+            } } else { if text.[pos] = '*' && text.[pos + 1] = '/' {
+              pos = pos + 2
+            } else { {
+              pos += 1;
+              close ()
+            };
+          close ();
+          skip_ws ()
+      _ => ();
+  let skip_string () =
+    /* pos at opening quote */
+    pos += 1;
+    let /* RT-TODO: local rec fn */ loop () =
+      if pos >= len { return Err(/* RT-TODO: raise */ Scan_fail
+      } else {
+        match text.[pos] { /* RT-TODO: match arms/close */
+        '"' => pos += 1
+        '\\' => pos = pos + 2; loop ()
+        _ => pos += 1; loop ();
+    loop ();
+  let /* RT-TODO: local rec fn */ skip_value () =
+    skip_ws ();
+    match peek () { /* RT-TODO: match arms/close */
+    '"' => skip_string ()
+    '{' | '[' as open_char =>         let close_char = if open_char = '{' { '}' } else { ']';
+        pos += 1;
+        skip_ws ();
+        if peek () = close_char { pos += 1
+        } else { {
+          let /* RT-TODO: local rec fn */ elements () =
+            if open_char = '{' { {
+              skip_ws ();
+              if peek () != '"' { return Err(/* RT-TODO: raise */ Scan_fail;
+              skip_string ();
+              skip_ws ();
+              if peek () != ':' { return Err(/* RT-TODO: raise */ Scan_fail;
+              pos += 1
+            };
+            skip_value ();
+            skip_ws ();
+            match peek () { /* RT-TODO: match arms/close */
+            ',' =>                 pos += 1;
+                skip_ws ();
+                if peek () = close_char { pos += 1 } else { elements ()
+            c when c = close_char => pos += 1
+            _ => return Err(/* RT-TODO: raise */ Scan_fail;
+          elements ()
+        }
+    '\000' => return Err(/* RT-TODO: raise */ Scan_fail
+    _ =>         /* number / true / false / null: up to a delimiter */
+        while
+          pos < len
+          &&
+          match text.[pos] { /* RT-TODO: match arms/close */
+          ',' | '}' | ']' | ' ' | '\t' | '\n' | '\r' => false
+          _ => true
+        do
+          pos += 1
+        };
+  /* RT-TODO: try/exception => Result match */ {
+    skip_ws ();
+    let open_char, close_char =
+      match kind { /* RT-TODO: match arms/close */ `Object => ('{', '}') | `Array => ('[', ']');
+    if peek () != open_char { return Err(/* RT-TODO: raise */ Scan_fail;
+    pos += 1;
+    skip_ws ();
+    let mut spans = Vec::new();
+    if peek () = close_char { pos += 1
+    } else { {
+      let /* RT-TODO: local rec fn */ elements () =
+        if kind = `Object { {
+          skip_ws ();
+          if peek () != '"' { return Err(/* RT-TODO: raise */ Scan_fail;
+          skip_string ();
+          skip_ws ();
+          if peek () != ':' { return Err(/* RT-TODO: raise */ Scan_fail;
+          pos += 1
+        };
+        skip_ws ();
+        let start = pos;
+        skip_value ();
+        spans = (start, pos)  /* RT-TODO: cons */ +  spans;
+        skip_ws ();
+        match peek () { /* RT-TODO: match arms/close */
+        ',' =>             pos += 1;
+            skip_ws ();
+            if peek () = close_char { pos += 1 } else { elements ()
+        c when c = close_char => pos += 1
+        _ => return Err(/* RT-TODO: raise */ Scan_fail;
+      elements ()
+    };
+    skip_ws ();
+    if pos != len { return Err(/* RT-TODO: raise */ Scan_fail;
+    Some (list_rev spans)
+  with Scan_fail => None
+}
+pub fn decode_catalog_text_collect(today: _, utc_day: _, collect: _, text: _) /* RT-TODO: labelled/optional params */ {
+let whole () =
+    match crate::json::parse text { /* RT-TODO: match arms/close */
+    Ok (crate::json::Object providers as value) =>         let catalog, date_costs =
+          decode_catalog_collect ~collect ~today value;
+        Ok (catalog, date_costs, list_length providers)
+    Ok _ => Ok (Vec::new(), Vec::new(), -1)
+    Err error => Err error;
+  match scan_spans text ~kind:`Object { /* RT-TODO: match arms/close */
+  None => whole ()
+  Some spans =>       /* Decode provider by provider so each Json tree is garbage
+         before the next one is parsed. A minor collection after
+         large providers keeps their trees out of the major heap. */
+      let /* RT-TODO: local rec fn */ loop catalog date_costs = match _arg { /* RT-TODO: function arms/close */
+        Vec::new() => Some (list_rev catalog, list_concat (list_rev date_costs))
+        (start, stop)  /* RT-TODO: cons */ +  rest => (
+            match crate::json::parse (string_sub text start (stop - start)) { /* RT-TODO: match arms/close */
+            Err _ => None
+            Ok value =>                 let value =
+                  if is_v1_provider value {
+                    option_value (convert_v1_provider value)
+                      ~default:crate::json::Null
+                  } else { value;
+                let decoded = decode_source_provider ~collect ~today value;
+                if stop - start > 262144 { gc_minor ();
+                match decoded { /* RT-TODO: match arms/close */
+                Some (snapshot, costs) =>                     loop (snapshot  /* RT-TODO: cons */ +  catalog) (costs  /* RT-TODO: cons */ +  date_costs) rest
+                None => loop catalog date_costs rest);
+      (match loop Vec::new() Vec::new() spans { /* RT-TODO: match arms/close */
+       Some (catalog, date_costs) =>            Ok (catalog, date_costs, list_length spans)
+       None => whole ())
+}
+pub fn decode_catalog_text(text: _) {
+match decode_catalog_text_collect ~collect:false text { /* RT-TODO: match arms/close */
+  /* runtime catalogs stay resident: share repeated substructure
+     (Hashcons_obj; ~12.7 -> ~2.9 MB for the bundled snapshot) */
+  Ok (catalog, _, _) => Ok (crate::hashcons_obj::share catalog)
+  Err error => Err error
+
+/* --- streamed catalog decode (--mem 64 and below) ---
+   [decode_catalog_text] still needs the whole 11 MB JSON text
+   resident, and shares only after the ~12.7 MB unshared catalog
+   exists: a ~34 MB heap high-water mark on a cold start, which by
+   itself breaks a 64 MB budget. Reading the members of the top
+   level object/array straight from a channel (gzip's stdout, a
+   cache file) and sharing each provider as it is decoded keeps
+   only one provider's text and tree plus the shared catalog live.
+   [None] on anything unusual (comments, truncation, a member that
+   does not parse); callers then fall back to the text path. */
+}
+exception Stream_fail
+
+/* --mem 32 and below (set by Cli before the catalog loads): keep
+   only providers the user can actually use -- configured,
+   connected, or with an environment key set -- instead of all
+   ~330. Applied as each provider is decoded, so the dropped ones
+   are never resident. The decoded-catalog cache is not written
+   while a filter is set (it must stay complete for other tiers). */
+pub fn snapshot_filter(snapshot: _, bool: _, option: _, ref: _) {
+ref None
+}
+pub fn keep_snapshot(s: _) {
+match snapshot_filter { /* RT-TODO: match arms/close */ None => true | Some f => f s
+}

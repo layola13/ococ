@@ -1,0 +1,309 @@
+// Ported from lib/provider_zai_venice.ml (ococ 0.1.249), part 02.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, list append, match arms/application
+pub fn decorate_finish(parser: RtAny, events: RtAny) -> RtAny {
+      rt_list_concat_map
+        (fun event ->
+          match event with
+          | Turn.Reasoning_end r ->
+              let delta =
+                if parser.pending != "" then
+                  [
+                    Turn.Reasoning_delta
+                      { id = r.id; text = parser.pending; native = None };
+                  ]
+                else []
+              ;
+              parser.pending <- "";
+              delta
+              @ [
+                  Turn.Reasoning_end
+                    {
+                      r with
+                      native =
+                        venice_native parser reasoning_end: true r.native;
+                    };
+                ]
+          | Turn.Text_end t ->
+              [ Turn.Text_end { t with native = venice_native parser t.native } ]
+          | Turn.Tool_call c ->
+              [
+                Turn.Tool_call
+                  {
+                    c with
+                    native = venice_native parser tool_id: c.id c.native;
+                  };
+              ]
+          | Turn.Tool_input_end t ->
+              [
+                Turn.Tool_input_end
+                  {
+                    t with
+                    native = venice_native parser tool_id: t.id t.native;
+                  };
+              ]
+          | Turn.Finish f ->
+              let native =
+                match parser.usage_native with
+                | Some usage ->
+                    let existing = rt_option_value f.native default: [] ;
+                    Some
+                      (("venice", usage)
+                       :: rt_list_filter (fun (k, _) -> k != "venice") existing)
+                | None -> f.native
+              ;
+              [ Turn.Finish { f with native } ]
+          | other -> [ other ])
+        events
+}
+
+// RT-TODO: compile-loop fix: list append, match arms/application
+pub fn venice_finish_events(parser: RtAny) -> RtAny {
+      /* Opaque-only scalar reasoning still needs a canonical part. */
+      let prefix =
+        if parser.encrypted && not parser.shared.reasoning_open then {
+          parser.shared.reasoning_open <- true;
+          [ Turn.Reasoning_start { id = "reasoning-0"; native = None } ]
+        }
+        else []
+      ;
+      match crate::provider_openai::finish_events parser.shared with
+      | Ok events -> Ok (prefix @ decorate_finish parser events)
+      | Error e -> Error e
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn capture_details(parser: RtAny, delta: RtAny) -> RtAny {
+      match field "reasoning_details" delta with
+      | Some (Message.Array items) ->
+          rt_list_iter
+            (fun item ->
+              if string_field "type" item = Some "reasoning.text" then {
+                parser.detail_seen <- true;
+                parser.detail_text <-
+                  parser.detail_text
+                  + rt_option_value (string_field "text" item) default: "";
+                (match string_field "signature" item with
+                 | Some _ as v -> parser.detail_signature <- v
+                 | None -> ());
+                (match string_field "format" item with
+                 | Some _ as v -> parser.detail_format <- v
+                 | None -> ());
+                match crate::provider_openai::int_field "index" item with
+                | Some _ as v -> parser.detail_index <- v
+                | None -> ()
+              })
+            items
+      | _ -> ()
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match, labelled arguments, match arms/application
+pub fn venice_step_inner(parser: RtAny, payload: RtAny) -> RtAny {
+      if payload = "[DONE]" then venice_finish_events parser
+      else
+        match crate::stream::json::parse_opt payload with
+        | None ->
+            Error
+              {
+                crate::provider_openai::message = "Invalid venice-chat stream event";
+                problem = "unknown";
+                status = None;
+                code = None; retry_after_ms = None; body = None; http = None; cause = None;
+              }
+        | Some json -> (
+            match field "error" json with
+            | Some (Message.String message) ->
+                let issues =
+                  match field "issues" json with
+                  | Some (Message.Array items) ->
+                      rt_list_map
+                        (fun item ->
+                          let path =
+                            match field "path" item with
+                            | Some (Message.Array parts) ->
+                                rt_string_concat "."
+                                  (rt_list_map
+                                     (function
+                                       | Message.String s -> s
+                                       | Message.Int i -> string_of_int i
+                                       | _ -> "")
+                                     parts)
+                            | _ -> ""
+                          ;
+                          let msg =
+                            rt_option_value (string_field "message" item) default: ""
+                          ;
+                          if path = "" then msg else path + ": " + msg)
+                        items
+                  | _ -> []
+                ;
+                Error
+                  (crate::provider_openai::classify
+                     message: (rt_string_concat "; " (message :: issues))
+                     raw_body: payload ())
+            | _ ->
+                let choice =
+                  match field "choices" json with
+                  | Some (Message.Array (first :: _)) -> Some first
+                  | _ -> None
+                ;
+                let delta =
+                  rt_option_bind choice (fun c -> field "delta" c)
+                  |> rt_option_value default: (Message.Object [])
+                ;
+                capture_details parser delta;
+                (match string_field "thought_signature" delta with
+                 | Some _ as v -> parser.signature <- v
+                 | None -> ());
+                (match field "usage" json with
+                 | Some usage -> parser.usage_native <- Some usage
+                 | None -> ());
+                let scalar =
+                  rt_option_value (string_field "reasoning_content" delta)
+                    default: ""
+                ;
+                let text = parser.pending + scalar ;
+                let marker = find_sub text encrypted_marker ;
+                let pending_len =
+                  if marker != None || parser.encrypted then 0
+                  else
+                    let max_len =
+                      min (rt_string_length text)
+                        (rt_string_length encrypted_marker - 1)
+                    ;
+                    let go len =
+                      if len = 0 then 0
+                      else if
+                        ends_with text (rt_string_sub encrypted_marker 0 len)
+                      then len
+                      else go (len - 1)
+                    ;
+                    go max_len
+                ;
+                let visible =
+                  if parser.encrypted then ""
+                  else
+                    match marker with
+                    | Some i -> rt_string_sub text 0 i
+                    | None ->
+                        rt_string_sub text 0 (rt_string_length text - pending_len)
+                ;
+                /* Rewrite delta reasoning_content to the visible part and
+                   map cache_creation_input_tokens to cache_write_tokens. */
+                let delta' =
+                  if visible = "" then remove_field "reasoning_content" delta
+                  else set_field "reasoning_content" (str visible) delta
+                ;
+                let json =
+                  match choice with
+                  | Some c ->
+                      let choices =
+                        match field "choices" json with
+                        | Some (Message.Array (_ :: rest)) ->
+                            Message.Array (set_field "delta" delta' c :: rest)
+                        | other -> rt_option_value other default: (Message.Array [])
+                      ;
+                      set_field "choices" choices json
+                  | None -> json
+                ;
+                let json =
+                  match field "usage" json with
+                  | Some usage -> (
+                      match field "prompt_tokens_details" usage with
+                      | Some details
+                        when field "cache_write_tokens" details = None -> (
+                          match field "cache_creation_input_tokens" details with
+                          | Some v ->
+                              set_field "usage"
+                                (set_field "prompt_tokens_details"
+                                   (set_field "cache_write_tokens" v details)
+                                   usage)
+                                json
+                          | None -> json)
+                      | _ -> json)
+                  | None -> json
+                ;
+                let payload' = crate::provider_openai::json_to_string json ;
+                (match crate::provider_openai::step parser.shared payload' with
+                 | Error e -> Error e
+                 | Ok events ->
+                     /* Capture tool signatures after the shared step so
+                        index-only deltas resolve to known tool ids. */
+                     (match field "tool_calls" delta with
+                      | Some (Message.Array calls) ->
+                          rt_list_iter
+                            (fun call ->
+                              match string_field "thought_signature" call with
+                              | Some signature ->
+                                  let id =
+                                    match string_field "id" call with
+                                    | Some _ as v -> v
+                                    | None -> (
+                                        match
+                                          crate::provider_openai::int_field "index" call
+                                        with
+                                        | Some index -> (
+                                            match
+                                              rt_hashtbl_find_opt
+                                                parser.shared.tools index
+                                            with
+                                            | Some tool -> tool.id
+                                            | None -> None)
+                                        | None -> None)
+                                  ;
+                                  (match id with
+                                   | Some id ->
+                                       rt_hashtbl_replace parser.tool_signatures id
+                                         signature
+                                   | None -> ())
+                              | None -> ())
+                            calls
+                      | _ -> ());
+                     parser.pending <-
+                       (if pending_len = 0 then ""
+                        else
+                          rt_string_sub text
+                            (rt_string_length text - pending_len)
+                            pending_len);
+                     parser.reasoning_raw <- parser.reasoning_raw + scalar;
+                     parser.encrypted <- parser.encrypted || marker != None;
+                     Ok events))
+}
+
+pub fn venice_step(parser: RtAny, payload: RtAny) -> RtAny {
+      crate::turn::with_raw parser.include_raw payload
+        (venice_step_inner parser payload)
+}
+
+// RT-TODO: compile-loop fix: cons/list pattern, function pattern match, labelled arguments, list append, match arms/application
+pub fn venice_parse_sse(include_raw: RtAny, body: RtAny) -> RtAny {
+      let parser = create_venice_parser ?include_raw () ;
+      let payloads = crate::stream::parse_all include_done: true body ;
+      let go acc = function
+        | [] ->
+            if parser.shared.finished then Ok (rt_list_rev acc)
+            else
+              (match venice_finish_events parser with
+               | Ok events -> Ok (rt_list_rev acc @ events)
+               | Error e -> Error e)
+        | payload :: rest -> (
+            match venice_step parser payload with
+            | Ok events -> go (rt_list_rev_append events acc) rest
+            | Error e -> Error e)
+      ;
+      go [] payloads
+}
+
+/* ZAI streams reuse the base parsers with the zai metadata key. */
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn zai_chat_parse_sse(include_raw: RtAny, body: RtAny) -> RtAny {
+      crate::provider_openai::parse_sse metadata_key: zai_metadata_key ?include_raw body
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn zai_messages_parse_sse(include_raw: RtAny, body: RtAny) -> RtAny {
+      crate::provider_anthropic::parse_sse metadata_key: zai_metadata_key ?include_raw body
+}

@@ -1,0 +1,963 @@
+// Ported from lib/generate_ops.ml (ococ 0.1.249), part 08
+// RT-TODO: copy phase: unannotated OCaml params are `_`, labelled/optional
+// args are positional (labels kept as comments), partial applications,
+// closure-captured refs (lowered to mut locals) and record-variant
+// whole-bindings need compile-phase wiring; list patterns are slice
+// patterns; string indexing is byte-wise (char = u8); variant
+// constructors keep module paths pending owning shards.
+use crate::json::Json;
+use super::*;
+
+pub fn files_base(env: _, ref_: _) {
+    match resolve(env, ref_, "chat") {
+        Ok(resolved) => {
+            match require_secret(resolved) {
+                Ok(secret) => {
+                    let mut base = setting_of(resolved, "baseURL").unwrap_or(if (ref_.provider == "google") {
+                        "https://generativelanguage.googleapis.com/v1beta"
+                    } else {
+                        "https://api.openai.com/v1"
+                    });
+                    Ok((resolved, secret, base))
+                }
+                Err(__err) => Err(__err),
+            }
+        }
+        Err(__err) => Err(__err),
+    }
+}
+
+pub fn is_google_files(ref_: crate::server_media::ModelRef, base: _) {
+    ((ref_.provider == "google") && crate::ai_media_jobs::contains(base, "generativelanguage.googleapis.com"))
+}
+
+// Google Files resumable upload: start session, then upload +
+// finalize the bytes to the session URL (X-Goog-Upload headers).
+pub fn google_files_upload(env: _, ref_: crate::server_media::ModelRef, resolved: _, secret: _, base: _, filename: _, mime: _, bytes: _) {
+    let mut start_request = crate::provider_transport::make_request(/*~url*/ format!("{}{}", origin_of(base), "/upload/v1beta/files"), /*~body*/ crate::json::to_string(Json::Object(vec![("file", Json::Object(vec![("display_name", Json::String(filename))]))])), /*~headers*/ { let mut __v = vec![("User-Agent", env.user_agent)]; __v.extend({ let mut __v = vec![("X-Goog-Upload-Protocol", "resumable")]; __v.extend({ let mut __v = vec![("X-Goog-Upload-Command", "start")]; __v.extend({ let mut __v = vec![("X-Goog-Upload-Header-Content-Length", ((bytes.len() as i64)).to_string())]; __v.extend({ let mut __v = vec![("X-Goog-Upload-Header-Content-Type", mime)]; __v.extend(headers_for(resolved, secret)); __v }); __v }); __v }); __v }); __v }, /*~auth*/ auth_of(resolved, secret), ());
+    match env.http(start_request) {
+        Err(error) => {
+            Err(provider_error(ref_.provider, error))
+        }
+        Ok((info, text)) => {
+            match crate::provider_transport::header_value("x-goog-upload-url", info.headers) {
+                None => {
+                    Err(crate::server_media::Provider_request { provider: ref_.provider, reason: "provider", message: "Google Files upload returned no session URL", status: Some(info.status), retry_after_ms: None })
+                }
+                Some(session_url) => {
+                    let mut _ = text;
+                    let mut upload_request = crate::provider_transport::make_request(/*~url*/ session_url, /*~body*/ bytes, /*~headers*/ vec![("Content-Length", ((bytes.len() as i64)).to_string()), ("X-Goog-Upload-Offset", "0"), ("X-Goog-Upload-Command", "upload, finalize")], /*~auth*/ crate::provider_transport::No_auth, /*~content_type*/ mime, ());
+                    match env.http(upload_request) {
+                        Err(error) => {
+                            Err(provider_error(ref_.provider, error))
+                        }
+                        Ok((info, text)) => {
+                            match parse_json_body(/*~status*/ info.status, ref_.provider, text) {
+                                Ok(json) => {
+                                    match crate::json::find("file", json) {
+                                        Some(file) => {
+                                            Ok(file)
+                                        }
+                                        None => {
+                                            Ok(json)
+                                        }
+                                    }
+                                }
+                                Err(__err) => Err(__err),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn files_upload(env: _, ref_: _, filename: _, mime: _, purpose: _, bytes: _) {
+    match files_base(env, ref_) {
+        Ok((resolved, secret, base)) => {
+            if is_google_files(ref_, base) {
+                google_files_upload(env, ref_, resolved, secret, base, /*~filename*/ filename, /*~mime*/ mime, bytes)
+            } else {
+                let mut (boundary, body) = multipart_body(vec![("purpose", purpose)], Some(("file", filename, mime, bytes)));
+                let mut request = crate::provider_transport::make_request(/*~url*/ join_url(base, "/files"), /*~body*/ body, /*~headers*/ { let mut __v = vec![("User-Agent", env.user_agent)]; __v.extend(headers_for(resolved, secret)); __v }, /*~auth*/ auth_of(resolved, secret), /*~content_type*/ format!("{}{}", "multipart/form-data; boundary=", boundary), ());
+                match env.http(request) {
+                    Err(error) => {
+                        Err(provider_error(ref_.provider, error))
+                    }
+                    Ok((info, text)) => {
+                        parse_json_body(/*~status*/ info.status, ref_.provider, text)
+                    }
+                }
+            }
+        }
+        Err(__err) => Err(__err),
+    }
+}
+
+pub fn files_download(env: _, ref_: _, file_id: _) {
+    match files_base(env, ref_) {
+        Ok((resolved, secret, base)) => {
+            if is_google_files(ref_, base) {
+                let mut name = if crate::ai_media_jobs::contains(file_id, "files/") {
+                    file_id
+                } else {
+                    format!("{}{}", "files/", file_id)
+                };
+                download_asset(/*~provider_origin*/ origin_of(base), env, resolved, secret, join_url(base, format!("{}{}", "/", format!("{}{}", name, ":download?alt=media"))))
+            } else {
+                download_asset(env, resolved, secret, join_url(base, format!("{}{}", "/files/", format!("{}{}", url_encode(file_id), "/content"))))
+            }
+        }
+        Err(__err) => Err(__err),
+    }
+}
+
+pub fn files_delete(env: _, ref_: _, file_id: _) {
+    match files_base(env, ref_) {
+        Ok((resolved, secret, base)) => {
+            let mut path = if is_google_files(ref_, base) {
+                if crate::ai_media_jobs::contains(file_id, "files/") {
+                    format!("{}{}", "/", file_id)
+                } else {
+                    format!("{}{}", "/files/", file_id)
+                }
+            } else {
+                format!("{}{}", "/files/", url_encode(file_id))
+            };
+            let mut request = crate::provider_transport::make_request(/*~url*/ join_url(base, path), /*~body*/ "", /*~method_*/ "DELETE", /*~headers*/ { let mut __v = vec![("User-Agent", env.user_agent)]; __v.extend(headers_for(resolved, secret)); __v }, /*~auth*/ auth_of(resolved, secret), ());
+            match env.http(request) {
+                Err(error) => {
+                    Err(provider_error(ref_.provider, error))
+                }
+                Ok((info, text)) => {
+                    parse_json_body(/*~status*/ info.status, ref_.provider, text)
+                }
+            }
+        }
+        Err(__err) => Err(__err),
+    }
+}
+
+// ---------- transcription / speech job ops ----------
+// media-client.ts: only queued routes start/status/result/cancel.
+// Transcription: AssemblyAI queued, others inline/stream.
+// Speech: every route streams, so all job ops Unsupported.
+pub fn media_job_route(env: _, payload: _, modality: _, type_: _, kind: _, operation: _) {
+    let mut ref_ = crate::server_media::model_ref(payload).unwrap() /* RT-TODO: Option.get raises Invalid_argument */;
+    match resolve(env, ref_, type_) {
+        Ok(resolved) => {
+            match require_secret(resolved) {
+                Ok(secret) => {
+                    match route_for(resolved, kind) {
+                        None => {
+                            Err(unsupported_route(resolved, kind))
+                        }
+                        Some(route) => {
+                            match crate::ai_media_jobs::media_job_check(/*~modality*/ modality, route, operation) {
+                                Err(e) => {
+                                    Err(crate::server_media::Unsupported_model { provider: ref_.provider, model: ref_.id, capability: modality, message: e.message })
+                                }
+                                Ok(()) => {
+                                    Ok((ref_, resolved, secret, route))
+                                }
+                            }
+                        }
+                    }
+                }
+                Err(__err) => Err(__err),
+            }
+        }
+        Err(__err) => Err(__err),
+    }
+}
+
+pub fn transcription_job_start(env: _, payload: _) {
+    match media_job_route(env, payload, /*~modality*/ "transcription", /*~type_*/ "transcription", crate::provider_media::Transcription, "start") {
+        Ok((ref_, resolved, secret, route)) => {
+            let mut audio = crate::json::find("audio", payload);
+            let mut audio_data = "".unwrap_or("");
+            let mut audio_bytes = crate::provider_media::base64_decode(audio_data);
+            let mut audio_url = audio.and_then(|a| string_field(a, "url"));
+            match match audio_url {
+                Some(url) => {
+                    Ok(url)
+                }
+                None => {
+                    match post(env, resolved, route, /*~path*/ "/v2/upload", /*~body*/ audio_bytes, /*~content_type*/ "application/octet-stream", secret) {
+                        Ok((info, text)) => {
+                            match parse_json_body(/*~status*/ info.status, ref_.provider, text) {
+                                Ok(json) => {
+                                    Ok(string_field(json, "upload_url").unwrap_or(""))
+                                }
+                                Err(__err) => Err(__err),
+                            }
+                        }
+                        Err(__err) => Err(__err),
+                    }
+                }
+            } {
+                Ok(audio_url) => {
+                    let mut request = crate::provider_media::transcription_request(/*~model*/ resolved.model.model_id, /*?language*/ string_field(payload, "language"), /*?prompt*/ string_field(payload, "prompt"), /*?native*/ crate::json::find("native", payload), ());
+                    let mut body = crate::provider_media::assemblyai_transcription_body({ let mut __r = request.clone(); __r.audio_url = Some(audio_url); __r });
+                    let mut path = crate::provider_media::path_of(route, /*~model*/ resolved.model.model_id, /*~voice*/ "", /*~edit*/ false);
+                    match post(env, resolved, route, /*~path*/ path, /*~body*/ crate::json::to_string(body), secret) {
+                        Ok((info, text)) => {
+                            match parse_json_body(/*~status*/ info.status, ref_.provider, text) {
+                                Ok(json) => {
+                                    match string_field(json, "id") {
+                                        None => {
+                                            Err(crate::server_media::Provider_request { provider: ref_.provider, reason: "provider", message: format!("{}/{} returned no transcription job", ref_.provider, ref_.id), status: Some(info.status), retry_after_ms: None })
+                                        }
+                                        Some(id) => {
+                                            let mut status = match crate::provider_media::assemblyai_job_status(json) {
+                                                Completed => {
+                                                    "completed"
+                                                }
+                                                Failed => {
+                                                    "failed"
+                                                }
+                                                _ => {
+                                                    "running"
+                                                }
+                                            };
+                                            Ok(Json::Object(vec![("id", Json::String(id)), ("status", Json::String(status))]))
+                                        }
+                                    }
+                                }
+                                Err(__err) => Err(__err),
+                            }
+                        }
+                        Err(__err) => Err(__err),
+                    }
+                }
+                Err(__err) => Err(__err),
+            }
+        }
+        Err(__err) => Err(__err),
+    }
+}
+
+pub fn transcription_job_read(env: _, payload: _, operation: _) {
+    match media_job_route(env, payload, /*~modality*/ "transcription", /*~type_*/ "transcription", crate::provider_media::Transcription, operation) {
+        Ok((ref_, resolved, secret, route)) => {
+            if (operation == "cancel") {
+                Err(crate::server_media::Unsupported_model { provider: ref_.provider, model: ref_.id, capability: "transcription", message: format!("{}/{} has no way to cancel a transcription generation", ref_.provider, route.id) })
+            // AssemblyAI has no cancel endpoint (media-client cancel).
+            } else {
+                let mut id = string_field(payload, "id").unwrap_or("");
+                let mut path = format!("{}{}", crate::provider_media::path_of(route, /*~model*/ resolved.model.model_id, /*~voice*/ "", /*~edit*/ false), format!("{}{}", "/", url_encode(id)));
+                match get(env, resolved, route, /*~path*/ path, secret) {
+                    Ok((info, text)) => {
+                        match parse_json_body(/*~status*/ info.status, ref_.provider, text) {
+                            Ok(json) => {
+                                let mut status = match crate::provider_media::assemblyai_job_status(json) {
+                                    Completed => {
+                                        "completed"
+                                    }
+                                    Failed => {
+                                        "failed"
+                                    }
+                                    Pending => {
+                                        "running"
+                                    }
+                                    Unknown => {
+                                        "running"
+                                    }
+                                };
+                                if (operation == "status") {
+                                    Ok(Json::Object(vec![("id", Json::String(id)), ("status", Json::String(status))]))
+                                } else {
+                                    if (status == "running") {
+                                        Err(crate::server_media::Provider_request { provider: ref_.provider, reason: "provider", message: format!("{} generation {} has not finished; await it before                   reading the result", route.name, id), status: Some(info.status), retry_after_ms: None })
+                                    } else {
+                                        if (status != "completed") {
+                                            Err(crate::server_media::Provider_request { provider: ref_.provider, reason: "provider", message: format!("AssemblyAI transcription failed{}", match string_field(json, "error") {
+                                                Some(error) => {
+                                                    format!("{}{}", ": ", error)
+                                                }
+                                                None => {
+                                                    ""
+                                                }
+                                            }), status: Some(info.status), retry_after_ms: None })
+                                        } else {
+                                            match crate::provider_media::decode_transcription(route, json) {
+                                                Err(error) => {
+                                                    Err(media_error(/*~status*/ info.status, ref_.provider, error))
+                                                }
+                                                Ok(result) => {
+                                                    Ok(Json::Object({ let mut __v = vec![("text", Json::String(result.text))].clone(); __v.extend({ let mut __v = match string_field(json, "language_code").map(|__s| __s.to_ascii_lowercase()) {
+                                                        Some(language) => {
+                                                            vec![("language", Json::String(language))]
+                                                        }
+                                                        None => {
+                                                            Vec::new()
+                                                        }
+                                                    }.clone(); __v.extend(match crate::json::find("audio_duration", json) {
+                                                        Some(duration) => {
+                                                            vec![("duration", duration)]
+                                                        }
+                                                        None => {
+                                                            Vec::new()
+                                                        }
+                                                    }); __v }); __v }))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Err(__err) => Err(__err),
+                        }
+                    }
+                    Err(__err) => Err(__err),
+                }
+            }
+        }
+        Err(__err) => Err(__err),
+    }
+}
+
+pub fn transcription_job_status(env: _, payload: _) {
+    transcription_job_read(env, payload, "status")
+}
+
+pub fn transcription_job_result(env: _, payload: _) {
+    transcription_job_read(env, payload, "result")
+}
+
+pub fn transcription_job_cancel(env: _, payload: _) {
+    transcription_job_read(env, payload, "cancel")
+}
+
+pub fn speech_job(env: _, payload: _, operation: _) {
+    match media_job_route(env, payload, /*~modality*/ "speech", /*~type_*/ "speech", crate::provider_media::Speech, operation) {
+        Err(error) => {
+            // No queued speech route exists; defensive.
+            Err(error)
+        }
+        Ok((_ref, _resolved, _secret, route)) => {
+            Err(crate::server_media::Unsupported_model { provider: route.provider, model: "", capability: "speech", message: format!("{}/{} is not a queued route; use generate or stream", route.provider, route.id) })
+        }
+    }
+}
+
+pub fn speech_job_start(env: _, payload: _) {
+    speech_job(env, payload, "start")
+}
+
+pub fn speech_job_status(env: _, payload: _) {
+    speech_job(env, payload, "status")
+}
+
+pub fn speech_job_result(env: _, payload: _) {
+    speech_job(env, payload, "result")
+}
+
+pub fn speech_job_cancel(env: _, payload: _) {
+    speech_job(env, payload, "cancel")
+}
+
+pub fn generate_ops(env: _) {
+    crate::server_media::GenerateOps { text: |prompt, model| match model {
+        Some(ref_) => {
+            // Resolution first: a named model of another type is
+            // unsupported, an unknown one not found, before the runner
+            // is asked.
+            match resolve(env, ref_, "chat") {
+                Err(error) => {
+                    Err(error)
+                }
+                Ok(_) => {
+                    env.text_generate(/*~prompt*/ prompt, /*~model*/ model)
+                }
+            }
+        }
+        None => {
+            env.text_generate(/*~prompt*/ prompt, /*~model*/ model)
+        }
+    }, image: generate_image(env), decisions: generate_decisions(env), transcription: generate_transcription(env), speech: generate_speech(env), video_create: video_create(env), video_get: video_get(env) }
+}
+
+// ---------- voice offered() ----------
+#[derive(Clone, Debug, PartialEq)]
+pub struct Offer {
+    pub info: crate::server_media::VoiceModel,
+    pub connection: Option<Connection>,
+    pub model_info: Option<crate::models_catalog::ModelInfo>,
+    pub custom: bool,
+}
+
+pub fn realtime_config(model: crate::models_catalog::ModelInfo) {
+    match model.body {
+        Some(body) => {
+            crate::json::find("realtime", body)
+        }
+        None => {
+            None
+        }
+    }
+}
+
+pub fn non_empty(__arg: _) {
+    match __arg {
+        Some("") | None => {
+            None
+        }
+        v @ Some(_) => {
+            v
+        }
+    }
+}
+
+pub fn configured_base_url(model: Option<crate::models_catalog::ModelInfo>) {
+    non_empty(model.and_then(|model| setting_string(model.settings, "baseURL")))
+}
+
+pub fn configured_key(model: Option<crate::models_catalog::ModelInfo>) {
+    non_empty(model.and_then(|model| setting_string(model.settings, "apiKey")))
+}
+
+pub fn has_direct_access(model: crate::models_catalog::ModelInfo) {
+    (match realtime_config(model) {
+        Some(config) => {
+            (string_field(config, "auth") == Some("none"))
+        }
+        None => {
+            false
+        }
+    } || (configured_key(Some(model)) != None))
+}
+
+pub fn resolve_transports(engine: crate::server_media::VoiceEngine, model: Option<crate::models_catalog::ModelInfo>) {
+    let mut configured = model.and_then(|model| realtime_config(model).and_then(|config| match crate::json::find("transports", config) {
+        Some(Json::Array(items)) => {
+            Some(items.into_iter().filter_map(|__arg| match __arg {
+                Json::String(s) => {
+                    Some(s)
+                }
+                _ => {
+                    None
+                }
+            }).collect::<Vec<_>>())
+        }
+        _ => {
+            None
+        }
+    }));
+    match configured {
+        None | Some([]) => {
+            engine.transports
+        }
+        Some(transports) => {
+            transports.into_iter().filter(|__x| (|t| engine.transports.contains(&t))(__x.clone())).collect::<Vec<_>>()
+        }
+    }
+}
+
+pub fn voices_of(env: _, provider: _, api: _) {
+    match snapshot_of(env, provider) {
+        None => {
+            Vec::new()
+        }
+        Some(snapshot) => {
+            { let mut __v = snapshot.models.into_iter().filter(|__x| (|model| (((((model.type_ == "realtime") && (model.package == Some(api))) && (model.status != "deprecated")) && model.capabilities.tools) && model.capabilities.output.iter().any(|__x| (|output| (((output.len() as i64) >= 5) && (output[0 as usize..(0 + 5) as usize].to_string() == "audio")))(__x.clone()))))(__x.clone())).collect::<Vec<_>>().clone(); __v.sort_by(|__a, __b| match (|a, b| match (b.released).cmp(&a.released) { std::cmp::Ordering::Less => -1, std::cmp::Ordering::Equal => 0, std::cmp::Ordering::Greater => 1 })(__a.clone(), __b.clone()) { __c if __c < 0 => std::cmp::Ordering::Less, 0 => std::cmp::Ordering::Equal, _ => std::cmp::Ordering::Greater }); __v }
+        }
+    }
+}
+
+pub fn realtime_models(env: _) {
+    env.catalog.into_iter().flat_map(|snapshot| snapshot.models.into_iter().filter(|__x| (|model| (((model.type_ == "realtime") && model.enabled) && (model.status != "deprecated")))(__x.clone())).collect::<Vec<_>>()).collect::<Vec<_>>()
+}
+
+pub fn offered(env: _) {
+    let mut realtime = realtime_models(env);
+    let mut offered_ids = std::collections::HashMap::with_capacity(16 as usize);
+    let mut source = |engine| {
+        match find_connection(env, engine.provider, ()) {
+            Some(connection) => {
+                Some((engine.provider, connection))
+            }
+            None => {
+                if (engine.engine_id != "openai-live") {
+                    None
+                } else {
+                    find_connection(env, "opencode", /*~methods*/ vec!["key", "oauth"], ()).map(|connection| ("opencode", connection))
+                }
+            }
+        }
+    };
+    let mut built_ins = crate::server_media::voice_engines.into_iter().flat_map(|engine| {
+        let mut found = source(engine);
+        let mut provider = match found {
+            Some((provider, _)) => {
+                provider
+            }
+            None => {
+                engine.provider
+            }
+        };
+        let mut voices = voices_of(env, provider, engine.api);
+        let mut matched = realtime.into_iter().filter(|__x| (|model| ((model.provider_id == provider) && voices.iter().any(|__x| (|voice| (voice.id == model.model_id))(__x.clone()))))(__x.clone())).collect::<Vec<_>>();
+        let mut configured = matched.iter().any(|__x| (has_direct_access)(__x.clone()));
+        let mut offer = |model_id, name, model, override_, _unit| {
+            match model {
+                Some(model) => {
+                    { offered_ids.insert(format!("{}{}", model.provider_id, format!("{}{}", "/", model.id)), ()); }
+                }
+                None => {
+                    ()
+                }
+            }
+            let mut (target_provider, target_connection) = match override_ {
+                Some((provider, connection)) => {
+                    (provider, Some(connection))
+                }
+                None => {
+                    (provider, found.map(snd))
+                }
+            };
+            let mut transports = resolve_transports(engine, model);
+            let mut available = ((transports != Vec::new()) && ((target_connection != None) || match model {
+                Some(model) => {
+                    has_direct_access(model)
+                }
+                None => {
+                    false
+                }
+            }));
+            Offer { info: crate::server_media::VoiceModel { model: model_id, name, engine, provider: target_provider, transports, available }, connection: target_connection, model_info: model, custom: false }
+        };
+        let mut primary = if ((found == None) && (!configured)) {
+            voices.into_iter().map(|voice| offer(/*~model_id*/ voice.id, /*~name*/ voice.name, ())).collect::<Vec<_>>()
+        } else {
+            matched.into_iter().map(|model| offer(/*~model_id*/ model.id, /*~name*/ model.name, /*~model*/ model, ())).collect::<Vec<_>>()
+        };
+        if ((engine.engine_id != "openai-live") || (provider == "opencode")) {
+            primary
+        } else {
+            match find_connection(env, "opencode", /*~methods*/ vec!["key", "oauth"], ()) {
+                None => {
+                    primary
+                }
+                Some(hosted) => {
+                    let mut hosted_voices = voices_of(env, "opencode", engine.api);
+                    let mut hosted_matched = realtime.into_iter().filter(|__x| (|model| (((model.provider_id == "opencode") && (realtime_config(model) == None)) && hosted_voices.iter().any(|__x| (|voice| (voice.id == model.model_id))(__x.clone()))))(__x.clone())).collect::<Vec<_>>();
+                    { let mut __v = primary.clone(); __v.extend(hosted_matched.into_iter().map(|model| offer(/*~model_id*/ format!("{}{}", "opencode/", model.id), /*~name*/ model.name, /*~model*/ model, /*~override*/ ("opencode", hosted), ())).collect::<Vec<_>>()); __v }
+                }
+            }
+        }
+    }).collect::<Vec<_>>();
+    let mut custom = realtime.into_iter().filter_map(|model| if (offered_ids.contains_key(&format!("{}{}", model.provider_id, format!("{}{}", "/", model.id))) || (realtime_config(model) == None)) {
+        None
+    } else {
+        let mut config = realtime_config(model).unwrap() /* RT-TODO: Option.get raises Invalid_argument */;
+        match crate::server_media::voice_engines.into_iter().find(|__x| (|engine| (Some(engine.engine_id) == string_field(config, "protocol")))(__x.clone())) {
+            None => {
+                None
+            }
+            Some(engine) => {
+                let mut transports = resolve_transports(engine, Some(model));
+                if (transports == Vec::new()) {
+                    None
+                } else {
+                    let mut methods = if (model.provider_id == "opencode") {
+                        vec!["key", "oauth"]
+                    } else {
+                        vec!["key"]
+                    };
+                    let mut connection = find_connection(env, model.provider_id, /*~methods*/ methods, ());
+                    let mut auth = string_field(config, "auth").unwrap_or("ephemeral");
+                    let mut has_endpoint = ((model.provider_id == engine.provider) || (configured_base_url(Some(model)) != None));
+                    let mut has_credential = (((auth == "none") || (configured_key(Some(model)) != None)) || match connection {
+                        Some(connection) => {
+                            (((auth != "direct") || (connection.method_name == "env")) || (connection.method_name == "key"))
+                        }
+                        None => {
+                            false
+                        }
+                    });
+                    Some(Offer { info: crate::server_media::VoiceModel { model: format!("{}{}", model.provider_id, format!("{}{}", "/", model.id)), name: model.name, engine, provider: model.provider_id, transports, available: (has_endpoint && has_credential) }, connection, model_info: Some(model), custom: true })
+                }
+            }
+        }
+    }).collect::<Vec<_>>();
+    let mut available_custom = custom.into_iter().filter(|__x| (|o| o.info.available)(__x.clone())).collect::<Vec<_>>();
+    let mut unavailable_custom = custom.into_iter().filter(|__x| (|o| (!o.info.available))(__x.clone())).collect::<Vec<_>>();
+    { let mut __v = available_custom.clone(); __v.extend({ let mut __v = built_ins.clone(); __v.extend(unavailable_custom); __v }); __v }
+}
+
+// ---------- Realtime.connect ----------
+pub fn iso8601_of_ms(ms: _) {
+    let mut seconds = ((ms as f64) / 1000.);
+    let mut tm = rt_stub_unix_gmtime(seconds);
+    format!("{04}-{02}-{02}T{02}:{02}:{02}.000Z", (tm.tm_year + 1900), (tm.tm_mon + 1), tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
+}
+
+pub fn realtime_error(provider: _, error: crate::provider_transport::Error) {
+    // REJECTED tags -> InvalidRequestError, else UnavailableError.
+    match error.status {
+        Some(400 | 404 | 413 | 422) => {
+            crate::server_media::Invalid_request { message: error.message, field: None }
+        }
+        _ => {
+            crate::server_media::Unavailable { message: error.message, service: Some(provider) }
+        }
+    }
+}
+
+pub fn realtime_post(env: _, route: _, url: _, secret: _, body: _, content_type: _, headers: _) {
+    let mut auth = match secret {
+        Some(secret) if (secret != "") => {
+            if (route == "gemini-live") {
+                crate::provider_transport::api_key(/*~header*/ "x-goog-api-key", secret)
+            } else {
+                crate::provider_transport::api_key(secret)
+            }
+        }
+        _ => {
+            crate::provider_transport::No_auth
+        }
+    };
+    let mut request = crate::provider_transport::make_request(/*~url*/ url, /*~body*/ body, /*~headers*/ headers, /*~auth*/ auth, /*~content_type*/ content_type, ());
+    match env.http(request) {
+        Ok((_info, text)) => {
+            Ok(text)
+        }
+        Err(error) => {
+            Err(error)
+        }
+    }
+}
+
+pub fn direct_websocket(env: _, route: _, url: _, auth: _, secret: _) {
+    let mut token = if (auth == "none") {
+        ""
+    } else {
+        secret.unwrap_or("")
+    };
+    if ((auth == "direct") && (token == "")) {
+        Err(crate::server_media::Invalid_request { message: format!("{} direct auth requires an API key", route), field: None })
+    } else {
+        Ok(Json::Object(vec![("type", Json::String("websocket")), ("url", Json::String(url)), ("token", Json::String(token)), ("expiresAt", Json::Number((((env.now_ms(()) + 3600000) / 1000)).to_string()))]))
+    }
+}
+
+pub fn ws_url(base: _) {
+    let mut base = trim_slashes(base);
+    if (((base.len() as i64) >= 5) && (base[0 as usize..(0 + 5) as usize].to_string() == "https")) {
+        format!("{}{}", "wss", base[5 as usize..(5 + ((base.len() as i64) - 5)) as usize].to_string())
+    } else {
+        if (((base.len() as i64) >= 4) && (base[0 as usize..(0 + 4) as usize].to_string() == "http")) {
+            format!("{}{}", "ws", base[4 as usize..(4 + ((base.len() as i64) - 4)) as usize].to_string())
+        } else {
+            base
+        }
+    }
+}
+
+pub fn strip_version_suffix(url: _) {
+    vec!["/v1alpha", "/v1beta"].into_iter().fold(url, |url, suffix| {
+        let mut len = (url.len() as i64);
+        let mut slen = (suffix.len() as i64);
+        if ((len >= slen) && (url[(len - slen) as usize..((len - slen) + slen) as usize].to_string() == suffix)) {
+            url[0 as usize..(0 + (len - slen)) as usize].to_string()
+        } else {
+            url
+        }
+    })
+}
+
+pub fn realtime_connect(env: _, engine: crate::server_media::VoiceEngine, model: _, session: _, transport: _, secret: _, base_url: _, headers: _, auth: _) {
+    let mut transport_type = string_field(transport, "type").unwrap_or("");
+    if (!engine.transports.contains(&transport_type)) {
+        Err(crate::server_media::Invalid_request { message: format!("{} only supports {} transport", model, engine.transports.join(&", ")), field: None })
+    } else {
+        let mut session_json = {
+            let mut fields = match session {
+                Some(Json::Object(fields)) => {
+                    fields.into_iter().filter(|__x| (|(k, _)| (k != "model"))(__x.clone())).collect::<Vec<_>>()
+                }
+                _ => {
+                    Vec::new()
+                }
+            };
+            Json::Object({ let mut __v = fields.clone(); __v.extend(vec![("model", Json::String(model))]); __v })
+        };
+        let mut invalid_response = |route| crate::server_media::Unavailable { message: format!("{} returned an invalid response", route), service: Some(engine.provider) };
+        let mut client_secret = |base, body| {
+            match realtime_post(env, /*~route*/ engine.engine_id, /*~url*/ join_url(base, "/realtime/client_secrets"), /*~secret*/ secret, /*~body*/ crate::json::to_string(body), /*~content_type*/ "application/json", /*~headers*/ headers) {
+                Err(error) => {
+                    Err(realtime_error(engine.provider, error))
+                }
+                Ok(text) => {
+                    match crate::json::parse(text) {
+                        Ok(json) => {
+                            match (string_field(json, "value"), float_field(json, "expires_at")) {
+                                (Some(value), Some(expires)) => {
+                                    Ok(Json::Object(vec![("type", Json::String("websocket")), ("url", Json::String(format!("{}{}", ws_url(base), format!("{}{}", "/realtime?model=", url_encode(model))))), ("token", Json::String(value)), ("expiresAt", Json::Number(((expires as i64)).to_string()))]))
+                                }
+                                _ => {
+                                    Err(invalid_response(engine.engine_id))
+                                }
+                            }
+                        }
+                        Err(_) => {
+                            Err(invalid_response(engine.engine_id))
+                        }
+                    }
+                }
+            }
+        };
+        match engine.engine_id {
+            "openai-live" => {
+                let mut base = base_url.unwrap_or("https://api.openai.com/v1");
+                let mut body = Json::Object(vec![("session", session_json), ("transport", transport)]);
+                match realtime_post(env, /*~route*/ "openai-live", /*~url*/ join_url(base, "/live/sessions"), /*~secret*/ secret, /*~body*/ crate::json::to_string(body), /*~content_type*/ "application/json", /*~headers*/ headers) {
+                    Err(error) => {
+                        Err(realtime_error(engine.provider, error))
+                    }
+                    Ok(text) => {
+                        match crate::json::parse(text) {
+                            Ok(json) => {
+                                match crate::json::find("transport", json).and_then(|t| string_field(t, "sdp")) {
+                                    Some(sdp) => {
+                                        Ok(Json::Object(vec![("type", Json::String("webrtc")), ("sdp", Json::String(sdp))]))
+                                    }
+                                    None => {
+                                        Err(invalid_response("openai-live"))
+                                    }
+                                }
+                            }
+                            Err(_) => {
+                                Err(invalid_response("openai-live"))
+                            }
+                        }
+                    }
+                }
+            }
+            "openai-realtime" => {
+                let mut base = base_url.unwrap_or("https://api.openai.com/v1");
+                if (transport_type == "websocket") {
+                    if (auth != "ephemeral") {
+                        direct_websocket(env, /*~route*/ "openai-realtime", /*~url*/ format!("{}{}", ws_url(base), format!("{}{}", "/realtime?model=", url_encode(model))), /*~auth*/ auth, /*~secret*/ secret)
+                    } else {
+                        client_secret(base, Json::Object(vec![("expires_after", Json::Object(vec![("anchor", Json::String("created_at")), ("seconds", Json::Number("60"))])), ("session", session_json)]))
+                    }
+                } else {
+                    let mut sdp = string_field(transport, "sdp").unwrap_or("");
+                    let mut (boundary, body) = multipart_body(vec![("sdp", sdp), ("session", crate::json::to_string(session_json))], None);
+                    let mut query = match int_field(transport, "dcid") {
+                        Some(dcid) => {
+                            format!("{}{}", "?dcid=", (dcid).to_string())
+                        }
+                        None => {
+                            ""
+                        }
+                    };
+                    match realtime_post(env, /*~route*/ "openai-realtime", /*~url*/ format!("{}{}", join_url(base, "/realtime/calls"), query), /*~secret*/ secret, /*~body*/ body, /*~content_type*/ format!("{}{}", "multipart/form-data; boundary=", boundary), /*~headers*/ headers) {
+                        Err(error) => {
+                            Err(realtime_error(engine.provider, error))
+                        }
+                        Ok(sdp) => {
+                            Ok(Json::Object(vec![("type", Json::String("webrtc")), ("sdp", Json::String(sdp))]))
+                        }
+                    }
+                }
+            }
+            "xai-realtime" => {
+                let mut base = base_url.unwrap_or("https://api.x.ai/v1");
+                if (auth != "ephemeral") {
+                    direct_websocket(env, /*~route*/ "xai-realtime", /*~url*/ format!("{}{}", ws_url(base), format!("{}{}", "/realtime?model=", url_encode(model))), /*~auth*/ auth, /*~secret*/ secret)
+                } else {
+                    client_secret(base, Json::Object(vec![("expires_after", Json::Object(vec![("seconds", Json::Number("60"))]))]))
+                }
+            }
+            "gemini-live" => {
+                let mut base = base_url.unwrap_or("https://generativelanguage.googleapis.com/v1beta");
+                let mut ws_base = strip_version_suffix(ws_url(base));
+                let mut ws_path = "/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+                if (auth != "ephemeral") {
+                    direct_websocket(env, /*~route*/ "gemini-live", /*~url*/ format!("{}{}", ws_base, ws_path), /*~auth*/ auth, /*~secret*/ secret)
+                } else {
+                    let mut now = env.now_ms(());
+                    let mut expires_at = (now + 60000);
+                    let mut setup_fields = match session {
+                        Some(Json::Object(fields)) => {
+                            fields.into_iter().filter(|__x| (|(k, _)| (k != "model"))(__x.clone())).collect::<Vec<_>>()
+                        }
+                        _ => {
+                            Vec::new()
+                        }
+                    };
+                    let mut body = Json::Object(vec![("uses", Json::Number("1")), ("expireTime", Json::String(iso8601_of_ms((now + (30 * 60000))))), ("newSessionExpireTime", Json::String(iso8601_of_ms(expires_at))), ("bidiGenerateContentSetup", Json::Object({ let mut __v = setup_fields.clone(); __v.extend(vec![("model", Json::String(format!("{}{}", "models/", model)))]); __v }))]);
+                    match realtime_post(env, /*~route*/ "gemini-live", /*~url*/ join_url(base, "/auth_tokens"), /*~secret*/ secret, /*~body*/ crate::json::to_string(body), /*~content_type*/ "application/json", /*~headers*/ headers) {
+                        Err(error) => {
+                            Err(realtime_error(engine.provider, error))
+                        }
+                        Ok(text) => {
+                            match crate::json::parse(text) {
+                                Ok(json) => {
+                                    match string_field(json, "name") {
+                                        Some(name) => {
+                                            Ok(Json::Object(vec![("type", Json::String("websocket")), ("url", Json::String(format!("{}{}", ws_base, format!("{}{}", ws_path, "Constrained")))), ("token", Json::String(name)), ("expiresAt", Json::Number(((expires_at / 1000)).to_string()))]))
+                                        }
+                                        None => {
+                                            Err(invalid_response("gemini-live"))
+                                        }
+                                    }
+                                }
+                                Err(_) => {
+                                    Err(invalid_response("gemini-live"))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {
+                Err(crate::server_media::Invalid_request { message: format!("Unsupported voice engine: {}", engine.engine_id), field: None })
+            }
+        }
+    }
+}
+
+// ---------- voice session (voice.ts session) ----------
+pub fn voice_connect(env: _, offer_info: crate::server_media::VoiceModel, session: _, transport: _) {
+    let mut offers = offered(env);
+    match offers.into_iter().find(|__x| (|offer| (offer.info.model == offer_info.model))(__x.clone())) {
+        None => {
+            Err(crate::server_media::Invalid_request { message: format!("Unsupported voice model: {}. This server lists {}.", offer_info.model, match (offers).as_slice() {
+                [] => {
+                    "none"
+                }
+                _ => {
+                    offers.into_iter().map(|o| o.info.model).collect::<Vec<_>>().join(&", ")
+                }
+            }), field: None })
+        }
+        Some(offer) => {
+            let mut engine = offer.info.engine;
+            let mut base_url = configured_base_url(offer.model_info);
+            if ((offer.custom && (offer.info.provider != engine.provider)) && (base_url == None)) {
+                Err(crate::server_media::Unavailable { service: Some(offer.info.provider), message: format!("Voice model {} requires settings.baseURL on provider {}.", offer.info.model, offer.info.provider) })
+            } else {
+                let mut auth = match offer.model_info.and_then(realtime_config) {
+                    Some(config) => {
+                        string_field(config, "auth").unwrap_or("ephemeral")
+                    }
+                    None => {
+                        "ephemeral"
+                    }
+                };
+                let mut model_headers = match offer.model_info.and_then(|m| m.headers) {
+                    Some(headers) => {
+                        headers
+                    }
+                    None => {
+                        Vec::new()
+                    }
+                };
+                let mut access = if (auth == "none") {
+                    Some((None, base_url, model_headers, auth))
+                } else {
+                    let mut resolved = offer.connection.and_then(connection_secret(env));
+                    let mut secret = match resolved {
+                        secret @ Some(_) => {
+                            secret
+                        }
+                        None => {
+                            configured_key(offer.model_info)
+                        }
+                    };
+                    match secret {
+                        None => {
+                            None
+                        }
+                        Some(secret) => {
+                            if (offer.info.provider != "opencode") {
+                                match offer.connection {
+                                    Some(Connection { method_name: "oauth", .. }) if (configured_key(offer.model_info) == None) => {
+                                        None
+                                    }
+                                    _ => {
+                                        Some((Some(secret), base_url, model_headers, auth))
+                                    }
+                                }
+                            } else {
+                                if (base_url == None) {
+                                    None
+                                } else {
+                                    // Non-console: key credentials only.
+                                    if ((auth == "direct") && match offer.connection {
+                                        Some(Connection { method_name: "oauth", .. }) => {
+                                            true
+                                        }
+                                        _ => {
+                                            false
+                                        }
+                                    }) {
+                                        None
+                                    } else {
+                                        let mut headers = match offer.connection.and_then(connection_org_id) {
+                                            Some(org) => {
+                                                { let mut __v = vec![("x-opencode-org-id", org)]; __v.extend(model_headers.into_iter().filter(|__x| (|(k, _)| (k != "x-opencode-org-id"))(__x.clone())).collect::<Vec<_>>()); __v }
+                                            }
+                                            None => {
+                                                model_headers
+                                            }
+                                        };
+                                        Some((Some(secret), base_url, headers, auth))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                };
+                match access {
+                    None => {
+                        Err(crate::server_media::Unavailable { service: Some(if offer.custom {
+                            offer.info.provider
+                        } else {
+                            engine.provider
+                        }), message: if offer.custom {
+                            format!("Voice needs an API key on the server for \
+                            provider {} (or realtime.auth: \"none\" for \
+                            keyless local endpoints).", offer.info.provider)
+                        } else {
+                            if (engine.engine_id == "openai-live") {
+                                crate::server_media::missing_live_key_message
+                            } else {
+                                crate::server_media::missing_key_message(engine.provider)
+                            }
+                        } })
+                    }
+                    Some((secret, base_url, headers, auth)) => {
+                        let mut model = match offer.model_info {
+                            Some(model) => {
+                                model.model_id
+                            }
+                            None => {
+                                offer.info.model
+                            }
+                        };
+                        realtime_connect(env, /*~engine*/ engine, /*~model*/ model, /*~session*/ session, /*~transport*/ transport, /*~secret*/ secret, /*~base_url*/ base_url, /*~headers*/ headers, /*~auth*/ auth)
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn voice_ops(env: _) {
+    crate::server_media::VoiceOps { models: |_unit| offered(env).into_iter().map(|offer| offer.info).collect::<Vec<_>>(), connect: voice_connect(env) }
+}
+
+// Video job resume (0b2bfa57): start polling persisted running
+// jobs at configure time so a restart resumes them without
+// waiting for a new create. Idempotent (the service polls
+// once); no database attached skips silently.
+pub fn configure(env: _) {
+    crate::server_media::configure(/*~generate_ops*/ generate_ops(env), /*~voice_ops*/ voice_ops(env), ());
+    video_start_polling(env)
+}

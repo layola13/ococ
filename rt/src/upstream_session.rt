@@ -1,0 +1,71 @@
+// Ported from lib/upstream_session.ml (ococ 0.1.249)
+// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
+// translation, samples inspected and this file hand-polished to a real
+// Mutex<HashMap<..>> registry. RT-TODO marks remaining signature/call-site
+// shapes for the compile/fix loop. Strings/comments preserved.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+// Generic per-session upstream session id override hook
+// (user 2026-12-29): a plugin (or a host feature such as
+// the cxu save call limit) may replace the session id sent
+// upstream -- identity headers, session affinity and
+// prompt_cache_key -- while the UI session and conversation
+// stay exactly the same. Providers that cap cumulative
+// calls per model per session tally against this id, so
+// rotating it after a compaction starts a fresh provider
+// tally without opening a new UI session.
+//
+// Memory only, never persisted; clearing (or closing /
+// deleting the session) returns requests to the real
+// session id. This registry is the single core mechanism:
+// the SDK set/clear/rotate reverse RPC and host-side
+// features share it.
+pub struct UpstreamSession {
+    pub overrides: Mutex<HashMap<String, String>>,
+}
+
+pub fn create() -> UpstreamSession {
+    UpstreamSession {
+        overrides: Mutex::new(HashMap::new()),
+    }
+}
+
+// OCaml with_lock: Mutex.lock + Fun.protect unlock. The guard scope is
+// the same critical section; a panic in `run` still unlocks on drop.
+pub fn with_lock<T, F: FnOnce(&mut HashMap<String, String>) -> T>(
+    t: &UpstreamSession,
+    run: F,
+) -> T {
+    let mut overrides = t.overrides.lock().unwrap();
+    run(&mut overrides)
+}
+
+pub fn get(t: &UpstreamSession, session_id: &str) -> Option<String> {
+    with_lock(t, |overrides| overrides.get(session_id).cloned())
+}
+
+// OCaml: set t ~session_id ~upstream_id (labelled args positional here).
+pub fn set(t: &UpstreamSession, session_id: String, upstream_id: String) {
+    if session_id != "" && upstream_id != "" {
+        with_lock(t, |overrides| {
+            overrides.insert(session_id, upstream_id);
+        });
+    }
+}
+
+pub fn clear(t: &UpstreamSession, session_id: &str) {
+    with_lock(t, |overrides| {
+        overrides.remove(session_id);
+    });
+}
+
+// Mint a fresh upstream session id for [session_id] and
+// return it. The id has the same shape as a real session
+// id, so upstream shape checks see no difference.
+pub fn rotate(t: &UpstreamSession, session_id: String) -> String {
+    let upstream_id = crate::message::create_session_id();
+    set(t, session_id, upstream_id.clone());
+    upstream_id
+}

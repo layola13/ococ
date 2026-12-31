@@ -1,0 +1,582 @@
+// Ported from lib/run_cmd.ml (ococ 0.1.249)
+use crate::json::Json;
+use super::p01::*;
+use super::p02::*;
+
+pub fn execute(mut store: String /* RT-TODO: param type */, mut transport: Transport, mut sink: Sink, mut piped: Option<String> /* RT-TODO: param type */, mut directory: Option<String>, mut now: Option<String> /* RT-TODO: param type */, mut validate_agent: Option<String> /* RT-TODO: param type */, mut options: Options) {
+    let mut directory = directory.unwrap_or(sys_getcwd());
+    let mut now = now.unwrap_or(crate::message::now_ms);
+    let mut validate_agent = validate_agent.unwrap_or((|_: String /* RT-TODO: param type */| { Ok(()) }));
+    let mut fail = |mut session_id: Option<String>, mut message: String| {
+        report_error(sink, options.format, Some(session_id), message);
+        Outcome { session_id: session_id, ..((failed_outcome(options))).clone() }
+        /* RT-TODO: record update */
+    };
+    match validate(options) {
+        Error(message) => { fail(message) },
+        Ok(()) => {
+            (match prepare_message(options, piped) {
+                Error(message) => { fail(message) },
+                Ok(message) => {
+                    (match prepare_files(directory, options.files) {
+                        Error(message) => { fail(message) },
+                        Ok(file_parts) => {
+                            (match options.session {
+                                Some(session_id) if ((string_length(session_id) < 3) || (string_sub(session_id, 0, 3) != "ses")) => {
+                                    fail((format!("Expected a string starting with \"ses\"\n  at [\"{}\"]", (if (session_id == "") {
+                                        "id"
+                                    }
+                                    else { "sessionID" }))))
+                                },
+                                _ => {
+                                    ( {
+                                        let mut explicit_model = match options.model {
+                                            None | Some("") => { Ok(None) },
+                                            Some(value) => {
+                                                (match crate::model_ref::parse(value) {
+                                                    Ok(ref_) => {
+                                                        Ok((Some(/* RT-TODO: record type */ RtRecord {
+                                                            id: ref_.model_id, providerID: ref_.provider_id, variant: ref_.variant
+                                                        })))
+                                                    },
+                                                    Error(message) => { Error(message) }
+                                                })
+                                            }
+                                        };
+                                        match explicit_model {
+                                            Error(message) => { fail(message) },
+                                            Ok(explicit_model) => {
+                                                (match match options.agent {
+                                                    None => { Ok(()) },
+                                                    Some(agent) => { validate_agent(agent) }
+                                                }
+                                                {
+                                                    Error(message) => { fail(message) },
+                                                    Ok(()) => {
+                                                        (match resolve_target(store, options, directory, explicit_model) {
+                                                            Error(message) => { fail(message) },
+                                                            Ok(target) => {
+                                                                let mut session = target.session;
+                                                                let mut session_id = session.id;
+                                                                let mut title = title_update(options, target.resume, message);
+                                                                let mut archived = archived_update(options, target.resume);
+                                                                (match title {
+                                                                    Some(title) => { session.title = Some(title) },
+                                                                    None => { () }
+                                                                });
+                                                                if archived {
+                                                                    session.time_archived = Some((crate::message::now_ms()));
+                                                                };
+                                                                {
+                                                                                                                                        let mut prompt_text = string_concat("\n\n",
+                                                                        (cons(message, list_filter_map(((|__arg: String /* RT-TODO: param type */| match __arg {
+                                                                        Text_file(text) => { Some(text) },
+                                                                        Attachment(_) => { None }
+                                                                    })), file_parts))));
+                                                                    let mut attachments = list_filter_map(((|__arg: String /* RT-TODO: param type */| match __arg {
+                                                                        Attachment { uri, name }
+                                                                        => { Some((uri, name)) },
+                                                                        Text_file(_) => { None }
+                                                                    })), file_parts);
+                                                                    {
+                                                                                                                                                let _ = (crate::session::add_message(session,
+                                                                            (crate::message::user(prompt_text))));
+                                                                    };
+                                                                    {
+                                                                        let mut assistant_id = crate::message::create_id();
+                                                                        let mut part_id = |mut suffix: String| {
+                                                                            let mut base = if starts_with("msg_", assistant_id) {
+                                                                                                                                                                string_sub(assistant_id,
+                                                                                    4, ((string_length(assistant_id) - 4)))
+                                                                            }
+                                                                            else { assistant_id };
+                                                                            string_cat("prt_", string_cat(base, string_cat("_", suffix)))
+                                                                        };
+                                                                                                                                                let mut emit = |mut type_: String,
+                                                                            mut timestamp: i64, mut data: String| {
+                                                                            match options.format {
+                                                                                Default => { false },
+                                                                                Json => {
+                                                                                    sink.stdout((json_line((cons(("type", Json::String(type_)), cons(("timestamp", Json::Number((int64_to_string(timestamp)))), cons(("sessionID", Json::String(session_id)), data)))))));
+                                                                                    true
+                                                                                }
+                                                                            }
+                                                                        };
+                                                                        let mut blank = false;
+                                                                        let mut ui_line = |mut line: String| {
+                                                                            sink.stderr((string_cat(line, "\n")));
+                                                                            blank = false
+                                                                        };
+                                                                        let mut ui_empty = || {
+                                                                            if (!(blank).clone() /* deref */) {
+                                                                                sink.stderr((string_cat(text_normal, "\n")));
+                                                                                blank = true;
+                                                                            }
+                                                                        };
+                                                                        let mut block = |mut line: String| {
+                                                                            ui_empty();
+                                                                            ui_line(line);
+                                                                            ui_empty()
+                                                                        };
+                                                                        let mut printed = hashtbl_create(8);
+                                                                                                                                                let mut render_text = |mut kind: String,
+                                                                            mut ordinal: String /* RT-TODO: param type */, mut text: String, mut metadata: String, mut start: i64, mut finish: String /* RT-TODO: param type */| {
+                                                                            if ((kind == "reasoning") && (!options.thinking)) { () }
+                                                                            else {
+                                                                                                                                                                let mut key = string_cat(kind,
+                                                                                    string_cat("\x00", string_of_int(ordinal)));
+                                                                                                                                                                let mut previous = option_value((hashtbl_find_opt(printed,
+                                                                                    key)), "");
+                                                                                                                                                                if (hashtbl_mem(printed,
+                                                                                    key) && (((previous == text) || (!(starts_with(previous, text)))))) {
+                                                                                    ()
+                                                                                }
+                                                                                else {
+                                                                                    hashtbl_replace(printed, key, text);
+                                                                                    {
+                                                                                                                                                                                let mut value = string_sub(text,
+                                                                                            (string_length(previous)),
+                                                                                            ((string_length(text) - string_length(previous))));
+                                                                                                                                                                                let mut part = Json::Object((list_append(vec![("id", Json::String((part_id((string_cat(kind, string_cat("-", string_of_int(ordinal)))))))), ("sessionID", Json::String(session_id)), ("messageID", Json::String(assistant_id)), ("type", Json::String(kind)), ("text", Json::String(value))],
+                                                                                            list_append((if (kind == "reasoning") {
+                                                                                            vec![("metadata", match metadata {
+                                                                                                Some(fields) => {
+                                                                                                    json_of_message((crate::message::Message::Object(fields)))
+                                                                                                },
+                                                                                                None => { Json::Null }
+                                                                                            })]
+                                                                                        }
+                                                                                        else { Vec::new() }),
+                                                                                                                                                                                vec![("time",
+                                                                                            Json::Object(vec![("start", Json::Number((int64_to_string(start)))), ("end", Json::Number((int64_to_string(finish))))]))]))));
+                                                                                        if emit(kind, finish, vec![("part", part)]) {
+                                                                                            ()
+                                                                                        }
+                                                                                        else {
+                                                                                            let mut trimmed = string_trim(value);
+                                                                                            if (trimmed != "") {
+                                                                                                let mut line = if (kind == "text") {
+                                                                                                    trimmed
+                                                                                                }
+                                                                                                else {
+                                                                                                    string_cat("Thinking: ", trimmed)
+                                                                                                };
+                                                                                                if (!sink.is_tty) {
+                                                                                                    sink.stdout((string_cat(line, "\n")))
+                                                                                                }
+                                                                                                else {
+                                                                                                    block((if (kind == "text") {
+                                                                                                        line
+                                                                                                    }
+                                                                                                    else {
+                                                                                                                                                                                                                string_cat(text_dim,
+                                                                                                            string_cat("\x1b[3m",
+                                                                                                            string_cat(line,
+                                                                                                            string_cat("\x1b[0m", text_normal))))
+                                                                                                    }))
+                                                                                                };
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        };
+                                                                        let mut steps_started = hashtbl_create(4);
+                                                                        let mut tool_progress = hashtbl_create(4);
+                                                                        let mut ordinals = hashtbl_create(4);
+                                                                        let mut next_ordinal = |mut kind: String| {
+                                                                            let mut n = option_value((hashtbl_find_opt(ordinals, kind)), 0);
+                                                                            hashtbl_replace(ordinals, kind, ((n + 1)));
+                                                                            n
+                                                                        };
+                                                                        let mut slots = hashtbl_create(8);
+                                                                        let mut slot_text = |mut kind: String, mut id: String| {
+                                                                                                                                                        option_value((hashtbl_find_opt(slots,
+                                                                                (string_cat(kind, string_cat("\x00", id))))),
+                                                                                "")
+                                                                        };
+                                                                        let mut tool_inputs = hashtbl_create(4);
+                                                                        let mut tool_names = hashtbl_create(4);
+                                                                        let mut tool_started = hashtbl_create(4);
+                                                                                                                                                let mut render_tool = |mut id: String,
+                                                                            mut name: String, mut input: String /* RT-TODO: param type */, mut result: String /* RT-TODO: param type */, mut metadata: String, mut timestamp: i64| {
+                                                                            if hashtbl_mem(printed, (string_cat("tool\x00", id))) {
+                                                                                ()
+                                                                            }
+                                                                            else {
+                                                                                hashtbl_replace(printed, (string_cat("tool\x00", id)), "");
+                                                                                {
+                                                                                                                                                                        let mut start = option_value((hashtbl_find_opt(tool_started,
+                                                                                        id)), timestamp);
+                                                                                                                                                                        let mut time = Json::Object(vec![("start",
+                                                                                        Json::Number((int64_to_string(start)))),
+                                                                                        ("end", Json::Number((int64_to_string(timestamp))))]);
+                                                                                                                                                                        let mut (state,
+                                                                                        output_text, error_message) = match result {
+                                                                                                                                                                                crate::message::Message::Object(fields) if (list_assoc_opt("type",
+                                                                                            fields) == Some((crate::message::Message::String("error")))) => {
+                                                                                                                                                                                        let mut message = match list_assoc_opt("value",
+                                                                                                fields) {
+                                                                                                Some(crate::message::Message::String(s)) => {
+                                                                                                    s
+                                                                                                },
+                                                                                                _ => { "" }
+                                                                                            };
+                                                                                                                                                                                        (Json::Object(vec![("status", Json::String("error")),
+                                                                                                ("input", json_of_message(input)),
+                                                                                                ("error", Json::String(message)),
+                                                                                                ("metadata", metadata),
+                                                                                                ("time", time)]),
+                                                                                                "", Some(message))
+                                                                                        },
+                                                                                        crate::message::Message::String(text) => {
+                                                                                                                                                                                        (Json::Object(vec![("status", Json::String("completed")),
+                                                                                                ("input", json_of_message(input)),
+                                                                                                ("output", Json::String(text)),
+                                                                                                ("title", Json::String(name)),
+                                                                                                ("metadata", metadata),
+                                                                                                ("time", time)]),
+                                                                                                text, None)
+                                                                                        },
+                                                                                        other => {
+                                                                                            let mut text = crate::json::to_string((json_of_message(other)));
+                                                                                                                                                                                        (Json::Object(vec![("status", Json::String("completed")),
+                                                                                                ("input", json_of_message(input)),
+                                                                                                ("output", Json::String(text)),
+                                                                                                ("title", Json::String(name)),
+                                                                                                ("metadata", metadata),
+                                                                                                ("time", time)]),
+                                                                                                text, None)
+                                                                                        }
+                                                                                    };
+                                                                                                                                                                        let mut part = Json::Object(vec![("partID",
+                                                                                        Json::String((part_id((string_cat("tool-", id)))))),
+                                                                                        ("sessionID", Json::String(session_id)),
+                                                                                        ("messageID", Json::String(assistant_id)),
+                                                                                        ("type", Json::String("tool")),
+                                                                                        ("id", Json::String(id)),
+                                                                                        ("tool", Json::String(name)),
+                                                                                        ("state", state)]);
+                                                                                    if emit("tool_use", timestamp, vec![("part", part)]) {
+                                                                                        ()
+                                                                                    }
+                                                                                    else {
+                                                                                        let mut title = match input {
+                                                                                            crate::message::Message::Object([]) => {
+                                                                                                "Unknown"
+                                                                                            },
+                                                                                            _ => {
+                                                                                                crate::json::to_string((json_of_message(input)))
+                                                                                            }
+                                                                                        };
+                                                                                        match error_message {
+                                                                                            Some(message) => {
+                                                                                                                                                                                                ui_line((string_cat(text_normal,
+                                                                                                    string_cat("✗ ", string_cat(text_normal, string_cat(name, string_cat(" ", string_cat(title, " failed"))))))));
+                                                                                                report_error(sink, Default, message)
+                                                                                            },
+                                                                                            None => {
+                                                                                                if ((name == "bash") || (name == "shell")) {
+                                                                                                    let mut command = match input {
+                                                                                                        crate::message::Message::Object(fields) => {
+                                                                                                                                                                                                                        (match list_assoc_opt("command",
+                                                                                                                fields) {
+                                                                                                                Some(crate::message::Message::String(s)) => {
+                                                                                                                    s
+                                                                                                                },
+                                                                                                                _ => { "" }
+                                                                                                            })
+                                                                                                        },
+                                                                                                        _ => { "" }
+                                                                                                    };
+                                                                                                    ui_empty();
+                                                                                                                                                                                                        ui_line((string_cat(text_normal,
+                                                                                                        string_cat("$ ", string_cat(text_normal, command)))));
+                                                                                                    if (string_trim(output_text) != "") {
+                                                                                                        ui_line(output_text);
+                                                                                                    };
+                                                                                                    ui_empty()
+                                                                                                }
+                                                                                                else {
+                                                                                                                                                                                                        ui_line((string_cat(text_normal,
+                                                                                                        string_cat("⚙ ", string_cat(text_normal, string_cat(name, string_cat(" ", title)))))))
+                                                                                                }
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        };
+                                                                        let mut state = crate::turn::empty();
+                                                                        let mut on_event = |mut event: String| {
+                                                                            let mut timestamp = now();
+                                                                            { let _ = (crate::turn::reduce(state, event)); };
+                                                                            match event {
+                                                                                crate::turn::Turn::Step_start { index }
+                                                                                => {
+                                                                                    if (!(hashtbl_mem(steps_started, index))) {
+                                                                                        hashtbl_replace(steps_started, index, ());
+                                                                                        {
+                                                                                                                                                                                        let mut part = Json::Object(vec![("id",
+                                                                                                Json::String((part_id((format!("step-start-{}", index)))))),
+                                                                                                ("sessionID",
+                                                                                                Json::String(session_id)),
+                                                                                                ("messageID",
+                                                                                                Json::String(assistant_id)),
+                                                                                                ("type",
+                                                                                                Json::String("step-start"))]);
+                                                                                                                                                                                        if (!(emit("step_start",
+                                                                                                timestamp,
+                                                                                                vec![("part", part)]))) {
+                                                                                                                                                                                                block((string_cat("> ",
+                                                                                                    string_cat(target.agent, string_cat(" · ", option_fold("", ((|mut m: crate::message::ModelRef| {
+                                                                                                    m.id
+                                                                                                })), target.model))))));
+                                                                                            }
+                                                                                        };
+                                                                                    }
+                                                                                },
+                                                                                crate::turn::Turn::Step_finish {
+                                                                                    index, finish, usage, _
+                                                                                }
+                                                                                => {
+                                                                                    let mut tokens = crate::turn::tokens_of_usage(usage);
+                                                                                                                                                                        let mut cost = option_value(option_bind(usage,
+                                                                                        ((|mut u: String /* RT-TODO: param type */| {
+                                                                                        u.cost_usd
+                                                                                    }))), 0.0);
+                                                                                                                                                                        let mut part = Json::Object(vec![("id",
+                                                                                        Json::String((part_id((format!("step-finish-{}", index)))))),
+                                                                                        ("sessionID", Json::String(session_id)),
+                                                                                        ("messageID", Json::String(assistant_id)),
+                                                                                        ("type", Json::String("step-finish")),
+                                                                                        ("reason", Json::String((crate::turn::finish_reason_to_string(finish.reason)))),
+                                                                                        ("cost", json_of_message((crate::message::Message::Float(cost)))),
+                                                                                        ("tokens", json_of_message((crate::message_json::tokens_to_json(tokens))))]);
+                                                                                                                                                                        let _ = (emit("step_finish",
+                                                                                        timestamp, vec![("part", part)]));
+                                                                                },
+                                                                                crate::turn::Turn::Text_start { id, _ }
+                                                                                => {
+                                                                                    hashtbl_replace(slots, (string_cat("text\x00", id)), "")
+                                                                                },
+                                                                                crate::turn::Turn::Reasoning_start { id, _ }
+                                                                                => {
+                                                                                                                                                                        hashtbl_replace(slots,
+                                                                                        (string_cat("reasoning\x00",
+                                                                                        id)), "")
+                                                                                },
+                                                                                crate::turn::Turn::Text_delta { id, text, _ }
+                                                                                => {
+                                                                                                                                                                        hashtbl_replace(slots,
+                                                                                        (string_cat("text\x00",
+                                                                                        id)), (string_cat(slot_text("text", id),
+                                                                                        text)))
+                                                                                },
+                                                                                crate::turn::Turn::Reasoning_delta { id, text, _ }
+                                                                                => {
+                                                                                                                                                                        hashtbl_replace(slots,
+                                                                                        (string_cat("reasoning\x00",
+                                                                                        id)), (string_cat(slot_text("reasoning", id),
+                                                                                        text)))
+                                                                                },
+                                                                                crate::turn::Turn::Text_end { id, text, _ }
+                                                                                => {
+                                                                                                                                                                        let mut full = option_value(text,
+                                                                                        (slot_text("text",
+                                                                                        id)));
+                                                                                                                                                                        render_text("text",
+                                                                                        (next_ordinal("text")),
+                                                                                        full, None, timestamp,
+                                                                                        timestamp)
+                                                                                },
+                                                                                crate::turn::Turn::Reasoning_end {
+                                                                                    id, text, native
+                                                                                }
+                                                                                => {
+                                                                                                                                                                        let mut full = option_value(text,
+                                                                                        (slot_text("reasoning",
+                                                                                        id)));
+                                                                                                                                                                        render_text("reasoning",
+                                                                                        (next_ordinal("reasoning")),
+                                                                                        full, native, timestamp,
+                                                                                        timestamp)
+                                                                                },
+                                                                                crate::turn::Turn::Tool_input_start { id, name, _ }
+                                                                                => {
+                                                                                    hashtbl_replace(tool_names, id, name);
+                                                                                    hashtbl_replace(tool_started, id, timestamp)
+                                                                                },
+                                                                                crate::turn::Turn::Tool_call { id, name, input, _ }
+                                                                                => {
+                                                                                    hashtbl_replace(tool_names, id, name);
+                                                                                    hashtbl_replace(tool_inputs, id, input);
+                                                                                    if (!(hashtbl_mem(tool_started, id))) {
+                                                                                        hashtbl_replace(tool_started, id, timestamp);
+                                                                                    }
+                                                                                },
+                                                                                crate::turn::Turn::Tool_result {
+                                                                                    id, name, result, metadata, _
+                                                                                }
+                                                                                => {
+                                                                                    let mut metadata = match metadata {
+                                                                                        Some(fields) => {
+                                                                                            json_of_message((crate::message::Message::Object(fields)))
+                                                                                        },
+                                                                                        None => {
+                                                                                            (match hashtbl_find_opt(tool_progress, id) {
+                                                                                                Some(fields) => {
+                                                                                                    json_of_message((crate::message::Message::Object(fields)))
+                                                                                                },
+                                                                                                None => { Json::Object(Vec::new()) }
+                                                                                            })
+                                                                                        }
+                                                                                    };
+                                                                                                                                                                        render_tool(metadata,
+                                                                                        id, (option_value((hashtbl_find_opt(tool_names, id)),
+                                                                                        name)), (option_value((hashtbl_find_opt(tool_inputs, id)),
+                                                                                        (crate::message::Message::Object(Vec::new())))),
+                                                                                        result, timestamp)
+                                                                                },
+                                                                                crate::turn::Turn::Tool_progress { id, metadata }
+                                                                                => { hashtbl_replace(tool_progress, id, metadata) },
+                                                                                crate::turn::Turn::Finish(_) | crate::turn::Turn::Raw(_) | crate::turn::Turn::Compaction(_) | crate::turn::Turn::Tool_input_delta(_) | crate::turn::Turn::Tool_input_end(_) | crate::turn::Turn::Tool_input_error(_) => {
+                                                                                    ()
+                                                                                }
+                                                                            }
+                                                                        };
+                                                                        let mut request = Request {
+                                                                                                                                                        session_id: session_id,
+                                                                                message: prompt_text, files: attachments,
+                                                                                agent: target.agent, model: target.model,
+                                                                                auto: options.auto, thinking: options.thinking,
+                                                                                format: options.format
+                                                                        };
+                                                                        let mut base_outcome = Outcome {
+                                                                                                                                                        exit_code: 0,
+                                                                                session_id: Some(session_id),
+                                                                                resume: target.resume, forked_from: target.forked_from,
+                                                                                title: title, archived: archived,
+                                                                                worktree: options.worktree
+                                                                        };
+                                                                        match transport(request, on_event) {
+                                                                            Error(message) => {
+                                                                                let mut error = take_structured_error(message);
+                                                                                                                                                                crate::session::record_turn_failure(Some(error),
+                                                                                    session, message);
+                                                                                if (!cancelled().lock().unwrap().clone()) {
+                                                                                                                                                                        report_error(sink,
+                                                                                        options.format, session_id,
+                                                                                        Some(error), message);
+                                                                                };
+                                                                                Outcome { exit_code: 1, ..(base_outcome).clone() }
+                                                                                /* RT-TODO: record update */
+                                                                            },
+                                                                            Ok(()) => {
+                                                                                (match crate::turn::complete(state) {
+                                                                                    Error(message) => {
+                                                                                                                                                                                report_error(sink,
+                                                                                            options.format,
+                                                                                            session_id, message);
+                                                                                        Outcome {
+                                                                                            exit_code: 1, ..(base_outcome).clone()
+                                                                                        }
+                                                                                        /* RT-TODO: record update */
+                                                                                    },
+                                                                                    Ok(result) => {
+                                                                                                                                                                                let mut model = option_value(target.model,
+                                                                                            /* RT-TODO: record type */ RtRecord {
+                                                                                            id: "", providerID: "", variant: None
+                                                                                        });
+                                                                                        {
+                                                                                                                                                                                        let _ = (crate::session::add_message(session,
+                                                                                                (crate::message::assistant((crate::message::now_ms()), (crate::turn::finish_reason_to_string(result.finish.reason)), Some((option_bind(result.usage, ((|mut u: String /* RT-TODO: param type */| {
+                                                                                                u.cost_usd
+                                                                                                                                                                                        }))))),
+                                                                                                result.tokens,
+                                                                                                target.agent,
+                                                                                                model, result.content))));
+                                                                                        };
+                                                                                        if (result.finish.reason == crate::turn::Turn::Error) {
+                                                                                                                                                                                        let mut message = option_value(result.finish.detail,
+                                                                                                "Session failed");
+                                                                                                                                                                                        let mut idle_message = crate::message::idle((crate::message::error_of_message(message)),
+                                                                                                "failed");
+                                                                                            {
+                                                                                                                                                                                                let _ = (crate::session::add_message(session,
+                                                                                                    idle_message));
+                                                                                            };
+                                                                                                                                                                                        crate::session_view::apply_execution(session,
+                                                                                                (crate::message::time_created(idle_message)),
+                                                                                                "failed",
+                                                                                                "user");
+                                                                                                                                                                                        report_error(sink,
+                                                                                                options.format,
+                                                                                                session_id,
+                                                                                                message);
+                                                                                            Outcome {
+                                                                                                exit_code: 1, ..(base_outcome).clone()
+                                                                                            }
+                                                                                            /* RT-TODO: record update */
+                                                                                        }
+                                                                                        else {
+                                                                                            let mut idle_message = crate::message::idle("succeeded");
+                                                                                            {
+                                                                                                                                                                                                let _ = (crate::session::add_message(session,
+                                                                                                    idle_message));
+                                                                                            };
+                                                                                                                                                                                        crate::session_view::apply_execution(session,
+                                                                                                (crate::message::time_created(idle_message)),
+                                                                                                "succeeded",
+                                                                                                "user");
+                                                                                            base_outcome
+                                                                                        }
+                                                                                    }
+                                                                                })
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        })
+                                                    }
+                                                })
+                                            }
+                                        }
+                                    })
+                                }
+                            })
+                        }
+                    })
+                }
+            })
+        }
+    }
+}
+
+// The sessionID schema (string starting with "ses")
+// is validated by the session create/get route after
+// message/file preparation and before model/agent
+// resolution; an empty id fails on the create "id"
+// field instead.
+// Session creation validates the agent before the
+// model is resolved for the prompt, so an unknown
+// --agent beats an unavailable -m model.
+// toolInlineInfo fallback shape; per-tool
+// titles join with the mini tool segment.
+// noninteractive.ts: every step (incl.
+// retries/multi-step tool loops) emits
+// its own step_start / header.
+// Convenience for cli wiring: parse then execute; parse
+// failures are reported like run errors (help display stays in
+// cli.ml, which owns the help text).
+pub fn run_args(mut store: String /* RT-TODO: param type */, mut transport: Transport, mut sink: Sink, mut piped: Option<String> /* RT-TODO: param type */, mut directory: Option<String>, mut now: Option<String> /* RT-TODO: param type */, mut args: Vec<String>) {
+    match parse(args) {
+        Error(message) => {
+            report_error(sink, Default, message);
+            Outcome { exit_code: 1, ..((failed_outcome(default_options))).clone() }
+            /* RT-TODO: record update */
+        },
+        Ok(options) => { execute(store, transport, sink, Some(piped), Some(directory), Some(now), options) }
+    }
+}

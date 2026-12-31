@@ -1,0 +1,716 @@
+// Ported from lib/plugin.ml (ococ 0.1.249), part 02.
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+use super::*;
+pub type RtAny = String;
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, list append, match arms/application
+pub fn dedup_infos(infos: Vec<info>) -> Vec<info> {
+      let source_key info =
+        match info.source with
+        | Local path -> "local:" + normalize_path path
+        | Package { target; _ } -> "package:" + target
+        | Builtin -> "builtin:" + rt_option_value info.id default: ""
+        | Sdk -> "sdk:" + rt_option_value info.id default: ""
+      ;
+      let same a b =
+        (match (a.id, b.id) with
+         | Some x, Some y -> x = y
+         | _ -> false)
+        || source_key a = source_key b
+      ;
+      let merge kept dup =
+        let winner =
+          match (local_version kept, local_version dup) with
+          | Some a, Some b when compare_versions b a > 0 -> dup
+          | None, Some _ -> dup
+          | _ -> kept
+        ;
+        {
+          winner with
+          features =
+            {
+              server = kept.features.server || dup.features.server;
+              tui = kept.features.tui || dup.features.tui;
+              rpc = kept.features.rpc || dup.features.rpc;
+              gui = kept.features.gui || dup.features.gui;
+            };
+        }
+      ;
+      rt_list_fold_left
+        (fun kept info ->
+          if rt_list_exists (same info) kept then
+            rt_list_map (fun k -> if same info k then merge k info else k) kept
+          else kept @ [ info ])
+        [] infos
+}
+
+// RT-TODO: compile-loop fix: function pattern match, list append, match arms/application
+pub fn source_to_json() -> RtAny {
+     function
+      | Builtin -> Json.Object [ ("type", Json.String "builtin") ]
+      | Sdk -> Json.Object [ ("type", Json.String "sdk") ]
+      | Local path ->
+          Json.Object [ ("type", Json.String "local"); ("path", Json.String path) ]
+      | Package { target; version; outdated; updating } ->
+          Json.Object
+            ([ ("type", Json.String "package"); ("target", Json.String target) ]
+            @ (match version with
+              | Some version -> [ ("version", Json.String version) ]
+              | None -> [])
+            @ (if outdated then [ ("outdated", Json.Bool true) ] else [])
+            @ if updating then [ ("updating", Json.Bool true) ] else [])
+}
+
+// RT-TODO: compile-loop fix: closure
+pub fn features_to_json(features: RtAny) -> RtAny {
+      Json.Object
+        (rt_list_filter_map
+           (fun (name, present) ->
+             if present then Some (name, Json.Bool true) else None)
+           [
+             ("server", features.server);
+             ("tui", features.tui);
+             ("rpc", features.rpc);
+             ("gui", features.gui);
+           ])
+}
+
+// RT-TODO: compile-loop fix: function pattern match, list append, match arms/application
+pub fn state_to_json() -> RtAny {
+     function
+      | Active -> Json.Object [ ("status", Json.String "active") ]
+      | Failed { error; ref_ } ->
+          Json.Object
+            ([ ("status", Json.String "failed"); ("error", Json.String error) ]
+            @ match ref_ with
+              | Some ref_ -> [ ("ref", Json.String ref_) ]
+              | None -> [])
+}
+
+// RT-TODO: compile-loop fix: list append, match arms/application
+pub fn info_to_json(info: RtAny) -> RtAny {
+      Json.Object
+        ((match info.id with
+         | Some id -> [ ("id", Json.String id) ]
+         | None -> [])
+        @ [
+            ("source", source_to_json info.source);
+            ("features", features_to_json info.features);
+            ("state", state_to_json info.state);
+          ])
+}
+
+/* core/plugin/internal.ts pre/post builtin plugins, in activation
+   order; package plugins activate between the two lists. */
+pub fn builtin_pre_ids() -> RtAny {
+      [
+        "opencode.tool.input.repair";
+        "opencode.config.worktree";
+        "opencode.config.mcp";
+        "opencode.mcp.codemode.defaults";
+        "opencode.wellknown";
+        "opencode.vcs.git";
+        "opencode.agent";
+        "opencode.fork-notice";
+        "opencode.home-memory";
+        "opencode.plan";
+        "opencode.command";
+        "opencode.goal";
+        "opencode.skill";
+        "opencode.vcs.hg";
+        "opencode.models.dev";
+        "opencode.provider.amazon.bedrock";
+        "opencode.provider.azure";
+        "opencode.provider.cerebras";
+        "opencode.provider.chatgpt";
+        "opencode.provider.cloudflare.ai.gateway";
+        "opencode.provider.cloudflare.workers.ai";
+        "opencode.provider.databricks";
+        "opencode.provider.digitalocean";
+        "opencode.provider.github.copilot";
+        "opencode.provider.gitlab";
+        "opencode.provider.google-ai-plan";
+        "opencode.provider.google.vertex";
+        "opencode.provider.kilo";
+        "opencode.provider.litellm";
+        "opencode.provider.llmgateway";
+        "opencode.provider.lmstudio";
+        "opencode.provider.modal";
+        "opencode.provider.neon";
+        "opencode.provider.nvidia";
+        "opencode.provider.ollama";
+        "opencode.provider.opencode";
+        "opencode.provider.snowflake.cortex";
+        "opencode.provider.openai";
+        "opencode.provider.openai-context-caps";
+        "opencode.provider.openrouter";
+        "opencode.provider.poe";
+        "opencode.provider.prompt-cache-key";
+        "opencode.provider.sap.ai.core";
+        "opencode.provider.vllm";
+        "opencode.provider.xai";
+        "opencode.provider.zenmux";
+        "opencode.provider.claude-agent";
+        "opencode.websearch.exa";
+        "opencode.websearch.firecrawl";
+        "opencode.websearch.parallel";
+        "opencode.websearch.tavily";
+        "opencode.websearch.tinyfish";
+        "opencode.tool.patch";
+        "opencode.prompt.openai";
+        "opencode.prompt.anthropic";
+        "opencode.prompt.arcee";
+        "opencode.prompt.meta";
+        "opencode.prompt.verbosity";
+        "opencode.prompt.identity";
+        "opencode.tool.edit";
+        "opencode.tool.env-secret";
+        "opencode.tool.glob";
+        "opencode.tool.grep";
+        "opencode.tool.image-generate";
+        "opencode.tool.video-generate";
+        "opencode.tool.classify";
+        "opencode.tools";
+        "opencode.tools.mcp-events";
+        "opencode.tools.mcp-resources";
+        "opencode.tool.question";
+        "opencode.tool.read";
+        "opencode.tool.artifact";
+        "opencode.tool.automation";
+        "opencode.tool.cancel";
+        "opencode.tool.cd";
+        "opencode.tool.machine";
+        "opencode.tool.session-interrupt";
+        "opencode.tool.session-search";
+        "opencode.tool.shell";
+        "opencode.tool.skill";
+        "opencode.tool.subagent";
+        "opencode.tool.codemode-agents";
+        "opencode.tool.todo";
+        "opencode.tool.webfetch";
+        "opencode.tool.websearch";
+        "opencode.tool.write";
+        "opencode.warming";
+      ]
+}
+
+pub fn builtin_post_ids() -> RtAny {
+      [
+        "opencode.config.instruction";
+        "opencode.config.reference";
+        "opencode.config.agent";
+        "opencode.browser";
+        "opencode.config.command";
+        "opencode.config.compaction";
+        "opencode.config.formatter";
+        "opencode.config.image";
+        "opencode.config.location-watcher";
+        "opencode.config.shell";
+        "opencode.config.session-search";
+        "opencode.config.snapshot";
+        "opencode.config.tool-output";
+        "opencode.config.compatibility";
+        "opencode.config.skill";
+        "opencode.mcp.skill";
+        "opencode.config.identity";
+        "opencode.config.provider";
+        "opencode.provider.dynamic";
+        "opencode.config.websearch";
+        "opencode.config.policy";
+      ]
+}
+
+// RT-TODO: compile-loop fix: list append
+pub fn builtin_ids() -> RtAny {
+     builtin_pre_ids @ builtin_post_ids
+}
+
+/* Guarded builtins cannot be removed by -target operations. */
+pub fn guarded_builtin_ids() -> RtAny {
+      [ "opencode.provider.opencode"; "opencode.config.policy" ]
+}
+
+pub fn builtin_info(id: RtAny) -> RtAny {
+      {
+        id = Some id;
+        source = Builtin;
+        features = { no_features with server = true };
+        state = Active;
+      }
+}
+
+/* supervisor.ts remove matching: exact id, "<prefix>.*" wildcard,
+   or "*" for all (guarded builtins survive). */
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn remove_matches(target: RtAny, id: RtAny) -> RtAny {
+      if rt_list_mem id guarded_builtin_ids then false
+      else if target = "*" then true
+      else if rt_string_ends_with suffix: ".*" target then
+        let prefix = rt_string_sub target 0 (rt_string_length target - 1) ;
+        rt_string_starts_with ~prefix id
+      else target = id
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments
+pub fn builtin_infos(removes: RtAny) -> RtAny {
+      let kept ids =
+        rt_list_filter
+          (fun id ->
+            not (rt_list_exists (fun target -> remove_matches target id) removes))
+          ids
+      ;
+      (rt_list_map builtin_info (kept builtin_pre_ids),
+       rt_list_map builtin_info (kept builtin_post_ids))
+}
+
+/* supervisor.ts sequential evaluation: operations apply in
+   order, a later Add of the id (exact, "<prefix>.*" or "*")
+   re-enables a removed builtin; guarded builtins stay enabled. */
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn builtin_enabled(operations: RtAny, id: RtAny) -> RtAny {
+      if rt_list_mem id guarded_builtin_ids then true
+      else
+        rt_list_fold_left
+          (fun enabled operation ->
+            match operation with
+            | Remove target ->
+                if remove_matches target id then false else enabled
+            | Add { target; _ } ->
+                if remove_matches target id then true else enabled)
+          true operations
+}
+
+/* Ids ococ shipped for built-in TUI plugins before the table was
+   aligned with the original; a config entry naming the old
+   spelling still toggles the plugin it meant. */
+// RT-TODO: compile-loop fix: function pattern match
+pub fn legacy_tui_plugin_id() -> RtAny {
+     function
+      | "opencode.diff" -> Some "opencode.diffs"
+      | "opencode.home" -> Some "opencode.home.footer"
+      | _ -> None
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn tui_target_matches(target: RtAny, id: RtAny) -> RtAny {
+      remove_matches target id
+      ||
+      match legacy_tui_plugin_id target with
+      | Some current -> current = id
+      | None -> false
+}
+
+/* tui plugin/context.tsx reconcile: cli config entries fold in
+   order over desired plugins; "-target" disables matching ids
+   (exact/"<prefix>.*"/"*"), a later add of the id re-enables. */
+// RT-TODO: compile-loop fix: closure, labelled arguments
+pub fn tui_enabled_of_targets(targets: RtAny, id: RtAny) -> RtAny {
+      rt_list_fold_left
+        (fun enabled target ->
+          if rt_string_starts_with prefix: "-" target then
+            let name = rt_string_sub target 1 (rt_string_length target - 1) ;
+            if tui_target_matches name id then false else enabled
+          else if tui_target_matches target id then true
+          else enabled)
+        true targets
+}
+
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn builtin_enabled_of_config(config: Config, id: RtAny) -> RtAny {
+      let entries, _ = entries_of_config config ;
+      let operations =
+        rt_list_filter_map
+          (fun entry ->
+            match operation_of_entry entry with
+            | Ok operation -> Some operation
+            | Error _ -> None)
+          entries
+      ;
+      builtin_enabled operations id
+}
+
+// RT-TODO: compile-loop fix: closure
+pub fn builtin_infos_of_operations(operations: RtAny) -> RtAny {
+      let kept ids =
+        rt_list_filter (fun id -> builtin_enabled operations id) ids
+      ;
+      (rt_list_map builtin_info (kept builtin_pre_ids),
+       rt_list_map builtin_info (kept builtin_post_ids))
+}
+
+pub fn updated_event_type() -> RtAny {
+     "plugin.updated"
+}
+
+/* --- load diagnostics (core/plugin/module.ts) --- */
+
+pub fn entrypoint_not_found(target: RtAny) -> RtAny {
+     "Plugin entrypoint not found: " + target
+}
+
+// RT-TODO: compile-loop fix: function pattern match
+pub fn invalid_definition() -> RtAny {
+      "Plugin must export a default definition with an id and an effect or setup \
+       function."
+}
+
+pub fn configured_path_must_be_directory() -> RtAny {
+     "configured plugin path must be a directory"
+}
+
+pub fn options_must_be_json() -> RtAny {
+      "Plugin options must be JSON to reach its ./gui-experimental"
+}
+
+pub fn no_entrypoint_package(package: RtAny) -> RtAny {
+      "Plugin package has no server, GUI, or TUI entrypoint: " + package
+}
+
+pub fn legacy_gui_warning(spec: RtAny) -> RtAny {
+      format!
+        "Warning: plugin %S exports a legacy CommonJS ./gui-experimental bundle \
+         that is no longer supported by OpenCode Desktop; export a Psychoscript \
+         plugin.toml manifest from ./gui-experimental instead."
+        spec
+}
+
+/* plugin/add.ts legacyGuiWarning: only a legacy-cjs gui
+   entrypoint (.js/.cjs bundle, not a plugin.toml manifest)
+   warns, on stderr, before the config write. */
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn legacy_gui_warning_for(spec: RtAny, entrypoints: entrypoints) -> RtAny {
+      match entrypoints.gui with
+      | Some file
+        when rt_filename_basename file != "plugin.toml"
+             && (rt_string_ends_with suffix: ".js" file
+                 || rt_string_ends_with suffix: ".cjs" file) ->
+          Some (legacy_gui_warning spec)
+      | _ -> None
+}
+
+pub fn failed_state(error: RtAny) -> RtAny {
+     Failed { error; ref_ = None }
+}
+
+/* --- list output (cli plugin list format) --- */
+
+pub fn display_version(version: RtAny) -> RtAny {
+      let is_hex c =
+        (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+      ;
+      let length = rt_string_length version ;
+      if (length = 40 || length = 64) && rt_string_for_all is_hex version then
+        rt_string_sub version 0 7
+      else version
+}
+
+pub struct TuiTarget {
+    pub target: String,
+    pub version: Option<String>,
+}
+
+/* Exact transcription of cli plugin list format(): server rows
+   (builtin filtered unless --builtin), TUI-only targets not already
+   listed and deduplicated, sorted by id then target, 40/64-hex
+   versions shortened to 7, ID/VERSION/SOURCE table padded with two
+   spaces. Empty result is "" and the handler prints
+   "No plugins found". */
+// RT-TODO: compile-loop fix: closure, cons/list pattern, labelled arguments, list append, match arms/application
+pub fn format_list(arg0: RtAny /* pattern: builtin = false */, plugins: Vec<info>, tui: Vec<tui_target>) -> String {
+      let server_rows =
+        plugins
+        |> rt_list_filter (fun plugin -> builtin || plugin.source != Builtin)
+        |> rt_list_map (fun plugin ->
+               let id = rt_option_value plugin.id default: "-" ;
+               let version, target =
+                 match plugin.source with
+                 | Package { target; version; _ } ->
+                     (rt_option_value version default: "-", target)
+                 | Local path ->
+                     /* OCaml plugin tarballs carry a VERSION file
+                        (Plugin_ocaml.read_version); show the real
+                        package version when present. Older/local
+                        plugins without one keep the original
+                        "local" wording exactly. */
+                     ( rt_option_value (crate::plugin_ocaml::read_version path)
+                         default: "local",
+                       path )
+                 | Builtin -> ("-", "builtin")
+                 | Sdk -> ("-", "sdk")
+               ;
+               (id, version, target))
+      ;
+      let already_listed target =
+        rt_list_exists
+          (fun plugin ->
+            match plugin.source with
+            | Package { target = t; _ } -> t = target
+            | Local path -> path = target
+            | Builtin | Sdk -> false)
+          plugins
+      ;
+      let seen = ref [] ;
+      let tui_rows =
+        tui
+        |> rt_list_filter (fun item -> not (already_listed item.target))
+        |> rt_list_filter (fun item ->
+               if rt_list_mem item.target *seen then false
+               else {
+                 seen = item.target :: *seen;
+                 true
+               })
+        |> rt_list_map (fun item ->
+               ("-", rt_option_value item.version default: "-", item.target))
+      ;
+      let rows =
+        rt_list_sort
+          (fun (id_a, _, target_a) (id_b, _, target_b) ->
+            match rt_string_compare id_a id_b with
+            | 0 -> rt_string_compare target_a target_b
+            | order -> order)
+          (server_rows @ tui_rows)
+        |> rt_list_map (fun (id, version, target) ->
+               [ id; display_version version; target ])
+      ;
+      match rows with
+      | [] -> ""
+      | _ ->
+          let table = [ "ID"; "VERSION"; "SOURCE" ] :: rows ;
+          let width index =
+            rt_list_fold_left
+              (fun widest row -> max widest (rt_string_length (rt_list_nth row index)))
+              0 table
+          ;
+          let width_id = width 0 and width_version = width 1 ;
+          let pad text width =
+            text + rt_string_make (max 0 (width - rt_string_length text)) ' '
+          ;
+          table
+          |> rt_list_map (fun row ->
+                 format! "%s  %s  %s" (pad (rt_list_nth row 0) width_id)
+                   (pad (rt_list_nth row 1) width_version) (rt_list_nth row 2))
+          |> rt_string_concat "\n"
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn list_output(builtin: RtAny, plugins: RtAny, tui: RtAny) -> RtAny {
+      match format_list ?builtin plugins tui with
+      | "" -> "No plugins found"
+      | output -> output
+}
+
+/* --- check/update inventory (cli plugin inventory) --- */
+
+pub enum Runtime {
+    Server,
+    Tui,
+}
+
+// RT-TODO: compile-loop fix: function pattern match
+pub fn runtime_name() -> RtAny {
+     function Server -> "Server" | Tui -> "TUI"
+}
+
+pub struct InventoryItem {
+    pub runtime: runtime,
+    pub target: String,
+    pub name: String,
+    pub version: Option<String>,
+    pub outdated: bool,
+    pub error: Option<String>,
+}
+
+// RT-TODO: compile-loop fix: closure, cons/list pattern, match arms/application
+pub fn format_inventory(items: Vec<inventory_item>) -> String {
+      [ Server; Tui ]
+      |> rt_list_concat_map (fun runtime ->
+             let rows = rt_list_filter (fun item -> item.runtime = runtime) items ;
+             match rows with
+             | [] -> []
+             | _ ->
+                 runtime_name runtime
+                 :: rt_list_map
+                      (fun item ->
+                        let status =
+                          match item.error with
+                          | Some _ -> "check failed"
+                          | None ->
+                              if item.outdated then "update available"
+                              else "current"
+                        ;
+                        format! "  %s%s (%s)" item.name
+                          (match item.version with
+                          | Some version -> " " + version
+                          | None -> "")
+                          status)
+                      rows)
+      |> rt_string_concat "\n"
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn check_output(items: RtAny) -> RtAny {
+      match format_inventory items with
+      | "" -> "No package plugins found"
+      | output -> output
+}
+
+pub fn not_configured(target: RtAny) -> RtAny {
+     "Plugin is not configured: " + target
+}
+
+/* --- add/remove/update wording (cli plugin handlers) --- */
+
+pub fn add_target_error() -> RtAny {
+      "Plugin target must be an npm registry package or Git package specifier"
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn added_message(package: RtAny, config_path: RtAny, changed: RtAny) -> RtAny {
+      if changed then
+        format! "Plugin %S installed and added to %s" package config_path
+      else
+        format! "Plugin %S is already configured in %s" package config_path
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn tui_added_message(package: RtAny, config_path: RtAny) -> RtAny {
+      format! "TUI plugin %S installed and added to %s" package config_path
+}
+
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn removed_message(package: RtAny, paths: RtAny) -> RtAny {
+      match paths with
+      | [] -> format! "Plugin %S is not configured" package
+      | _ ->
+          format! "Plugin %S removed from %s" package
+            (rt_string_concat ", " paths)
+}
+
+pub fn invalid_global_configuration(path: RtAny) -> RtAny {
+     "Invalid global configuration: " + path
+}
+
+pub fn invalid_plugins_configuration(path: RtAny) -> RtAny {
+     "Invalid plugins configuration: " + path
+}
+
+pub fn no_updates_available() -> RtAny {
+     "No plugin updates available"
+}
+
+pub fn updated_message(item: RtAny) -> RtAny {
+      format! "Updated %s plugin %S" (runtime_name item.runtime) item.name
+}
+
+pub fn check_failed_message(item: RtAny, error: RtAny) -> RtAny {
+      format! "Failed to check %s plugin %S: %s" (runtime_name item.runtime)
+        item.name error
+}
+
+pub fn update_failed_message(item: RtAny, error: RtAny) -> RtAny {
+      format! "Failed to update %s plugin %S: %s"
+        (runtime_name item.runtime) item.name error
+}
+
+/* configurationTarget: server or GUI part goes to the global config,
+   a TUI-only package to the TUI config, otherwise add fails. */
+pub enum ConfigurationTarget {
+    Server_config,
+    Tui_config,
+}
+
+pub fn configuration_target(entrypoints: entrypoints) -> RtAny {
+      if entrypoints.server != None || entrypoints.gui != None then
+        Some Server_config
+      else if entrypoints.tui != None then Some Tui_config
+      else None
+}
+
+/* --- hooks (core/plugin/hooks.ts) --- */
+
+/* Domain.name pairs exactly as registered in the original. */
+pub fn hook_points() -> RtAny {
+      [
+        ("aisdk", "sdk");
+        ("aisdk", "language");
+        ("session", "fork");
+        ("session", "prompt");
+        ("session", "context");
+        ("session", "compaction");
+        ("session", "generate");
+        ("session", "title");
+        ("session", "experimental.model.resolve");
+        ("session", "model.request");
+        ("session", "http.request");
+        ("session", "http.response");
+        ("session", "experimental.ws.handshake");
+        ("session", "experimental.ws.send");
+        ("session", "experimental.ws.receive");
+        ("session", "retry");
+        ("session", "experimental.step");
+        ("session", "experimental.idle");
+        ("permission", "evaluate");
+        ("push", "send");
+        ("shell", "create.before");
+        ("tool", "execute.before");
+        ("tool", "execute.after");
+      ]
+}
+
+pub fn is_hook_point(domain: RtAny, name: RtAny) -> RtAny {
+     rt_list_mem (domain, name) hook_points
+}
+
+/* Only tool execute.before may fail; its failure rejects the call
+   before the tool runs. Every other hook failure channel is never. */
+pub fn hook_may_fail(domain: RtAny, name: RtAny) -> RtAny {
+     domain = "tool" && name = "execute.before"
+}
+
+/* Registration-order callbacks over a shared mutable event; a
+   provider-scoped callback only runs for events of that provider.
+   Disposal removes exactly that registration. */
+pub struct Registry {
+    pub callbacks: (String * String * Option<String> * (event -> ((), String) result)) list,
+}
+
+pub fn create_registry(_unit: ()) -> RtAny {
+     { callbacks = [] }
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments, list append
+pub fn register(registry: RtAny, domain: RtAny, name: RtAny, provider_id: RtAny, callback: RtAny) -> RtAny {
+      let entry = (domain, name, provider_id, callback) ;
+      registry.callbacks <- registry.callbacks @ [ entry ];
+      let active = ref true ;
+      fun () ->
+        if *active then {
+          active = false;
+          registry.callbacks <-
+            rt_list_filter (fun candidate -> candidate != entry) registry.callbacks
+        }
+}
+
+// RT-TODO: compile-loop fix: closure, labelled arguments
+pub fn has(registry: RtAny, domain: RtAny, name: RtAny, provider_id: RtAny, _unit: ()) -> RtAny {
+      rt_list_exists
+        (fun (d, n, scoped, _) ->
+          d = domain && n = name
+          && (scoped = None || scoped = provider_id))
+        registry.callbacks
+}
+
+// RT-TODO: compile-loop fix: cons/list pattern, function pattern match, labelled arguments, match arms/application
+pub fn trigger(registry: RtAny, domain: RtAny, name: RtAny, provider_id: RtAny, event: RtAny) -> RtAny {
+      let run = function
+        | [] -> Ok event
+        | (d, n, scoped, callback) :: rest ->
+            if d != domain || n != name then run rest
+            else if scoped != None && scoped != provider_id then run rest
+            else (
+              match callback event with
+              | Ok () -> run rest
+              | Error _ as error -> error)
+      ;
+      run registry.callbacks
+}

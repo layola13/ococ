@@ -1,0 +1,658 @@
+// Ported from lib/tool_web.ml (ococ 0.1.249)
+// Copy phase (no compile/run/proof yet): script-assisted OCaml -> Rattle
+// translation, samples inspected. RT-TODO marks unannotated param/return
+// types, labelled/optional-arg order, global-value accessors, local-rec
+// captures, cons/record-update shapes and exception->Result sites for the
+// compile/fix loop. RT-STUB helpers panic loud. Strings/comments preserved.
+// ---- copy-phase helpers (OCaml stdlib shapes; compile loop refines types) ----
+#[derive(Clone, Debug)]
+pub struct UnixTm { pub tm_sec: i64, pub tm_min: i64, pub tm_hour: i64, pub tm_mday: i64, pub tm_mon: i64, pub tm_year: i64, pub tm_wday: i64, pub tm_yday: i64, pub tm_isdst: bool }
+#[derive(Clone, Debug)]
+pub struct UnixStats { pub st_dev: i64, pub st_ino: i64, pub st_kind: String, pub st_perm: i64, pub st_nlink: i64, pub st_uid: i64, pub st_gid: i64, pub st_rdev: i64, pub st_size: i64, pub st_atime: f64, pub st_mtime: f64, pub st_ctime: f64 }
+pub fn array_blit<T: Clone>(src: Vec<T>, sstart: i64, dst: &mut Vec<T>, dstart: i64, len: i64) { for k in 0..len.max(0) { let si = (sstart + k) as usize; let di = (dstart + k) as usize; if si < src.len() && di < dst.len() { dst[di] = src[si].clone(); } } }
+pub fn array_length<T>(xs: Vec<T>) -> i64 { xs.len() as i64 }
+pub fn array_make<T: Clone>(n: i64, v: T) -> Vec<T> { vec![v; n.max(0) as usize] }
+pub fn array_mapi<T, U, F: Fn(i64, T) -> U>(f: F, xs: Vec<T>) -> Vec<U> { list_mapi(f, xs) }
+pub fn array_of_list<T>(xs: Vec<T>) -> Vec<T> { xs }
+pub fn array_to_list<T>(xs: Vec<T>) -> Vec<T> { xs }
+pub fn buffer_add_buffer(buf: &mut String, other: String) { buf.push_str(&other); }
+pub fn buffer_add_char(buf: &mut String, c: u8) { buf.push(c as char); }
+pub fn buffer_add_string(buf: &mut String, s: impl AsRef<str>) { buf.push_str(s.as_ref()); }
+pub fn buffer_add_substring(buf: &mut String, s: impl AsRef<str>, start: i64, len: i64) { buf.push_str(&string_sub(s, start, len)); }
+pub fn buffer_clear(buf: &mut String) { buf.clear(); }
+pub fn buffer_contents(buf: String) -> String { buf }
+pub fn buffer_create(_n: i64) -> String { String::new() }
+pub fn buffer_length(buf: String) -> i64 { buf.len() as i64 }
+pub fn char_chr(n: i64) -> u8 { n as u8 }
+pub fn char_code(c: u8) -> i64 { c as i64 }
+pub fn cons<T: Clone>(head: T, tail: Vec<T>) -> Vec<T> { let mut v = vec![head]; v.extend(tail); v }
+pub fn decr_ref(n: &mut i64) { *n -= 1; }
+pub fn filename_basename(p: impl AsRef<str>) -> String { std::path::Path::new(p.as_ref()).file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| p.as_ref().to_string()) }
+pub fn float_is_finite(x: f64) -> bool { x.is_finite() }
+pub fn float_is_integer(x: f64) -> bool { x.fract() == 0.0 }
+pub fn incr_ref(n: &mut i64) { *n += 1; }
+pub fn int_of_float(x: f64) -> i64 { x as i64 }
+pub fn int_of_string_opt(s: impl AsRef<str>) -> Option<i64> { s.as_ref().trim().parse().ok() /* RT-TODO: OCaml int syntax */ }
+pub fn list_append<T: Clone>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
+pub fn list_assoc_opt<K: PartialEq, V: Clone>(k: K, xs: Vec<(K, V)>) -> Option<V> { xs.into_iter().find(|(a, _)| *a == k).map(|(_, v)| v) }
+pub fn list_concat_map<T, U, F: Fn(T) -> Vec<U>>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().flat_map(f).collect() }
+pub fn list_exists<T, F: Fn(T) -> bool>(f: F, xs: Vec<T>) -> bool { xs.into_iter().any(f) }
+pub fn list_filter_map<T, U, F: Fn(T) -> Option<U>>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().filter_map(f).collect() }
+pub fn list_find_opt<T: Clone, F: Fn(T) -> bool>(f: F, xs: Vec<T>) -> Option<T> { xs.into_iter().find(|x| f(x.clone())) }
+pub fn list_fold_left<A, T, F: Fn(A, T) -> A>(f: F, init: A, xs: Vec<T>) -> A { xs.into_iter().fold(init, f) }
+pub fn list_for_all<T, F: Fn(T) -> bool>(f: F, xs: Vec<T>) -> bool { xs.into_iter().all(f) }
+pub fn list_hd<T: Clone>(xs: Vec<T>) -> T { xs.first().cloned().expect("List.hd") }
+pub fn list_init<T, F: Fn(i64) -> T>(n: i64, f: F) -> Vec<T> { (0..n).map(f).collect() }
+pub fn list_iter<T, F: Fn(T)>(f: F, xs: Vec<T>) { for x in xs { f(x); } }
+pub fn list_iteri<T, F: Fn(i64, T)>(f: F, xs: Vec<T>) { for (i, x) in xs.into_iter().enumerate() { f(i as i64, x); } }
+pub fn list_length<T>(xs: Vec<T>) -> i64 { xs.len() as i64 }
+pub fn list_map<T, U, F: Fn(T) -> U>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().map(f).collect() }
+pub fn list_mapi<T, U, F: Fn(i64, T) -> U>(f: F, xs: Vec<T>) -> Vec<U> { xs.into_iter().enumerate().map(|(i, x)| f(i as i64, x)).collect() }
+pub fn list_mem<T: PartialEq>(x: T, xs: Vec<T>) -> bool { xs.contains(&x) }
+pub fn list_mem_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> bool { xs.iter().any(|(a, _)| *a == k) }
+pub fn list_rev<T>(mut xs: Vec<T>) -> Vec<T> { xs.reverse(); xs }
+pub fn max_generic<T: PartialOrd>(a: T, b: T) -> T { if a >= b { a } else { b } }
+pub fn min_generic<T: PartialOrd>(a: T, b: T) -> T { if a <= b { a } else { b } }
+pub fn option_get<T>(opt: Option<T>) -> T { opt.expect("Option.get") }
+pub fn option_value<T>(opt: Option<T>, default: T) -> T { opt.unwrap_or(default) }
+// RT-STUB: output_bytes
+pub fn output_bytes_stub<A0, T>(_a0: A0) -> T { panic!("RT-STUB: output_bytes") }
+pub fn ref_new<T>(v: T) -> T { v }
+pub fn result_map_error<T, E, G, F: Fn(E) -> G>(f: F, r: Result<T, E>) -> Result<T, G> { r.map_err(f) }
+pub fn string_cat(a: impl AsRef<str>, b: impl AsRef<str>) -> String { format!("{}{}", a.as_ref(), b.as_ref()) }
+pub fn string_concat(sep: impl AsRef<str>, parts: Vec<String>) -> String { parts.join(sep.as_ref()) }
+pub fn string_contains(s: impl AsRef<str>, c: u8) -> bool { s.as_ref().as_bytes().contains(&c) }
+pub fn string_fold_left<A, F: Fn(A, u8) -> A>(f: F, init: A, s: impl AsRef<str>) -> A { s.as_ref().bytes().fold(init, f) }
+pub fn string_for_all<F: Fn(u8) -> bool>(f: F, s: impl AsRef<str>) -> bool { s.as_ref().bytes().all(f) }
+pub fn string_get(s: impl AsRef<str>, i: i64) -> u8 { s.as_ref().as_bytes().get(i as usize).copied().unwrap_or(0) }
+pub fn string_index_from_opt(s: impl AsRef<str>, start: i64, c: u8) -> Option<i64> { let b = s.as_ref().as_bytes(); let st = start.max(0) as usize; b.get(st..).and_then(|t| t.iter().position(|x| *x == c)).map(|i| (st + i) as i64) }
+pub fn string_index_opt(s: impl AsRef<str>, c: u8) -> Option<i64> { s.as_ref().as_bytes().iter().position(|b| *b == c).map(|i| i as i64) }
+pub fn string_iter<F: Fn(u8)>(f: F, s: impl AsRef<str>) { for b in s.as_ref().bytes() { f(b); } }
+pub fn string_iteri<F: Fn(i64, u8)>(f: F, s: impl AsRef<str>) { for (i, b) in s.as_ref().bytes().enumerate() { f(i as i64, b); } }
+pub fn string_length(s: impl AsRef<str>) -> i64 { s.as_ref().len() as i64 }
+pub fn string_lowercase_ascii(s: impl AsRef<str>) -> String { s.as_ref().to_ascii_lowercase() }
+pub fn string_make(n: i64, c: u8) -> String { std::iter::repeat(c as char).take(n.max(0) as usize).collect() }
+pub fn string_map<F: Fn(u8) -> u8>(f: F, s: impl AsRef<str>) -> String { s.as_ref().bytes().map(|b| f(b) as char).collect() }
+pub fn string_of_float(x: f64) -> String { format!("{}", x) /* RT-TODO: exact OCaml float formatting */ }
+pub fn string_of_int(n: i64) -> String { n.to_string() }
+pub fn string_rindex_opt(s: impl AsRef<str>, c: u8) -> Option<i64> { s.as_ref().as_bytes().iter().rposition(|b| *b == c).map(|i| i as i64) }
+pub fn string_split_on_char(c: u8, s: impl AsRef<str>) -> Vec<String> { s.as_ref().split(c as char).map(|p| p.to_string()).collect() }
+pub fn string_starts_with(prefix: impl AsRef<str>, s: impl AsRef<str>) -> bool { s.as_ref().starts_with(prefix.as_ref()) }
+pub fn string_sub(s: impl AsRef<str>, start: i64, len: i64) -> String { let s = s.as_ref(); let a = start.max(0) as usize; let b = (start + len).max(0) as usize; s.get(a..b).unwrap_or("").to_string() /* RT-TODO: byte indices */ }
+pub fn string_trim(s: impl AsRef<str>) -> String { s.as_ref().trim().to_string() }
+pub fn unix_gettimeofday() -> f64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0) }
+// RT-STUB: Unix.localtime
+pub fn unix_localtime<A0, T>(_a0: A0) -> T { panic!("RT-STUB: Unix.localtime") }
+pub fn unix_time() -> f64 { unix_gettimeofday() }
+use crate::json::Json;
+
+// The [webfetch] and [websearch] tools, mirroring opencode's built-ins.
+// Source evidence: packages/core/src/tool/plugin/{webfetch,websearch}.ts,
+// packages/core/src/tool/{html-markdown,http-body}.ts,
+// packages/core/src/{mime,websearch}.ts and
+// packages/schema/src/websearch.ts in the original tree.
+//
+// Webfetch delegates HTTP to Http_engine (sqrequest, curl
+// fallback) with redirects
+// disabled, so every redirect target is permission-checked before it is
+// requested, exactly as the original follows redirects manually.
+// Websearch delegates the provider query to an injected callback: the
+// provider registry, selection persistence and consent form live in the
+// host, as in the original service split.
+#[derive(Clone, Debug)]
+pub struct PermissionRequest {
+    pub action: String,
+    pub resources: Vec<String>,
+    pub save: Vec<String>,
+    pub metadata: Vec<(String, String)>,
+    // The assert metadata as JSON when a value is not a string
+    // (webfetch timeout is a number); [None] serializes [metadata]
+    // as strings.
+    pub metadata_json: Option<Json>,
+}
+
+// ---------- small string helpers ----------
+pub fn starts_with(mut s: String /* RT-TODO: param type */, mut prefix: String) {
+    ((string_length(s) >= string_length(prefix)) && (string_sub(s, 0, (string_length(prefix))) == prefix))
+}
+
+pub fn ends_with(mut s: String /* RT-TODO: param type */, mut suffix: String) {
+        ((string_length(s) >= string_length(suffix)) && (string_sub(s, ((string_length(s) - string_length(suffix))),
+        (string_length(suffix))) == suffix))
+}
+
+pub fn contains_sub(mut s: String /* RT-TODO: param type */, mut needle: String) {
+    let mut n = string_length(needle);
+    let mut len = string_length(s);
+    fn go(mut i: i64) { if ((i + n) > len) { false } else { if (string_sub(s, i, n) == needle) { true } else { go(((i + 1))) } } }
+    /* RT-TODO: local rec captures */;
+    ((n == 0) || go(0))
+}
+
+pub fn find_sub_from(mut s: String /* RT-TODO: param type */, mut needle: String, mut start: i64) {
+    let mut n = string_length(needle);
+    let mut len = string_length(s);
+    fn go(mut i: i64) { if ((i + n) > len) { None } else { if (string_sub(s, i, n) == needle) { Some(i) } else { go(((i + 1))) } } }
+    /* RT-TODO: local rec captures */;
+    go((max_generic(0, start)))
+}
+
+pub use string_trim as trim;
+
+pub fn split_once(mut s: String /* RT-TODO: param type */, mut sep: String) {
+    match find_sub_from(s, sep, 0) {
+        None => { None },
+        Some(i) => {
+            Some((string_sub(s, 0, i), string_sub(s, ((i + string_length(sep))), (((string_length(s) - i) - string_length(sep))))))
+        }
+    }
+}
+
+// ---------- HTML entities / text ----------
+pub fn utf8_of_codepoint(mut cp: String /* RT-TODO: param type */) {
+    let mut buf = buffer_create(4);
+    if (cp < 0x80) { buffer_add_char(buf, (char_chr(cp))) }
+    else {
+        if (cp < 0x800) {
+            buffer_add_char(buf, (char_chr(((0xc0 | ((cp >> 6)))))));
+            buffer_add_char(buf, (char_chr(((0x80 | ((cp & 0x3f)))))))
+        }
+        else {
+            if (cp < 0x10000) {
+                buffer_add_char(buf, (char_chr(((0xe0 | ((cp >> 12)))))));
+                buffer_add_char(buf, (char_chr(((0x80 | ((((cp >> 6)) & 0x3f)))))));
+                buffer_add_char(buf, (char_chr(((0x80 | ((cp & 0x3f)))))))
+            }
+            else {
+                buffer_add_char(buf, (char_chr(((0xf0 | ((cp >> 18)))))));
+                buffer_add_char(buf, (char_chr(((0x80 | ((((cp >> 12)) & 0x3f)))))));
+                buffer_add_char(buf, (char_chr(((0x80 | ((((cp >> 6)) & 0x3f)))))));
+                buffer_add_char(buf, (char_chr(((0x80 | ((cp & 0x3f)))))))
+            }
+        }
+    };
+    buffer_contents(buf)
+}
+
+// Full HTML5 named character reference table (par203): the original
+// decodes through htmlparser2/entities, so every named reference
+// resolves, not a subset.
+pub use crate::html_entities::lookup as named_entity;
+
+pub fn decode_entities(mut s: String /* RT-TODO: param type */) {
+    let mut len = string_length(s);
+    let mut buf = buffer_create(len);
+    fn go(mut i: i64) {
+        if (i >= len) { () }
+        else {
+            if (string_get(s, i) == '&') {
+                match find_sub_from(s, ";", i) {
+                    Some(j) if (((j - i) <= 34) && (j > (i + 1))) => {
+                        let mut body = string_sub(s, ((i + 1)), (((j - i) - 1)));
+                        let mut decoded = {
+                            let mut numeric = |mut digits: String /* RT-TODO: param type */, mut base: String /* RT-TODO: param type */| {
+                                let mut valid = ((digits != "") && string_for_all(((|mut c: String /* RT-TODO: param type */| {
+                                    ((((c >= '0') && (c <= '9'))) || (((base == 16) && (((((c >= 'a') && (c <= 'f'))) || (((c >= 'A') && (c <= 'F'))))))))
+                                })), digits));
+                                if (!valid) { None }
+                                else {
+                                    let mut cp = string_fold_left(((|mut acc: String /* RT-TODO: param type */, mut c: String /* RT-TODO: param type */| {
+                                        let mut digit = if (c <= '9') { (char_code(c) - char_code('0')) }
+                                        else {
+                                            if (c <= 'F') { ((char_code(c) - char_code('A')) + 10) }
+                                            else { ((char_code(c) - char_code('a')) + 10) }
+                                        };
+                                        min_generic(0x110000, ((((acc * base)) + digit)))
+                                    })), 0, digits);
+                                    Some((utf8_of_codepoint((if (((cp == 0) || (cp > 0x10ffff)) || (((cp >= 0xd800) && (cp <= 0xdfff)))) {
+                                        0xfffd
+                                    }
+                                    else {
+                                        match cp {
+                                            0x80 => { 0x20ac },
+                                            0x82 => { 0x201a },
+                                            0x83 => { 0x0192 },
+                                            0x84 => { 0x201e },
+                                            0x85 => { 0x2026 },
+                                            0x86 => { 0x2020 },
+                                            0x87 => { 0x2021 },
+                                            0x88 => { 0x02c6 },
+                                            0x89 => { 0x2030 },
+                                            0x8a => { 0x0160 },
+                                            0x8b => { 0x2039 },
+                                            0x8c => { 0x0152 },
+                                            0x8e => { 0x017d },
+                                            0x91 => { 0x2018 },
+                                            0x92 => { 0x2019 },
+                                            0x93 => { 0x201c },
+                                            0x94 => { 0x201d },
+                                            0x95 => { 0x2022 },
+                                            0x96 => { 0x2013 },
+                                            0x97 => { 0x2014 },
+                                            0x98 => { 0x02dc },
+                                            0x99 => { 0x2122 },
+                                            0x9a => { 0x0161 },
+                                            0x9b => { 0x203a },
+                                            0x9c => { 0x0153 },
+                                            0x9e => { 0x017e },
+                                            0x9f => { 0x0178 },
+                                            _ => { cp }
+                                        }
+                                    }))))
+                                }
+                            };
+                            if (starts_with(body, "#x") || starts_with(body, "#X")) {
+                                numeric((string_sub(body, 2, ((string_length(body) - 2)))), 16)
+                            }
+                            else {
+                                if starts_with(body, "#") { numeric((string_sub(body, 1, ((string_length(body) - 1)))), 10) }
+                                else { named_entity(body) }
+                            }
+                        };
+                        (match decoded {
+                            Some(text) => { buffer_add_string(buf, text); go(((j + 1))) },
+                            None => { buffer_add_char(buf, string_get(s, i)); go(((i + 1))) }
+                        })
+                    },
+                    _ => { buffer_add_char(buf, string_get(s, i)); go(((i + 1))) }
+                }
+            }
+            else {
+                fn run_end(mut j: i64) { if ((j < len) && (string_get(s, j) != '&')) { run_end(((j + 1))) } else { j } }
+                /* RT-TODO: local rec captures */;
+                let mut j = run_end(i);
+                buffer_add_substring(buf, s, i, ((j - i)));
+                go(j)
+            }
+        }
+    }
+    /* RT-TODO: local rec captures */;
+    go(0);
+    buffer_contents(buf)
+}
+
+// ---------- tiny HTML tokenizer ----------
+#[derive(Clone, Debug)]
+pub enum HtmlEvent { Open_tag(String, Vec<(String, String)>, bool), Close_tag(String), Html_text(String), }
+
+// self-closing
+pub fn parse_attrs(mut s: String /* RT-TODO: param type */) {
+    {
+        let mut len = string_length(s);
+        {
+            let mut is_ws = |mut c: String /* RT-TODO: param type */| {
+                (((((c == ' ') || (c == '\t')) || (c == '\n')) || (c == '\r')) || (c == '\x0c'))
+            };
+            {
+                fn skip_ws(mut i: i64) { if ((i < len) && is_ws(string_get(s, i))) { skip_ws(((i + 1))) } else { i } }
+                /* RT-TODO: local rec captures */;
+                {
+                    fn go(mut i: i64, mut acc: String /* RT-TODO: param type */) {
+                        {
+                            let mut i = skip_ws(i);
+                            if ((i >= len) || (string_get(s, i) == '/')) { list_rev(acc) }
+                            else {
+                                {
+                                    let mut start = i;
+                                    {
+                                        fn name_end(mut j: i64) {
+                                                                                        if (((((j < len) && (string_get(s, j) != '=')) && ((!(is_ws(string_get(s, j)))))) && (string_get(s, j) != '/')) && (string_get(s,
+                                                j) != '>')) {
+                                                name_end(((j + 1)))
+                                            }
+                                            else { j }
+                                        }
+                                        /* RT-TODO: local rec captures */;
+                                        {
+                                            let mut j = name_end(i);
+                                            if (j == start) { go(((i + 1)), acc) }
+                                            else {
+                                                {
+                                                    let mut name = string_lowercase_ascii((string_sub(s, start, ((j - start)))));
+                                                    {
+                                                        let mut j = skip_ws(j);
+                                                        {
+                                                            let mut (value, next) = if ((j < len) && (string_get(s, j) == '=')) {
+                                                                {
+                                                                    let mut j = skip_ws(((j + 1)));
+                                                                    if ((j < len) && (((string_get(s, j) == '"') || (string_get(s, j) == '\'')))) {
+                                                                        let mut quote = string_get(s, j);
+                                                                        fn value_end(mut k: i64) {
+                                                                            if ((k < len) && (string_get(s, k) != quote)) {
+                                                                                value_end(((k + 1)))
+                                                                            }
+                                                                            else { k }
+                                                                        }
+                                                                        /* RT-TODO: local rec captures */;
+                                                                        let mut k = value_end(((j + 1)));
+                                                                                                                                                (decode_entities((string_sub(s, ((j + 1)), (((k - j) - 1))))),
+                                                                            min_generic(len, ((k + 1))))
+                                                                    }
+                                                                    else {
+                                                                        fn value_end(mut k: i64) {
+                                                                                                                                                        if (((k < len) && ((!(is_ws(string_get(s, k)))))) && (string_get(s,
+                                                                                k) != '>')) {
+                                                                                value_end(((k + 1)))
+                                                                            }
+                                                                            else { k }
+                                                                        }
+                                                                        /* RT-TODO: local rec captures */;
+                                                                        let mut k = value_end(j);
+                                                                        (decode_entities((string_sub(s, j, ((k - j))))), k)
+                                                                    }
+                                                                }
+                                                            }
+                                                            else { ("", j) };
+                                                            if list_mem_assoc(name, acc) { go(next, acc) }
+                                                            else { go(next, (cons((name, value), acc))) }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    /* RT-TODO: local rec captures */;
+                    go(0, Vec::new())
+                }
+            }
+        }
+    }
+}
+
+// htmlparser2 keeps the first occurrence of a duplicate
+// attribute.
+pub const void_tags: &[&str] = &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
+    "param", "source", "track", "wbr"];
+/* RT-TODO: was string list */
+
+pub const raw_text_tags: &[&str] = &["script", "style", "xmp", "iframe", "noembed", "noframes"];
+/* RT-TODO: was string list */
+
+pub const rcdata_tags: &[&str] = &["textarea", "title"];
+/* RT-TODO: was string list */
+
+// htmlparser2's openImpliesClose: opening the key tag implicitly closes
+// an open element whose name is in the set, repeatedly.
+pub fn implied_close(mut new_tag: String /* RT-TODO: param type */, mut open_tag: String /* RT-TODO: param type */) {
+    match new_tag {
+        "tr" => { list_mem(open_tag, vec!["tr", "th", "td"]) },
+        "th" | "td" => { list_mem(open_tag, vec!["th", "td"]) },
+        "thead" | "tbody" | "tfoot" => { list_mem(open_tag, vec!["thead", "tbody", "tfoot", "tr", "th", "td"]) },
+        "body" => { list_mem(open_tag, vec!["head", "link", "script"]) },
+        "li" => { (open_tag == "li") },
+        "option" => { (open_tag == "option") },
+        "optgroup" => { list_mem(open_tag, vec!["optgroup", "option"]) },
+        "dd" | "dt" => { list_mem(open_tag, vec!["dd", "dt"]) },
+        "button" => { (open_tag == "button") },
+        "select" | "input" | "keygen" | "textarea" => { list_mem(open_tag, vec!["input", "keygen", "textarea", "select"]) },
+        "address" | "article" | "aside" | "blockquote" | "details" | "div" | "dl" | "fieldset" | "figcaption" | "figure" | "footer" | "form" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header" | "hgroup" | "hr" | "listing" | "main" | "menu" | "nav" | "ol" | "p" | "plaintext" | "pre" | "section" | "table" | "ul" => {
+            (open_tag == "p")
+        },
+        _ => { false }
+    }
+}
+
+pub fn html_events(mut html: String) {
+    {
+        let mut len = string_length(html);
+        {
+            let mut events = Vec::new();
+            {
+                let mut push = |mut event: String| { events = cons(event, (events).clone() /* deref */) };
+                {
+                    let mut open_stack = Vec::new();
+                    {
+                        let mut is_ws = |mut c: String /* RT-TODO: param type */| {
+                            (((((c == ' ') || (c == '\t')) || (c == '\n')) || (c == '\r')) || (c == '\x0c'))
+                        };
+                        {
+                            let mut lower_sub = |mut start: i64, mut length: i64| {
+                                string_lowercase_ascii((string_sub(html, start, length)))
+                            };
+                            {
+                                let mut close_through = |mut name: String| {
+                                    if list_mem(name, (open_stack).clone() /* deref */) {
+                                        let mut go = (|__arg: String /* RT-TODO: param type */| match __arg {
+                                            [] => { Vec::new() },
+                                            /* RT-TODO: cons pattern */ [top, rest @ ..] => {
+                                                push((Close_tag(top)));
+                                                if (top == name) { rest }
+                                                else { go(rest) }
+                                            }
+                                        });
+                                        open_stack = go((open_stack).clone() /* deref */);
+                                    }
+                                };
+                                {
+                                                                        let mut emit_open = |mut name: String,
+                                        mut attrs: String /* RT-TODO: param type */, mut self_closing: String /* RT-TODO: param type */| {
+                                        fn implied() {
+                                            match (open_stack).clone() /* deref */ {
+                                                /* RT-TODO: cons pattern */ [top, rest @ ..] if implied_close(name, top) => {
+                                                    push((Close_tag(top)));
+                                                    open_stack = rest;
+                                                    implied()
+                                                },
+                                                _ => { () }
+                                            }
+                                        }
+                                        /* RT-TODO: local rec captures */;
+                                        implied();
+                                        push((Open_tag((name, attrs, self_closing))));
+                                        if (self_closing || list_mem(name, void_tags)) { push((Close_tag(name))) }
+                                        else { open_stack = cons(name, (open_stack).clone() /* deref */) }
+                                    };
+                                    {
+                                        let mut find_tag_end = |mut i: i64| {
+                                            {
+                                                fn go(mut j: i64, mut quote: String /* RT-TODO: param type */) {
+                                                    if (j >= len) { None }
+                                                    else {
+                                                        match quote {
+                                                            Some(q) => {
+                                                                if (string_get(html, j) == q) { go(((j + 1)), None) }
+                                                                else { go(((j + 1)), quote) }
+                                                            },
+                                                            None => {
+                                                                if (string_get(html, j) == '>') { Some(j) }
+                                                                else {
+                                                                    if ((string_get(html, j) == '"') || (string_get(html, j) == '\'')) {
+                                                                        go(((j + 1)), (Some(string_get(html, j))))
+                                                                    }
+                                                                    else { go(((j + 1)), None) }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                /* RT-TODO: local rec captures */;
+                                                go(i, None)
+                                            }
+                                        };
+                                        let mut find_raw_close = |mut name: String, mut i: i64| {
+                                            let mut needle = string_cat("</", name);
+                                            let mut nlen = string_length(needle);
+                                            fn go(mut j: i64) {
+                                                if ((j + nlen) > len) { None }
+                                                else {
+                                                    if (lower_sub(j, nlen) == needle) {
+                                                        let mut after = (j + nlen);
+                                                                                                                if ((((after >= len) || is_ws(string_get(html, after))) || (string_get(html, after) == '/')) || (string_get(html,
+                                                            after) == '>')) {
+                                                            Some(j)
+                                                        }
+                                                        else { go(((j + 1))) }
+                                                    }
+                                                    else { go(((j + 1))) }
+                                                }
+                                            }
+                                            /* RT-TODO: local rec captures */;
+                                            go(i)
+                                        };
+                                        fn go(mut i: i64) {
+                                            if (i >= len) { () }
+                                            else {
+                                                if (string_get(html, i) == '<') {
+                                                    if starts_with((string_sub(html, i, (min_generic(4, ((len - i)))))), "<!--") {
+                                                        match find_sub_from(html, "-->", ((i + 4))) {
+                                                            Some(j) => { go(((j + 3))) },
+                                                            None => { () }
+                                                        }
+                                                    }
+                                                    else {
+                                                        if starts_with((string_sub(html, i, (min_generic(9, ((len - i)))))), "<![CDATA[") {
+                                                            match find_sub_from(html, "]]>", ((i + 9))) {
+                                                                Some(j) => {
+                                                                    push((Html_text((string_sub(html, ((i + 9)), (((j - i) - 9)))))));
+                                                                    go(((j + 3)))
+                                                                },
+                                                                None => { () }
+                                                            }
+                                                        }
+                                                        else {
+                                                            if (((i + 1) < len) && (((string_get(html, (i + 1)) == '!') || (string_get(html, (i + 1)) == '?')))) {
+                                                                match string_index_from_opt(html, i, '>') {
+                                                                    Some(j) => { go(((j + 1))) },
+                                                                    None => { () }
+                                                                }
+                                                            }
+                                                            else {
+                                                                if (((i + 1) < len) && (string_get(html, (i + 1)) == '/')) {
+                                                                    match find_tag_end(((i + 2))) {
+                                                                        None => {
+                                                                            push((Html_text((decode_entities((string_sub(html, i, ((len - i)))))))))
+                                                                        },
+                                                                        Some(j) => {
+                                                                                                                                                        let mut inside = trim((string_sub(html,
+                                                                                ((i + 2)), (((j - i) - 2)))));
+                                                                                                                                                        let mut name = string_lowercase_ascii(list_hd(string_split_on_char('\t',
+                                                                                list_hd(string_split_on_char(' ', inside)))));
+                                                                            if (name != "") { close_through(name); };
+                                                                            go(((j + 1)))
+                                                                        }
+                                                                    }
+                                                                }
+                                                                else {
+                                                                    if (((i + 1) < len) && (((((string_get(html, (i + 1)) >= 'a') && (string_get(html, (i + 1)) <= 'z'))) || (((string_get(html, (i + 1)) >= 'A') && (string_get(html, (i + 1)) <= 'Z')))))) {
+                                                                        match find_tag_end(((i + 1))) {
+                                                                            None => {
+                                                                                push((Html_text((decode_entities((string_sub(html, i, ((len - i)))))))))
+                                                                            },
+                                                                            Some(j) => {
+                                                                                                                                                                let mut inside = string_sub(html,
+                                                                                    ((i + 1)), (((j - i) - 1)));
+                                                                                let mut inside_trim = trim(inside);
+                                                                                let mut self_closing = ends_with(inside_trim, "/");
+                                                                                let mut body = if self_closing {
+                                                                                                                                                                        string_sub(inside_trim,
+                                                                                        0, ((string_length(inside_trim) - 1)))
+                                                                                }
+                                                                                else { inside_trim };
+                                                                                let mut (name, rest) = {
+                                                                                    fn name_end(mut k: i64) {
+                                                                                                                                                                                if (((k < string_length(body)) && ((!(is_ws(string_get(body, k)))))) && (string_get(body,
+                                                                                            k) != '/')) {
+                                                                                            name_end(((k + 1)))
+                                                                                        }
+                                                                                        else { k }
+                                                                                    }
+                                                                                    /* RT-TODO: local rec captures */;
+                                                                                    let mut k = name_end(0);
+                                                                                                                                                                        (string_lowercase_ascii((string_sub(body, 0, k))),
+                                                                                        string_sub(body,
+                                                                                        k, ((string_length(body) - k))))
+                                                                                };
+                                                                                emit_open(name, (parse_attrs(rest)), self_closing);
+                                                                                if (((!self_closing)) && ((list_mem(name, raw_text_tags) || list_mem(name, rcdata_tags)))) {
+                                                                                    match find_raw_close(name, ((j + 1))) {
+                                                                                        Some(close_start) => {
+                                                                                                                                                                                        let mut content = string_sub(html,
+                                                                                                ((j + 1)),
+                                                                                                (((close_start - j) - 1)));
+                                                                                            if (content != "") {
+                                                                                                push((Html_text((if list_mem(name, rcdata_tags) {
+                                                                                                    decode_entities(content)
+                                                                                                }
+                                                                                                else { content }))));
+                                                                                            };
+                                                                                            go(close_start)
+                                                                                        },
+                                                                                        None => {
+                                                                                                                                                                                        let mut content = string_sub(html,
+                                                                                                ((j + 1)),
+                                                                                                (((len - j) - 1)));
+                                                                                            if (content != "") {
+                                                                                                push((Html_text((if list_mem(name, rcdata_tags) {
+                                                                                                    decode_entities(content)
+                                                                                                }
+                                                                                                else { content }))));
+                                                                                            }
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                                else {
+                                                                                    if (((!self_closing)) && (name == "plaintext")) {
+                                                                                                                                                                                let mut content = string_sub(html,
+                                                                                            ((j + 1)), (((len - j) - 1)));
+                                                                                        if (content != "") {
+                                                                                            push((Html_text(content)));
+                                                                                        }
+                                                                                    }
+                                                                                    else { go(((j + 1))) }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                    else { push((Html_text("<"))); go(((i + 1))) }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                else {
+                                                    let mut j = match string_index_from_opt(html, i, '<') {
+                                                        Some(j) => { j },
+                                                        None => { len }
+                                                    };
+                                                    push((Html_text((decode_entities((string_sub(html, i, ((j - i)))))))));
+                                                    go(j)
+                                                }
+                                            }
+                                        }
+                                        /* RT-TODO: local rec captures */;
+                                        go(0);
+                                        list_iter(((|mut name: String| {
+                                            push((Close_tag(name)))
+                                        })), (open_stack).clone() /* deref */);
+                                        list_rev((events).clone() /* deref */)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// index of the closing '>', respecting quoted attribute values
+// doctype / bogus comment / processing instruction
+// htmlparser2 closes every still-open element at end of input.
+pub fn attr(mut name: String, mut attrs: String /* RT-TODO: param type */) { list_assoc_opt(name, attrs) }
+
+pub fn slice_bytes(mut value: String /* RT-TODO: param type */, mut maximum: String /* RT-TODO: param type */) {
+    if (string_length(value) <= maximum) { value }
+    else {
+        fn back(mut i: i64) {
+            if (i <= 0) { 0 }
+            else { let mut c = char_code(string_get(value, i)); if ((c < 0x80) || (c >= 0xc0)) { i } else { back(((i - 1))) } }
+        }
+        /* RT-TODO: local rec captures */;
+        string_sub(value, 0, (back(maximum)))
+    }
+}

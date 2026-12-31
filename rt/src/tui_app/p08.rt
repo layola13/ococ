@@ -1,0 +1,730 @@
+// Ported from lib/tui_app.ml (ococ 0.1.249)
+// Source lines 5703-6518 of lib/tui_app.ml.
+use super::*;
+
+// Disclosure choices (routes/session/index.tsx groupExpanded +
+// context/session-tabs.tsx setGroupExpanded): the reader's
+// choice is an absolute boolean per group; with no choice, high
+// verbosity opens exploration/instructions/compaction groups
+// and everything else starts collapsed.  The renderer reads
+// expanded_groups as a flip of that default (key present =
+// flipped), so a choice is recorded under a marker entry and
+// the flip entry is re-derived whenever verbosity changes --
+// otherwise a group expanded at medium would collapse at high
+// and one collapsed at high would reopen at medium.
+pub fn group_choice_marker(expanded: bool, key: String) -> String {
+    format!("{}{}", (if expanded { "choice-expanded\u{0}".to_string() } else { "choice-collapsed\u{0}".to_string() }), key)
+}
+
+pub fn high_default_group_key(key: String) -> String {
+    let starts = |prefix| {
+        (((key).len() as i64 >= (prefix).len() as i64) && (str_sub(&key, 0, ((prefix).len() as i64)) == prefix))
+    };
+    ((starts("exploration:".to_string()) || starts("instructions:".to_string())) || starts("compaction:".to_string()))
+}
+
+pub fn group_choice<T1, R>(groups: T1, key: String) -> R {
+    if list_mem((group_choice_marker(true, key)), groups) {
+        Some(true)
+    } else {
+        if list_mem((group_choice_marker(false, key)), groups) { Some(false) } else { None }
+    }
+}
+
+pub fn store_group_choice<T1, T2, R>(high: T1, groups: T2, key: String, expanded: bool) -> R {
+    let mut groups = list_filter((|k| {
+        (((k != key) && (k != group_choice_marker(true, key))) && (k != group_choice_marker(false, key)))
+    }), groups);
+    let mut groups = list_cons(group_choice_marker(expanded, key), groups);
+    if (expanded != ((high && high_default_group_key(key)))) { list_cons(key, groups) } else { groups }
+}
+
+// Verbosity changed: re-derive every recorded choice's flip
+// entry against the new high-verbosity default.
+pub fn retranslate_group_choices<T1, T2, R>(high: T1, groups: T2) -> R {
+    let marker = |expanded| {
+        if expanded { "choice-expanded\u{0}".to_string() } else { "choice-collapsed\u{0}".to_string() }
+    };
+    let mut choices = list_filter_map({ |entry| {
+        list_find_map({ |expanded| {
+            let mut prefix = marker(expanded);
+            if (((entry).len() as i64 > (prefix).len() as i64) && (str_sub(&entry, 0, ((prefix).len() as i64)) == prefix)) {
+                Some((str_sub(&entry, ((prefix).len() as i64), (((entry).len() as i64 - (prefix).len() as i64))), expanded))
+            } else {
+                None
+            }
+        } }, vec![true, false])
+    } }, groups);
+    list_fold_left({ |groups, __arg1| {
+        let (key, expanded) = __arg1;;
+        store_group_choice(high, groups, key, expanded)
+    } }, groups, choices)
+}
+
+pub fn verbosity_high<T1, R>(verbosity: T1) -> R {
+    (crate::tui_message::verbosity_of_string(verbosity) == crate::tui_message::High)
+}
+
+pub fn set_group_expanded_value(state: State, key: String, expanded: bool) -> State {
+    let mut high = verbosity_high((tui(state)).session_verbosity);
+    let mut groups = store_group_choice(high, state.live.expanded_reasoning_groups, key, expanded);
+    { let mut __r = state; __r.live = { let mut __r = state.live; __r.expanded_reasoning_groups = groups; __r }; __r }
+}
+
+// routes/session setGroupExpanded scroll anchoring: the toggled
+// header keeps its viewport row through the layout change. A
+// header above the viewport (closing from inside the body) goes
+// to the top instead; a group ending the transcript while the
+// reader follows the bottom stays at the bottom, except a
+// compaction opening there reads from its start (header to
+// top). [before]/[after] are the states around the toggle;
+// [header_key] is the disclosure key whose summary row anchors.
+pub fn anchor_after_toggle<T1, T2, T3, R>(before: T1, after: T2, header_key: String, compaction: T3, expanded: bool) -> R {
+    let mut following = !((away_from_bottom_of(before)));
+    let header_row = |state| list_assoc_opt(header_key, (group_summary_rows_of(state)));
+    match (header_row(before), header_row(after)) {
+        (Some(before_row), Some(after_row)) => {
+            let (_, _, _, offset) = transcript_geometry(before);
+            let mut last_start = match list_rev((message_row_starts_of(before))) {
+                [(_, start, _), ..] => start,
+                [] => 0,
+            };
+            let mut ends_transcript = (before_row >= last_start);
+            if (following && ends_transcript) {
+                if (compaction && expanded) {
+                    set_offset(after, ((after_row + 1)))
+                } else {
+                    { let mut __r = after; __r.transcript_offset = None; __r }
+                }
+            } else {
+                if ((before_row + 1) < offset) {
+                    set_offset(after, ((after_row + 1)))
+                } else {
+                    if following {
+                        { let mut __r = after; __r.transcript_offset = None; __r }
+                    } else {
+                        set_offset(after, ((offset + ((after_row - before_row)))))
+                    }
+                }
+            }
+        },
+  // anchor above the viewport: scroll it into view at top
+  // keep the header on its viewport row; view height is
+  // unchanged by a toggle
+        _ => after,
+    }
+}
+
+// Reader toggles a compaction (header click or palette):
+// their choice wins over Find's held-open until Find moves to
+// another match (setGroupExpanded clears foundMessage).
+pub fn toggle_compaction(state: State, message_id: String) -> State {
+    let mut expanded = !((compaction_expanded_of(state, message_id)));
+    let mut before = state;
+    let mut state = if (state.find_found == Some(message_id)) { { let mut __r = state; __r.find_found = None; __r } } else { state };
+    let mut state = set_group_expanded_value(state, (crate::tui_message::compaction_key(message_id)), expanded);
+    anchor_after_toggle(before, state, (crate::tui_message::compaction_key(message_id)), true, expanded)
+}
+
+// Generic group disclosure flip (activity/exploration/thought
+// summary click) with the same header anchoring.
+pub fn toggle_group(state: State, key: String) -> State {
+    let mut groups = state.live.expanded_reasoning_groups;
+    let mut high = verbosity_high((tui(state)).session_verbosity);
+    let mut current = match group_choice(groups, key) {
+        Some(expanded) => expanded,
+        None => (((high && high_default_group_key(key))) != list_mem(key, groups)),
+    };
+    let mut expanded = !(current);
+    let mut groups = store_group_choice(high, groups, key, expanded);
+    let mut after = { let mut __r = state; __r.live = { let mut __r = state.live; __r.expanded_reasoning_groups = groups; __r }; __r };
+    anchor_after_toggle(state, after, key, false, expanded)
+}
+
+// list.rs unstick: closing the group/compaction the sticky
+// first line shows moves the view to its real header first, so
+// the header lands on that line as the body goes.
+pub fn collapse_stuck(state: State) -> State {
+    match stuck_header_of(state) {
+        None => state,
+        Some(span) => {
+            let mut state = { let mut __r = (set_offset(state, ((span.span_offset + 1)))); __r.stuck_hovered = false; __r };
+            if (((span.span_key).len() as i64 > 11) && (str_sub(&span.span_key, 0, 11) == "compaction:".to_string())) {
+                toggle_compaction(state, (str_sub(&span.span_key, 11, (((span.span_key).len() as i64 - 11)))))
+            } else {
+                toggle_group(state, span.span_key)
+            }
+        },
+    }
+}
+
+// The fold effect: a summary that folds on its own (verbosity
+// drop, completion landing on reload) leaves the reader inside
+// it on its divider line; a reader below it keeps their place
+// (pinAbove). Following the bottom stays there. [before] and
+// [after] bracket the change; newly folded compactions are the
+// foldable ones expanded before and folded after.
+pub fn anchor_after_auto_fold<T1, T2, T3>(before: T1, after: T2, before_messages: Option<T3>) -> Option<String> {
+    if !((away_from_bottom_of(before))) {
+        after
+    } else {
+        if !((tui(before)).compaction_fold) {
+            after
+        } else {
+            let mut history = crate::session::history((tui(after)).session);
+   // foldable is judged on the after history: a compaction
+   // that just completed was running (unfoldable) before
+            let mut newly_folded = (|__a0| list_map(crate::message::id, __a0))((|__a0| list_filter((|message| {
+                ((crate::tui_message::compaction_can_fold(message) && compaction_expanded_of(before, (crate::message::id(message)))) && !((compaction_expanded_of(after, (crate::message::id(message))))))
+            }), __a0))(history));
+            { let (_, _, _, offset) = transcript_geometry(before);
+            let mut before_starts = match before_messages {
+                Some(messages) => message_row_starts_for(before, messages),
+                None => message_row_starts_of(before),
+            };
+            let mut after_starts = message_row_starts_of(after);
+            let start_of = |starts, id| {
+                list_find_map({ |__arg0| {
+                    let (mid, start, height) = __arg0;;
+                    if (mid == id) { Some((start, height)) } else { None }
+                } }, starts)
+            };
+   // reader inside a newly folded summary: its divider is
+   // what is left of their place
+            let mut inside = list_find_map((|id| {
+                match start_of(before_starts, id) {
+                    Some((start, height)) if (((start + 1) < offset) && (offset < ((start + 1) + height))) => Some(id),
+                    _ => None,
+                }
+            }), newly_folded);
+            match inside {
+                Some(id) => {
+                    (match start_of(after_starts, id) {
+                        Some((start, _)) => set_offset(after, ((start + 1))),
+                        None => after,
+                    })
+                },
+                None => {
+                    let mut anchor = (|__arg| match __arg {
+      // pinAbove: keep the first visible message on its
+      // viewport row across the shrink above it
+                        [(id, start, _), ..] => Some((id, start)),
+                        [] => None,
+                    }, (|__a0| list_filter({ |__arg0| {
+                        let (_, start, height) = __arg0;;
+                        ((height > 0) && (((start + 1) + height) > offset))
+                    } }, __a0))(before_starts));
+                    (match anchor {
+                        Some((id, before_start)) => {
+                            (match start_of(after_starts, id) {
+                                Some((after_start, _)) => set_offset(after, ((offset + ((after_start - before_start))))),
+                                None => after,
+                            })
+                        },
+                        None => after,
+                    })
+                },
+            } }
+        }
+    }
+}
+
+// --- tab scroll anchors (session-tabs.tsx + routes/session
+// saveScrollAnchor/restoreScrollPosition) ---
+pub fn running_compaction_ids_of<R>(session: crate::session::Session) -> R {
+    (|__a0| list_filter_map((|__arg| match __arg {
+        crate::message::Compaction { base, status: crate::message::Compaction_running(_), .. } => Some(base.id),
+        _ => None,
+    }), __a0))(crate::session::history(session))
+}
+
+// saveScrollAnchor: following the bottom saves nothing. Else
+// the anchor is the mounted part/group whose top sits at or
+// above the viewport top edge (assistant/group targets inset
+// by 1: their node sits below the header/gap row), keeping its
+// screen row and whether navigation slack is present; no
+// candidate (everything below) anchors the first mounted
+// target.
+pub fn save_scroll_anchor(state: State) -> Option<String> {
+    if !((away_from_bottom_of(state))) {
+        None
+    } else {
+        let (_, _, _, offset) = transcript_geometry(state);
+        let mut candidates = (|__a0| list_map({ |anchor: crate::tui_message::TimelineAnchor| {
+            let mut screen_y = ((anchor.anchor_row + 1) - offset);
+            let mut inset = match anchor.anchor_target {
+                crate::tui_message::Anchor_group(_) => 1,
+                crate::tui_message::Anchor_part(_) => if anchor.anchor_assistant { 1 } else { 0 },
+            };
+            (anchor, screen_y, inset)
+        } }, __a0))(timeline_anchors_of(state));
+        let mut anchor = list_fold_left({ |best, __arg1| {
+            let (anchor, screen_y, inset) = __arg1;;
+            if (screen_y > inset) {
+                best
+            } else {
+                match best {
+                    Some((_, best_y)) if (best_y >= screen_y) => best,
+                    _ => Some((anchor, screen_y)),
+                }
+            }
+        } }, None, candidates);
+        let mut chosen = match anchor {
+            chosen @ Some(_) => chosen,
+            None => {
+                (match candidates {
+                    [(anchor, screen_y, _), ..] => Some((anchor, screen_y)),
+                    [] => None,
+                })
+            },
+        };
+        (chosen).map({ |__arg0| {
+            let (anchor, screen_y) = __arg0;;
+            ScrollAnchor { anchor_target: anchor.anchor_target, anchor_screen_y: screen_y, anchor_slack: (state.navigation_slack > 0) }
+        } })
+    }
+}
+
+// restoreScrollPosition: land the anchored part/group back on
+// its screen row. A place deeper than the gap below a summary
+// that has since folded was inside the summary and goes back
+// to its divider line. A target that is no longer mounted
+// (vanished, or folded inside a collapsed group) follows the
+// bottom. When the tail is too short to scroll the target to
+// its row, navigation slack rows are added -- unless a folded
+// summary from the anchor onward shrank the transcript, where
+// blank rows must not stand in for it and the scroll clamps.
+pub fn restore_scroll_anchor<T1>(state: State, anchor: T1) -> State {
+    let mut state = clear_message_navigation(state);
+    match anchor {
+        None => { let mut __r = state; __r.transcript_offset = None; __r },
+        Some(anchor) => {
+            { let mut mounted = list_find_opt((|candidate: crate::tui_message::TimelineAnchor| {
+                (crate::tui_message::anchor_key(candidate.anchor_target) == crate::tui_message::anchor_key(anchor.anchor_target))
+            }), (timeline_anchors_of(state)));
+            match mounted {
+                None => { let mut __r = state; __r.transcript_offset = None; __r },
+                Some(mounted) => {
+                    let mut history = crate::session::history((tui(state)).session);
+                    let folded_compaction = |message| {
+                        (((tui(state)).compaction_fold && crate::tui_message::compaction_can_fold(message)) && !((compaction_expanded_of(state, (crate::message::id(message))))))
+                    };
+                    let mut anchor_is_folded = match anchor.anchor_target {
+                        crate::tui_message::Anchor_part { message_id, .. } => list_exists((|message| ((crate::message::id(message) == message_id) && folded_compaction(message))), history),
+                        crate::tui_message::Anchor_group(_) => false,
+                    };
+                    let mut screen_y = if ((anchor.anchor_screen_y < (-1)) && anchor_is_folded) { 0 } else { anchor.anchor_screen_y };
+                    let mut target = ((mounted.anchor_row + 1) - screen_y);
+                    let (total, view, maximum, _) = transcript_geometry(state);
+                    if (target <= maximum) {
+                        set_offset(state, target)
+                    } else {
+                        let mut shrunk = ((!(anchor.anchor_slack)) && { let from_anchor = |__arg| match __arg {
+                            [] => false,
+                            [message, rest @ ..] => if (crate::message::id(message) == mounted.anchor_message_id) { list_exists(folded_compaction, (list_cons(message, rest))) } else { from_anchor(rest) },
+                        };
+                        from_anchor(history) });
+                        if shrunk {
+                            set_offset(state, target)
+                        } else {
+                            let mut slack = std::cmp::max(0, (((target + view) - total)));
+                            set_offset({ let mut __r = state; __r.navigation_slack = slack; __r }, target)
+                        }
+                    }
+                },
+            } }
+        },
+    }
+}
+
+// Closing a tab drops its anchor (scrollAnchors.delete): a
+// reopened tab starts at the bottom, not the old place.
+pub fn forget_tab_scroll(state: State, session_id: String) -> State {
+    { let mut __r = state; __r.tab_scroll = list_filter({ |__arg0| {
+            let (id, _) = __arg0;;
+            (id != session_id)
+        } }, state.tab_scroll); __r }
+}
+
+// --- Find actions (routes/session find state machine) ---
+// centerFind: the match row centered in the viewport. The
+// occurrence counts inside its own part only (find_view.rs
+// locates the row in the part's widget): counting across the
+// whole message lands on an earlier part's match when a later
+// text part holds the current one, and tool/reasoning lines
+// are not searchable at all. The part's anchor gives its top;
+// a part with no mounted anchor (folded inside a group) falls
+// back to the message start.
+pub fn center_find_match(state: State, m: crate::tui_find::Match) -> State {
+    let mut tui = tui(state);
+    let mut message = list_find_opt((|message| (crate::message::id(message) == m.message_id)), (crate::session::history(tui.session)));
+    match message {
+        None => state,
+        Some(message) => {
+            let mut width = transcript_width_of(state);
+            let mut mode = if tui.session_markdown_source { crate::tui_message::Source } else { crate::tui_message::Rendered };
+            let mut part_lines = match message {
+                crate::message::Assistant { content, .. } => {
+                    let mut ordinal = if (((m.part_id).len() as i64 > 5) && (str_sub(&m.part_id, 0, 5) == "text:".to_string())) { int_of_string_opt((str_sub(&m.part_id, 5, (((m.part_id).len() as i64 - 5))))) } else { None };
+                    let mut texts = list_filter_map((|__arg| match __arg {
+                        crate::message::Text { text, .. } => Some(text),
+                        _ => None,
+                    }), content);
+                    (match (ordinal).and_then((|__a0| list_nth_opt(texts, __a0))) {
+                        Some(text) => crate::tui_message::text_part_lines(false, tui.theme, mode, (session_link_label_of(state)), width, text),
+                        None => Vec::new(),
+                    })
+                },
+                crate::message::User(_) => crate::tui_message::user_lines(false, tui.theme, width, message),
+                crate::message::Compaction { status, .. } => {
+                    let mut summary = match status {
+                        crate::message::Compaction_completed { summary, .. } => summary,
+                        crate::message::Compaction_failed { error, .. } if (error.type_ != "aborted".to_string()) => error.message,
+                        _ => "".to_string(),
+                    };
+     // divider + blank above the summary body
+                    list_cons("".to_string(), list_cons("".to_string(), crate::tui_message::indent3((crate::tui_message::markdown_lines(false, tui.theme, mode, (session_link_label_of(state)), (std::cmp::max(1, ((width - 3)))), ((summary).trim().to_string()))))))
+                },
+                _ => Vec::new(),
+            };
+            let mut needle = crate::tui_find::pattern(state.find_query);
+            let mut seen = 0;
+            let mut found = None;
+            list_iteri({ |i, line| {
+                if (found.clone() == None) {
+                    let mut count = crate::tui_find::count_in(line, needle);
+                    if ((seen.clone() + count) > m.occurrence) { found = Some(i) } else { seen = (seen.clone() + count) }
+                }
+            } }, part_lines);
+            let mut row_in_part = (found.clone()).unwrap_or(0);
+            let mut base = match list_find_opt((|anchor: crate::tui_message::TimelineAnchor| {
+                (anchor.anchor_target == crate::tui_message::Anchor_part { message_id: m.message_id, part_id: m.part_id })
+            }), (timeline_anchors_of(state))) {
+                Some(anchor) => ((anchor.anchor_row + 1) + row_in_part),
+                None => {
+                    { match list_find_map({ |__arg0| {
+                        let (id, start, _) = __arg0;;
+                        if (id == m.message_id) { Some(start) } else { None }
+                    } }, (message_row_starts_of(state))) {
+                        Some(start) => (start + 1),
+                        None => 0,
+                    } }
+                },
+            };
+            let (total, view, _, _) = transcript_geometry(state);
+            let mut content = (total - state.navigation_slack);
+            let mut top = std::cmp::max(0, (std::cmp::min(((base - ((view / 2)))), ((content - view)))));
+            align_message(state, m.message_id, top)
+        },
+    }
+}
+
+// revealFind: Find's current match holds its compaction open
+// and scrolls to center.
+pub fn reveal_find(state: State) -> State {
+    match find_current_of(state) {
+        None => { let mut __r = state; __r.find_found = None; __r },
+        Some(m) => {
+            let mut state = { let mut __r = state; __r.find_found = Some(m.message_id); __r };
+            center_find_match(state, m)
+        },
+    }
+}
+
+pub fn open_find(state: State) -> State {
+    if state.find_open {
+        state
+    } else {
+        reveal_find({
+            let mut __r = state;
+            __r.find_open = true;
+            __r.find_query = "".to_string();
+            __r.find_cursor = 0;
+            __r.find_selected = None;
+            __r.find_found = None;
+            __r
+        })
+    }
+}
+
+// closeFind: a summary only Find held open stays open, so its
+// match stays on screen.
+pub fn close_find(state: State) -> State {
+    if !(state.find_open) {
+        state
+    } else {
+        let mut found = state.find_found;
+        let mut state = {
+            let mut __r = state;
+            __r.find_open = false;
+            __r.find_query = "".to_string();
+            __r.find_cursor = 0;
+            __r.find_selected = None;
+            __r.find_found = None;
+            __r
+        };
+        match found {
+            Some(message_id) if (((tui(state)).compaction_fold && list_exists((|message| {
+                ((crate::message::id(message) == message_id) && crate::tui_message::compaction_can_fold(message))
+            }), (crate::session::history((tui(state)).session)))) && !((compaction_expanded_of(state, message_id)))) => set_group_expanded_value(state, (crate::tui_message::compaction_key(message_id)), true),
+            _ => state,
+        }
+    }
+}
+
+// searchFind: a new query selects the first match; whitespace
+// or case-only changes keep the current match.
+pub fn search_find(state: State, query: String, cursor: i64) -> State {
+    let mut previous = crate::tui_find::pattern(state.find_query);
+    let mut state = {
+        let mut __r = state;
+        __r.find_query = query;
+        __r.find_cursor = cursor;
+        __r
+    };
+    if (crate::tui_find::pattern(query) == previous) { state } else { reveal_find({ let mut __r = state; __r.find_selected = None; __r }) }
+}
+
+// moveFind: enter/down next, shift+enter/up previous, wrapping.
+pub fn move_find(state: State, delta: i64) -> State {
+    let mut matches = find_matches_of(state);
+    match matches {
+        [] => state,
+        _ => {
+            let mut index = find_index_of(state);
+            let mut next = list_nth(matches, (((((index + delta) + list_length(matches))))(mod, |__a0| list_length(__a0), matches)));
+            reveal_find({ let mut __r = state; __r.find_selected = Some(next); __r })
+        },
+    }
+}
+
+// Find lives in the prompt's place: a permission, form or
+// location notice replacing the prompt closes it.
+pub fn close_find_if_prompt_replaced(state: State) -> State {
+    if (state.find_open && (((awaiting_visible_permission(state) || (visible_form(state) != None)) || (location_unavailable(state) != None)))) { close_find(state) } else { state }
+}
+
+// FindBar keys (find-view.tsx layer + the input field's own
+// editing): return/down next, shift+return/up previous, escape
+// close; plain text and cursor keys edit the query. Anything
+// else (palette, scroll, leader, tab bindings) falls through
+// to the ordinary layers.
+pub fn step_find_key(state: State, event: crate::notty_unescape::Event) -> Option<String> {
+    if !(((((((((state.find_open && (state.dialog == None)) && (state.panel == None)) && (state.connect_view == None)) && !(state.terminal_active)) && !((awaiting_visible_permission(state)))) && (visible_form(state) == None)) && (location_unavailable(state) == None)))) {
+        None
+    } else {
+        let mut query = state.find_query;
+        let mut cursor = std::cmp::max(0, (std::cmp::min(state.find_cursor, ((query).len() as i64))));
+        let edit = |text, cursor| Some((search_find(state, text, cursor), Action::Continue));
+        match event {
+            ("Key", ("Escape", _)) => Some((close_find(state), Action::Continue)),
+            ("Key", ("Enter", mods)) => Some((move_find(state, (if crate::tui_notty::has_mod(mods, "Shift") { (-1) } else { 1 })), Action::Continue)),
+            _ if crate::tui_notty::is_return(event) => Some((move_find(state, 1), Action::Continue)),
+            ("Key", (("Arrow", "Down"), [])) => Some((move_find(state, 1), Action::Continue)),
+            ("Key", (("Arrow", "Up"), [])) => Some((move_find(state, ((-1))), Action::Continue)),
+            ("Key", ("Backspace", _)) => {
+                if (cursor == 0) {
+                    Some((state, Action::Continue))
+                } else {
+                    let mut before = crate::tui_dialog::drop_last_char((str_sub(&query, 0, cursor)));
+                    edit((format!("{}{}", before, str_sub(&query, cursor, (((query).len() as i64 - cursor))))), ((before).len() as i64))
+                }
+            },
+            ("Key", ("Delete", _)) => {
+                if (cursor >= (query).len() as i64) {
+                    Some((state, Action::Continue))
+                } else {
+                    let mut rest = str_sub(&query, cursor, (((query).len() as i64 - cursor)));
+                    let mut head = crate::tui::truncate(1, rest);
+                    let mut step = if (head == "".to_string()) { 1 } else { (head).len() as i64 };
+                    edit((format!("{}{}", str_sub(&query, 0, cursor), str_sub(&rest, step, (((rest).len() as i64 - step))))), cursor)
+                }
+            },
+            ("Key", (("Arrow", "Left"), [])) => {
+                let mut before = crate::tui_dialog::drop_last_char((str_sub(&query, 0, cursor)));
+                Some(({ let mut __r = state; __r.find_cursor = (before).len() as i64; __r }, Action::Continue))
+            },
+            ("Key", (("Arrow", "Right"), [])) => {
+                let mut rest = str_sub(&query, cursor, (((query).len() as i64 - cursor)));
+                let mut step = if (rest == "".to_string()) {
+                    0
+                } else {
+                    let mut head = crate::tui::truncate(1, rest);
+                    if (head == "".to_string()) { 1 } else { (head).len() as i64 }
+                };
+                Some(({ let mut __r = state; __r.find_cursor = (cursor + step); __r }, Action::Continue))
+            },
+            ("Key", ("Home", [])) => Some(({ let mut __r = state; __r.find_cursor = 0; __r }, Action::Continue)),
+            ("Key", ("End", [])) => Some(({ let mut __r = state; __r.find_cursor = (query).len() as i64; __r }, Action::Continue)),
+            _ if crate::tui_notty::is_ctrl(b'a', event) => Some(({ let mut __r = state; __r.find_cursor = 0; __r }, Action::Continue)),
+            _ if crate::tui_notty::is_ctrl(b'e', event) => Some(({ let mut __r = state; __r.find_cursor = (query).len() as i64; __r }, Action::Continue)),
+            _ if crate::tui_notty::is_ctrl(b'u', event) => edit("".to_string(), 0),
+            _ if (crate::tui_notty::is_ctrl(b'c', event) && (query != "".to_string())) => edit("".to_string(), 0),
+   // prompt.clear semantics on the find field
+            _ => {
+                (match crate::tui_notty::text_of_event(event) {
+                    Some(text) => edit((format!("{}{}", format!("{}{}", str_sub(&query, 0, cursor), text), str_sub(&query, cursor, (((query).len() as i64 - cursor))))), ((cursor + (text).len() as i64))),
+                    None => None,
+                })
+            },
+        }
+    }
+}
+
+// CompactionQueued divider visibility: optimistic admission
+// until a compaction message lands in history.
+pub fn compaction_queued_visible(state: State) -> bool {
+    match state.compaction_queued {
+        Some((session_id, last_id)) if (session_id == crate::session::id((tui(state)).session)) => {
+            let mut session = (tui(state)).session;
+   // Only the messages appended since admission can be the
+   // landing compaction row: walk messages_rev back to the
+   // message that was last at admission instead of scanning
+   // the whole history on every frame.
+            let landed = |__arg| match __arg {
+                [] => false,
+                [message, rest @ ..] => if (Some((crate::message::id(message))) == last_id) { false } else { ((crate::message::type_name(message) == "compaction".to_string()) || landed(rest)) },
+            };
+            !((landed(session.messages_rev)))
+        },
+        _ => false,
+    }
+}
+
+// session-tabs.tsx TabContextMenu actions
+pub struct TabMenuAction {
+    pub menu_title: String,
+    pub menu_run: bool,
+}
+
+pub fn tab_menu_actions(state: State) -> Vec {
+    match state.tab_menu {
+        None => Vec::new(),
+        Some((_, _, Some(_), _, _)) => {
+            list_append(vec![TabMenuAction { menu_title: crate::tui_sidebar::new_session_tab_title, menu_run: true }, TabMenuAction { menu_title: "Rename".to_string(), menu_run: true }, TabMenuAction { menu_title: "Copy session ID".to_string(), menu_run: true }, TabMenuAction { menu_title: "Close".to_string(), menu_run: true }], list_map({ |__arg0| {
+                let (title, _) = __arg0;;
+                TabMenuAction { menu_title: title, menu_run: true }
+            } }, state.plugin_menu_items))
+        },
+        Some((_, _, None, _, _)) => {
+            let mut closed = (|__a0| list_filteri((|i, _| (i < 10)), __a0))((|__a0| list_rev(__a0))((|__a0| list_filter((|entry: crate::tui_sidebar::ClosedTab| {
+                !((list_exists((|tab: crate::tui_sidebar::Tab| (tab.session_id == entry.tab.session_id)), state.tabs.tabs)))
+            }), __a0))(state.tabs.closed)));
+            list_cons(TabMenuAction { menu_title: "Recently closed tabs".to_string(), menu_run: false }, (match closed {
+                [] => vec![TabMenuAction { menu_title: "No recently closed tabs".to_string(), menu_run: false }],
+                _ => {
+                    list_map((|entry: crate::tui_sidebar::ClosedTab| {
+                        TabMenuAction { menu_title: (match list_find_opt((|session: crate::tui_dialog::SessionEntry| (session.id == entry.tab.session_id)), state.sessions) {
+        // context/session-tabs.tsx recentlyClosed:
+        // the live session title wins over the
+        // title stored when the tab closed
+        // recentlyClosed title is live ?? stored,
+        // and the menu renders title || "Untitled
+        // session": a live empty title therefore
+        // reads Untitled, not the stored title
+                                Some(session) => if (session.title != "".to_string()) { session.title } else { crate::i18n::tr("Untitled session".to_string()) },
+                                None => {
+                                    (match entry.tab.title {
+                                        Some(title) if (title != "".to_string()) => title,
+                                        _ => crate::i18n::tr("Untitled session".to_string()),
+                                    })
+                                },
+                            }), menu_run: true }
+                    }), closed)
+                },
+            }))
+        },
+    }
+}
+
+pub fn tab_menu_geometry(state: State) -> Option<String> {
+    match state.tab_menu {
+        None => None,
+        Some((x, y, _, _, selected)) => {
+            let mut actions = tab_menu_actions(state);
+            let mut w = width(state);
+            let mut h = height(state);
+            let mut menu_width = std::cmp::min(w, (list_fold_left((|acc, action| {
+                std::cmp::max(acc, (std::cmp::min(50, ((crate::tui::text_width(action.menu_title) + 2)))))
+            }), 20, actions)));
+            let mut menu_height = std::cmp::min((list_length(actions)), h);
+            let mut top = std::cmp::max(0, (std::cmp::min(((y + 1)), ((h - menu_height)))));
+            let mut left = std::cmp::max(0, (std::cmp::min(x, ((w - menu_width)))));
+            Some((left, top, menu_width, menu_height, actions, selected))
+        },
+    }
+}
+
+pub fn set_permission_owner(state: State, permission_owner: String) -> State {
+    { let mut __r = state; __r.permission_owner = permission_owner; __r }
+}
+
+pub fn set_usage_lines<T1>(state: State, usage_lines: T1) -> State {
+    {
+        let mut __r = state;
+        __r.usage_lines = usage_lines;
+        __r.usage_view = crate::tui_dialogs::Usage_lines_view(usage_lines);
+        __r
+    }
+}
+
+pub fn set_usage_view<T1>(state: State, usage_view: T1) -> State {
+    { let mut __r = state; __r.usage_view = usage_view; __r }
+}
+
+pub fn set_usage_model(state: State, usage_model: String) -> State {
+    { let mut __r = state; __r.usage_model = usage_model; __r }
+}
+
+pub fn set_screens(state: State, screens: crate::tui_screens::Data) -> State {
+    let mut state = if ((state.screens.plugin_panel == None) && (screens.plugin_panel != None)) {
+        {
+            let mut __r = state;
+            __r.sidebar = { let mut __r = state.sidebar; __r.open_ = false; __r };
+            __r.sidebar_floating = false;
+            __r
+        }
+    } else {
+        state
+    };
+ // sidebar.rs wanted(): a plugin panel that appears takes
+ // the sidebar's place; what the toggle or the indicator
+ // opened closes with it
+    let mut app = state.live.app;
+    let mut tui = {
+        let mut __r = app.tui;
+        __r.thinking_show = screens.session_thinking_show;
+        __r.session_grouping_auto = screens.session_grouping_auto;
+        __r.session_verbosity = screens.session_verbosity;
+        __r.session_markdown_source = screens.session_markdown_source;
+        __r.compaction_fold = (list_assoc_opt("compaction_fold".to_string(), screens.experiments_config) == Some(true));
+        __r
+    };
+    {
+        let mut __r = state;
+        __r.screens = screens;
+        __r.live = {
+            let mut __r = state.live;
+            __r.app = { let mut __r = app; __r.tui = tui; __r };
+            __r.expanded_reasoning_groups = retranslate_group_choices((verbosity_high(screens.session_verbosity)), state.live.expanded_reasoning_groups);
+            __r
+        };
+        __r
+    }
+}
+
+pub fn show_toast(now: Option<f64>, state: State, toast: String) -> State {
+    let mut now = (now).unwrap_or(((unix_gettimeofday() * 1000.0)));
+    {
+        let mut __r = state;
+        __r.toast_queue = crate::tui_screens::toast_show(now, state.toast_queue, toast);
+        __r.toast = Some(toast.message);
+        __r
+    }
+}
+
+// ui/toast.rs show_behind_kept: plugin toasts wait behind a
+// kept host notice and behind every host toast
+pub fn session_busy_toast<R>(state: State) -> R {
+    |__a0| show_toast(state, (crate::tui_screens::toast_make(5000, crate::tui_screens::Toast_error, (format!("{}{}", "Session is busy: ".to_string(), crate::session::id((tui(state)).session))))), __a0)
+}

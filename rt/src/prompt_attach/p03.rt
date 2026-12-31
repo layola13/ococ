@@ -1,0 +1,403 @@
+// Ported from lib/prompt_attach.ml (ococ 0.1.249).
+// Clipboard read (ctrl+v prompt.paste) and prompt-media keeping.
+
+use std::io::Read;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+
+use crate::tui_input::{self, FileChip};
+use crate::{mime, provider_bedrock};
+
+use super::p01::*;
+
+// --- clipboard read (ctrl+v prompt.paste) ---
+
+#[derive(Clone, Debug)]
+pub enum ClipboardContent {
+    Image(String, String), // mime, base64
+    Text(String),
+}
+
+pub fn which(name: &str) -> bool {
+    let path = std::env::var("PATH").unwrap_or_default();
+    split_on_char(&path, b':')
+        .iter()
+        .any(|dir| !dir.is_empty() && std::path::Path::new(&concat_path(dir, name)).exists())
+}
+
+// Run argv capturing stdout with a hard deadline; kill on timeout.
+// Never blocks past [timeout]. clipboard.ts read() distinguishes
+// timed-out / limit-exceeded / failed, so the outcome is kept.
+#[derive(Clone, Debug)]
+pub enum CaptureOutcome {
+    CaptureOk(String),
+    CaptureTimeout,
+    CaptureLimit,
+    CaptureFailed,
+}
+
+pub fn run_capture_outcome(timeout: Option<f64>, argv: &[String]) -> CaptureOutcome {
+    let timeout = timeout.unwrap_or(2.0);
+    // Unix.pipe ~cloexec, devnull for stderr, stdin inherited,
+    // nonblocking read with select deadline (std equivalent:
+    // reader thread + channel deadline).
+    let mut child = match Command::new(&argv[0])
+        .args(&argv[1..])
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(child) => child,
+        Err(_) => return CaptureOutcome::CaptureFailed,
+    };
+    let mut stdout = match child.stdout.take() {
+        Some(stdout) => stdout,
+        None => return CaptureOutcome::CaptureFailed,
+    };
+    let (tx, rx) = mpsc::channel::<Result<Vec<u8>, ()>>();
+    std::thread::spawn(move || {
+        let mut buf: Vec<u8> = Vec::with_capacity(65536);
+        let mut chunk = vec![0u8; 65536];
+        loop {
+            match stdout.read(&mut chunk) {
+                Ok(0) => {
+                    let _ = tx.send(Ok(buf));
+                    return;
+                }
+                Ok(n) => {
+                    buf.extend_from_slice(&chunk[..n]);
+                    if buf.len() as i64 > MAX_LOCAL_ATTACHMENT_BYTES {
+                        let _ = tx.send(Ok(buf));
+                        return;
+                    }
+                }
+                Err(_) => {
+                    let _ = tx.send(Err(()));
+                    return;
+                }
+            }
+        }
+    });
+    let deadline = std::time::Duration::from_secs_f64(timeout.max(0.0));
+    enum Outcome {
+        Done(Vec<u8>),
+        Timeout,
+        Limit(Vec<u8>),
+        Failed,
+    }
+    let outcome = match rx.recv_timeout(deadline) {
+        Ok(Ok(buf)) => {
+            if buf.len() as i64 > MAX_LOCAL_ATTACHMENT_BYTES {
+                Outcome::Limit(buf)
+            } else {
+                Outcome::Done(buf)
+            }
+        }
+        Ok(Err(())) => Outcome::Failed,
+        Err(mpsc::RecvTimeoutError::Timeout) => Outcome::Timeout,
+        Err(mpsc::RecvTimeoutError::Disconnected) => Outcome::Failed,
+    };
+    match &outcome {
+        Outcome::Timeout | Outcome::Limit(_) => {
+            // try Platform.Process.kill pid Kill with _ -> ()
+            let _ = child.kill();
+        }
+        _ => {}
+    }
+    let status = child.wait();
+    match (outcome, status) {
+        (Outcome::Done(buf), Ok(status)) if status.success() => {
+            CaptureOutcome::CaptureOk(text(&buf))
+        }
+        (Outcome::Timeout, _) => CaptureOutcome::CaptureTimeout,
+        (Outcome::Limit(_), _) => CaptureOutcome::CaptureLimit,
+        _ => CaptureOutcome::CaptureFailed,
+    }
+}
+
+pub fn run_capture(timeout: Option<f64>, argv: &[String]) -> Option<String> {
+    match run_capture_outcome(timeout, argv) {
+        CaptureOutcome::CaptureOk(data) => Some(data),
+        _ => None,
+    }
+}
+
+pub fn image_mime_of_bytes(data: &str) -> Option<&'static str> {
+    let starts = |prefix: &[u8]| data.as_bytes().starts_with(prefix);
+    if starts(b"\x89PNG\r\n\x1a\n") {
+        Some("image/png")
+    } else if starts(b"\xff\xd8\xff") {
+        Some("image/jpeg")
+    } else if starts(b"GIF8") {
+        Some("image/gif")
+    } else if starts(b"RIFF")
+        && data.len() >= 12
+        && &data.as_bytes()[8..12] == b"WEBP"
+    {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+// Linux first (wl-paste/xclip/xsel), then pngpaste/pbpaste, then
+// WSL/Windows powershell. Image wins over text, as clipboard.read
+// does (preferredTypes image/png, text/plain). The result keeps
+// clipboard.ts's read statuses: empty is silent, timed-out /
+// unsupported / limit-exceeded throw with these messages.
+#[derive(Clone, Debug)]
+pub enum ClipboardRead {
+    ClipboardContent(ClipboardContent),
+    ClipboardEmpty,
+    ClipboardUnsupported,
+    ClipboardTimedOut,
+    ClipboardLimitExceeded,
+}
+
+pub fn clipboard_read_error(read: &ClipboardRead) -> Option<&'static str> {
+    match read {
+        ClipboardRead::ClipboardTimedOut => Some("Clipboard read timed out"),
+        ClipboardRead::ClipboardUnsupported => {
+            Some("Clipboard read is not supported on this system")
+        }
+        ClipboardRead::ClipboardLimitExceeded => Some(
+            "Clipboard content exceeded configured read or image conversion limits",
+        ),
+        ClipboardRead::ClipboardContent(_) | ClipboardRead::ClipboardEmpty => None,
+    }
+}
+
+pub fn read_clipboard_result() -> ClipboardRead {
+    let powershell_text: (String, Vec<String>) = (
+        "powershell.exe".to_string(),
+        vec![
+            "powershell.exe".to_string(),
+            "-NoProfile".to_string(),
+            "-Command".to_string(),
+            "Get-Clipboard -Raw".to_string(),
+        ],
+    );
+    let cmd = |name: &str, argv: &[&str]| -> (String, Vec<String>) {
+        (
+            name.to_string(),
+            argv.iter().map(|s| s.to_string()).collect(),
+        )
+    };
+    let image_cmds = vec![
+        cmd("wl-paste", &["wl-paste", "--type", "image/png"]),
+        cmd(
+            "xclip",
+            &["xclip", "-selection", "clipboard", "-t", "image/png", "-o"],
+        ),
+        cmd("xsel", &["xsel", "--clipboard", "--output"]),
+        cmd("pngpaste", &["pngpaste", "-"]),
+    ];
+    let text_cmds = vec![
+        cmd("wl-paste", &["wl-paste", "--no-newline"]),
+        cmd("xclip", &["xclip", "-selection", "clipboard", "-o"]),
+        cmd("xsel", &["xsel", "--clipboard", "--output"]),
+        cmd("pbpaste", &["pbpaste"]),
+        powershell_text,
+    ];
+    let mut any_tool = false;
+    let mut timed_out = false;
+    let mut limited = false;
+    for (name, argv) in &image_cmds {
+        if !which(name) {
+            continue;
+        }
+        any_tool = true;
+        match run_capture_outcome(None, argv) {
+            CaptureOutcome::CaptureOk(data) => {
+                if let Some(mime_) = image_mime_of_bytes(&data) {
+                    return ClipboardRead::ClipboardContent(
+                        ClipboardContent::Image(
+                            mime_.to_string(),
+                            base64(&data),
+                        ),
+                    );
+                }
+            }
+            CaptureOutcome::CaptureTimeout => timed_out = true,
+            CaptureOutcome::CaptureLimit => limited = true,
+            CaptureOutcome::CaptureFailed => {}
+        }
+    }
+    for (name, argv) in &text_cmds {
+        if !which(name) {
+            continue;
+        }
+        any_tool = true;
+        match run_capture_outcome(None, argv) {
+            CaptureOutcome::CaptureOk(data) if !data.is_empty() => {
+                return ClipboardRead::ClipboardContent(ClipboardContent::Text(
+                    data,
+                ));
+            }
+            CaptureOutcome::CaptureOk(_) => {}
+            CaptureOutcome::CaptureTimeout => timed_out = true,
+            CaptureOutcome::CaptureLimit => limited = true,
+            CaptureOutcome::CaptureFailed => {}
+        }
+    }
+    if limited {
+        ClipboardRead::ClipboardLimitExceeded
+    } else if timed_out {
+        ClipboardRead::ClipboardTimedOut
+    } else if !any_tool {
+        ClipboardRead::ClipboardUnsupported
+    } else {
+        ClipboardRead::ClipboardEmpty
+    }
+}
+
+pub fn read_clipboard() -> Option<ClipboardContent> {
+    match read_clipboard_result() {
+        ClipboardRead::ClipboardContent(content) => Some(content),
+        _ => None,
+    }
+}
+
+// --- prompt-history.jsonl (prompt/history.tsx) ---
+
+pub fn history_path(state_dir: &str) -> String {
+    concat_path(state_dir, "prompt-history.jsonl")
+}
+
+// --- prompt-media (history.tsx persistablePrompt/prunePromptMedia):
+// history never keeps image/video bytes. A data: file without a
+// local path (or whose kept file was pruned) is written once under
+// state/prompt-media named by content hash; sending reads it back.
+
+pub fn prompt_media_directory(state_dir: &str) -> String {
+    concat_path(state_dir, "prompt-media")
+}
+
+// keptVideoExtension: known mime -> its extension, else
+// type.slice("video/".length) stripped to word chars, + and -.
+// toLowerCase is full Unicode: a subtype spelled with U+212A
+// (Kelvin) or U+0130 folds to ASCII k/i and survives the strip,
+// where an ASCII-only fold dropped it.
+pub fn kept_extension(mime_: &str) -> String {
+    let mime_ = tui_input::lowercase_unicode(mime_);
+    let known = [
+        ".avif", ".gif", ".jpeg", ".jpg", ".m4v", ".mov", ".mp4", ".pdf",
+        ".png", ".svg", ".webp",
+    ]
+    .iter()
+    .find(|ext| mime_of_path(&format!("x{}", ext)) == Some(mime_.as_str()));
+    if let Some(ext) = known {
+        return ext.to_string();
+    }
+    // slice(6), not after the slash: "image/heic" sheds the
+    // slash in the strip, and a slashless type keeps only
+    // what follows its sixth character. The six are UTF-16
+    // units, so an astral character inside them counts two
+    // and one straddling the cut leaves a lone surrogate the
+    // strip removes -- a byte slice kept the letters after
+    // it that the original already cut.
+    let subtype = {
+        let mut i = 0usize;
+        let mut units = 0i64;
+        while i < mime_.len() && units < 6 {
+            let width = if i + 4 <= mime_.len()
+                && tui_input::cp_at(&mime_, i) >= 0x10000
+            {
+                2
+            } else {
+                1
+            };
+            i = tui_input::next_cp(&mime_, i) as usize;
+            units += width;
+        }
+        mime_[i..].to_string()
+    };
+    let mut buf = String::with_capacity(subtype.len() + 1);
+    buf.push('.');
+    for c in subtype.bytes() {
+        if c.is_ascii_alphanumeric() || c == b'_' || c == b'+' || c == b'-' {
+            buf.push(c as char);
+        }
+    }
+    buf
+}
+
+pub fn touch(path: &str) {
+    // try Unix.utimes path now now with _ -> ()
+    // RT-TODO: std has no utimes; opening for append updates mtime
+    // only on write, so this is a best-effort equivalent.
+    let _ = std::fs::OpenOptions::new().append(true).open(path);
+}
+
+// writeVideo: content-named, written once via temp + rename; a file
+// that cannot be written keeps its bytes (None).
+pub fn write_kept_media(directory: &str, mime_: &str, data: &str) -> Option<String> {
+    let bytes_ = mime::base64_decode(data);
+    let file = concat_path(
+        directory,
+        &format!(
+            "{}{}",
+            provider_bedrock::sha256_hex(&bytes_),
+            kept_extension(mime_)
+        ),
+    );
+    if std::path::Path::new(&file).exists() {
+        touch(&file);
+        return Some(file);
+    }
+    // Printf.sprintf "%s.%d.%d.tmp" file (Unix.getpid ())
+    //   (Random.int 1_000_000_000)
+    let random = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| (d.subsec_nanos() as u64) % 1_000_000_000)
+        .unwrap_or(0);
+    let temporary = format!("{}.{}.{}.tmp", file, std::process::id(), random);
+    let attempt = (|| -> std::io::Result<()> {
+        // try Unix.mkdir directory 0o755 with Unix_error _ -> ()
+        let _ = std::fs::create_dir(directory);
+        std::fs::write(&temporary, bytes_.as_bytes())?;
+        std::fs::rename(&temporary, &file)?;
+        Ok(())
+    })();
+    match attempt {
+        Ok(()) => Some(file),
+        Err(_) => {
+            let _ = std::fs::remove_file(&temporary);
+            None
+        }
+    }
+}
+
+pub fn data_media_uri(uri: &str) -> Option<(String, String)> {
+    // ^data:((?:video|image)/[^;,]+);base64,
+    if uri.len() < 5 || &uri.as_bytes()[..5] != b"data:" {
+        return None;
+    }
+    let semi = match (index_opt(uri, b';'), index_opt(uri, b',')) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (Some(a), None) => Some(a),
+        (None, found) => found,
+    }?;
+    let mime_ = &uri[5..semi];
+    let rest = &uri[semi..];
+    if mime_.len() > 6
+        && (starts_with(mime_, "video/") || starts_with(mime_, "image/"))
+        // [^;,]+ after the slash: "data:image/;base64," is
+        // not a media uri the original keeps
+        && starts_with(rest, ";base64,")
+    {
+        Some((mime_.to_string(), rest[8..].to_string()))
+    } else {
+        None
+    }
+}
+
+// history.tsx isServerFile: a file: uri without a local path or
+// an @ mention names a file on the server's machine
+pub fn is_server_file(f: &FileChip) -> bool {
+    starts_with(&f.uri, "file:")
+        // !file.path: an empty path is no local path
+        && (f.path.is_none() || f.path.as_deref() == Some(""))
+        && !starts_with(&f.label, "@")
+}

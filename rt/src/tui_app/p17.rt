@@ -1,0 +1,989 @@
+// Ported from lib/tui_app.ml (ococ 0.1.249)
+// Source lines 12872-13769: after_tab_close and dispatch_command
+// match arms part 1 of 2 (dispatch_command_a; wrapper and arms
+// part 2 are in p18). Split at a match-arm boundary so each
+// part stays under 1000 lines.
+
+pub fn after_tab_close(state: super::State, closed_id: String) -> (super::State, super::Action) {
+    let state = super::sync_tab_window(super::forget_tab_scroll(state, closed_id));
+    if closed_id != crate::session::id(super::tui(state).session) {
+        (state, super::Action::Command(format!("{}{}", "session.tab.closed:", closed_id)))
+    } else if state.tabs.active != "" {
+        (state, super::Action::Activate_session(state.tabs.active))
+    } else {
+        super::dispatch_command(state, "session.new".to_string())
+    }
+}
+
+// dispatch_command arms part 1 of 2; None = no arm matched,
+// the wrapper in p18 falls through to dispatch_command_b.
+pub fn dispatch_command_a(state: &super::State, command: String) -> Option<(super::State, super::Action)> {
+    let state = state.clone();
+    match command.as_str() {
+        "session.quick_switch.1" => Some(super::quick_switch(state, 1)),
+        "session.quick_switch.2" => Some(super::quick_switch(state, 2)),
+        "session.quick_switch.3" => Some(super::quick_switch(state, 3)),
+        "session.quick_switch.4" => Some(super::quick_switch(state, 4)),
+        "session.quick_switch.5" => Some(super::quick_switch(state, 5)),
+        "session.quick_switch.6" => Some(super::quick_switch(state, 6)),
+        "session.quick_switch.7" => Some(super::quick_switch(state, 7)),
+        "session.quick_switch.8" => Some(super::quick_switch(state, 8)),
+        "session.quick_switch.9" => Some(super::quick_switch(state, 9)),
+        "app.exit" => Some((state, super::Action::Exit)),
+        "app.debug" =>
+            Some(
+                {
+            super::toggle_debug_fps();
+            (state, super::Action::Continue)
+        },
+            ),
+        "session.new" | "session.clear" =>
+            Some(
+                {
+            let mut current = super::tui(state).session;
+            let home_new = command == "session.new" && super::is_home(state);
+            let (location, project_id) = if !home_new && state.screens.session_new_location == "inherit" || state.screens.launch_directory == ""
+                || state.screens.launch_directory == current.location.directory {
+                (current.location, current.projectID)
+            } else {
+                (
+                    crate::session::Session { directory: state.screens.launch_directory, workspaceID: None },
+                    crate::project_id::resolve(state.screens.launch_directory),
+                )
+            };
+            if home_new {
+                current.location = location;
+                current.projectID = project_id;
+                let app = state.live.app;
+                let tui = crate::tui::Tui { directory: location.directory, ..app.tui };
+                (
+                    super::State {
+                        live: crate::tui_live::State { app: crate::tui_live::App { tui: tui, ..app }, ..state.live },
+                        screens: crate::tui_screens::Data {
+                            workspace_project_id: project_id,
+                            workspace_current_directory: Some(location.directory),
+                            ..state.screens
+                        },
+                        ..state
+                    },
+                    super::Action::Continue,
+                )
+            } else {
+                let fresh = crate::session::create_new(project_id, location, ());
+                let state = if command == "session.clear" {
+                    let (tabs, _) = crate::tui_sidebar::close_tab_by_id(state.tabs, crate::session::id(current));
+                    crate::tui_sidebar::TabsState { tabs: tabs, ..state }
+                } else {
+                    state
+                };
+                (super::switch_session(state, fresh), super::Action::Continue)
+            }
+        },
+            ),
+        "session.timeline" => Some((super::open_dialog(state, super::DialogKind::Timeline), super::Action::Continue)),
+        "session.fork" => Some((super::open_dialog(state, super::DialogKind::Fork), super::Action::Continue)),
+        "session.undo" =>
+            Some(
+                {
+            let mut session = super::tui(state).session;
+            if crate::session_claim::foreign_active(crate::session::id(session)) {
+                { let _ = match super::rt_try(|| (super::reload_session_hook.lock().unwrap().clone())(crate::session::id(session))) {
+                    Ok(__rt_v) => __rt_v,
+                    Err(_) => None,
+                }; }
+                let pending = if session.revert != None {
+                    None
+                } else {
+                    (|__rt_arg| match __rt_arg.clone().as_slice() { [entry, _ @ ..] => Some(entry), [] => None })(
+                        super::pending_for_current(state)
+        .into_iter().map(|__rt_a0| snd(__rt_a0)).collect::<Vec<_>>()
+            .into_iter().filter(|__rt_x| { let entry = __rt_x.clone(); crate::fuzzy::trim_js(entry.pending_text) != "" })
+                .collect::<Vec<_>>().into_iter().rev()
+                    .collect::<Vec<_>>(),
+                    )
+                };
+                match pending {
+                    Some(entry) => (super::undo_pending_entry(state, entry), super::Action::Continue),
+                    None => {
+                        let history = crate::session::history(session);
+                        let boundary = match session.revert {
+                            None => (history.len() as i64),
+                            Some(revert) => {
+                                // RT-TODO: recursive local fn find as closure; recursion needs a fn item or fixpoint in compile phase
+                                let find = |index| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                                        [] => (history.len() as i64),
+                                        [message, rest @ ..] =>
+                                            if crate::message::id(message) == revert.messageID {
+                                                index
+                                            } else {
+                                                find(index + 1, rest)
+                                            },
+                                    };
+                                find(0, history)
+                            }
+                        };
+                        // RT-TODO: recursive local fn last_user as closure; recursion needs a fn item or fixpoint in compile phase
+                        let last_user = |index| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                                [] => None,
+                                [message, rest @ ..] =>
+                                    if index >= boundary {
+                                        None
+                                    } else {
+                                        match last_user(index + 1, rest) {
+                                            found @ Some(_) => found,
+                                            None =>
+                                                if crate::message::type_name(message) == "user"
+                                                    && crate::fuzzy::trim_js(crate::message::text_of(message)) != "" {
+                                                    Some(message)
+                                                } else {
+                                                    None
+                                                },
+                                        }
+                                    },
+                            };
+                        match last_user(0, history) {
+                            None =>
+                                (
+                                    super::show_toast(
+                                        state,
+                                        crate::tui_screens::toast_make(
+                                        3000,
+                                        crate::tui_screens::Toast_error,
+                                        "Nothing to undo".to_string(),
+                                    ),
+                                    ),
+                                    super::Action::Continue,
+                                ),
+                            Some(message) =>
+                                if super::session_execution_active(state) {
+                                    (
+                                        super::State {
+                                            interrupt_revert: Some((crate::session::id(session), crate::message::id(message), false)),
+                                            ..state
+                                        },
+                                        super::Action::Interrupt,
+                                    )
+                                } else {
+                                    session.revert = Some(
+                                        crate::session::Session {
+                                        messageID: crate::message::id(message),
+                                        partID: None,
+                                        snapshot: None,
+                                        files: None,
+                                    },
+                                    );
+                                    crate::session::touch(session);
+                                    (
+                                        super::warn_missing_restored_media(
+                                            super::revert_settled(
+                                            state,
+                                            Some(crate::prompt_attach::restored_prompt_entry(message)),
+                                            crate::tui_feature::restored_prompt_text(message),
+                                        ),
+                                            message,
+                                        ),
+                                        super::Action::Continue,
+                                    )
+                                },
+                        }
+                    }
+                }
+            }
+        },
+            ),
+        "session.redo" =>
+            Some(
+                {
+            let mut session = super::tui(state).session;
+            match session.revert {
+                None => (state, super::Action::Continue),
+                Some(_) if super::session_execution_active(state) => (super::session_busy_toast(state), super::Action::Continue),
+                Some(_revert) => {
+                    session.revert = None;
+                    crate::session::touch(session);
+                    let input = crate::tui_input::clear_restored(state.input);
+                    let input = if input.text == state.input.text {
+                        input
+                    } else {
+                        crate::tui_input::TuiInput { files: super::restore_prompt_files(input.files), ..input }
+                    };
+                    (super::State { input: input, ..state }, super::Action::Continue)
+                }
+            }
+        },
+            ),
+        "session.compact" =>
+            Some(
+                if super::compaction_queued_visible(state) {
+                (state, super::Action::Continue)
+            } else {
+                let mut session = super::tui(state).session;
+                (
+                    super::State {
+                        compaction_queued: Some(
+                            (
+                            crate::session::id(session),
+                            // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match session.messages_rev.clone().as_slice() {
+                                [last, _ @ ..] => Some(crate::message::id(last)),
+                                [] => None,
+                            },
+                        ),
+                        ),
+                        ..state
+                    },
+                    super::Action::Command("session.compact".to_string()),
+                )
+            },
+            ),
+        "diff.open" =>
+            Some(
+                if super::diff_plugin_disabled(state) {
+                (state, super::Action::Continue)
+            } else if super::diff_panel_open(state) && !super::is_home(state) {
+                (super::close_dialog(state), super::Action::Continue)
+            } else {
+                (super::open_panel(state, super::PanelKind::Diff), super::Action::Continue)
+            },
+            ),
+        "plugins.list" =>
+            Some(
+                if state.plugin_disabled.contains(&"opencode.plugins".to_string()) {
+                (state, super::Action::Continue)
+            } else {
+                (super::open_plugins_dialog(state), super::Action::Continue)
+            },
+            ),
+        "stats.open" =>
+            Some(
+                if state.plugin_disabled.contains(&"opencode.stats".to_string()) {
+                (state, super::Action::Continue)
+            } else {
+                (super::open_panel(state, super::PanelKind::Stats), super::Action::Continue)
+            },
+            ),
+        "session.terminal" =>
+            Some(
+                (
+                super::State { panel: None, dialog: None, ..state },
+                super::Action::Command("session.terminal".to_string()),
+            ),
+            ),
+        "terminal.toggle" =>
+            Some(
+                if state.terminal_active {
+                (super::close_terminal_pane(state), super::Action::Continue)
+            } else {
+                (
+                    super::State { panel: None, dialog: None, ..state },
+                    super::Action::Command("terminal.toggle".to_string()),
+                )
+            },
+            ),
+        "terminal.close" =>
+            Some(
+                if state.terminal_active {
+                (super::close_terminal_pane(state), super::Action::Continue)
+            } else {
+                (state, super::Action::Continue)
+            },
+            ),
+        "terminal.select" => Some((super::open_terminals_composer(state), super::Action::Continue)),
+        "terminal.suspend" => Some((state, super::Action::Command("terminal.suspend".to_string()))),
+        "session.media.view" => Some(super::open_session_media(state)),
+        "prompt.images.view" => Some(super::open_prompt_images(state)),
+        "media.pip.expand" => Some(super::pip_expand(state)),
+        "media.pip.toggle" =>
+            Some(
+                if state.pip_item == None {
+                (state, super::Action::Continue)
+            } else {
+                (
+                    super::State {
+                        pip_playing: !state.pip_playing,
+                        pip_position: if !state.pip_playing && state.pip_duration > 0.0 && state.pip_position >= state.pip_duration {
+                            0.0
+                        } else {
+                            state.pip_position
+                        },
+                        ..state
+                    },
+                    super::Action::Continue,
+                )
+            },
+            ),
+        "media.pip.close" => Some((super::State { pip_item: None, ..state }, super::Action::Continue)),
+        "session.queued_prompts" =>
+            Some(
+                if super::queued_for_current(state) == vec![] {
+                (state, super::Action::Continue)
+            } else {
+                (super::open_dialog(state, super::DialogKind::Queued_prompts), super::Action::Continue)
+            },
+            ),
+        "model.cycle_recent" => Some(super::cycle_model(state, false, 1)),
+        "model.cycle_recent_reverse" => Some(super::cycle_model(state, false, -1)),
+        "model.cycle_favorite" => Some(super::cycle_model(state, true, 1)),
+        "model.cycle_favorite_reverse" => Some(super::cycle_model(state, true, -1)),
+        "session.message.next" | "session.message.previous" | "session.message.user.next" | "session.message.user.previous" =>
+            Some(
+                {
+            let user_only = command == "session.message.user.next" || command == "session.message.user.previous";
+            let forward = command == "session.message.next" || command == "session.message.user.next";
+            let history = crate::session::history(super::tui(state).session);
+            let anchors = super::timeline_anchors_of(state);
+            let boundary = |message| {
+                let eligible = match message {
+                    crate::message::User(_) => crate::fuzzy::trim_js(crate::message::text_of(message)) != "",
+                    crate::message::Assistant { content, .. } =>
+                        !user_only
+                            && content.clone()
+                        .into_iter().any(|__rt_arg| match __rt_arg {
+                            crate::message::Text { text, .. } => crate::fuzzy::trim_js(text) != "",
+                            _ => false,
+                        }),
+                    _ => false,
+                };
+                if !eligible {
+                    None
+                } else {
+                    anchors.clone()
+                            .into_iter().find(|anchor: crate::tui_message::TimelineAnchor| anchor.anchor_message_id == crate::message::id(message))
+                                .map(|anchor: crate::tui_message::TimelineAnchor| {
+                        let y = anchor.anchor_row + 1;
+                        let top = if anchor.anchor_assistant { (0).max(y - 1) } else { y };
+                        (crate::message::id(message), y, top)
+                    })
+                }
+            };
+            let boundaries = history.clone()
+                                    .into_iter().filter_map(|__rt_a0| boundary(__rt_a0))
+                                        .collect::<Vec<_>>();
+            let (_, _, _, offset) = super::transcript_metrics(state);
+            let from_scroll_top = |_| if forward {
+                    boundaries.clone()
+                                            .into_iter()
+                                                .find(|(_, y, _)| y > offset)
+                } else {
+                    boundaries.clone()
+                                                    .into_iter().rev().collect::<Vec<_>>().into_iter().find(|(_, y, _)| y < offset)
+                };
+            let target = match state.navigation_message {
+                Some(mut current) => {
+                    // RT-TODO: recursive local fn index as closure; recursion needs a fn item or fixpoint in compile phase
+                    let index = |i| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                            [] => None,
+                            [(id, _, _), _ @ ..] if id == current => Some(i),
+                            [_, rest @ ..] => index(i + 1, rest),
+                        };
+                    match index(0, boundaries) {
+                        Some(i) => boundaries.get(if forward { i + 1 } else { i - 1 } as usize).cloned(),
+                        None => from_scroll_top(),
+                    }
+                }
+                None => from_scroll_top(),
+            };
+            match target {
+                Some((message_id, _, top)) => (super::close_dialog(super::align_message(state, message_id, top)), super::Action::Continue),
+                None => (state, super::Action::Continue),
+            }
+        },
+            ),
+        "session.messages_last_user" =>
+            Some(
+                {
+            let target =
+                crate::session::history(super::tui(state).session).into_iter().rev().collect::<Vec<_>>().into_iter().find(|__rt_x| { let m = __rt_x.clone(); crate::message::type_name(m) == "user" && crate::fuzzy::trim_js(crate::message::text_of(m)) != "" });
+            match target {
+                Some(message) =>
+                    (
+                        super::close_dialog(super::jump_to_message(state, crate::message::id(message))),
+                        super::Action::Continue,
+                    ),
+                None => (state, super::Action::Continue),
+            }
+        },
+            ),
+        "session.find" =>
+            Some(
+                if super::session_find(state) && !super::is_home(state) && !super::awaiting_visible_permission(state)
+                && super::visible_form(state) == None
+                && super::location_unavailable(state) == None {
+                (super::open_find(super::close_dialog(state)), super::Action::Continue)
+            } else {
+                (super::close_dialog(state), super::Action::Continue)
+            },
+            ),
+        "command.palette.show" => Some((super::open_dialog(state, super::DialogKind::Palette), super::Action::Continue)),
+        "model.list" =>
+            Some(
+                (
+                super::open_dialog(
+                    super::State { model_integration: None, model_discover_until: None, ..state },
+                    super::DialogKind::Models,
+                ),
+                super::Action::Continue,
+            ),
+            ),
+        "agent.list" => Some((super::open_dialog(state, super::DialogKind::Agents), super::Action::Continue)),
+        "session.list" => Some((super::open_dialog(state, super::DialogKind::Sessions), super::Action::Continue)),
+        "theme.switch" => Some((super::open_dialog(state, super::DialogKind::Themes), super::Action::Continue)),
+        "provider.connect" =>
+            Some(
+                (super::open_dialog(state, super::DialogKind::Connect), super::Action::Connect_selected("".to_string())),
+            ),
+        "docs.open" => Some((state, super::Action::Open_url("https://opencode.ai/docs".to_string()))),
+        "app.console" =>
+            Some(
+                {
+            super::toggle_console();
+            (super::close_dialog(state), super::Action::Continue)
+        },
+            ),
+        "service.restart" => Some((state, super::Action::Command("service.restart".to_string()))),
+        "location.reload" => Some((state, super::Action::Command("location.reload".to_string()))),
+        "session.aside" =>
+            Some(
+                if state.plugin_disabled.contains(&"opencode.btw".to_string()) {
+                (state, super::Action::Continue)
+            } else if super::is_home(state) {
+                (
+                    super::show_toast(
+                        state,
+                        crate::tui_screens::toast_make(
+                        crate::tui_screens::Toast_warning,
+                        "Open a session first".to_string(),
+                    ),
+                    ),
+                    super::Action::Continue,
+                )
+            } else {
+                (super::open_btw_prompt(state), super::Action::Continue)
+            },
+            ),
+        "prompt.queue" =>
+            Some(
+                {
+            let (state, blocked) = match state.input.autocomplete {
+                None => (state, false),
+                Some(ac) =>
+                    match ac.options.get(ac.selected as usize).cloned() {
+                        Some(opt) if ac.mode == crate::tui_input::Command && opt.queueable => {
+                            let (input, _) = crate::tui_input::autocomplete_select(state.input);
+                            (super::sync_input(super::State { input: input, ..state }), false)
+                        }
+                        _ => (state, true),
+                    },
+            };
+            if blocked {
+                (state, super::Action::Continue)
+            } else {
+                let raw = crate::tui_input::expanded_text(state.input);
+                let text = crate::tui_input::trim_unicode(state.input.text);
+                if text == "" {
+                    (state, super::Action::Continue)
+                } else if state.input.mode == crate::tui_input::Shell || text == "exit" || text == "quit" || text == ":q"
+                    || super::argument_slash(state, raw) {
+                    (
+                        super::show_toast(
+                            state,
+                            crate::tui_screens::toast_make(
+                            crate::tui_screens::Toast_warning,
+                            "This prompt cannot be queued".to_string(),
+                        ),
+                        ),
+                        super::Action::Continue,
+                    )
+                } else if super::editor_pending_selection(state) != None {
+                    (
+                        super::show_toast(
+                            state,
+                            crate::tui_screens::toast_make(
+                            crate::tui_screens::Toast_warning,
+                            "Editor context cannot be queued".to_string(),
+                        ),
+                        ),
+                        super::Action::Continue,
+                    )
+                } else if super::tui(state).agent == "" {
+                    (state, super::Action::Continue)
+                } else if super::tui(state).model == "" {
+                    super::prompt_model_warning(state)
+                } else if super::model_unavailable(state) != None {
+                    super::model_unavailable_toast(state)
+                } else if super::is_home(state) && state.move_destination != None {
+                    let selection = state.move_destination.clone().unwrap();
+                    let entry = super::composer_history_entry(state);
+                    let history_before = state.input.history;
+                    let input = crate::tui_input::reset_composer(state.input);
+                    (
+                        super::State {
+                            move_progress: Some(crate::worktree::move_progress_creating_worktree),
+                            move_progress_since: Some(super::rt_now_secs()),
+                            ..super::sync_input(super::State { input: input, ..state })
+                        },
+                        super::Action::Workspace_staged_submit {
+                            staged_selection: selection,
+                            staged_entry: entry,
+                            staged_history_before: history_before,
+                            staged_delivery: super::Delivery::Queue,
+                        },
+                    )
+                } else {
+                    let expanded = match crate::tui_input::slash_head_js(raw) {
+                        Some((name, raw_args)) if name != "" =>
+                            match (super::server_command_hook.lock().unwrap().clone())(
+                                crate::session::id(super::tui(state).session),
+                                name,
+                                raw_args,
+                            ) {
+                                Some(Ok(Some(expanded))) => super::PasteOutcome::Text(expanded),
+                                Some(Ok(None)) => super::PasteOutcome::Handled,
+                                Some(Err(message)) => super::PasteOutcome::Error(message),
+                                None => super::PasteOutcome::Text(raw),
+                            },
+                        _ => super::PasteOutcome::Text(raw),
+                    };
+                    match expanded {
+                        super::PasteOutcome::Handled => (state, super::Action::Continue),
+                        super::PasteOutcome::Error(message) =>
+                            (
+                                super::show_toast(
+                                    state,
+                                    crate::tui_screens::toast_make(
+                                    crate::i18n::tr("Failed to run command".to_string()),
+                                    crate::tui_screens::Toast_error,
+                                    message,
+                                ),
+                                ),
+                                super::Action::Continue,
+                            ),
+                        super::PasteOutcome::Text(text) => {
+                            let (state, text) = if super::is_goal_command_text(text) || text.trim().to_string() == "" {
+                                (state, text)
+                            } else {
+                                super::fold_reply_target(state, text)
+                            };
+                            let files = state.input.files;
+                            let entry = super::composer_history_entry(state);
+                            { let _ = crate::prompt_attach::append_history(
+                                crate::platform::paths::current(()).state,
+                                state.input.history,
+                                entry,
+                            ); }
+                            let input =
+                                crate::tui_input::reset_composer(crate::tui_input::append_history(state.input, entry));
+                            let state = super::warn_unreadable(state, files);
+                            let home = super::is_home(state);
+                            let state =
+                                super::admit_pending(state.input.mentions, state, super::Delivery::Queue, text, files);
+                            let state = super::sync_input(super::State { input: input, ..state });
+                            let state = if home { super::reroll_placeholder(state) } else { state };
+                            if super::session_drain_active(state) {
+                                (state, super::Action::Continue)
+                            } else {
+                                let entry = state.queued.clone().into_iter().rev().collect::<Vec<_>>()[0].clone();
+                                if !super::is_goal_command_text(text) {
+                                    super::admit_user(entry.pending_id, files, entry.pending_admitted_at, state, text);
+                                    let live = crate::tui_live::begin_turn(state.live, text);
+                                    (super::State { live: live, ..state }, super::Action::Submit(text))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+            ),
+        "session.tab.close" | "session.tab.reopen" | "session.tab.next" | "session.tab.previous" | "session.tab.next_unread" | "session.tab.previous_unread" | "session.tab.history.back" | "session.tab.history.forward" | "session.tab.select.1" | "session.tab.select.2" | "session.tab.select.3" | "session.tab.select.4" | "session.tab.select.5" | "session.tab.select.6" | "session.tab.select.7" | "session.tab.select.8" | "session.tab.select.9" | "session.tab.select.10" =>
+            Some(
+                if !state.session_tabs_enabled {
+                (state, super::Action::Continue)
+            } else {
+                let key = match command.as_str() {
+                    "session.tab.close" => crate::tui_sidebar::Leader_w,
+                    "session.tab.reopen" => crate::tui_sidebar::Ctrl_shift_t,
+                    "session.tab.next" => crate::tui_sidebar::Ctrl_tab,
+                    "session.tab.previous" => crate::tui_sidebar::Ctrl_shift_tab,
+                    "session.tab.next_unread" => crate::tui_sidebar::Alt_shift_down,
+                    "session.tab.previous_unread" => crate::tui_sidebar::Alt_shift_up,
+                    "session.tab.history.back" => crate::tui_sidebar::History_back,
+                    "session.tab.history.forward" => crate::tui_sidebar::Ctrl_i,
+                    select =>
+                        crate::tui_sidebar::Leader_digit(
+                            select[19 as usize..(19 + (select.len() as i64) - 19) as usize].to_string().parse::<i64>().unwrap(),
+                        ),
+                };
+                let overlaid = crate::tui_sidebar::TuiSidebar {
+                    tabs: state.tabs.tabs.clone().into_iter().map(|__rt_a0| super::tab_status_of(state, __rt_a0)).collect::<Vec<_>>(),
+                    ..state.tabs
+                };
+                let (tabs, action) = crate::tui_sidebar::step_tabs(overlaid, key);
+                let tabs = crate::tui_sidebar::TuiSidebar {
+                    tabs: tabs.tabs.clone().into_iter().map(|tab: crate::tui_sidebar::Tab| crate::tui_sidebar::TuiSidebar { busy: false, attention: None, unread: None, ..tab }).collect::<Vec<_>>(),
+                    ..tabs
+                };
+                let state = super::sync_tab_window(crate::tui_sidebar::TabsState { tabs: tabs, ..state });
+                match action {
+                    crate::tui_sidebar::Activate(session_id) => (state, super::Action::Activate_session(session_id)),
+                    crate::tui_sidebar::Reopened(session_id) => (state, super::Action::Activate_session(session_id)),
+                    crate::tui_sidebar::Closed(session_id) => super::after_tab_close(state, session_id),
+                    crate::tui_sidebar::No_tab_action => (state, super::Action::Continue),
+                }
+            },
+            ),
+        "variant.cycle" => Some(super::cycle_variant(state)),
+        "variant.list" =>
+            Some(
+                if state.variants == vec![] {
+                (
+                    super::show_toast(
+                        state,
+                        crate::tui_screens::toast_make(
+                        "No variants available".to_string(),
+                        crate::tui_screens::Toast_info,
+                        "The current model does not support any variants.".to_string(),
+                    ),
+                    ),
+                    super::Action::Continue,
+                )
+            } else {
+                (super::open_dialog(state, super::DialogKind::Variants), super::Action::Continue)
+            },
+            ),
+        "mcp.list" => Some((super::open_dialog(state, super::DialogKind::Mcps), super::Action::Continue)),
+        "prompt.skills" => Some((super::open_dialog(state, super::DialogKind::Skills), super::Action::Continue)),
+        "prompt.stash" =>
+            Some(
+                if state.input.text == "" {
+                (state, super::Action::Continue)
+            } else {
+                (super::close_dialog(state), super::Action::Stash_push(super::composer_history_entry(state)))
+            },
+            ),
+        "prompt.stash.pop" =>
+            Some(
+                if state.screens.stash_entries == vec![] {
+                (state, super::Action::Continue)
+            } else {
+                (super::close_dialog(state), super::Action::Stash_pop)
+            },
+            ),
+        "prompt.stash.list" =>
+            Some(
+                if state.screens.stash_entries == vec![] {
+                (state, super::Action::Continue)
+            } else {
+                (super::open_dialog(state, super::DialogKind::Stash), super::Action::Continue)
+            },
+            ),
+        "opencode.settings" => Some((super::open_dialog(state, super::DialogKind::Settings), super::Action::Continue)),
+        "open.menu" => Some((super::open_dialog(state, super::DialogKind::Open), super::Action::Continue)),
+        "session.move" => Some((super::open_dialog(state, super::DialogKind::Workspaces), super::Action::Continue)),
+        "automations.list" =>
+            Some(
+                {
+            let directory = super::tui(state).directory;
+            let view = super::AutomationsView {
+                av_directory: directory,
+                av_list: crate::tui_automations::empty_list_state,
+                av_open: None,
+                av_scroll: 0,
+            };
+            (
+                super::open_dialog(super::State { automations: Some(view), ..state }, super::DialogKind::Automations),
+                super::Action::Automations_fetch(directory),
+            )
+        },
+            ),
+        "workspace.directory" =>
+            Some(
+                if state.text_selection != None {
+                (state, super::Action::Continue)
+            } else {
+                let directory = super::tui(state).directory;
+                (
+                    super::open_dialog(
+                        super::State { working_directory_path: Some(directory), ..state },
+                        super::DialogKind::Working_directory,
+                    ),
+                    super::Action::Continue,
+                )
+            },
+            ),
+        "opencode.highlights" =>
+            Some(
+                (
+                super::open_panel(super::State { screen_scroll: 0, ..state }, super::PanelKind::Highlights),
+                super::Action::Continue,
+            ),
+            ),
+        "opencode.update" =>
+            Some(
+                {
+            let active = crate::tui_screens::update_active_initial(state.screens.update_state);
+            (
+                super::open_panel(super::State { update_active: active, ..state }, super::PanelKind::Update),
+                super::Action::Continue,
+            )
+        },
+            ),
+        "server.pair" => Some((super::open_panel(state, super::PanelKind::Pair), super::Action::Continue)),
+        "help.show" => Some((super::open_panel(state, super::PanelKind::Help), super::Action::Continue)),
+        "icon.mean" =>
+            Some(
+                (
+                super::open_panel(super::State { screen_scroll: 0, ..state }, super::PanelKind::Icon_mean),
+                super::Action::Continue,
+            ),
+            ),
+        "session.kill-current" => Some((state, super::Action::Command("kill-currentsession:".to_string()))),
+        "file.preview" => Some(super::open_file_list(state)),
+        "opencode.status" => Some((super::open_panel(state, super::PanelKind::Status), super::Action::Continue)),
+        "opencode.debug" => Some((super::open_panel(state, super::PanelKind::Debug), super::Action::Continue)),
+        "usage.show" => Some((super::open_usage(state), super::Action::Continue)),
+        "messages.copy" =>
+            Some(
+                {
+            let mut session = super::tui(state).session;
+            let history = crate::session::history(session);
+            let boundary = match session.revert {
+                None => (history.len() as i64),
+                Some(revert) => {
+                    // RT-TODO: recursive local fn find as closure; recursion needs a fn item or fixpoint in compile phase
+                    let find = |index| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                            [] => (history.len() as i64),
+                            [message, rest @ ..] =>
+                                if crate::message::id(message) == revert.messageID {
+                                    index
+                                } else {
+                                    find(index + 1, rest)
+                                },
+                        };
+                    find(0, history)
+                }
+            };
+            // RT-TODO: recursive local fn last as closure; recursion needs a fn item or fixpoint in compile phase
+            let last = |index| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                    [] => None,
+                    [message, rest @ ..] =>
+                        if index >= boundary {
+                            None
+                        } else {
+                            match last(index + 1, rest) {
+                                found @ Some(_) => found,
+                                None =>
+                                    match message {
+                                        crate::message::Assistant(m) =>
+                                            Some(
+                                                crate::fuzzy::trim_js(
+                                                m.content.clone().into_iter().filter_map(|__rt_arg| match __rt_arg { crate::message::Text(t) => Some(t.text), _ => None }).collect::<Vec<_>>().join("\n"),
+                                            ),
+                                            ),
+                                        crate::message::Compaction { status: crate::message::Compaction_completed { summary, .. }, .. } if crate::fuzzy::trim_js(summary) != "" => Some(crate::fuzzy::trim_js(summary)),
+                                        _ => None,
+                                    },
+                            }
+                        },
+                };
+            match last(0, history) {
+                None =>
+                    (
+                        super::show_toast(
+                            state,
+                            crate::tui_screens::toast_make(
+                            crate::tui_screens::Toast_error,
+                            "No assistant messages found".to_string(),
+                        ),
+                        ),
+                        super::Action::Continue,
+                    ),
+                Some("") =>
+                    (
+                        super::show_toast(
+                            state,
+                            crate::tui_screens::toast_make(
+                            crate::tui_screens::Toast_error,
+                            "No text content found in last assistant message".to_string(),
+                        ),
+                        ),
+                        super::Action::Continue,
+                    ),
+                Some(text) =>
+                    (
+                        state,
+                        super::Action::Copy_with_toast((text, "Message copied to clipboard!".to_string(), "Failed to copy to clipboard".to_string())),
+                    ),
+            }
+        },
+            ),
+        "messages.reply" =>
+            Some(
+                {
+            let history = crate::session::history(super::tui(state).session);
+            let last = history.clone().into_iter().fold(None, |acc, message| match message {
+                    crate::message::Assistant(_) if super::message_reply_text(message) != "" => Some(message),
+                    _ => acc,
+                });
+            match last {
+                None =>
+                    (
+                        super::show_toast(
+                            state,
+                            crate::tui_screens::toast_make(
+                            crate::tui_screens::Toast_error,
+                            "No assistant messages found".to_string(),
+                        ),
+                        ),
+                        super::Action::Continue,
+                    ),
+                Some(message) => (super::reply_to_message(state, message), super::Action::Continue),
+            }
+        },
+            ),
+        "messages.reply.clear" => Some((super::State { reply_target: None, ..state }, super::Action::Continue)),
+        "session.copy.id" =>
+            Some(
+                (
+                state,
+                super::Action::Copy_with_toast((
+                    crate::session::id(super::tui(state).session),
+                    "Session ID copied to clipboard!".to_string(),
+                    "Failed to copy session ID".to_string(),
+                )),
+            ),
+            ),
+        "session.copy" =>
+            Some(
+                {
+            let mut session = super::tui(state).session;
+            let text =
+                crate::session_cmd::format_session_transcript(true, true, session, crate::session::history(session));
+            (
+                state,
+                super::Action::Copy_with_toast((
+                    text,
+                    "Session transcript copied to clipboard!".to_string(),
+                    "Failed to copy session transcript".to_string(),
+                )),
+            )
+        },
+            ),
+        "session.export" => Some((super::open_export(state), super::Action::Continue)),
+        "session.rename" if super::is_home(state) =>
+            Some(
+                (
+                super::show_toast(
+                    state,
+                    crate::tui_screens::toast_make(crate::tui_screens::Toast_warning, "Open a session first".to_string()),
+                ),
+                super::Action::Continue,
+            ),
+            ),
+        "session.rename" =>
+            Some(
+                {
+            let state = super::State {
+                rename_target: None,
+                rename_text: super::tui(state).session.title.clone().unwrap_or("".to_string()),
+                rename_cursor: (super::tui(state).session.title.clone().unwrap_or("".to_string()).len() as i64),
+                ..state
+            };
+            (super::open_panel(state, super::PanelKind::Rename), super::Action::Continue)
+        },
+            ),
+        "theme.mode" | "theme.switch_mode" =>
+            Some(
+                {
+            let next = match state.theme_mode {
+                crate::tui_theme::Dark => crate::tui_theme::Light,
+                crate::tui_theme::Light => crate::tui_theme::Dark,
+            };
+            if crate::tui_themes::supports_mode(state.themes, state.theme_name, next) {
+                let (state, _action) = super::toggle_theme_mode(state);
+                super::toggle_setting(
+                    state,
+                    "theme.mode".to_string(),
+                    crate::tui_dialogs::SString(
+                    match next {
+                    crate::tui_theme::Dark => "dark".to_string(),
+                    crate::tui_theme::Light => "light".to_string(),
+                },
+                ),
+                )
+            } else {
+                (super::close_dialog(state), super::Action::Continue)
+            }
+        },
+            ),
+        "theme.mode.lock" =>
+            Some(
+                {
+            let locked = match super::stored_setting(state, vec!["theme".to_string(), "mode".to_string()]) {
+                Some(crate::tui_dialogs::SString("dark" | "light")) => true,
+                _ => false,
+            };
+            let next = if locked {
+                "system".to_string()
+            } else {
+                match state.theme_mode {
+                    crate::tui_theme::Dark => "dark".to_string(),
+                    crate::tui_theme::Light => "light".to_string(),
+                }
+            };
+            let state = if locked { super::apply_system_theme_mode(state) } else { state };
+            super::toggle_setting(state, "theme.mode".to_string(), crate::tui_dialogs::SString(next))
+        },
+            ),
+        "app.toggle.animations" =>
+            Some(
+                {
+            let mut current = match super::stored_setting(state, vec!["animations".to_string()]) {
+                Some(crate::tui_dialogs::SBool(value)) => value,
+                _ => true,
+            };
+            super::toggle_setting(state, "animations".to_string(), crate::tui_dialogs::SBool(!current))
+        },
+            ),
+        "app.toggle.file_context" =>
+            Some(
+                {
+            let mut current = match super::stored_setting(state, vec!["prompt".to_string(), "editor".to_string()]) {
+                Some(crate::tui_dialogs::SBool(value)) => value,
+                _ => true,
+            };
+            super::toggle_setting(state, "prompt.editor".to_string(), crate::tui_dialogs::SBool(!current))
+        },
+            ),
+        "app.toggle.paste_summary" =>
+            Some(
+                {
+            let enabled = match super::stored_setting(state, vec!["prompt".to_string(), "paste".to_string()]) {
+                Some(crate::tui_dialogs::SString("full")) => false,
+                _ => true,
+            };
+            super::toggle_setting(
+                state,
+                "prompt.paste".to_string(),
+                crate::tui_dialogs::SString(if enabled { "full".to_string() } else { "compact".to_string() }),
+            )
+        },
+            ),
+        "terminal.title.toggle" =>
+            Some(
+                {
+            let mut current = match super::stored_setting(state, vec!["terminal".to_string(), "title".to_string()]) {
+                Some(crate::tui_dialogs::SBool(value)) => value,
+                _ => true,
+            };
+            super::toggle_setting(state, "terminal.title".to_string(), crate::tui_dialogs::SBool(!current))
+        },
+            ),
+        _ => None,
+    }
+}

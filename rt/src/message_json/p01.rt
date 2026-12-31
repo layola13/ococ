@@ -1,0 +1,439 @@
+// Ported from lib/message_json.ml (ococ 0.1.249).
+// Part p01 of crate::message_json; split at declaration boundaries.
+// RT-TODO: unannotated OCaml parameter/return types are generics or omitted for the compile phase.
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+// Shared translation helpers (OCaml stdlib semantics used by this module).
+pub fn str_concat(a: &str, b: &str) -> String { format!("{}{}", a, b) }
+pub fn vec_concat<T: Clone>(a: Vec<T>, b: Vec<T>) -> Vec<T> { let mut v = a; v.extend(b); v }
+pub fn cmp_i64<T: Ord>(a: &T, b: &T) -> i64 { if a < b { -1 } else if a > b { 1 } else { 0 } }
+pub fn list_assoc_opt<K: PartialEq + Clone, V: Clone>(key: &K, list: &Vec<(K, V)>) -> Option<V> {
+    list.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+}
+pub fn list_remove_assoc<K: PartialEq + Clone, V: Clone>(key: &K, list: &Vec<(K, V)>) -> Vec<(K,
+    V)> {
+    list.iter().filter(|(k, _)| k != key).cloned().collect()
+}
+pub fn list_fold_left2<A: Clone, B: Clone, C, F: Fn(C, A, B) -> C>(f: F, init: C, xs: &Vec<A>, ys: &Vec<B>) -> C {
+    xs.iter().cloned().zip(ys.iter().cloned()).fold(init, |acc, (a, b)| f(acc, a, b))
+}
+pub fn sys_readdir(path: &str) -> Result<Vec<String>, String> {
+    let entries = std::fs::read_dir(path).map_err(|e| e.to_string())?;
+    let mut names = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|e| e.to_string())?;
+        names.push(entry.file_name().to_string_lossy().into_owned());
+    }
+    Ok(names)
+}
+pub fn unix_mkdir(path: &str, perm: i64) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::create_dir(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists { "EEXIST".to_string() } else { e.to_string() }
+    })?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(perm as u32)).map_err(|e| e.to_string())
+}
+pub fn unix_openfile(path: &str, flags: &Vec<String>, perm: i64) -> Result<std::fs::File, String> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let mut opts = std::fs::OpenOptions::new();
+    let has = |f: &str| flags.iter().any(|x| x == f);
+    if has("O_WRONLY") { opts.write(true); }
+    if has("O_RDWR") { opts.read(true).write(true); }
+    if !has("O_WRONLY") && !has("O_RDWR") { opts.read(true); }
+    if has("O_CREAT") { opts.create(true); }
+    if has("O_EXCL") { opts.create_new(true); }
+    if has("O_TRUNC") { opts.truncate(true); }
+    if has("O_APPEND") { opts.append(true); }
+    opts.mode(perm as u32);
+    opts.open(path).map_err(|e| e.to_string())
+}
+pub fn really_input_string(ic: &mut std::io::BufReader<std::fs::File>, n: i64) -> String {
+    use std::io::Read as _;
+    let mut buf = vec![0u8; n as usize];
+    ic.read_exact(&mut buf).expect("really_input_string");
+    String::from_utf8_lossy(&buf).into_owned()
+}
+pub fn string_escaped(s: &str) -> String {
+    // OCaml String.escaped: quote, backslash, \n \r \t, other
+    // non-printable bytes as \ddd.
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'"' => out.push_str("\\\""),
+            b'\\' => out.push_str("\\\\"),
+            b'\n' => out.push_str("\\n"),
+            b'\r' => out.push_str("\\r"),
+            b'\t' => out.push_str("\\t"),
+            0x20..=0x7e => out.push(b as char),
+            _ => out.push_str(&format!("\\{:03}", b)),
+        }
+    }
+    out
+}
+pub fn hashtbl_hash<T: std::hash::Hash>(x: &T) -> i64 {
+    // RT-TODO: OCaml Hashtbl.hash values differ; only equality grouping
+    // is observable at the call sites in this module.
+    use std::hash::Hasher as _;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    x.hash(&mut h);
+    (h.finish() & 0x3fff_ffff) as i64
+}
+pub fn unix_isatty(fd: i64) -> bool {
+    use std::io::IsTerminal as _;
+    match fd {
+        0 => std::io::stdin().is_terminal(),
+        1 => std::io::stdout().is_terminal(),
+        2 => std::io::stderr().is_terminal(),
+        // RT-TODO: Unix.isatty on a non-standard fd has no std equivalent.
+        _ => false,
+    }
+}
+pub fn unix_read(fd: i64, buf: &mut Vec<u8>, off: i64, len: i64) -> i64 {
+    use std::io::Read as _;
+    use std::os::unix::io::FromRawFd as _;
+    // Borrow the fd without taking ownership (ManuallyDrop).
+    let mut file = std::mem::ManuallyDrop::new(unsafe { std::fs::File::from_raw_fd(fd as i32) });
+    
+    let start = off as usize;
+    let end = start + len as usize;
+    match file.read(&mut buf[start..end]) {
+        Ok(n) => n as i64,
+        Err(e) => panic!("Unix.read: {}", e),
+    }
+}
+pub fn random_self_init() {
+    // RT-TODO: seed quality; OCaml Random.self_init seeds from entropy.
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0x9e3779b97f4a7c15);
+    RANDOM_STATE.store(seed | 1, std::sync::atomic::Ordering::Relaxed);
+}
+pub static RANDOM_STATE: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0x2545f4914f6cdd1d);
+pub fn random_int(bound: i64) -> i64 {
+    // xorshift64*; RT-TODO: not OCaml Random's algorithm or distribution
+    // quality, only the [0, bound) range is preserved.
+    let mut x = RANDOM_STATE.load(std::sync::atomic::Ordering::Relaxed);
+    if x == 0 { x = 0x2545f4914f6cdd1d; }
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    RANDOM_STATE.store(x, std::sync::atomic::Ordering::Relaxed);
+    let r = x.wrapping_mul(0x2545f4914f6cdd1d);
+    (r % (bound as u64)) as i64
+}
+pub fn input_line(ic: &mut std::io::BufReader<std::fs::File>) -> Result<String, String> {
+    use std::io::BufRead as _;
+    let mut line = String::new();
+    match ic.read_line(&mut line) {
+        Ok(0) => Err("End_of_file".to_string()),
+        Ok(_) => Ok(line.trim_end_matches(['\n', '\r']).to_string()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/* JSON encoding/decoding for Session.Message.Info, mirroring
+   opencode packages/schema/src/session-message.ts plus model.ts
+   (Model.Ref), tool.ts (Tool.Content), token-usage.ts and
+   session-error.ts.
+
+   Encoded shape follows the original schema exactly: a tagged
+   [type], Base fields [id], optional [metadata] (omitted when
+   absent, per the schema [optional] helper), and [time] as a nested
+   object of DateTimeUtcFromMillis numbers (milliseconds). Assistant
+   [content] items are tagged by [type] (text/reasoning/tool) and
+   tool [state] by [status] (streaming/running/completed/error).
+   All Session.Message.Info variants decode, including
+   location-switched, skill and shell. */
+pub type Json = crate::message::Json;
+
+/* let* is Result bind, translated with ? */
+
+pub fn opt_field<T0, T1>(name: String, value: T0, fields: T1) {
+
+match value { None => { fields }, Some(v) => { { let mut __v = vec![(name, v)]; __v.extend(fields);
+                __v } } }
+}
+
+pub fn record_to_json<T0>(fields: T0) {
+
+crate::message::Json::Object(fields)
+}
+
+pub fn record_of_json<T0>(__arg: T0) {
+match __arg { crate::message::Json::Object(fields) => { Ok(fields) }, _ => { Error("expected object") } }
+}
+
+pub fn field<T0>(name: String, fields: T0) {
+
+list_assoc_opt(&name, &fields)
+}
+
+pub fn required<T0>(name: String, fields: T0) {
+
+match field(name, fields) { Some(value) => { Ok(value) }, None => { Error((str_concat(&"missing field: ",
+                        &name))) } }
+}
+
+pub fn as_string<T0>(__arg: T0) {
+match __arg { crate::message::Json::String(s) => { Ok(s) }, _ => { Error("expected string") } }
+}
+
+pub fn as_bool<T0>(__arg: T0) {
+match __arg { crate::message::Json::Bool(b) => { Ok(b) }, _ => { Error("expected boolean") } }
+}
+
+pub fn as_array<T0>(__arg: T0) {
+match __arg { crate::message::Json::Array(items) => { Ok(items) }, _ => { Error("expected array") } }
+}
+
+pub fn as_float<T0>(__arg: T0) {
+match __arg { crate::message::Json::Int(i) => { Ok(((i as f64))) }, crate::message::Json::Float(f) => { Ok(f) },
+        _ => { Error("expected number") } }
+}
+
+pub fn as_int<T0>(__arg: T0) {
+match __arg { crate::message::Json::Int(i) => { Ok(i) }, crate::message::Json::Float(f) if (f.fract() == 0.0) => { Ok(((f as i64))) },
+        _ => { Error("expected integer") } }
+}
+
+pub fn as_int64<T0>(__arg: T0) {
+match __arg { crate::message::Json::Int(i) => { Ok((i)) }, crate::message::Json::Float(f) if (f.fract() == 0.0) => { Ok(((f as i64))) },
+        _ => { Error("expected integer") } }
+}
+
+pub fn opt_string<T0>(fields: T0, name: String) {
+
+match field(name, fields) { None => { Ok(None) }, Some(value) => { { let s = as_string(value)?;
+                Ok((Some(s))) } } }
+}
+
+pub fn opt_int<T0>(fields: T0, name: String) {
+
+match field(name, fields) { None => { Ok(None) }, Some(value) => { { let i = as_int(value)?;
+                Ok((Some(i))) } } }
+}
+
+pub fn opt_float<T0>(fields: T0, name: String) {
+
+match field(name, fields) { None => { Ok(None) }, Some(value) => { { let f = as_float(value)?;
+                Ok((Some(f))) } } }
+}
+
+pub fn opt_record<T0>(fields: T0, name: String) {
+
+match field(name, fields) { None => { Ok(None) }, Some(value) => { { let record = record_of_json(value)?;
+                Ok((Some(record))) } } }
+}
+
+pub fn int64_to_json<T0>(value: T0) {
+
+if ((cmp_i64(&value, &(min_int)) >= 0) && (cmp_i64(&value, &(max_int)) <= 0)) { crate::message::Json::Int((value)) } else { crate::message::Json::Float(((value as f64))) }
+}
+
+pub fn time_to_json<T0>(fields: T0) {
+
+crate::message::Json::Object((fields.iter().cloned().filter_map((|(name, value)| {  value.map((|v| {  (name,
+                                int64_to_json(v)) })) })).collect::<Vec<_>>()))
+}
+
+pub fn time_field<T0>(fields: T0, name: String) {
+
+match field("time", fields) { None => { Error("missing field: time") }, Some(value) => { { let time = record_of_json(value)?;
+                (match field(name, time) { None => { Error((str_concat(&"missing field: time.",
+                                &name))) }, Some(v) => { as_int64(v) } }) } } }
+}
+
+pub fn opt_time_field<T0>(fields: T0, name: String) {
+
+match field("time", fields) { None => { Ok(None) }, Some(value) => { { let time = record_of_json(value)?;
+                (match field(name, time) { None => { Ok(None) }, Some(v) => { { let t = as_int64(v)?;
+                                Ok((Some(t))) } } }) } } }
+}
+
+/* Model.Ref: { id, providerID, variant? } */
+pub fn model_ref_to_json(ref_: crate::message::ModelRef) {
+
+crate::message::Json::Object(({ let mut __v = vec![("id", crate::message::Json::String(ref_.id))];
+                __v.extend({ let mut __v = vec![("providerID", crate::message::Json::String(ref_.providerID))];
+                        __v.extend(opt_field("variant", (ref_.variant.map((|v| {  crate::message::Json::String(v) }))),
+                                Vec::new())); __v }); __v }))
+}
+
+pub fn model_ref_of_json<T0>(value: T0) {
+
+{ let fields = record_of_json(value)?; { let id = (required("id", fields)).and_then(as_string)?;
+            { let providerID = (required("providerID", fields)).and_then(as_string)?;
+                { let variant = opt_string(fields, "variant")?; Ok(/*RT-TODO: record type*/ crate::message::Record { id,
+                            providerID, variant }) } } } }
+}
+
+/* SessionError.Error: { type, message, status?, response?,
+   retryAfterMs? } (par200: response.body carries the raw
+   provider refusal body, as the original records it on the
+   idle/assistant error). */
+pub fn error_to_json(error: crate::message::Error) {
+
+crate::message::Json::Object(({ let mut __v = vec![("type", crate::message::Json::String(error.type_))];
+                __v.extend({ let mut __v = vec![("message", crate::message::Json::String(error.message))];
+                        __v.extend(opt_field("status", (error.status.map((|v| {  crate::message::Json::Int(v) }))),
+                                (opt_field("response", (error.response_body.map((|body| {  crate::message::Json::Object(vec![("body",
+                                crate::message::Json::String(body))]) }))), (opt_field("retryAfterMs",
+                                (error.retryAfterMs.map((|v| {  crate::message::Json::Int(v) }))),
+                                Vec::new())))))); __v }); __v }))
+}
+
+pub fn error_of_json<T0>(value: T0) {
+
+{ let fields = record_of_json(value)?; { let type_ = (required("type", fields)).and_then(as_string)?;
+            { let message = (required("message", fields)).and_then(as_string)?;
+                { let status = opt_int(fields, "status")?; { let retryAfterMs = opt_int(fields,
+                            "retryAfterMs")?; { let response_body = match field("response",
+                                fields) { None => { Ok(None) }, Some(value) => { { let response = record_of_json(value)?;
+                                opt_string(response, "body") } } }?; Ok(/*RT-TODO: record type*/ crate::message::Record { type_,
+                                message, status, retryAfterMs, response_body }) } } } } } }
+}
+
+pub fn opt_error<T0>(fields: T0, name: String) {
+
+match field(name, fields) { None => { Ok(None) }, Some(value) => { { let error = error_of_json(value)?;
+                Ok((Some(error))) } } }
+}
+
+/* Assistant snapshot { start?, end?, files? } / retry
+   { attempt, at, error } (session-message.ts) */
+pub fn snapshot_to_json(snap: crate::message::AssistantSnapshot) {
+
+crate::message::Json::Object((opt_field("start", (snap.start.map((|v| {  crate::message::Json::String(v) }))),
+                (opt_field("end", (snap.end_.map((|v| {  crate::message::Json::String(v) }))),
+                        (opt_field("files", (snap.files.map((|files| {  crate::message::Json::Array((files.iter().cloned().map((|f| {  crate::message::Json::String(f) })).collect::<Vec<_>>())) }))),
+                                Vec::new())))))))
+}
+
+pub fn snapshot_of_json<T0>(value: T0) {
+
+{ let fields = record_of_json(value)?; { let start = opt_string(fields, "start")?;
+            { let end_ = opt_string(fields, "end")?; { let files = match field("files",
+                        fields) { None => { Ok(None) }, Some(crate::message::Json::Array(items)) => { items.iter().cloned().rev().fold((Ok(Vec::new())),
+                                |__acc, __x| ((|item, acc| {  { let rest = acc?; { let file = as_string(item)?;
+                                Ok(({ let mut __v = vec![file]; __v.extend(rest); __v })) } } }))(__x,
+                                __acc)).map(|__x| Some(__x)) }, Some(_) => { Error("expected snapshot.files array") } }?;
+                    Ok(/*RT-TODO: record type*/ crate::message::Record { start, end_, files }) } } } }
+}
+
+pub fn retry_to_json(retry: crate::message::AssistantRetry) {
+
+crate::message::Json::Object(vec![("attempt", crate::message::Json::Int(retry.attempt)), ("at", crate::message::Json::Float(((retry.at as f64)))),
+            ("error", error_to_json(retry.error))])
+}
+
+pub fn retry_of_json<T0>(value: T0) {
+
+{ let fields = record_of_json(value)?; { let attempt = (required("attempt", fields)).and_then(as_int)?;
+            if (attempt <= 0) { Error("expected positive retry.attempt") } else { { let at = (required("at",
+                            fields)).and_then(as_int64)?; { let error = match field("error",
+                            fields) { Some(value) => { error_of_json(value) }, None => { Error("missing field: error") } }?;
+                        Ok(/*RT-TODO: record type*/ crate::message::Record { attempt, at, error }) } } } } }
+}
+
+/* TokenUsage.Info: { input, output, reasoning, cache: { read, write } } */
+pub fn tokens_to_json(tokens: crate::message::Tokens) {
+
+crate::message::Json::Object(vec![("input", crate::message::Json::Float(tokens.input)), ("output",
+                crate::message::Json::Float(tokens.output)), ("reasoning", crate::message::Json::Float(tokens.reasoning)),
+            ("cache", crate::message::Json::Object(vec![("read", crate::message::Json::Float(tokens.cache_read)),
+                        ("write", crate::message::Json::Float(tokens.cache_write))]))])
+}
+
+pub fn tokens_of_json<T0>(value: T0) {
+
+{ let fields = record_of_json(value)?; { let input = (required("input", fields)).and_then(as_float)?;
+            { let output = (required("output", fields)).and_then(as_float)?; { let reasoning = (required("reasoning",
+                            fields)).and_then(as_float)?; { let cache = (required("cache",
+                                fields)).and_then(record_of_json)?; { let cache_read = (required("read",
+                                cache)).and_then(as_float)?; { let cache_write = (required("write",
+                                cache)).and_then(as_float)?; Ok(/*RT-TODO: record type*/ crate::message::Record { input,
+                                output, reasoning, cache_read, cache_write }) } } } } } } }
+}
+
+/* Tool.Content: { type: "text", text } | { type: "file", uri, mime, name? } */
+pub fn tool_content_to_json<T0>(__arg: T0) {
+match __arg { crate::message::Json::ToolText({ text }) => { crate::message::Json::Object(vec![("type",
+                        crate::message::Json::String("text")), ("text", crate::message::Json::String(text))]) },
+        crate::message::Json::ToolFile({ uri, mime, name }) => { crate::message::Json::Object(({ let mut __v = vec![("type",
+                                crate::message::Json::String("file"))]; __v.extend({ let mut __v = vec![("uri",
+                                crate::message::Json::String(uri))]; __v.extend({ let mut __v = vec![("mime",
+                                crate::message::Json::String(mime))]; __v.extend(opt_field("name",
+                                (name.map((|v| {  crate::message::Json::String(v) }))), Vec::new()));
+                                __v }); __v }); __v })) } }
+}
+
+pub fn tool_content_of_json<T0>(value: T0) {
+
+{ let fields = record_of_json(value)?; { let type_ = (required("type", fields)).and_then(as_string)?;
+            match type_ { "text" => { { let text = (required("text", fields)).and_then(as_string)?;
+                        Ok((crate::message::Json::ToolText { text })) } }, "file" => { { let uri = (required("uri",
+                                fields)).and_then(as_string)?; { let mime = (required("mime",
+                                fields)).and_then(as_string)?; { let name = opt_string(fields,
+                                "name")?; Ok((crate::message::Json::ToolFile { uri, mime, name })) } } } },
+                other => { Error((str_concat(&"unknown tool content type: ", &other))) } } } }
+}
+
+pub fn tool_contents_to_json<T0>(items: T0) {
+
+crate::message::Json::Array((items.iter().cloned().map(tool_content_to_json).collect::<Vec<_>>()))
+}
+
+pub fn tool_contents_of_json<T0>(value: T0) {
+
+{ let items = as_array(value)?; items.iter().cloned().rev().fold((Ok(Vec::new())), |__acc,
+            __x| ((|item, acc| {  { let rest = acc?; { let content = tool_content_of_json(item)?;
+                                Ok(({ let mut __v = vec![content]; __v.extend(rest); __v })) } } }))(__x,
+                __acc)) }
+}
+
+/* Session.Message.ToolState, tagged by status. */
+pub fn tool_state_to_json<T0>(__arg: T0) {
+match __arg { crate::message::Json::Streaming({ input }) => { crate::message::Json::Object(vec![("status",
+                        crate::message::Json::String("streaming")), ("input", crate::message::Json::String(input))]) },
+        crate::message::Json::Running({ input, metadata, data }) => { crate::message::Json::Object(({ let mut __v = vec![("status",
+                                crate::message::Json::String("running"))]; __v.extend({ let mut __v = vec![("input",
+                                record_to_json(input))]; __v.extend({ let mut __v = vec![("metadata",
+                                record_to_json(metadata))]; __v.extend(opt_field("data",
+                                data, Vec::new())); __v }); __v }); __v })) }, crate::message::Json::Completed({ input,
+                content, metadata }) => { crate::message::Json::Object(({ let mut __v = vec![("status",
+                                crate::message::Json::String("completed"))]; __v.extend({ let mut __v = vec![("input",
+                                record_to_json(input))]; __v.extend({ let mut __v = vec![("content",
+                                tool_contents_to_json(content))]; __v.extend(opt_field("metadata",
+                                (metadata.map(record_to_json)), Vec::new())); __v }); __v });
+                        __v })) }, crate::message::Json::Error({ input, error, content, metadata }) => { crate::message::Json::Object(({ let mut __v = vec![("status",
+                                crate::message::Json::String("error"))]; __v.extend({ let mut __v = vec![("input",
+                                record_to_json(input))]; __v.extend({ let mut __v = vec![("error",
+                                error_to_json(error))]; __v.extend(opt_field("content",
+                                (content.map(tool_contents_to_json)), (opt_field("metadata",
+                                (metadata.map(record_to_json)), Vec::new())))); __v });
+                                __v }); __v })) } }
+}
+
+pub fn tool_state_of_json<T0>(value: T0) {
+
+{ let fields = record_of_json(value)?; { let status = (required("status", fields)).and_then(as_string)?;
+            match status { "streaming" => { { let input = (required("input", fields)).and_then(as_string)?;
+                        Ok((crate::message::Json::Streaming { input })) } }, "running" => { { let input = (required("input",
+                                fields)).and_then(record_of_json)?; { let metadata = (required("metadata",
+                                fields)).and_then(record_of_json)?; Ok((crate::message::Json::Running { input,
+                                metadata, data: field("data", fields) })) } } }, "completed" => { { let input = (required("input",
+                                fields)).and_then(record_of_json)?; { let content = (required("content",
+                                fields)).and_then(tool_contents_of_json)?; { let metadata = opt_record(fields,
+                                "metadata")?; Ok((crate::message::Json::Completed { input, content,
+                                metadata })) } } } }, "error" => { { let input = (required("input",
+                                fields)).and_then(record_of_json)?; { let error = (required("error",
+                                fields)).and_then(error_of_json)?; { let content = match field("content",
+                                fields) { None => { Ok(None) }, Some(value) => { { let items = tool_contents_of_json(value)?;
+                                Ok((Some(items))) } } }?; { let metadata = opt_record(fields,
+                                "metadata")?; Ok((crate::message::Json::Error(/*RT-TODO: record type*/ Record { input,
+                                error, content, metadata }))) } } } } }, other => { Error((str_concat(&"unknown tool state status: ",
+                                &other))) } } } }
+}

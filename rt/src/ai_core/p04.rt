@@ -1,0 +1,991 @@
+// Ported from lib/ai_core.ml (ococ 0.1.249)
+// --- Secret (secret.ts) + Auth (route/auth.ts) ---
+// A credential that never prints itself; header composition with
+// credential fallback. Env lookup is injected (ConfigProvider in
+// the original); headers are (name, value) pairs, names compared
+// case-insensitively like effect Headers.
+
+pub mod secret {
+    use crate::json::Json;
+
+    // type t = string
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Secret(pub String);
+
+    pub fn make(value: String) -> Secret {
+        Secret(value)
+    }
+    pub fn value(secret: &Secret) -> &str {
+        &secret.0
+    }
+    pub fn to_string(_secret: &Secret) -> &'static str {
+        "<redacted>"
+    }
+    pub fn to_json(_secret: &Secret) -> Json {
+        Json::String("<redacted>".to_string())
+    }
+    pub fn is_placeholder(secret: &Secret) -> bool {
+        secret.0 == "<redacted>"
+    }
+}
+
+pub mod auth {
+    use super::secret::{self, Secret};
+    use std::rc::Rc;
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Missing {
+        pub source: String,
+        pub message: String,
+    }
+
+    // type credential = { load : unit -> (Secret.t, missing) result }
+    pub struct Credential {
+        pub load: Rc<dyn Fn() -> Result<Secret, Missing>>,
+    }
+
+    // type definition = {
+    //   apply : (string*string) list ->
+    //             ((string*string) list, missing) result;
+    //   with_key : (credential -> definition) option }
+    pub struct Definition {
+        pub apply: Rc<
+            dyn Fn(
+                Vec<(String, String)>,
+            ) -> Result<Vec<(String, String)>, Missing>,
+        >,
+        pub with_key: Option<Rc<dyn Fn(Credential) -> Definition>>,
+    }
+
+    pub fn missing(source: &str) -> Missing {
+        Missing {
+            source: source.to_string(),
+            message: format!("Missing auth credential: {}", source),
+        }
+    }
+
+    pub fn set_header(
+        headers: Vec<(String, String)>,
+        name: &str,
+        value: &str,
+    ) -> Vec<(String, String)> {
+        let lower = name.to_ascii_lowercase();
+        let mut out: Vec<(String, String)> = headers
+            .into_iter()
+            .filter(|(k, _)| k.to_ascii_lowercase() != lower)
+            .collect();
+        out.push((lower, value.to_string()));
+        out
+    }
+
+    pub fn remove_header(
+        headers: Vec<(String, String)>,
+        name: &str,
+    ) -> Vec<(String, String)> {
+        let lower = name.to_ascii_lowercase();
+        headers
+            .into_iter()
+            .filter(|(k, _)| k.to_ascii_lowercase() != lower)
+            .collect()
+    }
+
+    pub fn get_header(
+        headers: &[(String, String)],
+        name: &str,
+    ) -> Option<String> {
+        let lower = name.to_ascii_lowercase();
+        headers
+            .iter()
+            .map(|(k, v)| (k.to_ascii_lowercase(), v.clone()))
+            .find(|(k, _)| *k == lower)
+            .map(|(_, v)| v)
+    }
+
+    pub fn make_definition(
+        apply: Rc<
+            dyn Fn(
+                Vec<(String, String)>,
+            ) -> Result<Vec<(String, String)>, Missing>,
+        >,
+        with_key: Option<Rc<dyn Fn(Credential) -> Definition>>,
+    ) -> Definition {
+        Definition { apply, with_key }
+    }
+
+    pub fn from_credential<F>(
+        source: Credential,
+        render: F,
+    ) -> Definition
+    where
+        F: Fn(&str) -> Vec<(String, String)> + 'static,
+    {
+        let load = source.load.clone();
+        make_definition(
+            Rc::new(move |headers| match load() {
+                Err(e) => Err(e),
+                Ok(secret) => Ok(render(secret::value(&secret))
+                    .into_iter()
+                    .fold(headers, |hs, (name, value)| {
+                        set_header(hs, &name, &value)
+                    })),
+            }),
+            None,
+        )
+    }
+
+    pub fn credential_bearer(cred: Credential) -> Definition {
+        from_credential(cred, |secret| {
+            vec![(
+                "authorization".to_string(),
+                format!("Bearer {}", secret),
+            )]
+        })
+    }
+
+    pub fn credential_header(cred: Credential, name: String) -> Definition {
+        from_credential(cred, move |secret| {
+            vec![(name.clone(), secret.to_string())]
+        })
+    }
+
+    pub fn credential_or_else(
+        cred: Credential,
+        that: Credential,
+    ) -> Credential {
+        let cred_load = cred.load.clone();
+        let that_load = that.load.clone();
+        Credential {
+            load: Rc::new(move || match cred_load() {
+                Ok(ok) => Ok(ok),
+                Err(_) => that_load(),
+            }),
+        }
+    }
+
+    pub fn secret_result(
+        key: Secret,
+        source: &str,
+    ) -> Result<Secret, Missing> {
+        if secret::value(&key) == "" {
+            Err(missing(source))
+        } else if secret::is_placeholder(&key) {
+            Err(Missing {
+                source: source.to_string(),
+                message:
+                    "The API key is the \"<redacted>\" placeholder a printed key leaves"
+                        .to_string(),
+            })
+        } else {
+            Ok(key)
+        }
+    }
+
+    // OCaml: optional ?(source = "optional value") key
+    pub fn optional(source: Option<&str>, key: Option<Secret>) -> Credential {
+        let source = source.unwrap_or("optional value").to_string();
+        Credential {
+            load: Rc::new(move || match &key {
+                None => Err(missing(&source)),
+                Some(key) => secret_result(key.clone(), &source),
+            }),
+        }
+    }
+
+    // OCaml: config ~env name
+    pub fn config<F>(env: F, name: String) -> Credential
+    where
+        F: Fn(&str) -> Option<String> + 'static,
+    {
+        Credential {
+            load: Rc::new(move || match env(&name) {
+                Some(value) if value != "" => Ok(secret::make(value)),
+                _ => Err(Missing {
+                    source: name.clone(),
+                    message: format!("{} is not set", name),
+                }),
+            }),
+        }
+    }
+
+    pub fn none() -> Definition {
+        make_definition(Rc::new(|headers| Ok(headers)), None)
+    }
+
+    pub fn remove(name: String) -> Definition {
+        make_definition(
+            Rc::new(move |headers| Ok(remove_header(headers, &name))),
+            None,
+        )
+    }
+
+    pub fn custom<F>(apply: F) -> Definition
+    where
+        F: Fn(Vec<(String, String)>)
+                -> Result<Vec<(String, String)>, Missing>
+            + 'static,
+    {
+        make_definition(Rc::new(apply), None)
+    }
+
+    pub fn with_key<F>(definition: Definition, override_: F) -> Definition
+    where
+        F: Fn(Credential) -> Definition + 'static,
+    {
+        make_definition(definition.apply, Some(Rc::new(override_)))
+    }
+
+    pub fn and_then(definition: Definition, that: Definition) -> Definition {
+        let definition_apply = definition.apply.clone();
+        let override_: Option<Rc<dyn Fn(Credential) -> Definition>> =
+            match &that.with_key {
+                Some(right_key) => {
+                    let right_key = right_key.clone();
+                    let definition_apply = definition_apply.clone();
+                    Some(Rc::new(move |cred| {
+                        and_then(
+                            make_definition(definition_apply.clone(), None),
+                            right_key(cred),
+                        )
+                    }))
+                }
+                None => match &definition.with_key {
+                    Some(override_fn) => {
+                        let override_fn = override_fn.clone();
+                        let that_apply = that.apply.clone();
+                        let that_with_key = that.with_key.clone();
+                        Some(Rc::new(move |cred| {
+                            and_then(
+                                override_fn(cred),
+                                Definition {
+                                    apply: that_apply.clone(),
+                                    with_key: that_with_key.clone(),
+                                },
+                            )
+                        }))
+                    }
+                    None => None,
+                },
+            };
+        let that_apply = that.apply.clone();
+        make_definition(
+            Rc::new(move |headers| match definition_apply(headers) {
+                Err(e) => Err(e),
+                Ok(headers) => that_apply(headers),
+            }),
+            override_,
+        )
+    }
+
+    pub fn or_else(definition: Definition, that: Definition) -> Definition {
+        let with_key = match &definition.with_key {
+            Some(_) => definition.with_key.clone(),
+            None => that.with_key.clone(),
+        };
+        let definition_apply = definition.apply.clone();
+        let that_apply = that.apply.clone();
+        make_definition(
+            Rc::new(move |headers| match definition_apply(headers.clone()) {
+                Ok(ok) => Ok(ok),
+                Err(_) => that_apply(headers),
+            }),
+            with_key,
+        )
+    }
+
+    pub fn bearer_of_credential(cred: Credential) -> Definition {
+        credential_bearer(cred)
+    }
+
+    pub fn bearer(key: Secret) -> Definition {
+        credential_bearer(optional(Some("value"), Some(key)))
+    }
+
+    pub fn header(name: String, key: Secret) -> Definition {
+        credential_header(optional(Some("value"), Some(key)), name)
+    }
+
+    #[derive(Clone, Debug)]
+    pub struct ApiKey {
+        pub env: Vec<String>,
+        pub header: String,
+        pub prefix: String,
+        pub auth_token: Option<bool>,
+    }
+
+    // OCaml: api_key ?header ?prefix ?auth_token env
+    pub fn api_key(
+        header: Option<String>,
+        prefix: Option<String>,
+        auth_token: Option<bool>,
+        env: Vec<String>,
+    ) -> ApiKey {
+        let header = header.unwrap_or_else(|| "authorization".to_string());
+        ApiKey {
+            env,
+            prefix: match prefix {
+                Some(prefix) => prefix,
+                None => {
+                    if header.to_ascii_lowercase() == "authorization" {
+                        "Bearer ".to_string()
+                    } else {
+                        "".to_string()
+                    }
+                }
+            },
+            header,
+            auth_token,
+        }
+    }
+
+    // OCaml: api_key_credential ~env key names
+    pub fn api_key_credential<F>(
+        env: F,
+        key: Option<Secret>,
+        names: &[String],
+    ) -> Credential
+    where
+        F: Fn(&str) -> Option<String> + Clone + 'static,
+    {
+        names.iter().fold(
+            optional(Some("apiKey"), key),
+            |loaded, name| {
+                credential_or_else(
+                    loaded,
+                    config(env.clone(), name.clone()),
+                )
+            },
+        )
+    }
+
+    pub fn from_api_key(format: ApiKey, cred: Credential) -> Definition {
+        from_credential(cred, move |secret| {
+            vec![(
+                format.header.clone(),
+                format!("{}{}", format.prefix, secret),
+            )]
+        })
+    }
+
+    // key: None = caller gave no key, Some None = apiKey:false,
+    // Some (Some k) = explicit key.
+    // OCaml: from_authentication ~env format key
+    pub fn from_authentication<F>(
+        env: F,
+        format: ApiKey,
+        key: Option<Option<Secret>>,
+    ) -> Definition
+    where
+        F: Fn(&str) -> Option<String> + Clone + 'static,
+    {
+        let render_format = format.clone();
+        let render = move |cred: Credential| {
+            from_api_key(render_format.clone(), cred)
+        };
+        match key {
+            Some(None) => with_key(none(), render),
+            Some(Some(k)) => {
+                let cred =
+                    api_key_credential(env, Some(k), &format.env.clone());
+                with_key(render(cred), render)
+            }
+            None => {
+                let cred = api_key_credential(env, None, &format.env.clone());
+                with_key(render(cred), render)
+            }
+        }
+    }
+
+    // toAIError: Authentication reason carrying the message.
+    pub fn to_ai_error(e: &Missing) -> (String, String) {
+        ("Authentication".to_string(), e.message.clone())
+    }
+}
+
+// --- Media (media.ts + utils/media-type.ts) ---
+
+pub mod media {
+    use crate::json::Json;
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum Source {
+        Bytes { data: String, media_type: String },
+        Base64 { data: String, media_type: String },
+        Url {
+            url: String,
+            media_type: Option<String>,
+            expires_at: Option<f64>,
+        },
+        Ref {
+            provider: String,
+            id: String,
+            media_type: Option<String>,
+        },
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Asset {
+        pub source: Source,
+        pub media_type: String,
+    }
+
+    // OCaml exception Invalid of string; raise (Invalid message)
+    // becomes Err(message) verbatim.
+    pub fn invalid<T>(message: &str) -> Result<T, String> {
+        Err(message.to_string())
+    }
+
+    pub fn starts_with(bytes: &str, prefix: &str) -> bool {
+        bytes.len() >= prefix.len() && &bytes[..prefix.len()] == prefix
+    }
+
+    pub fn ascii(bytes: &str, start: i64, len: i64) -> Option<String> {
+        if bytes.len() as i64 >= start + len {
+            Some(bytes[start as usize..(start + len) as usize].to_string())
+        } else {
+            None
+        }
+    }
+
+    // ai/src/utils/media-type.ts, shared with core Mime.
+    pub fn detect_media_type(bytes: &str) -> Option<String> {
+        crate::mime::detect_media_type(bytes)
+    }
+
+    pub fn file_media_type(bytes: &str, path: &str) -> Option<String> {
+        crate::mime::file_media_type(bytes, path)
+    }
+
+    pub fn media_type_extension(media_type: &str) -> Option<String> {
+        crate::mime::media_type_extension(media_type)
+    }
+
+    pub fn kind_of(media_type: &str) -> &'static str {
+        let lower = media_type.to_ascii_lowercase();
+        let has = |prefix: &str| starts_with(&lower, prefix);
+        if has("image/") {
+            "image"
+        } else if has("video/") {
+            "video"
+        } else if has("audio/") {
+            "audio"
+        } else if lower == "application/pdf" || has("text/") {
+            "document"
+        } else {
+            "other"
+        }
+    }
+
+    pub fn octet_stream() -> &'static str {
+        "application/octet-stream"
+    }
+
+    pub fn of_source(source: Source) -> Asset {
+        let declared = match &source {
+            Source::Bytes { media_type, .. } => Some(media_type.clone()),
+            Source::Base64 { media_type, .. } => Some(media_type.clone()),
+            Source::Url { media_type, .. } => media_type.clone(),
+            Source::Ref { media_type, .. } => media_type.clone(),
+        };
+        let media_type = match declared {
+            Some(t) => t,
+            None => match &source {
+                Source::Bytes { data, .. } => detect_media_type(data)
+                    .unwrap_or_else(|| octet_stream().to_string()),
+                _ => octet_stream().to_string(),
+            },
+        };
+        Asset { source, media_type }
+    }
+
+    // OCaml: bytes ?media_type data
+    pub fn bytes(media_type: Option<String>, data: String) -> Asset {
+        let media_type = match media_type {
+            Some(t) => t,
+            None => detect_media_type(&data)
+                .unwrap_or_else(|| octet_stream().to_string()),
+        };
+        of_source(Source::Bytes { data, media_type })
+    }
+
+    pub fn base64(data: String, media_type: String) -> Asset {
+        of_source(Source::Base64 { data, media_type })
+    }
+
+    // OCaml: url ?media_type ?expires_at value
+    pub fn url(
+        media_type: Option<String>,
+        expires_at: Option<f64>,
+        value: String,
+    ) -> Asset {
+        of_source(Source::Url { url: value, media_type, expires_at })
+    }
+
+    // OCaml: ref_ ?media_type provider id
+    pub fn ref_(
+        media_type: Option<String>,
+        provider: String,
+        id: String,
+    ) -> Asset {
+        of_source(Source::Ref { provider, id, media_type })
+    }
+
+    // data:<mime>(;params)*;base64,<data>, scheme case-insensitive
+    pub fn parse_data_url(value: &str) -> Option<Asset> {
+        let n = value.len();
+        if n < 5 || value[..5].to_ascii_lowercase() != "data:" {
+            return None;
+        }
+        let comma = value.find(',')?;
+        let header = &value[5..comma];
+        let parts: Vec<&str> = header.split(';').collect();
+        match parts.split_first() {
+            Some((mime, params))
+                if *mime != ""
+                    && params
+                        .iter()
+                        .any(|p| p.to_ascii_lowercase() == "base64")
+                    && parts.iter().all(|p| *p != "") =>
+            {
+                Some(base64(value[comma + 1..].to_string(), mime.to_string()))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn from_data_url(value: &str) -> Result<Asset, String> {
+        match parse_data_url(value) {
+            Some(asset) => Ok(asset),
+            None => invalid(
+                "Media data URLs must contain a MIME type and base64 data",
+            ),
+        }
+    }
+
+    // OCaml: from_tool_file ~uri ~mime
+    pub fn from_tool_file(uri: &str, mime: &str) -> Asset {
+        match parse_data_url(uri) {
+            Some(asset) => match &asset.source {
+                Source::Base64 { data, .. } => {
+                    base64(data.clone(), mime.to_string())
+                }
+                _ => asset,
+            },
+            None => {
+                let contains_scheme = uri
+                    .as_bytes()
+                    .windows(3)
+                    .any(|w| w == b"://");
+                if contains_scheme {
+                    url(Some(mime.to_string()), None, uri.to_string())
+                } else {
+                    base64(uri.to_string(), mime.to_string())
+                }
+            }
+        }
+    }
+
+    pub fn is_base64(value: &str) -> bool {
+        let bytes = value.as_bytes();
+        let n = bytes.len() as i64;
+        fn go(bytes: &[u8], n: i64, i: i64, padding: i64) -> bool {
+            if i >= n {
+                true
+            } else {
+                let c = bytes[i as usize];
+                if c == b'=' {
+                    padding < 2 && go(bytes, n, i + 1, padding + 1)
+                } else if padding > 0 {
+                    // only whitespace may follow padding
+                    (c == b' ' || c == b'\t' || c == b'\n' || c == b'\r')
+                        && go(bytes, n, i + 1, padding)
+                } else if (c >= b'A' && c <= b'Z')
+                    || (c >= b'a' && c <= b'z')
+                    || (c >= b'0' && c <= b'9')
+                    || c == b'+' || c == b'/' || c == b'-' || c == b'_'
+                    || c == b' ' || c == b'\t' || c == b'\n' || c == b'\r'
+                {
+                    go(bytes, n, i + 1, padding)
+                } else {
+                    false
+                }
+            }
+        }
+        go(bytes, n, 0, 0)
+    }
+
+    pub fn base64_decode_head(value: &str) -> String {
+        // decode at most the first 64 chars, like sniffBase64
+        let head = &value[..std::cmp::min(64, value.len())];
+        let value_of = |c: u8| -> i64 {
+            if c >= b'A' && c <= b'Z' {
+                c as i64 - b'A' as i64
+            } else if c >= b'a' && c <= b'z' {
+                c as i64 - b'a' as i64 + 26
+            } else if c >= b'0' && c <= b'9' {
+                c as i64 - b'0' as i64 + 52
+            } else if c == b'+' || c == b'-' {
+                62
+            } else if c == b'/' || c == b'_' {
+                63
+            } else {
+                -1
+            }
+        };
+        let chars: Vec<i64> = head
+            .bytes()
+            .filter_map(|c| {
+                if c == b'=' || c == b' ' || c == b'\t' || c == b'\n'
+                    || c == b'\r'
+                {
+                    None
+                } else {
+                    let v = value_of(c);
+                    if v < 0 { None } else { Some(v) }
+                }
+            })
+            .collect();
+        let mut buf: Vec<u8> = Vec::with_capacity(48);
+        let mut chunks = chars.chunks_exact(4);
+        for chunk in &mut chunks {
+            let n = (chunk[0] << 18)
+                | (chunk[1] << 12)
+                | (chunk[2] << 6)
+                | chunk[3];
+            buf.push(((n >> 16) & 0xff) as u8);
+            buf.push(((n >> 8) & 0xff) as u8);
+            buf.push((n & 0xff) as u8);
+        }
+        match chunks.remainder() {
+            [a, b, c] => {
+                let n = (a << 18) | (b << 12) | (c << 6);
+                buf.push(((n >> 16) & 0xff) as u8);
+                buf.push(((n >> 8) & 0xff) as u8);
+            }
+            [a, b] => {
+                let n = (a << 18) | (b << 12);
+                buf.push(((n >> 16) & 0xff) as u8);
+            }
+            _ => {}
+        }
+        String::from_utf8_lossy(&buf).into_owned()
+    }
+
+    pub fn require_media_type(
+        detected: Option<String>,
+    ) -> Result<String, String> {
+        match detected {
+            Some(t) => Ok(t),
+            None => invalid(
+                "Media data needs a mediaType because its type cannot be detected",
+            ),
+        }
+    }
+
+    #[derive(Clone, Debug)]
+    pub enum Input {
+        Asset(Asset),
+        BytesInput(String),
+        UrlInput(String),
+        StringInput(String),
+    }
+
+    // OCaml: make ?media_type input (raises Invalid)
+    pub fn make(
+        media_type: Option<String>,
+        input: Input,
+    ) -> Result<Asset, String> {
+        match input {
+            Input::Asset(asset) => Ok(asset),
+            Input::BytesInput(data) => {
+                let media_type = match media_type {
+                    Some(t) => t,
+                    None => {
+                        require_media_type(detect_media_type(&data))?
+                    }
+                };
+                Ok(bytes(Some(media_type), data))
+            }
+            Input::UrlInput(value) => {
+                if value.len() >= 5
+                    && value[..5].to_ascii_lowercase() == "data:"
+                {
+                    match parse_data_url(&value) {
+                        Some(asset) => Ok(match (&asset.source, &media_type) {
+                            (Source::Base64 { data, .. }, Some(t)) => {
+                                base64(data.clone(), t.clone())
+                            }
+                            _ => asset,
+                        }),
+                        None => invalid(
+                            "Media data URLs must contain a MIME type and base64 data",
+                        ),
+                    }
+                } else {
+                    Ok(url(media_type, None, value))
+                }
+            }
+            Input::StringInput(value) => {
+                if value.len() >= 5
+                    && value[..5].to_ascii_lowercase() == "data:"
+                {
+                    match parse_data_url(&value) {
+                        Some(asset) => Ok(match (&asset.source, &media_type) {
+                            (Source::Base64 { data, .. }, Some(t)) => {
+                                base64(data.clone(), t.clone())
+                            }
+                            _ => asset,
+                        }),
+                        None => invalid(
+                            "Media data URLs must contain a MIME type and base64 data",
+                        ),
+                    }
+                } else if {
+                    let lower = value.to_ascii_lowercase();
+                    starts_with(&lower, "http://")
+                        || starts_with(&lower, "https://")
+                } {
+                    Ok(url(media_type, None, value))
+                } else if !is_base64(&value) {
+                    invalid(
+                        "Media strings must be base64, a data URL or an http(s) URL; read files with ai.file",
+                    )
+                } else {
+                    let media_type = match media_type {
+                        Some(t) => t,
+                        None => require_media_type(detect_media_type(
+                            &base64_decode_head(&value),
+                        ))?,
+                    };
+                    Ok(base64(value, media_type))
+                }
+            }
+        }
+    }
+
+    pub fn is_image_asset(asset: &Asset) -> bool {
+        kind_of(&asset.media_type) == "image"
+            || match &asset.source {
+                Source::Url { media_type, .. } => media_type.is_none(),
+                Source::Ref { media_type, .. } => media_type.is_none(),
+                _ => false,
+            }
+    }
+
+    // OCaml: image ?media_type input (raises Invalid)
+    pub fn image(
+        media_type: Option<String>,
+        input: Input,
+    ) -> Result<Asset, String> {
+        let asset = make(media_type, input)?;
+        if !is_image_asset(&asset) {
+            return invalid(&format!(
+                "expected an image, got {}",
+                asset.media_type
+            ));
+        }
+        Ok(asset)
+    }
+
+    pub fn base64_encode(data: &str) -> String {
+        let alphabet: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let bytes = data.as_bytes();
+        let n = bytes.len() as i64;
+        let mut buf = String::with_capacity(((n + 2) / 3 * 4) as usize);
+        let mut i: i64 = 0;
+        while i < n {
+            let a = bytes[i as usize] as i64;
+            let b = if i + 1 < n { bytes[(i + 1) as usize] as i64 } else { 0 };
+            let c = if i + 2 < n { bytes[(i + 2) as usize] as i64 } else { 0 };
+            buf.push(alphabet[(a >> 2) as usize] as char);
+            buf.push(alphabet[(((a & 3) << 4) | (b >> 4)) as usize] as char);
+            buf.push(if i + 1 < n {
+                alphabet[(((b & 15) << 2) | (c >> 6)) as usize] as char
+            } else {
+                '='
+            });
+            buf.push(if i + 2 < n {
+                alphabet[(c & 63) as usize] as char
+            } else {
+                '='
+            });
+            i += 3;
+        }
+        buf
+    }
+
+    pub fn inline(asset: &Asset) -> Option<(String, String, String)> {
+        match &asset.source {
+            Source::Bytes { data, .. } => {
+                let media_type = asset.media_type.to_ascii_lowercase();
+                let encoded = base64_encode(data);
+                Some((
+                    media_type.clone(),
+                    encoded.clone(),
+                    format!("data:{};base64,{}", media_type, encoded),
+                ))
+            }
+            Source::Base64 { data, .. } => {
+                let media_type = asset.media_type.to_ascii_lowercase();
+                Some((
+                    media_type.clone(),
+                    data.clone(),
+                    format!("data:{};base64,{}", media_type, data),
+                ))
+            }
+            Source::Url { .. } | Source::Ref { .. } => None,
+        }
+    }
+
+    // media.test.ts: source round-trip through Media.from(asset.source)
+    // and AssetSchema encoding. Transient url download headers never
+    // enter the JSON form.
+    pub fn source_to_json(source: &Source) -> Json {
+        match source {
+            Source::Bytes { data, media_type } => Json::Object(vec![
+                ("type".to_string(), Json::String("bytes".to_string())),
+                ("data".to_string(), Json::String(base64_encode(data))),
+                ("mediaType".to_string(), Json::String(media_type.clone())),
+            ]),
+            Source::Base64 { data, media_type } => Json::Object(vec![
+                ("type".to_string(), Json::String("base64".to_string())),
+                ("data".to_string(), Json::String(data.clone())),
+                ("mediaType".to_string(), Json::String(media_type.clone())),
+            ]),
+            Source::Url { url, media_type, expires_at } => {
+                let mut fields = vec![
+                    ("type".to_string(), Json::String("url".to_string())),
+                    ("url".to_string(), Json::String(url.clone())),
+                ];
+                if let Some(t) = media_type {
+                    fields.push((
+                        "mediaType".to_string(),
+                        Json::String(t.clone()),
+                    ));
+                }
+                if let Some(e) = expires_at {
+                    // Printf.sprintf "%g"
+                    fields.push((
+                        "expiresAt".to_string(),
+                        Json::Number(crate::json::format_g(*e)),
+                    ));
+                }
+                Json::Object(fields)
+            }
+            Source::Ref { provider, id, media_type } => {
+                let mut fields = vec![
+                    ("type".to_string(), Json::String("ref".to_string())),
+                    ("provider".to_string(), Json::String(provider.clone())),
+                    ("id".to_string(), Json::String(id.clone())),
+                ];
+                if let Some(t) = media_type {
+                    fields.push((
+                        "mediaType".to_string(),
+                        Json::String(t.clone()),
+                    ));
+                }
+                Json::Object(fields)
+            }
+        }
+    }
+
+    pub fn source_of_json(json: &Json) -> Option<Source> {
+        let str_field = |k: &str| -> Option<String> {
+            match crate::json::find(k, json) {
+                Some(Json::String(s)) => Some(s),
+                _ => None,
+            }
+        };
+        match str_field("type").as_deref() {
+            Some("base64") => match (str_field("data"), str_field("mediaType")) {
+                (Some(data), Some(media_type)) => {
+                    Some(Source::Base64 { data, media_type })
+                }
+                _ => None,
+            },
+            Some("bytes") => match (str_field("data"), str_field("mediaType")) {
+                (Some(data), Some(media_type)) => Some(Source::Bytes {
+                    data: crate::mime::base64_decode(&data),
+                    media_type,
+                }),
+                _ => None,
+            },
+            Some("url") => match str_field("url") {
+                Some(url) => Some(Source::Url {
+                    url: url.trim().to_string(),
+                    media_type: str_field("mediaType"),
+                    expires_at: crate::json::find("expiresAt", json)
+                        .and_then(|v| crate::json::as_float(&v)),
+                }),
+                None => None,
+            },
+            Some("ref") => match (str_field("provider"), str_field("id")) {
+                (Some(provider), Some(id)) => Some(Source::Ref {
+                    provider,
+                    id,
+                    media_type: str_field("mediaType"),
+                }),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    // OCaml: asset_to_json ?info asset
+    pub fn asset_to_json(info: Option<Json>, asset: &Asset) -> Json {
+        let mut fields = vec![(
+            "source".to_string(),
+            source_to_json(&asset.source),
+        )];
+        if let Some(info) = info {
+            fields.push(("info".to_string(), info));
+        }
+        Json::Object(fields)
+    }
+
+    pub fn kind(asset: &Asset) -> &'static str {
+        kind_of(&asset.media_type)
+    }
+
+    pub fn expires_at(asset: &Asset) -> Option<f64> {
+        match &asset.source {
+            Source::Url { expires_at, .. } => *expires_at,
+            _ => None,
+        }
+    }
+
+    // Local file references are request errors (construction and
+    // decoding still succeed); read files with ai.file(path).
+    pub fn local_file_rejection(asset: &Asset) -> Option<String> {
+        let is_file_uri = |value: &str| -> bool {
+            starts_with(&value.trim().to_ascii_lowercase(), "file:")
+        };
+        match &asset.source {
+            Source::Url { url, .. } if is_file_uri(url) => Some(
+                "local files cannot be sent by reference; read them with ai.file(path)"
+                    .to_string(),
+            ),
+            Source::Ref { id, .. } if is_file_uri(id) => Some(
+                "local files cannot be sent by reference; read them with ai.file(path)"
+                    .to_string(),
+            ),
+            _ => None,
+        }
+    }
+}
+
+// Canonical message content parts routed by this replica
+// (schema/messages.ts TextPart / MediaPart).
+pub mod content_part {
+    #[derive(Clone, Debug)]
+    pub enum ContentPart {
+        Text(String),
+        Media {
+            asset: super::media::Asset,
+            filename: Option<String>,
+            // MediaPart.native: per-provider metadata records
+            // (schema/messages.ts), e.g. {openai:{detail:"low"}}.
+            native: Option<crate::message::Json>,
+        },
+    }
+}

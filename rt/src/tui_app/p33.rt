@@ -1,0 +1,765 @@
+// Ported from lib/tui_app.ml (ococ 0.1.249)
+// Source lines 26139-27000: step_term_event match arms part 2 of 2
+// (step_term_event_b). The last arm (source 26885) continues past
+// 27000 into p34; it is truncated at the last let binding that
+// ends within range, with a loud RT-TODO tail.
+// RT-TODO: stitch step_term_event_a (p32) + step_term_event_b +
+// the p34 fragment into step_term_event in the compile phase;
+// recursive calls below still name step_term_event.
+
+// RT-TODO summary for this part (in-site markers also present):
+// RT-TODO: list-pattern-slice x1 at source lines 26941
+// RT-TODO: optional-default x2 at source lines 25935,25935
+// RT-TODO: poly-variant-home x7 at source lines 0,0,0,0,0,0,0
+// RT-TODO: raise-as-panic x1 at source lines 27000
+// RT-TODO: recursive-closure x2 at source lines 26941,26945
+// RT-TODO: step-term-event-stitch x1 at source lines 27000
+// RT-TODO: unknown-record-type x1 at source lines 26185
+
+// step_term_event arms part 2 of 2 (source 26139-27000);
+// final mouse arm truncated at source 27000, continues in p34.
+// RT-TODO: optional-arg defaults not expressible; caller passes explicitly:
+//   ?now = super::rt_now_secs()
+//   ?hover = false
+pub fn step_term_event_b(now: f64, hover: bool, state: super::State, event: crate::tui_notty::TermEvent) -> (super::State, super::Action) {
+    match event {
+        crate::notty::Event::Mouse((kind, (x, y), _)) if !state.text_selecting
+            && (match (kind, super::composer_mouse_hit(state, x, y)) {
+            (super::Poly::Drag, Some((_, super::ComposerMouseHit::Composer_row_hit(_)))) => true,
+            (super::Poly::Press(crate::notty::Direction::Left), Some(_)) => true,
+            (super::Poly::Release, Some(_)) => true,
+            (super::Poly::Press(super::Poly::Scroll(_)), Some((_, super::ComposerMouseHit::Composer_row_hit(_) | super::ComposerMouseHit::Composer_entries_hit))) => true,
+            _ => false,
+        }) => {
+            let (composer, hit) = super::composer_mouse_hit(state, x, y).unwrap();
+            let app = state.live.app;
+            let state = super::State {
+                live: crate::tui_live::State { app: crate::tui_live::App { mouse: Some((x, y)), ..app }, ..state.live },
+                tab_hovered: None,
+                ..state
+            };
+            let store = |composer| super::State {
+                    composer: crate::tui_sidebar::TuiSidebar { open_: state.composer.open_ && composer.open_, ..composer },
+                    ..state
+                };
+            match (kind, hit) {
+                (super::Poly::Drag, super::ComposerMouseHit::Composer_row_hit(index)) => (store(crate::tui_sidebar::TuiSidebar { selected: index, ..composer }), super::Action::Continue),
+                (super::Poly::Press(crate::notty::Direction::Left), super::ComposerMouseHit::Composer_row_hit(index)) =>
+                    (
+                        super::RtUnknown /* RT-TODO: record type */ {
+                            mouse_press: Some((x, y)),
+                            text_selection: None,
+                            text_selecting: false,
+                            ..store(crate::tui_sidebar::TuiSidebar { selected: index, ..composer })
+                        },
+                        super::Action::Continue,
+                    ),
+                (super::Poly::Press(crate::notty::Direction::Left), _) =>
+                    (
+                        super::State { mouse_press: Some((x, y)), text_selection: None, text_selecting: false, ..state },
+                        super::Action::Continue,
+                    ),
+                (super::Poly::Press(super::Poly::Scroll(direction)), _) => {
+                    let (state, delta) = super::scroll_step(state, direction);
+                    let count = (crate::tui_sidebar::composer_entries(composer).len() as i64);
+                    let scroll = (0).max((composer.scroll + delta).min((0).max(count - 5)));
+                    (
+                        super::State {
+                            composer: crate::tui_sidebar::TuiSidebar {
+                                scroll: scroll,
+                                open_: state.composer.open_ && composer.open_,
+                                ..composer
+                            },
+                            ..state
+                        },
+                        super::Action::Continue,
+                    )
+                }
+                (super::Poly::Release, _) => {
+                    let plain_click = match state.mouse_press {
+                        Some((px, py)) => (x - px).abs() <= 2 && (y - py).abs() <= 1,
+                        None => false,
+                    };
+                    let state = super::State { mouse_press: None, ..state };
+                    if !plain_click {
+                        (state, super::Action::Continue)
+                    } else {
+                        match hit {
+                            super::ComposerMouseHit::Composer_tab_hit(tab) =>
+                                (
+                                    super::State {
+                                        composer: crate::tui_sidebar::TuiSidebar {
+                                            open_: state.composer.open_ && composer.open_,
+                                            ..super::composer_activate_tab(state, composer, tab)
+                                        },
+                                        ..state
+                                    },
+                                    super::Action::Continue,
+                                ),
+                            super::ComposerMouseHit::Composer_esc_hit => {
+                                let state = super::State {
+                                    composer: crate::tui_sidebar::TuiSidebar {
+                                        open_: false,
+                                        ..super::composer_save_selection(composer)
+                                    },
+                                    ..state
+                                };
+                                match super::tui(state).session.parentID {
+                                    Some(parent) if parent != "" => (state, super::Action::Activate_session(parent)),
+                                    _ => (state, super::Action::Continue),
+                                }
+                            }
+                            super::ComposerMouseHit::Composer_entries_hit => (state, super::Action::Continue),
+                            super::ComposerMouseHit::Composer_row_hit(index) => {
+                                let composer = crate::tui_sidebar::TuiSidebar { selected: index, ..composer };
+                                let state = super::State {
+                                    composer: crate::tui_sidebar::TuiSidebar {
+                                        open_: state.composer.open_ && composer.open_,
+                                        ..composer
+                                    },
+                                    ..state
+                                };
+                                match composer.active_tab {
+                                    crate::tui_sidebar::Jobs => (state, super::Action::Continue),
+                                    crate::tui_sidebar::Subagents => (state, super::Action::Composer_select((crate::tui_sidebar::Subagents, index))),
+                                    crate::tui_sidebar::Shell =>
+                                        match composer.entry_ids.iter()
+        .find(|(__k, _)| *__k == crate::tui_sidebar::Shell)
+            .map(|(_, __v)| __v.clone()).unwrap_or(vec![]).get(index as usize).cloned() {
+                                            Some(job_id) => (super::open_shell_output(state, job_id), super::Action::Continue),
+                                            None => (state, super::Action::Continue),
+                                        },
+                                    crate::tui_sidebar::Terminals => {
+                                        let state = super::State {
+                                            composer: crate::tui_sidebar::TuiSidebar {
+                                                open_: false,
+                                                ..super::composer_save_selection(state.composer)
+                                            },
+                                            ..state
+                                        };
+                                        match state.terminal_entries.get(index as usize).cloned() {
+                                            Some((id, _)) =>
+                                                (
+                                                    state,
+                                                    super::Action::Command(format!("{}{}", "session.terminal:", id)),
+                                                ),
+                                            None => (state, super::Action::Command("session.terminal".to_string())),
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => (state, super::Action::Continue),
+            }
+        }
+        crate::notty::Event::Mouse((kind, (x, y), _)) if (match kind {
+            // Composer picker mouse (composer/index.tsx +
+            //         {subagents,shell,scripts,terminals}-tab.tsx): row
+            //         hover selects, row mouseUp navigates / opens shell
+            //         output / selects the terminal (scripts rows have no
+            //         mouseUp, they only select), tab labels switch on
+            //         mouseUp, esc closes on mouseUp, and the entry
+            //         scrollbox wheel scrolls the window with the selection
+            //         staying put. The stored open flag stays the explicit
+            //         open, as in the keyboard path.
+            super::Poly::Drag | super::Poly::Press(crate::notty::Direction::Left) | super::Poly::Release | super::Poly::Press(super::Poly::Scroll(_)) => true,
+            _ => false,
+        })
+            && state.composer_press == None
+            && !state.text_selecting
+            && (kind != super::Poly::Drag || state.mouse_press == None)
+            && super::autocomplete_mouse_row(state, x, y) != None => {
+            let index = super::autocomplete_mouse_row(state, x, y).unwrap();
+            match kind {
+                super::Poly::Drag => (super::autocomplete_move_to(state, index), super::Action::Continue),
+                super::Poly::Press(crate::notty::Direction::Left) =>
+                    (
+                        super::State {
+                            mouse_press: Some((x, y)),
+                            text_selection: None,
+                            click_history: None,
+                            sel_behavior: super::Poly::Cell,
+                            sel_anchor_span: None,
+                            sel_clip: None,
+                            ..super::autocomplete_move_to(state, index)
+                        },
+                        super::Action::Continue,
+                    ),
+                super::Poly::Release => {
+                    { let _ = index; }
+                    let state = super::State { mouse_press: None, ..state };
+                    super::step_term_event(now, state, crate::notty::Event::Key((crate::notty::Key::Enter, vec![])))
+                }
+                super::Poly::Press(super::Poly::Scroll(direction)) => {
+                    let (state, delta) = super::scroll_step(state, direction);
+                    match state.input.autocomplete {
+                        None => (state, super::Action::Continue),
+                        Some(ac) => {
+                            let total = (ac.options.len() as i64);
+                            let geom = super::prompt_mouse_geometry(state);
+                            let max_rows = match geom {
+                                Some(geom) => (0).max(geom.pm_box_y - (if super::layout(state).tabs_horizontal { 1 } else { 0 })),
+                                None => 10,
+                            };
+                            let size = (1).max((10).min((max_rows).min(total)));
+                            let start = super::autocomplete_window_start(state, ac, total, size);
+                            let offset = (0).max((start + delta).min((0).max(total - size)));
+                            let selected = if ac.selected < offset {
+                                offset
+                            } else if ac.selected >= offset + size { offset + size - 1 } else { ac.selected };
+                            let state = super::State { autocomplete_offset: offset, ..state };
+                            (super::autocomplete_move_to(state, selected), super::Action::Continue)
+                        }
+                    }
+                }
+                _ => (state, super::Action::Continue),
+            }
+        }
+        crate::notty::Event::Mouse((super::Poly::Release, (x, y), _)) if super::draft_strip_hit(state, x, y) != None => super::open_prompt_images_at(state, super::draft_strip_hit(state, x, y).unwrap()),
+        crate::notty::Event::Mouse((kind @ super::Poly::Press(crate::notty::Direction::Left) | super::Poly::Drag | super::Poly::Release, (x, y), _)) if match kind {
+            super::Poly::Press(crate::notty::Direction::Left) =>
+                match super::prompt_mouse_geometry(state) {
+                    Some(geom) =>
+                        x >= geom.pm_box_x && x < geom.pm_box_x + geom.pm_width && y >= geom.pm_text_y - 1
+                            && y <= geom.pm_text_y + geom.pm_visual.pv_shown,
+                    None => false,
+                },
+            super::Poly::Drag | super::Poly::Release => state.composer_press != None,
+        } => {
+            let geom = super::prompt_mouse_geometry(state).unwrap();
+            let offset = super::prompt_offset_at(geom, state, x, y);
+            let state = match kind {
+                super::Poly::Press(crate::notty::Direction::Left) => super::State { prompt_scroll: geom.pm_visual.pv_start, ..state },
+                super::Poly::Drag | super::Poly::Release => state,
+            };
+            match kind {
+                super::Poly::Press(crate::notty::Direction::Left) => {
+                    let chip =
+                        state.input.pasted.clone()
+                .into_iter().find(|p: crate::tui_input::Pasted| offset >= p.start && offset < p.stop);
+                    match chip {
+                        Some(p) => {
+                            let input = crate::tui_input::replace(state.input, p.start, p.stop, p.text);
+                            (
+                                super::sync_input(
+                                    super::State {
+                                    input: crate::tui_input::refresh_autocomplete(input, super::candidates_for(state)),
+                                    mouse_press: Some((x, y)),
+                                    composer_press: None,
+                                    composer_span: None,
+                                    text_selection: None,
+                                    click_history: None,
+                                    ..state
+                                },
+                                ),
+                                super::Action::Continue,
+                            )
+                        }
+                        None => {
+                            let count = match state.click_history {
+                                Some((at, px, py, n)) if now - at <= 0.5 && (x - px).abs() <= 2 && (y - py).abs() <= 1 => if n >= 3 { 1 } else { n + 1 },
+                                _ => 1,
+                            };
+                            let behavior =
+                                match count { 2 => super::Poly::Word, 3 => super::Poly::Line, _ => super::Poly::Cell };
+                            let span = match behavior {
+                                super::Poly::Word =>
+                                    match crate::tui_input::chip_span_at(state.input, offset) {
+                                        span @ Some(_) => span,
+                                        None => super::editor_span_at(state.input.text, offset, behavior),
+                                    },
+                                _ => super::editor_span_at(state.input.text, offset, behavior),
+                            };
+                            let offset = match (behavior, span) {
+                                (super::Poly::Cell, None) => crate::tui_input::mouse_snap_nearer(state.input, offset),
+                                _ => offset,
+                            };
+                            let input = match span {
+                                Some((lo, hi)) =>
+                                    crate::tui_input::State {
+                                        cursor: hi,
+                                        anchor: Some(lo),
+                                        goal_col: None,
+                                        ..state.input
+                                    },
+                                None =>
+                                    crate::tui_input::State {
+                                        cursor: offset,
+                                        anchor: Some(offset),
+                                        goal_col: None,
+                                        ..state.input
+                                    },
+                            };
+                            (
+                                super::sync_input(
+                                    super::State {
+                                    input: crate::tui_input::refresh_autocomplete(input, super::candidates_for(state)),
+                                    mouse_press: Some((x, y)),
+                                    composer_press: Some(offset),
+                                    composer_span: span,
+                                    text_selection: None,
+                                    text_selecting: false,
+                                    click_history: Some((now, x, y, count)),
+                                    sel_behavior: super::Poly::Cell,
+                                    sel_anchor_span: None,
+                                    sel_clip: None,
+                                    sel_autoscroll: None,
+                                    ..state
+                                },
+                                ),
+                                super::Action::Continue,
+                            )
+                        }
+                    }
+                }
+                super::Poly::Drag => {
+                    let press = state.composer_press.clone().unwrap();
+                    let input = match state.composer_span {
+                        Some((lo, hi)) =>
+                            if offset < lo {
+                                crate::tui_input::State {
+                                    cursor: offset,
+                                    anchor: Some(hi),
+                                    goal_col: None,
+                                    ..state.input
+                                }
+                            } else if offset > hi {
+                                crate::tui_input::State {
+                                    cursor: offset,
+                                    anchor: Some(lo),
+                                    goal_col: None,
+                                    ..state.input
+                                }
+                            } else {
+                                crate::tui_input::State { cursor: hi, anchor: Some(lo), goal_col: None, ..state.input }
+                            },
+                        None =>
+                            crate::tui_input::State {
+                                cursor: crate::tui_input::mouse_snap_from(state.input, press, offset),
+                                anchor: Some(press),
+                                goal_col: None,
+                                ..state.input
+                            },
+                    };
+                    (super::State { input: input, ..state }, super::Action::Continue)
+                }
+                super::Poly::Release => {
+                    let press = state.composer_press.clone().unwrap();
+                    let input = match state.composer_span {
+                        Some((lo, hi)) =>
+                            if offset < lo {
+                                crate::tui_input::State {
+                                    cursor: offset,
+                                    anchor: Some(hi),
+                                    goal_col: None,
+                                    ..state.input
+                                }
+                            } else if offset > hi {
+                                crate::tui_input::State {
+                                    cursor: offset,
+                                    anchor: Some(lo),
+                                    goal_col: None,
+                                    ..state.input
+                                }
+                            } else {
+                                state.input
+                            },
+                        None =>
+                            crate::tui_input::State {
+                                cursor: crate::tui_input::mouse_snap_from(state.input, press, offset),
+                                anchor: Some(press),
+                                goal_col: None,
+                                ..state.input
+                            },
+                    };
+                    let state = super::sync_input(
+                        super::State { input: input, mouse_press: None, composer_press: None, composer_span: None, ..state },
+                    );
+                    let selected = crate::tui_input::selected_text(state.input);
+                    if selected != "" && super::copy_on_select_enabled(state) {
+                        (
+                            super::show_toast(
+                                state,
+                                crate::tui_screens::toast_make(
+                                crate::tui_screens::Toast_info,
+                                crate::i18n::tr("Copied to clipboard".to_string()),
+                            ),
+                            ),
+                            super::Action::Copy_selection(crate::tui_input::selected_text_expanded(state.input)),
+                        )
+                    } else {
+                        (state, super::Action::Continue)
+                    }
+                }
+            }
+        }
+        crate::notty::Event::Mouse((kind, (x, y), _)) if super::media_mouse_click(state, kind, x, y) != None =>
+            match super::media_mouse_click(state, kind, x, y) {
+                Some(result) => result,
+                None => (state, super::Action::Continue),
+            },
+        crate::notty::Event::Mouse((kind, (x, y), _mods)) if super::diff_mouse_hit(state, kind, x, y) != None => {
+            let hit = super::diff_mouse_hit(state, kind, x, y);
+            let state = super::State {
+                live: crate::tui_live::State {
+                    app: crate::tui_live::App { mouse: Some((x, y)), ..state.live.app },
+                    ..state.live
+                },
+                mouse_press: match kind { super::Poly::Press(_) => Some((x, y)), _ => None },
+                ..state
+            };
+            match hit {
+                Some(super::DiffMouseHit::Diff_menu_row) =>
+                    match kind {
+                        super::Poly::Press(crate::notty::Direction::Right) => (super::State { diff_menu: None, ..state }, super::Action::Continue),
+                        super::Poly::Release =>
+                            match state.diff_menu {
+                                Some((index, _, _)) =>
+                                    (
+                                        super::open_panel(
+                                            super::State { diff_focused: true, ..super::toggle_diff_reviewed(state, index) },
+                                            super::PanelKind::Diff,
+                                        ),
+                                        super::Action::Continue,
+                                    ),
+                                None => (state, super::Action::Continue),
+                            },
+                        _ => (state, super::Action::Continue),
+                    },
+                Some(super::DiffMouseHit::Diff_menu_outside) =>
+                    match kind {
+                        super::Poly::Press(_) => (super::State { diff_menu: None, ..state }, super::Action::Continue),
+                        _ => (state, super::Action::Continue),
+                    },
+                Some(super::DiffMouseHit::Diff_heading(index)) =>
+                    (
+                        super::State { diff_menu: Some((index, x, y + 1)), diff_focused: true, ..state },
+                        super::Action::Continue,
+                    ),
+                Some(super::DiffMouseHit::Diff_tree_file(index)) => {
+                    let pane_w = super::diff_view_width(state);
+                    let (body, file_anchors, _) = super::diff_body(pane_w, state);
+                    let view = (1).max(super::height(state) - 3);
+                    let max_scroll = (0).max((body.len() as i64) - view);
+                    let scroll = match file_anchors.iter()
+                    .find(|(__k, _)| *__k == index)
+                        .map(|(_, __v)| __v.clone()) {
+                        Some(line) => (0).max((max_scroll).min(if line > 0 { line - 1 } else { 0 })),
+                        None => state.diff_scroll,
+                    };
+                    (
+                        super::open_panel(
+                            super::reveal_diff_tree(
+                            super::State {
+                            diff_focused: true,
+                            diff_selected: Some(index),
+                            diff_exhausted: None,
+                            diff_scroll: if state.diff_single { 0 } else { scroll },
+                            diff_hunk: None,
+                            ..state
+                        },
+                        ),
+                            super::PanelKind::Diff,
+                        ),
+                        super::Action::Continue,
+                    )
+                }
+                Some(super::DiffMouseHit::Diff_tree_dir(id)) => {
+                    let tree = crate::tui_feature::build_file_tree(state.screens.diff_files);
+                    (
+                        super::open_panel(
+                            super::State {
+                            diff_focused: true,
+                            diff_expanded: crate::tui_feature::toggle_directory(tree, state.diff_expanded, Some(id)),
+                            ..state
+                        },
+                            super::PanelKind::Diff,
+                        ),
+                        super::Action::Continue,
+                    )
+                }
+                Some(super::DiffMouseHit::Diff_image(index)) =>
+                    match state.screens.diff_files.get(index as usize).cloned() {
+                        Some(file) => {
+                            let path = if std::path::Path::new(file.file).is_relative() {
+                                std::path::Path::new(super::tui(state).directory).join(file.file).to_string_lossy().into_owned()
+                            } else {
+                                file.file
+                            };
+                            (
+                                super::open_panel(
+                                    super::State {
+                                    diff_image_return: true,
+                                    image_index: 0,
+                                    image_failed: false,
+                                    media_viewer: false,
+                                    screens: crate::tui_screens::Data {
+                                        images: vec![crate::tui_screens::TuiScreens { uri: path, mention: Some(file.file) }],
+                                        ..state.screens
+                                    },
+                                    ..state
+                                },
+                                    super::PanelKind::Image_preview,
+                                ),
+                                super::Action::Continue,
+                            )
+                        }
+                        None => (state, super::Action::Continue),
+                    },
+                Some(super::DiffMouseHit::Diff_header_source) => (super::open_dialog(state, super::DialogKind::Diff_source), super::Action::Continue),
+                Some(super::DiffMouseHit::Diff_header_help) =>
+                    (
+                        super::open_panel(
+                            super::State { diff_help: true, diff_help_scroll: 0, ..state },
+                            super::PanelKind::Diff,
+                        ),
+                        super::Action::Continue,
+                    ),
+                Some(super::DiffMouseHit::Diff_footer_left) =>
+                    if super::diff_docked_at(super::width(state), state) {
+                        (super::State { diff_focused: false, ..state }, super::Action::Continue)
+                    } else {
+                        (super::close_dialog(state), super::Action::Continue)
+                    },
+                Some(super::DiffMouseHit::Diff_help_close) =>
+                    (
+                        super::open_panel(super::State { diff_help: false, ..state }, super::PanelKind::Diff),
+                        super::Action::Continue,
+                    ),
+                Some(super::DiffMouseHit::Diff_noop) => (state, super::Action::Continue),
+                Some(super::DiffMouseHit::Diff_tree_wheel) =>
+                    match kind {
+                        super::Poly::Press(super::Poly::Scroll(direction)) => {
+                            let (state, delta) = super::scroll_step(now, state, direction);
+                            let rows = crate::tui_feature::flatten_file_tree(
+                                state.diff_expanded,
+                                crate::tui_feature::build_file_tree(state.screens.diff_files),
+                            );
+                            let visible = crate::tui_feature::diff_tree_visible_rows(
+                                super::height(state),
+                                crate::tui_keybind::keys_for(state.screens.keybinds, "diff.help".to_string()) != vec![],
+                            );
+                            (
+                                super::open_panel(
+                                    super::State {
+                                    diff_focused: true,
+                                    diff_tree_scroll: (0).max(((0).max((rows.len() as i64) - visible)).min(state.diff_tree_scroll + delta)),
+                                    ..state
+                                },
+                                    super::PanelKind::Diff,
+                                ),
+                                super::Action::Continue,
+                            )
+                        }
+                        _ => (state, super::Action::Continue),
+                    },
+                Some(super::DiffMouseHit::Diff_help_wheel) =>
+                    match kind {
+                        super::Poly::Press(super::Poly::Scroll(direction)) => {
+                            let (state, delta) = super::scroll_step(now, state, direction);
+                            (
+                                super::open_panel(
+                                    super::State { diff_help_scroll: (0).max(state.diff_help_scroll + delta), ..state },
+                                    super::PanelKind::Diff,
+                                ),
+                                super::Action::Continue,
+                            )
+                        }
+                        _ => (state, super::Action::Continue),
+                    },
+                Some(super::DiffMouseHit::Diff_wheel) =>
+                    match kind {
+                        super::Poly::Press(super::Poly::Scroll(direction)) => {
+                            let (state, delta) = super::scroll_step(now, state, direction);
+                            let pane_w = super::diff_view_width(state);
+                            let (body, _, _) = super::diff_body(pane_w, state);
+                            let view = (1).max(super::height(state) - 3);
+                            let max_scroll = (0).max((body.len() as i64) - view);
+                            (
+                                super::open_panel(
+                                    super::State {
+                                    diff_focused: true,
+                                    diff_scroll: (0).max((max_scroll).min(state.diff_scroll + delta)),
+                                    diff_selected: if state.diff_single { state.diff_selected } else { None },
+                                    diff_hunk: None,
+                                    ..state
+                                },
+                                    super::PanelKind::Diff,
+                                ),
+                                super::Action::Continue,
+                            )
+                        }
+                        _ => (state, super::Action::Continue),
+                    },
+                None => (state, super::Action::Continue),
+            }
+        }
+        crate::notty::Event::Mouse((kind, (x, y), mods)) if state.terminal_active && state.panel == None && state.dialog == None && state.connect_view == None
+            && state.pane_resizing == None
+            && ({
+        // compact footer left: docked focuses the prompt,
+        //             fullscreen closes the viewer
+        let layout = super::layout_of(super::width(state), state);
+        let pane_x = layout.tabs_width + layout.content_width;
+        x >= pane_x
+            || (kind == super::Poly::Drag || kind == super::Poly::Release)
+            && (match state.mouse_press { Some((px, _)) => px >= pane_x, None => false })
+    }) => {
+            // pane.rs mouse: a press in the right pane focuses it
+            //         (interact claims the size); a child that enabled
+            //         reporting gets the events at pane-relative cells,
+            //         otherwise the wheel scrolls the terminal history. A
+            //         drag/release only follows a press in the pane, so a
+            //         footer click beside the terminal still lands.
+            let layout = super::layout_of(super::width(state), state);
+            let pane_x = layout.tabs_width + layout.content_width;
+            let strip = if layout.tabs_horizontal { 1 } else { 0 };
+            let was_focused = state.terminal_focused;
+            let state = match kind {
+                super::Poly::Press(_) if x >= pane_x => super::State { terminal_focused: true, mouse_press: Some((x, y)), ..state },
+                super::Poly::Release => super::State { mouse_press: None, ..state },
+                _ => state,
+            };
+            match state.terminal_screen {
+                None => (state, super::Action::Continue),
+                Some(screen) => {
+                    let (cols, rows) = super::terminal_pane_size(state);
+                    let col = (1).max((x - pane_x).min(cols));
+                    let row = (1).max((y - strip + 1).min(rows));
+                    match kind {
+                        super::Poly::Press(super::Poly::Scroll(direction)) => {
+                            let (state, delta) = super::scroll_step(state, direction);
+                            if crate::tui_feature::vt_mouse_mode(screen) > 0 {
+                                let bytes = crate::tui_feature::vt_mouse_bytes(screen, kind, col, row, mods);
+                                if bytes == "" {
+                                    (state, super::Action::Continue)
+                                } else {
+                                    (state, super::Action::Terminal_input(bytes))
+                                }
+                            } else if crate::tui_feature::vt_alt_screen(screen) && crate::tui_feature::vt_alt_scroll(screen) {
+                                let key = match direction {
+                                    crate::notty::Direction::Up => crate::notty::Event::Key((crate::notty::Key::Arrow(crate::notty::Direction::Up), vec![])),
+                                    crate::notty::Direction::Down => crate::notty::Event::Key((crate::notty::Key::Arrow(crate::notty::Direction::Down), vec![])),
+                                };
+                                let bytes =
+                                    (0..(1).max((delta).abs()))
+                            .map(|_| crate::tui_feature::vt_key_to_bytes(screen, key))
+                                .collect::<Vec<_>>().join("");
+                                (state, super::Action::Terminal_input(bytes))
+                            } else {
+                                crate::tui_feature::vt_scroll_view(screen, -delta);
+                                (state, super::Action::Continue)
+                            }
+                        }
+                        super::Poly::Press(_) | super::Poly::Release | super::Poly::Drag => {
+                            let bytes = crate::tui_feature::vt_mouse_bytes(screen, kind, col, row, mods);
+                            if bytes != "" {
+                                (state, super::Action::Terminal_input(bytes))
+                            } else if !was_focused && (match kind { super::Poly::Press(_) => true, _ => false }) {
+                                let (cols, rows) = super::terminal_pane_size(state);
+                                (state, super::Action::Terminal_resize((cols, rows)))
+                            } else {
+                                (state, super::Action::Continue)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        crate::notty::Event::Mouse((kind, (x, y), mods)) => {
+            // Mouse layer (dialog-select onMouseMove/Down/Up, dialog.tsx
+            //         backdrop/esc/footer hover+click, toast hover/activate).
+            //         notty reports Press/Drag/Release; Drag is the hover-move.
+            let app = state.live.app;
+            let state = super::State {
+                live: crate::tui_live::State { app: crate::tui_live::App { mouse: Some((x, y)), ..app }, ..state.live },
+                ..state
+            };
+            // hover-only affordances the Drag branches below do not
+            //         own: the compact rail tooltip anchor, the add/search
+            //         hover fills, and the home update notification box
+            let state = if kind != super::Poly::Drag {
+                state
+            } else {
+                let w = super::width(state);
+                let h = super::height(state);
+                let layout = super::layout_of(w, state);
+                let strip = if layout.tabs_horizontal { 1 } else { 0 };
+                let body_h = (1).max(h - strip - (super::app_slot_lines(state).len() as i64));
+                let add_hovered = state.dialog == None && state.panel == None && state.connect_view == None
+                    && (layout.tabs_width > 0 && x < layout.tabs_width
+                    && crate::tui_sidebar::add_at_vertical(body_h, layout.tabs_width, state.tabs, y)
+                    || layout.tabs_horizontal && y == 0
+                    && crate::tui_sidebar::add_at_horizontal(
+                    Some(super::tab_close_hold_at(w, state)),
+                    state.tab_window_start,
+                    w,
+                    state.tabs,
+                    x,
+                ));
+                let search_hovered = state.dialog == None && state.panel == None && layout.tabs_width > 0 && x < layout.tabs_width
+                    && crate::tui_sidebar::search_at_vertical(layout.tabs_width, y);
+                let update_hovered = if !super::is_home(state) {
+                    false
+                } else {
+                    match super::update_notification_geometry(state, layout.content_width, body_h) {
+                        None => false,
+                        Some((left, box_width, text, _)) =>
+                            x >= layout.tabs_width + left && x < layout.tabs_width + left + box_width
+                                && ({
+                            let lines = super::render_lines(false, w, h, state);
+                            // RT-TODO: recursive local fn find as closure; recursion needs a fn item or fixpoint in compile phase
+                            let find = |i| |__rt_arg| // RT-TODO: list pattern via as_slice; tail binds a slice, not a Vec
+match __rt_arg.clone().as_slice() {
+                                    [] => false,
+                                    [line, rest @ ..] => {
+                                        let lt = (text.len() as i64);
+                                        // RT-TODO: recursive local fn contains as closure; recursion needs a fn item or fixpoint in compile phase
+                                        let contains = |j| j + lt <= (line.len() as i64)
+                                                && (line[j as usize..(j + lt) as usize].to_string() == text || contains(j + 1));
+                                        if contains(0) { i == y } else { find(i + 1, rest) }
+                                    }
+                                };
+                            find(0, lines)
+                        }),
+                    }
+                };
+                let location_hovered = state.dialog == None && state.panel == None && state.connect_view == None
+                    && super::location_hit(state, x, y);
+                super::State {
+                    location_hovered: location_hovered,
+                    sidebar: crate::tui_sidebar::TuiSidebar { directory_hovered: location_hovered, ..state.sidebar },
+                    tab_hover_y: if layout.tabs_width > 0 && layout.tabs_width < crate::tui_sidebar::tabs_compact_breakpoint
+                        && x < layout.tabs_width {
+                        y
+                    } else {
+                        state.tab_hover_y
+                    },
+                    tab_add_hovered: add_hovered,
+                    tab_search_hovered: search_hovered,
+                    update_hovered: update_hovered,
+                    ..state
+                }
+            };
+            // frame: a click in the session pane takes input back
+            //         from the right pane, a click in it focuses it
+            let state = match kind {
+                super::Poly::Press(crate::notty::Direction::Left) if state.dialog == None && state.connect_view == None
+                    && (state.terminal_active || super::diff_docked_at(super::width(state), state)) => {
+                    let layout = super::layout_of(super::width(state), state);
+                    let in_right = x >= layout.tabs_width + layout.content_width;
+                    super::State {
+                        terminal_focused: state.terminal_active && in_right,
+                        diff_focused: super::diff_docked_at(super::width(state), state) && in_right,
+                        ..state
+                    }
+                }
+                _ => state,
+            };
+            panic!("{}", "RT-TODO: step_term_event mouse arm continues in p34 (source 27001+)")
+        }
+        _ => panic!("{}", "RT-TODO: step_term_event arms continue in p34 (source 27001+)"),
+    }
+}

@@ -1,0 +1,874 @@
+// Ported from lib/config.ml (ococ 0.1.249)
+// Merging entries (lowest to highest priority) and Config.Info
+// encode, continued from p01 at a declaration boundary.
+
+use super::p01::*;
+use crate::json::Json;
+
+// --- merging entries, lowest to highest priority ---
+
+pub fn latest<T: Clone, F: Fn(&Config) -> Option<T>>(
+    pick: F,
+    entries: &[Config],
+) -> Option<T> {
+    let mut acc = None;
+    for entry in entries {
+        if let Some(value) = pick(entry) {
+            acc = Some(value);
+        }
+    }
+    acc
+}
+
+pub fn concat<T: Clone, F: Fn(&Config) -> Option<Vec<T>>>(
+    pick: F,
+    entries: &[Config],
+) -> Option<Vec<T>> {
+    let mut items = Vec::new();
+    for entry in entries {
+        if let Some(values) = pick(entry) {
+            items.extend(values);
+        }
+    }
+    if items.is_empty() && entries.iter().all(|entry| pick(entry).is_none()) {
+        None
+    } else {
+        Some(items)
+    }
+}
+
+// JS object semantics: an overwritten key keeps its first-insertion
+// position; new keys append.
+pub fn assoc_overlay<T: Clone, F: Fn(T, T) -> T>(
+    merge: F,
+    acc: Vec<(String, T)>,
+    name: String,
+    value: T,
+) -> Vec<(String, T)> {
+    if let Some((_, existing)) = acc.iter().find(|(k, _)| k == &name) {
+        let merged = merge(existing.clone(), value);
+        acc.into_iter()
+            .map(|(key, item)| {
+                if key == name {
+                    (key, merged.clone())
+                } else {
+                    (key, item)
+                }
+            })
+            .collect()
+    } else {
+        let mut acc = acc;
+        acc.push((name, value));
+        acc
+    }
+}
+
+pub fn overlay_map<T: Clone, M: Fn(T, T) -> T, F: Fn(&Config) -> Option<Vec<(String, T)>>>(
+    merge: M,
+    entries: &[Config],
+    pick: F,
+) -> Option<Vec<(String, T)>> {
+    let mut merged: Vec<(String, T)> = Vec::new();
+    for entry in entries {
+        for (name, value) in pick(entry).unwrap_or_default() {
+            merged = assoc_overlay(&merge, merged, name, value);
+        }
+    }
+    if merged.is_empty() && entries.iter().all(|entry| pick(entry).is_none()) {
+        None
+    } else {
+        Some(merged)
+    }
+}
+
+pub fn prefer<T>(newer: Option<T>, older: Option<T>) -> Option<T> {
+    match newer {
+        Some(_) => newer,
+        None => older,
+    }
+}
+
+fn assoc_opt<'a, T>(name: &str, fields: &'a [(String, T)]) -> Option<&'a T> {
+    fields.iter().find(|(k, _)| k == name).map(|(_, v)| v)
+}
+
+// config/plugin/agent.ts applies documents in order: permissions
+// push-append, request.headers/body Object.assign per key.
+pub fn merge_request(older: Option<Json>, newer: Option<Json>) -> Option<Json> {
+    match (older, newer) {
+        (None, value) => value,
+        (value, None) => value,
+        (Some(Json::Object(a)), Some(Json::Object(b))) => {
+            let assign = |key: &str| -> Option<(String, Json)> {
+                match (assoc_opt(key, &a), assoc_opt(key, &b)) {
+                    (Some(Json::Object(x)), Some(Json::Object(y))) => {
+                        let mut fields = x.clone();
+                        for (name, value) in y {
+                            fields = assoc_overlay(
+                                |_, v| v,
+                                fields,
+                                name.clone(),
+                                value.clone(),
+                            );
+                        }
+                        Some((key.to_string(), Json::Object(fields)))
+                    }
+                    (_, Some(v)) => Some((key.to_string(), v.clone())),
+                    (Some(v), None) => Some((key.to_string(), v.clone())),
+                    (None, None) => None,
+                }
+            };
+            let mut keys: Vec<String> =
+                a.iter().map(|(k, _)| k.clone()).collect();
+            for (key, _) in &b {
+                if assoc_opt(key, &a).is_none() {
+                    keys.push(key.clone());
+                }
+            }
+            Some(Json::Object(
+                keys.iter().filter_map(|key| assign(key)).collect(),
+            ))
+        }
+        (Some(_), value) => value,
+    }
+}
+
+pub fn merge_agent(older: &Agent, newer: &Agent) -> Agent {
+    Agent {
+        model: prefer(newer.model.clone(), older.model.clone()),
+        request: merge_request(older.request.clone(), newer.request.clone()),
+        system: prefer(newer.system.clone(), older.system.clone()),
+        description: prefer(newer.description.clone(), older.description.clone()),
+        mode: prefer(newer.mode.clone(), older.mode.clone()),
+        hidden: prefer(newer.hidden, older.hidden),
+        color: prefer(newer.color.clone(), older.color.clone()),
+        steps: prefer(newer.steps, older.steps),
+        disabled: prefer(newer.disabled, older.disabled),
+        permissions: match (&older.permissions, &newer.permissions) {
+            (None, value) => value.clone(),
+            (value, None) => value.clone(),
+            (Some(a), Some(b)) => {
+                let mut merged = a.clone();
+                merged.extend(b.clone());
+                Some(merged)
+            }
+        },
+    }
+}
+
+// Provider.mergeOverlay (aisdk-native.ts mergeRecord): records
+// merge recursively, any other overlay value replaces.
+pub fn merge_overlay_json(older: Json, newer: Json) -> Json {
+    match (older, newer) {
+        (Json::Object(a), Json::Object(b)) => {
+            let mut fields = a;
+            for (name, value) in b {
+                fields = assoc_overlay(merge_overlay_json, fields, name, value);
+            }
+            Json::Object(fields)
+        }
+        (_, value) => value,
+    }
+}
+
+pub fn merge_overlay_option(
+    older: Option<Json>,
+    newer: Option<Json>,
+) -> Option<Json> {
+    match (older, newer) {
+        (None, value) => value,
+        (value, None) => value,
+        (Some(a), Some(b)) => Some(merge_overlay_json(a, b)),
+    }
+}
+
+// Object.assign / spread: shallow, later keys replace whole.
+pub fn shallow_assign_json(older: Json, newer: Json) -> Json {
+    match (older, newer) {
+        (Json::Object(a), Json::Object(b)) => {
+            let mut fields = a;
+            for (name, value) in b {
+                fields = assoc_overlay(|_, v| v, fields, name, value);
+            }
+            Json::Object(fields)
+        }
+        (_, value) => value,
+    }
+}
+
+pub fn shallow_assign_option(
+    older: Option<Json>,
+    newer: Option<Json>,
+) -> Option<Json> {
+    match (older, newer) {
+        (None, value) => value,
+        (value, None) => value,
+        (Some(a), Some(b)) => Some(shallow_assign_json(a, b)),
+    }
+}
+
+// Provider.mergeHeaders: keys match case-insensitively, the later
+// entry (spelling included) wins at the first position.
+pub fn merge_headers(
+    older: Option<Vec<(String, String)>>,
+    newer: Option<Vec<(String, String)>>,
+) -> Option<Vec<(String, String)>> {
+    match (older, newer) {
+        (None, value) => value,
+        (value, None) => value,
+        (Some(a), Some(b)) => {
+            let mut acc = a;
+            for (key, value) in b {
+                let lower = key.to_ascii_lowercase();
+                if acc
+                    .iter()
+                    .any(|(other, _)| other.to_ascii_lowercase() == lower)
+                {
+                    for entry in acc.iter_mut() {
+                        if entry.0.to_ascii_lowercase() == lower {
+                            *entry = (key.clone(), value.clone());
+                        }
+                    }
+                } else {
+                    acc.push((key, value));
+                }
+            }
+            Some(acc)
+        }
+    }
+}
+
+pub fn headers_of_json(value: &Json) -> Option<Vec<(String, String)>> {
+    match value {
+        Json::Object(fields) => Some(
+            fields
+                .iter()
+                .filter_map(|(key, value)| match value {
+                    Json::String(text) => Some((key.clone(), text.clone())),
+                    _ => None,
+                })
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+pub fn json_of_headers(fields: &[(String, String)]) -> Json {
+    Json::Object(
+        fields
+            .iter()
+            .map(|(key, value)| (key.clone(), Json::String(value.clone())))
+            .collect(),
+    )
+}
+
+fn merge_headers_json(existing: &Json, value: &Json) -> Json {
+    match merge_headers(headers_of_json(existing), headers_of_json(value)) {
+        Some(fields) => json_of_headers(&fields),
+        None => value.clone(),
+    }
+}
+
+// One configured model over an earlier document's same model
+// (config/plugin/provider.ts overlay): scalar fields replace,
+// settings/body mergeOverlay, headers mergeHeaders, compatibility
+// and limit spread, capabilities replace per field, variants
+// overlay per id, and cost/realtime/disabled replace whole. A
+// later capabilities.reasoning resets the variant list, so earlier
+// configured variants do not survive it.
+pub fn merge_model_config(older: Json, newer: Json) -> Json {
+    match (older, newer) {
+        (Json::Object(a), Json::Object(b)) => {
+            let reasoning_reset = match assoc_opt("capabilities", &b) {
+                Some(capabilities) => {
+                    crate::json::find("reasoning", capabilities.clone()).is_some()
+                }
+                None => false,
+            };
+            let a: Vec<(String, Json)> = if reasoning_reset {
+                a.into_iter().filter(|(k, _)| k != "variants").collect()
+            } else {
+                a
+            };
+            fn merge_variant(older: Json, newer: Json) -> Json {
+                match (older, newer) {
+                    (Json::Object(older_fields), Json::Object(newer_fields)) => {
+                        let mut acc = older_fields;
+                        for (key, value) in newer_fields {
+                            let merged = match (key.as_str(), assoc_opt(&key, &acc)) {
+                                ("settings" | "body", Some(existing)) => {
+                                    merge_overlay_json(existing.clone(), value)
+                                }
+                                ("headers", Some(existing)) => {
+                                    merge_headers_json(existing, &value)
+                                }
+                                _ => value,
+                            };
+                            acc = assoc_overlay(|_, v| v, acc, key, merged);
+                        }
+                        Json::Object(acc)
+                    }
+                    (_, value) => value,
+                }
+            }
+            fn merge_variants(older: Json, newer: Json) -> Json {
+                match (older, newer) {
+                    (Json::Array(a), Json::Array(b)) => {
+                        let id_of = |variant: &Json| -> Option<String> {
+                            match variant {
+                                Json::Object(_) => crate::json::find(
+                                    "id",
+                                    variant.clone(),
+                                )
+                                .and_then(crate::json::as_string),
+                                _ => None,
+                            }
+                        };
+                        let mut acc = a;
+                        for variant in b {
+                            match id_of(&variant) {
+                                Some(id)
+                                    if acc.iter().any(|existing| {
+                                        id_of(existing) == Some(id.clone())
+                                    }) =>
+                                {
+                                    acc = acc
+                                        .into_iter()
+                                        .map(|existing| {
+                                            if id_of(&existing)
+                                                == Some(id.clone())
+                                            {
+                                                merge_variant(
+                                                    existing,
+                                                    variant.clone(),
+                                                )
+                                            } else {
+                                                existing
+                                            }
+                                        })
+                                        .collect();
+                                }
+                                _ => acc.push(variant),
+                            }
+                        }
+                        Json::Array(acc)
+                    }
+                    (_, value) => value,
+                }
+            }
+            let mut acc = a;
+            for (key, value) in b {
+                let merged = match (key.as_str(), assoc_opt(&key, &acc)) {
+                    ("name", Some(existing))
+                        if value == Json::String(String::new()) =>
+                    {
+                        existing.clone()
+                    }
+                    ("settings" | "body", Some(existing)) => {
+                        merge_overlay_json(existing.clone(), value)
+                    }
+                    ("headers", Some(existing)) => {
+                        merge_headers_json(existing, &value)
+                    }
+                    ("compatibility" | "limit" | "capabilities", Some(existing)) => {
+                        shallow_assign_json(existing.clone(), value)
+                    }
+                    ("variants", Some(existing)) => {
+                        merge_variants(existing.clone(), value)
+                    }
+                    _ => value,
+                };
+                acc = assoc_overlay(|_, v| v, acc, key, merged);
+            }
+            Json::Object(acc)
+        }
+        (_, value) => value,
+    }
+}
+
+// Cross-document provider fold (config/plugin/provider.ts): every
+// document's entry overlays the provider in order. Name and env
+// land on the integration registry, where a later defined env
+// replaces the method whole and an empty name never overrides;
+// settings/body mergeOverlay, headers mergeHeaders, compatibility
+// spreads, and models overlay per model. A canonical change
+// resets the provider (and its models) to the new source, so the
+// earlier entry's overlay fields do not carry over.
+pub fn merge_provider(older: &Provider, newer: &Provider) -> Provider {
+    let name = match &newer.name {
+        Some(name) if !name.is_empty() => Some(name.clone()),
+        _ => older.name.clone(),
+    };
+    let env = prefer(newer.env.clone(), older.env.clone());
+    let discovery = prefer(newer.discovery.clone(), older.discovery.clone());
+    match (&older.canonical, &newer.canonical) {
+        (Some(before), Some(after)) if before != after => {
+            let mut reset = newer.clone();
+            reset.name = name;
+            reset.env = env;
+            reset.discovery = discovery;
+            reset
+        }
+        _ => Provider {
+            canonical: prefer(newer.canonical.clone(), older.canonical.clone()),
+            name,
+            env,
+            package: prefer(newer.package.clone(), older.package.clone()),
+            settings: merge_overlay_option(
+                older.settings.clone(),
+                newer.settings.clone(),
+            ),
+            headers: merge_headers(older.headers.clone(), newer.headers.clone()),
+            body: merge_overlay_option(older.body.clone(), newer.body.clone()),
+            identity: prefer(newer.identity.clone(), older.identity.clone()),
+            discovery,
+            models: match (&older.models, &newer.models) {
+                (None, value) => value.clone(),
+                (value, None) => value.clone(),
+                (Some(a), Some(b)) => {
+                    let mut merged = a.clone();
+                    for (name, value) in b {
+                        merged = assoc_overlay(
+                            merge_model_config,
+                            merged,
+                            name.clone(),
+                            value.clone(),
+                        );
+                    }
+                    Some(merged)
+                }
+            },
+            compatibility: shallow_assign_option(
+                older.compatibility.clone(),
+                newer.compatibility.clone(),
+            ),
+        },
+    }
+}
+
+// MCP fold (config/plugin/mcp.ts): global timeout defaults assign
+// per leaf in document order, and each named server is replaced
+// whole by the later document defining it; servers and timeout
+// leaves only earlier documents define survive.
+pub fn merge_mcp_extra(older: Json, newer: Json) -> Json {
+    match (older, newer) {
+        (Json::Object(a), Json::Object(b)) => {
+            let mut acc = a;
+            for (key, value) in b {
+                let merged = match (key.as_str(), assoc_opt(&key, &acc)) {
+                    ("timeout", Some(existing)) => {
+                        shallow_assign_json(existing.clone(), value)
+                    }
+                    ("servers", Some(Json::Object(servers))) => match value {
+                        Json::Object(later) => {
+                            let mut fields = servers.clone();
+                            for (name, item) in later {
+                                fields =
+                                    assoc_overlay(|_, v| v, fields, name, item);
+                            }
+                            Json::Object(fields)
+                        }
+                        other => other,
+                    },
+                    _ => value,
+                };
+                acc = assoc_overlay(|_, v| v, acc, key, merged);
+            }
+            Json::Object(acc)
+        }
+        (_, value) => value,
+    }
+}
+
+// Compaction fold (config/plugin/observers.ts): each field takes
+// the latest document defining it, keep.tokens included, so a
+// later partial block does not drop earlier fields.
+pub fn merge_compaction_extra(older: Json, newer: Json) -> Json {
+    match (older, newer) {
+        (Json::Object(a), Json::Object(b)) => {
+            let mut acc = a;
+            for (key, value) in b {
+                let merged = match (key.as_str(), assoc_opt(&key, &acc)) {
+                    ("keep", Some(existing)) => {
+                        shallow_assign_json(existing.clone(), value)
+                    }
+                    _ => value,
+                };
+                acc = assoc_overlay(|_, v| v, acc, key, merged);
+            }
+            Json::Object(acc)
+        }
+        (_, value) => value,
+    }
+}
+
+pub fn merge_extra_entry(name: &str, older: Json, newer: Json) -> Json {
+    match name {
+        "mcp" => merge_mcp_extra(older, newer),
+        "compaction" => merge_compaction_extra(older, newer),
+        _ => newer,
+    }
+}
+
+pub fn merge_formatter_entry(
+    older: &FormatterEntry,
+    newer: &FormatterEntry,
+) -> FormatterEntry {
+    FormatterEntry {
+        disabled: prefer(newer.disabled, older.disabled),
+        command: prefer(newer.command.clone(), older.command.clone()),
+        environment: match (&older.environment, &newer.environment) {
+            (None, value) => value.clone(),
+            (value, None) => value.clone(),
+            (Some(older), Some(newer)) => {
+                let mut acc = older.clone();
+                for (key, value) in newer {
+                    if acc.iter().any(|(k, _)| k == key) {
+                        for entry in acc.iter_mut() {
+                            if &entry.0 == key {
+                                entry.1 = value.clone();
+                            }
+                        }
+                    } else {
+                        acc.push((key.clone(), value.clone()));
+                    }
+                }
+                Some(acc)
+            }
+        },
+        extensions: prefer(newer.extensions.clone(), older.extensions.clone()),
+    }
+}
+
+// config/plugin/formatter.ts resolve: documents apply lowest to
+// highest; a boolean resets everything before it, an object merges
+// each named formatter's supplied fields over earlier objects.
+pub fn resolve_formatter(entries: &[Config]) -> Option<FormatterConfig> {
+    let mut result: Option<FormatterConfig> = None;
+    for entry in entries {
+        match &entry.formatter {
+            None => {}
+            Some(value @ FormatterConfig::FormatterBool(_)) => {
+                result = Some(value.clone());
+            }
+            Some(FormatterConfig::FormatterEntries(configured)) => {
+                let base = match &result {
+                    Some(FormatterConfig::FormatterEntries(entries)) => {
+                        entries.clone()
+                    }
+                    _ => Vec::new(),
+                };
+                let mut acc = base;
+                for (name, item) in configured {
+                    if let Some((_, existing)) =
+                        acc.iter().find(|(k, _)| k == name)
+                    {
+                        let merged = merge_formatter_entry(existing, item);
+                        for entry in acc.iter_mut() {
+                            if &entry.0 == name {
+                                entry.1 = merged.clone();
+                            }
+                        }
+                    } else {
+                        acc.push((name.clone(), item.clone()));
+                    }
+                }
+                result = Some(FormatterConfig::FormatterEntries(acc));
+            }
+        }
+    }
+    result
+}
+
+pub fn merge(entries: &[Config]) -> Config {
+    let instructions = match concat(|c| c.instructions.clone(), entries) {
+        None => None,
+        Some(items) => {
+            // instruction plugin deduplicates through a Set, keeping order.
+            let mut acc: Vec<String> = Vec::new();
+            for item in items {
+                if !acc.contains(&item) {
+                    acc.push(item);
+                }
+            }
+            Some(acc)
+        }
+    };
+    Config {
+        schema: latest(|c| c.schema.clone(), entries),
+        shell: latest(|c| c.shell.clone(), entries),
+        model: latest(|c| c.model.clone(), entries),
+        default_agent: latest(|c| c.default_agent.clone(), entries),
+        update: latest(|c| c.update.clone(), entries),
+        share: latest(|c| c.share.clone(), entries),
+        enterprise_url: latest(|c| c.enterprise_url.clone(), entries),
+        username: latest(|c| c.username.clone(), entries),
+        timezone: latest(|c| c.timezone.clone(), entries),
+        automations: latest(|c| c.automations, entries),
+        permissions: concat(|c| c.permissions.clone(), entries),
+        policies: concat(|c| c.policies.clone(), entries),
+        agents: overlay_map(
+            |older, newer| merge_agent(&older, &newer),
+            entries,
+            |c| c.agents.clone(),
+        ),
+        snapshots: latest(|c| c.snapshots, entries),
+        skills: concat(|c| c.skills.clone(), entries),
+        commands: overlay_map(|_, newer| newer, entries, |c| c.commands.clone()),
+        instructions,
+        plugins: concat(|c| c.plugins.clone(), entries),
+        providers: overlay_map(
+            |older, newer| merge_provider(&older, &newer),
+            entries,
+            |c| c.providers.clone(),
+        ),
+        // Identity.configured: later document replaces same ID.
+        identities: overlay_map(
+            |_, newer| newer,
+            entries,
+            |c| c.identities.clone(),
+        ),
+        formatter: resolve_formatter(entries),
+        extra: {
+            let mut acc: Vec<(String, Json)> = Vec::new();
+            for entry in entries {
+                for (name, value) in &entry.extra {
+                    let value = match assoc_opt(name, &acc) {
+                        Some(existing) => merge_extra_entry(
+                            name,
+                            existing.clone(),
+                            value.clone(),
+                        ),
+                        None => value.clone(),
+                    };
+                    acc.retain(|(k, _)| k != name);
+                    acc.insert(0, (name.clone(), value));
+                }
+            }
+            acc.reverse();
+            acc
+        },
+    }
+}
+
+// Config.Info encode in schema field order (schema/config.ts),
+// for debug config / config.get entry documents. The model
+// selection encodes in explicit {providerID, model, variant}
+// form, as the original's Selection decode produces.
+pub fn selection_to_json(model_ref: &crate::model_ref::ModelRef) -> Json {
+    let mut fields = vec![
+        (
+            "providerID".to_string(),
+            Json::String(model_ref.provider_id.clone()),
+        ),
+        ("model".to_string(), Json::String(model_ref.model_id.clone())),
+    ];
+    if let Some(variant) = &model_ref.variant {
+        fields.push(("variant".to_string(), Json::String(variant.clone())));
+    }
+    Json::Object(fields)
+}
+
+pub fn permission_rule_to_json(rule: &PermissionRule) -> Json {
+    Json::Object(vec![
+        ("action".to_string(), Json::String(rule.action.clone())),
+        (
+            "resource".to_string(),
+            Json::String(rule.resource.clone()),
+        ),
+        (
+            "effect".to_string(),
+            Json::String(
+                match rule.effect {
+                    PermissionEffect::Allow => "allow",
+                    PermissionEffect::Deny => "deny",
+                    PermissionEffect::Ask => "ask",
+                }
+                .to_string(),
+            ),
+        ),
+    ])
+}
+
+fn opt(name: &str, value: Option<Json>) -> Vec<(String, Json)> {
+    match value {
+        Some(v) => vec![(name.to_string(), v)],
+        None => Vec::new(),
+    }
+}
+
+fn opt_string(name: &str, value: &Option<String>) -> Vec<(String, Json)> {
+    opt(name, value.clone().map(Json::String))
+}
+
+fn opt_bool(name: &str, value: Option<bool>) -> Vec<(String, Json)> {
+    opt(name, value.map(Json::Bool))
+}
+
+fn opt_strings(name: &str, value: &Option<Vec<String>>) -> Vec<(String, Json)> {
+    opt(
+        name,
+        value.clone().map(|items| {
+            Json::Array(items.into_iter().map(Json::String).collect())
+        }),
+    )
+}
+
+pub fn info_to_json(info: &Config) -> Json {
+    let extra = |name: &str| assoc_opt(name, &info.extra).cloned();
+    let agent_to_json = |agent: &Agent| -> Json {
+        let mut fields = Vec::new();
+        fields.extend(opt(
+            "model",
+            agent.model.as_ref().map(selection_to_json),
+        ));
+        fields.extend(opt("request", agent.request.clone()));
+        fields.extend(opt_string("system", &agent.system));
+        fields.extend(opt_string("description", &agent.description));
+        fields.extend(opt_string("mode", &agent.mode));
+        fields.extend(opt_bool("hidden", agent.hidden));
+        fields.extend(opt_string("color", &agent.color));
+        fields.extend(opt(
+            "steps",
+            agent.steps.map(|v| Json::Number(v.to_string())),
+        ));
+        fields.extend(opt_bool("disabled", agent.disabled));
+        fields.extend(opt(
+            "permissions",
+            agent.permissions.clone().map(|rules| {
+                Json::Array(rules.iter().map(permission_rule_to_json).collect())
+            }),
+        ));
+        Json::Object(fields)
+    };
+    let provider_to_json = |provider: &Provider| -> Json {
+        let mut fields = Vec::new();
+        fields.extend(opt_string("canonical", &provider.canonical));
+        fields.extend(opt_string("name", &provider.name));
+        fields.extend(opt_strings("env", &provider.env));
+        fields.extend(opt_string("package", &provider.package));
+        fields.extend(opt("compatibility", provider.compatibility.clone()));
+        fields.extend(opt("settings", provider.settings.clone()));
+        fields.extend(opt(
+            "headers",
+            provider.headers.clone().map(|fields| {
+                Json::Object(
+                    fields
+                        .into_iter()
+                        .map(|(k, v)| (k, Json::String(v)))
+                        .collect(),
+                )
+            }),
+        ));
+        fields.extend(opt("body", provider.body.clone()));
+        fields.extend(opt_string("identity", &provider.identity));
+        fields.extend(opt("discovery", provider.discovery.clone()));
+        fields.extend(opt(
+            "models",
+            provider.models.clone().map(Json::Object),
+        ));
+        Json::Object(fields)
+    };
+    let formatter_to_json = |config: &FormatterConfig| -> Json {
+        match config {
+            FormatterConfig::FormatterBool(value) => Json::Bool(*value),
+            FormatterConfig::FormatterEntries(entries) => Json::Object(
+                entries
+                    .iter()
+                    .map(|(name, entry)| {
+                        let mut fields = Vec::new();
+                        fields.extend(opt_bool("disabled", entry.disabled));
+                        fields.extend(opt_strings("command", &entry.command));
+                        fields.extend(opt(
+                            "environment",
+                            entry.environment.clone().map(|fields| {
+                                Json::Object(
+                                    fields
+                                        .into_iter()
+                                        .map(|(k, v)| (k, Json::String(v)))
+                                        .collect(),
+                                )
+                            }),
+                        ));
+                        fields.extend(opt_strings("extensions", &entry.extensions));
+                        (name.clone(), Json::Object(fields))
+                    })
+                    .collect(),
+            ),
+        }
+    };
+    let mut fields = Vec::new();
+    fields.extend(opt_string("$schema", &info.schema));
+    fields.extend(opt_string("shell", &info.shell));
+    fields.extend(opt("model", info.model.as_ref().map(selection_to_json)));
+    fields.extend(opt_string("default_agent", &info.default_agent));
+    fields.extend(opt_string("update", &info.update));
+    fields.extend(opt_string("share", &info.share));
+    fields.extend(opt("enterprise", extra("enterprise")));
+    fields.extend(opt_string("username", &info.username));
+    fields.extend(opt_string("timezone", &info.timezone));
+    fields.extend(opt_bool("automations", info.automations));
+    fields.extend(opt(
+        "permissions",
+        info.permissions.clone().map(|rules| {
+            Json::Array(rules.iter().map(permission_rule_to_json).collect())
+        }),
+    ));
+    fields.extend(opt(
+        "policies",
+        info.policies.clone().map(Json::Array),
+    ));
+    fields.extend(opt(
+        "agents",
+        info.agents.clone().map(|agents| {
+            Json::Object(
+                agents
+                    .iter()
+                    .map(|(name, a)| (name.clone(), agent_to_json(a)))
+                    .collect(),
+            )
+        }),
+    ));
+    fields.extend(opt_bool("snapshots", info.snapshots));
+    fields.extend(opt("watcher", extra("watcher")));
+    fields.extend(opt(
+        "formatter",
+        info.formatter.as_ref().map(formatter_to_json),
+    ));
+    fields.extend(opt("lsp", extra("lsp")));
+    fields.extend(opt("media", extra("media")));
+    fields.extend(opt("tool_output", extra("tool_output")));
+    fields.extend(opt("mcp", extra("mcp")));
+    fields.extend(opt("compaction", extra("compaction")));
+    fields.extend(opt_strings("skills", &info.skills));
+    fields.extend(opt(
+        "commands",
+        info.commands.clone().map(Json::Object),
+    ));
+    fields.extend(opt_strings("instructions", &info.instructions));
+    fields.extend(opt("references", extra("references")));
+    fields.extend(opt("websearch", extra("websearch")));
+    fields.extend(opt(
+        "plugins",
+        info.plugins.clone().map(Json::Array),
+    ));
+    fields.extend(opt("worktree", extra("worktree")));
+    fields.extend(opt("warming", extra("warming")));
+    fields.extend(opt(
+        "providers",
+        info.providers.clone().map(|providers| {
+            Json::Object(
+                providers
+                    .iter()
+                    .map(|(name, p)| (name.clone(), provider_to_json(p)))
+                    .collect(),
+            )
+        }),
+    ));
+    fields.extend(opt(
+        "identities",
+        info.identities.clone().map(Json::Object),
+    ));
+    fields.extend(opt("experimental", extra("experimental")));
+    Json::Object(fields)
+}

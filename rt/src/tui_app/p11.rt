@@ -1,0 +1,553 @@
+// Ported from lib/tui_app.ml (ococ 0.1.249)
+// Source lines 8182-9002 of lib/tui_app.ml.
+use super::*;
+
+// Typing in DialogOpen rebuilds its options (recents widen to
+// every session). dialog-select.tsx: a nonempty filter selects
+// the first row of the widened pool; clearing it keeps the
+// selected row by value (preserveSelection once moved, onMove
+// fires on the filter jump), clamped to the index when that row
+// leaves the recents pool.
+pub fn rebuild_open_dialog(previous_value: Option<String>, keep_selection: Option<bool>, state: State) -> State {
+    let keep_selection = keep_selection.unwrap_or_else(|| false);
+    match state.dialog {
+        Some((DialogKind::Open, dialog)) => {
+            let mut rebuilt = { let mut __r = (open_picker_dialog(state, dialog.filter)); __r.filter = dialog.filter; __r };
+            let mut options = crate::tui_dialog::visible_options(rebuilt);
+            let mut count = list_length(options);
+            let mut selected = if ((dialog.filter != "".to_string()) && !(keep_selection)) {
+                0
+            } else {
+                match previous_value {
+                    Some(value) => {
+                        { fn find<T1, R>(index: i64, __arg: T1) -> R {
+                            match __arg {
+                            [] => std::cmp::max(0, (std::cmp::min(dialog.selected, (std::cmp::max(0, ((count - 1))))))),
+                            [item, rest @ ..] => if (item.value == value) { index } else { find(((index + 1)), rest) },
+                        }
+                        }
+                        find(0, options) }
+                    },
+                    None => std::cmp::max(0, (std::cmp::min(dialog.selected, (std::cmp::max(0, ((count - 1))))))),
+                }
+            };
+            { let mut __r = state; __r.dialog = Some((DialogKind::Open, {
+                    let mut __r = rebuilt;
+                    __r.filter = dialog.filter;
+                    __r.filter_cursor = dialog.filter_cursor;
+                    __r.selected = selected;
+                    __r.navigated = dialog.navigated;
+                    __r.scroll_offset = dialog.scroll_offset;
+                    __r.scroll_reveal = dialog.scroll_reveal;
+                    __r.scroll_center = dialog.scroll_center;
+                    __r
+                })); __r }
+        },
+        _ => state,
+    }
+}
+
+// dialogs/automations/mod.rs + dialogs/working_directory.rs
+pub fn automations_now() -> f64 {
+    (unix_gettimeofday() * 1000.0)
+}
+
+pub fn automations_view_of<R>(state: State) -> R {
+    match state.automations {
+        Some(view) => view,
+        None => {
+            AutomationsView {
+                av_directory: (tui(state)).directory,
+                av_list: crate::tui_automations::empty_list_state,
+                av_open: None,
+                av_scroll: 0,
+            }
+        },
+    }
+}
+
+pub fn automations_list_dialog<T1>(state: State, view: String, selected: Option<i64>, focus: Option<T1>) -> crate::tui_dialog::State {
+    let mut tui = tui(state);
+    crate::tui_automations::list_dialog(tui.theme, tui.color_enabled, (width(state)), (automations_now()), crate::tui_automations::Local, view.av_directory, selected, focus, view.av_list)
+}
+
+pub fn automation_detail_of<R>(state: State, view: String, row: i64) -> R {
+    let mut tui = tui(state);
+    crate::tui_automations::detail((crate::tui_dialog::spinner_glyph(((state.live.frame / 2)), state.sidebar.animations)), tui.theme, (width(state)), (height(state)), (automations_now()), crate::tui_automations::Local, view.av_directory, state.screens.home, ((list_mem(row.id, view.av_list.running_ids) || row.running)), ((view.av_list.armed == Some(row.id))), (match view.av_list.refused {
+        Some((id, refused)) if (id == row.id) => Some(refused),
+        _ => None,
+    }), (|id| {
+        (|__a0| (__a0).map((|entry: crate::tui_dialog::SessionEntry| entry.title)))(list_find_opt((|entry: crate::tui_dialog::SessionEntry| (entry.id == id)), state.sessions))
+    }), row)
+}
+
+pub fn open_dialog(model_favorites_at_open: Option<bool>, model_recent_at_open: Option<bool>, state: State, kind: String) -> State {
+    let mut state = if (kind == DialogKind::Sessions) { { let mut __r = state; __r.session_to_delete = None; __r } } else { state };
+ // DialogSessionList mounts fresh: toDelete starts unset, an
+ // arm from a previous open never survives esc + reopen
+    let mut tui = tui(state);
+    let mut theme = tui.theme;
+    let mut color_enabled = tui.color_enabled;
+    let mut dialog = match kind {
+        DialogKind::Plugins_list => crate::tui_dialog::create(theme, color_enabled, crate::tui_dialog::Commands, (crate::i18n::tr("Plugins".to_string())), (crate::i18n::tr("Search".to_string())), Vec::new()),
+  // built by open_plugins_dialog below (needs entries)
+        DialogKind::Plugin_dialog => crate::tui_dialog::create(theme, color_enabled, crate::tui_dialog::Commands, "".to_string(), "".to_string(), Vec::new()),
+  // built by the caller (open_plugin_dialog)
+        DialogKind::Palette => |__a0, __a1| palette_dialog_of(state, __a0, __a1),
+        DialogKind::Models => {
+            let mut current = if (tui.model == "".to_string()) { None } else { Some((format!("{}{}", format!("{}{}", tui.provider, "/".to_string()), tui.model))) };
+            let mut current_identity = if (tui.model == "".to_string()) { None } else { Some((tui.provider, tui.model)) };
+            let mut connected = models_connected(state);
+   // dialogs/model.rs build: the integration stands only
+   // while the discovery window runs or a provider serves
+   // it; a provider-less integration (web search key)
+   // drops out entirely -- every model, the plain title,
+   // the sections -- while a serving provider with no
+   // models yet keeps its empty list
+            let mut integration = match state.model_integration {
+                Some(id) if ((state.model_discover_until != None) || integration_served(state, id)) => Some(id),
+                _ => None,
+            };
+            let mut models = match integration {
+                None => state.models,
+                Some(id) => list_filter((|__a0| model_serves_integration(state, id, __a0)), state.models),
+            };
+   // right after sign-in an empty integration list is
+   // Loading models… for the 10s window (tick ends it)
+   // dialogs/model.rs empty_view: the loading row shows
+   // while the discovery window runs whenever the catalog
+   // rows are empty -- a list of only deprecated models
+   // has no rows either (Catalog drops them), not only a
+   // wholly empty list
+            let mut discovering = (list_for_all((|model: crate::tui_dialog::ModelEntry| model.deprecated), models) && (((((integration != None) && (state.model_discover_until != None))) || state.models_loading)));
+            let mut integration_name = match integration {
+                None => None,
+                Some(id) => ((list_find_opt((|item: crate::connect::Integration| (item.id == id)), state.integrations))).map((|item: crate::connect::Integration| item.name)),
+            };
+   // a fresh open captures the decoded preference lists
+   // (duplicates included); a refresh rebuild keeps the
+   // open dialog's favorites snapshot, while the Recent
+   // section reads the current list
+            let (pref_favorites, pref_recents) = match state.model_pref_lists {
+                Some((favorites, recents)) => (Some(favorites), Some(recents)),
+                None => (None, None),
+            };
+            crate::tui_dialog::model_dialog(theme, color_enabled, current, current_identity, connected, integration, integration_name, (match model_favorites_at_open {
+                snapshot @ Some(_) => snapshot,
+                None => pref_favorites,
+            }), (match model_recent_at_open {
+                snapshot @ Some(_) => snapshot,
+                None => pref_recents,
+            }), pref_recents, discovering, (crate::tui_dialog::shortcut_labels_all(state.screens.keybinds, "model.dialog.provider".to_string())), (crate::tui_dialog::shortcut_labels_all(state.screens.keybinds, "model.dialog.favorite".to_string())), models)
+        },
+        DialogKind::Agents => crate::tui_dialog::agent_dialog(theme, color_enabled, (current_agent_id(state)), state.agents),
+  // dialogs/agent.rs current is local.agent(): a hidden
+  // primary marks no listed row; an unknown/subagent
+  // selection marks the first listed agent
+        DialogKind::Sessions => crate::tui_dialog::session_dialog(theme, color_enabled, state.screens.keybinds, (new_designs(state)), (crate::session::id(tui.session)), state.session_all_projects, state.session_tabs_enabled, state.session_pinned, state.session_to_delete, tui.directory, state.screens.workspace_project_id, (current_project_name(state)), (sessions_with_gutters(state))),
+        DialogKind::Connect => crate::connect::dialog(theme, color_enabled, (new_designs(state)), state.integrations),
+        DialogKind::Variants => crate::tui_dialogs::variant_dialog(theme, color_enabled, state.variant_current, (new_designs(state)), state.variants),
+        DialogKind::Mcps => crate::tui_dialogs::mcp_dialog(theme, color_enabled, state.mcp_loading, (new_designs(state)), (mcp_toggle_key(state)), state.mcp_servers),
+        DialogKind::Skills => crate::tui_dialogs::skill_dialog(theme, color_enabled, state.skills),
+        DialogKind::Settings => crate::tui_dialogs::config_dialog(theme, color_enabled, state.settings_current, (new_designs(state)), ((state.screens.experiments_flag_enabled)("rich_media".to_string())), state.theme_name, state.settings_stored),
+        DialogKind::Open => open_picker_dialog(state, "".to_string()),
+        DialogKind::Workspaces => crate::tui_screens::workspaces_dialog(theme, color_enabled, state.screens.keybinds, (width(state)), state.screens.workspace_load, state.screens.workspace_roots, state.screens.workspace_current_directory, state.screens.workspace_sessions, state.screens.workspace_project_id, state.screens.home, state.workspace_to_delete, state.workspace_removing),
+        DialogKind::Experiments => crate::tui_screens::experiments_dialog(theme, color_enabled, (new_designs(state)), state.screens.experiments_config, state.screens.experiments_flag_enabled),
+        DialogKind::Stash => {
+            crate::tui_screens::stash_dialog(theme, color_enabled, (match list_assoc_opt("stash.delete".to_string(), state.screens.keybinds) {
+                Some([key, ..]) => key,
+                _ => crate::tui_screens::stash_delete_shortcut,
+            }), ((unix_gettimeofday() * 1000.0)), crate::tui_dialog::locale_datetime, state.stash_to_delete, state.screens.stash_entries)
+        },
+        DialogKind::Themes => {
+            let mut options = (|__a0| list_map((|name| crate::tui_dialog::make_item(name, name, ((name == state.theme_name)))), __a0))(crate::tui_themes::theme_list(state.themes));
+            crate::tui_dialog::create(theme, color_enabled, state.theme_name, (new_designs(state)), crate::tui_dialog::Commands, crate::tui_themes::theme_list_title, crate::tui_themes::theme_list_placeholder, true, options)
+        },
+        DialogKind::Usage_select => {
+            (match state.usage_view {
+                crate::tui_dialogs::Usage_limits_view { description, rows } => crate::tui_dialogs::usage_dialog(theme, color_enabled, description, rows),
+                _ => crate::tui_dialogs::usage_dialog(theme, color_enabled, "".to_string(), Vec::new()),
+            })
+        },
+        DialogKind::Timeline => crate::tui_dialog::create(theme, color_enabled, crate::tui_dialog::Sessions, (crate::i18n::tr("Timeline".to_string())), (crate::i18n::tr("Search timeline".to_string())), crate::tui_dialog::Large, true, true, true, (user_message_options(state))),
+  // dialog-timeline.tsx: user messages newest first, title is
+  // the text with newlines flattened, footer Locale.time
+        DialogKind::Fork => crate::tui_dialog::create(theme, color_enabled, crate::tui_dialog::Sessions, (crate::i18n::tr("Fork session".to_string())), (crate::i18n::tr("Search".to_string())), crate::tui_dialog::Large, true, "".to_string(), (list_cons(crate::tui_dialog::make_item("".to_string(), "Full session".to_string()), user_message_options(state)))),
+  // dialog-fork.tsx: Full session first, then user messages
+  // newest first
+        DialogKind::Diff_source => {
+            let mut sources = if is_home(state) {
+                list_filter({ |__arg0| {
+                    let (id, _, _) = __arg0;;
+                    (id != "turn".to_string())
+                } }, crate::tui_feature::diff_sources)
+            } else {
+                crate::tui_feature::diff_sources
+            };
+   // diff-viewer openSwitchDiffDialog: sources + Base,
+   // skipFilter + renderFilter={false} (sources.rs
+   // .filterless()): typing never filters the five rows
+   // and no search box renders. Last turn only exists in
+   // a session (sources()); the Base row describes the
+   // chosen/reported base by name (sourceBase?.name),
+   // else Choose…
+            let mut base_name = match state.screens.diff_base {
+                Some(base) => base,
+                None => {
+                    (match state.screens.diff_source_detail {
+                        Some(detail) if (((detail).len() as i64 >= 3) && (str_sub(&detail, 0, 3) == "vs ".to_string())) => str_sub(&detail, 3, (((detail).len() as i64 - 3))),
+                        Some(detail) => {
+                            (match crate::tui_feature::diff_detail_reported(detail) {
+                                Some((name, _)) => name,
+                                None => "Choose…".to_string(),
+                            })
+                        },
+                        None => "Choose…".to_string(),
+                    })
+                },
+            };
+            crate::tui_dialog::create(theme, color_enabled, crate::tui_dialog::Commands, "Diff source".to_string(), "Diff source".to_string(), false, true, true, { list_append(list_map({ |__arg0| {
+                let (id, label, description) = __arg0;;
+                crate::tui_dialog::make_item(id, (format!("{}{}", label, str_make((std::cmp::max(0, ((11 - (label).len() as i64)))), b' '))), description, ((id == state.screens.diff_source)))
+            } }, sources), vec![crate::tui_dialog::make_item("base".to_string(), "Base       ".to_string(), base_name)]) })
+        },
+        DialogKind::Queued_prompts => {
+            let mut queued = queued_for_current(state);
+            let mut count = list_length(queued);
+   // dialogs/queued.rs: delete/undo actions and the steer
+   // enter hint, all primary
+            let mut actions = list_filter_map({ |__arg0| {
+                let (title, command) = __arg0;;
+                ((crate::tui_dialog::shortcut_label(state.screens.keybinds, command))).map((|key| (title, key)))
+            } }, vec![("delete".to_string(), "queued_prompt.delete".to_string()), ("undo".to_string(), "queued_prompt.undo".to_string())]);
+            crate::tui_dialog::create(theme, color_enabled, crate::tui_dialog::Commands, "Queued prompts".to_string(), (crate::i18n::tr("Search queued prompts".to_string())), true, true, (list_append(actions, vec![("steer".to_string(), "enter".to_string())])), { list_mapi({ |i, __arg1| {
+                let (index, entry) = __arg1;;
+                crate::tui_dialog::make_item(((index).to_string()), entry.pending_text, (format!("{} of {}", ((i + 1)), count)))
+            } }, queued) })
+        },
+        DialogKind::Pending_steer => crate::tui_dialog::create(theme, color_enabled, crate::tui_dialog::Commands, "Pending steer".to_string(), (crate::i18n::tr("Search".to_string())), false, true, vec![crate::tui_dialog::make_item("queue".to_string(), "Move to queue".to_string()), crate::tui_dialog::make_item("cancel".to_string(), (crate::i18n::tr("Delete".to_string())))]),
+  // dialogs/pending_steer.rs: render_filter = false
+        DialogKind::Diff_base => diff_base_dialog(state, "Loading", Vec::new()),
+        DialogKind::Message_actions => crate::tui_dialog::create(theme, color_enabled, crate::tui_dialog::Commands, "Message Actions".to_string(), (crate::i18n::tr("Search actions".to_string())), true, true, vec![crate::tui_dialog::make_item("message.jump".to_string(), "Jump to".to_string(), "view message in session".to_string()), crate::tui_dialog::make_item("session.revert".to_string(), "Revert".to_string(), "undo messages and file changes".to_string()), crate::tui_dialog::make_item("message.copy".to_string(), (crate::i18n::tr("Copy".to_string())), "message text to clipboard".to_string()), crate::tui_dialog::make_item("message.reply".to_string(), "Reply with quote".to_string(), "quote message in next prompt".to_string()), crate::tui_dialog::make_item("session.fork".to_string(), "Fork".to_string(), "create a new session".to_string())]),
+  // dialog-message.tsx: Jump to / Revert / Copy / Fork
+        DialogKind::Automations => {
+            let mut view = automations_view_of(state);
+            let mut selected = match state.dialog {
+                Some((DialogKind::Automations, dialog)) => ((crate::tui_dialog::selected_option(dialog))).map((|item: crate::tui_dialog::Item| item.value)),
+                _ => view.av_open,
+            };
+            |__a0, __a1| automations_list_dialog(state, view, selected, __a0, __a1)
+        },
+        DialogKind::Working_directory => {
+            let mut directory = (state.working_directory_path).unwrap_or(tui.directory);
+            crate::tui_automations::working_directory_dialog(theme, color_enabled, directory, (std::path::Path::new(&directory).exists()))
+        },
+        DialogKind::Split_pick => {
+            let in_pane = |id| {
+                (((id == crate::session::id(tui.session)) || (match state.split {
+     // cxu splitView search menu: Search conversations over
+     // the full history catalog, candidates exclude every
+     // session already in a pane, running first then most
+     // recent, at most 40 rows; the row subtitle is Running
+     // or the directory/id
+                    Some(pane) => (pane.other_id == id),
+                    None => false,
+                })) || (match state.split_pick {
+                    Some((_, base_id, _)) => (base_id == id),
+                    None => false,
+                }))
+            };
+            let running = |entry: crate::tui_dialog::SessionEntry| (drive_running(entry.id) || split_foreign_running(entry.id));
+            let mut candidates = (|__a0| list_filteri((|i, _| (i < 40)), __a0))((|__a0| list_sort({ |a: crate::tui_dialog::SessionEntry, b: crate::tui_dialog::SessionEntry| {
+                let mut by_running = cmp_i64(&(running(b)), &(running(a)));
+                if (by_running != 0) {
+                    by_running
+                } else {
+                    let mut by_updated = cmp_i64(&b.updated_ms, &a.updated_ms);
+                    if (by_updated != 0) { by_updated } else { cmp_i64(&b.id, &a.id) }
+                }
+            } }, __a0))((|__a0| list_filter((|entry: crate::tui_dialog::SessionEntry| (((entry.parent_id == None) && !(entry.archived)) && !((in_pane(entry.id))))), __a0))(state.sessions)));
+            let mut options = match candidates {
+                [] => vec![crate::tui_dialog::make_item("".to_string(), "No matching conversations".to_string())],
+                _ => {
+                    list_map({ |entry: crate::tui_dialog::SessionEntry| {
+                        let mut is_running = running(entry);
+                        crate::tui_dialog::make_item(entry.id, (format!("{}{}", (if is_running { "\u{25cf} ".to_string() } else { "\u{25cb} ".to_string() }), entry.title)), (if is_running {
+                            "Running".to_string()
+                        } else {
+                            if (entry.directory != "".to_string()) { entry.directory } else { entry.id }
+                        }), (format!("{}{}", format!("{}{}", entry.id, " ".to_string()), entry.directory)))
+                    } }, candidates)
+                },
+            };
+            crate::tui_dialog::create(theme, color_enabled, crate::tui_dialog::Sessions, "Split view".to_string(), "Search conversations".to_string(), true, true, options)
+        },
+    };
+    let mut dialog = { let mut __r = dialog; __r.new_designs = new_designs(state); __r };
+    let mut state = {
+        let mut __r = state;
+        __r.dialog = Some((kind, dialog));
+        __r.panel = None;
+        __r.footer_hover = None;
+        __r
+    };
+    if (kind == DialogKind::Diff_base) {
+        {
+            let mut __r = state;
+            __r.diff_base_status = "Loading";
+            __r.diff_base_due = Some((unix_gettimeofday(), "".to_string(), true));
+            __r
+        }
+    } else {
+        if (kind == DialogKind::Sessions) {
+            { let mut __r = state; __r.session_search_due = Some(((unix_gettimeofday() + 0.15))); __r }
+        } else {
+            state
+        }
+    }
+}
+
+// dialog-session-list.tsx: initial resource load
+/* RT-TODO: top-level initializer; call at startup */
+pub fn init_tui_app_8677() {
+    *split_pick_open_hook().lock().unwrap() = |state| |__a0, __a1| open_dialog(state, DialogKind::Split_pick, __a0, __a1);
+}
+
+// dialog-select.tsx preserveSelection: rebuilding a dialog
+// after an action (toggle/arm/delete) keeps the filter and the
+// selected value; without it stash/workspaces delete-arm on a
+// non-first row could never confirm.
+pub fn reopen_dialog(state: State, kind: String) -> State {
+    let mut old = match state.dialog {
+        Some((old_kind, dialog)) if (old_kind == kind) => Some(dialog),
+        _ => None,
+    };
+    let mut state = |__a0, __a1| open_dialog(state, kind, __a0, __a1);
+    match (old, state.dialog) {
+        (Some(old), Some((kind, dialog))) => {
+            let mut dialog = { let mut __r = dialog; __r.filter = old.filter; __r };
+            let mut options = crate::tui_dialog::visible_options(dialog);
+            let mut selected = match crate::tui_dialog::selected_option(old) {
+                Some(item) => {
+                    fn find<T1, R>(index: i64, __arg: T1) -> R {
+                        match __arg {
+                        [] => std::cmp::max(0, (std::cmp::min(old.selected, ((list_length(options) - 1))))),
+                        [option, rest @ ..] => if (option.value == item.value) { index } else { find(((index + 1)), rest) },
+                    }
+                    }
+                    find(0, options)
+                },
+                None => 0,
+            };
+            { let mut __r = state; __r.dialog = Some((kind, {
+                    let mut __r = dialog;
+                    __r.selected = selected;
+                    __r.navigated = old.navigated;
+                    __r.scroll_offset = old.scroll_offset;
+                    __r.scroll_reveal = old.scroll_reveal;
+                    __r.scroll_center = old.scroll_center;
+                    __r
+                })); __r }
+        },
+        _ => state,
+    }
+}
+
+// PromptStash list signal: a push/pop/remove here or in another
+// terminal (watch) replaces the entries; an open Stash dialog
+// rebuilds in place, keeping filter/selection, and a delete arm
+// for an entry that is gone disarms.
+pub fn apply_stash_entries<T1>(state: State, entries: T1) -> State {
+    let mut stash_to_delete = match state.stash_to_delete {
+        Some(id) if list_exists((|entry: crate::tui_screens::StashEntry| (entry.stash_id == id)), entries) => Some(id),
+        _ => None,
+    };
+    let mut state = {
+        let mut __r = state;
+        __r.stash_to_delete = stash_to_delete;
+        __r.screens = { let mut __r = state.screens; __r.stash_entries = entries; __r };
+        __r
+    };
+    match state.dialog {
+        Some((DialogKind::Stash, _)) => reopen_dialog(state, DialogKind::Stash),
+        _ => state,
+    }
+}
+
+// restoreStash: the whole prompt returns -- text, mode, pasted
+// parts, mentions and file chips -- cursor at the end.
+pub fn restore_stash_prompt(state: State, entry: crate::tui_input::HistoryEntry) -> State {
+    { let mut __r = state; __r.input = {
+            let mut __r = (crate::tui_input::fresh(state.input));
+            __r.text = entry.text;
+            __r.cursor = (entry.text).len() as i64;
+            __r.mode = entry.mode;
+            __r.pasted = entry.pasted;
+            __r.mentions = entry.mentions;
+            __r.files = restore_prompt_files(entry.files);
+            __r
+        }; __r }
+}
+
+// The composer as a PromptInfo-shaped history entry, for
+// prompt.stash push ({...store.prompt, mode: store.mode}).
+pub fn composer_history_entry(state: State) -> crate::tui_input::HistoryEntry {
+    /* RT-TODO: record type for {text, mode, pasted, mentions, files, raw} */ Record { text: state.input.text, mode: state.input.mode, pasted: state.input.pasted, mentions: state.input.mentions, files: state.input.files, raw: None }
+}
+
+// prompt/index.tsx submitInner reads kept attachments back
+// before the delivery branch, so the unreadable warning fires
+// for steer, queue and shell submissions alike (not for an
+// argument slash or an exit word, which return earlier).
+pub fn warn_unreadable<T1>(state: State, files: T1) -> State {
+    match crate::prompt_attach::unreadable_names(files) {
+        [] => state,
+        names => |__a0| show_toast(state, (crate::tui_screens::toast_make(crate::tui_screens::Toast_warning, (format!("Could not read {} again, so the prompt was sent without {}", ((names).join(&", ".to_string())), (if (list_length(names) == 1) { "it".to_string() } else { "them".to_string() }))))), __a0),
+    }
+}
+
+// The plugin completion option owning slash [name]: from the
+// candidates when the lazy plugin load has landed, otherwise
+// by waking it (plugin_slash_wake_hook). Builtin and special
+// names never wake plugins; an unknown name stays unknown.
+pub fn plugin_slash_option<R>(state: State, name: String) -> R {
+    match list_find_opt((|o: crate::tui_input::CompletionOption| ((o.command_id != None) && (((o.value == name) || list_mem(name, o.aliases))))), (candidates_for(state)).commands) {
+  // gated view: a toggled-off plugin's stale candidate
+  // must not dispatch (the wake hook below only finds
+  // live hosts, so it stays off there too)
+        found @ Some(_) => found,
+        None => if ((crate::tui_slash::resolve(name) != None) || list_mem(name, vec!["goal".to_string(), "reply".to_string(), "reply-clear".to_string(), "secret".to_string()])) { None } else { (plugin_slash_wake_hook().lock().unwrap().clone())(name) },
+    }
+}
+
+// Remember a woken plugin option in the candidates so later
+// completion/dispatch sees it without waking again.
+pub fn remember_plugin_option(state: State, option: crate::tui_input::CompletionOption) -> State {
+    if list_exists((|o: crate::tui_input::CompletionOption| ((o.command_id == option.command_id) && (o.value == option.value))), state.candidates.commands) {
+        state
+    } else {
+        { let mut __r = state; __r.candidates = { let mut __r = state.candidates; __r.commands = list_append(state.candidates.commands, vec![option]); __r }; __r }
+    }
+}
+
+// prompt/index.tsx argumentSlash: a keymap slash command with
+// slash.arguments (cd/rename/btw and plugin equivalents), head
+// at offset 0 of the untrimmed expanded text, /\s/ separator.
+// It runs locally in either mode, before the agent/model
+// checks, and clearPrompt retains it in history only as a
+// long/attached draft (clear_retains_entry). A plugin argument
+// command typed before the lazy load lands wakes the plugins
+// here, so the agent/model checks never gate (or eat) it.
+pub fn argument_slash(state: State, raw: String) -> bool {
+    match crate::tui_input::slash_head_js((crate::tui_input::normalize_cd_slash(raw))) {
+        None => false,
+        Some((name, _)) => {
+            (((((name == "cd".to_string()) || (name == "rename".to_string())) || (((name == "btw".to_string()) && !((list_mem("opencode.btw".to_string(), state.plugin_disabled)))))) || list_exists((|o: crate::tui_input::CompletionOption| (o.takes_arguments && (((o.value == name) || list_mem(name, o.aliases))))), (candidates_for(state)).commands)) || (match plugin_slash_option(state, name) {
+                Some(option) => option.takes_arguments,
+                None => false,
+            }))
+        },
+    }
+}
+
+// prompt/index.tsx clearPrompt retention, on a submitted entry:
+// trimmed text of 20+ UTF-16 units, pasted chips, files, or
+// agents (file/reference mentions are file parts; a skill-only
+// mention does not retain).
+pub fn clear_retains_entry<R>(entry: crate::tui_input::HistoryEntry) -> R {
+    ((((crate::tui_input::utf16_length((crate::tui_input::trim_unicode(entry.text))) >= crate::tui_input::draft_retention_min_chars) || (entry.pasted != Vec::new())) || (entry.files != Vec::new())) || list_exists((|m: crate::tui_input::Mention| {
+        (((m.kind == crate::tui_input::File) || (m.kind == crate::tui_input::Agent)) || (m.kind == crate::tui_input::Reference))
+    }), entry.mentions))
+}
+
+// prompt/index.tsx promptModelWarning: no model selection ->
+// warning toast (3000ms); DialogIntegration opens only when no
+// provider is connected (useConnected). The composer keeps its
+// draft and nothing is submitted or recorded.
+pub fn prompt_model_warning<R>(state: State) -> R {
+    let mut connected = models_connected(state);
+    let mut state = |__a0| show_toast(state, (crate::tui_screens::toast_make(crate::tui_screens::Toast_warning, 3000, "Connect an integration to send prompts".to_string())), __a0);
+    if connected {
+        (state, Action::Continue)
+    } else {
+        (|__a0, __a1| open_dialog(state, DialogKind::Connect, __a0, __a1), Action::Connect_prompt_warning)
+    }
+}
+
+// prompt/index.tsx submitInner model availability: a selection
+// the location catalog does not carry is refused before the
+// snapshot clear / history.append, with a warning toast titled
+// "Model unavailable"; the draft stays in the composer. A
+// provider that uses an identity has no models while signed
+// out, so it is exempt and the server asks for the sign-in
+// (the TUI state only carries the identity on a connection).
+// An empty catalog is not proof of unavailability here: with
+// no models at all the selection is empty and
+// promptModelWarning above owns that path.
+pub fn model_unavailable<R>(state: State) -> R {
+    let mut tui = tui(state);
+    if ((tui.model == "".to_string()) || (state.models == Vec::new())) {
+        None
+    } else {
+        if list_exists((|model: crate::tui_dialog::ModelEntry| ((model.provider_id == tui.provider) && (model.model_id == tui.model))), state.models) {
+            None
+        } else {
+            if list_exists((|item: crate::connect::Integration| {
+                ((item.id == tui.provider) && list_exists((|__arg| match __arg {
+                    crate::auth_models::Credential_connection { identity: Some(identity), .. } => (identity != "".to_string()),
+                    _ => false,
+                }), item.connections))
+            }), state.integrations) { None } else { Some((tui.provider, tui.model)) }
+        }
+    }
+}
+
+pub fn model_unavailable_toast(state: State) -> (State, Action) {
+    match model_unavailable(state) {
+        None => (state, Action::Continue),
+        Some((provider, model)) => (|__a0| show_toast(state, (crate::tui_screens::toast_make("Model unavailable".to_string(), crate::tui_screens::Toast_warning, (format!("{}/{} is not available in this session's location", provider, model)))), __a0), Action::Continue),
+    }
+}
+
+// dialog-session-list.tsx rebuilds its options from the search
+// signal, scope preference, pins and delete arm; DialogSelect
+// preserveSelection keeps the selected row by value across those
+// rebuilds (pinning a row moves it under Pinned and the cursor
+// follows it), falling back to the clamped index when the row is
+// gone (delete/scope toggle).
+pub fn rebuild_sessions_dialog(state: State) -> State {
+    match state.dialog {
+        Some((DialogKind::Sessions, dialog)) => {
+            let mut tui = tui(state);
+            let mut previous = ((crate::tui_dialog::selected_option(dialog))).map((|item: crate::tui_dialog::Item| item.value));
+            let mut rebuilt = crate::tui_dialog::session_dialog(tui.theme, tui.color_enabled, state.screens.keybinds, (new_designs(state)), (crate::session::id(tui.session)), state.session_all_projects, state.session_tabs_enabled, state.session_pinned, state.session_to_delete, dialog.filter, dialog.selected, dialog.navigated, (match state.session_search_due {
+                Some(due) if (due > unix_gettimeofday()) => if (crate::fuzzy::trim_rust(dialog.filter) == "".to_string()) { "Loading" } else { "Searching" },
+    // dialogs/session_list.rs: filter.trim() is Rust
+    // whitespace
+                _ => "Idle",
+            }), tui.directory, state.screens.workspace_project_id, (current_project_name(state)), (sessions_with_gutters(state)));
+            let mut rebuilt = match previous {
+                None => rebuilt,
+                Some(value) => {
+                    { let mut options = crate::tui_dialog::visible_options(rebuilt);
+                    fn find<T1, R>(index: i64, __arg: T1) -> R {
+                        match __arg {
+                        [] => rebuilt,
+                        [item, rest @ ..] => if (item.value == value) { { let mut __r = rebuilt; __r.selected = index; __r } } else { find(((index + 1)), rest) },
+                    }
+                    }
+                    find(0, options) }
+                },
+            };
+            let mut rebuilt = {
+                let mut __r = rebuilt;
+                __r.scroll_offset = dialog.scroll_offset;
+                __r.scroll_reveal = dialog.scroll_reveal;
+                __r.scroll_center = dialog.scroll_center;
+                __r
+            };
+            { let mut __r = state; __r.dialog = Some((DialogKind::Sessions, rebuilt)); __r }
+        },
+        _ => state,
+    }
+}

@@ -1,0 +1,641 @@
+// Ported from lib/tui_wiring.ml (ococ 0.1.249) — part 14 of 14,
+// source lines 3068-9688 (fragment of run; stitch with neighbouring parts in compile phase).
+// Copy phase: script-assisted OCaml -> Rattle transliteration;
+// RT-TODO marks untranslatable shapes for the compile/fix loop.
+use super::*;
+
+                                            }; if (connect_polling).clone() /* deref */ {
+                                            { { { let mut (next, active) = hooks.on_connect_poll((state).clone() /* deref */); {
+                                            state = next; connect_polling = active
+                                            }
+                                            }
+                                            }; (/* dialogs/go_upsell.rs finish() onSubscribe: the restored prompt resends on the Go model */ match (state.go_resend).clone() /* deref */ {
+                                            Some((value, prompt)) => {
+                                            { state = crate::tui_app::AutomationAction {
+                                            go_resend: None, .. ((state).clone() /* deref */).clone()
+                                            }
+                                            /* RT-TODO: record update */; hooks.on_model_selected(value); {
+                                            let mut (next, action) = crate::tui_app::submit_prompt((state).clone() /* deref */,
+                                            prompt); { state = next; (match action {
+                                            crate::tui_app::TuiApp::Submit(prompt) => {
+                                            { draw(true, ()); drive(prompt); refresh(())
+                                            }
+                                            }, _ => { ()
+                                            }
+                                            }); needs_draw = true
+                                            }
+                                            }
+                                            }
+                                            }, None => { ()
+                                            }
+                                            }); apply_pending_refresh(()); /* title generation lands beside the turn; pick it up when it arrives instead of waiting for a keypress */ apply_palette_lookup(()); apply_diff_load(()); apply_session_link_sync(()); (
+                                            /* dialog-model.tsx discovering: model options are reactive in
+                                               the original, so while the 10s window runs, re-feed data on
+                                               the idle tick and the open dialog rebuilds as discovery
+                                               lands */
+                                            match ((state.dialog).clone() /* deref */, (state.model_discover_until).clone() /* deref */) {
+                                            (Some((crate::tui_app::TuiApp::Models, _)), Some(_)) if ((unix_gettimeofday() -(last_discover_refresh).clone() /* deref */) >= 1.0) =>
+                                            { { last_discover_refresh = unix_gettimeofday(); refresh_models(())
+                                            }
+                                            }, _ => { ()
+                                            }
+                                            }); apply_async_commands(()); apply_mcp_toggles(()); apply_rename_results(()); apply_title_change(()); apply_automations(()); (match hooks.on_startup_data(()) {
+                                            Some(data) => {
+                                            { incr_ref(startup_landings); apply_data(data)
+                                            }
+                                            }, None => { ()
+                                            }
+                                            }); { let mut (_presented, setup_toasts) = hooks.on_plugin_pending_dialogs(plugin_dialog_answer); {
+                                            list_iter(show_plugin_toast, setup_toasts); {
+                                            /* reactive slot re-render: panel input getters and signal
+                                               reads stay current on the idle tick. Poll unconditionally
+                                               (not gated on existing panel/texts, or a plugin that
+                                               finished loading after the first frame was never picked
+                                               up), but throttled like the drive ticker (125ms while a
+                                               panel/spinner shows, else 1s): the idle loop runs at frame
+                                               cadence while animating or with the fps overlay on, and an
+                                               unthrottled poll RPC'd every plugin host per frame (sidebar
+                                               plugin sections, 2026-12-26) -- the frame interval, hence
+                                               the fps overlay, paid for it. */
+                                            { let mut now = unix_gettimeofday(); {
+                                            let mut fast = (((state.screens.plugin_panel).clone() /* deref */ != None) || crate::tui_app::animation_active((state).clone() /* deref */)); if ((now -(last_idle_slot_poll_at).clone() /* deref */) >= (if fast {
+                                            0.125
+                                            }  else { 1.0
+                                            })) { { { last_idle_slot_poll_at = now; {
+                                            let mut (texts, events) = hooks.on_plugin_slots((crate::tui_app::plugin_slot_input((state).clone() /* deref */))); if ((texts != (state.screens.plugin_slot_texts).clone() /* deref */) || (events != Vec::new())) {
+                                            state = crate::tui_app::apply_plugin_slots((state).clone() /* deref */,
+                                            texts, events);
+                                            }
+                                            }
+                                            }
+                                            };
+                                            }
+                                            }
+                                            }
+                                            }; ({ let mut session = (crate::tui_app::tui((state).clone() /* deref */)).session; match session.title {
+                                            Some(title) if (title != (state.sidebar.title).clone() /* deref */) =>
+                                            { refresh(())
+                                            }, _ => { ()
+                                            }
+                                            }
+                                            }); if ((state).clone() /* deref */ != before_tick) {
+                                            { needs_draw = true; if
+                                            /* a running turn / animation / terminal pane / data refresh
+                                               counts as activity (frames are being made); the idle tick's
+                                               own repaint does not -- tick returns a fresh state every
+                                               second */
+                                            ((crate::tui_app::animation_active((state).clone() /* deref */) || (state.terminal_active).clone() /* deref */) || refresh_busy(())) {
+                                            last_activity = unix_gettimeofday()
+                                            }  else { { crate::gc_policy::idle_tick(((unix_gettimeofday() -(last_activity).clone() /* deref */))); {
+                                            let mut tick_ms = (((unix_gettimeofday() - tick_started)) *1000.0); if (tick_ms> 30.0) {
+                                            { crate::debug_log::logf("slow input tick ms=%.0f", tick_ms); loop_(())
+                                            };
+                                            }
+                                            }
+                                            }
+                                            }
+                                            };
+                                            }
+                                            }
+                                            }
+                                            };
+                                            }
+                                            };
+                                            }
+                                            };
+                                            }
+                                            };
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }, Some(event) => {
+                                            { last_activity = unix_gettimeofday(); {
+                                            let mut step_started =
+                                            /* Input batching (Windows input lag, 2026-12-22): keys
+                                               already queued in the decoder -- fast typing, key repeat
+                                               (backspace hold) -- step together and paint once, instead
+                                               of one full frame render+console write per key. Only plain
+                                               key events coalesce, only while the action stays Continue,
+                                               capped at 128. Bracketed paste is different (user
+                                               2026-12-29: Ctrl+Shift+V 20-40 lines froze minutes): the
+                                               paste is one logical insert, so drain it whole -- every
+                                               queued key plus the Paste End -- with no frame between,
+                                               however large; painting progressively per 128 chars made a
+                                               long paste pay hundreds of full frames. Iterative, not
+                                               recursive: the old batch recursion was one stack frame per
+                                               key. */
+                                            unix_gettimeofday(); {
+                                            let mut before_event = (state).clone() /* deref */; {
+                                            let mut (next, action) = {
+                                            let mut budget = 128; {
+                                            let mut current = event; {
+                                            let mut result = None; {
+                                            let mut continue_ = true; {
+                                            let mut paste_chunk =
+                                            /* literal paste text accumulates here and lands as one chunk
+                                               before Paste End / any non-text event: stepping every
+                                               pasted character through the full event path was the
+                                               remaining per-char cost */
+                                            buffer_create(4096); {
+                                            let mut flush_paste_chunk = | (): () | {
+                                            if (buffer_length(paste_chunk)> 0) {
+                                            { { let mut text = buffer_contents(paste_chunk); {
+                                            buffer_clear(paste_chunk); crate::tui_app::with_state_lock(((| (): () | {
+                                            state = crate::tui_app::append_paste_chunk((state).clone() /* deref */,
+                                            text)
+                                            })))
+                                            }
+                                            }
+                                            };
+                                            }
+                                            }; { let mut pre_events =
+                                            /* unbracketed-paste burst: pre-collect the queued plain-text
+                                               run; a burst lands through the paste path whole, a short
+                                               run steps key by key below */
+                                            ref_new(Vec::new()); {
+                                            (if (!(state.live.app.pasting).clone() /* deref */) {
+                                            match collect_burst(event) {
+                                            Burst((text, other)) => {
+                                            { (match other {
+                                            Some(other) => {
+                                            pending_event = Some(other)
+                                            }, None => { ()
+                                            }
+                                            }); { let mut (next, action) = crate::tui_app::with_state_lock(((| (): () | {
+                                            { let mut (st, _) = crate::tui_app::step_term_event((state).clone() /* deref */,
+                                            (Paste(Start))); {
+                                            let mut st = crate::tui_app::append_paste_chunk(st, text); {
+                                            let mut (next, action) = crate::tui_app::step_term_event(st, (Paste(End))); {
+                                            state = next; (next, action)
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }))); { result = Some((next, action)); continue_ = false
+                                            }
+                                            }
+                                            }
+                                            }, Events((events, other)) => {
+                                            { (match other {
+                                            Some(other) => {
+                                            pending_event = Some(other)
+                                            }, None => { ()
+                                            }
+                                            }); (match events {
+                                            /* RT-TODO: cons pattern */ [first, rest @ ..] => {
+                                            { current = first; pre_events = rest
+                                            }
+                                            }, [] => { ()
+                                            }
+                                            })
+                                            }
+                                            }
+                                            };
+                                            }); { while (continue_).clone() /* deref */ {
+                                            { let mut pasting_now = (state.live.app.pasting).clone() /* deref */; {
+                                            let mut paste_text = if (!pasting_now) {
+                                            { { paste_prev_cr = false; None
+                                            }
+                                            }
+                                            }  else { if crate::tui_notty::is_return((current).clone() /* deref */) {
+                                            { { paste_prev_cr = true; Some("\n")
+                                            }
+                                            }
+                                            }  else { if crate::tui_notty::is_newline((current).clone() /* deref */) {
+                                            if (paste_prev_cr).clone() /* deref */ {
+                                            { { paste_prev_cr = false; Some("")
+                                            }
+                                            }
+                                            }  else { Some("\n")
+                                            }
+                                            }  else { { { paste_prev_cr = false; crate::tui_notty::text_of_event((current).clone() /* deref */)
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }; { let mut (next, action) = match paste_text {
+                                            Some(text) => {
+                                            { buffer_add_string(paste_chunk, text); ((state).clone() /* deref */,
+                                            crate::tui_app::TuiApp::Continue)
+                                            }
+                                            }, None => { { flush_paste_chunk(()); crate::tui_app::with_state_lock(((| (): () | {
+                                            { let mut (next, action) = crate::tui_app::step_term_event((state).clone() /* deref */,
+                                            (current).clone() /* deref */); {
+                                            state = next; (next, action)
+                                            }
+                                            }
+                                            })))
+                                            }
+                                            }
+                                            }; { result = Some((next, action)); {
+                                            let mut pasting = (state.live.app.pasting).clone() /* deref */; match action {
+                                            crate::tui_app::TuiApp::Continue if (pasting || (match (current).clone() /* deref */ {
+                                            Key(_) => { ((budget).clone() /* deref */> 0)
+                                            }, _ => { false
+                                            }
+                                            })) => { (if (!pasting) {
+                                            { decr_ref(budget); match (pre_events).clone() /* deref */ {
+                                            /* RT-TODO: cons pattern */ [queued, rest @ ..] => {
+                                            { pre_events = rest; current = queued
+                                            }
+                                            }, [] => { (match crate::tui_notty::reader_event(0.0, (reader).clone() /* deref */,
+                                            (term).clone() /* deref */) {
+                                            Some(queued @ Key(_)) => {
+                                            current = queued
+                                            }, Some(queued @ Paste(End)) if pasting => {
+                                            current = queued
+                                            }, Some(other) => {
+                                            { pending_event = Some(other); continue_ = false
+                                            }
+                                            }, None => { continue_ = false
+                                            }
+                                            })
+                                            }
+                                            }
+                                            };
+                                            })
+                                            }, _ => { continue_ = false
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            };
+                                            }
+                                            }; flush_paste_chunk(()); option_get((result).clone() /* deref */)
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }; { let mut step_ms = (((unix_gettimeofday() - step_started)) *1000.0); if (step_ms> 30.0) {
+                                            { crate::debug_log::logf("slow input step ms=%.0f", step_ms); if
+                                            /* hover that changed nothing visible returns the same state
+                                               physically; do not repaint for it. A paste still in flight
+                                               (terminal dripping chunks) paints nothing until Paste End
+                                               lands the insert. */
+                                            (((!(state.live.app.pasting).clone() /* deref */)) && (match event {
+                                            Hover(_) => { (next != before_event)
+                                            }, _ => { true
+                                            }
+                                            })) { { needs_draw = true; notify_session_changed(()); (match event {
+                                            Resize((_width, _height)) if (state.terminal_active).clone() /* deref */ =>
+                                            { (match (pty_current).clone() /* deref */ {
+                                            Some(id) => { {
+                                            let _ = (crate::pty::update(pty_registry, id, None, (Some((crate::tui_app::terminal_pane_size((state).clone() /* deref */))))));
+                                            }
+                                            }, None => { ()
+                                            }
+                                            })
+                                            }, _ => { ()
+                                            }
+                                            }); match action {
+                                            crate::tui_app::TuiApp::Exit => {
+                                            ()
+                                            }, Submit(prompt) => {
+                                            { draw(true, ()); /* user message enters the transcript waterfall before the (blocking) transport drive starts */ drive(prompt); refresh(()); ({
+                                            let mut history = crate::session::history((crate::tui_app::tui((state).clone() /* deref */)).session); match list_rev(history) {
+                                            /* RT-TODO: cons pattern */ [crate::message::Message::Assistant {
+                                            error: Some(e), _
+                                            }, _ @ ..] if list_mem(e.type_, vec!["provider.free-limit", "provider.go-limit",
+                                            "provider.go-access"]) => {
+                                            { let mut path = filename_concat((match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            sys_getenv("HOME")
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            "."
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: Not_found -> "." */), ".local/state/opencode/go-upsell.json"); {
+                                            let mut (store_json, store) = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            { let mut ic = open_in_stub(path); {
+                                            let mut text = really_input_string_stub(ic, (in_channel_length_stub(ic))); {
+                                            close_in_stub(ic); (match crate::json::parse(text) {
+                                            Ok(json) => { (json, crate::tui_screens::go_upsell_store_of_json(json))
+                                            }, Error(_) => {
+                                            (Json::Object(Vec::new()), crate::tui_screens::GoUpsellStore {
+                                            last_seen_at: None, dont_show: false
+                                            })
+                                            }
+                                            })
+                                            }
+                                            }
+                                            }
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            (Json::Object(Vec::new()), crate::tui_screens::GoUpsellStore {
+                                            last_seen_at: None, dont_show: false
+                                            })
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: _ -> (Json::Object(Vec::new()),
+                                               crate::tui_screens::GoUpsellStore { last_seen_at: None,
+                                               dont_show: false }) */
+                                            ; { let mut now_ms = (unix_gettimeofday() *1000.0); {
+                                            let mut input = (state.input).clone() /* deref */; {
+                                            let mut decision = crate::tui_screens::limit_restore_decision(e.type_,
+                                            ((((string_trim(input.text) == "") && (input.pasted == Vec::new())) && (input.mentions == Vec::new()))),
+                                            ((input.mode == crate::tui_input::TuiInput::Normal)), ((((state.panel).clone() /* deref */ != None) || ((state.dialog).clone() /* deref */ != None))),
+                                            now_ms, store); (match decision {
+                                            crate::tui_screens::TuiScreens::Skip => {
+                                            ()
+                                            }, Restore_only | Restore_and_offer => {
+                                            { state = crate::ai_freeform::Parsed /* RT-TODO: record type inferred (ambiguous) */ {
+                                            input: crate::tui_input::State {
+                                            text: prompt, cursor: string_length(prompt), anchor: None, .. (input).clone()
+                                            }
+                                            /* RT-TODO: record update */, .. (/* restorePrompt: recalled user text back into the empty prompt */ (state).clone() /* deref */).clone()
+                                            }
+                                            /* RT-TODO: record update */; if (decision == Restore_and_offer) {
+                                            { { (match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                            { { let _ = (sys_command((string_cat("mkdir -p ", filename_quote((filename_dirname(path)))))));
+                                            }; { let mut oc = open_out_stub(path); {
+                                            output_string_stub(oc, (/* dialogs/go_upsell.rs claim: only lastSeenAt is set on the stored object */ crate::json::to_string((crate::tui_screens::go_upsell_claim_json(now_ms,
+                                            store_json))))); close_out_stub(oc)
+                                            }
+                                            }
+                                            }
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            ()
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: _ -> () */); state = crate::tui_app::open_go_upsell((option_map(((| mut retry: String /* RT-TODO: param type */ | {
+                                            crate::tui_screens::format_reset_time(((now_ms + float_of_int(retry))))
+                                            })), e.retryAfterMs)), (state).clone() /* deref */)
+                                            }
+                                            };
+                                            }
+                                            }
+                                            }
+                                            })
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }, _ => { ()
+                                            }
+                                            }
+                                            }); draw(true, ()); loop_(())
+                                            }
+                                            }, action => { if execute_action(true, action) {
+                                            loop_(());
+                                            }
+                                            }
+                                            }
+                                            };
+                                            }
+                                            };
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            };
+                                            }
+                                            }
+                                            }
+                                            };
+                                            }
+                                            }
+                                            };
+                                            }
+                                            }
+                                            }
+                                            /* RT-TODO: local rec captures */; loop_(())
+                                            }
+                                            }
+                                            };
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            }
+                                            })) { Ok(__v) => __v, Err(_) => {
+                                            ()
+                                            }
+                                            }
+                                            /* RT-TODO: try/with arms: Exit_loop -> ();
+                                               crate::sys::Sys::Break -> (); e -> { let mut backtrace =
+                                               printexc_get_backtrace(()); (match (match
+                                               std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                               crash_screen(e, backtrace) })) { Ok(__v) => __v, Err(_) =>
+                                               { { cleanup(()); panic!("{:?}", e) /* RT-TODO:
+                                               exception->Result * / } } } /* RT-TODO: try/with arms: _ ->
+                                               { cleanup(()); panic!("{:?}", e) /* RT-TODO:
+                                               exception->Result * / } * /) { Restart => { crash_restart =
+                                               Some((crate::tui_app::tui((state).clone() /* deref *
+                                               /)).session) }, Quit => { () } }) } */
+                                            ); cleanup(());
+                                        (match (crash_restart).clone() /* deref */ {
+                                            Some(_) => { ()
+                                            }, None => { { let mut session =
+                                            /* app.tsx epilogue: session route title (truncated to 50) +
+                                               continue id, unless home; updated version from a local
+                                               install or an installed notice */
+                                            if crate::tui_app::is_home((state).clone() /* deref */) {
+                                            None
+                                            }  else { { let mut current = (crate::tui_app::tui((state).clone() /* deref */)).session; {
+                                            let mut title = option_value(current.title, ""); {
+                                            let mut title = {
+                                            let mut chars = crate::tui_util::codepoints(title); if (list_length(chars) <= 50) {
+                                            title
+                                            }  else { string_cat(string_concat("", (list_map(snd_pair, (list_filteri(((| mut i: String /* RT-TODO: param type */,
+                                            _: String /* RT-TODO: param type */ | {
+                                            (i<49)
+                                            })), chars))))), "\u{2026}")
+                                            }
+                                            }; Some((title, crate::session::id(current)))
+                                            }
+                                            }
+                                            }
+                                            }; { let mut updated_version = match (epilogue_updated_version).clone() /* deref */ {
+                                            version @ Some(_) => {
+                                            version
+                                            }, None => { (match (state.screens.update_state).clone() /* deref */ {
+                                            crate::tui_screens::TuiScreens::Update_installed_version(version) if (!(state.screens.update_remote).clone() /* deref */) =>
+                                            { Some(version)
+                                            }, _ => { None
+                                            }
+                                            })
+                                            }
+                                            }; *epilogue_result().lock().unwrap() = Some((session, updated_version))
+                                            }
+                                            }
+                                            }
+                                            }); match (crash_restart).clone() /* deref */ {
+                                        Some(session) => { run(agent, model, provider, variant, directory,
+                                            color_enabled, auto, data, hooks, transport, session)
+                                        }, /* ErrorComponent reset: re-enter the TUI on the same session instead of exiting */ None =>
+                                        { 0
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

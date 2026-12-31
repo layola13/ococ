@@ -1,0 +1,217 @@
+// Ported from lib/tool_web.ml (ococ 0.1.249)
+use crate::json::Json;
+use super::super::p01::*;
+
+pub const name: &str = "websearch";
+
+pub const id: &str = "opencode.tool.websearch";
+
+pub const no_results: &str = "No search results found. Please try a different query.";
+
+pub fn description(mut year: Option<i64>) {
+    let mut year = match year { Some(year) => { year }, None => { ((unix_localtime((unix_time()))).tm_year + 1900) } };
+        format!("Search the web using the user's selected search integration. Use this for current information beyond knowledge cutoff.\n\nThe current year is {}. Use this year when searching for recent information or current events.",
+        year)
+}
+
+#[derive(Clone, Debug)]
+pub struct Input { pub query: String, }
+
+pub const query_parameter: &str = "Websearch query";
+
+#[derive(Clone, Debug)]
+pub struct SearchResult {
+    pub url: String,
+    pub title: Option<String>,
+    pub content: Option<String>,
+    pub published: Option<f64>,
+}
+
+// epoch milliseconds
+#[derive(Clone, Debug)]
+pub struct Response { pub provider_id: String, pub results: Vec<SearchResult>, }
+
+#[derive(Clone, Debug)]
+pub struct Result { pub output: Vec<SearchResult>, pub content: String, pub metadata_provider: String, }
+
+pub fn permission_request(mut input: Input) {
+    PermissionRequest {
+                action: name, resources: vec![input.query], save: vec!["*"], metadata: vec![("query",
+            input.query)], metadata_json: Some((Json::Object(vec![("query", Json::String(input.query))])))
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum SearchError {
+    Provider_required,
+    Provider_not_found(String),
+    Disabled,
+    Request { provider_id: String, status: Option<i64>, mcp_message: Option<String> },
+}
+
+// [Already_selected]: the consent lock's re-check found a
+// selection another call just persisted, so nothing is asked
+// and nothing is persisted over it; the search runs with the
+// stored selection.
+#[derive(Clone, Debug)]
+pub enum Selection {
+    Random,
+    Provider(String),
+    Disable,
+    Cancelled,
+    Already_selected,
+}
+
+pub const hosted_payment_required: &str = "OpenCode Web Search requires payment (HTTP 402). Check workspace credits in Console \xe2\x86\x92 Settings \xe2\x86\x92 Billing or choose another websearch.provider.";
+
+pub fn fallback_message(mut input: Input) { string_cat("Unable to search the web for ", input.query) }
+
+pub fn request_error_message(mut input: Input) {
+    (|__arg: String /* RT-TODO: param type */| match __arg {
+        Request { provider_id, status, mcp_message }
+        => {
+            (match mcp_message {
+                Some(message) => { string_cat("Web search failed: ", message) },
+                None => {
+                    (match status {
+                        None => { fallback_message(input) },
+                        Some(402) if (provider_id == "opencode") => { hosted_payment_required },
+                        Some(429) => { "Web search rate limited (HTTP 429)" },
+                        Some(401) => { "Web search authentication failed (HTTP 401)" },
+                        Some(status) => { format!("Web search request failed (HTTP {})", status) }
+                    })
+                }
+            })
+        },
+        Provider_required | Provider_not_found(_) | Disabled => { fallback_message(input) }
+    })
+}
+
+// ISO-8601 UTC rendering of epoch milliseconds, as
+// [new Date(ms).toISOString()] in the original.
+pub fn iso_of_epoch_ms(mut ms: i64) {
+    let mut seconds = int_of_float(((ms / 1000.0)));
+    let mut millis = (int_of_float(ms) - ((seconds * 1000)));
+    let mut days = (seconds / 86400);
+    let mut day_seconds = (seconds % 86400);
+    let mut (days, day_seconds) = if (day_seconds < 0) { ((days - 1), (day_seconds + 86400)) }
+    else { (days, day_seconds) };
+    let mut z = (days + 719468);
+    let mut era = ((if (z >= 0) { z }
+    else { (z - 146096) }) / 146097);
+    let mut doe = (z - ((era * 146097)));
+    let mut yoe = (((((doe - ((doe / 1460))) + ((doe / 36524))) - ((doe / 146096)))) / 365);
+    let mut year = (yoe + ((era * 400)));
+    let mut doy = (doe - (((((365 * yoe)) + ((yoe / 4))) - ((yoe / 100)))));
+    let mut mp = (((((5 * doy)) + 2)) / 153);
+    let mut day = ((doy - ((((((153 * mp)) + 2)) / 5))) + 1);
+    let mut month = if (mp < 10) { (mp + 3) }
+    else { (mp - 9) };
+    let mut year = if (month <= 2) { (year + 1) }
+    else { year };
+        format!("{04}-{02}-{02}T{02}:{02}:{02}.{03}Z", year, month, day, ((day_seconds / 3600)), (((day_seconds % 3600) / 60)),
+        ((day_seconds % 60)), millis)
+}
+
+// Howard Hinnant's civil-from-days algorithm.
+pub fn to_model_content(mut results: Vec<Result>) {
+    if (results == Vec::new()) { no_results }
+    else {
+        string_concat("\n\n", list_map(((|mut hit: SearchResult| {
+            let mut title = option_value(hit.title, hit.url);
+            let mut published = match hit.published {
+                Some(published) if (published != 0.0) => { string_cat("\nPublished: ", iso_of_epoch_ms(published)) },
+                Some(_) | None => { "" }
+            };
+            let mut content = match hit.content {
+                Some(content) if (content != "") => { string_cat("\n\n", content) },
+                _ => { "" }
+            };
+            format!("## [{}]({}){}{}", title, hit.url, published, content)
+        })), results))
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Failure { pub message: String, pub type_: String, pub provider: Option<String>, }
+
+// [search] is the host WebSearch service query; [select_provider] is
+// the consent form flow used when no provider is selected yet, and
+// [persist_selection] records the choice. Progress per attempted
+// provider is the host search's onProvider (websearch.ts).
+// Every non-request failure (cancelled consent, no provider, an
+// invalid choose answer, disabled) settles with the fallback
+// wording, as the leaf's mapError sends anything that is not a
+// WebSearch.RequestError there; a request failure carries the
+// provider as error metadata.
+pub fn execute_full(mut authorize: String /* RT-TODO: param type */, mut search: std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(String) -> std::sync::Arc<dyn Fn(()) -> Result<Response, SearchError> + Send + Sync> + Send + Sync> + Send + Sync>, mut select_provider: Option<String> /* RT-TODO: param type */, mut persist_selection: Option<String> /* RT-TODO: param type */, mut input: Input) {
+    let mut fallback = Failure { message: fallback_message(input), type_: "unknown", provider: None };
+    match authorize((permission_request(input))) {
+        Error(message) => { Error(Failure { message: message, type_: "permission.rejected", provider: None }) },
+        Ok(()) => {
+            let mut run = |mut provider_id: String| {
+                match search(Some(provider_id), input.query, ()) {
+                    Ok(response) => {
+                        Ok(Result {
+                            output: response.results, content: to_model_content(response.results), metadata_provider: response.provider_id
+                        })
+                    },
+                    Error(error @ Request {
+                        provider_id, _
+                    }) => {
+                        Error(Failure {
+                            message: request_error_message(input, error), type_: "tool.execution", provider: Some(provider_id)
+                        })
+                    },
+                    Error(_) => { Error(fallback) }
+                }
+            };
+            (match search(input.query, ()) {
+                Ok(response) => {
+                    Ok(Result {
+                        output: response.results, content: to_model_content(response.results), metadata_provider: response.provider_id
+                    })
+                },
+                Error(error @ Request {
+                    provider_id, _
+                }) => {
+                    Error(Failure {
+                        message: request_error_message(input, error), type_: "tool.execution", provider: Some(provider_id)
+                    })
+                },
+                Error(Disabled | Provider_not_found(_)) => { Error(fallback) },
+                Error(Provider_required) => {
+                    (match select_provider {
+                        None => { Error(fallback) },
+                        Some(select) => {
+                            (match select() {
+                                Error(_) | Ok(Cancelled) => { Error(fallback) },
+                                Ok(Already_selected) => { run(None) },
+                                Ok(Disable) => {
+                                    (match persist_selection { Some(persist) => { persist(Disable) }, None => { () } });
+                                    Error(fallback)
+                                },
+                                Ok(selection @ Random | Provider(_)) => {
+                                    (match persist_selection { Some(persist) => { persist(selection) }, None => { () } });
+                                    {
+                                        let mut provider_id = match selection {
+                                            Provider(provider_id) => { Some(provider_id) },
+                                            _ => { None }
+                                        };
+                                        run(provider_id)
+                                    }
+                                }
+                            })
+                        }
+                    })
+                }
+            })
+        }
+    }
+}
+
+pub fn execute(mut authorize: String /* RT-TODO: param type */, mut search: String, mut select_provider: Option<String> /* RT-TODO: param type */, mut persist_selection: Option<String> /* RT-TODO: param type */, mut input: Input) {
+    result_map_error(((|mut failure: Failure| {
+        failure.message
+    })), execute_full(authorize, search, Some(select_provider), Some(persist_selection), input))
+}

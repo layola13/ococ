@@ -1,0 +1,801 @@
+// Ported from lib/generate_ops.ml (ococ 0.1.249), part 01
+// RT-TODO: copy phase: unannotated OCaml params are `_`, labelled/optional
+// args are positional (labels kept as comments), partial applications,
+// closure-captured refs (lowered to mut locals) and record-variant
+// whole-bindings need compile-phase wiring; list patterns are slice
+// patterns; string indexing is byte-wise (char = u8); variant
+// constructors keep module paths pending owning shards.
+use crate::json::Json;
+use super::*;
+
+// Real generate / voice ops: 1:1 semantic replica of opencode
+// packages/core/src/{generate,voice}.ts over
+// packages/ai/src/experimental/realtime.ts and the media protocols
+// (lib/provider_media.ml shapes), fed by cli with the runner /
+// catalog / credentials. Server_media owns handler validation and
+// envelopes; this module is the Generate.Service / Voice.Service
+// layer: model resolution by type, credential resolution, provider
+// request execution, error mapping (resolutionError / providerError),
+// voice offered() and Realtime.connect negotiation.
+//
+// Transport is injectable so tests run against a mock and never
+// touch the network; the default is Provider_transport.send_collect
+// (curl, secret in config pipe, never argv).
+// module SM = Server_media (paths expanded to crate::server_media)
+
+// module MC = Models_catalog (paths expanded to crate::models_catalog)
+
+// module PM = Provider_media (paths expanded to crate::provider_media)
+
+pub type Http = Box<dyn Fn(crate::provider_transport::Request) -> Result<(crate::provider_transport::ResponseInfo, String), crate::provider_transport::Error>>;
+
+// Language-model transcription seam: cli runs one stateless
+// Runner_routing turn (fresh ses_ session header, tools=[],
+// retryOneShot) and reports text/usage/finish back; provider
+// failures arrive already mapped to gen_error (ContentFilter
+// keeps status/message with reason content_filter).
+#[derive(Clone, Debug, PartialEq)]
+pub enum LanguagePart {
+    Language_text(String),
+    Language_media { data: String, mime: String },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LanguageResult {
+    pub text: String,
+    pub usage: Option<crate::turn::Usage>,
+    pub finish: Option<crate::turn::FinishDetails>,
+}
+
+pub struct Env {
+    pub catalog: crate::models_catalog::Catalog,
+    pub credentials: crate::credential::Store,
+    // Generate.text: cli feeds Runner_routing with a fresh session id
+    // for gateway attribution; no Session is stored.
+    pub getenv: Box<dyn Fn(String) -> Option<String>>,
+    pub connected_ids: Vec<String>,
+    pub http: Http,
+    pub text_generate: Box<dyn Fn(String, Option<crate::server_media::ModelRef>) -> Result<String, crate::server_media::GenError>>,
+    pub language_generate: Box<dyn Fn(crate::server_media::ModelRef, String, Vec<LanguagePart>, Option<Vec<(String, String)>>) -> Result<LanguageResult, crate::server_media::GenError>>,
+    pub user_agent: String,
+    pub now_ms: Box<dyn Fn(()) -> i64>,
+    pub video_jobs: std::collections::HashMap<String, (crate::server_media::ModelRef, String)>,
+    pub db: Option<crate::sqlite_store::SqliteStore>,
+    // VideoGeneration service wiring: kv + blob store when a
+    // database is attached; None keeps the in-memory job table
+    // (tests / unwired contexts).
+    pub blob_dir: Option<String>,
+    pub directory: String,
+    pub video_retry_delay_s: f64,
+    pub video_service: Option<crate::video_generation::Service>,
+}
+
+pub fn make_env(catalog: _, credentials: _, getenv: Option<_>, connected_ids: Option<_>, http: Option<_>, text_generate: _, language_generate: Option<_>, user_agent: Option<_>, now_ms: Option<_>, db: Option<_>, blob_dir: Option<_>, directory: Option<_>, video_retry_delay_s: Option<_>, _unit: ()) {
+    let mut getenv = getenv.unwrap_or(|__n| std::env::var(__n).ok());
+    let mut connected_ids = connected_ids.unwrap_or(Vec::new());
+    let mut http = http.unwrap_or(crate::provider_transport::send_collect);
+    let mut language_generate = language_generate.unwrap_or(|model, system, parts, native_safety| Err(crate::server_media::Unavailable { message: "Generation credentials are unavailable", service: None }));
+    let mut user_agent = user_agent.unwrap_or("opencode/latest/2.6.6/cli");
+    let mut now_ms = now_ms.unwrap_or(|_unit| ((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|__d| __d.as_secs_f64()).unwrap_or(0.0) * 1000.) as i64));
+    let mut directory = directory.unwrap_or("");
+    let mut video_retry_delay_s = video_retry_delay_s.unwrap_or(1.0);
+    Env { catalog, credentials, getenv, connected_ids, http, text_generate, language_generate, user_agent, now_ms, video_jobs: std::collections::HashMap::with_capacity(16 as usize), db, blob_dir, directory, video_retry_delay_s, video_service: None }
+}
+
+// ---------- helpers ----------
+pub fn string_field(payload: _, name: _) {
+    match crate::json::find(name, payload) {
+        Some(Json::String(value)) => {
+            Some(value)
+        }
+        _ => {
+            None
+        }
+    }
+}
+
+pub fn int_field(payload: _, name: _) {
+    match crate::json::find(name, payload) {
+        Some(value) => {
+            crate::json::as_float(value).map(int_of_float)
+        }
+        None => {
+            None
+        }
+    }
+}
+
+pub fn float_field(payload: _, name: _) {
+    match crate::json::find(name, payload) {
+        Some(value) => {
+            crate::json::as_float(value)
+        }
+        None => {
+            None
+        }
+    }
+}
+
+pub fn trim_slashes(url: _) {
+    fn go(s: _) {
+        if ((s != "") && (s.as_bytes()[((s.len() as i64) - 1) as usize] == b'/')) {
+            go(s[0 as usize..(0 + ((s.len() as i64) - 1)) as usize].to_string())
+        } else {
+            s
+        }
+    }
+    go(url)
+}
+
+pub fn join_url(base: _, path: _) {
+    if (path == "") {
+        trim_slashes(base)
+    } else {
+        if (path.as_bytes()[0 as usize] == b'/') {
+            format!("{}{}", trim_slashes(base), path)
+        } else {
+            format!("{}{}", trim_slashes(base), format!("{}{}", "/", path))
+        }
+    }
+}
+
+pub fn url_encode(value: _) {
+    let mut buf = String::with_capacity((value.len() as i64) as usize);
+    for __c in value.as_bytes() { (|c| match c {
+        b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+            { buf.push(c as char); }
+        }
+        c => {
+            { buf.push_str(&format!("%{02:X}", (c as i64))); }
+        }
+    })(*__c); }
+    buf.clone()
+}
+
+pub fn base64_encode(data: _) {
+    let mut alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut buf = String::with_capacity(((((data.len() as i64) + 2) / 3) * 4) as usize);
+    let mut n = (data.len() as i64);
+    fn go(i: _) {
+        if (i < n) {
+            let mut a = (data.as_bytes()[i as usize] as i64);
+            let mut b = if ((i + 1) < n) {
+                (data.as_bytes()[(i + 1) as usize] as i64)
+            } else {
+                0
+            };
+            let mut c = if ((i + 2) < n) {
+                (data.as_bytes()[(i + 2) as usize] as i64)
+            } else {
+                0
+            };
+            { buf.push(alphabet.as_bytes()[(a >> 2) as usize] as char); }
+            { buf.push(alphabet.as_bytes()[(((a & 3) << 4) | (b >> 4)) as usize] as char); }
+            { buf.push(if ((i + 1) < n) {
+                alphabet.as_bytes()[(((b & 15) << 2) | (c >> 6)) as usize]
+            } else {
+                b'='
+            } as char); }
+            { buf.push(if ((i + 2) < n) {
+                alphabet.as_bytes()[(c & 63) as usize]
+            } else {
+                b'='
+            } as char); }
+            go((i + 3))
+        }
+    }
+    go(0);
+    buf.clone()
+}
+
+// ---------- credential resolution ----------
+#[derive(Clone, Debug, PartialEq)]
+// key | oauth | external | env
+pub struct Connection {
+    pub method_name: String,
+    pub value: Option<crate::credential::Value>,
+    pub env_name: Option<String>,
+}
+
+pub fn setting_string(settings: _, name: _) {
+    match settings {
+        Some(json) => {
+            string_field(json, name)
+        }
+        None => {
+            None
+        }
+    }
+}
+
+pub fn snapshot_of(env: _, provider: _) {
+    env.catalog.into_iter().find(|__x| (|snapshot| (snapshot.provider.id == provider))(__x.clone()))
+}
+
+pub fn env_names(env: _, provider: _) {
+    match snapshot_of(env, provider) {
+        Some(snapshot) => {
+            crate::provider_env::credential_env_names(provider, snapshot.environment)
+        }
+        None => {
+            match provider {
+                "openai" => {
+                    vec!["OPENAI_API_KEY"]
+                }
+                "xai" => {
+                    vec!["XAI_API_KEY"]
+                }
+                "google" => {
+                    vec!["GOOGLE_GENERATIVE_AI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"]
+                }
+                "opencode" => {
+                    vec!["OPENCODE_API_KEY"]
+                }
+                _ => {
+                    Vec::new()
+                }
+            }
+        }
+    }
+}
+
+// Integration connections order: active credential first, then newer
+// stored credentials, then non-empty env vars (voice.ts).
+pub fn connections(env: _, provider: _) {
+    let mut stored = crate::credential::list(env.credentials, provider).into_iter().map(|entry| Connection { method_name: crate::credential::method_name(entry.value), value: Some(entry.value), env_name: None }).collect::<Vec<_>>();
+    let mut envs = env_names(env, provider).into_iter().filter_map(|name| match env.getenv(name) {
+        Some(value) if (value != "") => {
+            Some(Connection { method_name: "env", value: None, env_name: Some(name) })
+        }
+        _ => {
+            None
+        }
+    }).collect::<Vec<_>>();
+    { let mut __v = stored.clone(); __v.extend(envs); __v }
+}
+
+pub fn find_connection(env: _, provider: _, methods: Option<_>, _unit: ()) {
+    let mut methods = methods.unwrap_or(vec!["key"]);
+    connections(env, provider).into_iter().find(|__x| (|connection| ((connection.method_name == "env") || methods.contains(&connection.method_name)))(__x.clone()))
+}
+
+pub fn connection_secret(env: _, connection: _) {
+    match connection.value {
+        Some(crate::credential::Key { key, .. }) if (key != "") => {
+            Some(key)
+        }
+        Some(crate::credential::OAuth { access, .. }) if (access != "") => {
+            Some(access)
+        }
+        Some(_) => {
+            None
+        }
+        None => {
+            match connection.env_name {
+                Some(name) => {
+                    match env.getenv(name) {
+                        Some(value) if (value != "") => {
+                            Some(value)
+                        }
+                        _ => {
+                            None
+                        }
+                    }
+                }
+                None => {
+                    None
+                }
+            }
+        }
+    }
+}
+
+pub fn connection_org_id(connection: _) {
+    match connection.value {
+        Some(crate::credential::Key { metadata: Some(metadata), .. }) | Some(crate::credential::OAuth { metadata: Some(metadata), .. }) => {
+            match metadata.iter().find(|(__k, _)| *__k == "orgID").map(|(_, __v)| __v.clone()) {
+                Some(Json::String(org)) => {
+                    Some(org)
+                }
+                _ => {
+                    None
+                }
+            }
+        }
+        _ => {
+            None
+        }
+    }
+}
+
+// ---------- model resolution (ModelResolver + missing()) ----------
+#[derive(Clone, Debug, PartialEq)]
+pub struct Resolved {
+    pub snapshot: crate::models_catalog::Snapshot,
+    pub model: crate::models_catalog::ModelInfo,
+    // settings.apiKey: false (keyless-auth.test.ts): send no auth
+    // header of our own; caller headers stay.
+    pub secret: Option<String>,
+    pub connection: Option<Connection>,
+    pub keyless: bool,
+}
+
+pub fn missing(env: _, ref_: crate::server_media::ModelRef, type_: _) {
+    let mut other = env.catalog.into_iter().find_map(|snapshot| if (snapshot.provider.id != ref_.provider) {
+        None
+    } else {
+        snapshot.models.into_iter().find(|__x| (|model| ((model.id == ref_.id) && vec!["", "chat", "image", "video", "decision", "transcription", "speech"].contains(&model.type_)))(__x.clone()))
+    });
+    match other {
+        Some(model) => {
+            crate::server_media::Unsupported_model { provider: ref_.provider, model: ref_.id, capability: type_, message: format!("{}/{} is a {} model, not a {} model", ref_.provider, ref_.id, if (model.type_ == "") {
+                "chat"
+            } else {
+                model.type_
+            }, type_) }
+        }
+        None => {
+            crate::server_media::Model_not_found { provider: ref_.provider, model: ref_.id, message: format!("Model not found: {}/{}", ref_.provider, ref_.id) }
+        }
+    }
+}
+
+pub fn first_some_string(values: _) {
+    values.into_iter().find_map(|__arg| match __arg {
+        Some(value) if (value != "") => {
+            Some(value)
+        }
+        _ => {
+            None
+        }
+    })
+}
+
+pub fn resolve(env: _, ref_: crate::server_media::ModelRef, type_: _) {
+    match snapshot_of(env, ref_.provider) {
+        None => {
+            Err(missing(env, ref_, type_))
+        }
+        Some(snapshot) => {
+            match snapshot.models.into_iter().find(|__x| (|model| (model.id == ref_.id))(__x.clone())) {
+                None => {
+                    Err(missing(env, ref_, type_))
+                }
+                Some(model) => {
+                    if ((model.type_ != type_) && (!((type_ == "chat") && (model.type_ == "")))) {
+                        Err(missing(env, ref_, type_))
+                    } else {
+                        if ((ref_.variant != None) && (!model.variants.iter().any(|__x| (|variant| (Some(variant.id) == ref_.variant))(__x.clone())))) {
+                            Err(crate::server_media::Invalid_request { message: format!("Variant not found: {}", ref_.variant.unwrap_or("")), field: Some("model.variant") })
+                        } else {
+                            let mut connection = find_connection(env, ref_.provider, ());
+                            let mut keyless = (match model.settings {
+                                Some(settings) => {
+                                    (crate::json::find("apiKey", settings) == Some(Json::Bool(false)))
+                                }
+                                None => {
+                                    false
+                                }
+                            } || match snapshot.provider.settings {
+                                Some(settings) => {
+                                    (crate::json::find("apiKey", settings) == Some(Json::Bool(false)))
+                                }
+                                None => {
+                                    false
+                                }
+                            });
+                            let mut secret = if keyless {
+                                None
+                            } else {
+                                match first_some_string(vec![setting_string(model.settings, "apiKey"), setting_string(model.settings, "accessToken"), setting_string(model.settings, "authToken"), setting_string(snapshot.provider.settings, "apiKey"), setting_string(snapshot.provider.settings, "accessToken")]) {
+                                    Some(key) => {
+                                        Some(key)
+                                    }
+                                    None => {
+                                        connection.and_then(connection_secret(env))
+                                    }
+                                }
+                            };
+                            Ok(Resolved { snapshot, model, secret, connection, keyless })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn require_secret(resolved: _) {
+    match resolved.secret {
+        Some(secret) => {
+            Ok(secret)
+        }
+        // Integration.AuthorizationError -> UnavailableError
+        None if resolved.keyless => {
+            Ok("")
+        }
+        None => {
+            Err(crate::server_media::Unavailable { message: "Generation credentials are unavailable", service: None })
+        }
+    }
+}
+
+// ---------- provider request execution ----------
+pub fn auth_for(provider: _, secret: _) {
+    match provider {
+        "google" => {
+            crate::provider_transport::api_key(/*~header*/ "x-goog-api-key", secret)
+        }
+        "azure" => {
+            crate::provider_transport::api_key(/*~header*/ "api-key", secret)
+        }
+        "elevenlabs" => {
+            crate::provider_transport::api_key(/*~header*/ "xi-api-key", secret)
+        }
+        "deepgram" => {
+            crate::provider_transport::Api_key { header: "authorization", prefix: "Token ", key: secret }
+        }
+        "assemblyai" => {
+            crate::provider_transport::Api_key { header: "authorization", prefix: "", key: secret }
+        }
+        _ => {
+            crate::provider_transport::api_key(secret)
+        }
+    }
+}
+
+// Resolved auth: apiKey:false sends nothing (caller authorization
+// headers survive, keyless-auth.test.ts); Vertex accessToken is a
+// Bearer, its Express apiKey is x-goog-api-key.
+pub fn auth_of(resolved: _, secret: _) {
+    if (resolved.keyless || (secret == "")) {
+        crate::provider_transport::No_auth
+    } else {
+        if (resolved.model.provider_id == "google-vertex") {
+            if ((setting_string(resolved.model.settings, "accessToken") == Some(secret)) || (setting_string(resolved.snapshot.provider.settings, "accessToken") == Some(secret))) {
+                crate::provider_transport::Bearer(secret)
+            } else {
+                crate::provider_transport::api_key(/*~header*/ "x-goog-api-key", secret)
+            }
+        } else {
+            auth_for(resolved.model.provider_id, secret)
+        }
+    }
+}
+
+pub fn headers_of_json(__arg: _) {
+    match __arg {
+        Some(Json::Object(fields)) => {
+            fields.into_iter().filter_map(|(name, value)| match value {
+                Json::String(value) => {
+                    Some((name, value))
+                }
+                _ => {
+                    None
+                }
+            }).collect::<Vec<_>>()
+        }
+        _ => {
+            Vec::new()
+        }
+    }
+}
+
+// Settings feeding (media-entrypoints shared headers/body):
+// provider then model headers, settings.headers, organization /
+// project / gateway identity headers. Later wins by name at the
+// transport.
+pub fn setting_headers(resolved: _) {
+    let mut settings = |name| { let mut __v = headers_of_json(match resolved.model.settings {
+        Some(settings) => {
+            crate::json::find(name, settings)
+        }
+        None => {
+            None
+        }
+    }).clone(); __v.extend(headers_of_json(match resolved.snapshot.provider.settings {
+        Some(settings) => {
+            crate::json::find(name, settings)
+        }
+        None => {
+            None
+        }
+    })); __v };
+    let mut identity = vec![("organization", "OpenAI-Organization"), ("project", "OpenAI-Project"), ("gatewayId", "cf-aig-gateway-id")].into_iter().filter_map(|(setting, header)| first_some_string(vec![setting_string(resolved.model.settings, setting), setting_string(resolved.snapshot.provider.settings, setting)]).map(|value| (header, value))).collect::<Vec<_>>();
+    { let mut __v = resolved.snapshot.provider.headers.unwrap_or(Vec::new()).clone(); __v.extend({ let mut __v = resolved.model.headers.unwrap_or(Vec::new()).clone(); __v.extend({ let mut __v = settings("headers").clone(); __v.extend(identity); __v }); __v }); __v }
+}
+
+// Azure api-key auth replaces a caller authorization header
+// (keyless-auth.test.ts); apiKey:false sends no auth and the caller
+// authorization survives.
+pub fn headers_for(resolved: _, secret: _) {
+    let mut headers = setting_headers(resolved);
+    if (((resolved.model.provider_id == "azure") && (!resolved.keyless)) && (secret != "")) {
+        headers.into_iter().filter(|__x| (|(name, _)| (name.to_ascii_lowercase() != "authorization"))(__x.clone())).collect::<Vec<_>>()
+    } else {
+        headers
+    }
+}
+
+// settings.body / model.body / provider.body overlay merged into
+// JSON request bodies; Cloudflare Run nests it under input.
+pub fn body_overlay(resolved: _) {
+    let mut pick = |__arg| match __arg {
+        Some(body @ Json::Object(_)) => {
+            Some(body)
+        }
+        _ => {
+            None
+        }
+    };
+    match pick(resolved.model.body) {
+        body @ Some(_) => {
+            body
+        }
+        None => {
+            match pick(resolved.snapshot.provider.body) {
+                body @ Some(_) => {
+                    body
+                }
+                None => {
+                    match resolved.model.settings {
+                        Some(settings) => {
+                            pick(crate::json::find("body", settings))
+                        }
+                        None => {
+                            match resolved.snapshot.provider.settings {
+                                Some(settings) => {
+                                    pick(crate::json::find("body", settings))
+                                }
+                                None => {
+                                    None
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Model options from settings (models.dev/config) become native
+// defaults on every request; connection/auth/routing keys are
+// consumed here and never reach native. provider.ts bind: flat
+// settings keys are provider options, the legacy providerOptions
+// object spreads over them, and a native object spreads over
+// both; authToken is a credential, never a provider option.
+// Model settings win over provider settings.
+pub fn settings_native(resolved: _) {
+    let mut known = vec!["apiKey", "accessToken", "authToken", "gatewayApiKey", "baseURL", "headers", "body", "organization", "project", "location", "accountId", "gatewayId", "resourceName", "region", "model", "prompt", "queryParams", "apiVersion", "useDeploymentBasedUrls", "workspaceID", "native", "providerOptions"];
+    let mut fields_of = |__arg| match __arg {
+        Some(Json::Object(fields)) => {
+            fields
+        }
+        _ => {
+            Vec::new()
+        }
+    };
+    let mut level = |settings| {
+        let mut fields = fields_of(settings);
+        let mut flat = fields.into_iter().filter(|__x| (|(key, _)| (!known.contains(&key)))(__x.clone())).collect::<Vec<_>>();
+        let mut spread = |name| {
+            match fields.iter().find(|(__k, _)| *__k == name).map(|(_, __v)| __v.clone()) {
+                Some(Json::Object(inner)) => {
+                    inner
+                }
+                _ => {
+                    Vec::new()
+                }
+            }
+        };
+        let mut dedup = |fields| fields.into_iter().fold(Vec::new(), |acc, (key, value)| if acc.iter().any(|(__k, _)| *__k == key) {
+            acc.into_iter().map(|(k, v)| if (k == key) {
+                // Shallow spread: a later key replaces the earlier value
+                // whole, at the earlier key's position.
+                (k, value)
+            } else {
+                (k, v)
+            }).collect::<Vec<_>>()
+        } else {
+            { let mut __v = acc.clone(); __v.extend(vec![(key, value)]); __v }
+        });
+        match (dedup({ let mut __v = flat.clone(); __v.extend({ let mut __v = spread("providerOptions").clone(); __v.extend(spread("native")); __v }); __v })).as_slice() {
+            [] => {
+                None
+            }
+            fields => {
+                Some(Json::Object(fields))
+            }
+        }
+    };
+    match (level(resolved.snapshot.provider.settings), level(resolved.model.settings)) {
+        (Some(provider), Some(model)) => {
+            Some(crate::provider_media::merge(provider, model))
+        }
+        (native @ Some(_), None) => {
+            native
+        }
+        (None, native) => {
+            native
+        }
+    }
+}
+
+pub fn merge_body_overlay(resolved: _, route: _, body: _) {
+    let mut overlay = match (settings_native(resolved), body_overlay(resolved)) {
+        (Some(native), Some(overlay)) => {
+            Some(crate::provider_media::merge(native, overlay))
+        }
+        (native @ Some(_), None) => {
+            native
+        }
+        (None, overlay) => {
+            overlay
+        }
+    };
+    match overlay {
+        None => {
+            body
+        }
+        Some(overlay) => {
+            match crate::json::parse(body) {
+                Ok(json @ Json::Object(_)) => {
+                    let mut merged = if (route.id == "cloudflare-run-decisions") {
+                        match crate::json::find("input", json) {
+                            Some(input @ Json::Object(_)) => {
+                                crate::provider_media::merge(json, Json::Object(vec![("input", crate::provider_media::merge(overlay, input))]))
+                            }
+                            _ => {
+                                crate::provider_media::merge(json, overlay)
+                            }
+                        }
+                    } else {
+                        crate::provider_media::merge(overlay, json)
+                    };
+                    crate::json::to_string(merged)
+                }
+                _ => {
+                    body
+                }
+            }
+        }
+    }
+}
+
+pub fn setting_of(resolved: _, name: _) {
+    first_some_string(vec![setting_string(resolved.model.settings, name), setting_string(resolved.snapshot.provider.settings, name)])
+}
+
+// generate.ts providerError: reason from the AIError tag,
+// overloaded only for a Provider failure on 503/529, status from
+// reason.http, retryAfterMs only on QuotaExceeded / RateLimit /
+// Provider-internal. Unsupported / ProviderConfiguration and a
+// pre-send InvalidRequest are the caller's mistake.
+pub fn provider_error(provider: _, error: crate::provider_transport::Error) {
+    let mut reason = match error.problem {
+        "invalid-request" | "context-overflow" | "payload-too-large" | "media-limit" | "invalid-reasoning" => {
+            Some("invalid_request")
+        }
+        "auth" | "authentication" => {
+            Some("authentication")
+        }
+        "rate-limit" | "quota" => {
+            Some("rate_limit")
+        }
+        "content-policy" | "content-filter" => {
+            Some("content_filter")
+        }
+        "internal" | "unknown" => {
+            Some(match error.status {
+                Some(503 | 529) => {
+                    "overloaded"
+                }
+                _ => {
+                    "provider"
+                }
+            })
+        }
+        "unsupported" | "configuration" => {
+            None
+        }
+        _ => {
+            Some("provider")
+        }
+    };
+    match reason {
+        None => {
+            crate::server_media::Invalid_request { message: error.message, field: None }
+        }
+        Some("invalid_request") if (error.status == None) => {
+            crate::server_media::Invalid_request { message: error.message, field: None }
+        }
+        Some(reason) => {
+            crate::server_media::Provider_request { provider, reason, message: error.message, status: error.status, retry_after_ms: match error.problem {
+                "quota" | "rate-limit" | "internal" => {
+                    error.retry_after_ms
+                }
+                _ => {
+                    None
+                }
+            } }
+        }
+    }
+}
+
+// ---------- one-shot retry + media read retry ----------
+// One attempt of a one-shot generation (generate.ts
+// retryOneShot / retryBeforeSecondRequest): how many HTTP
+// requests it issued, and the transport failure it ended on.
+// post/get flatten failures to gen_error for the wire, which
+// drops the status/code/headers/body Session_runner.not_run
+// judges by, so the attempt keeps the transport error beside
+// the gen_error until the retry decision is made. A success
+// clears it: a later decode failure is then judged from the
+// gen_error alone, not from an earlier read that recovered.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AttemptState {
+    pub requests: i64,
+    pub transport_error: Option<crate::provider_transport::Error>,
+}
+
+pub fn fresh_attempt(_unit: ()) {
+    AttemptState { requests: 0, transport_error: None }
+}
+
+pub fn note_request(__arg: _) {
+    match __arg {
+        Some(attempt) => {
+            { attempt.requests = (attempt.requests + 1); }
+        }
+        None => {
+            ()
+        }
+    }
+}
+
+pub fn note_transport_error(attempt: _, error: _) {
+    match attempt {
+        Some(attempt) => {
+            { attempt.transport_error = Some(error); }
+        }
+        None => {
+            ()
+        }
+    }
+}
+
+pub fn note_transport_ok(__arg: _) {
+    match __arg {
+        Some(attempt) => {
+            { attempt.transport_error = None; }
+        }
+        None => {
+            ()
+        }
+    }
+}
+
+// RT-STUB: Unix.gmtime (no std equivalent; compile phase supplies it)
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnixTm {
+    pub tm_sec: i64,
+    pub tm_min: i64,
+    pub tm_hour: i64,
+    pub tm_mday: i64,
+    pub tm_mon: i64,
+    pub tm_year: i64,
+    pub tm_wday: i64,
+    pub tm_yday: i64,
+    pub tm_isdst: bool,
+}
+
+// RT-STUB: Unix.gmtime
+pub fn rt_stub_unix_gmtime(_seconds: f64) -> UnixTm {
+    panic!("RT-STUB: Unix.gmtime")
+}
+
+// RT-STUB: Random.int (no std equivalent; compile phase supplies it)
+pub fn rt_stub_random_int(_bound: i64) -> i64 {
+    panic!("RT-STUB: Random.int")
+}

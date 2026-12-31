@@ -1,0 +1,950 @@
+                                 {
+                                   Message.input = number "input";
+                                   output = number "output";
+                                   reasoning = number "reasoning";
+                                   cache_read = cache_number "read";
+                                   cache_write = cache_number "write";
+                                 }
+                           | None -> ());
+                          cost :=
+                            !cost
+                            +. Option.value
+                                 (Option.bind
+                                    (Json.find "cost" event.data)
+                                    Json.as_float)
+                                 ~default:0.
+                        end)));
+        let activity_list =
+          Hashtbl.fold (fun day steps acc -> (day, steps) :: acc) activity []
+          |> List.sort (fun (a, _) (b, _) -> String.compare a b)
+        in
+        let streak =
+          let day_number date =
+            match
+              ( int_of_string_opt (String.sub date 0 4),
+                int_of_string_opt (String.sub date 5 2),
+                int_of_string_opt (String.sub date 8 2) )
+            with
+            | Some year, Some month, Some day ->
+                let tm =
+                  {
+                    Unix.tm_sec = 0;
+                    tm_min = 0;
+                    tm_hour = 12;
+                    tm_mday = day;
+                    tm_mon = month - 1;
+                    tm_year = year - 1900;
+                    tm_wday = 0;
+                    tm_yday = 0;
+                    tm_isdst = false;
+                  }
+                in
+                int_of_float (fst (Unix.mktime tm) /. 86400.)
+            | _ -> 0
+          in
+          let rec go best current previous = function
+            | [] -> max best current
+            | (date, _) :: rest ->
+                let number = day_number date in
+                let current =
+                  if previous = Some (number - 1) then current + 1 else 1
+                in
+                go (max best current) current (Some number) rest
+          in
+          go 0 0 None activity_list
+        in
+        let tokens_json (value : Session.tokens) =
+          Json.Object
+            [
+              ("input", Json.Number (string_of_int value.input));
+              ("output", Json.Number (string_of_int value.output));
+              ("reasoning", Json.Number (string_of_int value.reasoning));
+              ( "cache",
+                Json.Object
+                  [
+                    ("read", Json.Number (string_of_int value.cache_read));
+                    ( "write",
+                      Json.Number (string_of_int value.cache_write) );
+                  ] );
+            ]
+        in
+        let tools_mode =
+          Option.value (Http_server.query_param request "tools")
+            ~default:"summary"
+        in
+        if
+          tools_mode <> "none" && tools_mode <> "summary"
+          && tools_mode <> "detail"
+        then
+          Error
+            (invalid_request ~field:"tools"
+               (Printf.sprintf
+                  "Expected \"none\" | \"summary\" | \"detail\" for tools, got %s"
+                  tools_mode))
+        else
+        let tool_totals =
+          let named =
+            Hashtbl.fold
+              (fun _ (calls, succeeded, failed, unfinished, _) acc ->
+                let c, s, f, u = acc in
+                (c + calls, s + succeeded, f + failed, u + unfinished))
+              tools (0, 0, 0, 0)
+          in
+          let c, s, f, u = named in
+          let uc, us, uf, uu = !unnamed_tool_totals in
+          (c + uc, s + us, f + uf, u + uu)
+        in
+        let totals_json =
+          let calls, succeeded, failed, unfinished = tool_totals in
+          Json.Object
+            [
+              ("calls", Json.Number (string_of_int calls));
+              ("succeeded", Json.Number (string_of_int succeeded));
+              ("failed", Json.Number (string_of_int failed));
+              ("unfinished", Json.Number (string_of_int unfinished));
+            ]
+        in
+        let median durations =
+          match List.sort compare durations with
+          | [] -> None
+          | sorted ->
+              let count = List.length sorted in
+              if count mod 2 = 1 then Some (List.nth sorted (count / 2))
+              else
+                Some
+                  ((List.nth sorted ((count / 2) - 1)
+                   +. List.nth sorted (count / 2))
+                  /. 2.)
+        in
+        let tools_json =
+          if tools_mode = "none" then
+            Json.Object [ ("mode", Json.String "none") ]
+          else if tools_mode = "detail" then
+            Json.Object
+              [
+                ("mode", Json.String "detail");
+                ("totals", totals_json);
+                ( "usage",
+                  Json.Array
+                    (List.rev !tool_order
+                    |> List.filter_map (fun name ->
+                           Option.map
+                             (fun entry -> (name, entry))
+                             (Hashtbl.find_opt tools name))
+                    |> List.fold_left
+                       (fun acc
+                            (name, (calls, succeeded, failed, unfinished, durations)) ->
+                         ( calls,
+                           Json.Object
+                             ([
+                                ("name", Json.String name);
+                                ("calls", Json.Number (string_of_int calls));
+                                ( "succeeded",
+                                  Json.Number (string_of_int succeeded) );
+                                ( "failed",
+                                  Json.Number (string_of_int failed) );
+                                ( "unfinished",
+                                  Json.Number (string_of_int unfinished) );
+                              ]
+                             @
+                             match median durations with
+                             | Some value ->
+                                 [
+                                   ( "durationP50",
+                                     Json.Number (Printf.sprintf "%g" value)
+                                   );
+                                 ]
+                             | None -> []) )
+                         :: acc)
+                       []
+                    |> List.rev
+                    |> List.stable_sort (fun (a, _) (b, _) -> compare b a)
+                    |> List.map snd) );
+              ]
+          else
+            Json.Object
+              [
+                ("mode", Json.String "summary");
+                ("totals", totals_json);
+              ]
+        in
+        let models_json =
+          List.rev !model_order
+          |> List.filter_map (fun key -> Hashtbl.find_opt models key)
+          |> List.fold_left
+            (fun acc ((model : Message.model_ref), steps, model_tokens, model_cost) ->
+              let total =
+                model_tokens.Session.input + model_tokens.output
+                + model_tokens.reasoning + model_tokens.cache_read
+                + model_tokens.cache_write
+              in
+              ( total,
+                Json.Object
+                  [
+                    ( "model",
+                      Json.Object
+                        ([
+                           ("id", Json.String model.id);
+                           ( "providerID",
+                             Json.String model.providerID );
+                         ]
+                        @
+                        match model.variant with
+                        | Some variant ->
+                            [ ("variant", Json.String variant) ]
+                        | None -> []) );
+                    ("steps", Json.Number (string_of_int steps));
+                    ("tokens", tokens_json model_tokens);
+                    ("cost", Json.Number (Printf.sprintf "%g" model_cost));
+                  ] )
+              :: acc)
+            []
+          |> List.rev
+          |> List.stable_sort (fun (a, _) (b, _) -> compare b a)
+          |> List.map snd
+        in
+        Ok
+          (data_response
+             (Json.Object
+                [
+                  ( "range",
+                    Json.Object
+                      [
+                        ("from", Json.Number (string_of_int from));
+                        ("to", Json.Number (string_of_int to_));
+                      ] );
+                  /* Row-driven counting (stats.ts): a session with
+                     no user/assistant message in range (empty,
+                     synthetic-only, fork history before creation)
+                     counts in neither bucket. The SQL aggregate is
+                     the same join the original runs, so prefer it
+                     over the memory scan when it answered. */
+                  ( "sessions",
+                    Json.Number
+                      (string_of_int
+                         (match sql_main with
+                          | Some main -> main.Sqlite_store.main_sessions
+                          | None -> Hashtbl.length session_ids)) );
+                  ( "subagents",
+                    Json.Number
+                      (string_of_int
+                         (match sql_main with
+                          | Some main -> main.Sqlite_store.main_subagents
+                          | None -> Hashtbl.length subagent_ids)) );
+                  ("prompts", Json.Number (string_of_int !prompts));
+                  ("steps", Json.Number (string_of_int !steps));
+                  ("tokens", tokens_json !tokens);
+                  ("cost", Json.Number (Printf.sprintf "%g" !cost));
+                  ("tools", tools_json);
+                  ( "activeDays",
+                    Json.Number (string_of_int (List.length activity_list))
+                  );
+                  ("streak", Json.Number (string_of_int streak));
+                  ( "activity",
+                    Json.Array
+                      (List.map
+                         (fun (date, steps) ->
+                           Json.Object
+                             [
+                               ("date", Json.String date);
+                               ("steps", Json.Number (string_of_int steps));
+                             ])
+                         activity_list) );
+                  ("models", Json.Array models_json);
+                ]))
+
+
+let instruction_entries : (string, (string * Json.t) list) Hashtbl.t =
+  Hashtbl.create 16
+
+let session_instructions_list ctx params =
+  with_session ctx params (fun session_id _session ->
+      let entries =
+        Option.value (Hashtbl.find_opt instruction_entries session_id)
+          ~default:[]
+        |> List.sort (fun (a, _) (b, _) -> String.compare a b)
+        |> List.map (fun (key, value) ->
+               Json.Object [ ("key", Json.String key); ("value", value) ])
+      in
+      Ok (data_response (Json.Array entries)))
+
+let session_instructions_put ctx request params =
+  with_session ctx params (fun session_id _session ->
+      let key = Option.value (param params "key") ~default:"" in
+      let* payload = parse_body request in
+      match Json.find "value" payload with
+      | None -> Error (invalid_request ~field:"value" "value is required")
+      | Some value ->
+          let bytes = String.length (Json.to_string value) in
+          if bytes > 262144 then
+            Error
+              (Http_server.json_response ~status:413
+                 (Json.Object
+                    [
+                      ( "_tag",
+                        Json.String "InstructionEntryValueTooLargeError" );
+                      ("actualBytes", Json.Number (string_of_int bytes));
+                      ("maxBytes", Json.Number "262144");
+                      ( "message",
+                        Json.String
+                          (Printf.sprintf
+                             "Instruction entry value is %d bytes; the \
+                              limit is %d bytes"
+                             bytes 262144) );
+                    ]))
+          else begin
+            let entries =
+              Option.value (Hashtbl.find_opt instruction_entries session_id)
+                ~default:[]
+            in
+            Hashtbl.replace instruction_entries session_id
+              ((key, value) :: List.remove_assoc key entries);
+            Ok no_content
+          end)
+
+let session_instructions_remove ctx params =
+  with_session ctx params (fun session_id _session ->
+      let key = Option.value (param params "key") ~default:"" in
+      let entries =
+        Option.value (Hashtbl.find_opt instruction_entries session_id)
+          ~default:[]
+      in
+      Hashtbl.replace instruction_entries session_id
+        (List.remove_assoc key entries);
+      Ok no_content)
+
+let generate_hook :
+    (session_id:string ->
+     prompt:string ->
+     payload:Json.t ->
+     (Json.t, string) result)
+    option
+    ref =
+  ref None
+
+let session_generate ctx request params =
+  with_session ctx params (fun session_id _session ->
+      let* payload = parse_body request in
+      let* prompt = string_field payload "prompt" in
+      match prompt with
+      | None -> Error (invalid_request ~field:"prompt" "prompt is required")
+      | Some prompt -> (
+          match !generate_hook with
+          | Some hook -> (
+              match hook ~session_id ~prompt ~payload with
+              | Ok result -> Ok (data_response result)
+              | Error message ->
+                  Error
+                    (error "ServiceUnavailableError"
+                       [ ("service", Json.String "session generation") ]
+                       message))
+          | None ->
+              Error
+                (error "ServiceUnavailableError"
+                   [ ("service", Json.String "session generation") ]
+                   "Session generation is unavailable")))
+
+let session_import ctx request =
+  let* payload = parse_body request in
+  match (Json.find "info" payload, Json.find "messages" payload) with
+  | Some info, Some (Json.Array _messages) -> (
+      match Json.find "id" info with
+      | Some (Json.String id) ->
+          if Session_store.get ctx.store id <> None then
+            Error
+              (error "ConflictError"
+                 [ ("resource", Json.String id) ]
+                 ("Session already exists: " ^ id))
+          else
+            /* transfer.ts import: agent/model/cost/tokens/metadata/
+               permissions/time.created and settled messages are
+               preserved. Location is the payload location, else
+               the server directory; info.location and
+               info.projectID are ignored, project/subpath resolve
+               from that location (dual-serve v2.5.1, par115).
+               Session_cmd import_into is the shared
+               implementation. */
+            let directory =
+              match Json.find "location" payload with
+              | Some loc -> (
+                  match Json.find "directory" loc with
+                  | Some (Json.String directory) -> Some directory
+                  | _ -> Some ctx.directory)
+              | None -> Some ctx.directory
+            in
+            let project_id =
+              Option.bind directory (project_id_for_directory ctx)
+            in
+            (match
+               Session_cmd.import_into ?directory ?project_id ctx.store
+                 (Json.to_string payload)
+             with
+            | Ok (Session_cmd.Imported session_id) -> (
+                match Session_store.get ctx.store session_id with
+                | Some session ->
+                    (match directory with
+                    | Some directory
+                      when (try Sys.is_directory directory
+                            with Sys_error _ -> false) ->
+                        session.Session.subpath <-
+                          Some (Session_deep.subpath_of_directory directory)
+                    | _ -> ());
+                    Option.iter
+                      (fun persist -> persist session)
+                      ctx.persist_session;
+                    Ok (data_response (info_json ctx session))
+                | None -> Error (session_not_found session_id))
+            | Ok Session_cmd.Already_exists ->
+                Error
+                  (error "ConflictError"
+                     [ ("resource", Json.String id) ]
+                     ("Session already exists: " ^ id))
+            | Error message -> (
+                /* import_into error strings: parent lookup and
+                   message-id conflicts keep their HTTP shapes. */
+                let prefix = "Session not found: " in
+                let conflict_prefix = "Session messages already exist: " in
+                if
+                  String.length message > String.length conflict_prefix
+                  && String.sub message 0 (String.length conflict_prefix)
+                     = conflict_prefix
+                then
+                  Error
+                    (error "ConflictError"
+                       [ ("resource", Json.String id) ]
+                       message)
+                else if
+                  String.length message > String.length prefix
+                  && String.sub message 0 (String.length prefix) = prefix
+                then
+                  Error
+                    (session_not_found
+                       (String.sub message (String.length prefix)
+                          (String.length message - String.length prefix)))
+                else Error (invalid_request message)))
+      | _ -> Error (invalid_request ~field:"info" "info.id is required"))
+  | _ ->
+      Error (invalid_request "info and messages are required")
+
+let session_export ctx (request : Http_server.request) params =
+  let sanitize =
+    if
+      List.length
+        (List.filter (fun (name, _) -> name = "sanitize") request.query)
+      > 1
+    then
+      Error
+        (kind_error "Query"
+           "Expected \"true\" | \"false\"\n  at [\"sanitize\"]")
+    else
+    match Http_server.query_param request "sanitize" with
+    | None | Some "false" -> Ok false
+    | Some "true" -> Ok true
+    | Some _ ->
+        Error
+          (kind_error "Query"
+             "Expected \"true\" | \"false\"\n  at [\"sanitize\"]")
+  in
+  let* sanitize = sanitize in
+  with_session ctx params (fun _session_id session ->
+      let messages =
+        Session.history session
+        |> List.filter Session_cmd.is_settled
+        |> List.map (fun m ->
+               if sanitize then Session_cmd.sanitize_message m else m)
+      in
+      let info =
+        let raw = info_json ctx session in
+        if not sanitize then raw
+        else
+          /* transfer.ts sanitize info: title/metadata/location
+             directory/revert files redacted (dual-serve v2.5.1,
+             par118); Session_cmd.export does the same for CLI. */
+          /* transfer.ts redact: value.trim() is JS trim, so a
+             value of only JS whitespace (NBSP, VT, U+3000, ...)
+             is kept verbatim; String.trim would redact it, and
+             a U+0085-only value redacts (not JS whitespace).
+             Session_cmd.redact is the shared implementation. */
+          let redact kind value =
+            Session_cmd.redact kind _session_id value
+          in
+          match raw with
+          | Json.Object fields ->
+              Json.Object
+                (List.map
+                   (fun (key, value) ->
+                     match (key, value) with
+                     | "title", Json.String title ->
+                         (key, Json.String (redact "session-title" title))
+                     | "metadata", Json.Object (_ :: _) ->
+                         ( key,
+                           Json.Object
+                             [
+                               ( "redacted",
+                                 Json.String
+                                   ("session-metadata:" ^ _session_id) );
+                             ] )
+                     | "location", Json.Object loc ->
+                         ( key,
+                           Json.Object
+                             (List.map
+                                (fun (k, v) ->
+                                  match (k, v) with
+                                  | "directory", Json.String directory ->
+                                      ( k,
+                                        Json.String
+                                          ("/"
+                                          ^ redact "session-directory"
+                                              directory) )
+                                  | _ -> (k, v))
+                                loc) )
+                     | "revert", Json.Object revert ->
+                         ( key,
+                           Json.Object
+                             (List.map
+                                (fun (k, v) ->
+                                  match (k, v) with
+                                  | "files", Json.Array files ->
+                                      ( k,
+                                        Json.Array
+                                          (List.mapi
+                                             (fun index file ->
+                                               match file with
+                                               | Json.Object ff ->
+                                                   Json.Object
+                                                     (List.map
+                                                        (fun (fk, fv) ->
+                                                          match (fk, fv) with
+                                                          | ( "file",
+                                                              Json.String t )
+                                                            ->
+                                                              ( fk,
+                                                                Json.String
+                                                                  (Session_cmd
+                                                                   .redact
+                                                                     "revert-file"
+                                                                     (string_of_int
+                                                                        index)
+                                                                     t) )
+                                                          | ( "patch",
+                                                              Json.String t )
+                                                            ->
+                                                              ( fk,
+                                                                Json.String
+                                                                  (Session_cmd
+                                                                   .redact
+                                                                     "revert-patch"
+                                                                     (string_of_int
+                                                                        index)
+                                                                     t) )
+                                                          | _ -> (fk, fv))
+                                                        ff)
+                                               | other -> other)
+                                             files) )
+                                  | _ -> (k, v))
+                                revert) )
+                     | _ -> (key, value))
+                   fields)
+          | other -> other
+      in
+      Ok
+        (data_response
+           (Json.Object
+              [
+                ("info", info);
+                ( "messages",
+                  Json.Array
+                    (List.map
+                       (fun m ->
+                         Session_cmd.public_message_json m)
+                       messages) );
+              ])))
+
+let session_diff ctx request params =
+  with_session ctx params (fun session_id session ->
+      /* session/diff.ts SessionDiff.turn (lib/session_diff.ml) */
+      match
+        Session_diff.turn ~history:(Session.history session)
+          ~active:(Session_deep.is_active ctx.deep session_id)
+          ~snapshot:(Session_deep.snapshot_of ctx.deep)
+          ?from:(Http_server.query_param request "from")
+          ?to_:(Http_server.query_param request "to")
+          ?context:
+            (Option.bind (Http_server.query_param request "context")
+               int_of_string_opt)
+          ()
+      with
+      | Error (Session_diff.Message_not_found id) ->
+          Error (message_not_found session_id id)
+      | Error (Session_diff.Turn_range { field; message }) ->
+          Error (invalid_request ~field message)
+      | Error Session_diff.Snapshot_failed -> Error (unknown_error ())
+      | Ok diffs ->
+          Ok
+            (data_response
+               (Json.Array
+                  (List.map
+                     (fun (diff : Tool_edit.file_diff) ->
+                       Json.Object
+                         [
+                           ("file", Json.String diff.file);
+                           ("patch", Json.String diff.patch);
+                           ( "additions",
+                             Json.Number (string_of_int diff.additions) );
+                           ( "deletions",
+                             Json.Number (string_of_int diff.deletions) );
+                           ( "status",
+                             Json.String
+                               (Tool_edit.status_to_string diff.status) );
+                         ])
+                     diffs))))
+
+/* --- dispatch --- */
+
+
+/* Push watcher session lookup + automation prompt admission over
+   this context's store, registered for the gap handlers. */
+let register_gap_hooks ctx =
+  Server_gap.set_push_session_lookup Server_gap.default_state
+    (fun session_id ->
+      match Session_store.get ctx.store session_id with
+      | None -> None
+      | Some session ->
+          let history = Session.history session in
+          let last_assistant =
+            List.fold_left
+              (fun acc message ->
+                match message with
+                | Message.Assistant _ -> Some message
+                | _ -> acc)
+              None history
+          in
+          Some
+            {
+              Push_sender.id = session.Session.id;
+              parent_id = session.Session.parentID;
+              title = Option.value session.Session.title ~default:"";
+              directory = session.Session.location.directory;
+              last_text =
+                Option.map Message.text_of last_assistant;
+              last_message_id = Option.map Message.id last_assistant;
+              background = [];
+              subagent_running = false;
+            });
+  Server_gap.set_automation_prompt Server_gap.default_state
+    (fun automation run_number prompt target ->
+      let automation_id =
+        Option.value
+          (match Json.find "id" automation with
+           | Some (Json.String id) -> Some id
+           | _ -> None)
+          ~default:""
+      in
+      let message_id =
+        "msg_" ^ automation_id ^ "_" ^ string_of_int run_number
+      in
+      let admit session =
+        let metadata =
+          Json.Object
+            [
+              ( "source",
+                Json.Object
+                  [
+                    ("type", Json.String "automation");
+                    ("id", Json.String automation_id);
+                    ( "name",
+                      Json.String
+                        (Option.value
+                           (match Json.find "name" automation with
+                            | Some (Json.String name) -> Some name
+                            | _ -> None)
+                           ~default:"") );
+                    ("run", Json.Number (string_of_int run_number));
+                  ] );
+            ]
+        in
+        publish_enqueued ctx
+          (Session_deep.admit ctx.deep
+             ~session_id:session.Session.id ~id:message_id
+             ~kind:"synthetic"
+             ~payload:
+               (Json.Object
+                  [
+                    ("text", Json.String prompt);
+                    ("metadata", metadata);
+                  ])
+             ~delivery:"steer"
+             ~admitted_after:(Session.count session));
+        Ok ("fired", None, Some message_id)
+      in
+      match target with
+      | Json.Object fields -> (
+          match
+            ( List.assoc_opt "session" fields,
+              List.assoc_opt "subagent" fields )
+          with
+          | Some (Json.String session_id), _ -> (
+              match Session_store.get ctx.store session_id with
+              | None ->
+                  Error
+                    ("Automation target session no longer exists: "
+                    ^ session_id)
+              | Some session ->
+                  /* automation.ts promptTarget: requireOpen(target);
+                     archived targets stay admissible. */
+                  if not (Codemode_agents_wire.require_open session) then
+                    Error
+                      ("Session is closed and read-only: " ^ session_id)
+                  else admit session)
+          | _, Some (Json.String agent) -> (
+              let owner_id =
+                match Json.find "sessionID" automation with
+                | Some (Json.String id) -> Some id
+                | _ -> None
+              in
+              match
+                Option.bind owner_id (Session_store.get ctx.store)
+              with
+              | None ->
+                  Error
+                    "The session that created this automation no                      longer exists"
+              | Some owner ->
+                  let child_id =
+                    "ses_" ^ automation_id ^ "_"
+                    ^ string_of_int run_number
+                  in
+                  let model =
+                    Option.bind
+                      (match List.assoc_opt "model" fields with
+                       | Some (Json.String model) -> Some model
+                       | _ -> None)
+                      (fun model ->
+                        try Some (Message.parse_model_ref model)
+                        with _ -> None)
+                  in
+                  (match
+                     Session_store.create ctx.store ~id:child_id
+                       ~parentID:owner.Session.id
+                       ~projectID:owner.Session.projectID ~agent
+                       ?model ~location:owner.Session.location ()
+                   with
+                   | Ok child -> admit child
+                   | Error _ ->
+                       Error
+                         "Automation subagent session could not be                           created"))
+          | _ -> Error "automation prompt target is required")
+      | _ -> Error "automation prompt target is required")
+
+
+/* --- payload schema validation (Effect HttpApi decode wording) ---
+   Field-level decode failures answer before the handler runs (except
+   session-location middleware routes, gated by the caller):
+   {"_tag":"InvalidRequestError","message":"Expected <type>\n  at
+   [\"field\"]","kind":"Payload"} / "Missing key\n  at [\"field\"]".
+   Schema.optional fields accept null and report "<type> | null" on a
+   type mismatch (an enum's wrong string reports just "<type>");
+   optional() helper fields reject null and report plain "<type>".
+   Verified against the v2.5.1 serve binary endpoint by endpoint. */
+
+let pv_segs segs = String.concat "" (List.map (fun s -> "[" ^ s ^ "]") segs)
+let pv_k name = Printf.sprintf "%S" name
+
+let pv_expected expected segs =
+  Some
+    (payload_error
+       (Printf.sprintf "Expected %s\n  at %s" expected (pv_segs segs)))
+
+let pv_missing segs =
+  Some (payload_error ("Missing key\n  at " ^ pv_segs segs))
+
+let pv_first checks = List.find_map (fun check -> check) checks
+
+let pv_suffix null_ok expected =
+  if null_ok then expected ^ " | null" else expected
+
+let pv_req_string ?(expected = "string") ?(prefix = []) payload name =
+  match Json.find name payload with
+  | None -> pv_missing (prefix @ [ pv_k name ])
+  | Some (Json.String _) -> None
+  | Some _ -> pv_expected expected (prefix @ [ pv_k name ])
+
+let pv_opt_string ?(expected = "string") ?(null_ok = false) ?(prefix = [])
+    ?starts_with payload name =
+  match Json.find name payload with
+  | None -> None
+  | Some Json.Null when null_ok -> None
+  | Some (Json.String value) -> (
+      match starts_with with
+      | Some start
+        when not
+               (String.length value >= String.length start
+               && String.sub value 0 (String.length start) = start) ->
+          pv_expected
+            (Printf.sprintf "a string starting with %S" start)
+            (prefix @ [ pv_k name ])
+      | _ -> None)
+  | Some _ -> pv_expected (pv_suffix null_ok expected) (prefix @ [ pv_k name ])
+
+let pv_req_bool ?(expected = "boolean") payload name =
+  match Json.find name payload with
+  | None -> pv_missing [ pv_k name ]
+  | Some (Json.Bool _) -> None
+  | Some _ -> pv_expected expected [ pv_k name ]
+
+let pv_opt_bool ?(expected = "boolean") ?(null_ok = false) ?(prefix = [])
+    payload name =
+  match Json.find name payload with
+  | None -> None
+  | Some Json.Null when null_ok -> None
+  | Some (Json.Bool _) -> None
+  | Some _ -> pv_expected (pv_suffix null_ok expected) (prefix @ [ pv_k name ])
+
+/* Schema.Number is finite: a JSON number that overflowed to
+   Infinity (1e400) reports "a finite number", probed par180. */
+let pv_number_finite text =
+  match float_of_string_opt text with
+  | Some value -> Float.is_finite value
+  | None -> false
+
+let pv_req_number ?(expected = "number") ?(prefix = []) payload name =
+  match Json.find name payload with
+  | None -> pv_missing (prefix @ [ pv_k name ])
+  | Some (Json.Number text) ->
+      if pv_number_finite text then None
+      else pv_expected "a finite number" (prefix @ [ pv_k name ])
+  | Some _ -> pv_expected expected (prefix @ [ pv_k name ])
+
+let pv_opt_number ?(expected = "number") ?(null_ok = false) payload name =
+  match Json.find name payload with
+  | None -> None
+  | Some Json.Null when null_ok -> None
+  | Some (Json.Number text) ->
+      if pv_number_finite text then None
+      else pv_expected "a finite number" [ pv_k name ]
+  | Some _ -> pv_expected (pv_suffix null_ok expected) [ pv_k name ]
+
+let pv_req_enum ~expected values payload name =
+  match Json.find name payload with
+  | None -> pv_missing [ pv_k name ]
+  | Some (Json.String value) when List.mem value values -> None
+  | Some _ -> pv_expected expected [ pv_k name ]
+
+let pv_opt_enum ~expected ?(null_ok = false) ?(prefix = []) values payload
+    name =
+  match Json.find name payload with
+  | None -> None
+  | Some Json.Null when null_ok -> None
+  | Some (Json.String value) when List.mem value values -> None
+  | Some (Json.String _) -> pv_expected expected (prefix @ [ pv_k name ])
+  | Some _ -> pv_expected (pv_suffix null_ok expected) (prefix @ [ pv_k name ])
+
+let pv_req_object ?(expected = "object") payload name =
+  match Json.find name payload with
+  | None -> pv_missing [ pv_k name ]
+  | Some (Json.Object _) -> None
+  | Some _ -> pv_expected expected [ pv_k name ]
+
+let pv_opt_object ?(expected = "object") ?(null_ok = false) ?(prefix = [])
+    payload name =
+  match Json.find name payload with
+  | None -> None
+  | Some Json.Null when null_ok -> None
+  | Some (Json.Object _) -> None
+  | Some _ -> pv_expected (pv_suffix null_ok expected) (prefix @ [ pv_k name ])
+
+
+/* Metadata is Record<string, JSON>: every top-level value must be
+   a JSON value (finite numbers recursively); a failure reports
+   "JSON value" at the top-level key however deep it sits
+   (par180). */
+let pv_json_value_ok value =
+  let rec go = function
+    | Json.Number text -> pv_number_finite text
+    | Json.Array items -> List.for_all go items
+    | Json.Object fields -> List.for_all (fun (_, v) -> go v) fields
+    | _ -> true
+  in
+  go value
+
+let pv_metadata ?(expected = "object") ?(null_ok = false) ?(prefix = [])
+    payload name =
+  match Json.find name payload with
+  | None -> None
+  | Some Json.Null when null_ok -> None
+  | Some (Json.Object fields) ->
+      List.find_map
+        (fun (key, value) ->
+          if pv_json_value_ok value then None
+          else pv_expected "JSON value" (prefix @ [ pv_k name; pv_k key ]))
+        fields
+  | Some _ -> pv_expected (pv_suffix null_ok expected) (prefix @ [ pv_k name ])
+
+/* Deep union members (schema/prompt.ts, prompt-input.ts, form.ts):
+   a valid tag/type selects the variant and nested field failures
+   report at their own path; an invalid tag reports the union name
+   at the member. Wording probed against v2.5.1. */
+
+let pv_mention at item =
+  match Json.find "mention" item with
+  | None -> None
+  | Some (Json.Object _ as mention) ->
+      pv_first
+        [ pv_req_number ~prefix:(at @ [ pv_k "mention" ]) mention "start";
+          pv_req_number ~prefix:(at @ [ pv_k "mention" ]) mention "end";
+          pv_req_string ~prefix:(at @ [ pv_k "mention" ]) mention "text" ]
+  | Some _ -> pv_expected "Prompt.Mention" (at @ [ pv_k "mention" ])
+
+let pv_file_source at item =
+  match Json.find "source" item with
+  | None -> None
+  | Some (Json.Object _ as source) -> (
+      match Json.find "type" source with
+      | Some (Json.String "inline") -> None
+      | Some (Json.String "uri") ->
+          pv_req_string ~prefix:(at @ [ pv_k "source" ]) source "uri"
+      | _ -> pv_expected "Prompt.FileSource" (at @ [ pv_k "source" ]))
+  | Some _ -> pv_expected "Prompt.FileSource" (at @ [ pv_k "source" ])
+
+let pv_nonneg_int at item name =
+  match Json.find name item with
+  | None -> None
+  | Some (Json.Number text) -> (
+      match float_of_string_opt text with
+      | Some value when value <> Float.floor value ->
+          pv_expected "an integer" (at @ [ pv_k name ])
+      | Some value when value < 0. ->
+          pv_expected "a value greater than or equal to 0" (at @ [ pv_k name ])
+      | _ -> None)
+  | Some _ -> pv_expected "number" (at @ [ pv_k name ])
+
+let pv_form_options ~required at item =
+  match Json.find "options" item with
+  | None -> if required then pv_missing (at @ [ pv_k "options" ]) else None
+  | Some (Json.Array options) ->
+      List.find_map
+        (fun (index, option) ->
+          let oat = at @ [ pv_k "options"; string_of_int index ] in
+          match option with
+          | Json.Object _ ->
+              pv_first
+                [ pv_req_string ~prefix:oat option "value";
+                  pv_req_string ~prefix:oat option "label";
+                  pv_opt_string ~prefix:oat option "description" ]
+          | _ -> pv_expected "Form.Option" oat)
+        (List.mapi (fun index option -> (index, option)) options)
+  | Some _ -> pv_expected "array" (at @ [ pv_k "options" ])
+
+let pv_form_when at item =
+  match Json.find "when" item with
+  | None -> None
+  | Some (Json.Array conditions) ->
+      List.find_map
+        (fun (index, condition) ->
+          let wat = at @ [ pv_k "when"; string_of_int index ] in
+          match condition with
+          | Json.Object _ ->
+              pv_first
+                [ pv_req_string ~prefix:wat condition "key";
+                  (match Json.find "op" condition with
+                   | None -> pv_missing (wat @ [ pv_k "op" ])
+                   | Some (Json.String ("eq" | "neq")) -> None

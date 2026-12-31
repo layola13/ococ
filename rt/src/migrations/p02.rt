@@ -1,0 +1,830 @@
+// Ported from lib/migrations.ml (ococ 0.1.249).
+// Part p02 (split at top-level declaration boundaries; every .rt < 1000 lines).
+// Copy phase: no compile/run/proof. Curried application, record
+// construction/update and stdlib calls (String::length, List::map,
+// Unix::read, ...) keep OCaml shapes for the compile/fix loop;
+// RT-TODO markers below and inline name the remaining idioms.
+// RT-TODO: closures (fun) (x37)
+// RT-TODO: labelled/optional arguments (x7)
+// RT-TODO: let* operator definition (x1)
+// RT-TODO: list cons :: (x4)
+// RT-TODO: local let rec (x6)
+// RT-TODO: module-level mutable state (x1)
+// RT-TODO: oversized list declaration split (x1)
+// RT-TODO: pipe |> (x3)
+// RT-TODO: ref deref ! (x3)
+// RT-TODO: string/list concat ^ @ -> + (x40)
+// RT-TODO: try/catch exception handling (x6)
+// RT-TODO: variant record payload (x3)
+
+use super::*;
+
+pub fn blob_hash<Arg0>(ctx: Arg0) {
+    let directory = Filename::concat ctx.data_dir "blobs" ;
+      let* () ==
+        exec ctx
+          r#"
+        CREATE TABLE `__new_blob_v2` (
+          `id` text PRIMARY KEY,
+          `session_id` text,
+          `hash` text NOT NULL,
+          `mime` text NOT NULL,
+          `bytes` integer NOT NULL,
+          `name` text,
+          `width` integer,
+          `height` integer,
+          `duration_ms` integer,
+          `metadata` text,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL
+        );
+      "#
+      ;
+      let* rows == query ctx [ "id" ] "FROM blob_v2" ;
+      let ids = List::filter_map (match __arg { vec![ Some id ] => Some id , _ => None) rows ;
+      // A lock or a full file table clears up on its own, so those fail
+    //     the migration, which rolls back and runs again next start.
+    //     Retrying can't fix any other error, so that row isn't carried
+    //     over rather than keeping the server from starting.
+      let* hashed ==
+        List::fold_left
+          (|acc, id|
+            let* hashed == acc ;
+            match
+              (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok( Ok (hash_file (Filename::concat directory id))
+               {
+                Unix::Unix_error (error, _, _) => Err error
+               , Sys_error _ => Err Unix::ENOENT)
+            {
+             Ok hash => Ok (hashed + vec![ (id, hash) ])
+            , Err error if List::mem error transient_errors =>
+                Err
+                  (crate::sqlite_store::Sqlite_error
+                     ("blob hash: " + Unix::error_message error))
+            , Err _ => Ok hashed)
+          (Ok []) ids
+      ;
+      let* () ==
+        List::fold_left
+          (|acc, id, hash|
+            let* () == acc ;
+            exec ctx
+              ("INSERT INTO __new_blob_v2 (id, session_id, hash, mime, \
+            bytes, name, width, height, duration_ms, metadata, \
+            time_created, time_updated) SELECT id, session_id, "
+              + crate::sqlite_store::sql_text hash
+              + ", mime, bytes, name, width, height, duration_ms, \
+             metadata, time_created, time_updated FROM blob_v2 WHERE \
+             id = "
+              + crate::sqlite_store::sql_text id + ";"))
+          (Ok ()) hashed
+      ;
+      let* () ==
+        run_statements ctx
+          [
+            "DROP TABLE `blob_v2`;",
+            "ALTER TABLE `__new_blob_v2` RENAME TO `blob_v2`;",
+            "CREATE INDEX `blob_v2_hash_idx` ON `blob_v2` (`hash`);",
+            "CREATE INDEX `blob_v2_session_idx` ON `blob_v2` \
+         (`session_id`,`time_created`) WHERE \"blob_v2\".\"session_id\" \
+         is not null;",
+          ]
+      ;
+      // Linked, not moved, so a rerun after a failed commit still finds
+    //     every old file; the next migration removes them.
+      List::iter
+        (|id, hash|
+          link_once
+            (Filename::concat directory id)
+            (Filename::concat directory hash))
+        hashed;
+      Ok ()
+
+    // --- 20261202051500_blob_hash_cleanup -----------------------------------------
+    })() /*RT-TODO: catch arms*/ { }
+    }
+    }
+}
+
+// Removes the files blob_hash linked to their hash, once that has
+//   committed. Safe to rerun.
+pub fn blob_hash_cleanup<Arg0>(ctx: Arg0) {
+    let directory = Filename::concat ctx.data_dir "blobs" ;
+      let* rows == query ctx [ "id" ] "FROM blob_v2" ;
+      let ids = List::filter_map (match __arg { vec![ Some id ] => Some id , _ => None) rows ;
+      /*RT-TODO: local recursive fn*/ letgo == match __arg {
+         [] => Ok ()
+        , id /*RT-TODO: cons*/ , rest => (
+            match
+              (/*RT-TODO: try/catch -> Result match*/ match (|| -> Result<_, String> { Ok(
+                 Unix::unlink (Filename::concat directory id);
+                 Ok ()
+               {
+                Unix::Unix_error (Unix::ENOENT, _, _) => Ok ()
+               , Unix::Unix_error (error, _, _) =>
+                   Err
+                     (crate::sqlite_store::Sqlite_error (Unix::error_message error)))
+            {
+             Ok () => go rest
+            , Err error => Err error)
+      ;
+      go ids
+
+    // --- 20261211112203_session_asset ----------------------------------------------
+    })() /*RT-TODO: catch arms*/ { }
+    }
+    }
+    }
+}
+
+// Defined after the registry data below, which carries its
+//   statements; the registry entry forwards through this reference.
+// RT-TODO: module-level mutable state; becomes a static (Mutex/OnceLock) in fix phase.
+pub fn session_asset_impl() {
+    std::cell::RefCell::new (|_| Ok ())
+}
+
+pub fn session_asset_forward<Arg0>(ctx: Arg0) {
+    *session_asset_impl ctx
+}
+
+pub fn session_asset_statements() {
+    vec![
+        r#"
+        CREATE TABLE `session_asset` (
+          `id` text PRIMARY KEY,
+          `session_id` text NOT NULL,
+          `message_id` text NOT NULL,
+          `seq` integer NOT NULL,
+          `position` integer NOT NULL,
+          `call_id` text,
+          `source` text NOT NULL,
+          `type` text NOT NULL,
+          `mime` text NOT NULL,
+          `name` text,
+          `key` text NOT NULL,
+          `blob_id` text,
+          `path` text,
+          `environment_id` text,
+          `bytes` integer,
+          `width` integer,
+          `height` integer,
+          `duration_ms` integer,
+          `text` text,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          CONSTRAINT `fk_session_asset_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE,
+          CONSTRAINT `fk_session_asset_blob_id_blob_v2_id_fk` FOREIGN KEY (`blob_id`) REFERENCES `blob_v2`(`id`) ON DELETE SET NULL
+        );
+      "#,
+        r#"CREATE INDEX `session_asset_session_seq_idx` ON `session_asset` (`session_id`,`seq`,`position`);"#,
+        r#"CREATE INDEX `session_asset_session_key_idx` ON `session_asset` (`session_id`,`key`);"#,
+        r#"CREATE INDEX `session_asset_blob_idx` ON `session_asset` (`blob_id`);"#,
+      ]
+}
+
+// RT-TODO: oversized list declaration split into all_partN() chunks
+// (every .rt < 1000 lines); all() concatenates them in order.
+
+pub fn all_part1() {
+    vec![
+        { id : "20260127222353_familiar_lady_ursula", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"
+        CREATE TABLE `project` (
+          `id` text PRIMARY KEY,
+          `worktree` text NOT NULL,
+          `vcs` text,
+          `name` text,
+          `icon_url` text,
+          `icon_color` text,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          `time_initialized` integer,
+          `sandboxes` text NOT NULL
+        );
+      "#,
+                r#"
+        CREATE TABLE `message` (
+          `id` text PRIMARY KEY,
+          `session_id` text NOT NULL,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          `data` text NOT NULL,
+          CONSTRAINT `fk_message_session_id_session_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session`(`id`) ON DELETE CASCADE
+        );
+      "#,
+                r#"
+        CREATE TABLE `part` (
+          `id` text PRIMARY KEY,
+          `message_id` text NOT NULL,
+          `session_id` text NOT NULL,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          `data` text NOT NULL,
+          CONSTRAINT `fk_part_message_id_message_id_fk` FOREIGN KEY (`message_id`) REFERENCES `message`(`id`) ON DELETE CASCADE
+        );
+      "#,
+                r#"
+        CREATE TABLE `permission` (
+          `project_id` text PRIMARY KEY,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          `data` text NOT NULL,
+          CONSTRAINT `fk_permission_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE
+        );
+      "#,
+                r#"
+        CREATE TABLE `session` (
+          `id` text PRIMARY KEY,
+          `project_id` text NOT NULL,
+          `parent_id` text,
+          `slug` text NOT NULL,
+          `directory` text NOT NULL,
+          `title` text NOT NULL,
+          `version` text NOT NULL,
+          `share_url` text,
+          `summary_additions` integer,
+          `summary_deletions` integer,
+          `summary_files` integer,
+          `summary_diffs` text,
+          `revert` text,
+          `permission` text,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          `time_compacting` integer,
+          `time_archived` integer,
+          CONSTRAINT `fk_session_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE
+        );
+      "#,
+                r#"
+        CREATE TABLE `todo` (
+          `session_id` text NOT NULL,
+          `content` text NOT NULL,
+          `status` text NOT NULL,
+          `priority` text NOT NULL,
+          `position` integer NOT NULL,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          CONSTRAINT `todo_pk` PRIMARY KEY(`session_id`, `position`),
+          CONSTRAINT `fk_todo_session_id_session_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session`(`id`) ON DELETE CASCADE
+        );
+      "#,
+                r#"
+        CREATE TABLE `session_share` (
+          `session_id` text PRIMARY KEY,
+          `id` text NOT NULL,
+          `secret` text NOT NULL,
+          `url` text NOT NULL,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          CONSTRAINT `fk_session_share_session_id_session_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session`(`id`) ON DELETE CASCADE
+        );
+      "#,
+                r#"CREATE INDEX `message_session_idx` ON `message` (`session_id`);"#,
+                r#"CREATE INDEX `part_message_idx` ON `part` (`message_id`);"#,
+                r#"CREATE INDEX `part_session_idx` ON `part` (`session_id`);"#,
+                r#"CREATE INDEX `session_project_idx` ON `session` (`project_id`);"#,
+                r#"CREATE INDEX `session_parent_idx` ON `session` (`parent_id`);"#,
+                r#"CREATE INDEX `todo_session_idx` ON `todo` (`session_id`);"#,
+              ] },
+        { id : "20260211171708_add_project_commands", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"ALTER TABLE `project` ADD `commands` text;"#,
+              ] },
+        { id : "20260213144116_wakeful_the_professor", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"
+        CREATE TABLE `control_account` (
+          `email` text NOT NULL,
+          `url` text NOT NULL,
+          `access_token` text NOT NULL,
+          `refresh_token` text NOT NULL,
+          `token_expiry` integer,
+          `active` integer NOT NULL,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          CONSTRAINT `control_account_pk` PRIMARY KEY(`email`, `url`)
+        );
+      "#,
+              ] },
+        { id : "20260225215848_workspace", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"
+        CREATE TABLE `workspace` (
+          `id` text PRIMARY KEY,
+          `branch` text,
+          `project_id` text NOT NULL,
+          `config` text NOT NULL,
+          CONSTRAINT `fk_workspace_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE
+        );
+      "#,
+              ] },
+        { id : "20260227213759_add_session_workspace_id", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"ALTER TABLE `session` ADD `workspace_id` text;"#,
+                r#"CREATE INDEX `session_workspace_idx` ON `session` (`workspace_id`);"#,
+              ] },
+        { id : "20260228203230_blue_harpoon", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"
+        CREATE TABLE `account` (
+          `id` text PRIMARY KEY,
+          `email` text NOT NULL,
+          `url` text NOT NULL,
+          `access_token` text NOT NULL,
+          `refresh_token` text NOT NULL,
+          `token_expiry` integer,
+          `selected_org_id` text,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL
+        );
+      "#,
+                r#"
+        CREATE TABLE `account_state` (
+          `id` integer PRIMARY KEY NOT NULL,
+          `active_account_id` text,
+          FOREIGN KEY (`active_account_id`) REFERENCES `account`(`id`) ON UPDATE no action ON DELETE set null
+        );
+      "#,
+              ] },
+        { id : "20260303231226_add_workspace_fields", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"ALTER TABLE `workspace` ADD `type` text NOT NULL;"#,
+                r#"ALTER TABLE `workspace` ADD `name` text;"#,
+                r#"ALTER TABLE `workspace` ADD `directory` text;"#,
+                r#"ALTER TABLE `workspace` ADD `extra` text;"#,
+                r#"ALTER TABLE `workspace` DROP COLUMN `config`;"#,
+              ] },
+        { id : "20260309230000_move_org_to_state", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"ALTER TABLE `account_state` ADD `active_org_id` text;"#,
+                r#"UPDATE `account_state` SET `active_org_id` = (SELECT `selected_org_id` FROM `account` WHERE `account`.`id` = `account_state`.`active_account_id`);"#,
+                r#"ALTER TABLE `account` DROP COLUMN `selected_org_id`;"#,
+              ] },
+        { id : "20260312043431_session_message_cursor", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"DROP INDEX IF EXISTS `message_session_idx`;"#,
+                r#"DROP INDEX IF EXISTS `part_message_idx`;"#,
+                r#"CREATE INDEX `message_session_time_created_id_idx` ON `message` (`session_id`,`time_created`,`id`);"#,
+                r#"CREATE INDEX `part_message_id_id_idx` ON `part` (`message_id`,`id`);"#,
+              ] },
+        { id : "20260323234822_events", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"
+        CREATE TABLE `event_sequence` (
+          `aggregate_id` text PRIMARY KEY,
+          `seq` integer NOT NULL
+        );
+      "#,
+                r#"
+        CREATE TABLE `event` (
+          `id` text PRIMARY KEY,
+          `aggregate_id` text NOT NULL,
+          `seq` integer NOT NULL,
+          `type` text NOT NULL,
+          `data` text NOT NULL,
+          CONSTRAINT `fk_event_aggregate_id_event_sequence_aggregate_id_fk` FOREIGN KEY (`aggregate_id`) REFERENCES `event_sequence`(`aggregate_id`) ON DELETE CASCADE
+        );
+      "#,
+              ] },
+        { id : "20260410174513_workspace-name", foreign_keys : false, body : Imperative workspace_name },
+        { id : "20260413175956_chief_energizer", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"
+        CREATE TABLE `session_entry` (
+          `id` text PRIMARY KEY,
+          `session_id` text NOT NULL,
+          `type` text NOT NULL,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          `data` text NOT NULL,
+          CONSTRAINT `fk_session_entry_session_id_session_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session`(`id`) ON DELETE CASCADE
+        );
+      "#,
+                r#"CREATE INDEX `session_entry_session_idx` ON `session_entry` (`session_id`);"#,
+                r#"CREATE INDEX `session_entry_session_type_idx` ON `session_entry` (`session_id`,`type`);"#,
+                r#"CREATE INDEX `session_entry_time_created_idx` ON `session_entry` (`time_created`);"#,
+              ] },
+        { id : "20260423070820_add_icon_url_override", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"
+        ALTER TABLE `project` ADD `icon_url_override` text;
+        UPDATE `project` SET `icon_url_override` = `icon_url` WHERE `icon_url` IS NOT NULL;
+      "#,
+              ] },
+        { id : "20260427172553_slow_nightmare", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"
+        CREATE TABLE `session_message` (
+          `id` text PRIMARY KEY,
+          `session_id` text NOT NULL,
+          `type` text NOT NULL,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          `data` text NOT NULL,
+          CONSTRAINT `fk_session_message_session_id_session_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session`(`id`) ON DELETE CASCADE
+        );
+      "#,
+                r#"DROP INDEX IF EXISTS `session_entry_session_idx`;"#,
+                r#"DROP INDEX IF EXISTS `session_entry_session_type_idx`;"#,
+                r#"DROP INDEX IF EXISTS `session_entry_time_created_idx`;"#,
+                r#"CREATE INDEX `session_message_session_idx` ON `session_message` (`session_id`);"#,
+                r#"CREATE INDEX `session_message_session_type_idx` ON `session_message` (`session_id`,`type`);"#,
+                r#"CREATE INDEX `session_message_time_created_idx` ON `session_message` (`time_created`);"#,
+                r#"DROP TABLE `session_entry`;"#,
+              ] },
+        { id : "20260428004200_add_session_path", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"ALTER TABLE `session` ADD `path` text;"#,
+              ] },
+        { id : "20260501142318_next_venus", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"ALTER TABLE `session` ADD `agent` text;"#,
+                r#"ALTER TABLE `session` ADD `model` text;"#,
+              ] },
+        { id : "20260504145000_add_sync_owner", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"ALTER TABLE `event_sequence` ADD `owner_id` text;"#,
+              ] },
+        { id : "20260507164347_add_workspace_time", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"ALTER TABLE `workspace` ADD `time_used` integer NOT NULL DEFAULT 0;"#,
+              ] },
+        { id : "20260510033149_session_usage", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"ALTER TABLE `session` ADD `cost` real DEFAULT 0 NOT NULL;"#,
+                r#"ALTER TABLE `session` ADD `tokens_input` integer DEFAULT 0 NOT NULL;"#,
+                r#"ALTER TABLE `session` ADD `tokens_output` integer DEFAULT 0 NOT NULL;"#,
+                r#"ALTER TABLE `session` ADD `tokens_reasoning` integer DEFAULT 0 NOT NULL;"#,
+                r#"ALTER TABLE `session` ADD `tokens_cache_read` integer DEFAULT 0 NOT NULL;"#,
+                r#"ALTER TABLE `session` ADD `tokens_cache_write` integer DEFAULT 0 NOT NULL;"#,
+                r#"
+        UPDATE session
+        SET
+          cost = coalesce((
+            SELECT sum(coalesce(json_extract(message.data, '$.cost'), 0))
+            FROM message
+            WHERE message.session_id = session.id
+              AND json_extract(message.data, '$.role') = 'assistant'
+          ), 0),
+          tokens_input = coalesce((
+            SELECT sum(coalesce(json_extract(message.data, '$.tokens.input'), 0))
+            FROM message
+            WHERE message.session_id = session.id
+              AND json_extract(message.data, '$.role') = 'assistant'
+          ), 0),
+          tokens_output = coalesce((
+            SELECT sum(coalesce(json_extract(message.data, '$.tokens.output'), 0))
+            FROM message
+            WHERE message.session_id = session.id
+              AND json_extract(message.data, '$.role') = 'assistant'
+          ), 0),
+          tokens_reasoning = coalesce((
+            SELECT sum(coalesce(json_extract(message.data, '$.tokens.reasoning'), 0))
+            FROM message
+            WHERE message.session_id = session.id
+              AND json_extract(message.data, '$.role') = 'assistant'
+          ), 0),
+          tokens_cache_read = coalesce((
+            SELECT sum(coalesce(json_extract(message.data, '$.tokens.cache.read'), 0))
+            FROM message
+            WHERE message.session_id = session.id
+              AND json_extract(message.data, '$.role') = 'assistant'
+          ), 0),
+          tokens_cache_write = coalesce((
+            SELECT sum(coalesce(json_extract(message.data, '$.tokens.cache.write'), 0))
+            FROM message
+            WHERE message.session_id = session.id
+              AND json_extract(message.data, '$.role') = 'assistant'
+          ), 0)
+      "#,
+              ] },
+        { id : "20260511000411_data_migration_state", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"
+        CREATE TABLE `data_migration` (
+          `name` text PRIMARY KEY,
+          `time_completed` integer NOT NULL
+        );
+      "#,
+              ] },
+        { id : "20260511173437_session-metadata", foreign_keys : true, body : Imperative session_metadata },
+        { id : "20260601010001_normalize_storage_paths", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"UPDATE project SET worktree = REPLACE(worktree, char(92), '/') WHERE worktree GLOB '[A-Za-z]:' || char(92) || '*' OR worktree LIKE char(92) || char(92) || '%';"#,
+                r#"UPDATE project SET sandboxes = REPLACE(sandboxes, char(92) || char(92), '/') WHERE instr(sandboxes, char(92)) > 0 AND (worktree GLOB '[A-Za-z]:*' OR worktree LIKE '//%');"#,
+                r#"UPDATE session SET directory = REPLACE(directory, char(92), '/') WHERE directory GLOB '[A-Za-z]:' || char(92) || '*' OR directory LIKE char(92) || char(92) || '%';"#,
+                r#"UPDATE session SET path = REPLACE(path, char(92), '/') WHERE path IS NOT NULL AND instr(path, char(92)) > 0 AND (directory GLOB '[A-Za-z]:*' OR directory LIKE '//%');"#,
+              ] },
+        { id : "20260601202201_amazing_prowler", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"DROP TABLE `permission`;"#,
+              ] },
+        { id : "20260602002951_lowly_union_jack", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"
+        CREATE TABLE `permission` (
+          `id` text PRIMARY KEY,
+          `project_id` text NOT NULL,
+          `action` text NOT NULL,
+          `resource` text NOT NULL,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL,
+          CONSTRAINT `fk_permission_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE
+        );
+      "#,
+                r#"CREATE UNIQUE INDEX `permission_project_action_resource_idx` ON `permission` (`project_id`,`action`,`resource`);"#,
+              ] },
+        { id : "20260602182828_add_project_directories", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"
+        CREATE TABLE `project_directory` (
+          `project_id` text NOT NULL,
+          `directory` text NOT NULL,
+          `type` text NOT NULL,
+          `time_created` integer NOT NULL,
+          CONSTRAINT `project_directory_pk` PRIMARY KEY(`project_id`, `directory`),
+          CONSTRAINT `fk_project_directory_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE
+        );
+      "#,
+              ] },
+        { id : "20260603001617_session_message_projection_indexes", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"DROP INDEX IF EXISTS `session_message_session_idx`;"#,
+                r#"DROP INDEX IF EXISTS `session_message_session_type_idx`;"#,
+                r#"CREATE INDEX `event_aggregate_seq_idx` ON `event` (`aggregate_id`,`seq`);"#,
+                r#"CREATE INDEX `session_message_session_time_created_id_idx` ON `session_message` (`session_id`,`time_created`,`id`);"#,
+                r#"CREATE INDEX `session_message_session_type_time_created_id_idx` ON `session_message` (`session_id`,`type`,`time_created`,`id`);"#,
+              ] },
+        { id : "20260603040000_session_message_projection_order", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"DELETE FROM `session_message`;"#,
+                r#"ALTER TABLE `session_message` ADD COLUMN `seq` integer NOT NULL;"#,
+                r#"DROP INDEX IF EXISTS `session_message_session_type_time_created_id_idx`;"#,
+                r#"CREATE INDEX `session_message_session_seq_idx` ON `session_message` (`session_id`,`seq`);"#,
+                r#"CREATE INDEX `session_message_session_type_seq_idx` ON `session_message` (`session_id`,`type`,`seq`);"#,
+              ] },
+        { id : "20260603141458_session_input_inbox", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"
+        CREATE TABLE `session_input` (
+          `seq` integer PRIMARY KEY AUTOINCREMENT,
+          `id` text NOT NULL UNIQUE,
+          `session_id` text NOT NULL,
+          `prompt` text NOT NULL,
+          `delivery` text NOT NULL,
+          `promoted_seq` integer,
+          `time_created` integer NOT NULL,
+          CONSTRAINT `fk_session_input_session_id_session_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session`(`id`) ON DELETE CASCADE
+        );
+      "#,
+                r#"CREATE INDEX `session_input_session_pending_seq_idx` ON `session_input` (`session_id`,`promoted_seq`,`seq`);"#,
+              ] },
+        { id : "20260603160727_jittery_ezekiel_stane", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"DROP INDEX IF EXISTS `session_input_session_pending_seq_idx`;"#,
+                r#"CREATE INDEX IF NOT EXISTS `event_aggregate_type_seq_idx` ON `event` (`aggregate_id`,`type`,`seq`);"#,
+                r#"CREATE INDEX IF NOT EXISTS `session_input_session_pending_delivery_seq_idx` ON `session_input` (`session_id`,`promoted_seq`,`delivery`,`seq`);"#,
+                r#"CREATE INDEX IF NOT EXISTS `session_message_session_time_created_id_idx` ON `session_message` (`session_id`,`time_created`,`id`);"#,
+              ] },
+        { id : "20260604172448_event_sourced_session_input", foreign_keys : false,
+          body :
+            Statements
+              [
+                r#"DELETE FROM `session_input`;"#,
+                r#"DELETE FROM `session_message`;"#,
+                r#"DELETE FROM `event`;"#,
+                r#"DELETE FROM `event_sequence`;"#,
+                r#"UPDATE `session` SET `workspace_id` = NULL;"#,
+                r#"DELETE FROM `workspace`;"#,
+                r#"DROP INDEX IF EXISTS `event_aggregate_seq_idx`;"#,
+                r#"CREATE UNIQUE INDEX `event_aggregate_seq_idx` ON `event` (`aggregate_id`,`seq`);"#,
+                r#"DROP INDEX IF EXISTS `session_message_session_seq_idx`;"#,
+                r#"CREATE UNIQUE INDEX `session_message_session_seq_idx` ON `session_message` (`session_id`,`seq`);"#,
+                r#"
+        CREATE TABLE `__new_session_input` (
+          `id` text PRIMARY KEY,
+          `session_id` text NOT NULL,
+          `prompt` text NOT NULL,
+          `delivery` text NOT NULL,
+          `admitted_seq` integer NOT NULL,
+          `promoted_seq` integer,
+          `time_created` integer NOT NULL,
+          CONSTRAINT `fk_session_input_session_id_session_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session`(`id`) ON DELETE CASCADE
+        );
+      "#,
+                r#"DROP TABLE `session_input`;"#,
+                r#"ALTER TABLE `__new_session_input` RENAME TO `session_input`;"#,
+                r#"CREATE INDEX `session_input_session_pending_delivery_seq_idx` ON `session_input` (`session_id`,`promoted_seq`,`delivery`,`admitted_seq`);"#,
+                r#"CREATE UNIQUE INDEX `session_input_session_admitted_seq_idx` ON `session_input` (`session_id`,`admitted_seq`);"#,
+                r#"CREATE UNIQUE INDEX `session_input_session_promoted_seq_idx` ON `session_input` (`session_id`,`promoted_seq`);"#,
+              ] },
+        { id : "20260605003541_add_session_context_snapshot", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"
+        CREATE TABLE `session_context_epoch` (
+          `session_id` text PRIMARY KEY,
+          `baseline` text NOT NULL,
+          `snapshot` text NOT NULL,
+          `baseline_seq` integer NOT NULL,
+          `replacement_seq` integer,
+          `revision` integer DEFAULT 0 NOT NULL,
+          CONSTRAINT `fk_session_context_epoch_session_id_session_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session`(`id`) ON DELETE CASCADE
+        );
+      "#,
+              ] },
+        { id : "20260605042240_add_context_epoch_agent", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"ALTER TABLE `session_context_epoch` ADD `agent` text DEFAULT 'build' NOT NULL;"#,
+              ] },
+        { id : "20260611035744_credential", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"
+        CREATE TABLE `credential` (
+          `id` text PRIMARY KEY,
+          `connector_id` text NOT NULL,
+          `method_id` text NOT NULL,
+          `label` text NOT NULL,
+          `value` text NOT NULL,
+          `active` integer DEFAULT false NOT NULL,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL
+        );
+      "#,
+                r#"CREATE UNIQUE INDEX `credential_connector_active_idx` ON `credential` (`connector_id`) WHERE "credential"."active" = 1;"#,
+              ] },
+        { id : "20260611192811_lush_chimera", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"DROP INDEX IF EXISTS `credential_connector_active_idx`;"#,
+                r#"DROP TABLE `credential`;"#,
+                r#"
+        CREATE TABLE `credential` (
+          `id` text PRIMARY KEY,
+          `integration_id` text,
+          `label` text NOT NULL,
+          `value` text NOT NULL,
+          `connector_id` text,
+          `method_id` text,
+          `active` integer,
+          `time_created` integer NOT NULL,
+          `time_updated` integer NOT NULL
+        );
+      "#,
+              ] },
+        { id : "20260612174303_project_dir_strategy", foreign_keys : false,
+          body :
+            Statements
+              [
+                r#"ALTER TABLE `project_directory` ADD `strategy` text;"#,
+                r#"
+        CREATE TABLE `__new_project_directory` (
+          `project_id` text NOT NULL,
+          `directory` text NOT NULL,
+          `type` text,
+          `strategy` text,
+          `time_created` integer NOT NULL,
+          CONSTRAINT `project_directory_pk` PRIMARY KEY(`project_id`, `directory`),
+          CONSTRAINT `fk_project_directory_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE
+        );
+      "#,
+                r#"INSERT INTO `__new_project_directory`(`project_id`, `directory`, `type`, `time_created`) SELECT `project_id`, `directory`, `type`, `time_created` FROM `project_directory`;"#,
+                r#"DROP TABLE `project_directory`;"#,
+                r#"ALTER TABLE `__new_project_directory` RENAME TO `project_directory`;"#,
+              ] },
+        { id : "20260622142730_simplify_session_context_epoch", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"ALTER TABLE `session_context_epoch` DROP COLUMN `agent`;"#,
+                r#"ALTER TABLE `session_context_epoch` DROP COLUMN `replacement_seq`;"#,
+                r#"ALTER TABLE `session_context_epoch` DROP COLUMN `revision`;"#,
+              ] },
+        { id : "20260622170816_reset_v2_session_state", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"DELETE FROM `session_context_epoch`;"#,
+                r#"DELETE FROM `session_input`;"#,
+                r#"DELETE FROM `session_message`;"#,
+                r#"DELETE FROM `event`;"#,
+                r#"DELETE FROM `event_sequence`;"#,
+              ] },
+        { id : "20260622202450_simplify_session_input", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"DELETE FROM `session_context_epoch`;"#,
+                r#"DELETE FROM `session_input`;"#,
+                r#"DELETE FROM `session_message`;"#,
+                r#"DELETE FROM `event`;"#,
+                r#"DELETE FROM `event_sequence`;"#,
+                r#"UPDATE `session` SET `workspace_id` = NULL WHERE `workspace_id` IS NOT NULL;"#,
+                r#"DELETE FROM `workspace`;"#,
+              ] },
+        { id : "20260804233008_loose_psylocke", foreign_keys : true, body : Imperative loose_psylocke },
+        { id : "20260805200742_import_legacy_credentials", foreign_keys : true, body : Imperative import_legacy_credentials_migration },
+        { id : "20260808023530_workspace_domain", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"DROP TABLE `workspace`;"#,
+                r#"
+        CREATE TABLE `workspace` (
+          `id` text PRIMARY KEY,
+          `provider` text NOT NULL,
+          `binding` text NOT NULL,
+          `created_at` integer NOT NULL,
+          `last_used_at` integer NOT NULL
+        );
+      "#,
+              ] },
+        { id : "20260811161259_execution_claim_attempts", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"ALTER TABLE `session_v2` ADD `resume_attempts` integer DEFAULT 0 NOT NULL;"#,
+              ] },
+        { id : "20260812181746_session_inbox", foreign_keys : true,
+          body :
+            Statements
+              [
+                r#"
+        CREATE TABLE `session_inbox` (
+          `id` text PRIMARY KEY,
+          `session_id` text NOT NULL,
+          `type` text NOT NULL,
+          `payload` text NOT NULL,
+          `delivery` text NOT NULL,
+          `enqueued_seq` integer NOT NULL,
+          `time_created` integer NOT NULL,
+          CONSTRAINT `fk_session_inbox_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE
+        );
+      "#,
+                r#"CREATE INDEX `session_inbox_session_delivery_seq_idx` ON `session_inbox` (`session_id`,`delivery`,`enqueued_seq`);"#,
+                r#"CREATE UNIQUE INDEX `session_inbox_session_enqueued_seq_idx` ON `session_inbox` (`session_id`,`enqueued_seq`);"#,
+              ] }
+    ]
+}

@@ -1,0 +1,829 @@
+// Ported from lib/skill_builtins.ml (ococ 0.1.249).
+use super::*;
+//  plugin/skill/opencode/api/blob.md sha256=fa8f1f3309cbeb696d8deae0ac93824ec5c969df26f4e11442ea9a57062210d1
+pub const api_file_3: &'static str = r#"# blob
+
+## GET /api/experimental/blob (experimental)
+
+List stored blobs newest first, one session's or every blob, or those whose mime type starts with a prefix. Use cursor.next or cursor.previous to move through the pages.
+
+Parameters:
+- `sessionID?: string` Only blobs made in this session.
+- `mime?: string` Only blobs whose mime type starts with this, matched case-sensitively: video/ for every video, image/png for PNGs.
+- `limit?: string` Maximum number of blobs to return. Defaults to 50.
+- `cursor?: string` Opaque cursor from a previous page's cursor.next or cursor.previous. It carries that page's filter, so sessionID and mime are ignored.
+
+Returns: `Blob.ListResponse`
+
+## POST /api/experimental/blob (experimental)
+
+Store the raw request body as a new blob. Its type is read from its first bytes, falling back to the request's content-type; an image's or video's size and a video's length are read from its headers.
+
+Parameters:
+- `name?: string` A display name, such as the file name.
+- `sessionID?: string` The session the blob belongs with. A label only: deleting the session keeps the blob.
+
+Returns: `{ data: Blob.Info }`
+
+## GET /api/experimental/blob/{blobID} (experimental)
+
+Read a stored blob's info. Its bytes are at /content.
+
+Parameters:
+- `blobID: string` A stored blob, such as a generated video or an uploaded image
+
+Returns: `{ data: Blob.Info }`
+
+## PATCH /api/experimental/blob/{blobID} (experimental)
+
+Change a blob's name or metadata. Its bytes, and what was read from them, never change.
+
+Parameters:
+- `blobID: string` A stored blob, such as a generated video or an uploaded image
+
+Body:
+- `name?: string`
+- `metadata?: Record<string, unknown>` Replaces the blob's metadata. At most 100 KB as JSON.
+
+Returns: `{ data: Blob.Info }`
+
+## DELETE /api/experimental/blob/{blobID} (experimental)
+
+Delete a blob and its bytes. Returns 409 if it is still referenced by a session.
+
+Parameters:
+- `blobID: string` A stored blob, such as a generated video or an uploaded image
+
+Returns: nothing
+
+## GET /api/experimental/blob/{blobID}/content (experimental)
+
+Stream a stored blob's bytes, such as a generated video, with single byte Range, ETag and 304 Not Modified support.
+
+Parameters:
+- `blobID: string` A stored blob, such as a generated video or an uploaded image
+
+Returns: application/octet-stream
+
+## Types
+
+- `Blob.Audio`: `{ type: "audio"; id: string; sessionID?: string; mime: string; bytes: number; name?: string; metadata?: Record<string, unknown>; time: { created, updated }; durationMs?: number }`
+- `Blob.File`: `{ type: "file"; id: string; sessionID?: string; mime: string; bytes: number; name?: string; metadata?: Record<string, unknown>; time: { created, updated } }`
+- `Blob.Image`: `{ type: "image"; id: string; sessionID?: string; mime: string; bytes: number; name?: string; metadata?: Record<string, unknown>; time: { created, updated }; size?: Blob.Size }`
+- `Blob.Info`: `Blob.Image | Blob.Video | Blob.Audio | Blob.File`
+- `Blob.ListResponse`: `{ data: Blob.Info[]; cursor: { previous, next } }`
+- `Blob.Size`: `{ width: number; height: number }` Display size in pixels, rotation applied, read from the bytes when stored
+- `Blob.Video`: `{ type: "video"; id: string; sessionID?: string; mime: string; bytes: number; name?: string; metadata?: Record<string, unknown>; time: { created, updated }; size?: Blob.Size; durationMs?: number }`
+"#;
+
+//  plugin/skill/opencode/api/command.md sha256=a2489e9ed5d8a757462d107f21e754cdc113f865d3f04980664bb864c010e2d0
+pub const api_file_4: &'static str = r#"# command
+
+## GET /api/command
+
+Retrieve currently registered commands.
+
+Returns: `{ location: Location.PublicRef; data: Command.Info[] }`
+
+## Types
+
+- `Command.Info`: `{ name: string; description?: string }`
+- `Location.PublicRef`: `{ directory: string }`
+"#;
+
+//  plugin/skill/opencode/api/form.md sha256=00f899802bd5c2d291863a77cbf74621844c4b52998b1b053b93f76982c28c49
+pub const api_file_5: &'static str = r#"# form
+
+## GET /api/form
+
+Retrieve pending forms for a location.
+
+Returns: `{ location: Location.PublicRef; data: Form.Info[] }`
+
+## Types
+
+- `Form.BooleanField`: `{ key: string; title?: string; description?: string; required?: boolean; hidden?: boolean; when?: Form.When[]; type: "boolean"; default?: boolean }`
+- `Form.ExternalField`: `{ key: string; type: "external"; url: string; title?: string; description?: string }`
+- `Form.Field`: `Form.StringField | Form.NumberField | Form.IntegerField | Form.BooleanField | Form.MultiselectField | Form.ExternalField`
+- `Form.Fields`: `Form.Field[]`
+- `Form.Info`: `{ id: string; sessionID: string; title: string; metadata?: Record<string, unknown>; fields: Form.Fields }`
+- `Form.IntegerField`: `{ key: string; title?: string; description?: string; required?: boolean; hidden?: boolean; when?: Form.When[]; type: "integer"; minimum?: number; maximum?: number; default?: number }`
+- `Form.MultiselectField`: `{ key: string; title?: string; description?: string; required?: boolean; hidden?: boolean; when?: Form.When[]; type: "multiselect"; options: Form.Option[]; minItems?: number; maxItems?: number; custom?: boolean; default?: string[] }`
+- `Form.NumberField`: `{ key: string; title?: string; description?: string; required?: boolean; hidden?: boolean; when?: Form.When[]; type: "number"; minimum?: number; maximum?: number; default?: number }`
+- `Form.Option`: `{ value: string; label: string; description?: string }`
+- `Form.StringField`: `{ key, title, description, required, hidden, when, type, format, minLength, maxLength, pattern, placeholder, default, options, custom }`
+- `Form.When`: `{ key: string; op: "eq" | "neq"; value: string | number | boolean }`
+- `Location.PublicRef`: `{ directory: string }`
+"#;
+
+//  plugin/skill/opencode/api/generate.md sha256=1750d0add6bcb951583f18315ad726b3f8ff0ce9f432fffc31a50d7b8e60459b
+pub const api_file_6: &'static str = r#"# generate
+
+## POST /api/experimental/generate/text (experimental)
+
+Run one stateless model generation using the server's base configuration and return the assistant text. Uses the base configuration's default model when none is specified.
+
+Body:
+- `prompt: string`
+- `model?: Model.Ref`
+
+Returns: `GenerateTextResponse`
+
+## POST /api/experimental/generate/image (experimental)
+
+Generate or edit images with an image model using the server's base configuration and return them as base64. Stateless: nothing is stored.
+
+Body:
+- `model: Model.Ref`
+- `prompt: string`
+- `images?: Generate.File[]`
+- `n?: number`
+- `aspect?: string` Aspect ratio as width:height, for example 16:9
+- `resolution?: Generate.ImageResolution`
+
+Returns: `GenerateImageResponse`
+
+## POST /api/experimental/generate/speech (experimental)
+
+Speak text with a speech model using the server's base configuration and stream the audio back as the provider makes it, with the format's media type, such as audio/mpeg for mp3. Stateless: nothing is stored.
+
+Body:
+- `model: Model.Ref`
+- `text: string` Text to speak; expressive models read inline tags such as [laughs]
+- `voice?: string`
+- `format?: string`
+- `speed?: number`
+- `language?: string`
+- `instructions?: string`
+
+Returns: application/octet-stream
+
+## POST /api/experimental/generate/transcription (experimental)
+
+Transcribe base64 audio, such as audio/wav, audio/mpeg or audio/webm, with a transcription model using the server's base configuration and return the text. Stateless: nothing is stored.
+
+Body:
+- `model: Model.Ref`
+- `audio: Generate.File`
+- `language?: string`
+- `prompt?: string`
+- `timestamps?: "segment" | "word"` Return segment or word timings (startSeconds/endSeconds) when the model supports them
+- `images?: Generate.File[]` Image context for audio chat models
+
+Returns: `GenerateTranscriptionResponse`
+
+## POST /api/experimental/generate/video (experimental)
+
+Submit a video job to a video model using the server's base configuration and return its ID once the provider accepted it. The server polls the job and stores the finished videos as blobs; read the job with GET /api/experimental/generate/video/:id and the video with GET /api/experimental/blob/:blobID/content.
+
+Body:
+- `model: Model.Ref`
+- `prompt: string`
+- `start?: Generate.ImageFile`
+- `end?: Generate.ImageFile`
+- `references?: Generate.File[]`
+- `duration?: number`
+- `aspect?: Generate.VideoAspect`
+- `resolution?: Generate.VideoResolution`
+- `sound?: boolean`
+
+Returns: `GenerateVideoCreateResponse`
+
+## GET /api/experimental/generate/video/{id} (experimental)
+
+Read a video job: running, completed with its videos' blobs, or error with a reason. Jobs survive a server restart, which resumes polling running ones. A job is not found 24 hours after it finished, or once none of its blobs remain.
+
+Returns: `GenerateVideoGetResponse`
+
+## POST /api/experimental/generate/decisions (experimental)
+
+Ask a decision model typed predicate, choice and score questions about the input and return one probability-bearing answer per question, in question order. Stateless: nothing is stored.
+
+Body:
+- `model: Model.Ref`
+- `input: Generate.DecisionPart[]` The evidence every question is asked about, in order
+- `questions: Generate.DecisionQuestion[]` Question names must be unique; duplicates fail with InvalidRequestError
+
+Returns: `GenerateDecisionsResponse`
+
+## Types
+
+- `Blob.Audio`: `{ type: "audio"; id: string; sessionID?: string; mime: string; bytes: number; name?: string; metadata?: Record<string, unknown>; time: { created, updated }; durationMs?: number }`
+- `Blob.File`: `{ type: "file"; id: string; sessionID?: string; mime: string; bytes: number; name?: string; metadata?: Record<string, unknown>; time: { created, updated } }`
+- `Blob.Image`: `{ type: "image"; id: string; sessionID?: string; mime: string; bytes: number; name?: string; metadata?: Record<string, unknown>; time: { created, updated }; size?: Blob.Size }`
+- `Blob.Info`: `Blob.Image | Blob.Video | Blob.Audio | Blob.File`
+- `Blob.Size`: `{ width: number; height: number }` Display size in pixels, rotation applied, read from the bytes when stored
+- `Blob.Video`: `{ type: "video"; id: string; sessionID?: string; mime: string; bytes: number; name?: string; metadata?: Record<string, unknown>; time: { created, updated }; size?: Blob.Size; durationMs?: number }`
+- `Generate.ChoiceAnswer`: `{ type: "choice"; name: string; choice: Generate.ChoiceValue; probabilities: { value, probability }[]; confidence: number }`
+- `Generate.ChoiceQuestion`: `{ type: "choice"; name: string; instructions: string; choices: { value, description }[] }` Pick one value from a fixed set
+- `Generate.ChoiceValue`: `string | boolean` Choice values are typed: true and "true" are different values
+- `Generate.DecisionAnswer`: `Generate.PredicateAnswer | Generate.ChoiceAnswer | Generate.ScoreAnswer | Generate.ErrorAnswer`
+- `Generate.DecisionFilePart`: `{ type: "file"; data: string; mime: string; name?: string }`
+- `Generate.DecisionJsonPart`: `{ type: "json"; value: unknown }`
+- `Generate.DecisionPart`: `Generate.DecisionTextPart | Generate.DecisionJsonPart | Generate.DecisionFilePart`
+- `Generate.DecisionQuestion`: `Generate.PredicateQuestion | Generate.ChoiceQuestion | Generate.ScoreQuestion`
+- `Generate.DecisionResult`: `{ answers: Generate.DecisionAnswer[]; cost?: number; tokens?: Generate.Usage; native?: Record<string, unknown> }`
+- `Generate.DecisionTextPart`: `{ type: "text"; text: string }`
+- `Generate.ErrorAnswer`: `{ type: "error"; name: string; reason: string; message?: string }` This one question has no answer; the other answers still came back
+- `Generate.File`: `{ data: string; mime: string; name?: string }`
+- `Generate.ImageFile`: `{ data: string; mime: string; name?: string }`
+- `Generate.ImageOutput`: `{ type: "image"; data: string; mime: string; name?: string }`
+- `Generate.ImageResolution`: `"1K" | "2K" | "4K" | string` Size tier such as 1K, 2K or 4K; 1K is about as many pixels as 1024x1024 at the requested aspect
+- `Generate.ImageResult`: `{ images: Generate.ImageOutput[]; cost?: number; tokens?: Generate.Usage; native?: Record<string, unknown>; warnings?: string[] }`
+- `Generate.PredicateAnswer`: `{ type: "predicate"; name: string; probability: number }`
+- `Generate.PredicateQuestion`: `{ type: "predicate"; name: string; instructions: string; criteria?: { true, false } }` The probability that a statement is true
+- `Generate.ScoreAnswer`: `{ type: "score"; name: string; score: number; probabilities: { value, label, probability }[]; confidence: number }`
+- `Generate.ScoreQuestion`: `{ type: "score"; name: string; instructions: string; levels: { label, description }[] }` Place the input on ordered levels, lowest first
+- `Generate.TranscriptionResult`: `{ text: string; language?: string; duration?: number; cost?: number; tokens?: Generate.Usage; native?: Record<string, unknown> }`
+- `Generate.Usage`: `{ input?: number; output?: number }` Token counts, when the provider reports them
+- `Generate.VideoAspect`: `string | "auto"` Aspect ratio as width:height, or auto to follow the start image
+- `Generate.VideoCompleted`: `{ id: string; status: "completed"; blobs: Blob.Info[] }`
+- `Generate.VideoError`: `{ id: string; status: "error"; error: string; reason: "failed" | "cancelled" | "expired" | "unknown" }`
+- `Generate.VideoJob`: `Generate.VideoRunning | Generate.VideoCompleted | Generate.VideoError`
+- `Generate.VideoResolution`: `"480p" | "720p" | "1080p" | "4k" | string`
+- `Generate.VideoRunning`: `{ id: string; status: "running" }`
+- `GenerateDecisionsResponse`: `{ data: Generate.DecisionResult }`
+- `GenerateImageResponse`: `{ data: Generate.ImageResult }`
+- `GenerateTextResponse`: `{ data: { text } }`
+- `GenerateTranscriptionResponse`: `{ data: Generate.TranscriptionResult }`
+- `GenerateVideoCreateResponse`: `{ data: Generate.VideoRunning }`
+- `GenerateVideoGetResponse`: `{ data: Generate.VideoJob }`
+- `Model.Ref`: `{ id: string; providerID: string; variant?: string }`
+"#;
+
+//  plugin/skill/opencode/api/info.md sha256=f5f4edabfd04821664dfaff18590a1b00978f9901b4f4073f6e980129a952f83
+pub const api_file_7: &'static str = r#"# info
+
+## GET /api/info
+
+Return the server identity, connection URLs, paths, and readiness status.
+
+Returns: `ServerInfo`
+
+## Types
+
+- `ServerInfo`: `{ version: string; pid: number; hostname?: string; urls: string[]; paths: { tmp }; capabilities?: { persistentPty } }`
+"#;
+
+//  plugin/skill/opencode/api/location.md sha256=4a0766674aa62d661f699d12d39bdf2a616377d37ff48c8f75be103808e80e0a
+pub const api_file_8: &'static str = r#"# location
+
+## GET /api/location
+
+Resolve the requested location or the server default location.
+
+Returns: `Location.PublicInfo`
+
+## POST /api/location/reload
+
+Shut down and rebuild every loaded location. Pending permissions and forms are cancelled; running sessions continue with fresh services at the next step boundary. Emits location.shutdown for client recovery and responds once all replacement builds settle.
+
+Returns: nothing
+
+## Types
+
+- `Location.PublicInfo`: `{ directory: string; project: { id, directory, canonical } }`
+"#;
+
+//  plugin/skill/opencode/api/model.md sha256=ec569ffb03654e631c756160b325bbcf1375ea95211846075107155ce5d7bda1
+pub const api_file_9: &'static str = r#"# model
+
+## GET /api/model
+
+Retrieve the current snapshot of available models of the requested types, chat by default, ordered by release date within each type. The snapshot may precede initial plugin settlement.
+
+Parameters:
+- `types?: Model.Type | Model.Type[]` Only list models of these types. Defaults to chat, the only type offered for sessions.
+
+Returns: `{ location: Location.PublicRef; data: Model.Info[] }`
+
+## GET /api/model/default
+
+Retrieve the model used when a session has no explicit model selection.
+
+Returns: `{ location: Location.PublicRef; data: Model.Info }`
+
+## Types
+
+- `Location.PublicRef`: `{ directory: string }`
+- `Model.Info`: `{ id, modelID, providerID, canonical, type, family, name, compatibility, package, realtime, settings, headers, body, capabilities, variants, experimental, time, cost, status, enabled, limit }`
+- `Model.Type`: `"chat" | "decision" | "image" | "video" | "realtime" | "embedding" | "transcription" | "speech" | string`
+"#;
+
+//  plugin/skill/opencode/api/permission.md sha256=9e5d90035efd700f54b5cb009c2d2b36fd85b6721dfab7c9e687607b3aa56652
+pub const api_file_10: &'static str = r#"# permission
+
+## GET /api/permission/request
+
+Retrieve pending permission requests for a location.
+
+Returns: `{ location: Location.PublicRef; data: Permission.Request[] }`
+
+## Types
+
+- `Location.PublicRef`: `{ directory: string }`
+- `Permission.Request`: `{ id: string; sessionID: string; action: string; resources: string[]; save?: string[]; metadata?: Record<string, unknown>; source?: Permission.Source; message?: string }`
+- `Permission.Source`: `{ type: "tool"; messageID: string; id: string }`
+"#;
+
+//  plugin/skill/opencode/api/project.md sha256=85886a5b79429d3cd7a3d6bc2b2a074e562011be01212e90efbf8c33623a90c2
+pub const api_file_11: &'static str = r#"# project
+
+## GET /api/project
+
+List known projects. Archived projects are excluded unless archived=true.
+
+Parameters:
+- `archived?: "true" | "false"` Set to true to include archived projects.
+
+Returns: `Project[]`
+
+## PATCH /api/project/{projectID}
+
+Update the project canonical directory, display metadata, and workspace commands.
+
+Body:
+- `canonical?: string`
+- `name?: string`
+- `icon?: Project.Icon`
+- `commands?: Project.Commands`
+
+Returns: `Project`
+
+## Types
+
+- `Project`: `{ id: string; canonical: string; vcs?: string; name?: string; icon?: Project.Icon; commands?: Project.Commands; time: Project.Time; sandboxes: string[] }`
+- `Project.Commands`: `{ start?: string }`
+- `Project.Icon`: `{ url?: string; override?: string; color?: string }`
+- `Project.Time`: `{ created: number; updated: number; active: number; archived?: number }`
+"#;
+
+//  plugin/skill/opencode/api/provider.md sha256=da11161dd927f022466d5a1d934f373417af8f17fe7b83e9780ab455d15ffdcb
+pub const api_file_12: &'static str = r#"# provider
+
+## GET /api/provider
+
+Retrieve active AI providers so clients can show provider availability and configuration.
+
+Returns: `{ location: Location.PublicRef; data: Provider.Info[] }`
+
+## GET /api/provider/{providerID}
+
+Retrieve a single AI provider so clients can inspect its availability and endpoint settings.
+
+Returns: `{ location: Location.PublicRef; data: Provider.Info }`
+
+## Types
+
+- `Location.PublicRef`: `{ directory: string }`
+- `Provider.Info`: `{ id, canonical, integrationID, name, activation, package, compatibility, settings, headers, body, experimental }`
+"#;
+
+//  plugin/skill/opencode/api/session/active.md sha256=a12a2c3f15ddc170a1ef60b67ab153375a8e913f3889bcaa99aa35e1f8423444
+pub const api_file_13: &'static str = r#"# session/active
+
+## GET /api/session/active
+
+List the sessions whose agent is running right now in this server process. Sessions missing from the result are idle.
+
+Returns: `{ data: Record<string, unknown> }`
+"#;
+
+//  plugin/skill/opencode/api/session/agent.md sha256=bc59a80e81bee91ac364e3a5841c75047112ea724666e67f0c20ca5aadc07ad4
+pub const api_file_14: &'static str = r#"# session/agent
+
+## POST /api/session/{sessionID}/agent
+
+Change the agent the session uses from its next model call on.
+
+Body:
+- `agent: string`
+
+Returns: nothing
+"#;
+
+//  plugin/skill/opencode/api/session/command.md sha256=969c299822ef335fed7348e94f83c05f361dfb7f19e27e4845de16d9f9c6f5df
+pub const api_file_15: &'static str = r#"# session/command
+
+## POST /api/session/{sessionID}/command
+
+Run a named command in the session. Most commands send a prompt, so like session.prompt this returns before the agent finishes.
+
+Body:
+- `name: string`
+- `text: string` The command's arguments.
+- `files?: PromptInput.FileAttachment[]`
+- `agents?: Prompt.AgentAttachment[]`
+- `skills?: PromptInput.SkillAttachment[]`
+- `delivery?: "steer" | "queue"` steer delivers before the agent's next model call, even mid-work. queue waits until the agent finishes its current work, then delivers one queued item at a time. Sending defaults to steer.
+
+Returns: nothing
+
+## Types
+
+- `Prompt.AgentAttachment`: `{ name: string; mention?: Prompt.Mention }` An agent @-mentioned in the prompt, such as @explore, to suggest the model use it. Only the @name in text reaches the model; this records which agent it names and doesn't change the session's own agent.
+- `Prompt.FileSource`: `{ type: "inline" } | { type: "uri"; uri: string }`
+- `Prompt.Mention`: `{ start: number; end: number; text: string }`
+- `PromptInput.FileAttachment`: `{ uri: string; source?: Prompt.FileSource; name?: string; description?: string; mention?: Prompt.Mention }`
+- `PromptInput.SkillAttachment`: `{ id: string; mention?: Prompt.Mention }`
+"#;
+
+//  plugin/skill/opencode/api/session/compact.md sha256=bfcdeb2652e8b66664aa86b735d4b87cfa545b42ccaf3544233ba10ad231d551
+pub const api_file_16: &'static str = r#"# session/compact
+
+## POST /api/session/{sessionID}/compact
+
+Queue a summary of the session's history. Steers by default: it runs before the next model call, ahead of queued messages.
+
+Body:
+- `id?: string`
+- `delivery?: "steer" | "queue"` steer delivers before the agent's next model call, even mid-work. queue waits until the agent finishes its current work, then delivers one queued item at a time. Sending defaults to steer.
+
+Returns: `{ data: Session.Inbox.Compaction }`
+
+## Types
+
+- `Session.Inbox.Compaction`: `{ id: string; sessionID: string; time: { created }; type: "compaction"; payload: unknown; delivery: "steer" | "queue" }`
+"#;
+
+//  plugin/skill/opencode/api/session/context.md sha256=73fc46711f03ba08ba298b975a29862470ef93dcc82306641066730174fda044
+pub const api_file_17: &'static str = r#"# session/context
+
+## GET /api/session/{sessionID}/context
+
+Retrieve the active context messages for a session (all messages after the last compaction).
+
+Returns: `{ data: Session.Message.Info[] }`
+
+## Types
+
+- `Location.PublicRef`: `{ directory: string }`
+- `Model.Ref`: `{ id: string; providerID: string; variant?: string }`
+- `Prompt.AgentAttachment`: `{ name: string; mention?: Prompt.Mention }` An agent @-mentioned in the prompt, such as @explore, to suggest the model use it. Only the @name in text reaches the model; this records which agent it names and doesn't change the session's own agent.
+- `Prompt.FileAttachment`: `{ data: string; mime: string; source: Prompt.FileSource; name?: string; description?: string; mention?: Prompt.Mention }`
+- `Prompt.FileSource`: `{ type: "inline" } | { type: "uri"; uri: string }`
+- `Prompt.Mention`: `{ start: number; end: number; text: string }`
+- `Prompt.SkillAttachment`: `{ id: string; name: string; text?: string; mention?: Prompt.Mention }`
+- `Session.Message.AgentSelected`: `{ id: string; metadata?: Record<string, unknown>; time: { created }; type: "agent-switched"; agent: string; previous?: string }`
+- `Session.Message.Assistant`: `{ id, metadata, time, type, agent, model, credentialID, content, snapshot, finish, rawFinish, native, cost, tokens, error, retry }`
+- `Session.Message.Compaction`: `Session.Message.Compaction.Running | Session.Message.Compaction.Completed | Session.Message.Compaction.Failed`
+- `Session.Message.Compaction.Completed`: `{ type, id, metadata, time, status, reason, model, credentialID, native, summary, cost, tokens }`
+- `Session.Message.Compaction.Failed`: `{ type: "compaction"; id: string; metadata?: Record<string, unknown>; time: { created }; status: "failed"; reason: "auto" | "manual"; error: Session.StructuredError; cost?: number; tokens?: TokenUsage.Info }`
+- `Session.Message.Compaction.Running`: `{ type: "compaction"; id: string; metadata?: Record<string, unknown>; time: { created }; status: "running"; reason: "auto" | "manual"; summary: string }`
+- `Session.Message.Idle`: `{ id: string; metadata?: Record<string, unknown>; time: { created }; type: "idle"; outcome: "succeeded" | "failed" | "interrupted"; error?: Session.StructuredError }`
+- `Session.Message.Info`: `Session.Message.AgentSelected | Session.Message.ModelSelected | Session.Message.LocationSwitched | Session.Message.User | Session.Message.Synthetic | Session.Message.System | Session.Message.Skill | Session.Message.Shell | Session.Message.Assistant | Session.Message.Compaction | Session.Message.Idle`
+- `Session.Message.LocationSwitched`: `{ id: string; metadata?: Record<string, unknown>; time: { created }; type: "location-switched"; projectID?: string; subpath?: string; location: Location.PublicRef; previous?: { location, projectID, subpath } }`
+- `Session.Message.ModelSelected`: `{ id: string; metadata?: Record<string, unknown>; time: { created }; type: "model-switched"; model: Model.Ref; previous?: Model.Ref }`
+- `Session.Message.Shell`: `{ id, metadata, time, type, shellID, command, status, exit, output }`
+- `Session.Message.Skill`: `{ id: string; metadata?: Record<string, unknown>; time: { created }; type: "skill"; skill: string; name: string; text: string }`
+- `Session.Message.Synthetic`: `{ id: string; metadata?: Record<string, unknown>; time: { created }; text: string; description?: string; type: "synthetic" }`
+- `Session.Message.System`: `{ id: string; metadata?: Record<string, unknown>; time: { created }; type: "system"; text: string; description?: string }`
+- `Session.Message.User`: `{ id: string; metadata?: Record<string, unknown>; time: { created }; text: string; files?: Prompt.FileAttachment[]; agents?: Prompt.AgentAttachment[]; skills?: Prompt.SkillAttachment[]; type: "user" }`
+- `Session.StructuredError`: `{ type: string; message: string; status?: number; response?: { body }; retryAfterMs?: number }`
+- `TokenUsage.Info`: `{ input: number; output: number; reasoning: number; cache: { read, write } }`
+"#;
+
+//  plugin/skill/opencode/api/session/diff.md sha256=b02ed509c2a265c461dcf573e0da6b8fd1f32df4980e48970a64056d3b195548
+pub const api_file_18: &'static str = r#"# session/diff
+
+## GET /api/session/{sessionID}/diff
+
+Structured per-file diffs of the files a turn changed. A turn runs from the first prompt after the session was last idle until its next idle marker, so prompts steered in while it was busy belong to the same turn; `to` extends the range through a later turn. Compares the range's first recorded snapshot with its last; a step still running in the active session compares against the working copy. Ranges that span a location change are rejected. In sessions without any idle marker, a prompt's turn spans until the next user message.
+
+Parameters:
+- `from?: string` User message whose turn to diff. Defaults to the turn of the newest user message.
+- `to?: string` Later user message whose turn ends the range. Defaults to the turn of `from` alone.
+- `context?: string` Unchanged lines around each hunk. Omit for full-file patches.
+
+Returns: `{ data: FileDiff.Info[] }`
+
+## Types
+
+- `FileDiff.Info`: `{ file: string; patch: string; additions: number; deletions: number; status: "added" | "deleted" | "modified"; more?: true }`
+"#;
+
+//  plugin/skill/opencode/api/session/fork.md sha256=4c9a7d58d53ca52e6fe1b33eb874d45c82ee315e056678aea7e88e69e8e31da5
+pub const api_file_19: &'static str = r#"# session/fork
+
+## POST /api/session/{sessionID}/fork
+
+Create a child session with this session's history before a message. Omit before to copy the full history.
+
+Body:
+- `before?: string`
+
+Returns: `{ data: Session.Info }`
+
+## Types
+
+- `Session.Info`: `{ id, parentID, fork, projectID, agent, model, cost, tokens, outcome, time, title, subpath, metadata, permissions, revert, location }`
+"#;
+
+//  plugin/skill/opencode/api/session/form.md sha256=9fabbbd3ae5ee330b9ba74ae665f81809ec246b56fe4f395fe833a2680a8e4d5
+pub const api_file_20: &'static str = r#"# session/form
+
+## GET /api/session/{sessionID}/form
+
+Retrieve pending forms for a session.
+
+Returns: `{ data: Form.Info[] }`
+
+## GET /api/session/{sessionID}/form/{formID}
+
+Retrieve a form and its current state for a session.
+
+Returns: `{ data: Form.Detail }`
+
+## POST /api/session/{sessionID}/form/{formID}/reply
+
+Submit an answer to a pending form.
+
+Body:
+- `answer: Record<string, Form.Value>`
+
+Returns: nothing
+
+## Types
+
+- `Form.BooleanField`: `{ key: string; title?: string; description?: string; required?: boolean; hidden?: boolean; when?: Form.When[]; type: "boolean"; default?: boolean }`
+- `Form.Detail`: `{ id: string; sessionID: string; title: string; metadata?: Record<string, unknown>; fields: Form.Fields; state: Form.State }`
+- `Form.ExternalField`: `{ key: string; type: "external"; url: string; title?: string; description?: string }`
+- `Form.Field`: `Form.StringField | Form.NumberField | Form.IntegerField | Form.BooleanField | Form.MultiselectField | Form.ExternalField`
+- `Form.Fields`: `Form.Field[]`
+- `Form.Info`: `{ id: string; sessionID: string; title: string; metadata?: Record<string, unknown>; fields: Form.Fields }`
+- `Form.IntegerField`: `{ key: string; title?: string; description?: string; required?: boolean; hidden?: boolean; when?: Form.When[]; type: "integer"; minimum?: number; maximum?: number; default?: number }`
+- `Form.MultiselectField`: `{ key: string; title?: string; description?: string; required?: boolean; hidden?: boolean; when?: Form.When[]; type: "multiselect"; options: Form.Option[]; minItems?: number; maxItems?: number; custom?: boolean; default?: string[] }`
+- `Form.NumberField`: `{ key: string; title?: string; description?: string; required?: boolean; hidden?: boolean; when?: Form.When[]; type: "number"; minimum?: number; maximum?: number; default?: number }`
+- `Form.Option`: `{ value: string; label: string; description?: string }`
+- `Form.State`: `{ status: "pending" } | { status: "answered"; answer: Record<string, Form.Value> } | { status: "cancelled"; message?: string }`
+- `Form.StringField`: `{ key, title, description, required, hidden, when, type, format, minLength, maxLength, pattern, placeholder, default, options, custom }`
+- `Form.Value`: `string | number | boolean | string[]`
+- `Form.When`: `{ key: string; op: "eq" | "neq"; value: string | number | boolean }`
+"#;
+
+//  plugin/skill/opencode/api/session/generate.md sha256=95ddd689d199f1c39e8d4f1b8f2b929d1643851557482b075388b595a7eeb156
+pub const api_file_21: &'static str = r#"# session/generate
+
+## POST /api/session/{sessionID}/generate
+
+Generate transient text from the current session context without mutating session history. Its tokens and cost count toward the session's totals.
+
+Body:
+- `prompt: string`
+- `files?: PromptInput.FileAttachment[]`
+- `skills?: PromptInput.SkillAttachment[]`
+
+Returns: `SessionGenerateResponse`
+
+## Types
+
+- `Prompt.FileSource`: `{ type: "inline" } | { type: "uri"; uri: string }`
+- `Prompt.Mention`: `{ start: number; end: number; text: string }`
+- `PromptInput.FileAttachment`: `{ uri: string; source?: Prompt.FileSource; name?: string; description?: string; mention?: Prompt.Mention }`
+- `PromptInput.SkillAttachment`: `{ id: string; mention?: Prompt.Mention }`
+- `SessionGenerateResponse`: `{ data: { text, tokens, cost } }`
+"#;
+
+//  plugin/skill/opencode/api/session/inbox.md sha256=a88d083c7626c443917a826c2f28cf2f1a371a92c879a80ec0c36196bda800dc
+pub const api_file_22: &'static str = r#"# session/inbox
+
+## GET /api/session/{sessionID}/inbox
+
+List user, synthetic, compaction and move items not yet delivered to the agent, oldest first. Delivered user and synthetic items move to session.message.list.
+
+Returns: `{ data: Session.Inbox.Info[] }`
+
+## PATCH /api/session/{sessionID}/inbox/{inboxID}
+
+Change a pending inbox item's delivery mode. Steering wakes session execution.
+
+Body:
+- `delivery: "steer" | "queue"` steer delivers before the agent's next model call, even mid-work. queue waits until the agent finishes its current work, then delivers one queued item at a time. Sending defaults to steer.
+
+Returns: nothing
+
+## DELETE /api/session/{sessionID}/inbox/{inboxID}
+
+Cancel an inbox item that has not yet been delivered. Unavailable items are a no-op.
+
+Returns: nothing
+
+## Types
+
+- `Location.PublicRef`: `{ directory: string }`
+- `Prompt.AgentAttachment`: `{ name: string; mention?: Prompt.Mention }` An agent @-mentioned in the prompt, such as @explore, to suggest the model use it. Only the @name in text reaches the model; this records which agent it names and doesn't change the session's own agent.
+- `Prompt.FileAttachment`: `{ data: string; mime: string; source: Prompt.FileSource; name?: string; description?: string; mention?: Prompt.Mention }`
+- `Prompt.FileSource`: `{ type: "inline" } | { type: "uri"; uri: string }`
+- `Prompt.Mention`: `{ start: number; end: number; text: string }`
+- `Prompt.SkillAttachment`: `{ id: string; name: string; text?: string; mention?: Prompt.Mention }`
+- `Session.Inbox.Compaction`: `{ id: string; sessionID: string; time: { created }; type: "compaction"; payload: unknown; delivery: "steer" | "queue" }`
+- `Session.Inbox.Info`: `Session.Inbox.User | Session.Inbox.Synthetic | Session.Inbox.Compaction | Session.Inbox.Move`
+- `Session.Inbox.Move`: `{ id: string; sessionID: string; time: { created }; type: "move"; delivery: "steer" | "queue"; payload: Session.Inbox.MovePayload }`
+- `Session.Inbox.MovePayload`: `{ projectID: string; subpath?: string; location: Location.PublicRef }`
+- `Session.Inbox.Synthetic`: `{ id: string; sessionID: string; time: { created }; type: "synthetic"; payload: Session.Inbox.SyntheticPayload; delivery: "steer" | "queue" }`
+- `Session.Inbox.SyntheticPayload`: `{ text: string; description?: string; metadata?: Record<string, unknown> }`
+- `Session.Inbox.User`: `{ id: string; sessionID: string; time: { created }; type: "user"; payload: Session.Inbox.UserPayload; delivery: "steer" | "queue" }`
+- `Session.Inbox.UserPayload`: `{ text: string; files?: Prompt.FileAttachment[]; agents?: Prompt.AgentAttachment[]; skills?: Prompt.SkillAttachment[]; metadata?: Record<string, unknown> }`
+"#;
+
+//  plugin/skill/opencode/api/session/index.md sha256=f52b5d7bfee2f28513e0bd7f8891a36cae56912d6f7e63df8322c5ef0df45474
+pub const api_file_23: &'static str = r#"# session/index
+
+## GET /api/session
+
+Retrieve sessions in the requested order. Items keep that order across pages; use cursor.next or cursor.previous to move through the ordered list.
+
+Parameters:
+- `limit?: string` Maximum number of sessions to return. Defaults to the newest 50 sessions.
+- `order?: "asc" | "desc"` Session order for the first page. Use desc for newest first or asc for oldest first.
+- `search?: string` Only sessions whose title contains this text, ignoring case. % and _ act as wildcards.
+- `parentID?: string | "null"` Filter by parent session. Use null to return only root sessions.
+- `archived?: "true" | "false"` Filter by archive state. Use true to return only archived sessions or false to exclude them. Omit to include both.
+- `directory?: string` Only sessions whose directory is exactly this absolute path.
+- `project?: string`
+- `subpath?: string` With project, only sessions at this path relative to the project directory.
+- `cursor?: string` Opaque cursor from a previous page's cursor.next or cursor.previous. It carries that page's filters and order, so other filters are ignored.
+
+Returns: `SessionsResponse`
+
+## POST /api/session
+
+Create a session at the requested location. A parentID creates a linked child session at its parent's location.
+
+Body:
+- `id?: string` If a session with this ID already exists, it is returned unchanged, so retries are safe.
+- `parentID?: string` Creates a child session at the parent's location. Each time the child finishes running, it sends its last reply to the parent as a `<background-result kind="subagent">` message and wakes the parent, unless the parent has a staged revert.
+- `title?: string`
+- `agent?: string`
+- `model?: Model.Ref`
+- `location?: Location.PublicRef` Defaults to the server's working directory. Ignored when parentID is set.
+- `metadata?: Record<string, unknown>` Opaque to OpenCode. Child sessions inherit the parent's metadata unless you pass your own.
+- `permissions?: Permission.Ruleset` Applied on top of the agent's rules. Child sessions inherit the parent's rules unless you pass your own.
+
+Returns: `{ data: Session.Info }`
+
+## GET /api/session/{sessionID}
+
+Retrieve a session by ID.
+
+Returns: `{ data: Session.Info }`
+
+## PATCH /api/session/{sessionID}
+
+Update mutable session properties.
+
+Body:
+- `title?: string`
+- `metadata?: Record<string, unknown>`
+- `permissions?: Permission.Ruleset`
+- `archived?: boolean` Archive the session with true or restore it with false. Repeating the current state is a no-op.
+
+Returns: nothing
+
+## Types
+
+- `Location.PublicRef`: `{ directory: string }`
+- `Model.Ref`: `{ id: string; providerID: string; variant?: string }`
+- `Permission.Rule`: `{ action: string; resource: string; effect: "allow" | "deny" | "ask" }`
+- `Permission.Ruleset`: `Permission.Rule[]`
+- `Session.Info`: `{ id, parentID, fork, projectID, agent, model, cost, tokens, outcome, time, title, subpath, metadata, permissions, revert, location }`
+- `SessionsResponse`: `{ data: Session.Info[]; cursor: { previous, next } }`
+"#;
+
+//  plugin/skill/opencode/api/session/interrupt.md sha256=d1efea4ce80e7c82f92c61f384367968e16e8941d1a5f3f6b709ad54604a54d7
+pub const api_file_24: &'static str = r#"# session/interrupt
+
+## POST /api/session/{sessionID}/interrupt
+
+Stop the session's agent if it is running in this server process; interrupted=false means nothing was running. With resume=true it continues with pending steer items, compaction and moves, while queued messages keep waiting.
+
+Parameters:
+- `resume?: "true" | "false"` Set to true to resume pending steering input and next-in-line control items after interrupting.
+
+Returns: `SessionInterruptResponse`
+
+## Types
+
+- `SessionInterruptResponse`: `{ interrupted: boolean }`
+"#;
+
+//  plugin/skill/opencode/api/session/message.md sha256=b4b45df7b69b02fc36ba97e6c33210eabe924d773efc338cbbb0ea439bc04a3a
+pub const api_file_25: &'static str = r#"# session/message
+
+## GET /api/session/{sessionID}/message/{messageID}
+
+Retrieve one message of the session by ID.
+
+Returns: `{ data: Session.Message.Info }`
+
+## GET /api/session/{sessionID}/message
+
+List a session's messages, optionally filtered by type. Follow cursor.next or cursor.previous with the same type filter. Items still in the inbox aren't included.
+
+Parameters:
+- `limit?: string` Maximum number of messages to return. When omitted, the endpoint returns its default page size.
+- `order?: "asc" | "desc"` Message order for the first page. Use desc for newest first or asc for oldest first.
+- `cursor?: string` Opaque pagination cursor returned as cursor.previous or cursor.next in the previous response. Do not combine with order.
+- `type?: "agent-switched" | "model-switched" | "location-switched" | "user" | "synthetic" | "system" | "skill" | "shell" | "assistant" | "compaction" | "idle"` Filter by message type before pagination. When omitted, all message types are returned. Pass the same type when following cursors.
+
+Returns: `SessionMessagesResponse`
+
+## Types
+
+- `Location.PublicRef`: `{ directory: string }`
+- `Model.Ref`: `{ id: string; providerID: string; variant?: string }`
+- `Prompt.AgentAttachment`: `{ name: string; mention?: Prompt.Mention }` An agent @-mentioned in the prompt, such as @explore, to suggest the model use it. Only the @name in text reaches the model; this records which agent it names and doesn't change the session's own agent.
+- `Prompt.FileAttachment`: `{ data: string; mime: string; source: Prompt.FileSource; name?: string; description?: string; mention?: Prompt.Mention }`
+- `Prompt.FileSource`: `{ type: "inline" } | { type: "uri"; uri: string }`
+- `Prompt.Mention`: `{ start: number; end: number; text: string }`
+- `Prompt.SkillAttachment`: `{ id: string; name: string; text?: string; mention?: Prompt.Mention }`
+- `Session.Message.AgentSelected`: `{ id: string; metadata?: Record<string, unknown>; time: { created }; type: "agent-switched"; agent: string; previous?: string }`
+- `Session.Message.Assistant`: `{ id, metadata, time, type, agent, model, credentialID, content, snapshot, finish, rawFinish, native, cost, tokens, error, retry }`
+- `Session.Message.Compaction`: `Session.Message.Compaction.Running | Session.Message.Compaction.Completed | Session.Message.Compaction.Failed`
+- `Session.Message.Compaction.Completed`: `{ type, id, metadata, time, status, reason, model, credentialID, native, summary, cost, tokens }`
+- `Session.Message.Compaction.Failed`: `{ type: "compaction"; id: string; metadata?: Record<string, unknown>; time: { created }; status: "failed"; reason: "auto" | "manual"; error: Session.StructuredError; cost?: number; tokens?: TokenUsage.Info }`
+- `Session.Message.Compaction.Running`: `{ type: "compaction"; id: string; metadata?: Record<string, unknown>; time: { created }; status: "running"; reason: "auto" | "manual"; summary: string }`
+- `Session.Message.Idle`: `{ id: string; metadata?: Record<string, unknown>; time: { created }; type: "idle"; outcome: "succeeded" | "failed" | "interrupted"; error?: Session.StructuredError }`
+- `Session.Message.Info`: `Session.Message.AgentSelected | Session.Message.ModelSelected | Session.Message.LocationSwitched | Session.Message.User | Session.Message.Synthetic | Session.Message.System | Session.Message.Skill | Session.Message.Shell | Session.Message.Assistant | Session.Message.Compaction | Session.Message.Idle`
+- `Session.Message.LocationSwitched`: `{ id: string; metadata?: Record<string, unknown>; time: { created }; type: "location-switched"; projectID?: string; subpath?: string; location: Location.PublicRef; previous?: { location, projectID, subpath } }`
+- `Session.Message.ModelSelected`: `{ id: string; metadata?: Record<string, unknown>; time: { created }; type: "model-switched"; model: Model.Ref; previous?: Model.Ref }`
+- `Session.Message.Shell`: `{ id, metadata, time, type, shellID, command, status, exit, output }`
+- `Session.Message.Skill`: `{ id: string; metadata?: Record<string, unknown>; time: { created }; type: "skill"; skill: string; name: string; text: string }`
+- `Session.Message.Synthetic`: `{ id: string; metadata?: Record<string, unknown>; time: { created }; text: string; description?: string; type: "synthetic" }`
+- `Session.Message.System`: `{ id: string; metadata?: Record<string, unknown>; time: { created }; type: "system"; text: string; description?: string }`
+- `Session.Message.User`: `{ id: string; metadata?: Record<string, unknown>; time: { created }; text: string; files?: Prompt.FileAttachment[]; agents?: Prompt.AgentAttachment[]; skills?: Prompt.SkillAttachment[]; type: "user" }`
+- `Session.StructuredError`: `{ type: string; message: string; status?: number; response?: { body }; retryAfterMs?: number }`
+- `SessionMessagesResponse`: `{ data: Session.Message.Info[]; cursor: { previous, next } }`
+- `TokenUsage.Info`: `{ input: number; output: number; reasoning: number; cache: { read, write } }`
+"#;
+
+//  plugin/skill/opencode/api/session/model.md sha256=9e9fc0852d1554fecc226162c365a6294583e570d3cd9fbea3f6b6071bc6bbb6
+pub const api_file_26: &'static str = r#"# session/model
+
+## POST /api/session/{sessionID}/model
+
+Change the model the session uses from its next model call on.
+
+Body:
+- `model: Model.Ref`
+
+Returns: nothing
+
+## Types
+
+- `Model.Ref`: `{ id: string; providerID: string; variant?: string }`
+"#;
+
+//  plugin/skill/opencode/api/session/permission.md sha256=9a9237cebf42db60e7ccee6b7218dc6b91749565f517f34590ec96481b1164eb
+pub const api_file_27: &'static str = r#"# session/permission
+
+## GET /api/session/{sessionID}/permission
+
+Retrieve pending permission requests owned by a session.
+
+Returns: `{ data: Permission.Request[] }`
+
+## GET /api/session/{sessionID}/permission/{requestID}
+
+Retrieve a pending permission request owned by a session.
+
+Returns: `{ data: Permission.Request }`
+
+## Types
+
+- `Permission.Request`: `{ id: string; sessionID: string; action: string; resources: string[]; save?: string[]; metadata?: Record<string, unknown>; source?: Permission.Source; message?: string }`
+- `Permission.Source`: `{ type: "tool"; messageID: string; id: string }`
+"#;
+
+//  plugin/skill/opencode/api/session/prompt.md sha256=640e76feec2ceb356ac960b5198d135839d66dc4654ae646b97cc9eaa867bc96
+pub const api_file_28: &'static str = r#"# session/prompt
+
+## POST /api/session/{sessionID}/prompt
+
+Send a user message and start the agent unless resume is false. Returns once the message is queued, not when the agent finishes: wait with POST /api/experimental/session/:sessionID/wait or the session.execution.* events, then read the reply with GET /api/session/:sessionID/message.
+
+Body:
+- `id?: string` Sending the same ID again returns the original item instead of adding a second one, so retries are safe. Reusing it in another session or for another kind of item fails with 409.
+- `text: string`
+- `files?: PromptInput.FileAttachment[]`
+- `agents?: Prompt.AgentAttachment[]`
+- `skills?: PromptInput.SkillAttachment[]`
+- `metadata?: Record<string, unknown>` Stored on the message. The model doesn't see it.
+- `delivery?: "steer" | "queue"` steer delivers before the agent's next model call, even mid-work. queue waits until the agent finishes its current work, then delivers one queued item at a time. Sending defaults to steer.
+- `resume?: boolean` false adds the message to the inbox without starting the agent; it is delivered the next time the session runs.
+
+Returns: `{ data: Session.Inbox.User }`
+
+## Types
+
+- `Prompt.AgentAttachment`: `{ name: string; mention?: Prompt.Mention }` An agent @-mentioned in the prompt, such as @explore, to suggest the model use it. Only the @name in text reaches the model; this records which agent it names and doesn't change the session's own agent.
+- `Prompt.FileAttachment`: `{ data: string; mime: string; source: Prompt.FileSource; name?: string; description?: string; mention?: Prompt.Mention }`
+- `Prompt.FileSource`: `{ type: "inline" } | { type: "uri"; uri: string }`
+- `Prompt.Mention`: `{ start: number; end: number; text: string }`
+- `Prompt.SkillAttachment`: `{ id: string; name: string; text?: string; mention?: Prompt.Mention }`
+- `PromptInput.FileAttachment`: `{ uri: string; source?: Prompt.FileSource; name?: string; description?: string; mention?: Prompt.Mention }`
+- `PromptInput.SkillAttachment`: `{ id: string; mention?: Prompt.Mention }`
+- `Session.Inbox.User`: `{ id: string; sessionID: string; time: { created }; type: "user"; payload: Session.Inbox.UserPayload; delivery: "steer" | "queue" }`
+- `Session.Inbox.UserPayload`: `{ text: string; files?: Prompt.FileAttachment[]; agents?: Prompt.AgentAttachment[]; skills?: Prompt.SkillAttachment[]; metadata?: Record<string, unknown> }`
+"#;
+

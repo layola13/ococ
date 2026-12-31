@@ -1,0 +1,348 @@
+// Ported from lib/repository_cache.ml (ococ 0.1.249).
+// repository-cache.ts: materializes a repository reference into
+// the repos cache. A missing/stale/mismatched checkout clones; an
+// existing one refreshes at most daily (the attempt timestamp is
+// persisted in KV under repository-cache:<localPath>, legacy
+// records with refreshedAt honored) unless forced. Concurrent
+// ensures for one checkout serialize on a per-path lock, so one
+// clones/refreshes and the rest observe cached.
+
+use crate::json::Json;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Refresh {
+    Daily,
+    Forced,
+    Never,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Status {
+    Cloned,
+    Refreshed,
+    Cached,
+}
+
+// OCaml type result (shadows the std Result in that module)
+#[derive(Clone)]
+pub struct CacheResult {
+    pub status: Status,
+    pub local_path: String,
+}
+
+#[derive(Clone)]
+pub enum Error {
+    InvalidBranch(String),
+    CloneFailed(String),
+    FetchFailed(String),
+}
+
+pub fn error_message(error: &Error) -> String {
+    match error {
+        Error::InvalidBranch(message)
+        | Error::CloneFailed(message)
+        | Error::FetchFailed(message) => message.clone(),
+    }
+}
+
+pub const DAY_MS: f64 = 86_400_000.0;
+
+// OCaml: let locks : (string, Mutex.t) Hashtbl.t = Hashtbl.create 16
+//        let locks_guard = Mutex.create ()
+fn locks() -> &'static Mutex<HashMap<String, Arc<Mutex<()>>>> {
+    static LOCKS: OnceLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> =
+        OnceLock::new();
+    LOCKS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub fn lock_for(path: &str) -> Arc<Mutex<()>> {
+    locks()
+        .lock()
+        .unwrap()
+        .entry(path.to_string())
+        .or_insert_with(|| Arc::new(Mutex::new(())))
+        .clone()
+}
+
+// OCaml run_capture_impl: separate stdout/stderr pipes, devnull
+// stdin, noninteractive env; exit code, 128+signal when signalled
+// or stopped. run_capture maps Unix_error to (127, "", "").
+pub fn run_capture(argv: &[String]) -> (i64, String, String) {
+    if argv.is_empty() {
+        return (127, String::new(), String::new());
+    }
+    // RT-TODO: exact crate::platform::process::noninteractive_env
+    // shape (env entries as "KEY=value" strings) from that port.
+    let env = crate::platform::process::noninteractive_env(
+        std::env::vars()
+            .map(|(key, value)| format!("{}={}", key, value))
+            .collect(),
+    );
+    let mut command = std::process::Command::new(&argv[0]);
+    command
+        .args(&argv[1..])
+        .env_clear()
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    for entry in &env {
+        if let Some((key, value)) = entry.split_once('=') {
+            command.env(key, value);
+        }
+    }
+    match command.output() {
+        Ok(output) => {
+            let code = match output.status.code() {
+                Some(code) => code as i64,
+                None => {
+                    // Unix.WSIGNALED / WSTOPPED signal -> 128 + signal
+                    use std::os::unix::process::ExitStatusExt;
+                    128 + output.status.signal().unwrap_or(0) as i64
+                }
+            };
+            (
+                code,
+                String::from_utf8_lossy(&output.stdout).into_owned(),
+                String::from_utf8_lossy(&output.stderr).into_owned(),
+            )
+        }
+        Err(_) => (127, String::new(), String::new()),
+    }
+}
+
+pub fn git(args: &[String]) -> (i64, String, String) {
+    let mut argv = vec!["git".to_string()];
+    argv.extend(args.iter().cloned());
+    run_capture(&argv)
+}
+
+fn git_args(args: &[&str]) -> (i64, String, String) {
+    git(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+}
+
+pub fn is_dir(path: &str) -> bool {
+    std::fs::metadata(path).map(|m| m.is_dir()).unwrap_or(false)
+}
+
+// Filename.concat / Filename.dirname
+fn concat(dir: &str, name: &str) -> String {
+    if dir.ends_with('/') {
+        format!("{}{}", dir, name)
+    } else {
+        format!("{}/{}", dir, name)
+    }
+}
+
+fn dirname(path: &str) -> String {
+    match path.rfind('/') {
+        None => ".".to_string(),
+        Some(0) => "/".to_string(),
+        Some(i) => {
+            let parent = &path[..i];
+            if parent.is_empty() {
+                "/".to_string()
+            } else {
+                parent.to_string()
+            }
+        }
+    }
+}
+
+pub fn remove_tree(path: &str) {
+    if is_dir(path) {
+        if let Ok(entries) = std::fs::read_dir(path) {
+            for entry in entries.flatten() {
+                remove_tree(&concat(path, &entry.file_name().to_string_lossy()));
+            }
+        }
+        // OCaml: Unix.rmdir path (raises on failure)
+        std::fs::remove_dir(path).expect("Unix.rmdir");
+    } else {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+pub fn mkdir_p(path: &str) {
+    fn go(dir: &str) {
+        if dir.is_empty() || dir == "/" || is_dir(dir) {
+            return;
+        }
+        go(&dirname(dir));
+        // Unix.mkdir dir 0o755, EEXIST ignored; other errors raise.
+        match std::fs::create_dir(dir) {
+            Ok(()) => {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(
+                    dir,
+                    std::fs::Permissions::from_mode(0o755),
+                );
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => panic!("Unix.mkdir {}: {}", dir, error),
+        }
+    }
+    go(path)
+}
+
+// A checkout is ours only when <path>/.git exists (an enclosing
+// repository does not count) and origin matches the reference
+// remote.
+pub fn checkout_origin(local_path: &str) -> Option<String> {
+    if !std::path::Path::new(&concat(local_path, ".git")).exists() {
+        return None;
+    }
+    let (code, stdout, _) = git_args(&[
+        "-C",
+        local_path,
+        "config",
+        "--get",
+        "remote.origin.url",
+    ]);
+    if code == 0 {
+        Some(stdout.trim().to_string())
+    } else {
+        None
+    }
+}
+
+// OCaml: ensure ~repos ~kv_get ~kv_set ?branch ?(refresh = Daily)
+//        ?(now_ms = fun () -> Unix.gettimeofday () *. 1000.)
+//        (reference : Repository.reference)
+pub fn ensure(
+    repos: &str,
+    kv_get: &dyn Fn(&str) -> Option<Json>,
+    kv_set: &dyn Fn(&str, Json),
+    branch: Option<&str>,
+    refresh: Option<Refresh>,
+    now_ms: Option<&dyn Fn() -> f64>,
+    reference: &crate::repository::Reference,
+) -> Result<CacheResult, Error> {
+    let refresh = refresh.unwrap_or(Refresh::Daily);
+    let default_now = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64() * 1000.0)
+            .unwrap_or(0.0)
+    };
+    let now_ms: &dyn Fn() -> f64 = match now_ms {
+        Some(now_ms) => now_ms,
+        None => &default_now,
+    };
+    if let Some(branch) = branch {
+        // OCaml: Repository.validate_branch raises
+        // Invalid_branch (_, message).
+        // RT-TODO: exact Err shape of crate::repository::
+        // validate_branch (exception pair) from that port.
+        if let Err((_, message)) = crate::repository::validate_branch(branch) {
+            return Err(Error::InvalidBranch(message));
+        }
+    }
+    let local_path = crate::repository::cache_path(repos, reference, branch);
+    let lock = lock_for(&local_path);
+    let _guard = lock.lock().unwrap();
+    let key = format!("repository-cache:{}", local_path);
+    let attempted_at = || match kv_get(&key) {
+        Some(json) => match crate::json::find("attemptedAt", json) {
+            Some(Json::Number(text)) => text.parse::<f64>().ok(),
+            _ => None,
+        },
+        None => None,
+    };
+    let record_attempt = || {
+        kv_set(
+            &key,
+            Json::Object(vec![(
+                "attemptedAt".to_string(),
+                Json::Number(format!("{:.0}", now_ms())),
+            )]),
+        );
+    };
+    let clone = |record_attempt: &dyn Fn()| -> Result<CacheResult, Error> {
+        remove_tree(&local_path);
+        mkdir_p(&dirname(&local_path));
+        let mut args: Vec<String> =
+            vec!["clone".to_string(), "--quiet".to_string()];
+        if let Some(branch) = branch {
+            args.push("--branch".to_string());
+            args.push(branch.to_string());
+        }
+        args.push(reference.remote.clone());
+        args.push(local_path.clone());
+        let (code, _, stderr) = git(&args);
+        if code == 0 {
+            record_attempt();
+            Ok(CacheResult {
+                status: Status::Cloned,
+                local_path: local_path.clone(),
+            })
+        } else {
+            Err(Error::CloneFailed(format!(
+                "Failed to clone {}: {}",
+                reference.remote,
+                stderr.trim()
+            )))
+        }
+    };
+    match checkout_origin(&local_path) {
+        Some(origin) if origin == reference.remote => {
+            let due = match refresh {
+                Refresh::Forced => true,
+                Refresh::Never => false,
+                Refresh::Daily => match attempted_at() {
+                    None => true,
+                    Some(attempted) => now_ms() - attempted >= DAY_MS,
+                },
+            };
+            if !due {
+                Ok(CacheResult {
+                    status: Status::Cached,
+                    local_path,
+                })
+            } else {
+                record_attempt();
+                let (code, _, stderr) = git_args(&[
+                    "-C",
+                    &local_path,
+                    "fetch",
+                    "--quiet",
+                    "origin",
+                ]);
+                if code != 0 {
+                    Err(Error::FetchFailed(format!(
+                        "Failed to fetch {}: {}",
+                        reference.remote,
+                        stderr.trim()
+                    )))
+                } else {
+                    let target = match branch {
+                        Some(branch) => format!("origin/{}", branch),
+                        None => "origin/HEAD".to_string(),
+                    };
+                    let (code, _, stderr) = git_args(&[
+                        "-C",
+                        &local_path,
+                        "reset",
+                        "--quiet",
+                        "--hard",
+                        &target,
+                    ]);
+                    if code == 0 {
+                        Ok(CacheResult {
+                            status: Status::Refreshed,
+                            local_path,
+                        })
+                    } else {
+                        Err(Error::FetchFailed(format!(
+                            "Failed to refresh {}: {}",
+                            reference.remote,
+                            stderr.trim()
+                        )))
+                    }
+                }
+            }
+        }
+        _ => clone(&record_attempt),
+    }
+}

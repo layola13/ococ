@@ -1,0 +1,328 @@
+// Ported from lib/editor_context.ml (ococ 0.1.249).
+// RT-TODO: script-assisted copy; types/application syntax fixed in compile loop.
+pub type RtAny = String;
+
+/* par718 probe: editor context (packages/tui/src/context/editor.ts
+   + component/prompt/index.tsx in opencode v2.6.6, source read as
+   text only). Pure slice: selection model, selection key, range /
+   file labels, the hidden system-update text admitted before the
+   user prompt, label state, env port resolution, and JSON decoding
+   of selection_changed params (both the ranges form and the legacy
+   single-range form), plus the store state machine the TUI wires
+   (selection / selectionSent / dismissed key, dismiss/clear, the
+   composer footer label). Transport (websocket MCP client to
+   CLAUDE_CODE_SSE_PORT / OPENCODE_EDITOR_SSE_PORT, Zed polling)
+   lives in editor_transport.ml; submit-time admission (hidden
+   synthetic before the user prompt, markSelectionSent, queue
+   rejection, preserve-from-new-session) is wired in tui_app.ml. */
+
+pub struct Position {
+    pub line: i64,
+    pub character: i64,
+}
+
+pub struct Range {
+    pub text: String,
+    pub start: position,
+    pub end_: position,
+}
+
+pub struct Selection {
+    pub file_path: String,
+    pub source: Option<String>,
+    pub ranges: Vec<range>,
+}
+
+pub enum LabelState {
+    Pending,
+    Sent,
+    None_state,
+}
+
+/* editor.ts: port from CLAUDE_CODE_SSE_PORT || OPENCODE_EDITOR_SSE_PORT,
+   parseInt base 10, kept only when integer in 1..65535. */
+// RT-TODO: compile-loop fix: match arms/application
+pub fn parse_port(value: RtAny) -> RtAny {
+      match value with
+      | None -> None
+      | Some raw ->
+          let trimmed = rt_string_trim raw ;
+          (match int_of_string_opt trimmed with
+           | Some port when port > 0 && port <= 65535 -> Some port
+           | _ -> None)
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn env_port(getenv: RtAny) -> RtAny {
+      match getenv "CLAUDE_CODE_SSE_PORT" with
+      | Some _ as value -> parse_port value
+      | None -> parse_port (getenv "OPENCODE_EDITOR_SSE_PORT")
+}
+
+/* editor.ts editorSelectionKey: filePath + per-range
+   start.line/start.character/end.line/end.character/text joined
+   by NUL; empty string for no selection. */
+// RT-TODO: compile-loop fix: closure, cons/list pattern, function pattern match
+pub fn selection_key() -> RtAny {
+     function
+      | None -> ""
+      | Some selection ->
+          let parts =
+            selection.file_path
+            :: rt_list_concat_map
+                 (fun range ->
+                   [
+                     string_of_int range.start.line;
+                     string_of_int range.start.character;
+                     string_of_int range.end_.line;
+                     string_of_int range.end_.character;
+                     range.text;
+                   ])
+                 selection.ranges
+          ;
+          rt_string_concat "\000" parts
+}
+
+/* prompt/index.tsx hasEditorRangeSelection */
+pub fn has_range_selection(range: RtAny) -> RtAny {
+      range.start.line != range.end_.line
+      || range.start.character != range.end_.character
+}
+
+/* prompt/index.tsx getEditorRangeLabel */
+pub fn range_label(range: RtAny) -> RtAny {
+      if not (has_range_selection range) then None
+      else if range.start.line = range.end_.line then
+        Some (format! "#%d" range.start.line)
+      else Some (format! "#%d-%d" range.start.line range.end_.line)
+}
+
+/* prompt/index.tsx formatEditorContext: hidden system-update text
+   admitted before the corresponding user prompt. */
+// RT-TODO: compile-loop fix: closure, labelled arguments, match arms/application
+pub fn format_context(selection: RtAny) -> RtAny {
+      let selected = rt_list_filter has_range_selection selection.ranges ;
+      match selected with
+      | [] ->
+          format!
+            "<system-update>Note: The user opened the file \"%s\". This may or may not be relevant to the current task.</system-update>\n"
+            selection.file_path
+      | _ ->
+          let multi = rt_list_length selected > 1 ;
+          let ranges =
+            rt_list_mapi
+              (fun index range ->
+                let prefix =
+                  if multi then format! "Selection %d: " (index + 1) else ""
+                ;
+                let label = rt_option_value (range_label range) default: "" ;
+                format! "Note: The user selected %s%s from \"%s\". ```%s```\n\n"
+                  prefix label selection.file_path range.text)
+              selected
+          ;
+          format!
+            "<system-update>%s This may or may not be relevant to the current task.</system-update>\n"
+            (rt_string_concat "\n" ranges)
+}
+
+/* prompt/index.tsx editorSelectionLabel + editorFileLabel:
+   basename, index.* keeps parent dir, first selected range label,
+   +N for extra ranges. */
+// RT-TODO: compile-loop fix: closure, match arms/application
+pub fn selection_label(selection: RtAny) -> RtAny {
+      match selection.ranges with
+      | [] -> None
+      | ranges ->
+          let first =
+            match rt_list_find_opt has_range_selection ranges with
+            | Some range -> range
+            | None -> rt_list_hd ranges
+          ;
+          let parts =
+            rt_list_filter_map
+              (fun part -> part)
+              [
+                range_label first;
+                (if rt_list_length ranges > 1 then
+                   Some (format! "+%d" (rt_list_length ranges - 1))
+                 else None);
+              ]
+          ;
+          (match parts with [] -> None | _ -> Some (rt_string_concat " " parts))
+}
+
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn file_label(selection: RtAny) -> RtAny {
+      let filename = rt_filename_basename selection.file_path ;
+      let is_index =
+        rt_string_length filename > 6
+        && rt_string_sub filename 0 6 = "index."
+        && not (rt_string_contains_from filename 6 '.')
+        && not (rt_string_contains_from filename 6 '/')
+      ;
+      let file =
+        if is_index then
+          let parent = rt_filename_basename (rt_filename_dirname selection.file_path) ;
+          if parent = "" || parent = "." then filename else parent + "/" + filename
+        else filename
+      ;
+      file + rt_option_value (selection_label selection) default: ""
+}
+
+/* editor.ts labelState */
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn label_state(selection: RtAny, sent: RtAny) -> RtAny {
+      match selection with None -> None_state | Some _ -> if sent then Sent else Pending
+}
+
+/* editor.ts EditorSelectionSchema decode: ranges form requires
+   minLength 1; legacy form carries text+selection at top level. */
+// RT-TODO: compile-loop fix: match arms/application
+pub fn position_of_json(json: RtAny) -> RtAny {
+      match (crate::json::find "line" json, crate::json::find "character" json) with
+      | Some line, Some character -> (
+          match (crate::json::as_int line, crate::json::as_int character) with
+          | Some line, Some character -> Some { line; character }
+          | _ -> None)
+      | _ -> None
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn range_of_json(json: RtAny) -> RtAny {
+      match
+        ( crate::json::find "text" json,
+          crate::json::find "selection" json )
+      with
+      | Some text, Some sel -> (
+          match
+            ( crate::json::as_string text,
+              rt_option_bind (crate::json::find "start" sel) position_of_json,
+              rt_option_bind (crate::json::find "end" sel) position_of_json )
+          with
+          | Some text, Some start, Some end_ -> Some { text; start; end_ }
+          | _ -> None)
+      | _ -> None
+}
+
+// RT-TODO: compile-loop fix: match arms/application
+pub fn selection_of_json(json: RtAny) -> RtAny {
+      let source =
+        match rt_option_bind (crate::json::find "source" json) crate::json::as_string with
+        | Some ("websocket" | "zed" as value) -> Some value
+        | _ -> None
+      ;
+      match rt_option_bind (crate::json::find "filePath" json) crate::json::as_string with
+      | None -> None
+      | Some file_path -> (
+          match rt_option_bind (crate::json::find "ranges" json) crate::json::as_array with
+          | Some items when items != [] ->
+              let ranges = rt_list_filter_map range_of_json items ;
+              if rt_list_length ranges = rt_list_length items then
+                Some { file_path; source; ranges }
+              else None
+          | _ -> (
+              match range_of_json json with
+              | Some range -> Some { file_path; source; ranges = [ range ] }
+              | None -> None))
+}
+
+/* --- store state machine (context/editor.ts store +
+   component/prompt/index.tsx dismissedEditorSelectionKey) --- */
+
+pub struct Store {
+    pub selection: Option<selection>,
+    pub selection_sent: bool,
+    pub dismissed_key: Option<String>,
+}
+
+pub fn empty_store() -> RtAny {
+     { selection = None; selection_sent = false; dismissed_key = None }
+}
+
+/* editor.ts setSelection: a changed selection key resets
+   selectionSent; re-delivering the same selection keeps it. */
+pub fn set_selection(store: RtAny, selection: RtAny) -> RtAny {
+      let changed =
+        selection_key selection != selection_key store.selection
+      ;
+      {
+        store with
+        selection;
+        selection_sent = (if changed then false else store.selection_sent);
+      }
+}
+
+/* editor.ts clearSelection (the Zed poll keys it also resets are
+   transport state, not store state). */
+pub fn clear_selection(store: RtAny) -> RtAny {
+     set_selection store None
+}
+
+/* prompt/index.tsx editorContext memo: config.prompt.editor off
+   hides the context, and a dismissed selection key stays hidden
+   until a different selection arrives. */
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn visible_selection(store: RtAny, enabled: RtAny) -> RtAny {
+      if not enabled then None
+      else
+        match store.selection with
+        | None -> None
+        | Some selection ->
+            if store.dismissed_key = Some (selection_key (Some selection))
+            then None
+            else Some selection
+}
+
+/* prompt/index.tsx dismissEditorContext: remember the visible
+   selection's key ("" when none is visible), then clear. */
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn dismiss(store: RtAny, enabled: RtAny) -> RtAny {
+      let dismissed_key = selection_key (visible_selection store ~enabled) ;
+      clear_selection { store with dismissed_key = Some dismissed_key }
+}
+
+/* editor.ts markSelectionSent: no-op without a selection. */
+pub fn mark_selection_sent(store: RtAny) -> RtAny {
+      if store.selection = None then store
+      else { store with selection_sent = true }
+}
+
+/* editor.ts labelState reads the raw store selection, not the
+   dismissed/config-filtered one. */
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn store_label_state(store: RtAny) -> RtAny {
+      label_state selection: store.selection sent: store.selection_sent
+}
+
+/* prompt/index.tsx submitInner pendingEditorSelection: the
+   visible (config gate + dismissed key applied) selection, but
+   only while labelState is "pending" -- an already-sent or
+   dismissed selection admits nothing on the next submit, and a
+   pending selection blocks queue delivery. */
+// RT-TODO: compile-loop fix: labelled arguments
+pub fn pending_selection(store: RtAny, enabled: RtAny) -> RtAny {
+      if store_label_state store != Pending then None
+      else visible_selection store ~enabled
+}
+
+/* prompt/index.tsx editorFileLabelDisplay budget:
+   max(12, min(48, floor(terminal width / 3))). */
+pub fn label_max_width(terminal_width: RtAny) -> RtAny {
+      max 12 (min 48 (terminal_width / 3))
+}
+
+/* prompt/index.tsx prompt.footer.file default content: shown
+   only while labelState is not "none", text is the visible
+   selection's file label (undefined when dismissed or the
+   config gate is off, which hides it), pending paints accent,
+   sent paints muted -- the caller truncates to label_max_width
+   and styles by the returned state. */
+// RT-TODO: compile-loop fix: labelled arguments, match arms/application
+pub fn label_display(store: RtAny, enabled: RtAny) -> RtAny {
+      if store_label_state store = None_state then None
+      else
+        match visible_selection store ~enabled with
+        | None -> None
+        | Some selection ->
+            Some (file_label selection, store_label_state store)
+}

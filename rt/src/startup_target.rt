@@ -1,0 +1,72 @@
+// Ported from lib/startup_target.ml (ococ 0.1.249)
+
+// Startup --continue/--session resolving flow (cli handlers/default.ts
+// + tui app.tsx + context/args.tsx + routes/home.tsx +
+// routes/session/index.tsx):
+//
+// - An explicit --session wins over --continue. An existing id opens
+// that session; a missing id is NOT created up front -- it becomes
+// newSessionID, taken by the first session the home composer
+// creates (restored if that create fails).
+// - --continue without --session resolves asynchronously: no route
+// (and no tabs) mounts while resolving. It lists limit 1, order
+// desc, parentID null, archived false, in the default location's
+// directory. A match opens that session; no match (or a list/fork
+// failure, after a toast) lands on home.
+// - The startup prompt fills exactly one composer. Plain --prompt,
+// --session (existing or new) and a matched --continue auto-submit
+// it once model/agent are ready and the composer text is still the
+// prompt. A --continue that resolves to home carries the prompt as
+// the home route prompt: prefilled but NOT auto-submitted.
+
+pub enum PromptMode {
+    Auto_submit,
+    Unsent,
+    No_prompt,
+}
+
+pub enum Target {
+    Existing_session(String),
+    New_session_id(String),
+    Continued_session(String),
+    Home,
+}
+
+pub struct Resolution {
+    pub target: target,
+    pub prompt_mode: prompt_mode,
+}
+
+pub fn should_continue<T0, T1>(continue_: T0, session_id: T1) {
+  continue_ && session_id = None
+
+// app.tsx: resolving starts true only for --continue without an
+// explicit --session (root has no --fork; --fork --session is the
+// run/mini surface).
+}
+
+pub fn initially_resolving<T0, T1>(continue_: T0, session_id: T1) {
+  should_continue continue_ session_id
+}
+
+pub fn resolve<T0, T1, T2, T3, T4>(session_id: T0, session_exists: T1, continue_: T2, continued_id: T3, prompt: T4) {
+  let has_prompt = match prompt /*RT-TODO with*/ Some text -> text != "" | None -> false ;
+  let auto = if has_prompt { /*RT-TODO if-then*/ Auto_submit } else { /*RT-TODO else*/ No_prompt ;
+  match session_id /*RT-TODO with*/
+  Some id =>
+      {
+        target: 
+          (if session_exists { /*RT-TODO if-then*/ Existing_session id } else { /*RT-TODO else*/ New_session_id id);
+        prompt_mode:  auto;
+      }
+  None =>
+      if !continue_ { /*RT-TODO if-then*/ { target:  Home; prompt_mode:  auto }
+      } else { /*RT-TODO else*/
+        match continued_id /*RT-TODO with*/
+        Some id => { target:  Continued_session id; prompt_mode:  auto }
+        None =>
+            {
+              target:  Home;
+              prompt_mode:  (if has_prompt { /*RT-TODO if-then*/ Unsent } else { /*RT-TODO else*/ No_prompt);
+            }
+}

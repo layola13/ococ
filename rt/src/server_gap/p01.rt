@@ -1,0 +1,895 @@
+// Ported from lib/server_gap.ml (ococ 0.1.249)
+// Part p01: shared helpers for the server_gap port. The OCaml stdlib
+// surface used by server_gap.ml (String/List/Option/Hashtbl/Buffer/
+// Bytes/Filename/Sys/Unix/Thread/Condition) is mapped here per
+// rt/CONTRACT.md; declarations from the source follow in p02...
+//
+// RT-TODO: signature placeholder type RtValue is used where the OCaml
+// type could not be inferred by the copy script; the compile/fix
+// loop replaces each RtValue with the real type. Likewise RtRecord
+// marks record literals/patterns whose struct type needs inference,
+// and local recursive functions became inner fn items (captures need
+// fixing). Labeled/optional OCaml arguments became positional
+// parameters in declaration order, with defaults/None filled at
+// local call sites; external callers must pass them positionally.
+
+use super::*;
+
+pub type RtValue = crate::json::Json;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RtPoly {
+    Unchecked,
+    Leader,
+    Follower,
+    Idle,
+    Watching,
+    Ran,
+    Whole,
+    Unsatisfiable,
+    Range(i64, i64),
+    Directory,
+    Ignore,
+    Object,
+    Invalid_cwd(RtValue, String),
+    Unavailable(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RtFileKind {
+    Dir,
+    Reg,
+    Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RtUnixConst {
+    Eagain,
+    Echild,
+    Eintr,
+    Eloop,
+    Enoent,
+    Enotdir,
+    OCloexec,
+    OCreat,
+    OExcl,
+    ORdonly,
+    OWronly,
+    ShutdownAll,
+    SoRcvtimeo,
+    XOk,
+    Wnohang,
+}
+
+#[derive(Clone, Debug)]
+pub struct RtStat {
+    pub st_kind: RtFileKind,
+    pub st_mtime: f64,
+    pub st_size: i64,
+}
+
+#[derive(Clone, Debug)]
+pub struct RtTm {
+    pub tm_sec: i64,
+    pub tm_min: i64,
+    pub tm_hour: i64,
+    pub tm_mday: i64,
+    pub tm_mon: i64,
+    pub tm_year: i64,
+    pub tm_wday: i64,
+    pub tm_yday: i64,
+    pub tm_isdst: bool,
+}
+
+#[derive(Clone, Debug)]
+pub enum RtProcessStatus {
+    WEXITED(i64),
+    WSIGNALED(i64),
+    WSTOPPED(i64),
+}
+
+#[derive(Clone, Debug)]
+pub struct RtGcStat {
+    pub heap_words: i64,
+    pub live_words: i64,
+}
+
+pub struct RtRecord {
+    pub rt_todo_record: (),
+}
+
+// Exception channel: OCaml raise/try becomes panic + rt_try catch,
+// preserving the exception name/message text in the Err string.
+pub fn rt_try<T, F: FnOnce() -> T>(f: F) -> Result<T, String> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+        Ok(v) => Ok(v),
+        Err(payload) => {
+            if let Some(s) = payload.downcast_ref::<&str>() {
+                Err(s.to_string())
+            } else if let Some(s) = payload.downcast_ref::<String>() {
+                Err(s.clone())
+            } else {
+                Err("unknown exception".to_string())
+            }
+        }
+    }
+}
+
+pub fn rt_exn_to_string<T: std::fmt::Debug>(e: &T) -> String {
+    format!("{:?}", e)
+}
+
+pub fn rt_concat<A: AsRef<str>, B: AsRef<str>>(a: A, b: B) -> String {
+    let (a, b) = (a.as_ref(), b.as_ref());
+    let mut s = String::with_capacity(a.len() + b.len());
+    s.push_str(a);
+    s.push_str(b);
+    s
+}
+
+pub fn rt_cons<T: Clone>(head: T, tail: Vec<T>) -> Vec<T> {
+    let mut v = Vec::with_capacity(tail.len() + 1);
+    v.push(head);
+    v.extend(tail);
+    v
+}
+
+pub fn rt_list_append<T: Clone>(a: Vec<T>, b: Vec<T>) -> Vec<T> {
+    let mut v = a;
+    v.extend(b);
+    v
+}
+
+pub fn rt_pow(a: f64, b: f64) -> f64 {
+    a.powf(b)
+}
+pub fn rt_add(a: i64, b: i64) -> i64 {
+    a + b
+}
+pub fn rt_sub(a: i64, b: i64) -> i64 {
+    a - b
+}
+pub fn rt_mul(a: i64, b: i64) -> i64 {
+    a * b
+}
+pub fn rt_eq<T: PartialEq>(a: T, b: T) -> bool {
+    a == b
+}
+pub fn rt_ne<T: PartialEq>(a: T, b: T) -> bool {
+    a != b
+}
+pub fn rt_lt<T: PartialOrd>(a: T, b: T) -> bool {
+    a < b
+}
+pub fn rt_gt<T: PartialOrd>(a: T, b: T) -> bool {
+    a > b
+}
+pub fn rt_max<T: PartialOrd>(a: T, b: T) -> T {
+    if a >= b { a } else { b }
+}
+pub fn rt_min<T: PartialOrd>(a: T, b: T) -> T {
+    if a <= b { a } else { b }
+}
+pub fn rt_compare<T: PartialOrd>(a: T, b: T) -> i64 {
+    if a < b {
+        -1
+    } else if a > b {
+        1
+    } else {
+        0
+    }
+}
+pub fn rt_abs(a: i64) -> i64 {
+    a.abs()
+}
+pub fn rt_floor(a: f64) -> f64 {
+    a.floor()
+}
+pub fn rt_abs_float(a: f64) -> f64 {
+    a.abs()
+}
+
+pub trait RtByteIndex {
+    fn rt_byte_at(&self, i: i64) -> u8;
+}
+impl RtByteIndex for String {
+    fn rt_byte_at(&self, i: i64) -> u8 {
+        self.as_bytes()[i as usize]
+    }
+}
+impl RtByteIndex for str {
+    fn rt_byte_at(&self, i: i64) -> u8 {
+        self.as_bytes()[i as usize]
+    }
+}
+impl RtByteIndex for Vec<u8> {
+    fn rt_byte_at(&self, i: i64) -> u8 {
+        self[i as usize]
+    }
+}
+impl RtByteIndex for [u8] {
+    fn rt_byte_at(&self, i: i64) -> u8 {
+        self[i as usize]
+    }
+}
+pub fn rt_byte_at<T: RtByteIndex + ?Sized>(v: &T, i: i64) -> u8 {
+    v.rt_byte_at(i)
+}
+
+// String (byte-indexed, as OCaml)
+pub fn rt_string_length<S: AsRef<str>>(s: S) -> i64 {
+    let s = s.as_ref();
+    s.len() as i64
+}
+pub fn rt_string_sub<S: AsRef<str>>(s: S, start: i64, len: i64) -> String {
+    let bytes = s.as_ref().as_bytes();
+    let start = start as usize;
+    let end = start + len as usize;
+    String::from_utf8_lossy(&bytes[start..end]).into_owned()
+}
+pub fn rt_split_on_char<S: AsRef<str>>(c: u8, s: S) -> Vec<String> {
+    s.as_ref().split(c as char).map(|p| p.to_string()).collect()
+}
+pub fn rt_string_concat<S: AsRef<str>>(sep: S, parts: Vec<String>) -> String {
+    parts.join(sep.as_ref())
+}
+pub fn rt_string_trim<S: AsRef<str>>(s: S) -> String {
+    let s = s.as_ref();
+    s.trim().to_string()
+}
+pub fn rt_lowercase_ascii<S: AsRef<str>>(s: S) -> String {
+    let s = s.as_ref();
+    s.to_ascii_lowercase()
+}
+pub fn rt_string_contains<S: AsRef<str>>(s: S, c: u8) -> bool {
+    s.as_ref().as_bytes().contains(&c)
+}
+pub fn rt_string_index_opt<S: AsRef<str>>(s: S, c: u8) -> Option<i64> {
+    s.as_ref().as_bytes().iter().position(|b| *b == c).map(|i| i as i64)
+}
+pub fn rt_string_rindex_opt<S: AsRef<str>>(s: S, c: u8) -> Option<i64> {
+    s.as_ref().as_bytes().iter().rposition(|b| *b == c).map(|i| i as i64)
+}
+pub fn rt_string_index_from_opt<S: AsRef<str>>(s: S, start: i64, c: u8) -> Option<i64> {
+    let start = start.max(0) as usize;
+    s.as_ref().as_bytes()[start..]
+        .iter()
+        .position(|b| *b == c)
+        .map(|i| (start + i) as i64)
+}
+pub fn rt_string_compare<A: AsRef<str>, B: AsRef<str>>(a: A, b: B) -> i64 {
+    match a.as_ref().cmp(b.as_ref()) {
+        std::cmp::Ordering::Less => -1,
+        std::cmp::Ordering::Equal => 0,
+        std::cmp::Ordering::Greater => 1,
+    }
+}
+pub fn rt_string_make(n: i64, c: u8) -> String {
+    std::iter::repeat(c as char).take(n.max(0) as usize).collect()
+}
+pub fn rt_string_init<F: Fn(i64) -> u8>(n: i64, f: F) -> String {
+    (0..n).map(|i| f(i) as char).collect()
+}
+pub fn rt_string_map<F: Fn(u8) -> u8, S: AsRef<str>>(f: F, s: S) -> String {
+    s.as_ref().bytes().map(|b| f(b) as char).collect()
+}
+pub fn rt_string_iter<F: Fn(u8), S: AsRef<str>>(f: F, s: S) {
+    for b in s.as_ref().bytes() {
+        f(b);
+    }
+}
+pub fn rt_string_for_all<F: Fn(u8) -> bool, S: AsRef<str>>(f: F, s: S) -> bool {
+    s.as_ref().bytes().all(|b| f(b))
+}
+pub fn rt_string_exists<F: Fn(u8) -> bool, S: AsRef<str>>(f: F, s: S) -> bool {
+    s.as_ref().bytes().any(|b| f(b))
+}
+pub fn rt_is_valid_utf_8<S: AsRef<str>>(s: S) -> bool {
+    let s = s.as_ref();
+    // RT-TODO: OCaml strings may hold raw bytes; Rust String is
+    // already UTF-8, so this is always true here.
+    let _ = s;
+    true
+}
+
+// List
+pub fn rt_list_map<T, U, F: Fn(T) -> U>(f: F, xs: Vec<T>) -> Vec<U> {
+    xs.into_iter().map(f).collect()
+}
+pub fn rt_list_filter<T, F: Fn(&T) -> bool>(f: F, xs: Vec<T>) -> Vec<T> {
+    xs.into_iter().filter(|x| f(x)).collect()
+}
+pub fn rt_list_filter_map<T, U, F: Fn(T) -> Option<U>>(f: F, xs: Vec<T>) -> Vec<U> {
+    xs.into_iter().filter_map(f).collect()
+}
+pub fn rt_list_iter<T, F: Fn(T)>(f: F, xs: Vec<T>) {
+    for x in xs {
+        f(x);
+    }
+}
+pub fn rt_list_fold_left<A, T, F: Fn(A, T) -> A>(f: F, init: A, xs: Vec<T>) -> A {
+    xs.into_iter().fold(init, f)
+}
+pub fn rt_list_exists<T, F: Fn(&T) -> bool>(f: F, xs: Vec<T>) -> bool {
+    xs.iter().any(|x| f(x))
+}
+pub fn rt_list_for_all<T, F: Fn(&T) -> bool>(f: F, xs: Vec<T>) -> bool {
+    xs.iter().all(|x| f(x))
+}
+pub fn rt_list_find_opt<T, F: Fn(&T) -> bool>(f: F, xs: Vec<T>) -> Option<T> {
+    xs.into_iter().find(|x| f(x))
+}
+pub fn rt_list_find_map<T, U, F: Fn(T) -> Option<U>>(f: F, xs: Vec<T>) -> Option<U> {
+    xs.into_iter().find_map(f)
+}
+pub fn rt_list_mem<T: PartialEq>(x: T, xs: Vec<T>) -> bool {
+    xs.contains(&x)
+}
+pub fn rt_list_mem_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> bool {
+    xs.iter().any(|(key, _)| *key == k)
+}
+pub fn rt_list_assoc_opt<V: Clone, X: AsRef<[(String, V)]>>(k: &str, xs: X) -> Option<V> {
+    xs.as_ref().iter()
+        .find(|(key, _)| key == k)
+        .map(|(_, v)| v.clone())
+}
+pub fn rt_list_remove_assoc<K: PartialEq, V>(k: K, xs: Vec<(K, V)>) -> Vec<(K, V)> {
+    xs.into_iter().filter(|(key, _)| *key != k).collect()
+}
+pub fn rt_list_length<T, X: AsRef<[T]>>(xs: X) -> i64 {
+    xs.as_ref().len() as i64
+}
+pub fn rt_list_rev<T>(mut xs: Vec<T>) -> Vec<T> {
+    xs.reverse();
+    xs
+}
+pub fn rt_list_sort<T, F: Fn(&T, &T) -> i64>(cmp: F, mut xs: Vec<T>) -> Vec<T> {
+    xs.sort_by(|a, b| cmp(a, b).cmp(&0));
+    xs
+}
+pub fn rt_list_sort_uniq<T: PartialEq, F: Fn(&T, &T) -> i64>(cmp: F, xs: Vec<T>) -> Vec<T> {
+    let mut xs = rt_list_sort(cmp, xs);
+    xs.dedup();
+    xs
+}
+pub fn rt_list_concat_map<T, U, F: Fn(T) -> Vec<U>>(f: F, xs: Vec<T>) -> Vec<U> {
+    xs.into_iter().flat_map(f).collect()
+}
+pub fn rt_list_mapi<T, U, F: Fn(i64, T) -> U>(f: F, xs: Vec<T>) -> Vec<U> {
+    xs.into_iter()
+        .enumerate()
+        .map(|(i, x)| f(i as i64, x))
+        .collect()
+}
+pub fn rt_list_filteri<T, F: Fn(i64, &T) -> bool>(f: F, xs: Vec<T>) -> Vec<T> {
+    xs.into_iter()
+        .enumerate()
+        .filter(|(i, x)| f(*i as i64, x))
+        .map(|(_, x)| x)
+        .collect()
+}
+pub fn rt_list_hd<T: Clone, X: AsRef<[T]>>(xs: X) -> T {
+    xs.as_ref()[0].clone()
+}
+pub fn rt_list_nth_opt<T: Clone, X: AsRef<[T]>>(xs: X, n: i64) -> Option<T> {
+    if n < 0 {
+        None
+    } else {
+        xs.as_ref().get(n as usize).cloned()
+    }
+}
+
+// Option
+pub fn rt_option_value<T>(opt: Option<T>, default: T) -> T {
+    opt.unwrap_or(default)
+}
+pub fn rt_option_bind<T, U, F: Fn(T) -> Option<U>>(opt: Option<T>, f: F) -> Option<U> {
+    opt.and_then(f)
+}
+pub fn rt_option_map<T, U, F: Fn(T) -> U>(f: F, opt: Option<T>) -> Option<U> {
+    opt.map(f)
+}
+pub fn rt_option_fold<T, U, F: Fn(U, T) -> U>(f: F, init: U, opt: Option<T>) -> U {
+    match opt {
+        Some(v) => f(init, v),
+        None => init,
+    }
+}
+pub fn rt_option_get<T>(opt: Option<T>) -> T {
+    opt.expect("Option.get")
+}
+
+// Hashtbl: Mutex<HashMap<K, V>>
+pub fn rt_hashtbl_find_opt<K: Eq + std::hash::Hash, V: Clone>(
+    tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
+    k: K,
+) -> Option<V> {
+    tbl.lock().unwrap().get(&k).cloned()
+}
+pub fn rt_hashtbl_replace<K: Eq + std::hash::Hash, V>(
+    tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
+    k: K,
+    v: V,
+) {
+    tbl.lock().unwrap().insert(k, v);
+}
+pub fn rt_hashtbl_remove<K: Eq + std::hash::Hash, V>(
+    tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
+    k: K,
+) {
+    tbl.lock().unwrap().remove(&k);
+}
+pub fn rt_hashtbl_mem<K: Eq + std::hash::Hash, V>(
+    tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
+    k: K,
+) -> bool {
+    tbl.lock().unwrap().contains_key(&k)
+}
+pub fn rt_hashtbl_length<K, V>(
+    tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
+) -> i64 {
+    tbl.lock().unwrap().len() as i64
+}
+pub fn rt_hashtbl_iter<K: Clone, V: Clone, F: Fn(K, V)>(
+    f: F,
+    tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
+) {
+    let items: Vec<(K, V)> = tbl
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    for (k, v) in items {
+        f(k, v);
+    }
+}
+pub fn rt_hashtbl_fold<K: Clone, V: Clone, A, F: Fn(K, V, A) -> A>(
+    f: F,
+    tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
+    init: A,
+) -> A {
+    let items: Vec<(K, V)> = tbl
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    items.into_iter().fold(init, |acc, (k, v)| f(k, v, acc))
+}
+pub fn rt_hashtbl_clear<K, V>(tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>) {
+    tbl.lock().unwrap().clear();
+}
+pub fn rt_hashtbl_filter_map_inplace<K: Eq + std::hash::Hash + Clone, V, F: Fn(K, V) -> Option<V>>(
+    f: F,
+    tbl: &std::sync::Mutex<std::collections::HashMap<K, V>>,
+) {
+    let mut guard = tbl.lock().unwrap();
+    let keys: Vec<K> = guard.keys().cloned().collect();
+    for k in keys {
+        if let Some(v) = guard.remove(&k) {
+            if let Some(v2) = f(k.clone(), v) {
+                guard.insert(k, v2);
+            }
+        }
+    }
+}
+
+// Array / Buffer / Bytes
+pub fn rt_array_make<T: Clone>(n: i64, v: T) -> Vec<T> {
+    vec![v; n.max(0) as usize]
+}
+pub fn rt_buffer_create(n: i64) -> String {
+    String::with_capacity(n.max(0) as usize)
+}
+pub fn rt_buffer_add_char(buf: &mut String, c: u8) {
+    buf.push(c as char);
+}
+pub fn rt_buffer_add_string<S: AsRef<str>>(buf: &mut String, s: S) {
+    buf.push_str(s.as_ref());
+}
+pub fn rt_buffer_add_subbytes(buf: &mut String, bytes: &Vec<u8>, start: i64, len: i64) {
+    let start = start as usize;
+    let end = start + len as usize;
+    buf.push_str(&String::from_utf8_lossy(&bytes[start..end]));
+}
+pub fn rt_buffer_contents<S: AsRef<str>>(buf: S) -> String {
+    buf.as_ref().to_string()
+}
+pub fn rt_bytes_create(n: i64) -> Vec<u8> {
+    vec![0u8; n.max(0) as usize]
+}
+pub fn rt_bytes_get<X: AsRef<[u8]>>(bytes: X, i: i64) -> u8 {
+    bytes.as_ref()[i as usize]
+}
+pub fn rt_bytes_set(bytes: &mut Vec<u8>, i: i64, c: u8) {
+    bytes[i as usize] = c;
+}
+pub fn rt_bytes_length<X: AsRef<[u8]>>(bytes: X) -> i64 {
+    bytes.as_ref().len() as i64
+}
+pub fn rt_bytes_to_string<X: AsRef<[u8]>>(bytes: X) -> String {
+    let bytes = bytes.as_ref();
+    // OCaml bytes->string keeps raw bytes; lossy here is RT-TODO
+    // for non-UTF-8 payloads.
+    String::from_utf8_lossy(bytes).into_owned()
+}
+pub fn rt_bytes_blit(src: &Vec<u8>, src_pos: i64, dst: &mut Vec<u8>, dst_pos: i64, len: i64) {
+    let src_pos = src_pos as usize;
+    let dst_pos = dst_pos as usize;
+    let len = len as usize;
+    dst[dst_pos..dst_pos + len].copy_from_slice(&src[src_pos..src_pos + len]);
+}
+
+// Filename / Sys
+pub fn rt_filename_concat<A: AsRef<str>, B: AsRef<str>>(a: A, b: B) -> String {
+    let (a, b) = (a.as_ref(), b.as_ref());
+    if a.is_empty() {
+        return b.to_string();
+    }
+    if a.ends_with('/') {
+        format!("{}{}", a, b)
+    } else {
+        format!("{}/{}", a, b)
+    }
+}
+pub fn rt_filename_dirname<S: AsRef<str>>(path: S) -> String {
+    let path = path.as_ref();
+    match path.rfind('/') {
+        Some(0) => "/".to_string(),
+        Some(i) => path[..i].to_string(),
+        None => ".".to_string(),
+    }
+}
+pub fn rt_filename_basename<S: AsRef<str>>(path: S) -> String {
+    let path = path.as_ref();
+    match path.rfind('/') {
+        Some(i) => path[i + 1..].to_string(),
+        None => path.to_string(),
+    }
+}
+pub fn rt_file_exists<S: AsRef<str>>(path: S) -> bool {
+    let path = path.as_ref();
+    std::path::Path::new(path).exists()
+}
+pub fn rt_is_directory<S: AsRef<str>>(path: S) -> bool {
+    let path = path.as_ref();
+    match std::fs::metadata(path) {
+        Ok(m) => m.is_dir(),
+        Err(e) => panic!("Sys_error {}", e),
+    }
+}
+pub fn rt_getenv_opt<S: AsRef<str>>(name: S) -> Option<String> {
+    let name = name.as_ref();
+    std::env::var(name).ok()
+}
+pub fn rt_readdir<S: AsRef<str>>(path: S) -> Vec<String> {
+    let path = path.as_ref();
+    match std::fs::read_dir(path) {
+        Ok(rd) => rd
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect(),
+        Err(e) => panic!("Sys_error {}", e),
+    }
+}
+pub fn rt_remove_file<S: AsRef<str>>(path: S) {
+    let path = path.as_ref();
+    if let Err(e) = std::fs::remove_file(path) {
+        panic!("Sys_error {}", e);
+    }
+}
+pub fn rt_getcwd() -> String {
+    std::env::current_dir()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| ".".to_string())
+}
+
+// Unix (std equivalents; fd-level calls are RT-STUB below)
+pub fn rt_gettimeofday(_unit: ()) -> f64 {
+    match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        Ok(d) => d.as_secs_f64(),
+        Err(_) => 0.0,
+    }
+}
+pub fn rt_getpid(_unit: ()) -> i64 {
+    std::process::id() as i64
+}
+pub fn rt_unix_time(_unit: ()) -> f64 {
+    rt_gettimeofday(())
+}
+fn rt_stat_of(path: &str, follow: bool) -> RtStat {
+    let meta = if follow {
+        std::fs::metadata(path)
+    } else {
+        std::fs::symlink_metadata(path)
+    };
+    match meta {
+        Ok(m) => {
+            let st_kind = if m.is_dir() {
+                RtFileKind::Dir
+            } else if m.is_file() {
+                RtFileKind::Reg
+            } else {
+                RtFileKind::Other
+            };
+            let st_mtime = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs_f64())
+                .unwrap_or(0.0);
+            RtStat {
+                st_kind,
+                st_mtime,
+                st_size: m.len() as i64,
+            }
+        }
+        Err(e) => panic!(
+            "Unix_error {} {}",
+            rt_unix_error_name(&e),
+            path
+        ),
+    }
+}
+pub fn rt_unix_stat<S: AsRef<str>>(path: S) -> RtStat {
+    let path = path.as_ref();
+    rt_stat_of(path, true)
+}
+pub fn rt_unix_lstat<S: AsRef<str>>(path: S) -> RtStat {
+    let path = path.as_ref();
+    rt_stat_of(path, false)
+}
+pub fn rt_unix_error_name(e: &std::io::Error) -> &'static str {
+    match e.kind() {
+        std::io::ErrorKind::NotFound => "ENOENT",
+        std::io::ErrorKind::PermissionDenied => "EACCES",
+        std::io::ErrorKind::AlreadyExists => "EEXIST",
+        _ => "EIO",
+    }
+}
+pub fn rt_unix_error_message(e: String) -> String {
+    e
+}
+pub fn rt_unix_realpath<S: AsRef<str>>(path: S) -> String {
+    let path = path.as_ref();
+    match std::fs::canonicalize(path) {
+        Ok(p) => p.to_string_lossy().into_owned(),
+        Err(e) => panic!("Unix_error {} {}", rt_unix_error_name(&e), path),
+    }
+}
+pub fn rt_unix_mkdir<S: AsRef<str>>(path: S, _perm: i64) {
+    let path = path.as_ref();
+    if let Err(e) = std::fs::create_dir(path) {
+        panic!("Unix_error {} {}", rt_unix_error_name(&e), path);
+    }
+}
+pub fn rt_unix_rmdir<S: AsRef<str>>(path: S) {
+    let path = path.as_ref();
+    if let Err(e) = std::fs::remove_dir(path) {
+        panic!("Unix_error {} {}", rt_unix_error_name(&e), path);
+    }
+}
+pub fn rt_sleepf(seconds: f64) {
+    std::thread::sleep(std::time::Duration::from_secs_f64(seconds.max(0.0)));
+}
+pub fn rt_putenv<A: AsRef<str>, B: AsRef<str>>(name: A, value: B) {
+    std::env::set_var(name.as_ref(), value.as_ref());
+}
+pub fn rt_environment(_unit: ()) -> Vec<String> {
+    std::env::vars().map(|(k, v)| format!("{}={}", k, v)).collect()
+}
+
+// Civil-date conversion for Unix.gmtime/localtime/mktime (UTC math;
+// localtime/mktime timezone handling is RT-TODO: the OCaml code sets
+// TZ via putenv, std has no tz database here).
+pub fn rt_gmtime(time: f64) -> RtTm {
+    let secs = time.floor() as i64;
+    let days = secs.div_euclid(86400);
+    let tod = secs.rem_euclid(86400);
+    // Howard Hinnant civil_from_days
+    let z = days + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z.rem_euclid(146097);
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+    RtTm {
+        tm_sec: tod % 60,
+        tm_min: (tod / 60) % 60,
+        tm_hour: tod / 3600,
+        tm_mday: d,
+        tm_mon: m - 1,
+        tm_year: year - 1900,
+        tm_wday: (days + 4).rem_euclid(7),
+        tm_yday: 0,
+        tm_isdst: false,
+    }
+}
+pub fn rt_localtime(time: f64) -> RtTm {
+    // RT-TODO: local timezone offset not applied (see above).
+    rt_gmtime(time)
+}
+pub fn rt_mktime(tm: RtTm) -> (f64, RtTm) {
+    // RT-TODO: interpreted as UTC (see above).
+    let y = tm.tm_year + 1900;
+    let m = tm.tm_mon + 1;
+    let yy = if m <= 2 { y - 1 } else { y };
+    let era = yy.div_euclid(400);
+    let yoe = yy.rem_euclid(400);
+    let mp = if m > 2 { m - 3 } else { m + 9 };
+    let doy = (153 * mp + 2) / 5 + tm.tm_mday - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146097 + doe - 719468;
+    let secs = days * 86400 + tm.tm_hour * 3600 + tm.tm_min * 60 + tm.tm_sec;
+    (secs as f64, rt_gmtime(secs as f64))
+}
+
+// Thread / Condition / Fun / Random / channels / conversions
+pub fn rt_thread_create<F: FnOnce(T) + Send + 'static, T: Send + 'static>(
+    f: F,
+    arg: T,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || f(arg))
+}
+pub fn rt_thread_join(handle: std::thread::JoinHandle<()>) {
+    let _ = handle.join();
+}
+pub fn rt_thread_delay(seconds: f64) {
+    rt_sleepf(seconds);
+}
+pub fn rt_condition_signal(cond: &std::sync::Condvar) {
+    cond.notify_one();
+}
+pub fn rt_condition_broadcast(cond: &std::sync::Condvar) {
+    cond.notify_all();
+}
+pub fn rt_protect<F: FnOnce() -> T, G: FnOnce(), T>(finally: G, f: F) -> T {
+    let result = rt_try(f);
+    finally();
+    match result {
+        Ok(v) => v,
+        Err(e) => panic!("{}", e),
+    }
+}
+pub fn rt_random_int(bound: i64) -> i64 {
+    if bound <= 0 {
+        panic!("Invalid_argument Random.int");
+    }
+    let mut buf = [0u8; 8];
+    use std::io::Read;
+    if let Ok(mut file) = std::fs::File::open("/dev/urandom") {
+        let _ = file.read_exact(&mut buf);
+    }
+    (u64::from_le_bytes(buf) % bound as u64) as i64
+}
+pub fn rt_open_in<S: AsRef<str>>(path: S) -> std::fs::File {
+    let path = path.as_ref();
+    std::fs::File::open(path).unwrap_or_else(|e| panic!("Sys_error {}", e))
+}
+pub fn rt_open_in_bin<S: AsRef<str>>(path: S) -> std::fs::File {
+    let path = path.as_ref();
+    rt_open_in(path)
+}
+pub fn rt_open_out<S: AsRef<str>>(path: S) -> std::fs::File {
+    let path = path.as_ref();
+    std::fs::File::create(path).unwrap_or_else(|e| panic!("Sys_error {}", e))
+}
+pub fn rt_open_out_bin<S: AsRef<str>>(path: S) -> std::fs::File {
+    let path = path.as_ref();
+    rt_open_out(path)
+}
+pub fn rt_input_line(file: &mut std::fs::File) -> String {
+    use std::io::{BufRead, BufReader};
+    let mut reader = BufReader::new(file);
+    let mut line = String::new();
+    match reader.read_line(&mut line) {
+        Ok(0) => panic!("End_of_file"),
+        Ok(_) => line.trim_end_matches(['\n', '\r']).to_string(),
+        Err(e) => panic!("Sys_error {}", e),
+    }
+}
+pub fn rt_really_input_string(file: &mut std::fs::File, len: i64) -> String {
+    use std::io::Read;
+    let mut buf = vec![0u8; len.max(0) as usize];
+    file.read_exact(&mut buf)
+        .unwrap_or_else(|e| panic!("Sys_error {}", e));
+    String::from_utf8_lossy(&buf).into_owned()
+}
+pub fn rt_in_channel_length(file: &std::fs::File) -> i64 {
+    file.metadata().map(|m| m.len() as i64).unwrap_or(0)
+}
+pub fn rt_close_in(_file: std::fs::File) {}
+pub fn rt_close_out(_file: std::fs::File) {}
+pub fn rt_output_string<S: AsRef<str>>(file: &mut std::fs::File, s: S) {
+    use std::io::Write;
+    let _ = file.write_all(s.as_ref().as_bytes());
+}
+pub fn rt_flush(file: &mut std::fs::File) {
+    use std::io::Write;
+    let _ = file.flush();
+}
+pub fn rt_int_of_string_opt<S: AsRef<str>>(s: S) -> Option<i64> {
+    let s = s.as_ref();
+    let t = s.trim();
+    if let Some(hex) = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X")) {
+        return i64::from_str_radix(&hex.replace('_', ""), 16).ok();
+    }
+    t.replace('_', "").parse::<i64>().ok()
+}
+pub fn rt_int_of_string<S: AsRef<str>>(s: S) -> i64 {
+    let s = s.as_ref();
+    rt_int_of_string_opt(s).unwrap_or_else(|| panic!("Failure int_of_string"))
+}
+pub fn rt_float_of_string_opt<S: AsRef<str>>(s: S) -> Option<f64> {
+    let s = s.as_ref();
+    s.trim().parse::<f64>().ok()
+}
+pub fn rt_string_of_float(f: f64) -> String {
+    format!("{}", f)
+}
+pub fn rt_printf(args: RtValue) -> String {
+    // RT-TODO: non-literal Printf format.
+    let _ = args;
+    panic!("RT-TODO: rt_printf non-literal format")
+}
+pub fn rt_gc_stat_field(stat: &RtGcStat, field: &str) -> i64 {
+    match field {
+        "heap_words" => stat.heap_words,
+        "live_words" => stat.live_words,
+        _ => 0,
+    }
+}
+
+// RT-STUB: Unix.openfile (raw fd open; no std equivalent without libc)
+pub fn rt_unix_openfile(_path: String, _flags: Vec<RtUnixConst>, _perm: i64) -> i64 {
+    panic!("RT-STUB: Unix.openfile")
+}
+// RT-STUB: Unix.pipe (raw fd pair)
+pub fn rt_unix_pipe(_cloexec: bool) -> (i64, i64) {
+    panic!("RT-STUB: Unix.pipe")
+}
+// RT-STUB: Unix.read (raw fd read into bytes)
+pub fn rt_unix_read(_fd: i64, _buf: Vec<u8>, _pos: i64, _len: i64) -> i64 {
+    panic!("RT-STUB: Unix.read")
+}
+// RT-STUB: Unix.write_substring (raw fd write)
+pub fn rt_unix_write_substring(_fd: i64, _s: String, _pos: i64, _len: i64) -> i64 {
+    panic!("RT-STUB: Unix.write_substring")
+}
+// RT-STUB: Unix.close (raw fd close)
+pub fn rt_unix_close(_fd: i64) {
+    panic!("RT-STUB: Unix.close")
+}
+// RT-STUB: Unix.fchmod (raw fd chmod)
+pub fn rt_unix_fchmod(_fd: i64, _perm: i64) {
+    panic!("RT-STUB: Unix.fchmod")
+}
+// RT-STUB: Unix.access (permission probe)
+pub fn rt_unix_access(_path: String, _flags: Vec<RtUnixConst>) {
+    panic!("RT-STUB: Unix.access")
+}
+// RT-STUB: Unix.shutdown (socket shutdown)
+pub fn rt_unix_shutdown(_fd: i64, _how: RtUnixConst) {
+    panic!("RT-STUB: Unix.shutdown")
+}
+// RT-STUB: Unix.waitpid (wait on raw pid)
+pub fn rt_unix_waitpid(_flags: Vec<RtUnixConst>, _pid: i64) -> (i64, RtProcessStatus) {
+    panic!("RT-STUB: Unix.waitpid")
+}
+// RT-STUB: Gc.quick_stat (OCaml GC statistics)
+pub fn rt_gc_quick_stat(_unit: ()) -> RtGcStat {
+    panic!("RT-STUB: Gc.quick_stat")
+}
+// RT-STUB: Gc.heap_words (OCaml GC statistics)
+pub fn rt_gc_heap_words(_unit: ()) -> i64 {
+    panic!("RT-STUB: Gc.heap_words")
+}
+// RT-STUB: Gc.live_words (OCaml GC statistics)
+pub fn rt_gc_live_words(_unit: ()) -> i64 {
+    panic!("RT-STUB: Gc.live_words")
+}
